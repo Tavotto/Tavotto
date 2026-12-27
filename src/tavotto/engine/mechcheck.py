@@ -153,6 +153,11 @@ def _ellipse_handles(nodes, ps, mids, k, step, w, h, tol) -> bool:
     return True
 
 
+def is_dashed(o: dict) -> bool:
+    """转换为原生图形时，虚线的第一笔还要落在原点，沿原方向走。"""
+    return bool(o.get("dashPattern")) or o.get("dash") not in (None, "solid")
+
+
 def _fits_native(o: dict, tol: float = 0.05) -> str | None:
     """路径是不是其实是一个矩形 / 椭圆 / 直线（容差 0.05 mm）：是 = 返回该用的原生形状。"""
     subs = o.get("subpaths") or []
@@ -164,6 +169,11 @@ def _fits_native(o: dict, tol: float = 0.05) -> str | None:
 
     def at(p, x, y):
         return abs(p[0] - x) <= tx and abs(p[1] - y) <= ty
+
+    def same_start(x, y):
+        # 不能沿用识别物体的 0.05 mm 容差吸附虚线起点。只为对象归一化舍入留余量。
+        sx, sy = nodes[0]["p"]
+        return math.hypot((sx - x) * w, (sy - y) * h) <= 0.001
 
     if not subs[0].get("closed"):
         if len(nodes) == 2 and not any(n.get("in") or n.get("out") for n in nodes):
@@ -177,6 +187,9 @@ def _fits_native(o: dict, tol: float = 0.05) -> str | None:
             for step in (1, -1):
                 if all(at(ps[(k + step * i) % 4], *corners[i]) for i in range(4)):
                     if straight:
+                        # 原生矩形从左上角沿上边向右，见 geometry.rect_segments。
+                        if is_dashed(o) and (k != 0 or step != 1 or not same_start(0, 0)):
+                            return None
                         return "rect"
         mids = [(0.5, 0), (1, 0.5), (0.5, 1), (0, 0.5)]
         for k in range(4):
@@ -186,6 +199,10 @@ def _fits_native(o: dict, tol: float = 0.05) -> str | None:
                     and all(n.get("in") and n.get("out") for n in nodes)
                     and _ellipse_handles(nodes, ps, mids, k, step, w, h, tol)
                 ):
+                    # 原生椭圆从最右端开始，顺时针走。改起点或绕向会让虚线的缺口移位。
+                    # mids 从顶端开始，故第 2 个匹配点（右端）应是路径的第 1 个节点。
+                    if is_dashed(o) and not (step == 1 and (k + 1) % 4 == 0 and same_start(1, 0.5)):
+                        return None
                     return "ellipse"
     return None
 
@@ -199,7 +216,7 @@ def as_shape(o: dict, kind: str) -> dict:
     # 拐角与虚线的线头两种对象都认、缺省也相同：写明过的照带（椭圆没有角，实线闭合的没有头）
     if kind != "ellipse" and o.get("lineJoin"):
         out["lineJoin"] = o["lineJoin"]
-    if o.get("lineCap") and (o.get("dash") not in (None, "solid") or o.get("dashPattern")):
+    if o.get("lineCap") and is_dashed(o):
         out["lineCap"] = o["lineCap"]
     align = o.get("strokeAlign") or "center"
     if o.get("stroke") is not False and align != "inside":

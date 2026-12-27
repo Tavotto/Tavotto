@@ -2461,6 +2461,11 @@ def test_no_test_id_can_blow_the_windows_env_var_limit():
     这里量的是 pytest 真正生成的 id，不是猜哪些用例可疑——阈值取上限的
     四分之一，给「文件还会长」留足余量，同时任何按内容参数化的写法都会
     立刻越线（那些 id 动辄上万字符）。
+
+    pytest 9.2 起超过 100 字符的 str/bytes 参数默认改用「参数名 + 序号」当 id，
+    9.2 之前（requirements-dev.txt 锁的版本在内）仍用全文。CI 装的是最新版，
+    照默认收集的话这条守卫永远看不见按内容参数化——所以子进程里切回全文
+    （`legacy`）；旧版本不认这个键，`-o` 上的未知键会被静默忽略，行为本来就是全文。
     """
     # **不能加 -q**：安静模式把每个文件折叠成一行计数，id 根本不出现，
     # 这条守卫就永远是绿的（第一版正是这么写的，改回原 bug 也没红）
@@ -2473,6 +2478,8 @@ def test_no_test_id_can_blow_the_windows_env_var_limit():
             "--no-header",
             "-p",
             "no:cacheprovider",
+            "-o",
+            "parametrize_long_str_id_strategy=legacy",
             str(Path(__file__).parent),
         ],
         capture_output=True,

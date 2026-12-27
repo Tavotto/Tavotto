@@ -279,6 +279,11 @@ function sizeAdvice(res: Extract<QuickLayoutResponse, { ok: true }>): string | u
   })
 }
 
+function figureName(panelId: string): string {
+  const o = useDocumentStore.getState().doc.objects.find((x) => x.id === panelId)
+  return o?.type === 'panel' ? ellipsizeName(o.fileId.split('/').pop() ?? o.fileId, (t) => t.length, NAME_CHARS) : ''
+}
+
 function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: string): UiMessage | undefined {
   const seen = new Set<string>()
   const lines: string[] = []
@@ -300,6 +305,12 @@ function noteLine(res: Extract<QuickLayoutResponse, { ok: true }>, specName: str
     if (n.code === 'in_figure') {
       // 排在最前面：先说这次排的是图里面
       lines.unshift(translate('status.quickLayoutNoteInFigure', { ns: 'workspace' }))
+      continue
+    }
+    if (n.code === 'crowded') {
+      // 排成了但这张图里的字还挤着：照实点名
+      const fileId = figureName(n.ref)
+      if (fileId) lines.push(translate('status.quickLayoutNoteCrowded', { ns: 'workspace', name: fileId }))
       continue
     }
     // 图内排版只有一张图：不按「图 a」点名
@@ -593,7 +604,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   const solvable = involved.filter((p) => free.has(p.id) && resizable(p))
   // 只有一张可排的图也发：后端渲出 B0 后区分单主轴与组图（ADR 0199 §十二）
   if (solvable.length < 1) {
-    say(note('quickLayoutTooFew'), 'info')
+    say(note('quickLayoutNoAxes'), 'info')
     return 'too_few'
   }
   if (engineTransport()) {
@@ -826,7 +837,9 @@ function sayFailure(
   if (culprit && res.code === 'not_converged') return say(note('quickLayoutCrowded', { name }), 'info', { action: show })
   if (res.code === 'figure_obstacle') return say(note('quickLayoutFigureObstacle'), 'info', { action: show })
   const key =
-    res.code === 'too_few'
+    res.code === 'too_few' && res.why === 'no_axes'
+      ? 'quickLayoutNoAxes'
+      : res.code === 'too_few'
       ? 'quickLayoutTooFew'
       : res.code === 'page_too_small'
         ? 'quickLayoutPageTooSmall'

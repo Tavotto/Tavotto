@@ -726,7 +726,7 @@ def test_3d_and_flat_axes_can_be_arranged_without_changing_the_view():
 @needs_worker
 def test_single_axes_figure_needs_a_component_that_accepts_it():
     got = _run("plan", "def solver(_): raise AssertionError()", "twin_only")
-    assert got == {"ok": False, "code": "pro_outdated"}
+    assert got == {"ok": False, "code": "too_few"}
 
 
 @needs_worker
@@ -765,7 +765,7 @@ def test_solo_checks_real_capabilities_only_for_licensed_figures(manifests, monk
     monkeypatch.setattr(
         prohost, "call", lambda *a, **k: pytest.fail("no request to an older component")
     )
-    for entitled, expected in [(False, "not_licensed"), (True, "pro_outdated")]:
+    for entitled, expected in [(False, "not_licensed"), (True, "too_few")]:
         monkeypatch.setattr(quicklayout, "licensed", lambda: entitled)
         with pytest.raises(quicklayout.QuickLayoutError) as exc:
             quicklayout.plan_figure(
@@ -2263,3 +2263,75 @@ def inner(payload):
     assert r["out"]["panels"][0]["box"] == [1.5, 1.5, 77, 58]
     assert r["out"]["panels"][1]["box"] == [1.5, 62.5, 77, 50]
     assert [x["key"] for x in r["out"]["labels"]] == ["k1"]
+
+
+def _axes_element(gid, bbox, **more):
+    return {"gid": gid, "role": "axes", "bbox": bbox, "editable": [], **more}
+
+
+def test_older_component_keeps_previous_axis_recognition():
+    elements = [
+        _axes_element("axes_0", [0.1, 0.1, 0.35, 0.8]),
+        {"gid": "axes_1", "role": "axes3d", "bbox": [0.55, 0.1, 0.35, 0.8], "editable": []},
+        {
+            "gid": "fig.legend",
+            "role": "legend",
+            "bbox": [0.0, 0.45, 0.08, 0.1],
+            "editable": [
+                {"prop": "loc", "value": "center left"},
+                {"prop": "loc_anchor", "value": None},
+            ],
+        },
+    ]
+    manifest = {"size_mm": [180.0, 100.0], "elements": elements}
+    new = quicklayoutfig.analyze(manifest)
+    old = quicklayoutfig.analyze({**manifest, quicklayoutfig.LEGACY: True})
+    assert [m.gid for m in new.mains] == ["axes_0", "axes_1"]
+    assert [m.gid for m in old.mains] == ["axes_0"]
+    assert new.edge_legends and not old.edge_legends
+
+
+def test_older_component_keeps_previous_colorbar_room():
+    elements = [
+        _axes_element("axes_0", [0.05, 0.1, 0.35, 0.8]),
+        _axes_element("axes_1", [0.45, 0.1, 0.35, 0.8]),
+        _axes_element("axes_2", [0.85, 0.1, 0.03, 0.8], is_colorbar=True),
+        {"gid": "axes_2.colorbar", "role": "colorbar", "owner_gids": ["axes_0", "axes_1"]},
+    ]
+    a = quicklayoutfig.analyze({"size_mm": [180.0, 100.0], "elements": elements})
+    bar = a.colorbars[0]
+    left = a.mains[0]
+    assert quicklayoutfig.deco_ink(a, left)[2] < bar.ink[0]  # 只给靠色条的那一列让位
+    a.legacy = True
+    assert quicklayoutfig.deco_ink(a, left)[2] == bar.ink[2]
+
+
+@pytest.mark.parametrize(("side", "rejected"), [(14.0, True), (30.0, False)])
+def test_fixed_canvas_rejects_subplots_shrunk_beyond_reading(side, rejected):
+    def manifest(mm):
+        boxes = [
+            _axes_element(f"axes_{i}", [x, 0.2, mm / 180, mm / 150])
+            for i, x in enumerate((0.1, 0.55))
+        ]
+        return {"size_mm": [180.0, 150.0], "elements": boxes}
+
+    after = quicklayoutfig.analyze(manifest(side))
+    page = {"w": 180, "h": 150}
+    assert quicklayout._shrunk_away(manifest(44.0), after, page) is rejected
+
+
+@pytest.mark.parametrize(("caps", "why"), [({"layout_solo"}, "no_axes"), (set(), "")])
+def test_figure_without_axes_says_so_only_under_a_newer_component(monkeypatch, caps, why):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    with pytest.raises(quicklayout.QuickLayoutError) as exc:
+        quicklayout.plan_figure(
+            _static_panel(
+                {"size_mm": [80.0, 60.0], "elements": [{"gid": "figure", "role": "figure"}]}
+            ),
+            page={"w": 210, "h": 297},
+            target="auto",
+            profile={},
+            label_pt=8,
+            pro_caps=frozenset(caps),
+        )
+    assert (exc.value.code, exc.value.why) == ("too_few", why)

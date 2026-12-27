@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util'
 import type { Page, Request } from '@playwright/test'
 import { expect } from './fixtures'
+import { responseAfterNavigation } from './responseAfterNavigation'
 
 /** Listen before the last edit. A save from a prior undo or an unpaired
  * first write cannot stand in for the saved figure we will reopen. */
@@ -39,7 +40,8 @@ export async function saveFigureAfter(page: Page, id: string, act: () => Promise
 }
 
 /** The single saved figure has two observable phases. No execution before the
- * user enters the editor. Prove the mounted image came from that archive. */
+ * user enters the editor. Prove the mounted image came from that archive.
+ * `open` must navigate the page: only the new document's preview read counts. */
 export async function reopenSavedFigure(page: Page, saved: Awaited<ReturnType<typeof saveFigureAfter>>, open: () => Promise<unknown>) {
   const id = saved.ref.sourceId
   const requests: string[] = []
@@ -48,11 +50,9 @@ export async function reopenSavedFigure(page: Page, saved: Awaited<ReturnType<ty
   }
   page.on('request', watch)
   try {
-    const [response] = await Promise.all([
-      page.waitForResponse(r => new URL(r.url()).pathname === '/api/figure-preview' &&
-        r.request().method() === 'POST' && r.request().postDataJSON().id === id, { timeout: 60_000 }),
-      open(),
-    ])
+    const response = await responseAfterNavigation(page, request =>
+      new URL(request.url()).pathname === '/api/figure-preview' &&
+      request.method() === 'POST' && request.postDataJSON().id === id, open)
     expect(response.status()).toBe(200)
     const input = response.request().postDataJSON()
     const archive = await response.json()
