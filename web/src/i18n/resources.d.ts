@@ -922,7 +922,7 @@ export default interface Resources {
         },
         "points_err": {
           "title": "点 + 误差棒",
-          "why": "各点的数值和误差范围均取自表中对应的列。"
+          "why": "数据点表示表中的数值，误差棒取自对应的列。"
         },
         "points_mean": {
           "title": "原始点 + 均值",
@@ -992,7 +992,7 @@ export default interface Resources {
         },
         "trend_facets": {
           "title": "上下分格折线",
-          "why": "各组或各指标分格显示，横轴刻度相同，便于比较趋势。"
+          "why": "按组或指标分格显示，横轴刻度相同，便于比较趋势。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",
@@ -1117,7 +1117,7 @@ export default interface Resources {
           "open": "打开",
           "remove": "移出选择"
         },
-        "rawRecords": "查看原表",
+        "rawRecords": "使用原表",
         "rows": "{{rows}} 行",
         "select": "待框选",
         "sheets_other": "{{count}} 张工作表",
@@ -1262,7 +1262,7 @@ export default interface Resources {
         "figures_dir_unusable": "tavotto_figures 不是普通文件夹，没有生成。",
         "group_limit_exceeded": "分组列「{{column}}」有 {{levels}} 个取值，超过一张图能分清的 {{max}} 个，未按它分组。",
         "group_units_differ": "各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。",
-        "interval_source_conflict": "请核对每行的效应量、区间格式和上下限。不同效应量请分开绘制，P 值不能代替效应量。",
+        "interval_source_conflict": "请核对每行的效应量与置信区间；不同类型的效应量请分开绘制。",
         "matrix_unsupported": "暂不支持这种方阵形式的表。",
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",

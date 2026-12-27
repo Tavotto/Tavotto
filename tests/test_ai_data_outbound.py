@@ -162,16 +162,7 @@ def test_a_parameterised_error_carries_no_option(tmp_path, monkeypatch, name):
     assert err.value.params["key"].endswith("(%)") and "option " in err.value.params["key"]
 
 
-@pytest.mark.parametrize(
-    "yes,no",
-    [
-        ("Yes", "No"),
-        ("是", "否"),
-        ("Support", "Do not support"),
-        ("Agree", "Disagree"),
-        ("支持", "不支持"),
-    ],
-)
+@pytest.mark.parametrize("yes,no", [pair[:2] for pair in adf.ANSWER_PAIRS])
 def test_every_answer_pair_the_table_reader_accepts_is_masked(yes, no):
     rows = [[g, yes if i % 2 else no] for g in ("甲", "乙") for i in range(4)]
     header, _body = adf.frequency_table((["group", "answer"], rows), ("cross", "group", "answer"))
@@ -194,6 +185,18 @@ def _run_call(value):
         return SimpleNamespace(ok=True, value=value, reason=None, requests=1)
 
     return call
+
+
+def test_every_scale_code_the_table_reader_accepts_is_masked():
+    """读表最多收 8 档（从 1 起即 1–8），都遮得住；再多一档它就不当量表了。"""
+
+    def read_scale(n):
+        rows = [[str(i % n + 1)] for i in range(2 * n)]
+        return adf.frequency_table((["pain severity"], rows), ("codes", "pain severity"))[0]
+
+    assert adf.mask_options(read_scale(8)[1:]) == [f"option {i} (%)" for i in range(2, 10)]
+    with pytest.raises(ValueError):
+        read_scale(9)
 
 
 def test_record_labels_stay_within_the_text_sample_cap(tmp_path):

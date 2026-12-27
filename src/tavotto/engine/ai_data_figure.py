@@ -3840,9 +3840,24 @@ class SurveyPart(str):
     option: str
 
 
-#: 问卷拼出来的列名里可能出现的回答词（`frequency_table` 认的那几对，肯定 / 否定）与量表编码列名
-_AFFIRMED = re.compile(r" · (?:Yes|Support|Agree|是|支持) \(%\)")
-_DENIED = re.compile(r" · (?:No|Do not support|Disagree|否|不支持) \(%\)")
+#: 问卷里认的回答对 `(肯定, 否定, 列名里写的肯定, 否定)`。读表（`frequency_table`）与外发遮盖（`mask_options`）同用这一份
+ANSWER_PAIRS = (
+    ("yes", "no", "Yes", "No"),
+    ("是", "否", "是", "否"),
+    ("support", "do not support", "Support", "Do not support"),
+    ("agree", "disagree", "Agree", "Disagree"),
+    ("支持", "不支持", "支持", "不支持"),
+)
+_AFFIRMED, _DENIED = (
+    re.compile(
+        r" · (?:%s) \(%%\)"
+        % "|".join(
+            re.escape(w) for w in sorted({p[i] for p in ANSWER_PAIRS}, key=len, reverse=True)
+        )
+    )
+    for i in (2, 3)
+)
+#: 量表编码列名；`frequency_table` 只收 0 / 1 起、至多 8 档的编码，都是一位数
 _SCALE_CODE = re.compile(r"(?<![A-Za-z])Code (\d) \(%\)")
 
 
@@ -3956,13 +3971,7 @@ def frequency_table(table, spec, verify=False):
         raise ValueError("not a binary response by group")
     # 只有明确的肯定 / 否定搭档才认，绝不从自由文本推断态度。
     responses = {v.casefold(): v for v in levels}
-    for yes, no, positive, negative in (
-        ("yes", "no", "Yes", "No"),
-        ("是", "否", "是", "否"),
-        ("support", "do not support", "Support", "Do not support"),
-        ("agree", "disagree", "Agree", "Disagree"),
-        ("支持", "不支持", "支持", "不支持"),
-    ):
+    for yes, no, positive, negative in ANSWER_PAIRS:
         key = next((k for k in responses if k == yes or k.startswith(yes + " ")), None)
         if key and (other := no + key[len(yes) :]) in responses:
             levels = [responses[key], responses[other]]

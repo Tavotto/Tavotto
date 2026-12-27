@@ -49,7 +49,7 @@ describe('汇总行的说明', () => {
     const select = vi.spyOn(useDataFigureStore.getState(), 'select').mockImplementation(() => {})
     try {
       const toggle = () => host.querySelector<HTMLButtonElement>('[data-data-toggle-frequency]')!
-      expect(toggle().textContent).toBe('查看原表')
+      expect(toggle().textContent).toBe('使用原表')
       await act(async () => toggle().click())
       const raw = { ...ref, region: 'A1:G100' }
       expect(select).toHaveBeenCalledWith(raw)
