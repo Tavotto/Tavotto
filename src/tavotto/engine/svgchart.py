@@ -1103,7 +1103,7 @@ def _trim_row_key_frame(leg, margin):
     frame.set_bounds = trimmed
 
 
-def _layer_grid(ax, *, on_top=False):
+def _layer_grid(ax, *, on_top=False, refinement="grid_below"):
     """Origin 默认把网格线画在数据下面，刻度仍压在数据上；图层开了“网格线画在
     数据之上”（热图的格线）时反过来，压住数据但仍在坐标轴线之下。
 
@@ -1111,7 +1111,8 @@ def _layer_grid(ax, *, on_top=False):
     盖住内向刻度，所以只把网格线单独拿出来换层画。
     """
     for axis in (ax.xaxis, ax.yaxis):
-        ax.add_artist(_grid_layer(axis, 2.4 if on_top else 0.5, open_ends=not on_top))
+        zorder = 2.4 if on_top else 0.5
+        ax.add_artist(_grid_layer(axis, zorder, open_ends=not on_top, refinement=refinement))
 
 
 def _on_open_end(axis, tick):
@@ -1129,7 +1130,7 @@ def _on_open_end(axis, tick):
     )
 
 
-def _grid_layer(axis, zorder, *, open_ends):
+def _grid_layer(axis, zorder, *, open_ends, refinement):
     from matplotlib.artist import Artist
 
     class _Grid(Artist):
@@ -1143,7 +1144,7 @@ def _grid_layer(axis, zorder, *, open_ends):
                 ended = {t.gridline for t in ticks if _on_open_end(axis, t)}
                 if ended and not chartlooks.applies("open_grid_ends"):
                     ended = set()
-            self.moved = lines if lines and chartlooks.applies("grid_below") else ()
+            self.moved = lines if lines and chartlooks.applies(refinement) else ()
             if not self.moved:
                 return
             renderer.open_group(f"tv-grid-{axis.axis_name}")
@@ -1387,7 +1388,12 @@ def _scaffold_fragment(
             and "depth_projection" not in cfg
             and "spatial_major_grid" not in cfg
         ):
-            _layer_grid(axes[key], on_top=cfg.get("grid_on_top", False))
+            _layer_grid(
+                axes[key],
+                on_top=cfg.get("grid_on_top", False),
+                # Earlier versions drew this grid unlayered (chartlooks).
+                refinement="grid_below" if "tick_label_arms" in model else "grid_on_top_alone",
+            )
         if "floor_axes" in cfg.get("depth_projection", {}).get("camera", {}):
             axes[key].spatial_metadata = model.get("column_metadata", {})
         for dim, binding in cfg.get("tick_columns", {}).items():
