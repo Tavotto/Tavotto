@@ -581,6 +581,8 @@ export interface ChartModel {
   metric_compatible_fonts?: true
   default_fontfamily?: string
   long_minus?: boolean
+  /** Baseline distance between the lines of any multi-line text, in multiples of its font size. */
+  line_step?: number
   tick_label_arms?: { outward: number; inward: number }
   axes: ChartAxes[]
   range_views?: { overview: string, span: number, detail: string, date_caption?: string, resize_label?: { id: string, text: string } }[]
@@ -918,6 +920,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
   if ('metric_compatible_fonts' in m && m.metric_compatible_fonts !== true) return invalid()
   if ('default_fontfamily' in m && (typeof m.default_fontfamily !== 'string' || !m.default_fontfamily)) return invalid()
   if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
+  if ('line_step' in m && !(isFiniteNumber(m.line_step) && m.line_step > 0 && m.line_step <= 10)) return invalid()
   if ('tick_label_arms' in m) {
     const arms = m.tick_label_arms
     if (!arms || typeof arms !== 'object' || Object.keys(arms).length !== 2

@@ -2005,6 +2005,8 @@ def _validated_dataset(model: Any) -> dict:
         raise ChartModelError("chart_model_invalid", "model.metric_compatible_fonts must be true")
     if "default_fontfamily" in model:
         _str(model["default_fontfamily"], "model.default_fontfamily")
+    if "line_step" in model and not 0 < _finite(model["line_step"], "model.line_step") <= 10:
+        raise ChartModelError("chart_model_invalid", "model.line_step must be in (0, 10]")
     if "long_minus" in model and not isinstance(model["long_minus"], bool):
         raise ChartModelError("chart_model_invalid", "model.long_minus must be a boolean")
     if "tick_label_arms" in model:

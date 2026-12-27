@@ -2636,6 +2636,7 @@ def _scaffold_fragment(
         if rotated and identity_artists and chartlooks.applies("rotated_layers"):
             for line in identity_artists.values():
                 _draw_above(axes[rotated[-1]], line)
+        fig._tavotto_line_step = model.get("line_step")
         paired = render_scaffold(
             fig,
             ownership,

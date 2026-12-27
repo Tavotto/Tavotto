@@ -378,6 +378,7 @@ def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
             size = re.search(r"font(?:-size)?:[^;]*?([\d.]+)px", style)
             fill = re.search(r"fill: *(#[0-9a-fA-F]{6})", style)
             turned = re.search(r"rotate\((-?[\d.]+)", node.get("transform", ""))
+            width = re.match(r"[\d.]+", node.get("textLength") or "")
             anchor = node.get("text-anchor") or re.search(r"text-anchor: *(\w+)", style)
             anchor = anchor if anchor is None or isinstance(anchor, str) else anchor[1]
             texts.append(
@@ -390,6 +391,7 @@ def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
                     color=fill[1].upper() if fill else "#000000",
                     angle=-float(turned[1]) % 360 if turned else 0.0,
                     align={"middle": "center", "end": "right"}.get(anchor, "left"),
+                    width=float(width[0]) if width else None,
                 )
             )
         elif node.tag in (_SVG + "rect", _SVG + "path") and node not in hidden:
@@ -415,10 +417,44 @@ def _inside(mark, box):
     return box and box["x0"] <= mark["x"] <= box["x1"] and box["y0"] <= mark["y"] <= box["y1"]
 
 
+def _placed(got: dict, want: dict) -> dict:
+    """``got`` told from the same end as ``want``.
+
+    A line of a several-line text is drawn from its start; R names its middle or end
+    and says how wide the line is.
+    """
+    if got["align"] != "left" or want["align"] == "left" or not want["width"]:
+        return got
+    along = want["width"] * {"center": 0.5, "right": 1.0}[want["align"]]
+    turned = math.radians(got["angle"])
+    x, y = got["x"] + along * math.cos(turned), got["y"] - along * math.sin(turned)
+    return dict(got, x=x, y=y)
+
+
 def _find(marks, box, text):
-    found = [m for m in marks["texts"] if m["text"] == text and (box is None or _inside(m, box))]
+    """The mark of a text's first line; R draws every line as a text of its own."""
+    first = text.split("\n")[0].strip()
+    found = [m for m in marks["texts"] if m["text"] == first and (box is None or _inside(m, box))]
     _need(len(found) == 1, "r_text_unrecognised", text=text)
     return found[0]
+
+
+def _line_step(drawn: list) -> float:
+    """The baseline distance between the lines of one text, in multiples of its size."""
+    first, second = drawn[0], drawn[1]
+    turned = math.radians(first["angle"])
+    across = (second["x"] - first["x"]) * math.sin(turned)
+    down = (second["y"] - first["y"]) * math.cos(turned)
+    return (across + down) / first["size"]
+
+
+def _joined(drawn: list):
+    """One text out of its lines, top to bottom: the first line's mark with all the words."""
+    if not drawn:
+        return None
+    words = "\n".join(m["text"] for m in drawn)
+    step = _line_step(drawn) if len(drawn) > 1 else None
+    return dict(drawn[0], text=words, first=drawn[0]["text"], step=step)
 
 
 def _legend_rows(marks: dict, box: dict, facts: dict):
@@ -443,8 +479,7 @@ def _legend_rows(marks: dict, box: dict, facts: dict):
     rows.sort(key=lambda r: r["y"])
     _need(max(r["x"] for r in rows) - min(r["x"] for r in rows) < 0.5, "r_legend_columns")
     texts = [m for m in marks["texts"] if _inside(m, box)]
-    title = [m for m in texts if m["y"] < rows[0]["y"]]
-    _need(len(title) <= 1, "r_legend_title_multiline")
+    title = sorted((m for m in texts if m["y"] < rows[0]["y"]), key=lambda m: m["y"])
     taken = len(title)
     for row in rows:
         own = [
@@ -452,11 +487,12 @@ def _legend_rows(marks: dict, box: dict, facts: dict):
             for m in texts
             if row["y"] <= m["y"] <= row["y"] + cell_h and m["x"] > row["x"] + cell_w
         ]
+        # a taller entry moves the rows below it by a rule the model does not have
         _need(len(own) <= 1, "r_legend_text_multiline")
-        row["text"] = own[0] if own else None
+        row["text"] = _joined(own)
         taken += len(own)
     _need(taken == len(texts), "r_legend_text_multiline")
-    return (title[0] if title else None), rows, cell_h
+    return _joined(title), rows, cell_h
 
 
 def _paint(svg: str, left: float) -> list:
@@ -644,25 +680,39 @@ def build(facts: dict, source: str) -> dict:
             )
         )
 
-    targets = {}
+    targets, steps = {}, []
     for dim, labels, along, sign in (("x", categories, "x", 1), ("y", facts["y_labels"], "y", -1)):
         cell = cells[f"axis_{dim}"]
         if cell and dim == "y":  # the label of a break at the panel's edge reaches past it
             reach = facts["text"]["tick_y"]["size"]
             cell = dict(cell, y0=cell["y0"] - reach, y1=cell["y1"] + reach)
+        lines = [label.split("\n") for label in labels]
         drawn_ticks = sorted(
             (m for m in marks["texts"] if _inside(m, cell)),
-            key=lambda m: sign * m[along],
+            key=lambda m: (sign * m[along], m["y"]),
         )
-        _need([m["text"] for m in drawn_ticks] == list(labels), "r_tick_text_rearranged")
-        targets[f"tick_{dim}"] = drawn_ticks
+        _need(
+            [m["text"] for m in drawn_ticks] == [t.strip() for text in lines for t in text],
+            "r_tick_text_rearranged",
+        )
+        firsts, at = [], 0
+        for text in lines:
+            own, at = drawn_ticks[at : at + len(text)], at + len(text)
+            firsts.append(own[0])
+            if len(own) > 1:
+                steps.append(_line_step(own))
+        targets[f"tick_{dim}"] = firsts
     slanted = {(round(m["angle"], 3), m["align"]) for m in targets["tick_x"]}
     _need(len(slanted) == 1, "r_tick_text_rearranged")
     if angle := next(iter(slanted))[0]:
         put("axes_0.xticks", rotation=angle)
     for dim, box in (("x", "xlab"), ("y", "ylab")):
-        if facts[f"{dim}label"]:
-            targets[f"title_{dim}"] = _find(marks, cells[box], facts[f"{dim}label"])
+        if text := facts[f"{dim}label"]:
+            first = _find(marks, cells[box], text)
+            targets[f"title_{dim}"] = first
+            if "\n" in text:
+                second = text.split("\n")[1].strip()
+                steps.append(_line_step([first, _find(marks, cells[box], second)]))
 
     legends = []
     if levels:
@@ -727,6 +777,7 @@ def build(facts: dict, source: str) -> dict:
                 title_fontsize=facts["text"]["legend_title"]["size"],
             )
             targets["legend_title"] = title
+        steps += [title["step"]] if title and title["step"] else []
         targets["key"] = first["key"]
         targets["key_color"] = first["color"]
         targets["key_label"] = first["text"]
@@ -736,8 +787,11 @@ def build(facts: dict, source: str) -> dict:
     # A legend rebuild re-samples the series, so lay the legend out before any
     # single bar is painted: R's legend does not follow one painted bar.
     overrides.sort(key=lambda o: o["gid"] != "axes_0.legend")
+    # one line spacing for the whole chart: every theme text has the same unless a script says so
+    _need(not steps or max(steps) - min(steps) < 0.02, "r_line_spacing_mixed")
     return dict(
         page=facts["page"],
+        line_step=round(steps[0], 3) if steps else None,
         default_fontfamily=family,
         axes=[axes],
         series=series,
@@ -799,8 +853,10 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
         )
 
         def ours(target):
-            same = [m for m in marks["texts"] if m["text"] == target["text"]]
+            drawn = target.get("first", target["text"])
+            same = [m for m in marks["texts"] if m["text"] == drawn]
             _need(same, "r_render_missing_text", text=target["text"])
+            same = [_placed(m, target) for m in same]
             return min(same, key=lambda m: abs(m["x"] - target["x"]) + abs(m["y"] - target["y"]))
 
         first_y = targets["tick_y"][0]
@@ -861,7 +917,7 @@ def verify(found: dict, svg: str) -> list[dict]:
     ours = landmarks(svg, float("inf"), set())["texts"]
     wrong = []
     for want in found["source_texts"]:
-        same = [t for t in ours if t["text"] == want["text"]]
+        same = [_placed(t, want) for t in ours if t["text"] == want["text"]]
         if not same:
             wrong.append(_diff("text_missing", text=want["text"]))
             continue
@@ -947,6 +1003,7 @@ def _parts(found: dict, engine: dict) -> dict:
         metric_compatible_fonts=True,
         column_metadata=found["column_metadata"],
         **({"default_fontfamily": family} if family else {}),
+        **({"line_step": found["line_step"]} if found["line_step"] else {}),
     )
     return {"scene": scene, "chart": chart, "overrides": overrides}
 

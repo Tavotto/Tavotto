@@ -690,12 +690,47 @@ def _anchor_baselines(axis, below_pt, right_pt=0, align=None):
 
     axis.get_majorticklabels()
     spine = axis.axes.get_xaxis_transform(which="tick1")
-    shift = ScaledTranslation(right_pt / 72, -below_pt / 72, axis.axes.figure.dpi_scale_trans)
+    dpi = axis.axes.figure.dpi_scale_trans
     for tick in axis.get_major_ticks():
         tick.label1.set(va="baseline")
         if align:
             tick.label1.set(ha=align, rotation_mode="anchor")
-        tick.label1.set_transform(spine + shift)
+        below = _anchor_lines(tick.label1, below_pt)
+        tick.label1.set_transform(spine + ScaledTranslation(right_pt / 72, -below / 72, dpi))
+
+
+def _space_lines(fig):
+    """模型给了行距（相邻两行基线距，按字号的倍数）：多行文字逐行按它排。
+
+    每个文字对象同一套：轴标题、图例标题与条目、刻度字。用户自己调过行距的按比例放缩；
+    单行文字不受影响。
+    """
+    if not (step := getattr(fig, "_tavotto_line_step", None)):
+        return
+    from matplotlib.text import Text
+
+    from .mixedtext import set_runs
+
+    ticks = [
+        label
+        for ax in fig.axes
+        for axis in (ax.xaxis, ax.yaxis)
+        for tick in axis.get_major_ticks()
+        for label in (tick.label1, tick.label2)
+    ]
+    for text in {*fig.findobj(Text), *ticks}:
+        chosen = text._linespacing  # noqa: SLF001
+        scale = chosen / 1.2 if isinstance(chosen, (int, float)) else 1.0
+        set_runs(
+            text, [], plain=text.get_text(), color=text.get_color(), follow=False, step=step * scale
+        )
+
+
+def _anchor_lines(label, below_pt):
+    """``baseline`` 按末行算；行距由模型给定时，往下多挪出前面几行，首行仍落在原处。"""
+    if not (step := getattr(label.figure, "_tavotto_line_step", None)):
+        return below_pt
+    return below_pt + label.get_text().count("\n") * step * label.get_fontsize()
 
 
 def _shift_tick_labels(axis, shift):
@@ -958,7 +993,9 @@ def _place_bottom_xlabel(ax, clearance, renderer, extra_row=0, *, automatic_spac
     rotated_ticks = [label for label in labels if label.get_rotation()]
     # An unresolved inherited face can measure wider than the native text.
     # Keep the normal Matplotlib layout until we resolve the font from Origin.
-    if any("\n" in label.get_text() for label in labels) or any(
+    # A model that gives the line spacing lays several-line labels out to measure.
+    tall = any("\n" in label.get_text() for label in labels)
+    if (tall and not getattr(ax.figure, "_tavotto_line_step", None)) or any(
         label.get_fontfamily() == ["sans-serif"] for label in rotated_ticks
     ):
         return
@@ -1899,6 +1936,7 @@ def render_scaffold(
                 if value == label.text or origintext.native_script_edit(value):
                     state.resolve(gid).set_parse_math(True)
                     scripted_notes.add(gid)
+    _space_lines(fig)
     complete_legends = {}
     for key in visibility_legends:
         # Use the declared source identities, not the labels or display order.

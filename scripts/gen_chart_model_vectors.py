@@ -3481,9 +3481,18 @@ def _tick_cases(binding, upper_ticks):
     for name, fields in (
         ("default-font-family", dict(default_fontfamily="Arial")),
         ("long-minus", dict(long_minus=True)),
+        ("line-step", dict(line_step=1.08)),
         ("tick-label-arms", dict(tick_label_arms=dict(outward=1.5, inward=0))),
     ):
         yield mutated(name, lambda m, spec=fields: m.update(spec), "ok", binding)
+
+    for name, step in (("zero", 0), ("too-wide", 11), ("text", "1.2")):
+        yield mutated(
+            "line-step-" + name,
+            lambda m, v=step: m.update(line_step=v),
+            "chart_model_invalid",
+            binding,
+        )
 
     gridline = dict(visible=True, color="#84A0B3", linestyle="--", linewidth=0.5)
     for group, style, expected in (

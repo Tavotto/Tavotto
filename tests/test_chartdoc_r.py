@@ -115,6 +115,38 @@ def test_slanted_value_labels_are_still_refused(tmp_path):
     assert (got["ok"], got["code"]) == (False, "r_rotated_ticks")
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ' + scale_x_discrete(labels = c("Control\\ngroup", "Drug A\\nhigh dose", "C"))',
+        ' + labs(x = "Treatment\\n(dose per day)", y = "Signal\\n(a.u.)")',
+        ' + labs(x = "one\\ntwo\\nthree")',
+        ' + labs(x = "one\\ntwo") + theme(axis.title = element_text(lineheight = 1.5))',
+        ' + labs(fill = "Study\\narm")',
+    ],
+)
+def test_opens_several_line_names_and_titles(tmp_path, extra):
+    _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+
+
+@pytest.mark.parametrize(
+    ("extra", "reason"),
+    [
+        (
+            ' + labs(x = "a\\nb", y = "c\\nd") + theme(axis.title.x = element_text(lineheight = 2))',
+            "r_line_spacing_mixed",
+        ),
+        (
+            ' + scale_fill_discrete(labels = c("Control\\nsample", "treat"))',
+            "r_legend_text_multiline",
+        ),
+    ],
+)
+def test_refuses_several_lines_it_cannot_lay_out(tmp_path, extra, reason):
+    got = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
+    assert (got["ok"], got["code"]) == (False, reason)
+
+
 def _outlined(tmp_path, args: str):
     """The two-group script with its bars drawn by ``geom_col(position = "dodge", <args>)``."""
     source = _script(tmp_path)
@@ -303,7 +335,6 @@ def test_legend_is_drawn_where_r_draws_it(tmp_path, extra, labels, title):
     ("extra", "reason"),
     [
         (' + scale_fill_discrete(labels = c("a\\nb", "c"))', "r_legend_text_multiline"),
-        (' + labs(fill = "a\\nb")', "r_legend_title_multiline"),
         (" + scale_fill_discrete(labels = expression(alpha, beta))", "r_legend_formula_text"),
         (" + guides(fill = guide_legend(ncol = 2))", "r_legend_columns"),
         (" + theme(legend.title = element_text(hjust = 0.5))", "r_legend_title_align"),
