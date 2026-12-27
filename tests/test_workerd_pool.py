@@ -428,6 +428,41 @@ def test_a_session_we_force_closed_is_not_transparently_reopened(monkeypatch, tm
     assert [op for op, _ in client.calls] == ["open_session", "build"]
 
 
+def test_cancelling_while_an_expired_session_is_reopening_never_resends(monkeypatch, tmp_path):
+    """重开进行中收到取消：`force_kill()` 只看得见旧的 session_id。新会话开好后必须当场关掉，
+    请求不许再发——否则刚取消的脚本又跑起来。"""
+    w, client = _worker(
+        monkeypatch,
+        tmp_path,
+        [
+            {"ok": True, "session_id": "s-1"},
+            workerd_client.WorkerdError("会话不存在", code="unknown_session"),
+        ],
+    )
+    original = client.call
+
+    def call(op, **kw):
+        if op == "open_session":
+            client.calls.append((op, kw))
+            assert w.force_kill()  # 取消落在重开窗口里
+            return {"ok": True, "session_id": "s-2"}
+        if op == "close_session":
+            client.calls.append((op, kw))
+            return {"ok": True, "closed": True}
+        return original(op, **kw)
+
+    client.call = call
+    with pytest.raises(pool.WorkerError):
+        w.ensure_built()
+    assert [(op, kw.get("session_id")) for op, kw in client.calls[1:]] == [
+        ("build", "s-1"),
+        ("open_session", None),
+        ("close_session", "s-1"),
+        ("close_session", "s-2"),
+    ]
+    assert not w.alive()
+
+
 def test_the_timeout_tier_travels_with_each_request(monkeypatch, tmp_path):
     """超时档位是 Flask 的策略：BUILD / REQUEST / EXPORT 各走各的，
     workerd 只负责按请求里带的那个执行。"""

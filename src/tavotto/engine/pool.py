@@ -854,6 +854,31 @@ def _worker_key(
     return (*key, execspec.write_roots_key(write_roots)) if write_roots is not None else key
 
 
+def execution_identity(
+    figures_dir, script_name, entry: str, artifact_source=None, run=None
+) -> tuple:
+    """此刻起一条这个脚本的会话会长什么样。身份对不上的旧 Figure 就是过期的。
+
+    导出重放的复用键（`app._ReplayHolder`）。池键之外的项与 `acquire` 的复用判据、`safe_spec` 的入参
+    同一批出处——那两处加了维度，这里也要加。脚本与数据文件的内容不在这里，由调用方按回执核。
+    """
+    python, source = resolve_worker_python(figures_dir, script=script_name)
+    return (
+        _worker_key(figures_dir, script_name, artifact_source, run),
+        entry,
+        python,
+        source,
+        projectenv.environment_generation(python),
+        launcher_mod.context_key(python),
+        rootenv.generation_of(_overlay_for(figures_dir, python, None)),
+        workdir.mode_for(figures_dir),
+        inputremap.generation(figures_dir),
+        pathignore.paths_for(figures_dir),
+        registry.stem_aliases_for(figures_dir, script_name),
+        projectreplica.wanted(),
+    )
+
+
 def _roots_kw(write_roots) -> dict:
     """没装绊线时调用形状与 #898 之前一致（替身 / 旧签名的 `_worker_key` 不认识第五个参数）。"""
     return {} if write_roots is None else {"write_roots": write_roots}
@@ -3481,6 +3506,10 @@ def _store_build_metadata(
 
 
 def _remember_build_response(worker, response: dict) -> None:
+    # `replay_inputs` 是脚本读过的绝对路径（含项目外、用户目录）：只给导出重放判依赖用，从回包里**取走**，
+    # 不进回包的任何读者（与 `external_modules` 同一纪律）。没带 = 当作看不全
+    seen = response.pop("replay_inputs", None)
+    worker.last_build_replay_inputs = seen if isinstance(seen, dict) else None
     if "captured_inputs" not in response:
         _store_build_metadata(worker, response)
         return
@@ -5640,6 +5669,11 @@ class WorkerdWorker:
                             declared = self.replica.input_declaration(declared)
                         payload = {**payload, "input_declaration": declared}
                     self._open()
+                    if getattr(self, "_force_closing", False):
+                        # 重开进行中被取消：`force_kill()` 当时只看得见旧的 session_id。刚开好的这条
+                        # 当场关掉，请求不再发（发了 = 把刚取消的脚本又跑一遍）
+                        self.force_kill()
+                        raise self._to_worker_error(exc, is_build=op == "build") from exc
                     continue
                 raise self._to_worker_error(exc, is_build=op == "build") from exc
             watch.acknowledge(resp)

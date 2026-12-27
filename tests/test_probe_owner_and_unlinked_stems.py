@@ -442,6 +442,35 @@ def test_acquire_records_whether_this_call_created_the_session(monkeypatch, tmp_
 
 
 # ===================================================================== 三、取消与取会话的交错（T11 压测）
+def _wait_set(event) -> bool:
+    """等到事件置位，或真的等满 `_STEP_WAIT`。
+
+    macOS 上限时的 `Event.wait` 会提前返回：2026-12-27 合并组记到上限 60 s、实等 0.001 s、门未置位
+    （12-17 / 12-22 两次同一现象），所以没到点就接着等，不把提前返回当超时。
+    """
+    deadline = time.monotonic() + _STEP_WAIT
+    while not event.wait(max(0.0, deadline - time.monotonic())):
+        if time.monotonic() >= deadline:
+            return event.is_set()
+    return True
+
+
+def test_a_wait_that_returns_early_is_not_a_timeout():
+    class _Early(threading.Event):
+        early = 3
+
+        def wait(self, timeout=None):
+            if self.early:
+                self.early -= 1
+                return False
+            self.set()
+            return super().wait(timeout)
+
+    event = _Early()
+    assert _wait_set(event) is True
+    assert event.early == 0
+
+
 @pytest.fixture
 def jittery_pool(monkeypatch):
     """取会话前后随机停顿。自有会话等本轮取消请求返回，共享会话可以自然跑完。"""
@@ -466,10 +495,9 @@ def jittery_pool(monkeypatch):
             box["entered"].set()
             gate = box["cancel_done"]
             started, wall = time.monotonic(), time.time()
-            if not gate.wait(_STEP_WAIT):
+            if not _wait_set(gate):
                 # 探测可能把异常转成取消响应，主线程也要检查超时。
-                # macOS 合并组两次（2026-12-17 / 12-22）这里报超时，整条用例却不到 7 s 就结束了，
-                # 对不上 `_STEP_WAIT`，原因未查清：失败时记下实际等了多久、门此刻的状态。
+                # 失败时记下实际等了多久、门此刻的状态。
                 box["timed_out"] = (
                     f"上限 {_STEP_WAIT}s，单调钟实等 {time.monotonic() - started:.3f}s，"
                     f"墙钟实等 {time.time() - wall:.3f}s，返回后 is_set={gate.is_set()}，"
@@ -541,7 +569,7 @@ def test_owned_probe_waits_for_cancel_after_entering_build(client, tmp_path, jit
     """自有会话进入执行后才发取消，等待期间不能自行返回成功。"""
     pj = _open(client, _project(tmp_path, "p"))
     th, done = _start_probe(client)
-    assert jittery_pool["entered"].wait(_STEP_WAIT), "自有会话一直没进入 build"
+    assert _wait_set(jittery_pool["entered"]), "自有会话一直没进入 build"
     worker = jittery_pool["workers"][-1]
     assert th.is_alive() and not done
     assert not worker.killed.is_set()
@@ -608,7 +636,7 @@ class _SteppedLock:
     def __enter__(self):
         caller = sys._getframe(1).f_code.co_name
         if caller == "note_owner" and self.before_note is not None:
-            assert self.before_note.wait(_STEP_WAIT), "取消一直没走完"
+            assert _wait_set(self.before_note), "取消一直没走完"
         self._lock.acquire()
         return self
 
@@ -619,7 +647,7 @@ class _SteppedLock:
             if self.cancel_entries == 2:
                 self.cancel_read_done.set()
                 if self.after_cancel_read is not None:
-                    assert self.after_cancel_read.wait(_STEP_WAIT), "试运行一直没过取会话那一步"
+                    assert _wait_set(self.after_cancel_read), "试运行一直没过取会话那一步"
         return False
 
 
@@ -644,7 +672,7 @@ def test_a_cancel_that_reads_the_owner_before_the_probe_records_it_is_still_seen
 
     def build(script, root_, entry, *, before_build=None, **kw):
         entered.set()
-        assert taking.wait(_STEP_WAIT)
+        assert _wait_set(taking)
 
         def gated(worker):
             try:
@@ -661,13 +689,13 @@ def test_a_cancel_that_reads_the_owner_before_the_probe_records_it_is_still_seen
     # 试运行在调 build 之前先看一次取消标志（probe.py 的 entry 循环），慢 runner 上取消先到，
     # 试运行就正确地提前退出、根本不进 build，checked 永远不置，取消端点里注入的等待 60 s 后冒成 500
     # （11-25 macOS run 45673762570）。那是测试没把它要的交错排出来，不是取消丢了。
-    assert entered.wait(_STEP_WAIT), "试运行一直没进到 build"
+    assert _wait_set(entered), "试运行一直没进到 build"
     assert (pj, "fig.py") in m._PROBES
     canceller = threading.Thread(
         target=lambda: done.update(cancel=_cancel_and_release(client, jittery_pool))
     )
     canceller.start()
-    assert lock.cancel_read_done.wait(_STEP_WAIT)
+    assert _wait_set(lock.cancel_read_done)
     taking.set()  # 取消已读完所有权（还没有）：现在才让试运行去取会话、记所有权、看标志
     canceller.join(_STEP_WAIT)
     th.join(_STEP_WAIT)
