@@ -3315,8 +3315,11 @@ def test_discard_logs_the_exact_path_when_the_tree_survives(tmp_path, monkeypatc
     base = w.base
 
     attempts: list = []
+    real_rmtree = shutil.rmtree
 
-    def never_deletable(path, ignore_errors=False, **_kw):
+    def never_deletable(path, ignore_errors=False, **kw):
+        if Path(path).name != base.name:  # 别的线程也在删自己的目录（项目副本的后台清理）
+            return real_rmtree(path, ignore_errors=ignore_errors, **kw)
         attempts.append(path)
         exc = PermissionError(13, "used by another process")
         exc.winerror = 32
