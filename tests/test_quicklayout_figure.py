@@ -1732,13 +1732,13 @@ def test_solo_ignores_rounding_but_does_not_undo_an_actual_edit():
         {"gid": "figure", "prop": "size_mm", "value": [150, 84.01]},
         {"gid": "axes_0", "prop": "position", "value": [0.0437, 0.0957, 0.9429, 0.8805]},
     ]
-    assert quicklayout._same_solo_placement(original, proposal, (150, 84.01))
-    assert not quicklayout._same_solo_placement([], proposal, (150, 84.01))
-    assert not quicklayout._same_solo_placement(
+    assert quicklayout._same_placement(original, proposal, (150, 84.01))
+    assert not quicklayout._same_placement([], proposal, (150, 84.01))
+    assert not quicklayout._same_placement(
         original, [*proposal, {"gid": "axes_0", "prop": "fontsize", "value": 8}], (150, 84.01)
     )
     proposal[1]["value"][2] += 0.001
-    assert not quicklayout._same_solo_placement(original, proposal, (150, 84.01))
+    assert not quicklayout._same_placement(original, proposal, (150, 84.01))
 
 
 @needs_worker
