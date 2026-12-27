@@ -5558,6 +5558,70 @@ def sample_profiles(table, numbers):
     return head, body, numbers[2:], tuple(units)
 
 
+def sparse_series(table, numbers):
+    """一项测量的两列各有采样点，共用位置和单位。只在这样的选区把双短横线视为空位。"""
+    if (
+        not 10 <= len(table) <= 5000
+        or len(table[0]) != 3
+        or numbers[-1] - numbers[0] + 1 != len(table)
+        or any(len(row) != 3 for row in table)
+    ):
+        return None
+    title, names, units, keys = ([c.strip() for c in row] for row in table[:4])
+    if any((*title[1:], names[2], units[2], keys[0])):
+        return None
+    labels = [title[0], *names[:2], *keys[1:]]
+    if (
+        any(
+            not c.isprintable() or len(c) > 64 or " · " in c or parse_cell(c)[0] != "text"
+            for c in labels
+        )
+        or names[0].casefold() == names[1].casefold()
+        or keys[1].casefold() == keys[2].casefold()
+        or any(
+            not re.fullmatch(r"[pnuµμmkMG]?(?:m|s|A|V|J|N|W|Pa|Hz|F|Ω|K|g|mol|T|C|H|L)", u)
+            for u in units[:2]
+        )
+    ):
+        return None
+    # 统计量、界限和拟合列不能被当作另一条原始测量。
+    special = r"(?i)(?:^|[\W_])(?:mean|median|avg|std|stdev|sd|se|sem|ci|cv|error|err|fit|fitted|model|lower|upper|min|max)(?:$|[\W_])"
+    if any(re.search(special, k) or re.search(r"[±]|均值|误差|拟合|置信", k) for k in keys[1:]):
+        return None
+    body = []
+    seen = [set(), set()]
+    padding = False
+    last = None
+    for row in table[4:]:
+        x, a, b = (c.strip() for c in row)
+        if x == "--" and a in ("", "--") and b in ("", "--"):
+            padding = True
+            continue
+        kind, v = parse_cell(x)
+        if padding or kind != "numeric" or (last is not None and v <= last):
+            return None
+        last = v
+        for j, c in enumerate((a, b)):
+            if parse_cell(c)[0] == "numeric":
+                seen[j].add(v)
+            elif c not in ("", "--"):
+                return None
+        body.append([x, "" if a == "--" else a, "" if b == "--" else b])
+    # 两列都有充足的自身观测、共同位置和独有位置。不能因一列零星缺失拆开普通误差表。
+    first, second = seen
+    if (
+        min(len(first), len(second)) < 5
+        or len(first & second) < 2
+        or not first - second
+        or not second - first
+        or not all(any(row[j].strip() == "--" for row in table[4 : 4 + len(body)]) for j in (1, 2))
+    ):
+        return None
+    xname, yname = (f"{n} ({u})" for n, u in zip(names[:2], units[:2]))
+    header = [xname, *(yname + " · " + k for k in keys[1:])]
+    return header, body, numbers[4 : 4 + len(body)], (title[0], xname, yname, *keys[1:])
+
+
 def panel_reading(table, numbers, merges, *, selected=False):
     """已由用户确定的一个面板或一整页，共用同一套结构与数值检查。"""
     if not table or len(numbers) != len(table):
@@ -5591,6 +5655,8 @@ def panel_reading(table, numbers, merges, *, selected=False):
         return ("treatments", *found)
     elif found := reported_means(table, numbers):
         return ("reported", *found)
+    elif selected and (found := sparse_series(table, numbers)):
+        return ("sparse_series", *found)
     elif selected and (found := treatment_rows(table, numbers, selected=True)):
         mode = "one_treatment" if len({r[0] for r in found[1]}) == 1 else "treatment_rows"
         return (mode, *found)
@@ -6088,7 +6154,7 @@ def _summarize_book(
             origins[0]
             if mode == "intervals"
             else nums[1]
-            if mode == "bin_counts"
+            if mode in ("bin_counts", "sparse_series")
             else nums[0]
             if mode in ("normalized", "profiles")
             else origins[0] - 1

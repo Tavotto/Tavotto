@@ -124,6 +124,7 @@ from .ai_data_figure import (
     sample_profiles,
     settle_percent_scale,
     signed_error_sources,
+    sparse_series,
     split_interval_cells,
     table_from_text,
     tag_columns,
@@ -2524,6 +2525,7 @@ RUNTIME_FUNCTIONS = (
     captioned_groups,
     kinetic_sections,
     sample_profiles,
+    sparse_series,
     panel_reading,
     picked_cells,
     clip_merges,
@@ -3564,6 +3566,13 @@ def _comparison_layer_lines(
     raise TemplateError("template_mark_unsupported", m)
 
 
+def _nested_markers(widths, count):
+    """同位置、同值的观测不用位移区分。空心圆和方框的内缘给前一层留出空隙。"""
+    stroke = min(widths, key=lambda w: abs(w - 0.75))
+    step = 2 * stroke + 0.5
+    return [("o", 3, 0), ("o", 3 + step, stroke), ("s", 3 + 2 * step, stroke)][:count]
+
+
 def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     is_xlsx = _is_xlsx(entry)
     lw = style["line_widths_pt"]
@@ -3645,11 +3654,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         f"PALETTE = {palette_of(recipe)!r}",
     ]
     if multi:
-        # 同一类别上数值相等时不挪动点。后两层为空心圆、空心方框，内缘给前一层留白。
-        stroke = min(lw, key=lambda w: abs(w - 0.75))
-        step = 2 * stroke + 0.5
-        symbols = [("o", 3, 0), ("o", 3 + step, stroke), ("s", 3 + 2 * step, stroke)]
-        L.append(f"RANK_MARKERS = {symbols[: len(recipe.y)]!r}")
+        L.append(f"RANK_MARKERS = {_nested_markers(lw, len(recipe.y))!r}")
     if recipe.signif:
         L.append("# 显著性标注（P 值由你填写，不是算出来的）：类别, 分组, 类别, 分组, 图上的文字")
         L.append(
@@ -3849,6 +3854,7 @@ def _trend_layer_lines(
     own_rows: bool = False,
     channels: bool = False,
     pooled: bool = False,
+    nested: bool = False,
 ) -> list[str]:
     m, s = layer.mark, layer.summary
     mid, thick = lw[min(1, len(lw) - 1)], lw[-1]
@@ -3861,6 +3867,13 @@ def _trend_layer_lines(
         # dots_apart 控制水平方向。汇总线下同一位置平均超过 16 个观测时，另按重复密度减小面积和不透明度。
         # 不做抽样、抖动或裁剪。面积至少 1 pt²、不透明度不低于 1/4，避免离群点消失。
         points = ["xs, ys = finite_pairs(*pool)", "if ys:"]
+        if nested:
+            return [
+                *points,
+                "    shape, diameter, stroke = SERIES_MARKERS[yi]",
+                "    ax.scatter(xs, ys, marker=shape, s=diameter**2, linewidths=stroke,",
+                f"               facecolors='none' if yi else color, edgecolors=color, label={lab})",
+            ]
         if pooled:
             points.append("    ink = min(1.0, 16 * len(set(xs)) / len(ys))")
             size = "max(1.0, 9 * ink), alpha=max(0.25, ink)"
@@ -3947,12 +3960,23 @@ def _trend_legend_handle_lines(
     width: float,
     draw: list[str] | None = None,
     linestyle: str = "-",
+    *,
+    nested: bool = False,
 ) -> list[str]:
     """趋势图图例里每个分组 / y 列的示意：有折线或散点时用 Line2D（颜色、线型、记号与画出来的线一致），
     只有带 / 误差线 / 拟合线之类时才退回色块（柱形、箱线图的 Patch 图例不在这里）。"""
     if not (with_line or with_points):
         return [
             "    handles = [Patch(facecolor=PALETTE[i % len(PALETTE)], label=name) for i, name in enumerate(keys)]"
+        ]
+    if nested:
+        return [
+            "    handles = [",
+            "        plt.Line2D([], [], marker=shape, markersize=diameter, linestyle='none',",
+            "                   color=PALETTE[i % len(PALETTE)], markeredgewidth=stroke,",
+            "                   markerfacecolor='none' if i else PALETTE[0], label=name)",
+            "        for i, (name, (shape, diameter, stroke)) in enumerate(zip(keys, SERIES_MARKERS))",
+            "    ]",
         ]
     if draw:  # 实测与拟合成对：图例照各自的画法
         return [
@@ -4144,6 +4168,18 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         quantity = conventions.shared_quantity(recipe.y)
         if quantity:
             ylabel, legend_names = _with_units(recipe.y, *quantity, entry.summary)
+    sparse = (
+        entry.summary.sections == "sparse_series"
+        and recipe.x == entry.summary.columns[0]
+        and tuple(recipe.y) == tuple(entry.summary.columns[1:])
+        and not recipe.group
+        and not recipe.panels
+        and not recipe.facet
+        and [layer.mark for layer in recipe.layers] == ["points"]
+    )
+    if sparse:
+        title, _xname, ylabel, *legend_names = entry.summary.section_details
+        L.append(f"SERIES_MARKERS = {_nested_markers(lw, len(recipe.y))!r}")
     legend_units = (
         replace(entry.summary, col_units={})
         if len(recipe.y) > 1 and ylabel and adf.shared_row_unit(recipe.y, entry.summary)
@@ -4323,6 +4359,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             recipe.convention == "survival",
             channels=channels,
             pooled=pooled,
+            nested=sparse,
         ):
             if recipe.unit and layer.summary != "none":  # 汇总按个体等权
                 line = re.sub(r"\bpool\b", "means", line)
@@ -4434,6 +4471,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        if pi == 0:",
             "            ax.set_ylabel(YLABEL)",
         ]
+    if sparse:
+        L.append(f"        ax.set_title({title!r})")
     if binned:
         # 标出实际区间而非伪造中点、等宽直方柱或折算密度。
         L += [
@@ -4510,7 +4549,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ),
         *([] if draw else _dots_line(with_line, with_points)),
         *_trend_legend_handle_lines(
-            with_line, with_points, mid_lw, draw, "--" if validation else "-"
+            with_line, with_points, mid_lw, draw, "--" if validation else "-", nested=sparse
         ),
         *(
             [

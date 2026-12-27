@@ -246,18 +246,29 @@ def _telling(found: list[dict], block: dict) -> list[str]:
 
 
 def _titled_panels(rows, numbers, merges, blocks):
-    """一整块里的几个并排面板。每个标题必须完整跨过自己的列，下面的列名相同，分隔列从头空到尾。"""
+    """一整块里的几个并排面板。标题跨过各自的列或各有可验证的测量布局，列名相同，分隔列从头空到尾。"""
     data = [b for b in blocks if b["data"]]
-    if not merges or len(data) != 1:
+    if len(data) != 1:
         return None
     parent = data[0]
     left, top, right, end = adf.region_bounds(parent["range"])
     # 标题之上可以有图号。只有两个位置需要检查，不在数据中间找切口。
-    spans = []
-    for title in (top, top + 1):
-        spans = sorted((a, b) for n, a, b in merges if n == title and a <= right and b >= left)
-        if spans:
-            break
+    if merges:
+        for title in (top, top + 1):
+            spans = sorted((a, b) for n, a, b in merges if n == title and a <= right and b >= left)
+            if spans:
+                break
+    else:
+        # 没有合并标题时，只有空列还不够。每一组都要独立满足量名、单位和错开采样的证据。
+        if not numbers or (top, end) != (numbers[0], numbers[-1]):
+            return None
+        title = top
+        spans = [(a, b - 1) for a, b in adf.same_spans(rows) or ()]
+        if not all(
+            b - a == 2 and adf.sparse_series([r[a : b + 1] for r in rows], numbers)
+            for a, b in spans
+        ):
+            return None
     if (
         not 2 <= len(spans) <= BLOCK_READINGS
         or spans[0][0] != left

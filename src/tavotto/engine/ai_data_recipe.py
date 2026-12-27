@@ -8193,7 +8193,11 @@ def _section_trends(profile, entry, confirmed, s):
     x, facet = s.columns[0], None
     recs = []
     quantities = {}
-    if s.sections == "followup":
+    if s.sections == "sparse_series":
+        options = list(s.columns[1:])
+        quantities[tuple(options)] = s.section_details[0]
+        recs.append(_recipe(entry, "scatter", "trend", [("points", "none", "main")], options, x=x))
+    elif s.sections == "followup":
         first, second, diff = s.section_details
         facet = s.columns[1]
         options = list(s.section_details)
@@ -8269,7 +8273,7 @@ def _section_views(profile, entry, confirmed, s, picks, hint, named) -> Candidat
         return _elapsed_distributions(profile, entry, confirmed, s)
     if s.sections in ("treatments", "reported"):
         return _summary_points(profile, entry, confirmed, s)
-    if s.sections in ("followup", "bin_counts", "intervals"):
+    if s.sections in ("followup", "bin_counts", "intervals", "sparse_series"):
         return _section_trends(profile, entry, confirmed, s)
     if s.sections in adf.GROUP_SECTIONS:
         return _section_comparisons(profile, entry, confirmed, s, picks)

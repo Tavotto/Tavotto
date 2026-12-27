@@ -1304,6 +1304,15 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         if empty is not None:
             out.append(_unplotted(values, n, *empty))
             continue
+        if (
+            values.sections == "sparse_series"
+            and recipe.family == "trend"
+            and recipe.why == "scatter"
+        ):
+            # 一条曲线在这一行缺点，另一条仍有数，不算整行漏画。两条都没数时按来源行报一次。
+            if not any(adf.parse_cell(row[idx[c]])[0] == "numeric" for c in recipe.y):
+                out.append(_unplotted(values, n, recipe.y[0], "y_missing"))
+            continue
         for yi, y in enumerate((*recipe.y, *((recipe.color,) if recipe.color else ()))):
             if y in covered:
                 continue
