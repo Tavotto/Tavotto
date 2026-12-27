@@ -4881,6 +4881,7 @@ def _serialize_figure(
     source_path_required: bool = True,
     figure_origin=None,
     saved_background_from: str | None = None,
+    session: tuple | None = None,
 ) -> Path | None:
     """让引擎按 `fmt` **直接序列化**一张图（matplotlib `savefig`，worker 侧）。
 
@@ -4911,6 +4912,7 @@ def _serialize_figure(
             if saved_background_from is not None
             else {}
         ),
+        **({"session": session} if session is not None else {}),
     )
     return rendered[0] if rendered is not None else None
 
@@ -5367,6 +5369,7 @@ def _serialize_figure_with_worker(
     transparent: bool = False,
     saved_background_from: str | None = None,
     session: tuple | None = None,
+    responses: list | None = None,
 ) -> tuple[Path, object, str] | None:
     """`_serialize_figure` 的本体：多回 `(路径, worker-like, 脚本)`——候选后端的执行侧源解析器要拿
     worker 装配回执（`engine/receipt`），旧调用方只取路径。"""
@@ -5380,7 +5383,7 @@ def _serialize_figure_with_worker(
             )
         worker, stem, script = origin_session.worker, origin_session.stem, origin_session.script
     elif session is not None:
-        worker, stem, script = session  # 一次性 worker（`_svg_replay_session`）
+        worker, stem, script = session  # EPS 重放的一次性 worker（`_replay_session`）
     elif include_svg or existing_only:
         existing = _existing_export_figure(
             rel_id,
@@ -5530,6 +5533,8 @@ def _serialize_figure_with_worker(
             done.add(rel_id)
     if resp is None:
         resp = dispatch(companion_args)
+    if responses is not None:
+        responses.append(resp)
     assert_expected_execution()
     if (
         "saved_background_from" in companion_args
@@ -6006,24 +6011,151 @@ def _execution_source(
     return frozen
 
 
-_SVG_REPLAY_LOCK = threading.Lock()
+#: 一次性重放（SVG 配对与 EPS 共用）全局同一时刻最多一个：从起 worker 到关掉它都持着这把锁。
+_REPLAY_LOCK = threading.Lock()
 
 
-def _svg_replay_may_run(root: str, script: str, asset_id: str) -> bool:
-    """只替 safe 档的 Python 起一次性重放：`.r`、用户终端里画的 native 图、样式事务待恢复的不起。"""
+def _replay_may_run(root: str, script: str, asset_ids: list[str]) -> bool:
+    """一次性重放能不能替用户跑这个脚本——SVG 与 EPS、runtime 素材与磁盘原件同一道检查。
+
+    只跑 safe 档的 Python：`.r` 不交给 Python worker；描述符记着 native 的图（用户自己终端里画的，
+    ADR 0021；与渲染路由同一个出处 `enginesession.profile_of`）绝不替用户执行；源码样式事务待恢复时不跑。
+    """
     return (
         Path(script).suffix.lower() != ".r"
-        and engine_enginesession.profile_of(root, asset_id) == engine_enginesession.PROFILE_SAFE
+        and all(
+            engine_enginesession.profile_of(root, asset_id) == engine_enginesession.PROFILE_SAFE
+            for asset_id in asset_ids
+        )
         and not engine_scriptstyle.pending(Path(root), script)
     )
 
 
-@contextlib.contextmanager
-def _svg_replay_session(job, rel_id: str, artifact_source=None):
-    """起一个**一次性** worker 跑一遍脚本，回 `(worker, stem, script)`；不该跑的回 `None`。
+def _replay_file_state(path: Path):
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    return stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
-    一次性 worker 不进池、不登记执行账本：不挤掉用户开着的图，也不让同一脚本别的面板保存的版本失效。
-    作业取消时当场硬杀。
+
+class _ReplayHolder:
+    """一个导出作业手里的那一个一次性 worker。
+
+    复用键 = 项目 + 脚本 + 入口 + 运行配置 + 素材来源身份；键变了、脚本或数据变了、进程没了，
+    就关掉旧的另起。脚本跑不成的那次也记着：依赖没变就不为下一张图再跑一遍。
+    """
+
+    def __init__(self) -> None:
+        self.key = None
+        self.worker = None
+        self.stamp = None  # {相对路径: 文件状态}；None = 核不了依赖，不复用
+        self.failed: dict = {}
+        self._done = None
+
+    def close(self) -> None:
+        worker, self.worker, self.key, self.stamp = self.worker, None, None, None
+        if worker is None:
+            return
+        try:
+            self._done.set()
+            engine_pool.discard(worker)
+        finally:
+            _REPLAY_LOCK.release()
+
+    def take(self, job, key, root: str, script: str, spawn):
+        """回一个已经跑完脚本的 worker。"""
+        base = Path(root)
+        script_rel = engine_figcapture.normalize_relative_script(script)
+        if key in self.failed:
+            state, error = self.failed[key]
+            if state == _replay_file_state(base / script_rel):
+                raise error
+            del self.failed[key]
+        if (
+            self.worker is not None
+            and self.key == key
+            and self.stamp is not None
+            and self.worker.alive()
+            and all(_replay_file_state(base / rel) == v for rel, v in self.stamp.items())
+        ):
+            return self.worker
+        self.close()
+        while not _REPLAY_LOCK.acquire(timeout=0.2):
+            job.check_cancelled()
+        try:
+            job.check_cancelled()
+            before = _replay_file_state(base / script_rel)
+            worker = spawn()
+        except BaseException:
+            _REPLAY_LOCK.release()
+            raise
+        done = threading.Event()
+
+        def kill_on_cancel():
+            # 进程可能正在拉起：`force_kill` 打在还没起来的进程上是空操作，所以一直补杀到关掉为止
+            while not done.wait(0.2):
+                if job.cancelled:
+                    worker.force_kill()
+
+        self.worker, self.key, self._done = worker, key, done
+        try:
+            threading.Thread(target=kill_on_cancel, daemon=True).start()
+            worker.ensure_built()
+        except BaseException as exc:
+            self.close()
+            if isinstance(exc, engine_pool.WorkerError) and not job.cancelled:
+                self.failed[key] = (before, exc)
+            raise
+        self.stamp = self._dependencies(worker, base, script, script_rel, before)
+        return worker
+
+    @staticmethod
+    def _dependencies(worker, base: Path, script: str, script_rel: str, before):
+        """这次运行依赖的文件此刻的状态。运行途中就变过（对不上 worker 自报的摘要）回 None。"""
+        try:
+            receipt = _execution_receipt(worker, script)
+            observed = receipt.observed_files()
+            paths = {script_rel, *observed, *((receipt.binding or {}).get("expected") or {})}
+            stamp = {rel: _replay_file_state(base / rel) for rel in paths}
+            for rel, digest in observed.items():
+                if digest and hashlib.sha256((base / rel).read_bytes()).hexdigest() != digest:
+                    return None
+        except (OSError, ValueError) as exc:
+            LOG.info("replay dependencies unreadable: %s: %s", script, exc)
+            return None
+        return stamp if stamp[script_rel] == before else None
+
+
+_JOB_REPLAY: contextvars.ContextVar[_ReplayHolder | None] = contextvars.ContextVar(
+    "tavotto_job_replay", default=None
+)
+
+
+@contextlib.contextmanager
+def _replay_scope():
+    """导出作业的一次性 worker 活到这里为止：作业结束、失败、取消都关掉。嵌套时沿用外层那个。"""
+    holder = _JOB_REPLAY.get()
+    if holder is not None:
+        yield holder
+        return
+    holder = _ReplayHolder()
+    token = _JOB_REPLAY.set(holder)
+    try:
+        yield holder
+    finally:
+        _JOB_REPLAY.reset(token)
+        holder.close()
+
+
+@contextlib.contextmanager
+def _replay_session(job, rel_id: str, artifact_source=None):
+    """一次性 worker 跑过脚本之后回 `(worker, stem, script)`；不该跑的回 `None`。
+
+    解释器、沙盒、运行配置与进图时的 safe 渲染同一套（`_resolve_engine_worker` 的判据）；native
+    图是用户自己终端里的进程（ADR 0021），这里绝不替它执行。一次性 worker 不进池、不登记执行账本：
+    不挤掉用户开着的图，也不让同一脚本别的面板保存的版本失效。同一作业里同一复用键只跑一遍脚本，
+    各张图的修改由 worker 按 stem 全量应用（与池里的热会话同一套）。
     """
     root = str(require_project())
     runtime = engine_runtimeasset.is_runtime_id(rel_id)
@@ -6036,46 +6168,44 @@ def _svg_replay_session(job, rel_id: str, artifact_source=None):
         yield None
         return
     run = None if runtime else _disk_panel_run(info["script"])
-    asset_id = (
-        rel_id
+    # 磁盘原件自己没有档位记录：看同一张图（脚本 + stem，含当前运行配置那份）的物化描述符
+    asset_ids = (
+        [rel_id]
         if runtime
-        else engine_figcapture.runtime_asset_id(
-            info["script"], stem, run.config_id if run is not None else ""
-        )
+        else [
+            engine_figcapture.runtime_asset_id(info["script"], stem, config)
+            for config in ("", run.config_id if run is not None else "")
+        ]
     )
-    if not _svg_replay_may_run(root, info["script"], asset_id):
+    if not _replay_may_run(root, info["script"], asset_ids):
         yield None
         return
     if runtime:
         run = engine_runtimeasset.run_selection(root, info)
-    while not _SVG_REPLAY_LOCK.acquire(timeout=0.2):
-        job.check_cancelled()
-    try:
-        job.check_cancelled()
-        worker = engine_pool.one_shot(
-            info["script"],
+    key = (
+        root,
+        str(info["script"]),
+        str(info["entry"]),
+        run.key if run is not None else "",
+        json.dumps(artifact_source, sort_keys=True, default=str),
+    )
+    with _replay_scope() as holder:
+        worker = holder.take(
+            job,
+            key,
             root,
-            info["entry"],
-            **({"run": run} if run is not None else {}),
-            **_artifact_kwargs(artifact_source),
+            str(info["script"]),
+            lambda: engine_pool.one_shot(
+                info["script"],
+                root,
+                info["entry"],
+                **({"run": run} if run is not None else {}),
+                **_artifact_kwargs(artifact_source),
+            ),
         )
-        done = threading.Event()
-
-        def kill_on_cancel():
-            while not done.wait(0.2):
-                if job.cancelled:
-                    worker.force_kill()
-
-        try:
-            threading.Thread(target=kill_on_cancel, daemon=True).start()
-            worker.ensure_built()
-            _admit_artifact(worker, stem, artifact_source)
-            yield worker, stem, str(info["script"])
-        finally:
-            done.set()
-            engine_pool.discard(worker)
-    finally:
-        _SVG_REPLAY_LOCK.release()
+        job.check_cancelled()
+        _admit_artifact(worker, stem, artifact_source)
+        yield worker, stem, str(info["script"])
 
 
 def _execution_source_for_formats(
@@ -6130,7 +6260,7 @@ def _execution_source_for_formats(
     rel_id = str(obj.get("id", ""))
     if engine_exportreq.FORMAT_EPS not in formats:
         try:
-            with _svg_replay_session(job, rel_id, kwargs.get("artifact_source")) as session:
+            with _replay_session(job, rel_id, kwargs.get("artifact_source")) as session:
                 if session is not None:
                     receipt_id = _execution_receipt(session[0], session[2]).receipt_id
                     return draw(True, session=session, expect_receipt_id=receipt_id)
@@ -7666,7 +7796,9 @@ def _export_produce_original_annotated(
         else:
             captured = execution_sources.get(src.figure_id)
             if (
-                (formats or disk_figure is not None)
+                formats
+                and disk_figure is None
+                and src.figure_snapshot is None
                 and captured is None
                 and disk_receipt_id is None
                 and Path(src.figure_id).suffix.lower() not in SVG_EXT
@@ -7676,7 +7808,7 @@ def _export_produce_original_annotated(
                     engine_exportjob.Produced(
                         format=engine_exportreq.FORMAT_EPS,
                         error_code="eps_needs_live_figure"
-                        if rerender_ids or disk_figure is not None
+                        if rerender_ids
                         else "eps_source_unverified",
                         error_params={"figure": src.figure_id},
                     )
@@ -8583,7 +8715,13 @@ def _export_produce_original(
         tmp = tmp_dir / f"out.{fmt}"
         try:
             if fmt == engine_exportreq.FORMAT_EPS:
-                if execution_receipt_id is None and _has_runnable_script(src.figure_id):
+                if (
+                    execution_receipt_id is None
+                    # 有原件或保存版本可对照的，交给下面重放核对
+                    and disk_figure is None
+                    and src.figure_snapshot is None
+                    and _has_runnable_script(src.figure_id)
+                ):
                     produced.append(
                         engine_exportjob.Produced(
                             format=fmt,
@@ -8696,7 +8834,11 @@ def _export_produce_original(
                         else _honoured_background(req, fmt),
                     )
                 )
-        except (engine_exportreq.ExportRequestError, engine_artifactcontext.ArtifactContextError):
+        except (
+            engine_exportreq.ExportRequestError,
+            engine_artifactcontext.ArtifactContextError,
+            engine_exportjob.Cancelled,
+        ):
             raise
         except Exception as exc:  # noqa: BLE001
             LOG.warning("原图导出 %s 失败: %s", fmt, exc)
@@ -8822,7 +8964,7 @@ def _disk_eps_execution_id(rel_id, artifact_sources):
     return _execution_receipt(worker, script).receipt_id
 
 
-def _verify_disk_figure(frozen, dpi, tmp_dir, artifact_source, receipt_id):
+def _verify_disk_figure(frozen, dpi, tmp_dir, artifact_source, receipt_id, *, session=None):
     """Only a Figure reproducing the selected original can supply EPS or a transparent redraw.
 
     Compare the full, uncropped source before applying any panel transforms.
@@ -8853,6 +8995,7 @@ def _verify_disk_figure(frozen, dpi, tmp_dir, artifact_source, receipt_id):
         saved_background_from=kind,
         expect_receipt_id=receipt_id,
         **_artifact_kwargs(artifact_source),
+        **({"session": session} if session is not None else {}),
     )
     if candidate is None:
         raise FigureIdentityChanged(rel_id)
@@ -8889,6 +9032,8 @@ def _produce_original_eps(
     expect_receipt_id: str | None = None,
     figure_origin=None,
     disk_figure=None,
+    svg_witness: bytes | None = None,
+    live_pinned: bool = False,
 ):
     """`scope=original` 的 EPS：由 worker 的 matplotlib 直接序列化（ADR 0046）。
 
@@ -8896,63 +9041,92 @@ def _produce_original_eps(
     脚本（或它是 runtime 素材）。没有就如实报 `eps_needs_script`，别的格式照常
     交付。尺寸事实从 EPS 自己的 `%%BoundingBox` 读（`engine/epsfile`），不拿
     请求里的 mm 数冒充测量值。
+
+    活 Figure 不在（或已不是要的那一次执行）时，只要手里有能对照的依据——保存版本
+    （`figure_snapshot`）、磁盘原件（`disk_figure`）或字节绑定的存档 SVG（`svg_witness`）——
+    就另起一次性 worker 重放并核对，同一幅画才出 EPS（`_replay_original_eps`）。
+
+    例外：作业开头已经锁定了那一次执行的活 Figure（`live_pinned`；磁盘原件凡带 `expect_receipt_id`
+    的都是），途中它被换掉（重跑、脚本登记消失）就如实失败，不另跑一遍顶上。
     """
     if src.figure_snapshot is not None:
         existing_only = True
         expect_receipt_id = src.figure_snapshot["receiptId"]
+    elif disk_figure is not None and expect_receipt_id is not None:
+        live_pinned = True
+    failure = {"figure": src.figure_id}
     try:
-        if disk_figure is not None:
-            if expect_receipt_id is None:
-                return engine_exportjob.Produced(
-                    format=engine_exportreq.FORMAT_EPS,
-                    error_code="eps_needs_script",
-                    error_params={"figure": src.figure_id},
-                )
-            _verify_disk_figure(disk_figure, dpi, tmp_dir, artifact_source, expect_receipt_id)
-        path = _serialize_figure(
-            src.figure_id,
-            src.overrides,
-            "eps",
-            dpi,
-            job.warnings,
-            tmp_dir,
-            **_artifact_kwargs(artifact_source),
-            **(
-                {"saved_background_from": disk_figure.artifact.kind}
-                if disk_figure is not None
-                else {}
-            ),
-            **({"existing_only": True} if existing_only else {}),
-            **({"expect_receipt_id": expect_receipt_id} if expect_receipt_id else {}),
-            **({"figure_origin": figure_origin} if figure_origin is not None else {}),
-        )
+        path = None
+        if disk_figure is None or expect_receipt_id is not None:
+            if disk_figure is not None:
+                _verify_disk_figure(disk_figure, dpi, tmp_dir, artifact_source, expect_receipt_id)
+            path = _serialize_figure(
+                src.figure_id,
+                src.overrides,
+                "eps",
+                dpi,
+                job.warnings,
+                tmp_dir,
+                **_artifact_kwargs(artifact_source),
+                **(
+                    {"saved_background_from": disk_figure.artifact.kind}
+                    if disk_figure is not None
+                    else {}
+                ),
+                **({"existing_only": True} if existing_only else {}),
+                **({"expect_receipt_id": expect_receipt_id} if expect_receipt_id else {}),
+                **({"figure_origin": figure_origin} if figure_origin is not None else {}),
+            )
     except engine_pool.WorkerError as exc:
         if exc.code != engine_figcapture.EpsBackgroundUnsupported.code:
             raise
         return engine_exportjob.Produced(
             format=engine_exportreq.FORMAT_EPS,
             error_code="eps_background_unsupported",
-            error_params={"figure": src.figure_id},
+            error_params=failure,
         )
     except (FigureIdentityChanged, NotFound) as exc:
         if isinstance(exc, NotFound) and disk_figure is None:
             raise
         # The disk image has already been captured. A vanished script can
         # invalidate EPS, but cannot invalidate the other formats.
-        return engine_exportjob.Produced(
+        result = engine_exportjob.Produced(
             format=engine_exportreq.FORMAT_EPS,
             error_code="eps_source_unverified",
-            error_params={"figure": src.figure_id},
+            error_params=failure,
         )
-    if path is None or not path.is_file():
+        if live_pinned:
+            return result
+    else:
+        if path is not None and path.is_file():
+            return _original_eps_result(path, disk_figure)
         # `existing_only` 下 `None` 有两种成因：没有脚本，或脚本在但没有活 Figure（冷 worker）。
         # 后者不是「没有脚本」——文案要让用户知道先打开这张图（A3b）
-        cold = existing_only and _has_runnable_script(src.figure_id)
-        return engine_exportjob.Produced(
+        cold = (existing_only or disk_figure is not None) and _has_runnable_script(src.figure_id)
+        result = engine_exportjob.Produced(
             format=engine_exportreq.FORMAT_EPS,
             error_code="eps_needs_live_figure" if cold else "eps_needs_script",
-            error_params={"figure": src.figure_id},
+            error_params=failure,
         )
+    has_witness = (
+        src.figure_snapshot is not None or disk_figure is not None or svg_witness is not None
+    )
+    if figure_origin is None and has_witness and result.error_code != "eps_needs_script":
+        replayed = _replay_original_eps(
+            job,
+            src,
+            dpi,
+            tmp_dir,
+            artifact_source=artifact_source,
+            disk_figure=disk_figure,
+            svg_witness=svg_witness,
+        )
+        if replayed is not None:
+            return replayed
+    return result
+
+
+def _original_eps_result(path: Path, disk_figure=None):
     bbox = engine_epsfile.bounding_box_pt(path)
     return engine_exportjob.Produced(
         format=engine_exportreq.FORMAT_EPS,
@@ -8966,6 +9140,138 @@ def _produce_original_eps(
         if disk_figure is not None
         else None,
     )
+
+
+def _replay_original_eps(
+    job, src, dpi: int, tmp_dir: Path, *, artifact_source, disk_figure, svg_witness
+):
+    """重放脚本 + 存档的修改，核对是同一幅画之后出 EPS。
+
+    核对沿用现成的判据：保存版本走归档出处冷回放那一道（`_verify_replayed_figure_pair`），磁盘原件走
+    `_verify_disk_figure`，SVG 素材比抹平日期 / 随机 id 后的摘要。回 `None` = 没法起（或不该起），
+    调用方保留原来的失败原因；画出来不一样回 `eps_source_unverified`。只影响 EPS 这一项。
+    """
+    from .rendercore import sources as rc_sources, svgcheck
+
+    failure = {"figure": src.figure_id}
+    mismatch = engine_exportjob.Produced(
+        format=engine_exportreq.FORMAT_EPS,
+        error_code="eps_source_unverified",
+        error_params=failure,
+    )
+    work = Path(tmp_dir) / f"eps-replay-{uuid.uuid4().hex[:8]}"
+    work.mkdir(parents=True)
+    try:
+        record = None
+        if src.figure_snapshot is not None:
+            # 依据先读到手再决定要不要跑脚本：保存版本读不出 / 不是 safe 档画的，就不跑
+            saved = _load_svg_snapshot(
+                src.figure_id,
+                src.overrides,
+                work,
+                reference=src.figure_snapshot,
+                **_png_redraw_binding(artifact_source),
+            )
+            if saved is None or saved.receipt.get("profile") != engine_enginesession.PROFILE_SAFE:
+                return None
+            record = {
+                "pdf": rc_sources.read_frozen(saved),
+                "svg": rc_sources.read_frozen(saved.svg_representation()),
+            }
+        with _replay_session(job, src.figure_id, artifact_source) as session:
+            if session is None:
+                return None
+            receipt_id = _execution_receipt(session[0], session[2]).receipt_id
+            responses: list = []
+
+            def paired_draw() -> Path:
+                return _serialize_figure_with_worker(
+                    src.figure_id,
+                    src.overrides,
+                    "pdf",
+                    engine_exportreq.PPI_DEFAULT,
+                    None,
+                    work,
+                    **_artifact_kwargs(artifact_source),
+                    include_svg=True,
+                    snapshot_only=True,
+                    existing_only=True,
+                    expect_receipt_id=receipt_id,
+                    session=session,
+                    responses=responses,
+                )[0]
+
+            if record is not None or svg_witness is not None:
+                pdf = Path(paired_draw())
+                svg = pdf.with_suffix(".svg")
+                if record is not None:
+                    _verify_replayed_figure_pair(
+                        SimpleNamespace(path=pdf, svg=SimpleNamespace(path=svg)), record
+                    )
+                elif svgcheck.canonical_digest(svg.read_bytes()) != svgcheck.canonical_digest(
+                    svg_witness
+                ):
+                    return mismatch
+            else:
+                _verify_disk_figure(
+                    disk_figure, dpi, work, artifact_source, receipt_id, session=session
+                )
+                # 磁盘原件的核对不带存档修改，回调资格另用带修改的一次绘制取
+                svg = Path(paired_draw()).with_suffix(".svg")
+            # 写进 EPS 的是**另一次**绘制：只算值的用户回调（刻度 formatter / locator）有状态或认输出格式时，
+            # 核对那次对得上也不代表 EPS 里一样。按独立多次绘制的完整阻断（`svg_strict_blocker`）拒掉
+            reply = responses[-1]
+            if reply.get("svg_strict_blocker"):
+                return mismatch
+            # 只有明确通过才放行：SVG 那一路失败或回应里没有配对字段时 `svg_strict_blocker` 也不在，
+            # 那是「没查成」，不是「查过没问题」
+            if not (
+                (reply.get("svg") or {}).get("path") == str(svg)
+                and not reply.get("svg_error")
+                and reply.get("svg_pairing")
+                and svg.is_file()
+            ):
+                return None
+            job.check_cancelled()
+            path = _serialize_figure(
+                src.figure_id,
+                src.overrides,
+                "eps",
+                dpi,
+                job.warnings,
+                work,
+                **_artifact_kwargs(artifact_source),
+                existing_only=True,
+                expect_receipt_id=receipt_id,
+                session=session,
+                **(
+                    {"saved_background_from": disk_figure.artifact.kind}
+                    if disk_figure is not None
+                    else {}
+                ),
+            )
+        if path is None or not path.is_file():
+            return None
+        return _original_eps_result(path, disk_figure)
+    except (FigureIdentityChanged, _FigureOriginError) as exc:
+        LOG.info("EPS replay does not reproduce the saved Figure: %s", exc)
+        return mismatch
+    except engine_exportjob.Cancelled:
+        raise
+    except engine_pool.WorkerError as exc:
+        job.check_cancelled()  # 取消时硬杀出来的错误不是这张图的错
+        if exc.code == engine_figcapture.EpsBackgroundUnsupported.code:
+            return engine_exportjob.Produced(
+                format=engine_exportreq.FORMAT_EPS,
+                error_code="eps_background_unsupported",
+                error_params=failure,
+            )
+        LOG.warning("EPS replay failed: %s: %s", src.figure_id, exc)
+        return None
+    except Exception as exc:  # noqa: BLE001 — 重放起不来只能让 EPS 这一项失败，不连累别的格式
+        job.check_cancelled()
+        LOG.warning("EPS replay failed: %s: %s", src.figure_id, exc)
+        return None
 
 
 #: 这一遍导出是不是「位图用的透明那一遍」（QA 1207 P1-5）：真的在脚本里把 figure / axes 底色去掉再出中间 PDF。
@@ -9146,8 +9452,10 @@ def _has_runnable_script(rel_id: str) -> bool:
     return _disk_panel_rel(rel_id)[1] is not None
 
 
-def _svg_asset_binding(src, tmp_dir: Path) -> tuple[str, str] | None:
-    """SVG 素材的活 Figure 是否被证明出自这份文件的字节：是则回 `(被绑定的 sha256, 绑定时那次执行的回执 id)`，否则 `None`。
+def _svg_asset_binding(src, tmp_dir: Path) -> tuple[str, str, bytes | None] | None:
+    """SVG 素材的活 Figure 是否被证明出自这份文件的字节：是则回
+    `(被绑定的 sha256, 绑定时那次执行的回执 id, 那次执行归档的 SVG)`，否则 `None`。
+    归档 SVG 只在 safe 档画的时候带（没有活 Figure 时据它重放核对）。
 
     回执 id 钉的是「哪一次 build 的活 Figure」：之后拿到 worker 要再核它（`expect_receipt_id`），
     期间重跑过就不能把新 Figure 画的 EPS 挂上旧绑定的基准。
@@ -9164,21 +9472,30 @@ def _svg_asset_binding(src, tmp_dir: Path) -> tuple[str, str] | None:
     if saved is None or not saved.svg_source_sha256:
         return None
     receipt_id = (saved.receipt or {}).get("receipt_id")
-    return (saved.svg_source_sha256, receipt_id) if receipt_id else None
+    if not receipt_id:
+        return None
+    archived = None
+    if saved.svg is not None and saved.receipt.get("profile") == engine_enginesession.PROFILE_SAFE:
+        archived = rc_sources.read_frozen(saved.svg)  # 静态 SVG 源另带的那份归档配对
+    return saved.svg_source_sha256, receipt_id, archived
 
 
 def _produce_svg_asset_eps(job, src, dpi: int, tmp_dir: Path, *, artifact_source=None):
     """SVG 素材（原图范围、无编辑）的 EPS：只在活 Figure 被证明出自这份文件时才给。
 
     顺序：没有脚本 → `eps_needs_script`；有脚本但无字节绑定的证明 → `eps_source_unverified`
-    （**不碰 worker、不重跑脚本**）；有证明但没有活 Figure → `eps_needs_live_figure`（`existing_only`，
-    同样不启动 worker）。给出的 EPS 带 `redraw` 基准，由 `enforce_one_basis` 与 SVG 的基准对质。
+    （**不碰 worker、不重跑脚本**）；有证明但没有活 Figure → 重放并核对与归档 SVG 是同一幅画
+    （`_replay_original_eps`）。给出的 EPS 带 `redraw` 基准，由 `enforce_one_basis` 与 SVG 的基准对质。
     """
     failure = {"figure": src.figure_id}
     if not _has_runnable_script(src.figure_id):
         return engine_exportjob.Produced(
             format=engine_exportreq.FORMAT_EPS, error_code="eps_needs_script", error_params=failure
         )
+    # 绑定核对之前先记下此刻的活执行：它就是绑定的那一次时，途中被换掉不许另跑一遍顶上
+    live_at_start = _disk_eps_execution_id(
+        src.figure_id, {src.figure_id: artifact_source} if artifact_source is not None else {}
+    )
     bound = _svg_asset_binding(src, tmp_dir)
     if bound is None:
         return engine_exportjob.Produced(
@@ -9186,7 +9503,7 @@ def _produce_svg_asset_eps(job, src, dpi: int, tmp_dir: Path, *, artifact_source
             error_code="eps_source_unverified",
             error_params=failure,
         )
-    bound_sha, bound_receipt_id = bound
+    bound_sha, bound_receipt_id, archived_svg = bound
     try:
         result = _produce_original_eps(
             job,
@@ -9196,6 +9513,8 @@ def _produce_svg_asset_eps(job, src, dpi: int, tmp_dir: Path, *, artifact_source
             artifact_source=artifact_source,
             existing_only=True,
             expect_receipt_id=bound_receipt_id,
+            svg_witness=archived_svg,
+            live_pinned=live_at_start == bound_receipt_id,
         )
     except FigureIdentityChanged:
         # 绑定核过之后又重跑了：现在的活 Figure 没被证明出自这份文件，不挂旧基准
@@ -9523,14 +9842,15 @@ def _export_produce(job, tmp_dir: Path, *, artifact_sources=None) -> list:
     for context in (artifact_sources or {}).values():
         _assert_artifact_current(context)
     pdfbackend.selected()  # 退役 / 写错的后端名在这里就报错（BackendSelectionError），不进作业再说
-    if (
-        job.request.merge_pdf is None
-        and not _TRANSPARENT_FIGURE.get()
-        and _wants_transparent_figure(job.request)
-        and _transparent_figure_applies(job.request)
-    ):
-        return _export_produce_transparent_pass(job, tmp_dir, artifact_sources=artifact_sources)
-    return _export_produce_plain(job, tmp_dir, artifact_sources=artifact_sources)
+    with _replay_scope():
+        if (
+            job.request.merge_pdf is None
+            and not _TRANSPARENT_FIGURE.get()
+            and _wants_transparent_figure(job.request)
+            and _transparent_figure_applies(job.request)
+        ):
+            return _export_produce_transparent_pass(job, tmp_dir, artifact_sources=artifact_sources)
+        return _export_produce_plain(job, tmp_dir, artifact_sources=artifact_sources)
 
 
 def _transparent_figure_applies(req) -> bool:
