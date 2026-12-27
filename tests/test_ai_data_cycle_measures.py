@@ -31,9 +31,9 @@ def test_pooled_time_summaries_keep_measurements_separate(tmp_path):
     rows = observations()
     s = read(book(tmp_path, rows))
     items = _proposed_items(tmp_path)
-    assert [i["values"]["y"] for i in items] == [[c] for c in s.columns[1:-1]]
+    assert [i["values"]["y"] for i in items] == [[c] for c in s.columns[1:]]
     # 趋势图中的空格不补点，按实际画出的点数核对。
-    assert [i["facts"]["drawn"] for i in items] == [40, 39, 40, 40]
+    assert [i["facts"]["drawn"] for i in items] == [40, 39, 40, 40, 40]
     for item in items:
         assert item["title_code"] == "line_band" and item["values"]["x"] == "Week"
         assert not item["values"].get("group") and not item["values"].get("unit")
@@ -83,3 +83,30 @@ def test_split_only_with_compatible_repeated_time_coordinates(tmp_path, change):
     elif change == "text":
         rows[3][1] = "BDL"
     assert not recipe._cycle_measures(read(book(tmp_path, rows)))
+
+
+@pytest.mark.parametrize("levels", [(25, 60), (25, 25, 60, 60)])
+@pytest.mark.parametrize("jitter", [0.0, 0.2])
+def test_cycles_run_under_different_conditions_are_never_averaged(tmp_path, levels, jitter):
+    rows = [["Time (h)", "Temp (°C)", "Conc (mM)"]]
+    for k, level in enumerate(levels):
+        rows += [
+            [t, level + jitter * (t % 2), (t + 1) * (1 if level == 25 else 3) + k / 10]
+            for t in range(6)
+        ]
+    s = read(book(tmp_path, rows))
+    assert not recipe._cycle_measures(s)
+    for item in _proposed_items(tmp_path):
+        y = item["values"]["y"]
+        assert "Conc (mM)" not in y or item["values"].get("group"), item
+
+
+def test_a_reading_without_a_unit_gets_its_own_band(tmp_path):
+    rows = [["Time (h)", "pH", "Product (mM)", "OD600"]]
+    for c in (0, 1):
+        rows += [
+            [t, 7 - t / 10 - c * 0.4, (t + 1) * (1 + c * 2), (t + 1) * (1 + c) / 10]
+            for t in range(6)
+        ]
+    book(tmp_path, rows)
+    assert [i["values"]["y"] for i in _proposed_items(tmp_path)] == [[c] for c in rows[0][1:]]

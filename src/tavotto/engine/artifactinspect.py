@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 from typing import Callable
 
@@ -65,6 +66,29 @@ def normalize_worker_svg(path: Path, expected: dict | None = None) -> None:
         normalized = repaired
     if normalized != data:
         Path(path).write_bytes(normalized)
+
+
+_SVG_DATE = re.compile(rb"<dc:date>[^<]*</dc:date>")
+#: matplotlib `_make_id`：类型前缀 + 10 位十六进制；没设 `svg.hashsalt` 时每写一次都换
+_SVG_RANDOM_ID = re.compile(rb'(\bid="|url\(#|href="#)([^"()#\s]*?)([0-9a-f]{10})(?=["\)])')
+
+
+def same_worker_svg(first: bytes, second: bytes) -> bool:
+    """两份 matplotlib path 版 SVG 是不是同一幅画：除写出时间与随机编号外逐字节相同。
+
+    编号按首次出现的次序对应，只认 `id` / `url(#…)` / `href="#…"` 三处，正文、坐标、颜色一概不动。
+    宁可把同一幅画判成不同，也不把两幅不同的画判成相同。"""
+
+    def canonical(data: bytes) -> bytes:
+        seen: dict[bytes, bytes] = {}
+
+        def rename(match):
+            token = seen.setdefault(match[3], b"~%d" % len(seen))
+            return match[1] + match[2] + token
+
+        return _SVG_RANDOM_ID.sub(rename, _SVG_DATE.sub(b"<dc:date/>", data, count=1))
+
+    return canonical(first) == canonical(second)
 
 
 def normalize_worker_pdf(path: Path) -> int:

@@ -210,7 +210,7 @@ export function DataPanel() {
               <button
                 data-data-toggle-frequency
                 type="button"
-                className={CAPSULE}
+                className={`${CAPSULE} ml-2`}
                 disabled={busy}
                 onClick={() => useDataFigureStore.getState().select(original ? { ...selected, region: original } : sheetRefOf(selected))}
               >

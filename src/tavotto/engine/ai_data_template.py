@@ -58,8 +58,12 @@ from .ai_data_figure import (
     SemicolonCell,
     SurveyPart,
     UnscaledCell,
+    _channel_names,
+    _numbered_axes,
     _percent_tagged_columns,
     _region_column,
+    _register_column,
+    _survey_columns,
     _tagged,
     _tagged_table,
     _trim_tail,
@@ -74,9 +78,12 @@ from .ai_data_figure import (
     bin_error_names,
     captioned_groups,
     channel_table,
+    checked_described,
     checked_stats,
     clip_merges,
+    clock_columns,
     clock_table,
+    col_letter,
     cut_tail,
     date_number,
     delimited_records,
@@ -85,6 +92,7 @@ from .ai_data_figure import (
     fill_header,
     followup_intervals,
     frequency_table,
+    header_cells,
     interval_cell_patterns,
     interval_profiles,
     invalid_log_axis,
@@ -98,6 +106,7 @@ from .ai_data_figure import (
     nameless_tail,
     nested_replicates,
     normalized_readings,
+    outside_region,
     paired_clock_table,
     paired_curves,
     panel_reading,
@@ -125,6 +134,7 @@ from .ai_data_figure import (
     settle_percent_scale,
     signed_error_sources,
     split_interval_cells,
+    summary_label,
     table_from_text,
     tag_columns,
     text_grid,
@@ -179,7 +189,7 @@ def read_delimited(path, delimiter, header_row=None, units_row=False, no_header=
     return header, rows
 
 
-def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region=None):
+def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region=None, guard=None):
     """XLSX 一张表 → `(表头, 数据行)`：读法就是内嵌的 `XlsxBook`（与 Tavotto 的 `xlsxread` 同一份源码）。`header_row`（工作表里的行号，1 起）不给 =
     第一条非空行是表头，给了 = 跳过它之前的行（标题行）；Tavotto 只在真的跳过了行时才把它写进脚本。`units_row` 真 = 列名行后紧跟的
     那一行是单位（`min | a.u.`），不是数据、切掉。`layers` = `(层数, 列名, 删掉的列下标)`：表头有两三层 / 夹着整列为空的分隔列（ADR 0246），
@@ -189,10 +199,10 @@ def read_xlsx(path, sheet, header_row=None, units_row=False, layers=None, region
     with XlsxBook(path, WIDE_COLUMNS) as book:  # noqa: F821 - 由内嵌的 xlsxread 源码提供
         cells = book.read(sheet, percent_cell=NumberCell)
         numbers = book.row_numbers  # 与 `cells` 逐项对应的工作表行号（全空行已丢掉）
-    return grid_table(numbers, cells, header_row, units_row, layers, region)
+    return grid_table(numbers, cells, header_row, units_row, layers, region, guard=guard)
 
 
-def read_sections_xlsx(path, sheet, mode, details=None, region=None):
+def read_sections_xlsx(path, sheet, mode, details=None, region=None, columns=None):
     """按原行号重新核对重复的表段，表结构或数值关系变了就拒绝沿用旧图。"""
     with XlsxBook(path) as book:  # noqa: F821 - 同源内嵌
         table = book.read(sheet, percent_cell=NumberCell)
@@ -202,7 +212,12 @@ def read_sections_xlsx(path, sheet, mode, details=None, region=None):
             )
         else:
             result = measured_sections(table, book.row_numbers, book.merges)
-    if not result or result[0] != mode or (details is not None and result[-1] != details):
+    if (
+        not result
+        or result[0] != mode
+        or (details is not None and result[-1] != details)
+        or (columns is not None and tuple(result[1]) != tuple(columns))
+    ):
         raise ValueError("data_header_invalid")
     return result[1:3]
 
@@ -213,10 +228,12 @@ def read_spatial_xlsx(path, sheet):
         return book.read_spatial(sheet, percent_cell=NumberCell)
 
 
-def grid_table(numbers, cells, header_row, units_row, layers, region, delimiter=None):
+def grid_table(numbers, cells, header_row, units_row, layers, region, delimiter=None, guard=None):
     """格子（工作表读出来的，或 `text_grid` 切开的文本）→ `(表头, 数据行)`：先裁 `region`，再从 `header_row` 起找表头（各参数见 `read_xlsx`）。
     `delimiter` 给了 = 文本表：百分号 / 小数逗号按整列写法认。"""
     if region is not None:
+        if guard is not None and outside_region(numbers, cells, region) != guard:  # noqa: F821
+            raise ValueError("data_header_invalid")  # 这一块之外多了或少了格子：固定范围可能漏数
         numbers, cells = region_cells(numbers, cells, region)  # noqa: F821 - 公共模块里同源的那一份
     table = [
         r
@@ -224,7 +241,9 @@ def grid_table(numbers, cells, header_row, units_row, layers, region, delimiter=
         if any(c.strip() for c in r) and (header_row is None or n >= header_row)
     ]
     if layers is not None:
-        header, body = layered_table(table, *layers)  # noqa: F821 - 公共模块里同源的那一份
+        if len(layers) > 4:
+            checked_described(table, layers[1], *layers[4:])  # noqa: F821
+        header, body = layered_table(table, *layers[:4])  # noqa: F821 - 公共模块里同源的那一份
         if delimiter:
             body = tag_columns(header, body, delimiter)  # noqa: F821
         return split_interval_cells(header, body)  # noqa: F821
@@ -242,10 +261,12 @@ def grid_table(numbers, cells, header_row, units_row, layers, region, delimiter=
     return (header, body) if units_row else split_interval_cells(header, body)  # noqa: F821
 
 
-def read_grid(text, delimiter, header_row=None, units_row=False, layers=None, region=None):
+def read_grid(
+    text, delimiter, header_row=None, units_row=False, layers=None, region=None, guard=None
+):
     """文本表里的一块 / 有几层表头的文本表 → `(表头, 数据行)`：切成格子后与工作表同一套读法（`grid_table`）；只在这种表上写进脚本。"""
     numbers, cells = text_grid(text, delimiter)  # noqa: F821 - 公共模块里同源的那一份
-    return grid_table(numbers, cells, header_row, units_row, layers, region, delimiter)
+    return grid_table(numbers, cells, header_row, units_row, layers, region, delimiter, guard)
 
 
 def group_key(label):
@@ -2486,7 +2507,16 @@ RUNTIME_FUNCTIONS = (
     JsonlError,
     jsonl_text,
     fill_header,
+    header_cells,
     layered_table,
+    col_letter,
+    _numbered_axes,
+    _channel_names,
+    checked_described,
+    outside_region,
+    summary_label,
+    _register_column,
+    _survey_columns,
     fill_groups,
     bin_error_columns,
     bin_error_geometry,
@@ -2497,6 +2527,7 @@ RUNTIME_FUNCTIONS = (
     signed_error_sources,
     invalid_log_axis,
     channel_table,
+    clock_columns,
     clock_table,
     drop_stat_rows,
     SurveyPart,
@@ -3221,6 +3252,7 @@ def _runtime_source() -> str:
         "",
         "import bisect",
         "import csv",
+        "import hashlib",
         "import io",
         "import itertools",
         "import json",
@@ -5052,7 +5084,7 @@ def _value_label(recipe, summary) -> str:
 def _filled(expr: str, summary, prefix: str = "") -> str:
     """组名只写在每组第一行（`fill_down`）、附着汇总行（`stat_column`）的表才多包一层；其余逐字不变。"""
     if summary.frequency:
-        return f"{prefix}frequency_table({expr}, {summary.frequency!r})"
+        return f"{prefix}frequency_table({expr}, {summary.frequency!r}, True)"
     if summary.indexed_traces:
         return f"{prefix}channel_table({expr}, {summary.columns!r})"
     if summary.clock_mode:
@@ -5069,25 +5101,42 @@ def _xlsx_reader_expr(entry, data: str, sheet: str, prefix: str = "") -> str:
     return _filled(prefix + _xlsx_table_expr(entry, data, sheet), entry.summary, prefix)
 
 
+def _layers_literal(s) -> str:
+    """几层表头的读法写进脚本的字面量：列名与删掉的列，外加生成时各层表头的原文（重读时逐格核对）；
+    多通道 / 编号横轴的表再带上读法名与首列下标，脚本重跑同一识别。"""
+    depth, names, drop = s.header_layers
+    items = [repr(depth), repr(list(names)), repr(list(drop))]
+    kind = "channels" if s.trace_pairs else "numbered" if s.numbered_axes else None
+    if s.header_cells is not None:
+        items.append(repr(s.header_cells))
+        if kind:
+            bounds = adf.region_bounds(s.region) if s.region else None
+            items += [repr(kind), repr(bounds[0] if bounds else 0)]
+    return f"({', '.join(items)})"
+
+
 def _xlsx_table_expr(entry, data: str, sheet: str) -> str:
     """摘要记了「跳过标题行、表头在第几行」才多写这一项，其余（常态）与此前逐字相同。"""
     if entry.summary.sections:
         details = f", {entry.summary.section_details!r}" if entry.summary.section_details else ""
         area = f", region={entry.summary.region!r}" if entry.summary.region else ""
-        return f"read_sections_xlsx({data}, {sheet}, {entry.summary.sections!r}{details}{area})"
+        columns = f", columns={tuple(entry.summary.columns)!r}"
+        return f"read_sections_xlsx({data}, {sheet}, {entry.summary.sections!r}{details}{area}{columns})"
     if entry.summary.spatial_grid:
         return f"read_spatial_xlsx({data}, {sheet})"
     row = entry.summary.header_row
     region = entry.summary.region
+    guard = entry.summary.region_guard
+    guard = f", {guard!r}" if guard else ""
     if (
         entry.summary.header_layers is not None
     ):  # 几层表头 / 分隔列（ADR 0246）：只在这种表上多写，其余逐字不变
-        depth, names, drop = entry.summary.header_layers
-        layers = f"({depth!r}, {list(names)!r}, {list(drop)!r})"
+        layers = _layers_literal(entry.summary)
         tail = f", {region!r}" if region is not None else ""
-        return f"read_xlsx({data}, {sheet}, {row!r}, False, {layers}{tail})"
+        return f"read_xlsx({data}, {sheet}, {row!r}, False, {layers}{tail}{guard})"
     if region is not None:  # 只读工作表里的一块（ADR 0247 P1）：同理，只在这种表上多写
-        return f"read_xlsx({data}, {sheet}, {row!r}, {bool(entry.summary.units_row)!r}, None, {region!r})"
+        units = bool(entry.summary.units_row)
+        return f"read_xlsx({data}, {sheet}, {row!r}, {units!r}, None, {region!r}{guard})"
     if entry.summary.units_row:  # 同理：只在认出单位行时才多写
         return f"read_xlsx({data}, {sheet}, {row!r}, True)"
     return f"read_xlsx({data}, {sheet})" if row is None else f"read_xlsx({data}, {sheet}, {row!r})"
@@ -5122,13 +5171,11 @@ def _text_table_expr(entry, data: str, prefix: str, raw: str | None) -> str:
         s.header_layers is not None or s.region is not None
     ):  # 按格子读（ADR 0247）：同理，只在这种表上才写
         text = f"{raw or f'{data}.read_bytes()'}.decode({(adf.script_codec(s.encoding) or 'utf-8-sig')!r})"
-        layers = None
-        if s.header_layers is not None:
-            depth, names, drop = s.header_layers
-            layers = (depth, list(names), list(drop))
+        layers = "None" if s.header_layers is None else _layers_literal(s)
+        guard = f", {s.region_guard!r}" if s.region_guard else ""
         return (
             f"{prefix}read_grid({text}, {delim!r}, {s.header_row!r}, {bool(s.units_row)!r}, "
-            f"{layers!r}, {s.region!r})"
+            f"{layers}, {s.region!r}{guard})"
         )
     if s.units_row:  # 只在嗅探到单位行时多写这一项：其余脚本逐字不变
         args = [*args[:1], repr(s.header_row), "True"]

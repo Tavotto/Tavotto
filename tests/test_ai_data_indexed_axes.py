@@ -91,18 +91,27 @@ def test_parameter_values_are_series_labels_and_can_share_a_plot(tmp_path):
     assert len(c.recipe.stack_labels) == 7
 
 
-def test_incomplete_series_or_overflow_cannot_turn_coordinates_into_values(tmp_path):
+def _no_indexed_reading(result):
+    """编号读法放弃了；接手的是通用读法（或它的提问），不是空备选。"""
+    if isinstance(result, R.NeedsChoice):
+        return True
+    return bool(result.items) and not any(
+        i.recipe.stack_labels[:1] and "]" in i.recipe.stack_labels[0] for i in result.items
+    )
+
+
+def test_incomplete_series_or_overflow_leaves_the_table_to_the_ordinary_reading(tmp_path):
     with pytest.raises(A.DataSourceError) as too_wide:
         infer(tmp_path, vectors([f"level={i}" for i in range(33)]))
     assert too_wide.value.code == "data_too_wide"
     for k in (25, 32):
         out, _, _ = infer(tmp_path, vectors([f"channel {n}" for n in range(k)]))
-        assert not out.items and out.reasons
+        assert _no_indexed_reading(out)
     rows = vectors(["A", "B"])
-    for row in rows[2:]:
+    for row in rows[1:]:
         row[3] = "NaN"
     out, _, _ = infer(tmp_path, rows)
-    assert not out.items
+    assert _no_indexed_reading(out)
 
 
 @pytest.mark.parametrize("name", ["y[7] A", "y[0] C", "x[0] A", "y[1] B"])
@@ -185,19 +194,20 @@ def test_ordered_dense_series_use_lines_but_an_internal_gap_prevents_interpolati
     rows[31][0:2] = ["NaN", "NaN"]
     out, _, _ = infer(tmp_path, rows)
     assert [layer.mark for layer in out.items[0].recipe.layers] == ["points"]
-    rows[31][1] = 9
-    out, _, _ = infer(tmp_path, rows)
-    assert not out.items
+    rows[31][1] = 9  # 只缺横坐标：这一点不画，其余照旧，不跨缺口连线
+    out, values, _ = infer(tmp_path, rows)
+    assert [layer.mark for layer in out.items[0].recipe.layers] == ["points"]
+    assert axes(out) == actual(rows[0])
 
 
 def test_disagreeing_labels_and_repeated_indices_need_a_choice_of_columns(tmp_path):
     rows = vectors(["one", "two"])
     rows[0][1] = "y[0] three"
     out, _, _ = infer(tmp_path, rows)
-    assert not out.items
+    assert _no_indexed_reading(out)
     rows[0] = ["x[0] one", "y[0] one", "x[0] two", "y[0] two"]
     out, _, _ = infer(tmp_path, rows)
-    assert not out.items
+    assert _no_indexed_reading(out)
 
 
 def test_signed_coordinates_are_not_transformed_and_distinct_quantities_have_their_own_panels(
@@ -241,11 +251,11 @@ def test_choice_of_table_precedes_inference_of_numbered_axes(tmp_path):
     assert result.question_code == "pick_table"
 
 
-def test_a_missing_or_malformed_coordinate_does_not_make_other_x_columns_values(tmp_path):
+def test_a_malformed_coordinate_header_falls_back_to_the_ordinary_reading(tmp_path):
     rows = vectors(["one", "two", "three"])
     rows[0][3] = "?"
     result, _, _ = infer(tmp_path, rows)
-    assert isinstance(result, R.NeedsChoice) or not result.items
+    assert _no_indexed_reading(result)
 
 
 def test_chart_types_and_scale_choice_are_separate(tmp_path):
@@ -387,3 +397,46 @@ def test_declared_axis_labels_in_independent_panels_do_not_change_the_source(tmp
     )
     assert xys == [["frequency", "gain", "[0] first"], ["frequency", "gain", "[1] second"]]
     assert axes(out) == actual(rows[0])
+
+
+def _plain(n=12):
+    return [[i + 1, (i + 1) ** 2, i + 1, 2 * i + 1] for i in range(n)]
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [["x[1] (s)", "y[1] (mV)", "x[2] (s)", "y[2] (mV)"], *_plain()],
+        [["x[1]", "y[1]", "y[2]", "y[3]"], *_plain()],
+        [["x[1]", "y[1]", "x[2]", "y[2]", "time"], *([*r, r[0]] for r in _plain())],
+        [
+            ["x[1]", "y[1]", "x[2]", "y[2]"],
+            *([*r[:3], "" if i == 7 else r[3]] for i, r in enumerate(_plain())),
+        ],
+        [
+            ["x[1]", "y[1]", "x[2]", "y[2]"],
+            *([*r[:3], "-" if i == 7 else r[3]] for i, r in enumerate(_plain())),
+        ],
+        [
+            ["x[1]", "y[1]", "x[2]", "y[2]", "x[3]", "y[3]"],
+            *([*r, i + 1 if i < 2 else "", 3 * i if i < 2 else ""] for i, r in enumerate(_plain())),
+        ],
+    ],
+    ids=["units", "shared-x", "extra-column", "one-empty", "one-dash", "two-points"],
+)
+def test_a_table_with_numbered_headers_is_still_drawn(project, rows):
+    _, client, figs, _ = project
+    put(figs, "data/drawn.csv", rows)
+    reply = propose(client, table="drawn.csv", render="lazy", understand=False).get_json()
+    assert reply["kind"] == "candidates" and reply["items"], reply
+
+
+def test_a_missing_reading_is_counted_and_every_other_pair_is_kept(project):
+    _, client, figs, _ = project
+    rows = [["x[1]", "y[1]", "x[2]", "y[2]"], *_plain()]
+    rows[8][3] = ""
+    put(figs, "data/hole.csv", rows)
+    reply = propose(client, table="hole.csv", render="lazy", understand=False).get_json()
+    (item,) = reply["items"]
+    assert item["values"]["pairs"] == [["x[1]", "y[1]"], ["x[2]", "y[2]"]]
+    assert item["facts"]["drawn"] == 23 and item["unplotted"]["count"] == 1

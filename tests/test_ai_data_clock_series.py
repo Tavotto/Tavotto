@@ -6,6 +6,7 @@ from __future__ import annotations
 import pytest
 
 from tavotto.engine import ai_data_figure as adf
+from tests.test_ai_data_first_choice import _proposed_items
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 from tests.test_ai_data_xlsx_layers import book, read
 
@@ -24,7 +25,7 @@ def wind():
 def cycles():
     return [
         ["time", "signal", "mass"],
-        *[[f"{h}:00", 10 + h + i, 17 + i] for i in range(3) for h in range(0, 24, 4)],
+        *[[f"{h}:00", 10 + h + i, 17 + i + h / 100] for i in range(3) for h in range(0, 24, 4)],
     ]
 
 
@@ -107,3 +108,153 @@ def test_ambiguous_sweeps_do_not_invent_groups(tmp_path, row, col, cell):
 def test_no_time_inference_for_v1_or_numeric_fraction_in_csv(tmp_path):
     assert not adf.inspect_data_source(csv(tmp_path, cycles())).clock_mode
     assert not adf.inspect_data_source(csv(tmp_path, wind()), v2=True).clock_mode
+
+
+def treated(col="dose", settings=(10, 20, 40), head=("time", "response")):
+    """每一轮换一个条件：第二列是条件，不是测量值。"""
+    return [
+        [head[0], col, head[1]],
+        *[
+            [f"{h}:00", settings[i], 1.5 + h + 7 * i + h * i / 50]
+            for i in range(len(settings))
+            for h in range(0, 24, 3)
+        ],
+    ]
+
+
+@pytest.mark.parametrize(
+    "rows,x,y,group",
+    [
+        (treated(), "time", "response", "dose"),
+        (treated("replicate", (1, 2, 3)), "time", "response", "replicate"),
+        (treated("Plate", (1, 2), ("Time", "OD600")), "Time", "OD600", "Plate"),
+        (treated("剂量", (10, 20, 40), ("时间", "响应")), "时间", "响应", "剂量"),
+        ([[r[0], r[2], r[1]] for r in treated()], "time", "response", "dose"),
+    ],
+)
+def test_a_setting_that_holds_within_each_cycle_is_the_group(tmp_path, rows, x, y, group):
+    csv(tmp_path, rows)
+    s = adf.inspect_data_source(tmp_path / "c.csv", v2=True)
+    assert s.clock_mode == "cycles" and len(s.columns) == 3
+    top = _proposed_items(tmp_path)[0]["values"]
+    assert (top["x"], top["y"], top["group"]) == (x, [y], group)
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        treated(settings=("low", "mid", "high")),
+        treated(settings=(0.5, 1.5, 2.5)),
+        [["time", "dose", "plate", "response"]] + [[t, d, d // 10, v] for t, d, v in treated()[1:]],
+        [["time", "flag"]] + [[f"{h % 24}:00", int(6 <= h % 24 < 18)] for h in range(0, 48, 3)],
+    ],
+)
+def test_unclear_settings_or_no_measurement_keep_the_table_as_written(tmp_path, rows):
+    s = adf.inspect_data_source(csv(tmp_path, rows), v2=True)
+    assert not s.clock_mode and len(s.columns) == len(rows[0])
+
+
+@pytest.mark.parametrize(
+    "rows,x,y,group",
+    [
+        (treated(), "time", "response", "dose"),
+        (treated("replicate", (1, 2, 3)), "time", "response", "replicate"),
+        (treated("剂量", (10, 20, 40), ("时间", "响应")), "时间", "响应", "剂量"),
+    ],
+)
+def test_picking_the_setting_as_x_keeps_time_as_the_group(tmp_path, rows, x, y, group):
+    csv(tmp_path, rows)
+    for answers in ({"x": group, "y": y}, {"x": group}):
+        picked = _proposed_items(tmp_path, answers=answers)[0]
+        values = picked["values"]
+        assert (values["x"], values["y"], values["group"]) == (group, [y], x)
+        assert picked["title_code"] == "line_points"
+
+
+@pytest.mark.parametrize(
+    "extra,values",
+    [("light", lambda h: int(6 <= h % 24 < 18)), ("elapsed_h", lambda h: h)],
+)
+def test_flags_and_elapsed_time_are_not_the_result(tmp_path, extra, values):
+    rows = [["time", extra, "activity"]] + [
+        [f"{h % 24}:00", values(h), 3 + (h * 7) % 53 + h / 100] for h in range(0, 48, 3)
+    ]
+    csv(tmp_path, rows)
+    assert _proposed_items(tmp_path)[0]["values"]["y"] == ["activity"]
+
+
+def test_picking_another_x_does_not_bring_the_cycle_number_along(tmp_path):
+    csv(tmp_path, cycles())
+    top = _proposed_items(tmp_path, answers={"x": "signal", "y": "mass"})[0]
+    values = top["values"]
+    assert (values["x"], values["y"], values["group"]) == ("signal", ["mass"], "time")
+    assert top["title_code"] == "scatter"
+
+
+@pytest.mark.parametrize(
+    "col,settings,step",
+    [("dose", (10, 20, 40), 2), ("dose", (10, 20, 40), 1), ("剂量", (1, 2, 3), 2)],
+)
+def test_too_many_hours_to_group_keep_the_table_as_written(tmp_path, col, settings, step):
+    rows = [["time", col, "response"]] + [
+        [f"{h}:00", value, 1.5 + h + 7 * i + h * i / 50]
+        for i, value in enumerate(settings)
+        for h in range(0, 24, step)
+    ]
+    s = adf.inspect_data_source(csv(tmp_path, rows), v2=True)
+    assert not s.clock_mode and s.rows[1][0] == f"{step}:00"
+
+
+@pytest.mark.parametrize(
+    "col,settings",
+    [
+        ("dose", tuple(range(10, 80, 10))),
+        ("剂量", tuple(range(10, 90, 10))),
+        ("sample id", (1, 2, 3)),
+    ],
+)
+def test_a_setting_that_cannot_group_keeps_the_table_as_written(tmp_path, col, settings):
+    """轮次号只在条件列接得住分组时才省掉。"""
+    s = adf.inspect_data_source(csv(tmp_path, treated(col, settings)), v2=True)
+    assert not s.clock_mode
+
+
+@pytest.mark.parametrize(
+    "answers", [{"x": "time", "y": "dose"}, {"y": "dose"}, {"x": "response", "y": "dose"}]
+)
+@pytest.mark.parametrize("col", ["dose", "剂量"])
+def test_a_picked_column_is_not_taken_back_as_the_group(tmp_path, answers, col):
+    csv(tmp_path, treated(col))
+    answers = {k: col if v == "dose" else v for k, v in answers.items()}
+    values = _proposed_items(tmp_path, answers=answers)[0]["values"]
+    assert values["y"] == [col] and values["group"] != col
+    assert values["x"] == answers.get("x", values["x"])
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"answers": {"y": "dose"}},
+        {"hint": "y=dose"},
+        {"hint": "纵轴用 dose"},
+        {"hint": "x=dose"},
+    ],
+)
+def test_the_user_choice_of_the_setting_is_not_pooled_or_ignored(tmp_path, kwargs):
+    csv(tmp_path, treated())
+    values = _proposed_items(tmp_path, **kwargs)[0]["values"]
+    assert values["group"] == "time"
+    assert {values["x"], *values["y"]} == {"dose", "response"}
+
+
+@pytest.mark.parametrize("hint", ["compare by dose", "按 dose 分组", "plot response"])
+def test_naming_the_setting_without_an_axis_keeps_it_as_the_group(tmp_path, hint):
+    csv(tmp_path, treated())
+    values = _proposed_items(tmp_path, hint=hint)[0]["values"]
+    assert (values["x"], values["y"], values["group"]) == ("time", ["response"], "dose")
+
+
+def test_turning_grouping_off_does_not_draw_the_setting_as_a_reading(tmp_path):
+    csv(tmp_path, treated())
+    values = _proposed_items(tmp_path, answers={"group": "none"})[0]["values"]
+    assert (values["y"], values["group"]) == (["response"], None)
