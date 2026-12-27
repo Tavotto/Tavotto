@@ -942,10 +942,13 @@ def test_small_plot_advice_only_measures_main_data_axes():
     )
     other = figure(80, 60, {"bbox": [0.1, 0.2, 0.1, 0.4]})
     assert quicklayout._small_plot_advice([normal, other]) == {}
-    other.box[2] = 54.9
-    assert quicklayout._small_plot_advice([normal, other]) == {"small_plot_mm": 5.5}
+    other.box[2], other.key = 54.9, "q"
+    assert quicklayout._small_plot_advice([normal, other]) == {
+        "small_plot_mm": 5.5,
+        "small_plot_ref": "q",
+    }
     flat = figure(100, 30, {"bbox": [0.1, 0.1, 0.6, 0.2], "role": "axes3d"})
-    assert quicklayout._small_plot_advice([flat]) == {"small_plot_mm": 6}
+    assert quicklayout._small_plot_advice([flat]) == {"small_plot_mm": 6, "small_plot_ref": "p"}
 
 
 def test_tall_page_advice_respects_journal_tolerance_and_the_canvas_choice(licensed):

@@ -1835,17 +1835,17 @@ def _height_advice(page: dict, profile: dict, canvas: str) -> dict:
 
 
 def _small_plot_advice(panels: list[Panel]) -> dict:
-    """在最终图框里量主绘图区。8 mm 只作可读性提示，不改变栏宽或期刊验收。"""
-    shortest = min(
+    """在最终图框里量主绘图区。8 mm 只作可读性提示，不改变栏宽或期刊验收。点名最小的那张。"""
+    shortest, key = min(
         (
-            min(p.box[2] * e["bbox"][2], p.box[3] * e["bbox"][3])
+            (min(p.box[2] * e["bbox"][2], p.box[3] * e["bbox"][3]), p.key)
             for p in panels
             for e in _main_axes(p.manifest or {})
         ),
-        default=0.0,
+        default=(0.0, ""),
     )
     mm = round(shortest, 1)
-    return {"small_plot_mm": mm} if 0 < mm < 8 else {}
+    return {"small_plot_mm": mm, "small_plot_ref": key} if 0 < mm < 8 else {}
 
 
 def plan(

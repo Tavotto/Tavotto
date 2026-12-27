@@ -1297,9 +1297,11 @@
       "other": "Sonstiges"
     },
     "quickLayoutPageTooSmall": "Zu wenig Platz. Wählen Sie ein breiteres Layout oder passen Sie die Zeichenfläche an den Inhalt an.",
+    "quickLayoutPageTooSmallFit": "Diese Abbildungen passen nicht in das aktuelle Layout. Wählen Sie ein breiteres Layout.",
     "quickLayoutProOutdated": "Aktualisieren Sie zuerst {{pro}}",
     "quickLayoutFigureObstacle": "Nicht alle Elemente fanden Platz, daher wurde nichts geändert",
-    "quickLayoutNoteSmallPlot": "Die kürzeste Diagrammseite misst {{size}} mm. Versuchen Sie es mit einer größeren Zeichenfläche.",
+    "quickLayoutNoteSmallPlot": "„{{name}}“ ist recht klein dargestellt. Wählen Sie eine breitere Zeichenfläche.",
+    "quickLayoutNoteSmallPlotFull": "„{{name}}“ ist recht klein dargestellt. Wählen Sie weniger Abbildungen pro Zeile.",
     "quickLayoutNoteHeight": "Die Abbildung ist {{height}} mm hoch. Empfohlen sind höchstens {{limit}} mm. Versuchen Sie eine andere Spaltenbreite.",
     "quickLayoutNoteInFigure": "Die Teildiagramme innerhalb dieser Abbildung wurden angeordnet",
     "quickLayoutIntentGroup": "Die zu vergleichenden Abbildungen ließen sich nicht in dieselbe Zeile oder Spalte setzen; sie wurden daher nach Position angeordnet",

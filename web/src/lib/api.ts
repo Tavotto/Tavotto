@@ -5598,6 +5598,8 @@ export type QuickLayoutResponse =
       height_advice_mm?: number
       /** 主绘图区过小时，返回最短边实测值，单位 mm */
       small_plot_mm?: number
+      /** 上面那个最小绘图区在哪张图里（`panels[].key`） */
+      small_plot_ref?: string
       /** 网格（拖分隔线重排用）；后端说不出 = null（图内排版没有网格） */
       grid: QuickLayoutGrid | null
       replay_required: boolean
@@ -5690,6 +5692,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
       (typeof body.height_advice_mm === 'number' && Number.isFinite(body.height_advice_mm) && body.height_advice_mm > 0)) &&
     (body.small_plot_mm === undefined ||
       (typeof body.small_plot_mm === 'number' && Number.isFinite(body.small_plot_mm) && body.small_plot_mm > 0)) &&
+    (body.small_plot_ref === undefined || typeof body.small_plot_ref === 'string') &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
     body.panels.every(
