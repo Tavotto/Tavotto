@@ -1381,11 +1381,18 @@ if __name__ == "__main__":
 
 
 @real_worker
-@pytest.mark.parametrize("scenario", ["partial-tight", "nested-colorbar"])
+@pytest.mark.parametrize("scenario", ["partial-tight", "nested-colorbar", "equal-datalim"])
 def test_unsafe_layout_stays_in_the_project_and_is_reported(tmp_path, monkeypatch, scenario):
     if scenario == "partial-tight":
         script = _COMPOSED.replace("LAYOUT", "'tight'").replace("CROP", "None")
         edits = [p for p in _layout_patches() if p["gid"] != "axes_1" and p["prop"] != "text"]
+        title = _layout_patches()[0]
+    elif scenario == "equal-datalim":
+        # 数据范围随每次绘制扩一次：排版写进脚本后先于第一次绘制落下，和热态对不上。
+        script = _COMPOSED.replace("LAYOUT", "None").replace("CROP", "None")
+        script = script.replace("        ax.plot(", '        ax.axis("equal")\n        ax.plot(')
+        assert 'ax.axis("equal")' in script
+        edits = [p for p in _layout_patches() if p["prop"] != "text"]
         title = _layout_patches()[0]
     else:
         script = """\

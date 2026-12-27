@@ -9455,7 +9455,9 @@ def _shown_index(worker, stem: str) -> int | None:
     return pyplot.index(stem) if stem in pyplot else None
 
 
-def _verify_edited_script(worker, stem: str, target: Path, adjusted, hot: dict, tmp_dir: Path):
+def _verify_edited_script(
+    worker, stem: str, target: Path, adjusted, hot: dict, tmp_dir: Path, attempt: str = "isolate"
+):
     """修改后的脚本 + 没写进去的调整，从零重放一遍，必须等于用户看到的图（ADR 0171）。
 
     与写回同一把尺：`_compare_manifests`（几何）+ `_replay_pixel_diff`（像素）。脚本字节留在导出的临时目录，
@@ -9463,7 +9465,7 @@ def _verify_edited_script(worker, stem: str, target: Path, adjusted, hot: dict, 
     回分歧清单（空 = 过了）。
     """
     script_path = Path(worker.figures_dir) / worker.script_name
-    roots = engine_writetripwire.isolate_entries(tmp_dir / "isolate", [str(script_path)])
+    roots = engine_writetripwire.isolate_entries(tmp_dir / attempt, [str(script_path)])
     key = engine_execspec.write_roots_key(roots)
     with engine_shadowscript.shadow(worker.figures_dir, worker.script_name, target, key):
         fresh = engine_pool.one_shot(
@@ -9548,28 +9550,42 @@ def _produce_edited_script(job, tmp_dir: Path):
         hot = _hot_manifest(worker, stem, patches)
         if hot is None:
             return fail("script_export_run_failed")
-        adjusted = engine_scriptadjust.build(
-            data,
-            stem,
-            patches,
-            hot,
-            version=engine_updater.current_version(),
-            shown_index=shown_index,
-            source_stem=script_path.stem,
-            pdf_dpi=(
-                job.request.ppi or engine_exportreq.PPI_DEFAULT
-                if engine_exportreq.FORMAT_PDF in job.request.formats
-                else None
-            ),
-        )
+        def build(manifest: dict):
+            return engine_scriptadjust.build(
+                data,
+                stem,
+                patches,
+                manifest,
+                version=engine_updater.current_version(),
+                shown_index=shown_index,
+                source_stem=script_path.stem,
+                pdf_dpi=(
+                    job.request.ppi or engine_exportreq.PPI_DEFAULT
+                    if engine_exportreq.FORMAT_PDF in job.request.formats
+                    else None
+                ),
+            )
+
         target = tmp_dir / "edited-script.py"
-        target.write_bytes(adjusted.data)
-        job.check_cancelled()
-        if adjusted.written:
-            diffs = _verify_edited_script(worker, stem, target, adjusted, hot, tmp_dir)
-            if diffs:
-                LOG.warning("修改后的脚本没过验证: %s %s", stem, diffs[:REPLAY_DIFF_LIMIT])
-                return fail("script_export_diverged")
+
+        def verify(candidate, attempt: str) -> list:
+            target.write_bytes(candidate.data)
+            job.check_cancelled()
+            if not candidate.written:
+                return []
+            return _verify_edited_script(worker, stem, target, candidate, hot, tmp_dir, attempt)
+
+        adjusted = build(hot)
+        diffs = verify(adjusted, "isolate")
+        if diffs and "script_layout" in hot:
+            # 整套排版是先于第一次绘制落下的，有些图（`axis("equal")` 这类改数据范围的）结果随绘制历史走。
+            # 写出排版过不了验证时退回「排版留在项目里」那一版，不能因此连脚本都不交（ADR 0171）
+            LOG.warning("修改后的脚本带排版没过验证，改为不写排版: %s %s", stem, diffs[:REPLAY_DIFF_LIMIT])
+            adjusted = build({k: v for k, v in hot.items() if k != "script_layout"})
+            diffs = verify(adjusted, "isolate-without-layout")
+        if diffs:
+            LOG.warning("修改后的脚本没过验证: %s %s", stem, diffs[:REPLAY_DIFF_LIMIT])
+            return fail("script_export_diverged")
     except engine_scriptadjust.ScriptAdjustError as exc:
         return fail(exc.code)
     except engine_pool.WorkerError as exc:
