@@ -9455,6 +9455,19 @@ def _shown_index(worker, stem: str) -> int | None:
     return pyplot.index(stem) if stem in pyplot else None
 
 
+def _crop_source(worker, stem: str) -> tuple | None:
+    """定下这张图图幅的那次 savefig 写的显式裁切框（英寸）；`"tight"` / 没有裁切回 None。
+
+    修改后的脚本只把**这个**框换成界面上的那一页：同名的另一次存盘可能故意裁了别的区域。
+    """
+    for d in getattr(worker, "last_build_descriptors", None) or []:
+        if d.get("stem") == stem:
+            call = engine_figcapture.frame_call(d.get("savefig_calls"), d.get("original_artifact"))
+            box = (call or {}).get("bbox_inches")
+            return tuple(box) if isinstance(box, list) else None
+    return None
+
+
 def _verify_edited_script(
     worker, stem: str, target: Path, adjusted, hot: dict, tmp_dir: Path, attempt: str = "isolate"
 ):
@@ -9550,6 +9563,7 @@ def _produce_edited_script(job, tmp_dir: Path):
         hot = _hot_manifest(worker, stem, patches)
         if hot is None:
             return fail("script_export_run_failed")
+
         def build(manifest: dict):
             return engine_scriptadjust.build(
                 data,
@@ -9559,6 +9573,7 @@ def _produce_edited_script(job, tmp_dir: Path):
                 version=engine_updater.current_version(),
                 shown_index=shown_index,
                 source_stem=script_path.stem,
+                crop_source=_crop_source(worker, stem),
                 pdf_dpi=(
                     job.request.ppi or engine_exportreq.PPI_DEFAULT
                     if engine_exportreq.FORMAT_PDF in job.request.formats
@@ -9580,7 +9595,9 @@ def _produce_edited_script(job, tmp_dir: Path):
         if diffs and "script_layout" in hot:
             # 整套排版是先于第一次绘制落下的，有些图（`axis("equal")` 这类改数据范围的）结果随绘制历史走。
             # 写出排版过不了验证时退回「排版留在项目里」那一版，不能因此连脚本都不交（ADR 0171）
-            LOG.warning("修改后的脚本带排版没过验证，改为不写排版: %s %s", stem, diffs[:REPLAY_DIFF_LIMIT])
+            LOG.warning(
+                "修改后的脚本带排版没过验证，改为不写排版: %s %s", stem, diffs[:REPLAY_DIFF_LIMIT]
+            )
             adjusted = build({k: v for k, v in hot.items() if k != "script_layout"})
             diffs = verify(adjusted, "isolate-without-layout")
         if diffs:

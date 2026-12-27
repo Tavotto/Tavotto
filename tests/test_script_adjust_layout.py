@@ -399,3 +399,34 @@ print(json.dumps([plt.rcParams["pdf.fonttype"], plt.rcParams["savefig.dpi"]]))
         assert "Amplitude" in target[0].get_text() and "Control" in control[0].get_text()
     png = pymupdf.Pixmap(str(tmp_path / "sheet.png"))
     assert (png.width, png.height) == (240, 160)
+
+
+@real_worker
+@pytest.mark.parametrize("source", [(0.0, 0.0, 4.0, 3.0), None], ids=["explicit", "tight"])
+def test_only_the_box_that_defined_the_page_is_replaced(tmp_path, source):
+    # 同一张图另存一张只裁左下角的图：那是脚本自己的意图，不能换成整页的框。
+    full = "Bbox.from_extents(0, 0, 4, 3)" if source else '"tight"'
+    src = f"""\
+import matplotlib.pyplot as plt
+from matplotlib.transforms import Bbox
+fig, ax = plt.subplots(figsize=(4, 3))
+ax.set_title("Raw")
+fig.savefig("sheet.pdf", bbox_inches={full})
+fig.savefig("sheet.png", dpi=100, bbox_inches=Bbox.from_extents(0, 0, 2, 1.5))
+""".encode()
+    man = {
+        "elements": [{"gid": "axes_0.title", "role": "title"}],
+        "frame": {"active": True, "savefig_in": [0, 0, 5, 3]},
+    }
+    result = scriptadjust.build(src, "sheet", [TITLE], man, version="test", crop_source=source)
+    (tmp_path / "crop.py").write_bytes(result.data)
+    subprocess.run(
+        [WORKER_PY, "crop.py"],
+        cwd=tmp_path,
+        check=True,
+        env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
+    )
+    png = pymupdf.Pixmap(str(tmp_path / "sheet.png"))
+    assert (png.width, png.height) == (200, 150)
+    with pymupdf.open(tmp_path / "sheet.pdf") as doc:
+        assert [round(v) for v in doc[0].rect[2:]] == [360, 216]

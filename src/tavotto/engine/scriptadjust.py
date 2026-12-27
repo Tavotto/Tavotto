@@ -2443,10 +2443,17 @@ def _run(fig, stem, steps):
             _warnings.warn("adjustment skipped (%s, %s): %s" % (stem, what, exc), stacklevel=3)
 
 
-def _crop(kwargs, frame):
+def _crop(kwargs, frame, boxes):
     # bbox_inches="tight" would re-crop around the edits; keep the page the editor showed.
+    # An explicit box is replaced only when it is the one that defined that page: another
+    # save may crop to a different region on purpose.
     bbox = kwargs.get("bbox_inches", _mpl.rcParams["savefig.bbox"])
-    if frame is None or (not isinstance(bbox, _Bbox) and bbox != "tight"):
+    if isinstance(bbox, _Bbox):
+        if not any(all(abs(a - b) < 0.02 for a, b in zip(bbox.extents, box)) for box in boxes):
+            return kwargs
+    elif bbox != "tight":
+        return kwargs
+    if frame is None:
         return kwargs
     return dict(kwargs, bbox_inches=_Bbox.from_extents(*frame))
 
@@ -2461,7 +2468,7 @@ def _scripts_on_stack():
     return out
 
 
-def _install(table, block, frames):
+def _install(table, block, frames, sources=()):
     # One hook per process. Each block registers its table under (script, block), so
     # a notebook or a script importing another keeps every script's adjustments, and
     # re-running a script replaces its own entry rather than stacking on it.
@@ -2489,7 +2496,8 @@ def _install(table, block, frames):
                         self._tavotto_frame = frame_of[key].get(stem)
                         _run(self, stem, registry[key][stem])
                     self._tavotto_frame = None
-                kwargs = _crop(kwargs, frame_of[hits[-1]].get(stem))
+                boxes = [b for k in hits if (b := _mfig.Figure._tavotto_adjust_sources.get(k, {}).get(stem))]
+                kwargs = _crop(kwargs, frame_of[hits[-1]].get(stem), boxes)
                 paper = getattr(self, "_tavotto_layout_pdf", None)
                 if paper is not None and paper[0] == stem:
                     fmt = (kwargs.get("format") or _os.path.splitext(_os.fsdecode(fname))[1][1:]
@@ -2508,6 +2516,9 @@ def _install(table, block, frames):
         _mfig.Figure.savefig = savefig
     registry[(script, block)] = table
     _mfig.Figure._tavotto_adjust_frames[(script, block)] = frames
+    if "_tavotto_adjust_sources" not in _mfig.Figure.__dict__:
+        _mfig.Figure._tavotto_adjust_sources = {}
+    _mfig.Figure._tavotto_adjust_sources[(script, block)] = dict(sources)
 
 
 def _watch_show(block, shown):
@@ -2873,6 +2884,7 @@ def _block(
     frame: tuple[float, float, float, float] | None,
     shown_index: int | None,
     other_outputs: tuple[str, ...] | None,
+    crop_source: tuple[float, ...] | None,
 ) -> str:
     fns, entries = [], []
     for k, (what, stmt) in enumerate(steps):
@@ -2896,7 +2908,8 @@ def _block(
         + "\n\n"
         + "\n\n".join(fns)
         + f"\n\n{binding}_install({{\n    {key}: [\n{''.join(entries)}    ],\n}}, {ordinal}, "
-        + (f"{{{key}: {frame!r}}})\n" if frame else "{})\n")
+        + (f"{{{key}: {frame!r}}}" if frame else "{}")
+        + (f", {{{key}: {crop_source!r}}})\n" if frame and crop_source else ")\n")
         + watch
     )
     inner = inner.replace("    ", indent)
@@ -3016,6 +3029,7 @@ def build(
     shown_index: int | None = None,
     source_stem: str | None = None,
     pdf_dpi: int | None = None,
+    crop_source: tuple[float, ...] | None = None,
 ) -> Adjusted:
     """`src` 是脚本原字节，`manifest` 是这张图此刻的 manifest（要用元素的 role / label / 图例参数）。
 
@@ -3037,7 +3051,15 @@ def build(
     if source_stem == stem and shown_index is None:
         others = scriptoutput.other_outputs(text, stem)
     block = _block(
-        stem, steps, text.count(END), indent, version, _frame_inches(manifest), shown_index, others
+        stem,
+        steps,
+        text.count(END),
+        indent,
+        version,
+        _frame_inches(manifest),
+        shown_index,
+        others,
+        crop_source,
     )
     written = len(patches) - len(residual)
     copies = [w.removesuffix("." + COPY_PROP) for w, _s in steps if w.endswith("." + COPY_PROP)]
