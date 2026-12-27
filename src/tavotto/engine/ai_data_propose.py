@@ -1318,7 +1318,11 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
                 continue
             kind = adf.parse_cell(row[idx[y]])[0]
             if kind == "text" or (
-                values.sections == "depth_profile" and y == values.columns[1] and kind == "empty"
+                kind == "empty"
+                and (
+                    (values.sections == "depth_profile" and y == values.columns[1])
+                    or (values.sections == "station_profiles" and y == values.section_details[3])
+                )
             ):
                 out.append(_unplotted(values, n, y, "not_a_number"))
                 break  # 每行只记一条：同一行多个 y 都是文字时记第一个，条数 = 行数（不是文字格数）

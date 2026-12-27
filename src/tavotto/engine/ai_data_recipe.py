@@ -8186,6 +8186,59 @@ def _summary_points(profile, entry, confirmed, s, named=(), *, pairs=()):
     return None
 
 
+def _station_views(profile, entry, confirmed, s):
+    """按取样深度展示原值。不同站位不连线，水深、取样深度不能唯一定位观测时不提供颜色图。"""
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    name, water, depth, y, lat, lon = s.section_details
+    group = name if s.groups.get(name, 0) in range(2, MAX_GROUP_LEVELS + 1) else None
+    recs = [
+        _recipe(
+            entry,
+            "scatter",
+            "relationship",
+            [("points", "none", "main")],
+            [y],
+            x=depth,
+            group=group,
+        )
+    ]
+    data = _Values(s)
+    places = [
+        (d, h) for d, h, v in zip(data.nums(depth), data.nums(water), data.nums(y)) if v is not None
+    ]
+    if len(set(places)) == len(places) and not field_equal_axes(depth, water):
+        recs.append(
+            _recipe(
+                entry,
+                "field_map",
+                "relationship",
+                [("field_map", "none", "main")],
+                [water],
+                x=depth,
+                color=y,
+            )
+        )
+    order = enforce_order(profile, recs, confirmed=confirmed, values=s)
+    if not order.kept or order.kept[0].why != "scatter":
+        return None
+    options = [depth, water, lat, lon, y]
+    roles = {
+        "x": depth,
+        "y": [y],
+        "group": group,
+        "facet": None,
+        "options": {"x": options, "y": options, "group": [name] if group else []},
+    }
+    return Candidates(
+        entry.path,
+        entry.sheet,
+        tuple(Candidate(r.why, r) for r in order.kept),
+        confirmed=confirmed,
+        roles=roles,
+    )
+
+
 def _section_trends(profile, entry, confirmed, s):
     """同一个横轴上按量分图。每次随访的上下界只跟对应中心值，原始分箱频数不再做分布统计。"""
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
@@ -8284,6 +8337,8 @@ def _section_views(profile, entry, confirmed, s, picks, hint, named) -> Candidat
         return None
     if named:
         return None
+    if s.sections == "station_profiles":
+        return _station_views(profile, entry, confirmed, s)
     if s.sections == "kinetic":
         return _kinetic_views(profile, entry, confirmed, s)
     if s.sections == "validation":

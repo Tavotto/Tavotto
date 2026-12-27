@@ -5558,6 +5558,81 @@ def sample_profiles(table, numbers):
     return head, body, numbers[2:], tuple(units)
 
 
+def station_profiles(table, numbers):
+    """同一站位有固定经纬度和水深，另一列才是各次测量的深度。只处理各列角色和观测次序都能确证的选区。"""
+    if not 13 <= len(table) <= 10000 or any(len(row) != 6 for row in table):
+        return None
+    start = int(sum(bool(c.strip()) for c in table[0]) == 1)
+    header = [c.strip() for c in table[start]]
+    if (
+        len(set(header)) != 6
+        or any(len(c) > 100 or parse_cell(c)[0] != "text" for c in header)
+        or numbers[-1] - numbers[start] != len(table) - 1 - start
+    ):
+        return None
+    positions = []
+    for pattern in (
+        r"(?:core|station|site|borehole)(?:[ _](?:id|name))?",
+        r"lat(?:itude)?(?:,?\s+decimal|\s*\(°\))?",
+        r"lon(?:gitude)?(?:,?\s+decimal|\s*\(°\))?",
+        r"water depth\s*\((?-i:m|cm|mm)\)",
+        r"(?:sediment|sample|sampling|core) depth\s*\((?-i:m|cm|mm)\)",
+    ):
+        hits = [j for j, c in enumerate(header) if re.fullmatch(pattern, c, re.I)]
+        if len(hits) != 1:
+            return None
+        positions.append(hits[0])
+    key, lat, lon, water, depth = positions
+    (y,) = set(range(6)) - set(positions)
+    if re.search(
+        r"(?i)(?:^|[\W_])(?:se|sd|sem|stdev|std|error|ci|uncertainty|id|date|time|timestamp)(?:$|[\W_])",
+        header[y],
+    ):
+        return None
+    stations = {}
+    rows = []
+    count = 0
+    for row in table[start + 1 :]:
+        name = row[key].strip()
+        coords = [parse_cell(row[j]) for j in (lat, lon, water, depth)]
+        if (
+            parse_cell(name)[0] != "text"
+            or len(name) > 100
+            or any(k != "numeric" for k, v in coords)
+        ):
+            return None
+        a, b, h, d = (v for k, v in coords)
+        if abs(a) > 90 or abs(b) > 180 or h <= 0 or d < 0:
+            return None
+        # 经纬度按百分之一度核对，画图仍保留原始精度。站内深度必须递增。
+        site = (round(a, 2), round(b, 2), h)
+        previous, last, n = stations.get(name, (site, -1, 0))
+        if site != previous or d <= last:
+            return None
+        stations[name] = (site, d, n + 1)
+        point = list(row)
+        if row[y].strip() == "#REF!":
+            point[y] = ""
+        elif parse_cell(row[y])[0] == "numeric":
+            count += 1
+        else:
+            return None
+        rows.append(point)
+    if (
+        not 3 <= len(stations) <= 200
+        or sum(n >= 3 for _, _, n in stations.values()) * 5 < len(stations) * 4
+        or count < 12
+        or count * 10 < len(rows) * 9
+    ):
+        return None
+    return (
+        header,
+        rows,
+        numbers[start + 1 :],
+        tuple(header[j] for j in (key, water, depth, y, lat, lon)),
+    )
+
+
 def depth_profile(table, numbers):
     """深度剖面。站点说明与列名分开，水样参照没有数值深度，ND 处保留原行和断点。"""
     if not 4 <= len(table) <= 5000 or len(table[0]) != 2 or any(len(r) != 2 for r in table):
@@ -5722,6 +5797,8 @@ def panel_reading(table, numbers, merges, *, selected=False):
         return ("treatments", *found)
     elif found := reported_means(table, numbers):
         return ("reported", *found)
+    elif selected and (found := station_profiles(table, numbers)):
+        return ("station_profiles", *found)
     elif selected and (found := depth_profile(table, numbers)):
         return ("depth_profile", *found)
     elif selected and (found := sparse_series(table, numbers)):
