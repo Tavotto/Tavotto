@@ -803,6 +803,17 @@ def _fresh(now: dict[tuple, float], had: dict[tuple, float]) -> set[tuple]:
     }  # fmt: skip
 
 
+def _deeper(p: Panel, had: dict[tuple, float]) -> bool:
+    """原图就相压的同一对文字，现在压得明显更深（还没深到 `_fresh` 算加重的那档也算）。"""
+    now = _clashes(p.manifest)
+    return any(
+        k[0] == interference.CHECK_TEXT_OVERLAP
+        and k in had
+        and now[k] > max(had[k] * DEEPER_RATIO, had[k] + CLASH_WORSE_MM2)
+        for k in now
+    )
+
+
 def _new_overlaps(p: Panel, had: dict[tuple, float], graze: float = textink.GRAZE_MM) -> set[tuple]:
     """这张图排完多出来的重叠。原图没有的文字重叠再按字形核一次，布局框擦边、字没碰到的不算；认不准的照布局框算。"""
     fresh = _fresh(_clashes(p.manifest), had)
@@ -1281,6 +1292,10 @@ def _negligible(bad: list[dict]) -> bool:
 CROWDED = "crowded"
 #: 为它少排一列时，页高最多变成保留原列数那版的几倍（另有期刊页高上限）
 CROWDED_GROWTH = 2.5
+#: 单图里原本就相压的文字，排完压得明显更深。只用来先试更少的列，任何时候都不让整次失败
+DEEPER = "deeper"
+#: 量测余量：面积超过原来的这个倍数（且多出 `CLASH_WORSE_MM2`）才算更深
+DEEPER_RATIO = 1.1
 
 
 def _passes(bad: list[dict]) -> bool:
@@ -1288,8 +1303,8 @@ def _passes(bad: list[dict]) -> bool:
 
 
 def _acceptable(bad: list[dict]) -> bool:
-    """除了单图里文字拥挤，其余都合格。"""
-    return _passes([b for b in bad if b["metric"] != CROWDED])
+    """除了单图里文字拥挤、原有相压变深，其余都合格。"""
+    return _passes([b for b in bad if b["metric"] not in (CROWDED, DEEPER)])
 
 
 def _better(a: tuple, b: tuple) -> bool:
@@ -2843,11 +2858,12 @@ def plan(
         bad = result[1]
         if modern and (not bad or _negligible(bad)):
             for p in panels:
-                if len(base_inner[p.key]) != 1 or not clashes(p):
+                if len(base_inner[p.key]) != 1:
                     continue
-                if _lift_bar_labels(p, had[p.key]) and not clashes(p):
-                    continue
-                bad.append({"metric": CROWDED, "ref": p.key})
+                if clashes(p) and not (_lift_bar_labels(p, had[p.key]) and not clashes(p)):
+                    bad.append({"metric": CROWDED, "ref": p.key})
+                elif _deeper(p, had[p.key]):
+                    bad.append({"metric": DEEPER, "ref": p.key})
         return result
 
     def page_height() -> float:
@@ -2977,7 +2993,12 @@ def plan(
             _each(panels, lambda p: _render(p, p.patches), bind)
     _rank, bad, labels, grid, _state = best
     # 固定画布里字挤在一起 = 放不下，走「让画布随内容调整」；别处照排、事后点名
-    bad = [b for b in bad if b["metric"] != CROWDED or (canvas == "keep" and columns is None)]
+    bad = [
+        b
+        for b in bad
+        if b["metric"] != DEEPER
+        and (b["metric"] != CROWDED or (canvas == "keep" and columns is None))
+    ]
     LOG.info(
         "一键排版计时 总 %.2fs：%s",
         time.perf_counter() - t_all,
