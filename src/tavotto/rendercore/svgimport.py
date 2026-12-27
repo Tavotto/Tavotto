@@ -1184,12 +1184,12 @@ _SCRIPT_MAX_SHIFT = 1.0
 #: 小字号的上下标不看内容。字号没缩到「小字号」的另看内容，免得把错开排的普通词改成下标：
 #: * 只认数字 / 正负号短记号（模型常写 `CO<tspan dy="0.45">2</tspan><tspan dy="-0.45">…`），要紧跟在西文字母、数字
 #:   或右括号后面，偏移更小也算、上限更紧，而且后面回到基线（或字号略缩、或是带正负号的电荷）；
-#: * 带一个变量的下标式（`Li<tspan dy="0.55">1−x</tspan>`）：字号略缩、后面回到基线才认；
+#: * 单个变量或带一个变量的下标式（`Li<tspan dy="0.55">x</tspan>`、`…>1−x</tspan>`）：字号略缩、后面回到基线才认；
 #: * 其余带字母或汉字的一律不认。
 _SCRIPT_TOKEN_SHIFT = 0.08
 _SCRIPT_TOKEN_MAX_SHIFT = 0.6
 _SCRIPT_NUMBER_RE = re.compile(r"[0-9+\-−–*·.,′″]{1,4}")
-_SCRIPT_INDEX_RE = re.compile(r"[0-9]{1,2}[+\-−–][a-zδ]|[a-zδ][+\-−–][0-9]{1,2}")
+_SCRIPT_INDEX_RE = re.compile(r"[nxyzδ]|[0-9]{1,2}[+\-−–][a-zδ]|[a-zδ][+\-−–][0-9]{1,2}")
 #: `dx` 在这个范围内（正文字号的倍数）只是字距微调：照顺排
 _DX_NUDGE = 0.5
 _DY_RE = re.compile(r"\s*(" + _NUM + r")(px|em)?\s*")

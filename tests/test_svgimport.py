@@ -656,7 +656,7 @@ def test_scripts_written_with_dy_are_recognised(body, want):
     assert _script_text(body) == want
 
 
-@pytest.mark.parametrize("word", ["1−x", "1-x", "n−1"])
+@pytest.mark.parametrize("word", ["x", "δ", "1−x", "1-x", "n−1"])
 def test_an_index_expression_barely_smaller_than_the_text_is_still_a_subscript(word):
     # 模型常把下标字号只缩一点（12 → 11.3）：带变量的下标式不能因此被排成正文。
     t = one_text(
@@ -671,6 +671,8 @@ def test_an_index_expression_barely_smaller_than_the_text_is_still_a_subscript(w
     [
         'Li<tspan dy="2.7">1−x</tspan><tspan dy="-2.7">MO</tspan>',  # 字号没缩
         'Li<tspan dy="2.7" font-size="11.3">1−x</tspan>',  # 不回基线
+        'Li<tspan dy="2.7">x</tspan><tspan dy="-2.7">C</tspan>',  # 单个字母、字号没缩
+        'at<tspan dy="2.7" font-size="11.3">a</tspan><tspan dy="-2.7">B</tspan>',  # 不是常见的变量字母
         'at<tspan dy="2.7" font-size="11.3">max</tspan><tspan dy="-2.7">B</tspan>',
     ],
 )
