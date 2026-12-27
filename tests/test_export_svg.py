@@ -2320,7 +2320,12 @@ def test_runtime_panel_persists_archive_snapshot_after_lru_respawn(
         spec(source, scope="original", patches=patches, formats=("pdf", "svg"), reference=ref),
     )
     assert export_body["status"] == "done", export_body
-    assert_svg(export_body, outputs["svg"], scope="original")
+    # 重启后仍交可编辑文字（#3674 的旁存文字版随归档一起写下）
+    # assert_svg 只认原标题，改过标题的那组直接查新标题仍是 <text>
+    title = "After LRU respawn" if edited else "Source title"
+    data = (Path(export_body["export_dir"]) / outputs["svg"]["name"]).read_bytes()
+    texts = ET.fromstring(data).iter("{http://www.w3.org/2000/svg}text")
+    assert any(title in "".join(t.itertext()) for t in texts)
 
 
 def _drop_kept_text(root):
