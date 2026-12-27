@@ -65,6 +65,167 @@ def _rscript_with_capture_packages():
     return rscript
 
 
+#: R's byte numbers only run long where its parser reads multibyte text, so the
+#: locale is pinned; Windows R 4.2 and later is UTF-8 without it.
+R_UTF8_ENV = (
+    {}
+    if sys.platform == "win32"
+    else {"LC_ALL": "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"}
+)
+
+_MULTIBYTE_HEAD = "d <- data.frame(x = 1:3, y = c(2, 6, 4))\n"
+_MULTIBYTE_PLOT = (
+    "p <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +\n"
+    '  ggplot2::geom_point() + ggplot2::labs(title = "Signal")\n'
+)
+
+
+def _last_line(tail: str) -> str:
+    return _MULTIBYTE_HEAD + _MULTIBYTE_PLOT + tail
+
+
+@pytest.mark.parametrize(
+    "object_name, source",
+    [
+        pytest.param("p", _last_line('p <- p + ggplot2::labs(x = "浓度")\n'), id="cjk"),
+        pytest.param(
+            "p", _last_line('p <- p + ggplot2::labs(x = "浓度")  # 中文注释\n'), id="cjk-comment"
+        ),
+        pytest.param("p", _last_line('p <- p + ggplot2::labs(x = "ok 🔬🧪")\n'), id="emoji"),
+        pytest.param(
+            "p", _last_line('p <- p + ggplot2::labs(x = "值（，。！）")\n'), id="fullwidth"
+        ),
+        pytest.param("图", _last_line('图 <- p + ggplot2::labs(x = "浓度")\n'), id="cjk-name"),
+        pytest.param("图 一", _last_line("`图 一` <- p\n"), id="cjk-backtick-name"),
+        pytest.param("p", _last_line('p <- p + ggplot2::labs(x = "浓度")'), id="no-final-newline"),
+        pytest.param(
+            "p",
+            _last_line('p <- p + ggplot2::labs(x = "浓度")\n').replace("\n", "\r\n"),
+            id="crlf",
+        ),
+        pytest.param("p", _last_line('p <- p + ggplot2::labs(x = "浓度");\n'), id="bare-semicolon"),
+        pytest.param(
+            "p",
+            "#line 90\n" + _last_line('p <- p + ggplot2::labs(x = "浓度")\n'),
+            id="line-directive",
+        ),
+    ],
+)
+def test_native_r_source_writeback_after_multibyte_text(tmp_path, object_name, source):
+    original = source.encode()
+    script = tmp_path / "plot.R"
+    script.write_bytes(original)
+    before = _r_title_and_data(script, object_name)
+
+    data = original
+    for colour in ("#572B82", "#206A30"):  # the second save follows the first block
+        anchor = _r_anchor(script, object_name)
+        adjusted = nativeggplot_source.build(
+            data,
+            object_name,
+            [{"gid": "plot.title", "prop": "color", "value": colour}],
+            anchor["line"],
+            anchor["followed"],
+            themes=anchor["themes"],
+        )
+        assert adjusted.written == 1 and not adjusted.residual
+        data = adjusted.data
+        script.write_bytes(data)
+        assert _r_title_and_data(script, object_name) == (colour, before[1])
+
+    newline = b"\r\n" if b"\r\n" in original else b"\n"
+    begin, end = scriptadjust.BEGIN.encode(), scriptadjust.END.encode() + newline
+    rest = data
+    while begin in rest:
+        first, last = rest.index(begin) - len(newline), rest.index(end) + len(end)
+        rest = rest[:first] + rest[last:]
+    assert rest == original + (b"" if original.endswith(newline) else newline)
+    assert (b"\r\n" in data) == (b"\r\n" in original)
+    assert data.count(b"\r\n") in (0, data.count(b"\n"))
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        pytest.param('p <- p + ggplot2::labs(x = "浓度"); print(p)\n', id="call"),
+        pytest.param('p <- p + ggplot2::labs(x = "浓度") ; q <- 1  # 注\n', id="assignment"),
+        pytest.param('p <- p + ggplot2::labs(x = "x"); "浓度"\n', id="multibyte-string"),
+        pytest.param('p <- p + ggplot2::labs(x = "浓度"); invisible(\n  p)\n', id="runs-on"),
+    ],
+)
+def test_native_r_source_refuses_code_after_the_assignment(tmp_path, tail):
+    source = _last_line(tail).encode()
+    script = tmp_path / "plot.R"
+    script.write_bytes(source)
+    anchor = _r_anchor(script, "p")
+    with pytest.raises(scriptadjust.ScriptAdjustError) as refused:
+        nativeggplot_source.build(
+            source,
+            "p",
+            [{"gid": "plot.title", "prop": "color", "value": "#572B82"}],
+            anchor["line"],
+            anchor["followed"],
+            themes=anchor["themes"],
+        )
+    assert refused.value.code == "script_export_unreadable"
+
+
+def _r_run(rscript, arguments, cwd):
+    proc = subprocess.run(
+        [rscript, "--vanilla", *map(str, arguments)],
+        cwd=cwd,
+        env={**os.environ, **R_UTF8_ENV},
+        capture_output=True,
+        check=False,
+        timeout=_COLD_RENDER_TIMEOUT_SECONDS,
+    )
+    assert proc.returncode == 0, proc.stderr.decode("utf-8", "replace")
+    return proc.stdout.decode("utf-8")
+
+
+def _r_anchor(script, object_name):
+    """What the product's own replay driver reports about where to write."""
+    native = ADAPTER.parent
+    result = script.with_name("anchor.json")
+    request = script.with_name("request.json")
+    request.write_text(
+        json.dumps(
+            {
+                "operation": "anchor",
+                "script": script.as_posix(),
+                "object": object_name,
+                "result": result.as_posix(),
+                "adapter": ADAPTER.as_posix(),
+                "bridge": (native / "ggplot_bridge.R").as_posix(),
+                "markers": [scriptadjust.BEGIN, scriptadjust.END],
+            },
+            ensure_ascii=False,
+        ),
+        encoding="utf-8",
+    )
+    driver = native / "ggplot_source_replay.R"
+    _r_run(_rscript_with_capture_packages(), [driver, request], script.parent)
+    return json.loads(result.read_text(encoding="utf-8"))
+
+
+def _r_title_and_data(script, object_name):
+    """The title colour and a fingerprint of the plot's data after running the script."""
+    probe = script.with_name("probe.R")
+    probe.write_text(
+        "stopifnot(l10n_info()[['UTF-8']])\n"
+        "grDevices::pdf(NULL)\n"
+        "user <- new.env(parent = globalenv())\n"
+        "source('plot.R', local = user, encoding = 'UTF-8')\n"
+        f"plot <- get({json.dumps(object_name)}, envir = user)\n"
+        "theme <- ggplot2::theme_get() + plot$theme\n"
+        "colour <- ggplot2::calc_element('plot.title', theme)$colour\n"
+        "cat(colour, rlang::hash(ggplot2::ggplot_build(plot)$data), sep = '\\n')\n",
+        encoding="utf-8",
+    )
+    colour, data = _r_run(_rscript_with_capture_packages(), [probe.name], script.parent).split()
+    return colour, data
+
+
 def test_native_r_source_candidate_replays_successive_edits(tmp_path):
     rscript = _rscript_with_capture_packages()
     object_name = "signal 📈"
@@ -119,7 +280,7 @@ def test_native_r_source_candidate_replays_successive_edits(tmp_path):
     anchor = run("anchor")
     old = {"gid": "plot.title", "prop": "color", "value": "#572B82"}
     first = nativeggplot_source.build(
-        source, object_name, [old], anchor["line"], anchor["byte"], themes=anchor["themes"]
+        source, object_name, [old], anchor["line"], anchor["followed"], themes=anchor["themes"]
     )
     assert first.written == 1 and not first.residual
     staged.write_bytes(first.data)
@@ -134,7 +295,7 @@ def test_native_r_source_candidate_replays_successive_edits(tmp_path):
         object_name,
         [*changes, untouched],
         anchor["line"],
-        anchor["byte"],
+        anchor["followed"],
         themes=anchor["themes"],
     )
     assert second.written == 2 and second.residual == [untouched]
@@ -160,7 +321,7 @@ def test_native_r_source_candidate_replays_successive_edits(tmp_path):
     later = run("anchor")
     assert later["line"] > anchor["line"]
     third = nativeggplot_source.build(
-        appended, object_name, changes, later["line"], later["byte"], themes=later["themes"]
+        appended, object_name, changes, later["line"], later["followed"], themes=later["themes"]
     )
     assert third.data.startswith(appended[: appended.index(b"ggplot2::ggsave")])
     staged.write_bytes(third.data)

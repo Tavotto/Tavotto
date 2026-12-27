@@ -499,8 +499,31 @@ def tick_mark_color(ts, level):
     return line.get_markeredgecolor()
 
 
-TICK_LINE_PROPS = ("length", "width", "minor_length", "minor_width", "direction")
-_LINE_KEYS = ("size", "width", "tickdir")
+TICK_LINE_PROPS = ("length", "width", "minor_length", "minor_width", "direction", "tick_label_pad")
+_LINE_KEYS = ("size", "width", "tickdir", "pad")
+
+
+def uniform_tick_pad(ts: TickSet) -> float | None:
+    """一键排版只调矩形轴的普通横轴主刻度。保留脚本单独挪过的数字。"""
+    if ts.which != "x" or ts.ax.name != "rectilinear" or ts.projected_labels:
+        return None
+    ticks = ts.ax.xaxis.majorTicks
+    if not ticks:
+        return None
+    pad = ticks[0].get_pad()
+    if not 0 <= pad < 12 or any(t.get_pad() != pad for t in ticks):
+        return None
+    for t in ticks:
+        for label, transform in (
+            (t.label1, ts.ax.get_xaxis_text1_transform),
+            (t.label2, ts.ax.get_xaxis_text2_transform),
+        ):
+            if (
+                label.get_visible()
+                and label.get_transform() != transform(t.get_pad() + t.get_tick_padding())[0]
+            ):
+                return None
+    return float(pad)
 
 
 def _line_levels(axis):
@@ -520,7 +543,7 @@ def _tick_lines(ts):
             for line in (tick.tick1line, tick.tick2line)
         )
         transforms = tick.label1.get_transform(), tick.label2.get_transform()
-        return tick._size, tick._width, tick.get_tickdir(), lines, transforms  # noqa: SLF001
+        return tick._size, tick._width, tick.get_tickdir(), tick.get_pad(), lines, transforms  # noqa: SLF001
 
     levels = tuple(
         ({k: kw[k] for k in _LINE_KEYS if k in kw}, tuple(map(snapshot, ticks)))
@@ -540,9 +563,11 @@ def _restore_tick_lines(ts, original):
             kw.pop(key, None)
         kw.update(params)
         for i, tick in enumerate(ticks):
-            size, width, direction, lines, transforms = saved[i] if i < len(saved) else saved[0]
+            size, width, direction, pad, lines, transforms = (
+                saved[i] if i < len(saved) else saved[0]
+            )
             # _apply_params 会重算两侧文字的变换，连未改动的那一档也要还原脚本偏移。
-            tick._apply_params(size=size, width=width, tickdir=direction)  # noqa: SLF001
+            tick._apply_params(size=size, width=width, tickdir=direction, pad=pad)  # noqa: SLF001
             # 新增刻度通常继承首条的变换，但极角刻度的偏移方向各不相同。
             if i < len(saved) or not isinstance(tick, ThetaTick):
                 tick.label1.set_transform(transforms[0])
@@ -1358,6 +1383,11 @@ HANDLERS_MARKS: dict[tuple[str, str], tuple] = {
     # `minor_width`。两档写的是轴上不同的 kw，应用顺序因此不影响结果。
     # 曾经 which="both"：改主刻度长度会把次刻度一起拉长，「主 / 次」的区分
     # 在界面上就此消失（Prompt 16）。
+    # 排版里只让开主刻度文字。pad 与 length 共用 Tick._apply_params 和两侧的变换快照。
+    ("ticks", "tick_label_pad"): (
+        _tick_lines,
+        lambda a, v: a.tick_params(which="major", pad=float(v)),
+    ),
     ("ticks", "length"): (
         _tick_lines,
         lambda a, v: a.tick_params(which="major", length=float(v)),

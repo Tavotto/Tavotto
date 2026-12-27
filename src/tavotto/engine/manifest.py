@@ -49,7 +49,7 @@ from matplotlib.offsetbox import AnchoredOffsetbox, AnnotationBbox, OffsetBox, T
 from matplotlib.patches import ConnectionPatch, FancyArrowPatch, Patch
 from matplotlib.path import Path
 from matplotlib.table import Table
-from matplotlib.text import Text
+from matplotlib.text import Annotation, Text
 from matplotlib.textpath import text_to_path
 from matplotlib.transforms import Bbox, IdentityTransform
 
@@ -164,6 +164,7 @@ from overrides import (
     alias_pure,
     annotation_arrow_display,
     annotation_arrow_owner,
+    annotation_fraction,
     annotation_text_draggable,
     artist_identity,
     aspect_text,
@@ -239,6 +240,7 @@ from tickmodel import (
     tick_minor_visible,
     tick_side_visible,
     ticklabel_memo,
+    uniform_tick_pad,
 )
 
 _SKIP_LABELS = ("_child", "_nolegend_")
@@ -401,6 +403,18 @@ def _register_figure_level(state: FigState, owner, prefix: str, counts: dict[str
             _register(state, gid, art, "artist", f"{type(art).__name__} {j + 1}")
     for k, sub in enumerate(getattr(owner, "subfigs", []) or []):
         _register_figure_level(state, sub, f"{prefix}.subfigs_{k}", counts)
+
+
+def _annotation_is_callout(text: Annotation) -> bool:
+    """有箭头、依赖数据或不能确认定位方式的注释不作可挪动的子图序号。"""
+    if text.arrow_patch is not None:
+        return True
+
+    target = text.anncoords
+    offset = isinstance(target, str) and target == "offset points"
+    return not (
+        annotation_fraction(text, text.xycoords) and (offset or annotation_fraction(text, target))
+    )
 
 
 def _depends_on(t, node) -> bool:
@@ -6051,7 +6065,6 @@ def _text_ink_extent(t: Text, bb, renderer, *, pdf_text=False):
     `bb` 是 artist 自己量的那一个：注释在 `annotation_clip` 下不画时它回 `Bbox.unit()`
     等不可用的框，这种情况原样交回，不另作主张。
     """
-    from matplotlib.text import Annotation
     from matplotlib.transforms import Bbox
 
     # 躺在底面上的字自己量的就是投影后的全部墨迹（含底框）；下面两步按平面排版算，套上去就偏了。
@@ -7104,6 +7117,68 @@ def measure_data_points(state: FigState, requests: list) -> list[dict]:
     return out
 
 
+def _spanning_peers(
+    ax, state: FigState, registered: dict[int, str], axes: list, slots: dict
+) -> dict[str, list[str]]:
+    """按脚本分配的格子认邻轴。绘图区可能因等比例而远小于格子本身。"""
+
+    def slot(a):
+        if id(a) not in slots:
+            try:
+                spec = a.get_subplotspec()
+                if spec is not None:
+                    slots[id(a)] = (
+                        spec.get_gridspec(),
+                        (
+                            spec.colspan.start,
+                            spec.rowspan.start,
+                            spec.colspan.stop,
+                            spec.rowspan.stop,
+                        ),
+                    )
+                elif a.get_axes_locator() is None:
+                    # add_axes 没有网格，以脚本原本分给它的范围为准。位置覆盖后
+                    # 当前 original 已是缩过的框，撤销备份才是脚本的 original。
+                    saved = state.originals.get((registered[id(a)], "position"))
+                    x, y, w, h = (
+                        saved if saved is not None else a.get_position(original=True).bounds
+                    )
+                    slots[id(a)] = (None, (x, y, x + w, y + h))
+                else:
+                    slots[id(a)] = (None, None)
+            except Exception:  # noqa: BLE001 — 第三方投影或老版本没有网格信息，退回实测框
+                slots[id(a)] = (None, None)
+        return slots[id(a)]
+
+    out = {}
+    if len(axes) < 3:
+        return out
+    grid, rect = slot(ax)
+    if rect is None:
+        return out
+    for i, key in enumerate(("col_peers", "row_peers")):
+        if grid is not None and rect[i + 2] - rect[i] < 2:
+            continue
+        j = 1 - i
+        peers = {}
+        for other in axes:
+            if other is ax or id(other) not in registered or other.figure is not ax.figure:
+                continue
+            other_grid, r = slot(other)
+            if r is None or other_grid is not grid:
+                continue
+            if r[j] < rect[j + 2] - 1e-6 and r[j + 2] > rect[j] + 1e-6:
+                continue
+            if rect[i] - 1e-6 <= r[i] and r[i + 2] <= rect[i + 2] + 1e-6:
+                peers[registered[id(other)]] = r
+        if (
+            len(peers) > 1
+            and min(r[i + 2] for r in peers.values()) <= max(r[i] for r in peers.values()) + 1e-6
+        ):
+            out[key] = list(peers)
+    return out
+
+
 def build_manifest(state: FigState, stem: str, *, timings: dict | None = None) -> dict:
     """准备布局并测量一份 manifest（`overrides.ticklabel_memo` 只包本次测量）。
 
@@ -7330,6 +7405,8 @@ def _measure_manifest(
     #: 一张都造不出来，硬造一个也不代表用户会遇到。所以它靠的是结构上的
     #: 正确（从界面拿到的那张表反查），不是靠一条断言。改动这里的人别指望
     #: 测试会拦你。
+    slots: dict = {}
+    slot_axes = None
     gid_by_artist_id: dict[int, str] = {}
     element_by_gid: dict[str, dict] = {}
     for el in state.elements:
@@ -7487,6 +7564,18 @@ def _measure_manifest(
             # 同步不出 `position` 字段，两处必须一致，否则前端会拿着一个
             # 后端根本不认的 prop 发 override。
             entry["resizable"] = not el.get("position_locked", False)
+            if el["role"] == "axes3d" or any(
+                f.get("prop") == "aspect" and f.get("value") not in (None, "auto")
+                for f in entry["editable"]
+            ):
+                if slot_axes is None:
+                    axes, children, parasites = ordered_axes(fig)
+                    # 归属父图的轴不单独参与分格。
+                    slot_axes = [
+                        a for a in axes if id(a) not in children and id(a) not in parasites
+                    ]
+                if artist in slot_axes:
+                    entry.update(_spanning_peers(artist, state, gid_by_artist_id, slot_axes, slots))
             # 能力被挡掉时**说得出为什么**（`detect → guard → reason → issue → 修`）。
             # 没有这一环，用户看到的就是「位置那一栏凭空没有了」，而拖动、对齐、
             # 成组缩放也一起静默失灵——比不支持更难排查。渲染出口在
@@ -7598,6 +7687,8 @@ def _measure_manifest(
                     "axes_gid": host,
                     "axis": getattr(axis, "_tavotto_tick_dimension", artist.which),
                 }
+            if (pad := uniform_tick_pad(artist)) is not None:
+                entry["tick_pad_pt"] = pad
             projected = artist.projected_labels
             boxes = []
             for t in () if projected else artist.labels:
@@ -8034,6 +8125,9 @@ def _measure_manifest(
                     if data_axes is not None:
                         entry["data_coordinates"] = _text_data_coordinates(artist, data_axes, W, H)
                         drag_prop = "pos_data"
+                    elif isinstance(artist, Annotation):
+                        if _annotation_is_callout(artist):
+                            entry["is_callout"] = True
                     elif (
                         el["role"] == "text"
                         and type(artist) is Text

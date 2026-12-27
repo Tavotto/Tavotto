@@ -55,6 +55,7 @@ import sys
 import threading
 import time
 import types
+import weakref
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
@@ -64,6 +65,8 @@ from matplotlib import (
     _tight_bbox,
     artist as martist,
     backend_bases,
+    colorbar as mcolorbar,
+    colors as mcolors,
     contour as mcontour,
     figure as mfigure,
     ticker,
@@ -227,7 +230,9 @@ def _callable_method_names(cls):
 
 def _snapshot_all_methods(classes):
     return {
-        cls: tuple((name, getattr(cls, name)) for name in _callable_method_names(cls))
+        cls: tuple(
+            (name, inspect.getattr_static(cls, name)) for name in _callable_method_names(cls)
+        )
         for cls in classes
     }
 
@@ -249,6 +254,32 @@ _LAYOUT_LOG_SCALE_SNAPSHOTS = _snapshot_all_methods((LogScale,))
 _LAYOUT_LOG_TRANSFORM_SNAPSHOTS = _snapshot_all_methods((LogTransform, InvertedLogTransform))
 _STANDARD_LOG_UFUNCS = (np.log, np.log2, np.log10)
 _STALE_CALLBACKS = (None, martist._stale_axes_callback, mfigure._stale_figure_callback)
+_COLORBAR_LOCATOR_CLS = getattr(mcolorbar, "_ColorbarAxesLocator", None)
+_STATIC_COLORBAR_LOCATORS = (
+    _snapshot_all_methods((_COLORBAR_LOCATOR_CLS,)) if _COLORBAR_LOCATOR_CLS is not None else {}
+)
+_STATIC_COLORBARS = _snapshot_all_methods((mcolorbar.Colorbar,))
+_STATIC_NORMS = _snapshot_all_methods(
+    tuple(
+        cls
+        for cls in vars(mcolors).values()
+        if isinstance(cls, type)
+        and issubclass(cls, mcolors.Normalize)
+        and cls.__module__ == "matplotlib.colors"
+        and cls.__name__ != "FuncNorm"
+    )
+)
+_STATIC_COLORMAPS = _snapshot_all_methods(
+    tuple(
+        cls
+        for cls in vars(mcolors).values()
+        if isinstance(cls, type)
+        and issubclass(cls, mcolors.Colormap)
+        and cls.__module__ == "matplotlib.colors"
+    )
+)
+_COLORBAR_DO_EXTENDS = getattr(mcolorbar.Colorbar, "_do_extends", None)
+_FIGURE_DELAXES = getattr(Figure, "delaxes", None)
 
 
 def _standard_methods(value, known, names):
@@ -260,16 +291,17 @@ def _standard_methods(value, known, names):
     )
 
 
-def _standard_all_methods(value, snapshots):
+def _standard_all_methods(value, snapshots, *, allowed_callable_vars=()):
     cls = type(value)
     expected = snapshots.get(cls)
     if expected is None:
         return False
     inst_vars = vars(value)
-    if any(callable(v) for v in inst_vars.values()):
+    if any(k not in allowed_callable_vars and callable(v) for k, v in inst_vars.items()):
         return False
     return all(
-        name not in inst_vars and getattr(cls, name, None) is method for name, method in expected
+        name not in inst_vars and inspect.getattr_static(cls, name, None) is method
+        for name, method in expected
     )
 
 
@@ -309,6 +341,103 @@ def _standard_tick_item(item, *, layout_only=False):
     return type(mapping) is dict and all(
         type(k) in _STATIC_TICK_KEY_TYPES and type(v) is str for k, v in mapping.items()
     )
+
+
+def _standard_colorbar_for_axes(ax):
+    """Return the verified standard Matplotlib Colorbar owning ``ax``, or ``None``."""
+    locator = ax.get_axes_locator()
+    if locator is None:
+        return None
+    if not _standard_all_methods(locator, _STATIC_COLORBAR_LOCATORS):
+        return False
+    if getattr(locator, "_orig_locator", None) is not None:
+        return False
+    cbar = getattr(locator, "_cbar", None)
+    if (
+        cbar is None
+        or getattr(cbar, "ax", None) is not ax
+        or not _standard_all_methods(
+            cbar,
+            _STATIC_COLORBARS,
+            allowed_callable_vars=(
+                "cmap",
+                "norm",
+                "_locator",
+                "_minorlocator",
+                "_formatter",
+                "_ax_remove",
+            ),
+        )
+    ):
+        return False
+    ax_remove = vars(cbar).get("_ax_remove")
+    if ax_remove is not None and (
+        getattr(ax_remove, "__self__", None) is not ax.figure
+        or getattr(ax_remove, "__func__", None) is not _FIGURE_DELAXES
+    ):
+        return False
+    for attr in ("_locator", "_minorlocator", "_formatter"):
+        item = vars(cbar).get(attr)
+        if item is not None and not _standard_tick_item(item):
+            return False
+    norm = getattr(cbar, "norm", None)
+    cmap = getattr(cbar, "cmap", None)
+    mappable = getattr(cbar, "mappable", None)
+    if (
+        mappable is None
+        or not type(mappable).__module__.startswith("matplotlib.")
+        or getattr(mappable, "norm", None) is not norm
+        or getattr(mappable, "cmap", None) is not cmap
+    ):
+        return False
+    if isinstance(mappable, martist.Artist):
+        if mappable.figure is not ax.figure:
+            return False
+    elif any(callable(v) and v is not norm and v is not cmap for v in vars(mappable).values()):
+        return False
+    if not _standard_all_methods(norm, _STATIC_NORMS) or not _standard_all_methods(
+        cmap, _STATIC_COLORMAPS
+    ):
+        return False
+    if not _colorbar_limits_current(cbar, norm):
+        return False
+    return cbar
+
+
+def _colorbar_limits_current(cbar, norm) -> bool:
+    """Whether the drawn bar still spans the norm's limits.
+
+    A disconnected listener leaves the same norm object with new limits while the bar keeps
+    the old scale; the first colorbar edit would then redraw a different one.
+    """
+    limits = (norm.vmin, norm.vmax)
+    span = (getattr(cbar, "vmin", None), getattr(cbar, "vmax", None))
+    if None in limits or None in span:
+        return False
+    # Bar endpoints are ``vmin + 1.0 * (vmax - vmin)``, so allow rounding in the last place.
+    return bool(np.allclose(span, limits, rtol=0, atol=1e-9 * abs(limits[1] - limits[0])))
+
+
+def _standard_axes_callbacks(ax, cbar) -> bool:
+    """Allow only Matplotlib's built-in ``Colorbar._do_extends`` callbacks on a verified colorbar axis."""
+    callbacks = ax.callbacks.callbacks
+    if not callbacks:
+        return True
+    if cbar is None or _COLORBAR_DO_EXTENDS is None:
+        return False
+    for event, handlers in callbacks.items():
+        if not handlers:
+            continue
+        if event not in ("xlim_changed", "ylim_changed"):
+            return False
+        for ref in handlers.values():
+            fn = ref() if isinstance(ref, weakref.ReferenceType) else ref
+            if (
+                getattr(fn, "__self__", None) is not cbar
+                or getattr(fn, "__func__", None) is not _COLORBAR_DO_EXTENDS
+            ):
+                return False
+    return True
 
 
 @contextmanager
@@ -567,11 +696,15 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
     axes, children, parasites = ordered_axes(fig)
     if children or parasites:
         raise ArtifactSourceUnavailable("unsupported_render_state")
+    outside_profile = False
     for ax in axes:
-        if type(ax) is not Axes or ax.name != "rectilinear" or ax.get_axes_locator() is not None:
+        if type(ax) is not Axes or ax.name != "rectilinear":
             raise ArtifactSourceUnavailable("unsupported_render_state")
-        if ax.callbacks.callbacks:
+        cbar = _standard_colorbar_for_axes(ax)
+        if cbar is False or not _standard_axes_callbacks(ax, cbar):
             raise ArtifactSourceUnavailable("unsupported_render_state")
+        if cbar is not None and artist_profile is _pixel_artist_profile:
+            outside_profile = True
         for axis in (ax.xaxis, ax.yaxis):
             if type(axis) not in (XAxis, YAxis):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
@@ -595,7 +728,7 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
     # labels share transform subgraphs. Hold ephemeral roots alive and inspect
     # their final contents once, discarding all identities before the draw.
     roots = []
-    pending, seen, outside_profile = [fig], set(), False
+    pending, seen = [fig], set()
     while pending:
         art = pending.pop()
         if id(art) in seen:
@@ -2664,10 +2797,16 @@ class LiveFigureSession:
             with self.real_output():
                 # Automatic capture witnesses the script's original output policy;
                 # forcing PDF Type 42 here would change a saved Type 3 source's pixels.
-                # An edited archive has no original to match, and exports deliver it as is.
+                # An edited archive has no original to match, and exports deliver it as is;
+                # neither does a figure the script only showed (no savefig).
+                matches_original = (
+                    snapshot_only
+                    and not patches
+                    and self.capture_source.get(stem) != figcapture.SOURCE_PYPLOT
+                )
                 with (
                     _NULL_CTX
-                    if snapshot_only and not patches
+                    if matches_original
                     else export_font_context(fmt, svg_fonttype or "path"),
                     manifest_mod.output_layers(state, fmt),
                 ):

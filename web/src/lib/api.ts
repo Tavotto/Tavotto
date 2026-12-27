@@ -5572,7 +5572,7 @@ export interface QuickLayoutIntentResult {
  * `in_figure`：这次排的是一张图里面的子图（ADR 0199 §十二）；`label_offset_varied`：为绕开图里原地不动的元素，
  * 个别标签的偏移与别的不同（暂不出文案）；`columns_reduced`：原来的列数放不下文字，自动减到 `count` 列
  */
-export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied' | 'columns_reduced'
+export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied' | 'columns_reduced' | 'crowded'
 
 /** 按规范改过哪几类（封闭集合；关着开关或没改动 = 空） */
 export type QuickLayoutSpecChange =
@@ -5594,18 +5594,24 @@ export type QuickLayoutResponse =
       spec_changes: QuickLayoutSpecChange[]
       /** 页面收紧到「内容外框 + 页边距」：一键排版的结果就是最终那张图（ADR 0199 §五） */
       page: { w: number; h: number }
+      /** 自动适应内容后仍超过建议页高时，给出建议值，单位 mm */
+      height_advice_mm?: number
+      /** 主绘图区过小时，返回最短边实测值，单位 mm */
+      small_plot_mm?: number
+      /** 上面那个最小绘图区在哪张图里（`panels[].key`） */
+      small_plot_ref?: string
       /** 网格（拖分隔线重排用）；后端说不出 = null（图内排版没有网格） */
       grid: QuickLayoutGrid | null
       replay_required: boolean
       /** 每张图里面排完都与原来看不出差别（各处 ≤ 0.3 mm、样式没改）；摆放与序号由前端自己比 */
       unchanged?: boolean
-      /** `figure` = 图内排版（只有一张可排的图、图里有好几个坐标轴）；多图排版不带 */
+      /** `figure` = 图内排版（只有一张可排的图，含单主轴）；多图排版不带 */
       mode?: 'figure'
       /** 请求带了 `intent` 才有 */
       intent?: QuickLayoutIntentResult
     }
   /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席；`why`：同一个码下的具体原因（目前只有图例压住数据 / 刻度、自动避让后仍重叠） */
-  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap'; replay_required?: boolean }
+  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap' | 'no_axes'; replay_required?: boolean }
 
 const isBox = (v: unknown): v is [number, number, number, number] =>
   Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
@@ -5621,7 +5627,7 @@ const QUICK_LAYOUT_FAILURES: ReadonlySet<string> = new Set([
   'pro_outdated',
   'figure_obstacle',
 ])
-const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied', 'columns_reduced'])
+const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied', 'columns_reduced', 'crowded'])
 const QUICK_LAYOUT_SPEC_CHANGES: ReadonlySet<string> = new Set([
   'font_family',
   'font_size',
@@ -5675,13 +5681,18 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
       isStr(body.code) &&
       QUICK_LAYOUT_FAILURES.has(body.code) &&
       (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr))) &&
-      (body.why === undefined || body.why === 'legend_overlap')
+      (body.why === undefined || body.why === 'legend_overlap' || body.why === 'no_axes')
     )
   return (
     body.ok === true &&
     (body.mode === undefined || body.mode === 'figure') &&
     (body.unchanged === undefined || typeof body.unchanged === 'boolean') &&
     (body.intent === undefined || (isRec(body.intent) && typeof body.intent.applied === 'boolean')) &&
+    (body.height_advice_mm === undefined ||
+      (typeof body.height_advice_mm === 'number' && Number.isFinite(body.height_advice_mm) && body.height_advice_mm > 0)) &&
+    (body.small_plot_mm === undefined ||
+      (typeof body.small_plot_mm === 'number' && Number.isFinite(body.small_plot_mm) && body.small_plot_mm > 0)) &&
+    (body.small_plot_ref === undefined || typeof body.small_plot_ref === 'string') &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
     body.panels.every(
@@ -13333,6 +13344,23 @@ export interface LicenseUsage {
   day_reset_at?: number
 }
 export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
+
+/** Pro 页功能列表里的一项（线上内容，后端已验签并滤掉这一版没有的功能）。`text` 为 null = 没有这种语言 */
+export interface OnlineProItem {
+  id: string
+  feature: string
+  icon: string
+  demo: string | null
+  text: { name: string; line: string } | null
+  fallback: { name: string; line: string }
+}
+/** `items: null` = 没有可用的线上内容，用内置列表。`refresh` 才联网（后端一天最多一次） */
+export const fetchOnlineProList = (locale: string, refresh: boolean) =>
+  jsonFetch<{ items: OnlineProItem[] | null }>('/api/online-content/pro-list', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ locale, refresh }),
+  })
 
 /* ------------------- 让 AI 整理数据（ADR 0215 接线第 1 期） ------------------- */
 
