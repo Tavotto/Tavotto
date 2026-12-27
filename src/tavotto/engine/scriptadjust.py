@@ -2663,7 +2663,7 @@ def _needed(steps_text: str) -> str:
 # -------------------------------- 组装与插入 --------------------------------
 @dataclass
 class Adjusted:
-    """一次生成的结果。`data` 没写进任何调整时就是原字节。"""
+    """一次生成的结果。`data` 没写进任何调整时就是原字节（认不出图时多一段只做说明的块）。"""
 
     data: bytes
     #: 写进脚本的条数
@@ -3077,6 +3077,19 @@ def _insert(src: bytes, block: str, encoding: str, newline: str) -> bytes:
     return data
 
 
+def _notice(stem: str, indent: str) -> str:
+    """认不出这张图时写进脚本的那一段：什么都不改，只在运行结束时说明改动没有应用。"""
+    text = ascii(f"adjustments skipped ({stem}): no save could be matched to the figure")
+    return (
+        f"{BEGIN}\n"
+        f"# Edits made in {brand.PRODUCT_NAME} were not written into this script.\n"
+        "def _tavotto_adjust():\n"
+        f"{indent}import atexit, warnings\n\n"
+        f"{indent}atexit.register(warnings.warn, {text})\n\n\n"
+        f"_tavotto_adjust()\ndel _tavotto_adjust\n{END}\n"
+    )
+
+
 def _first_bar_steps(steps: list, patches: list[dict]) -> list:
     """图例跟不跟第一根柱，与引擎的 `LegendEntries._bar_source` 同一条规则。
 
@@ -3115,12 +3128,13 @@ def build(
     patches = _effective([p for p in patches if isinstance(p, dict)])
     steps, residual = _translate(patches, manifest, encoding, pdf_dpi=pdf_dpi)
     steps = _first_bar_steps(steps, patches)
-    bind = None
+    bind, unmatched = None, False
     if targets is not None and shown_index is None:
         # 按「这张图存去了哪里」认图。一个目的地都认不准就整份不写，不按图名去碰别的图。
         if targets.get("own"):
             bind = (tuple(targets["own"]), tuple(targets.get("others") or ()), source_stem)
         else:
+            unmatched = bool(steps)
             steps, residual = [], list(patches)
     labels = {e["gid"]: e.get("label") or "" for e in manifest.get("elements", [])}
     skipped = [
@@ -3128,7 +3142,8 @@ def build(
     ]
     if not steps:
         _insert_line(src.decode(encoding))  # 读不懂的脚本一样要报，不静默交一份原样
-        return Adjusted(src, 0, residual, skipped)
+        data = _insert(src, _notice(stem, indent), encoding, newline) if unmatched else src
+        return Adjusted(data, 0, residual, skipped)
     text = src.decode(encoding)
     block = _block(
         stem,

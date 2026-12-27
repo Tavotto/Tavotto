@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import os
 import subprocess
+from datetime import date
 from pathlib import Path
 
 import pymupdf
 import pytest
 
 from support.scriptadjust_harness import WORKER_PY, real_worker
+from tavotto import app
 from tavotto.engine import figcapture, pool, scriptadjust
 
 TITLE = {"gid": "axes_0.title", "prop": "text", "value": "Changed"}
@@ -45,12 +47,14 @@ if __name__ == "__main__":
 """
 
 
-def _run(folder: Path, name: str, data: bytes, *, cwd: Path | None = None) -> None:
+def _run(folder: Path, name: str, data: bytes, *, cwd: Path | None = None):
     (folder / name).write_bytes(data)
-    subprocess.run(
+    return subprocess.run(
         [WORKER_PY, str(folder / name)],
         cwd=cwd or folder,
         check=True,
+        capture_output=True,
+        text=True,
         env={k: v for k, v in os.environ.items() if k != "PYTHONPATH"},
     )
 
@@ -163,7 +167,7 @@ def test_a_shared_destination_leaves_the_figure_unidentified(tmp_path):
     }
 
 
-def test_nothing_is_written_when_no_destination_is_certain():
+def test_nothing_is_applied_but_said_when_no_destination_is_certain(tmp_path):
     source = b"import os\n"
     result = scriptadjust.build(
         source,
@@ -173,8 +177,9 @@ def test_nothing_is_written_when_no_destination_is_certain():
         version="test",
         targets={"own": [], "others": ["Fig1.pdf"]},
     )
-    assert result.data == source
     assert result.written == 0 and result.residual == [TITLE]
+    done = _run(tmp_path, "Fig1.py", result.data)
+    assert "adjustments skipped (Fig1)" in done.stderr, done.stderr
 
 
 #: 旧版块装的钩子的缩影：按图名匹配、用 `_tavotto_adjusted` 防重复。新块排在它后面装。
@@ -294,15 +299,19 @@ def test_two_figures_saving_the_same_name_to_new_folders_are_listed_as_unwritten
         output = _script_output(body)
         assert output["script_report"]["written"] == 0, output
         assert [s["prop"] for s in output["script_report"]["skipped"]] == ["text"]
+        data = (Path(body["export_dir"]) / output["name"]).read_bytes()
     finally:
         _close_project(m, figs)
+    run = tmp_path / "run"
+    run.mkdir()
+    done = _run(run, "Fig1_edited.py", data)
+    assert "adjustments skipped (Fig1)" in done.stderr, done.stderr
+    assert "Changed" not in [_title(p) for p in run.rglob("*.pdf")]
 
 
 @real_worker
 @pytest.mark.parametrize("figures", [1, 2])
 def test_a_stamped_file_name_is_followed_only_for_a_single_figure(tmp_path, figures):
-    from tavotto import app
-
     saves = _stamped("fig", "Fig1", "file-name")
     if figures == 2:
         saves += "\n" + _stamped("control", "Fig2", "file-name")
@@ -374,3 +383,40 @@ fig.savefig("renamed.pdf")
     for name in ("elsewhere.pdf", "renamed.pdf"):
         with pymupdf.open(tmp_path / name) as doc:
             assert "Changed" not in doc[0].get_text()
+
+
+#: 按日期命名；`RUN_DAY` 让测试换一天运行
+DATED = 'day = os.environ.get("RUN_DAY") or f"{date.today():%Y%m%d}"\n'
+
+
+@real_worker
+@pytest.mark.parametrize("figures", [1, 2])
+def test_dated_file_names_on_another_day(tmp_path, monkeypatch, figures):
+    saves = DATED + 'fig.savefig(f"Fig1_{day}.pdf")'
+    if figures == 2:
+        saves += '\ncontrol.savefig(f"Fig2_{day}.pdf")'
+    script = "import os\nfrom datetime import date\n" + _script(saves)
+    (tmp_path / "Fig1.py").write_text(script, encoding="utf-8")
+    stem = f"Fig1_{date.today():%Y%m%d}"
+    worker = pool.one_shot("Fig1.py", str(tmp_path), "main")
+    try:
+        worker.ensure_built()
+        targets = worker.last_build_script_targets[stem]
+        worker.override(stem, [TITLE])
+        hot = app._hot_manifest(worker, stem, [TITLE])
+    finally:
+        pool.discard(worker)
+    result = scriptadjust.build(
+        script.encode(), stem, [TITLE], hot, version="test", targets=targets
+    )
+    run = tmp_path / "run"
+    run.mkdir()
+    monkeypatch.setenv("RUN_DAY", "19990101")
+    done = _run(run, "Fig1_edited.py", result.data)
+    if figures == 1:
+        assert _title(run / "Fig1_19990101.pdf") == "Changed"
+        assert "adjustments skipped" not in done.stderr, done.stderr
+    else:
+        assert f"adjustments skipped ({stem})" in done.stderr, done.stderr
+        assert _title(run / "Fig1_19990101.pdf") == "Raw"
+        assert _title(run / "Fig2_19990101.pdf") == "Control"
