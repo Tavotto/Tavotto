@@ -356,6 +356,28 @@ def test_exported_script_hides_and_shows_the_same_sides(tmp_path, stem, patches)
         pool.discard(w)
 
 
+_MULTIPLIER_CHECK = """
+import os, sys
+sys.path[:0] = [sys.argv[1], os.path.join(sys.argv[1], "tavotto", "engine")]
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from tavotto.engine import manifest, tickmodel
+fig, ax = plt.subplots()
+ax.plot([0, 1], [0, 5e6])
+def reported(which):
+    fig.canvas.draw()
+    fields = manifest._tick_fields(tickmodel.TickSet(ax, which))
+    return next(f for f in fields if f["prop"] == "fontsize").get("multiplier_pt")
+assert reported("y") is None
+ax.yaxis.offsetText.set_fontsize(6)
+assert ax.yaxis.offsetText.get_text() and reported("y") == 6
+assert reported("x") is None
+tickmodel.set_label_size(tickmodel.TickSet(ax, "y"), 8)
+assert reported("y") is None
+"""
+
+
 _OFFSET_CHECK = """
 import sys
 sys.path.insert(0, sys.argv[1])
@@ -375,11 +397,12 @@ assert ax.yaxis.offsetText.get_fontsize() == 20
 """
 
 
-def test_tick_size_carries_the_offset_text():
-    """「1e4」与刻度文字同号；撤销回到脚本给它单独设的字号。"""
+@pytest.mark.parametrize("check", [_OFFSET_CHECK, _MULTIPLIER_CHECK], ids=["size", "manifest"])
+def test_tick_size_carries_the_offset_text(check):
+    """「1e4」与刻度文字同号；撤销回到脚本给它单独设的字号。字号不同时清单要说出来（自动排版据此不放大它）。"""
     src = str(Path(pool.__file__).resolve().parents[2])
     done = subprocess.run(
-        [str(WORKER_PY), "-c", _OFFSET_CHECK, src],
+        [str(WORKER_PY), "-c", check, src],
         capture_output=True,
         text=True,
         encoding="utf-8",
