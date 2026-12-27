@@ -1371,7 +1371,7 @@ plot <- ggplot2::ggplot(d, ggplot2::aes(x, y)) +
             assert warm[0].get_pixmap().samples == reopened[0].get_pixmap().samples
         assert _comparable_svg_pixels(app, saved, cold, r_panel=0) == warm_svg
         cold_texts = _svg_texts(cold)
-        assert {"Dose", "Signal"} <= cold_texts and "Matplotlib reference" not in cold_texts
+        assert {"Dose", "Signal", "Matplotlib reference"} <= cold_texts
         assert cold["png"].read_bytes() == first["png"].read_bytes()
 
 

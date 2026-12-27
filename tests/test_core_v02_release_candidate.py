@@ -220,7 +220,7 @@ def _axis_style_patches(render, size):
 def _comparable_svg_pixels(app, doc, files, r_panel):
     """混排页的 SVG，可在「图开着」与「重开后」两次导出之间逐像素比的形式：`(R 那一格, matplotlib 那一格)`。
 
-    matplotlib 图开着时文字可编辑、重开后是轮廓（ADR 0144），整页直接比会把字体光栅化的差别当成错。R 图两边都是
+    matplotlib 那一格两边的文字版来路不同（活图现画 / 存档旁存，ADR 0144），不拿文字版逐像素比。R 图两边都是
     同一份存档，照页面上那一格比；matplotlib 图单独按轮廓版再导一份比。"""
     request = _canvas_export_request(doc, files["svg"].stem + " outlines")
     r = request["canvas"]["objects"].pop(r_panel)
