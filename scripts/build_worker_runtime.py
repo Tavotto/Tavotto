@@ -348,6 +348,8 @@ def diff_collected_runtime(src: Path, dst: Path) -> list[str]:
     bad: set[str] = set()
     files: dict[str, str] = {}  # 相对路径 → 源文件（经链接解析后读的就是它的字节）
     links: dict[str, str] = {}  # 相对路径 → 源链接的目标字符串
+    # filecmp 按「大小 + 修改时间」记住上次的结果：同长度改写落在同一个时间戳刻度里会漏报
+    filecmp.clear_cache()
     # followlinks=True：按「拍平之后」的样子枚举——与 Tree 跟随目录链接的行为一致
     for dirpath, dirnames, filenames in os.walk(src, followlinks=True):
         for name in dirnames + filenames:
