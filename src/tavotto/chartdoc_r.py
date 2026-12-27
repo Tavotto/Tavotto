@@ -12,6 +12,7 @@ from __future__ import annotations
 import copy
 import functools
 import json
+import math
 import os
 import re
 import subprocess
@@ -73,6 +74,14 @@ def _fill(node, default):
     """The colour a shape is filled with: SVG fills with black unless told otherwise."""
     found = _style(node, "fill") or node.get("fill")
     return default if found is None else found.upper()
+
+
+def _edge(node, default):
+    """The colour of a shape's outline; a line of no width is no outline."""
+    width = _style(node, "stroke-width")
+    if width is not None and float(width) == 0:
+        return "NONE"
+    return _style(node, "stroke") or default
 
 
 def _default_fill(root):
@@ -388,7 +397,7 @@ def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
                 if fill not in keys or x1 - x0 <= keys[fill][2] - keys[fill][0]:
                     keys[fill] = box
             elif not (panel and _holds(box, panel)):  # the page and the panel are no bars
-                edge = _style(node, "stroke") or _default_stroke(root)
+                edge = _edge(node, _default_stroke(root))
                 bars.append((fill, x0, y0, x1, y1, edge if edge != "NONE" else None))
     return dict(texts=texts, keys=keys, bars=sorted(bars))
 
@@ -460,7 +469,7 @@ def _paint(svg: str, left: float) -> list:
         box = _box(node)
         if not box or box[0] < left:
             continue
-        fill, stroke = _fill(node, unsaid), _style(node, "stroke") or default
+        fill, stroke = _fill(node, unsaid), _edge(node, default)
         fill = "" if fill in (None, "NONE", "#FFFFFF") else fill
         stroke = "" if stroke in (None, "NONE") else stroke
         if fill or stroke:
@@ -657,10 +666,18 @@ def build(facts: dict, source: str) -> dict:
         labelled = next((r for r in rows if r["text"]), None)
         pad = labelled["text"]["x"] - first["x"] - cell_w if labelled else 0.0
         x0, y0, x1, y1 = first["key"]
+        # a sample with no outline fills its whole cell and is no background
+        samples = [(r["color"], r["key"]) for r in rows]
         backing = [
             f
             for f in _paint(source, legend_left)
-            if f[0] and abs(f[4] - f[2] - cell_w) < 0.1 and abs(f[5] - f[3] - cell_h) < 0.1
+            if f[0]
+            and abs(f[4] - f[2] - cell_w) < 0.1
+            and abs(f[5] - f[3] - cell_h) < 0.1
+            and not any(
+                f[0] == color and max(abs(a - b) for a, b in zip(f[2:], box)) < 0.1
+                for color, box in samples
+            )
         ]
         spacing = (pitch - cell_h) / size
         legends.append(
@@ -983,6 +1000,8 @@ def plan(document: dict, view: dict) -> list[dict]:
                     reason="r_data_write_unsupported",
                 )
             )
+    # an outline shows only once it has a colour and a width; a picture without one needs both edits
+    given = {(edit["gid"], edit["prop"]) for edit in document["overrides"]}
     for edit in document["overrides"]:
         record = dict(
             source={"path": source["path"], "sha256": source["sha256"]},
@@ -997,10 +1016,14 @@ def plan(document: dict, view: dict) -> list[dict]:
         )
         records.append(record)
         at, value = _BAR.fullmatch(edit["gid"]), edit["value"]
-        if not at or edit["prop"] not in ("facecolor", "edgecolor"):
+        if not at or edit["prop"] not in ("facecolor", "edgecolor", "linewidth"):
             record["reason"] = "r_write_only_bar_colours"
             continue
-        if not (isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value)):
+        if edit["prop"] == "linewidth":
+            if not (type(value) in (int, float) and 0 <= value < math.inf):
+                record["reason"] = "r_width_unrecognised"
+                continue
+        elif not (isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value)):
             record["reason"] = "r_colour_unrecognised"
             continue
         level = int(at[1]) + 1
@@ -1010,9 +1033,12 @@ def plan(document: dict, view: dict) -> list[dict]:
         if not bars:
             record["reason"] = "r_bar_not_found"
             continue
-        if edit["prop"] == "edgecolor" and not all(bar.get("edge_width") for bar in bars):
-            record["reason"] = "r_edge_not_drawn"
-            continue
+        other = {"edgecolor": "linewidth", "linewidth": "edgecolor"}.get(edit["prop"])
+        owners = {edit["gid"], f"axes_0.barseries_{level - 1}"}
+        if other and not all(bar.get("edge_width") for bar in bars):
+            if not any((gid, other) in given for gid in owners):
+                record["reason"] = "r_edge_not_drawn"
+                continue
         record["locators"] = [
             dict(
                 category=facts["categories"][bar["category"] - 1],
@@ -1024,6 +1050,10 @@ def plan(document: dict, view: dict) -> list[dict]:
             record["affected"] += [f"{edit['gid']}.bar_{i}" for i in range(len(bars))]
         record["writable"] = True
     return records
+
+
+# r_chart.R's stroke(): ggplot2 linewidth -> points
+_POINTS_PER_LINEWIDTH = 72.27 / 25.4 * 0.75
 
 
 def _literal(value) -> str:
@@ -1041,19 +1071,27 @@ def write(document: dict, records: list[dict], out_path: Path) -> None:
     name = printed[1]
     calls = []
     for record in records:
-        column = "fill" if record["prop"] == "facecolor" else "colour"
+        column = {"facecolor": "fill", "edgecolor": "colour", "linewidth": "linewidth"}
+        column = column[record["prop"]]
+        value = (  # points back to ggplot2's millimetres
+            f"{record['after'] / _POINTS_PER_LINEWIDTH:.6g}"
+            if column == "linewidth"
+            else f'"{record["after"]}"'
+        )
         group = record["locators"][0]["group"]
-        # A whole group's fill also recolours its legend key, so it changes the scale.
-        if ".bar_" not in record["object"] and column == "fill" and group is not None:
-            calls.append(
-                f"{name} <- tavotto_group({name}, group = {_literal(group)}, "
-                f'fill = "{record["after"]}")'
-            )
-            continue
+        where = [(found["category"], found["group"]) for found in record["locators"]]
+        if ".bar_" not in record["object"] and group is not None:
+            # A whole group also repaints its legend key; its fill lives in the scale.
+            if column == "fill":
+                calls.append(
+                    f"{name} <- tavotto_group({name}, group = {_literal(group)}, fill = {value})"
+                )
+                continue
+            where = [(None, group)]
         calls += [
-            f"{name} <- tavotto_bar({name}, category = {_literal(where['category'])}, "
-            f'group = {_literal(where["group"])}, {column} = "{record["after"]}")'
-            for where in record["locators"]
+            f"{name} <- tavotto_bar({name}, category = {_literal(category)}, "
+            f"group = {_literal(level)}, {column} = {value})"
+            for category, level in where
         ]
     helper = (_R / "r_chart_helpers.R").read_text(encoding="utf-8").rstrip("\n").split("\n")
     text = "\n".join([*lines[: code[-1]], *helper, *calls, *lines[code[-1] :]])

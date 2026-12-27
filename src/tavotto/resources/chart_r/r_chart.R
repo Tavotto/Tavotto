@@ -48,7 +48,6 @@ need(is.null(sx$secondary.axis) || inherits(sx$secondary.axis, "waiver"), "r_sec
 need(is.null(sy$secondary.axis) || inherits(sy$secondary.axis, "waiver"), "r_secondary_axis")
 need(all(data$ymin == 0 | data$ymax == 0), "r_stacked_bars")
 need(all(is.na(data$alpha) | data$alpha == 1), "r_translucent_bars")
-need(all(is.na(data$colour)), "r_outlined_bars")
 
 fill_scale <- built$plot$scales$get_scales("fill")
 levels_shown <- if (is.null(fill_scale)) character(0) else as.character(fill_scale$get_limits())

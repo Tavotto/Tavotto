@@ -95,6 +95,77 @@ def test_written_copy_looks_like_the_edited_figure(tmp_path, steps):
     assert source.read_bytes() == original
 
 
+def _outlined(tmp_path, args: str):
+    """The two-group script with its bars drawn by ``geom_col(position = "dodge", <args>)``."""
+    source = _script(tmp_path)
+    text = source.read_text("utf-8")
+    assert _LINE in text
+    source.write_text(text.replace(_LINE, f'geom_col(position = "dodge", {args})\n'), "utf-8")
+    return source
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        'colour = "black"',
+        'colour = "black", linewidth = 1',
+        'colour = "white", linewidth = 0.8',
+        'colour = "red", linewidth = 0',
+    ],
+)
+def test_opens_bars_with_outlines(tmp_path, args):
+    _ok(chartdoc.open_source(_outlined(tmp_path, args), tmp_path / "d.json"))
+
+
+def _outline(gid, colour=None, width=None):
+    given = (("edgecolor", colour), ("linewidth", width))
+    return [dict(object=gid, prop=prop, value=value) for prop, value in given if value is not None]
+
+
+@pytest.mark.parametrize(
+    ("args", "edits"),
+    [
+        ('colour = "black"', _outline(_SERIES, width=3)),
+        ('colour = "black"', _outline(_SERIES, "#FF0000", 3)),
+        ('colour = "black", linewidth = 1', _outline(_SERIES, width=0)),
+        ('colour = "black"', _outline(_BAR, width=4)),
+        ("linewidth = 0.5", _outline(_SERIES, "#000000", 2)),
+        ("linewidth = 0.5", _outline(_BAR, "#000000", 2)),
+        (
+            'colour = "black"',
+            _outline(_SERIES, "#FF0000", 2)
+            + [dict(object=_SERIES, prop="facecolor", value="#228833")],
+        ),
+    ],
+)
+def test_written_outlines_look_like_the_preview(tmp_path, args, edits):
+    """R draws the written copy the way the figure was shown, legend keys included."""
+    document, copy_path = tmp_path / "d.json", tmp_path / "copy.R"
+    _ok(chartdoc.open_source(_outlined(tmp_path, args), document))
+    _ok(chartdoc.edit(document, edits, document))
+    _ok(chartdoc.write_copy(document, copy_path))
+    _ok(chartdoc.render(document, tmp_path / "preview.svg"))
+    chartdoc_r._run(copy_path, tmp_path)
+    drawn = [
+        chartdoc_r.painted((tmp_path / name).read_text("utf-8"), float("inf"))
+        for name in ("source.svg", "preview.svg")
+    ]
+    assert chartdoc_r._unlike(*drawn) == []
+    _ok(chartdoc.open_source(copy_path, tmp_path / "again.json"))
+
+
+@pytest.mark.parametrize("half", [dict(colour="#000000"), dict(width=2)])
+@pytest.mark.parametrize("gid", [_SERIES, _BAR])
+def test_half_an_outline_cannot_be_written(tmp_path, gid, half):
+    """A colour without a width, or the reverse, would be lost without a word."""
+    document = tmp_path / "d.json"
+    _ok(chartdoc.open_source(_script(tmp_path), document))
+    said = _ok(chartdoc.edit(document, _outline(gid, **half), document))
+    assert [(r["writable"], r["reason"]) for r in said["records"]] == [(False, "r_edge_not_drawn")]
+    assert not chartdoc.write_copy(document, tmp_path / "copy.R")["ok"]
+    assert not (tmp_path / "copy.R").exists()
+
+
 @pytest.mark.parametrize(
     ("extra", "reason"),
     [
@@ -165,19 +236,6 @@ def test_opening_check_catches_a_wrong_drawing(tmp_path, spoil, said):
     spoil(spoiled)
     wrong = chartdoc_r.verify(fitted, render(spoiled))
     assert said in json.dumps(wrong), wrong
-
-
-@pytest.mark.parametrize("gid", [_SERIES, _BAR])
-def test_outline_colour_without_an_outline_is_refused_at_edit_time(tmp_path, gid):
-    source, document = _script(tmp_path), tmp_path / "d.json"
-    _ok(chartdoc.open_source(source, document))
-    said = _ok(
-        chartdoc.edit(document, [dict(object=gid, prop="edgecolor", value="#000000")], document)
-    )
-    record = said["records"][0]
-    assert not record["writable"] and record["reason"] == "r_edge_not_drawn"
-    assert not chartdoc.write_copy(document, tmp_path / "copy.R")["ok"]
-    assert not (tmp_path / "copy.R").exists()
 
 
 def test_results_without_samples_are_marked_and_refused_at_edit_time(tmp_path):
