@@ -5312,6 +5312,27 @@ def validation_runs(table, numbers, merges):
     return [x, y, error, "Series"], body, [*numbers[2:], *numbers[2:]], (observed, model)
 
 
+def timed_samples(table, numbers, merges, source_merges, region):
+    """选中一项指标及其两个时间点的观测列。标题的合并范围必须和选择完全重合，不能由行号推断配对。"""
+    if len(table) < 5 or len(table[0]) != 2 or len(merges) != 1:
+        return None
+    first, head, *body = table
+    name = first[0].strip()
+    col = _region_column(re.match("[A-Z]+", region)[0])
+    if (
+        merges[0] != (numbers[0], 0, 1)
+        or (numbers[0], col, col + 1) not in source_merges
+        or numbers[-1] - numbers[0] + 1 != len(numbers)
+        or parse_cell(name)[0] != "text"
+        or first[1].strip()
+        or len(name) > 100
+        or any(parse_cell(c)[0] != "numeric" for r in body for c in r)
+    ):
+        return None
+    header = [v.strip() for v in head]
+    return "visits", header, body, numbers[2:], (name, *header)
+
+
 def captioned_groups(table, numbers):
     """两列平行样本，下方仅有一个指标代号。左列为逐项归一到 1 的参照；不能把常数列当自变量，或用尾注凑一项观测。"""
     if not 4 <= len(table) <= 102 or len(table[0]) not in (2, 3):
@@ -6040,7 +6061,16 @@ def _summarize_book(
         rows, nums, mg = picked_cells(numbers, table, merges, region)
         if not rows:
             raise DataSourceError("data_header_invalid")
-        if kind == "xlsx" and (sections := panel_reading(rows, nums, mg, selected=True)):
+        sections = panel_reading(rows, nums, mg, selected=True) if kind == "xlsx" else None
+        if (
+            kind == "xlsx"
+            and not sections
+            and mg
+            and len(rows) > 1
+            and conventions.visit_times(rows[1])
+        ):
+            sections = timed_samples(rows, nums, mg, merges, region)
+        if sections:
             # 候选计算会带上预览中识别的表头行重读。仍是同一行时保留块内读法，用户另点一行时遵循指定。
             panel = section_summary(sections, region, nums)
             if header_row is None or header_row == panel.header_line:

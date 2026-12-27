@@ -243,6 +243,92 @@ def _telling(found: list[dict], block: dict) -> list[str]:
     return [c for c in block.get("conditions", ()) if c not in shared][:BLOCK_CONDITIONS]
 
 
+def _titled_panels(rows, numbers, merges, blocks):
+    """一整块里的几个并排面板。每个标题必须完整跨过自己的列，下面的列名相同，分隔列从头空到尾。"""
+    data = [b for b in blocks if b["data"]]
+    if not merges or len(data) != 1:
+        return None
+    parent = data[0]
+    left, top, right, end = adf.region_bounds(parent["range"])
+    # 标题之上可以有图号。只有两个位置需要检查，不在数据中间找切口。
+    spans = []
+    for title in (top, top + 1):
+        spans = sorted((a, b) for n, a, b in merges if n == title and a <= right and b >= left)
+        if spans:
+            break
+    if (
+        not 2 <= len(spans) <= BLOCK_READINGS
+        or spans[0][0] != left
+        or spans[-1][1] != right
+        or not 2 <= spans[0][1] - left + 1 <= READING_COLUMNS
+        or len({b - a for a, b in spans}) != 1
+        or any(b + 1 >= c for (_, b), (c, _) in zip(spans, spans[1:]))
+        or end - title < SIDE_MIN_ROWS + 1
+    ):
+        return None
+    table = {n: row for n, row in zip(numbers, rows) if top <= n <= end}
+    if len(table) != end - top + 1 or any(len(row) <= right for row in table.values()):
+        return None
+    for n, a, b in merges:
+        if top <= n <= end and a <= right and b >= left:
+            if not any(x <= a <= b <= y for x, y in spans):
+                return None
+    for (_, b), (c, _) in zip(spans, spans[1:]):
+        if any(v.strip() for row in table.values() for v in row[b + 1 : c]):
+            return None
+    parts = []
+    titles = set()
+    for a, b in spans:
+        name = table[title][a].strip()
+        if (
+            adf.parse_cell(name)[0] != "text"
+            or name in titles
+            or any(adf.parse_cell(c)[0] != "text" for c in table[title + 1][a : b + 1] if c.strip())
+            or any(c.strip() for c in table[title][a + 1 : b + 1])
+            or (
+                top != title
+                and (
+                    not _FIGURE_LABEL.match(table[top][a].strip())
+                    or any(c.strip() for c in table[top][a + 1 : b + 1])
+                )
+            )
+        ):
+            return None
+        titles.add(name)
+        parts.append(
+            {
+                "range": _span(top, a, end, b),
+                "data": True,
+                "first_row": [_cell(table[top][a])],
+            }
+        )
+    return parent, parts, title + 1, spans[0][1] - left + 1
+
+
+def _read_panels(book, sheet, path, blocks, module, pick, split):
+    """每一块都要能单独重读，列名、宽度、行数互相印证。任何一块不合，保留原来的矩形。"""
+    if split:
+        parent, parts, header, width = split
+        _block_readings(book, sheet, path, parts, module, pick)
+        first = parts[0].get("reading")
+        if (
+            first
+            and first["header_row"] == header
+            and first["rows"] >= SIDE_MIN_ROWS
+            and len(first["columns"]) == width
+            and not _numbers_as_names(first["columns"])
+            and all(
+                "reading" in part
+                and all(part["reading"][k] == first[k] for k in ("columns", "rows", "header_row"))
+                for part in parts[1:]
+            )
+        ):
+            i = blocks.index(parent)
+            blocks[i : i + 1] = parts
+            return
+    _block_readings(book, sheet, path, blocks, module, pick)
+
+
 def _summary_ranges(rows, numbers):
     """并排统计报告没有单独的数值格。只标出能完整读取的描述统计段，不把下方的检验当观测。"""
     if len(rows) > 2000 or not rows or len(rows[0]) > 64:
@@ -409,7 +495,8 @@ def table_layout(
                     # 每列不到 `BLOCK_MIN_NUMBERS` 个数的小表：整张都读得成，就不能同时说这一块不是数据
                     out["blocks"][0]["data"] = True
                 if out["reading"].get("code") == "data_header_invalid":
-                    _block_readings(one, info.name, p, out["blocks"], module, pick)
+                    split = _titled_panels(rows, numbers, merges, out["blocks"])
+                    _read_panels(one, info.name, p, out["blocks"], module, pick, split)
         except xlsxread.XlsxError as exc:
             return {"ok": False, "code": exc.code}
         return out

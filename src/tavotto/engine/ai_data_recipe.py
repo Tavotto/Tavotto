@@ -2397,7 +2397,7 @@ def named_groups(s: adf.DataSummary | None, *, unnamed: bool = True) -> tuple[st
     # 每行写着 `n = 1`…：没有横轴，数值碰巧有序也不是。另外两种只凭列名，仍要各列像同一种量
     if any(_nth_rows(s, c) for c in s.columns) and conventions.sampled_groups(cols):
         return cols
-    if s.sections == "captioned":
+    if s.sections in ("captioned", "visits"):
         return cols
     # 每行有一个独立的编号，另外两列的名字写明同一个量的前后两次测量。
     # 只比较两列分布，不推断配对。纯时间标签没有共同量名，不够判定。
@@ -8414,7 +8414,7 @@ def default_candidates(
     elif (
         free_roles
         and values
-        and values.sections == "captioned"
+        and values.sections in ("captioned", "visits")
         and set(named) == set(values.columns)
         and not _PAIR_WORDS.search(hint or "")
         and not adf._x_from_phrase(hint or "", values.columns)
@@ -8602,7 +8602,7 @@ def default_candidates(
             )
         if not cells:
             out = _with_long_names_sideways(out, profile, values)
-        if unasked and values and (values.frequency or values.sections == "captioned"):
+        if unasked and values and (values.frequency or values.sections in ("captioned", "visits")):
             out = _with_identified_axes(out)
     if isinstance(out, Candidates) and out.items and not cells:
         return _with_heatmap(profile, out, confirmed, hint, values, dict(picks or {}))

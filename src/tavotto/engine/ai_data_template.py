@@ -128,6 +128,7 @@ from .ai_data_figure import (
     table_from_text,
     tag_columns,
     text_grid,
+    timed_samples,
     treatment_means,
     treatment_rows,
     validation_runs,
@@ -197,8 +198,11 @@ def read_sections_xlsx(path, sheet, mode, details=None, region=None):
     with XlsxBook(path) as book:  # noqa: F821 - 同源内嵌
         table = book.read(sheet, percent_cell=NumberCell)
         if region is not None:
-            result = panel_reading(
-                *picked_cells(book.row_numbers, table, book.merges, region), selected=True
+            picked = picked_cells(book.row_numbers, table, book.merges, region)
+            result = (
+                timed_samples(*picked, book.merges, region)
+                if mode == "visits"
+                else panel_reading(*picked, selected=True)
             )
         else:
             result = measured_sections(table, book.row_numbers, book.merges)
@@ -2514,6 +2518,7 @@ RUNTIME_FUNCTIONS = (
     measured_sections,
     bin_counts,
     interval_profiles,
+    timed_samples,
     captioned_groups,
     kinetic_sections,
     sample_profiles,
@@ -5022,7 +5027,7 @@ def _value_label(recipe, summary) -> str:
     # 每两列是一组 x / y：值列是合成的。几个纵轴列去掉重复序号后同名（`stress_MPa_1..3` → `stress_MPa`）就按它写，否则按多条纵轴那一套；
     # 列名里没写单位、单位写在单位行里（几列共同的那一个）→ 补上，不丢（Codex #2843）
     if recipe.stack and getattr(summary, "section_details", ()):
-        if summary.sections in ("panels", "normalized", "captioned"):
+        if summary.sections in ("panels", "normalized", "captioned", "visits"):
             return summary.section_details[0]
         if summary.sections in ("rows", "factors", "biological"):
             quantities = {c.rpartition(adf.LAYER_SEP)[0] for c in recipe.stack}

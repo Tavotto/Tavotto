@@ -854,6 +854,21 @@ def told_units(names: Sequence[str]) -> set[str]:
     return {m[1].strip() for m in found if m}
 
 
+def visit_times(names: Sequence[str]) -> bool:
+    """同一量名下标出了两个递增的取样时间，单位和计时起点也要相同。"""
+    if len(names) != 2:
+        return False
+    # S / mS 是电导，H 是电感。只放宽时间起点缩写、完整英语单词的大小写。
+    pattern = r"(\d{1,6}(?:\.\d{1,6})?)\s*(ms|s|min|h|hr|(?i:hours?|days?)|[hd]\s*(?i:apf|pf|pi))"
+    a, b = (re.fullmatch(pattern, v.strip()) for v in names)
+    return bool(
+        a
+        and b
+        and a[2].casefold().replace(" ", "") == b[2].casefold().replace(" ", "")
+        and float(a[1]) < float(b[1])
+    )
+
+
 def numbered_visits(a: str, b: str) -> bool:
     """前后两个时点都写着数字，不能只凭编号或同为 PRE 就猜前后。"""
     visits = [re.fullmatch(r"(pre|post)\d{1,5}", v, re.I) for v in (a, b)]
