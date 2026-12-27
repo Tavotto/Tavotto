@@ -1441,7 +1441,7 @@
     "originEditedPreviewLoading": "Renderizando los cambios actuales…",
     "originEditedPreviewFailed": "No se pudieron mostrar los cambios actuales.",
     "chooseOriginLayer": "Abrir una capa",
-    "originLayerScope": "{{page}} tiene {{total}} capas. Edítelas de una en una; abra la página completa para guardar cambios en hojas de cálculo compartidas.",
+    "originLayerScope": "{{page}} tiene {{total}} capas. Aún no se pueden abrir: {{missing}}. Elija una capa.",
     "originLayerNumber": "Capa {{number}}",
     "originCopySaved": "Se guardó {{file}} en la carpeta de exportación.",
     "originCopySavedWithDouble": "Se guardó {{file}} en la carpeta de exportación. Se mantuvo la precisión completa de {{columns}}.",

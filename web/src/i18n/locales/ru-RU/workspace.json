@@ -1521,7 +1521,7 @@
     "originEditedPreviewLoading": "Отрисовка текущих правок…",
     "originEditedPreviewFailed": "Не удалось показать текущие правки.",
     "chooseOriginLayer": "Открыть слой графика",
-    "originLayerScope": "Слоёв на странице {{page}}: {{total}}. Редактируйте по одному; чтобы сохранить правки общего листа, откройте всю страницу.",
+    "originLayerScope": "Слоёв на странице {{page}}: {{total}}. Пока нельзя открыть: {{missing}}. Выберите слой.",
     "originLayerNumber": "Слой {{number}}",
     "originCopySaved": "Файл {{file}} сохранён в папку экспорта.",
     "originCopySavedWithDouble": "Файл {{file}} сохранён в папку экспорта. С полной точностью сохранено: {{columns}}.",

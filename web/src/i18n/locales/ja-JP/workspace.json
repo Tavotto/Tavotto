@@ -1281,7 +1281,7 @@
     "originEditedPreviewLoading": "現在の編集内容を描画中…",
     "originEditedPreviewFailed": "現在の編集内容を表示できませんでした。",
     "chooseOriginLayer": "グラフレイヤーを開く",
-    "originLayerScope": "{{page}} には {{total}} 個のレイヤーがあります。編集は 1 つずつ行います。共有ワークシートの変更を保存するには、ページ全体を開いてください。",
+    "originLayerScope": "{{page}} には {{total}} 個のレイヤーがあり、うち {{missing}} 個はまだ開けません。レイヤーを選択してください。",
     "originLayerNumber": "レイヤー {{number}}",
     "originCopySaved": "{{file}} をエクスポートフォルダーに保存しました。",
     "originCopySavedWithDouble": "{{file}} をエクスポートフォルダーに保存しました。{{columns}} は高精度の数値で保存されています。",

@@ -1361,7 +1361,7 @@
     "originEditedPreviewLoading": "Aktuelle Änderungen werden gerendert …",
     "originEditedPreviewFailed": "Die aktuellen Änderungen konnten nicht angezeigt werden.",
     "chooseOriginLayer": "Diagrammebene öffnen",
-    "originLayerScope": "{{page}} hat {{total}} Ebenen. Bearbeiten Sie jeweils eine; öffnen Sie die ganze Seite, um Änderungen am gemeinsamen Arbeitsblatt zu speichern.",
+    "originLayerScope": "{{page}} hat {{total}} Ebenen. Noch nicht zu öffnen: {{missing}}. Wählen Sie eine Ebene.",
     "originLayerNumber": "Ebene {{number}}",
     "originCopySaved": "{{file}} im Exportordner gespeichert.",
     "originCopySavedWithDouble": "{{file}} im Exportordner gespeichert. {{columns}} in voller Genauigkeit beibehalten.",

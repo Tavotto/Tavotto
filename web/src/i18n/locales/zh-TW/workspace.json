@@ -1281,7 +1281,7 @@
     "originEditedPreviewLoading": "正在繪製目前的修改…",
     "originEditedPreviewFailed": "無法顯示目前的修改結果。",
     "chooseOriginLayer": "開啟圖層",
-    "originLayerScope": "{{page}} 共有 {{total}} 層，請逐層編輯；若要儲存共用工作表的修改，請開啟整個圖頁。",
+    "originLayerScope": "{{page}} 共 {{total}} 層，其中 {{missing}} 層暫時無法開啟。請選擇圖層。",
     "originLayerNumber": "第 {{number}} 層",
     "originCopySaved": "已將 {{file}} 儲存至匯出資料夾。",
     "originCopySavedWithDouble": "已將 {{file}} 儲存至匯出資料夾。{{columns}} 以完整精度保存。",

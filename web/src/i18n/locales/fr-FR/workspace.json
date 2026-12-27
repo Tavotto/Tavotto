@@ -1441,7 +1441,7 @@
     "originEditedPreviewLoading": "Rendu des modifications en cours…",
     "originEditedPreviewFailed": "Impossible d’afficher les modifications en cours.",
     "chooseOriginLayer": "Ouvrir un calque du graphique",
-    "originLayerScope": "{{page}} compte {{total}} calques. Modifiez-en un à la fois ; ouvrez la page entière pour enregistrer les modifications des feuilles de calcul partagées.",
+    "originLayerScope": "{{page}} comporte {{total}} calques. Pas encore ouvrables : {{missing}}. Choisissez un calque.",
     "originLayerNumber": "Calque {{number}}",
     "originCopySaved": "{{file}} enregistré dans le dossier d’exportation.",
     "originCopySavedWithDouble": "{{file}} enregistré dans le dossier d’exportation. Précision complète conservée pour {{columns}}.",

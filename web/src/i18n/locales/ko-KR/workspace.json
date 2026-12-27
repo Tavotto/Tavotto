@@ -1281,7 +1281,7 @@
     "originEditedPreviewLoading": "현재 편집 내용 렌더링 중…",
     "originEditedPreviewFailed": "현재 편집 내용을 표시할 수 없습니다.",
     "chooseOriginLayer": "그래프 레이어 열기",
-    "originLayerScope": "{{page}}에는 레이어가 {{total}}개 있습니다. 한 번에 하나씩 편집하며, 공유 워크시트의 편집 내용을 저장하려면 페이지 전체를 여세요.",
+    "originLayerScope": "{{page}}에는 레이어가 {{total}}개 있으며, 그중 {{missing}}개는 아직 열 수 없습니다. 레이어를 선택하세요.",
     "originLayerNumber": "레이어 {{number}}",
     "originCopySaved": "{{file}} 파일을 내보내기 폴더에 저장했습니다.",
     "originCopySavedWithDouble": "{{file}} 파일을 내보내기 폴더에 저장했습니다. {{columns}}은(는) 전체 정밀도로 유지됩니다.",

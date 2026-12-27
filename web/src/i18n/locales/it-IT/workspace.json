@@ -1441,7 +1441,7 @@
     "originEditedPreviewLoading": "Rendering delle modifiche correnti…",
     "originEditedPreviewFailed": "Impossibile visualizzare le modifiche correnti.",
     "chooseOriginLayer": "Apri un livello",
-    "originLayerScope": "{{page}} ha {{total}} livelli. Modificane uno alla volta; apri l’intera pagina per salvare le modifiche ai fogli di lavoro condivisi.",
+    "originLayerScope": "{{page}} ha {{total}} livelli. Non ancora apribili: {{missing}}. Scegli un livello.",
     "originLayerNumber": "Livello {{number}}",
     "originCopySaved": "{{file}} salvato nella cartella di esportazione.",
     "originCopySavedWithDouble": "{{file}} salvato nella cartella di esportazione. {{columns}}: mantenuta la precisione completa.",

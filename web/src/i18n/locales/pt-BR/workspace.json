@@ -1441,7 +1441,7 @@
     "originEditedPreviewLoading": "Renderizando as alterações atuais…",
     "originEditedPreviewFailed": "Não foi possível exibir as alterações atuais.",
     "chooseOriginLayer": "Abrir uma camada",
-    "originLayerScope": "{{page}} tem {{total}} camadas. Edite uma de cada vez; abra a página inteira para salvar alterações em planilhas compartilhadas.",
+    "originLayerScope": "{{page}} tem {{total}} camadas. Ainda não podem ser abertas: {{missing}}. Escolha uma camada.",
     "originLayerNumber": "Camada {{number}}",
     "originCopySaved": "{{file}} foi salvo na pasta de exportação.",
     "originCopySavedWithDouble": "{{file}} foi salvo na pasta de exportação. {{columns}}: precisão total mantida.",
