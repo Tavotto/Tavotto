@@ -11,7 +11,7 @@ import re
 from typing import NamedTuple
 from xml.etree import ElementTree as ET
 
-from . import drawterminals
+from . import drawclean, drawterminals
 
 MAX_LINKS = 40
 #: 连线的端点离它该挨着的东西超过这么多才说
@@ -103,7 +103,8 @@ class _Drawing:
         self.up = {c: p for p in root.iter() for c in p}
         self.defs = [e for e in root.iter() if _tag(e) == "defs"]
         self.land = land
-        hidden = {e for d in self.defs for e in d.iter()}
+        hidden = self.hidden = {e for d in self.defs for e in d.iter()}
+        self.ids = {e.get("id"): e for e in root.iter() if e.get("id")}
         self.named: dict[str, list] = {}
         self.linked: dict[int, list] = {}
         self._objects: dict[ET.Element, list[dict]] = {}
@@ -123,14 +124,37 @@ class _Drawing:
         ref = next((v for k, v in e.attrib.items() if k.rpartition("}")[2] == "href"), "")
         return ref.lstrip("#") or None
 
+    def _borrowed(self, el: ET.Element) -> list[ET.Element]:
+        """`<use>` 引到 `defs` 之外的东西：单拎 `el` 落图会画不出来，把引到的元素一并带上。"""
+        have = set(el.iter())
+        out, todo = [], [el, *self.defs]
+        while todo:
+            for e in todo.pop().iter():
+                target = self.ids.get(self._target(e))
+                if target is None or target in have or target in self.hidden:
+                    continue
+                inside = set(target.iter())
+                if el not in inside:
+                    have |= inside
+                    out.append(target)
+                    todo.append(target)
+        return out
+
     def objects(self, el: ET.Element) -> list[dict]:
         if el not in self._objects:
             inner = at = el
+            extra = ET.Element("defs")
+            extra.extend(self._borrowed(el))
             while (at := self.up.get(at)) is not None:
                 shell = ET.Element(at.tag, at.attrib)
                 if at is self.root:
                     shell.set("xmlns", SVG_NS)
-                    shell.extend(self.defs)
+                    # `el` 里自带的 `<defs>` 不能再抄一份：id 重复会让整段读不进来。
+                    nested = {e for d in self.defs for e in d.iter() if e is not d}
+                    own = set(el.iter()) | nested
+                    shell.extend(d for d in self.defs if d not in own)
+                    if len(extra):
+                        shell.append(extra)
                 shell.append(inner)
                 inner = shell
             self._objects[el] = self.land(ET.tostring(inner, encoding="unicode"))
@@ -174,7 +198,11 @@ def _boxes(objs: list[dict]) -> dict | None:
 
     def solid(o: dict) -> bool:
         closed = o.get("type") == "path" and all(s.get("closed") for s in o["subpaths"])
-        return o.get("type") == "shape" or closed or bool(o.get("fill"))
+        return (
+            o.get("type") == "shape"
+            or closed
+            or (bool(o.get("fill")) and not drawclean.line_texture(o))
+        )
 
     drawn = [o for o in objs if o.get("type") != "text"]
     body = [o for o in drawn if solid(o)] if drawn else objs
@@ -207,6 +235,28 @@ def _mismatch(symbol: str, marks: drawterminals.Terminals) -> _Issue | None:
     elif not marks.directed:
         return _Issue("headless", "这条线没有箭头头，看不出方向")
     return None
+
+
+def _opposed(arrows: list[drawterminals.Line], ends: dict) -> bool:
+    """单向清单下同时有去程和回程。仅采信各自都走完两端的有向线。
+
+    分两段给文字让路、折返绕开障碍物、回路、自环或叠在同一物体里的局部机制，
+    都不能单凭两支箭的夹角判断。两侧都要靠近各自的实物，并且各有明确距离差。
+    """
+    if len(arrows) < 2 or len(ends) != 2:
+        return False
+    source, target = ends["from"]["body"], ends["to"]["body"]
+    forward = backward = False
+    for tail, tip in arrows:
+        a, b = _gap(tail, source), _gap(tip, source)
+        c, d = _gap(tail, target), _gap(tip, target)
+        if max(a, d) <= FAR_MM and a + SURE_MM < b and d + SURE_MM < c:
+            forward = True
+        if max(b, c) <= FAR_MM and b + SURE_MM < a and c + SURE_MM < d:
+            backward = True
+        if forward and backward:
+            return True
+    return False
 
 
 def _judge(link: dict, d: _Drawing) -> _Issue | None:
@@ -271,6 +321,10 @@ def _judge(link: dict, d: _Drawing) -> _Issue | None:
             return None
         if known and (all(turned(*a) for a in arrows) or any(against(*a) for a in arrows)):
             return _Issue("reversed", "端横线画反了" if symbol == "⊣" else "箭头画反了")
+        if symbol == "→" and known and marks.certain and _opposed(arrows, ends):
+            return _Issue(
+                "terminal", "清单列的是单向关系，两端却有方向相反的箭头，请核对去程和回程"
+            )
         # 中间可能断开给文字让位，尾端只要有一段挨着就算。
         tip, tail = ("端横线", "连线的尾") if symbol == "⊣" else ("箭头的尖", "箭头的尾")
         checks = [("to", [a[1] for a in arrows], tip), ("from", marks.points, tail)]

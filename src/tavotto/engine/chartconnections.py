@@ -406,7 +406,9 @@ def set_group_shape(line, marker, *, native_stroke=False):
     from matplotlib.markers import MarkerStyle
     from matplotlib.transforms import Affine2D
 
-    custom = "stroke_width" in marker and (not native_stroke or marker["shape"] == "*")
+    # "*" 只有不带内部样式的描边项是八线星号；带内部样式的是实心星的轮廓
+    rays = marker["shape"] == "*" and "interior" not in marker
+    custom = "stroke_width" in marker and (not native_stroke or rays)
     shape = MarkerStyle(
         _symbol_path(marker, outline=not native_stroke) if custom else marker["shape"]
     )
@@ -443,7 +445,8 @@ def apply_marker_geometry(line, markers, *, column_top=False, keep_pen=False):
     )
     set_group_shape(line, marker, native_stroke=pen)
     if pen and not keep_pen:
-        line.set_markeredgewidth(line.get_markersize() * marker.get("stroke_width", 0))
+        width = line.get_markersize() * marker.get("stroke_width", 0)
+        line.set_markeredgewidth(max(width, marker.get("min_stroke", 0)))
 
 
 def set_group_marker(line, marker, size):

@@ -3298,12 +3298,15 @@ export function originSolidTextEdits(err: unknown): PanelOverride[] | null {
   for (let i = 0; i < patches.length; i += 2) {
     const color = patches[i]
     const reset = patches[i + 1]
+    // 文字本身（color + alpha）或带边框的文字底框（bbox_facecolor + bbox_alpha）
+    const box = color?.prop === 'bbox_facecolor'
     if (!color || !reset || typeof color.gid !== 'string' ||
-      !/^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(color.gid) || seen.has(color.gid) ||
-      color.prop !== 'color' || typeof color.value !== 'string' || !/^#[a-f0-9]{6}$/i.test(color.value) ||
-      reset.gid !== color.gid || reset.prop !== 'alpha' || reset.value !== 1) return null
-    seen.add(color.gid)
-    out.push({ gid: color.gid, prop: 'color', value: color.value }, { gid: color.gid, prop: 'alpha', value: 1 })
+      !/^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(color.gid) || seen.has(`${color.gid} ${color.prop}`) ||
+      (!box && color.prop !== 'color') || typeof color.value !== 'string' ||
+      !(/^#[a-f0-9]{6}$/i.test(color.value) || (box && color.value === 'none')) ||
+      reset.gid !== color.gid || reset.prop !== (box ? 'bbox_alpha' : 'alpha') || reset.value !== 1) return null
+    seen.add(`${color.gid} ${color.prop}`)
+    out.push({ gid: color.gid, prop: color.prop, value: color.value }, { gid: color.gid, prop: reset.prop, value: 1 })
   }
   return out
 }
