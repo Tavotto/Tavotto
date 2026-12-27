@@ -1,0 +1,170 @@
+{
+ "label": "2026-12-28",
+ "commit": "660988821342c7ce09551087fb3d0ce342cfc35d",
+ "models": [
+  "deepseek-v4.1-flash"
+ ],
+ "totals": {
+  "all": [
+   92,
+   93
+  ],
+  "add": [
+   17,
+   18
+  ],
+  "edit": [
+   69,
+   69
+  ],
+  "hard": [
+   30,
+   30
+  ],
+  "control": [
+   6,
+   6
+  ]
+ },
+ "per_task": {
+  "add-arrow-peak": [
+   3,
+   3
+  ],
+  "add-box": [
+   3,
+   3
+  ],
+  "add-box-and-title": [
+   3,
+   3
+  ],
+  "add-bracket": [
+   3,
+   3
+  ],
+  "add-label-a": [
+   3,
+   3
+  ],
+  "add-text-at-peak": [
+   2,
+   3
+  ],
+  "align-left-and-width": [
+   3,
+   3
+  ],
+  "ctrl-curve-color": [
+   3,
+   3
+  ],
+  "ctrl-vague": [
+   3,
+   3
+  ],
+  "delete-note": [
+   3,
+   3
+  ],
+  "distribute-h": [
+   3,
+   3
+  ],
+  "font-double": [
+   3,
+   3
+  ],
+  "group-two": [
+   3,
+   3
+  ],
+  "hard-align-then-distribute": [
+   3,
+   3
+  ],
+  "hard-all-text-7pt": [
+   3,
+   3
+  ],
+  "hard-caption-like-title": [
+   3,
+   3
+  ],
+  "hard-copy-style": [
+   3,
+   3
+  ],
+  "hard-delete-rightmost": [
+   3,
+   3
+  ],
+  "hard-double-arrow-width": [
+   3,
+   3
+  ],
+  "hard-min-8pt": [
+   3,
+   3
+  ],
+  "hard-move-by-content": [
+   3,
+   3
+  ],
+  "hard-red-arrows-black": [
+   3,
+   3
+  ],
+  "hard-row-gap-4mm": [
+   3,
+   3
+  ],
+  "merge-circles": [
+   3,
+   3
+  ],
+  "move-below-panel": [
+   3,
+   3
+  ],
+  "offset-out": [
+   3,
+   3
+  ],
+  "order-front": [
+   3,
+   3
+  ],
+  "outline-stroke": [
+   3,
+   3
+  ],
+  "rotate-arrow": [
+   3,
+   3
+  ],
+  "text-and-color": [
+   3,
+   3
+  ],
+  "unify-color": [
+   3,
+   3
+  ]
+ },
+ "calls": 113,
+ "usage": {
+  "input_tokens": 735822,
+  "output_tokens": 49169,
+  "cached_input_tokens": 633856,
+  "usage_reported": 93
+ },
+ "call_failures": [],
+ "failures": [
+  {
+   "id": "add-text-at-peak",
+   "rep": 2,
+   "stuck": "该做的进了 unhandled"
+  }
+ ]
+}
