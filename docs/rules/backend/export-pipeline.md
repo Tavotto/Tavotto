@@ -24,7 +24,7 @@ order: 210
   SVG 取不到现成会话与归档、而同一作业还要 PDF / PNG / TIFF 时（`_execution_source_for_formats`，原图与画布共用）：
   起一次性 worker（`_replay_session`，不进池、不登记执行，别的面板保存的版本不失效）画一次配对，各格式从这一版出；
   native / R、没画成、或同时要 EPS 时照「不要 SVG」的路出，只让 SVG 一项报 `svg_snapshot_missing`。
-  指定了保存快照 / 历史出处的照旧整份失败，只要 SVG 时不启动脚本。看护 `test_export_svg.py`。
+  指定了保存快照 / 历史出处的照旧整份失败，只要 SVG 时不启动脚本。源码样式事务待恢复时，磁盘面板与 runtime 素材一样拒绝执行（`_refuse_pending_style`）。看护 `test_export_svg.py`。
 - **计算原图 EPS**：`rendercore/originaleps.py` 复用 SVGIR 与既有字形/路径 PS 写入器准备完整场景，
   既有 chart worker 的固定 `pack_eps` 动作封装 EPS；不扩展 pdfbackend 公共合同，不新增 PDF→SVG 转换。
   透明度、图片或超过展开预算等不可表达情况只让 EPS 失败；其余格式保留成功结果。
@@ -205,7 +205,8 @@ order: 210
     不同或被拒 → `eps_source_unverified`；起不来 →
     原来的 `eps_needs_live_figure`；只影响 EPS。native / R 图绝不替用户执行（runtime 素材与磁盘原件同过 `_replay_may_run`；磁盘原件看同一张图的物化描述符档位）。一次性 worker 不进池、不登记执行账本
     （不挤掉开着的图，不让别的面板的保存版本失效），全局同一时刻最多一个（与 SVG 配对共用 `_replay_session`），作业取消时硬杀（结束前持续补杀）。
-    同一作业里脚本 + 入口 + 运行配置 + 素材来源身份相同就复用那一个（脚本 / 数据变了另起，跑不成的不重跑），
+    同一作业里 `pool.execution_identity` 相同就复用那一个（脚本、import 到的项目内模块、数据变了另起，跑不成的不重跑；
+    起会话新增维度要同步进 `execution_identity`），
     作业结束后闲置留在池里（`pool.park_one_shot`，最多一个、不持锁、`ONESHOT_LINGER` 30 秒），下一个同键的作业接手
     （界面「单独导出」一张图一个作业）；取用前照样核依赖与环境代。换键、到期、内存紧、项目关闭 / 会话作废 /
     进程退出（`pool.close_parked`）即关；取消或失败的作业不留。

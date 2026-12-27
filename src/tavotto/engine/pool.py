@@ -853,6 +853,31 @@ def _worker_key(
     return (*key, execspec.write_roots_key(write_roots)) if write_roots is not None else key
 
 
+def execution_identity(
+    figures_dir, script_name, entry: str, artifact_source=None, run=None
+) -> tuple:
+    """此刻起一条这个脚本的会话会长什么样。身份对不上的旧 Figure 就是过期的。
+
+    导出重放的复用键（`app._ReplayHolder`）。池键之外的项与 `acquire` 的复用判据、`safe_spec` 的入参
+    同一批出处——那两处加了维度，这里也要加。脚本与数据文件的内容不在这里，由调用方按回执核。
+    """
+    python, source = resolve_worker_python(figures_dir, script=script_name)
+    return (
+        _worker_key(figures_dir, script_name, artifact_source, run),
+        entry,
+        python,
+        source,
+        projectenv.environment_generation(python),
+        launcher_mod.context_key(python),
+        rootenv.generation_of(_overlay_for(figures_dir, python, None)),
+        workdir.mode_for(figures_dir),
+        inputremap.generation(figures_dir),
+        pathignore.paths_for(figures_dir),
+        registry.stem_aliases_for(figures_dir, script_name),
+        projectreplica.wanted(),
+    )
+
+
 def _roots_kw(write_roots) -> dict:
     """没装绊线时调用形状与 #898 之前一致（替身 / 旧签名的 `_worker_key` 不认识第五个参数）。"""
     return {} if write_roots is None else {"write_roots": write_roots}

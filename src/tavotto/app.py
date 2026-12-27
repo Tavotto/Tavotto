@@ -6043,7 +6043,8 @@ def _replay_file_state(path: Path):
 class _ReplayHolder:
     """一个导出作业手里的那一个一次性 worker。
 
-    复用键 = 项目 + 脚本 + 入口 + 运行配置 + 素材来源身份；键变了、脚本或数据变了、进程没了，
+    复用键 = `pool.execution_identity`（项目、脚本、入口、运行配置、运行环境、解释器与环境代、工作目录
+    模式、素材来源身份等）；键变了、脚本 / 本地模块 / 数据变了、进程没了，
     就关掉旧的另起。脚本跑不成的那次也记着：依赖没变就不为下一张图再跑一遍。作业正常结束时
     worker 交给池里短暂闲置，下一个同键的作业接着用；取消、失败的作业不留。
     """
@@ -6141,11 +6142,28 @@ class _ReplayHolder:
 
     @staticmethod
     def _dependencies(worker, base: Path, script: str, script_rel: str, before):
-        """这次运行依赖的文件此刻的状态。运行途中就变过（对不上 worker 自报的摘要）回 None。"""
+        """这次运行依赖的文件此刻的状态：脚本、import 到的项目内模块、读到的数据、写死的相对路径
+        （当时不在的也记，后来出现就算变了）。观察清单被截断、或运行途中就变过（对不上 worker 自报的
+        摘要）回 None。"""
         try:
             receipt = _execution_receipt(worker, script)
-            observed = receipt.observed_files()
-            paths = {script_rel, *observed, *((receipt.binding or {}).get("expected") or {})}
+            inputs = receipt.inputs or {}
+            if inputs.get("truncated"):
+                return None
+            observed = dict(receipt.observed_files())
+            observed.update((m["path"], m.get("sha256")) for m in inputs.get("local_modules") or [])
+            binding = receipt.binding or {}
+            literal_base = (
+                base
+                if binding.get("base") == engine_databinding.CANDIDATE_PROJECT_ROOT
+                else (base / script_rel).parent
+            )
+            paths = {
+                script_rel,
+                *observed,
+                *(binding.get("expected") or {}),
+                *(str(literal_base / lit) for lit in binding.get("missing") or []),
+            }
             stamp = {rel: _replay_file_state(base / rel) for rel in paths}
             for rel, digest in observed.items():
                 if digest and hashlib.sha256((base / rel).read_bytes()).hexdigest() != digest:
@@ -6214,12 +6232,8 @@ def _replay_session(job, rel_id: str, artifact_source=None):
         return
     if runtime:
         run = engine_runtimeasset.run_selection(root, info)
-    key = (
-        root,
-        str(info["script"]),
-        str(info["entry"]),
-        run.key if run is not None else "",
-        json.dumps(artifact_source, sort_keys=True, default=str),
+    key = engine_pool.execution_identity(
+        root, str(info["script"]), str(info["entry"]), artifact_source, run
     )
     with _replay_scope() as holder:
         worker = holder.take(
@@ -17623,6 +17637,7 @@ def _safe_worker(script: str, entry: str, stem: str = "", *, artifact_source=Non
     绕过去的那几处正是"共享判据修了一处、第二个消费点还是老样子"的形状，
     仓库里同形状的缺陷出现过三次。
     """
+    _refuse_pending_style(str(require_project()), script)
     if run is _DISK_RUN:
         run = _disk_panel_run(script)
     return engine_enginesession.resolve(
@@ -17681,6 +17696,14 @@ def _engine_worker(
     return worker, stem
 
 
+def _refuse_pending_style(root: str, script: str) -> None:
+    """源码样式事务待恢复时不执行这个脚本：runtime 素材与磁盘面板同一道。"""
+    if engine_scriptstyle.pending(Path(root), script):
+        raise engine_pool.WorkerError(
+            "A source style change is awaiting recovery.", code="script_style_pending"
+        )
+
+
 def _resolve_engine_worker(
     rel_id: str,
     *,
@@ -17705,10 +17728,7 @@ def _resolve_engine_worker(
         info = _resolve_runtime_asset(rel_id)
         if info is None:
             abort(_runtime_asset_unknown(rel_id))
-        if engine_scriptstyle.pending(Path(root), info["script"]):
-            raise engine_pool.WorkerError(
-                "A source style change is awaiting recovery.", code="script_style_pending"
-            )
+        _refuse_pending_style(root, info["script"])
         # T03：这张图当初的运行配置（资产 id 里冻结的引用）——不是项目此刻的任何配置。本机没有就显式拒绝
         run = engine_runtimeasset.run_selection(root, info)
         profile = (
@@ -17738,6 +17758,8 @@ def _resolve_engine_worker(
         if not source_path_required:
             return None, disk_stem
         abort(404)
+    if not existing_only:
+        _refuse_pending_style(root, info["script"])
     # 磁盘面板默认 safe：它有自己的原始产物，那是 safe worker 产出的世界。
     # 归档出处的冷回放例外——按回执自己的档位解析（native 离线就拒绝）。
     disk_run = _disk_panel_run(info["script"])
