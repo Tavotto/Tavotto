@@ -7945,6 +7945,9 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+            # Drawn unscaled, the text is the record's own size.
+            if fields is not None and ("axes_0.legend", "fontsize") not in fields:
+                remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
         if bubble_keys:
             spacing.update(originrowgroups.BUBBLE_KEY_STYLE)
             spacing["labelspacing"] = originrowgroups.bubble_key_spacing(

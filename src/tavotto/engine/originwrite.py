@@ -3604,6 +3604,8 @@ def _record_changes(
                         legend_box.font_scaled
                         or legend_box.font_relative_keys
                         or legend_box.rows_fill
+                        # Only the top left corner is read: move it with the height.
+                        or legend_box.stale_scale is not None
                     )
                     and gid == "axes_0.legend"
                     and prop
@@ -3673,7 +3675,12 @@ def _record_changes(
         dy = target_height - initial_height
         if dy:
             height = legend_box.bottom - legend_box.top
-            if canonical.get(("axes_0.legend", "labelspacing")) == 0:
+            # A box kept at an unapplied scale only places the corner: it moves by
+            # the drawn change, whatever height it holds.
+            if (
+                canonical.get(("axes_0.legend", "labelspacing")) == 0
+                and legend_box.stale_scale is None
+            ):
                 height = initial_height
             height += dy
             if legend_box.pitch_from_height:
@@ -3718,7 +3725,17 @@ def _record_changes(
                 )
                 fx -= grown * sx / (legend_box.page_width * legend_box.unit_pt)
                 fy -= grown * sy / (legend_box.page_height * legend_box.unit_pt)
-                fy += (edge - legend_box.top) * sy / legend_box.page_height
+                if legend_box.stale_scale is None:
+                    fy += (edge - legend_box.top) * sy / legend_box.page_height
+                else:
+                    # The reader adds the drawn height to this corner, unrounded.
+                    before, after = (
+                        element.get("legend_full_size", element["bbox"][2:])[1]
+                        for manifest in (scaffold["manifest"], hot_manifest)
+                        for element in manifest["elements"]
+                        if element["gid"] == "axes_0.legend"
+                    )
+                    fy -= (after - before) * sy
                 _replace_sparse(
                     record, 19, struct.pack("<2d", fx, fy), allow_resize=span in native_frames
                 )

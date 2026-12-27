@@ -818,3 +818,21 @@ def test_a_suggestion_from_the_last_check_is_tried_too(project, monkeypatch):
     monkeypatch.setattr(m, "_plan_origin_page", planned)
     response = client.post("/api/assets/origin-copy", json=body)
     assert response.status_code == 201, response.get_json()
+
+
+@pytest.mark.parametrize("size", [12, 28])
+def test_a_legend_in_a_box_of_an_unapplied_scale_takes_a_new_size(project, size):
+    # Only the box's top left corner is read, so it moves to keep the drawn key.
+    client, _ = project
+    raw = (FIXTURES / "originlab/Delaunay.opju").read_bytes()
+    panel = _page(client, raw, "Delaunay.opju", page="Graph2")
+    body, hot = _shown(client, panel, [_patch("axes_0.legend", "fontsize", size)])
+    result = _save(client, body)
+    assert "not_saved" not in result and not result.get("nothing_written")
+    cold = _reopen(client, read_origin_copy(result), page="Graph2")[1]["manifest"]
+
+    def box(manifest):
+        return next(e["bbox"] for e in manifest["elements"] if e["gid"] == "axes_0.legend")
+
+    assert _values(cold)["axes_0.legend", "fontsize"] == size
+    assert box(cold) == pytest.approx(box(hot["manifest"]), abs=1e-6)
