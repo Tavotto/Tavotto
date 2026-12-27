@@ -1498,7 +1498,8 @@ def _spec_with_fonts(p: Panel, profile: dict, targets: dict, had: dict) -> None:
         _spec_fix(p, profile)
         return
     previous = p.patches
-    p.patches = previous + [{"gid": k, "prop": "fontsize", "value": v} for k, v in targets.items()]
+    for gid, size in targets.items():
+        p.patches = _upsert(p.patches, gid, "fontsize", size)
     _spec_fix(p, profile)
     if (
         p.specfix_ok

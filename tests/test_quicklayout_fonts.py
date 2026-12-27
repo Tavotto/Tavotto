@@ -386,6 +386,15 @@ def test_hidden_blank_and_invisible_text_do_not_vote():
     assert "axes_0.xlabel" not in _match(blank, _chart(8))["0"]
 
 
+@pytest.mark.parametrize(("multiplier", "changed"), [(6, False), (8, True), (24, True)])
+def test_a_smaller_axis_multiplier_is_never_enlarged(multiplier, changed):
+    """「×10⁴」随刻度字号一起改：它比目标小就整张不动，免得「只缩小」反而把它放大。"""
+    chart = _chart(14)
+    ticks = next(e for e in chart["elements"] if e["gid"] == "axes_0.yticks")
+    ticks["editable"][0]["multiplier_pt"] = multiplier
+    assert ("1" in _match(_chart(8), chart)) is changed
+
+
 def test_clip_to_the_profile_without_inverting_the_hierarchy():
     ordinary = _chart(8)
     large_label = _chart(14, label=21)

@@ -4371,7 +4371,17 @@ def _tick_fields(ts: TickSet) -> list[dict]:
         read = differ.get(f["prop"])
         if read is not None:
             _mark_mixed(f, _differ(read(t) for t in labels))
+        if f["prop"] == "fontsize" and (multiplier := _multiplier_pt(ts)) not in (None, f["value"]):
+            f["multiplier_pt"] = multiplier  # 只读：改这个字号会把它一起改成同一个数
     return fields
+
+
+def _multiplier_pt(ts: TickSet) -> float | None:
+    """轴端「×10⁴」那条字画着时的字号；没画就是 None。"""
+    text = getattr(ts.ax, ts.which + "axis").offsetText
+    if not text.get_visible() or not text.get_text():
+        return None
+    return round(float(text.get_fontsize()), 2)
 
 
 def _tick_field_list(ts: TickSet) -> list[dict]:
