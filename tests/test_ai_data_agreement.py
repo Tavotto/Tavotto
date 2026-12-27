@@ -162,10 +162,43 @@ def test_bias_and_limits_in_two_units_are_not_mixed(tmp_path):
     assert _refs(tmp_path, header, (0.1, *LEVELS[1:])) == ()
 
 
+@pytest.mark.parametrize(
+    ("name", "owner"),
+    [
+        ("Lower LoA", ()),
+        ("Low-dose lower LoA", ("low", "dose")),
+        ("Upper-limit of agreement, high-dose", ("high", "dose")),
+        ("Difference low-dose", ("low", "dose")),
+    ],
+)
+def test_only_the_side_of_a_limit_is_not_an_owner(name, owner):
+    assert C.agreement_owner(name) == owner
+
+
 def test_how_the_limits_were_computed_is_not_an_owner(tmp_path):
     header = ["Mean", "Difference", "Bias", "Lower LoA (-1.96 SD)", "Upper 95% LoA"]
     # 数值不是由这几行算出来的（重复测量、只给了部分数据）：名字与单位没有冲突，照画
     assert _refs(tmp_path, header, (95, 40, 150)) == tuple(header[2:])
+
+
+def test_a_note_after_the_unit_does_not_hide_the_unit(tmp_path):
+    header = ["Mean", "Difference (mV)", "Bias (mV)"]
+    header += ["Lower LoA (mV) (-1.96 SD)", "Upper LoA (mV) (mean + 1.96 SD)"]
+    assert _refs(tmp_path, header, (95, 40, 150)) == tuple(header[2:])
+    header[3] = "Lower LoA (V) (-1.96 SD)"
+    assert _refs(tmp_path, header, (95, 40, 150)) == ()
+
+
+@pytest.mark.parametrize(
+    "header",
+    [
+        ["Mean", "Difference A", "Bias", "Lower LoA", "Upper LoA"],  # 界限没写是谁的
+        ["Mean", "Difference A", "Bias A", "Lower LoA", "Upper LoA A"],  # 只写了一部分
+        ["Mean", "Difference low-dose", "Bias high-dose", "Lower LoA", "Upper LoA"],
+    ],
+)
+def test_an_owner_missing_or_different_is_not_confirmed(tmp_path, header):
+    assert _refs(tmp_path, header, (95, 40, 150)) == ()
 
 
 def test_the_units_row_counts(tmp_path):

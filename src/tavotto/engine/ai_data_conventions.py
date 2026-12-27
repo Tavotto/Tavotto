@@ -1081,11 +1081,33 @@ _AGREE_PAIR = re.compile(
 )
 
 
+_AGREE_BRACKET = re.compile(r"[(（\[【]([^()（）\[\]【】]*)[)）\]】]")
+_AGREE_SIDE = re.compile(f"{_LOW.pattern}|{_HIGH.pattern}", re.I)
+
+
+def agreement_without_level(name: str) -> str:
+    """去掉界限的算法说明（`(-1.96 SD)`、`95%`）。要在取单位之前做：`LoA (mV) (-1.96 SD)` 的单位不在末尾。"""
+
+    def note(m: re.Match) -> str:
+        if not _AGREE_LEVEL.search(m[1]):
+            return m[0]
+        left = m[1]
+        for pattern in (_AGREE_LEVEL, _AGREE_ROLE, _AGREE_FILLER):
+            left = pattern.sub(" ", left)
+        return m[0] if re.search(r"\w", left) else " "
+
+    text = _AGREE_LEVEL.sub(" ", _AGREE_BRACKET.sub(note, name))
+    return re.sub(r"\s+", " ", text).strip(" _")
+
+
 def _agreement_rest(name: str) -> str:
     text = unicodedata.normalize("NFKC", name).replace("_", " ")
-    for pattern in (_AGREE_LEVEL, _AGREE_ROLE, _LOW, _HIGH):
-        text = pattern.sub(" ", text)
-    return text
+    text = _AGREE_LEVEL.sub(" ", text)
+    # 只有界限列有「下 / 上」这个角色，且只去紧挨着 LoA 的那一个；别处的 low / high 是对象的名字（`Difference low-dose`）
+    if (limit := _AGREE_LIMIT.search(text)) and (sides := list(_AGREE_SIDE.finditer(text))):
+        side = min(sides, key=lambda m: max(limit.start() - m.end(), m.start() - limit.end()))
+        text = f"{text[: side.start()]} {text[side.end() :]}"
+    return _AGREE_ROLE.sub(" ", text)
 
 
 def agreement_owner(name: str) -> tuple[str, ...]:
@@ -1094,15 +1116,15 @@ def agreement_owner(name: str) -> tuple[str, ...]:
 
 
 def agreement_owners_match(diff: str, refs: Sequence[str]) -> bool | None:
-    """偏倚与界限是不是这一列差值的：True = 写明一致、或都没写是谁的（表里只有一列差值）；False = 写着不同的对象；
-    None = 只有一边写明、或一边写得更细，光看名字定不了。"""
-    owner, stated = agreement_owner(diff), {o for r in refs if (o := agreement_owner(r))}
+    """偏倚与界限是不是这一列差值的：True = 四列写明一致、或都没写是谁的（表里只有一列差值）；False = 写着不同的对象；
+    None = 有的写明有的没写、或一边写得更细，光看名字定不了。"""
+    owner, stated = agreement_owner(diff), [agreement_owner(r) for r in refs]
     every = [o for o in (owner, *stated) if o]
     for i, a in enumerate(every):
         for b in every[i + 1 :]:
             if a != b and not (set(a) < set(b) or set(b) < set(a)):
                 return False
-    return True if stated <= {owner} else None
+    return True if all(o == owner for o in stated) else None
 
 
 def agreement_axes_match(mean: str, diff: str) -> bool:

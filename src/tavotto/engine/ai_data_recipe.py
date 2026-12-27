@@ -1129,8 +1129,15 @@ def _unit_of(col: str, s: adf.DataSummary | None = None) -> str | None:
     return adf.column_unit(col, s)
 
 
+def _agreement_unit(col: str, s: adf.DataSummary) -> str | None:
+    """`_unit_of`，另认写在算法说明前面的单位（`LoA (mV) (-1.96 SD)`）；单位行仍按原列名查。"""
+    name = conventions.agreement_without_level(col)
+    return adf.unit_key(name) or adf._bracket_unit(name, s) or _unit_of(col, s)
+
+
 def _without_unit(col: str, s: adf.DataSummary) -> str:
-    """列名去掉它自己写着的单位（`Bias A (mV)`、`Bias_A_mV` → `Bias A`、`Bias_A`）；没写单位 = 原样。"""
+    """列名去掉算法说明和它自己写着的单位（`Bias A (mV)`、`Bias_A_mV` → `Bias A`、`Bias_A`）。"""
+    col = conventions.agreement_without_level(col)
     key = adf.unit_key(col)
     if key:
         m = adf.unit_suffix(col)
@@ -1847,7 +1854,7 @@ def agreement_columns(
     bias, lower, upper = (next(iter(got)) for got in levels)
     if not all(math.isfinite(a) for a in (bias, lower, upper)):
         return None
-    units = {_unit_of(c, s) for c in (diff, *refs)}
+    units = {_agreement_unit(c, s) for c in (diff, *refs)}
     owned = conventions.agreement_owners_match(
         _without_unit(diff, s), [_without_unit(c, s) for c in refs]
     )
