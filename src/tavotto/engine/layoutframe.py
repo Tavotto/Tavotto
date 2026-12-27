@@ -186,10 +186,10 @@ class LabelPadding:
     view: dict
 
     def apply(self, patches: list) -> list:
-        return [
-            *patches,
-            *({"gid": g, "prop": "labelpad", "value": TIGHT_PAD_PT} for g in self.labels),
-        ]
+        out = [*patches]
+        for g in self.labels:
+            out.append({"gid": g, "prop": "labelpad", "value": round(TIGHT_PAD_PT, 2)})
+        return out
 
     def matches(self, manifest: dict) -> bool:
         pads = _label_pads(manifest)
