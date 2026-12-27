@@ -444,3 +444,45 @@ def test_a_legend_that_could_not_be_moved_is_not_retried_on_the_same_geometry():
     """挪不开的图例每轮每图重试一遍候选会拖慢排版（9 次真渲染）：同样的几何下只试一次。"""
     got = _run("memo", "hopeless")
     assert got["first"] >= 8 and got["second"] == 0
+
+
+def test_outer_panel_carries_only_mm_for_the_unmoved_side_legend(monkeypatch):
+    figure_key = {
+        "gid": "fig.legend_0",
+        "role": "legend",
+        "editable": [
+            {"prop": "loc", "value": "center right"},
+            {"prop": "loc_anchor", "value": None},
+        ],
+        "bbox": [0.82, 0.4, 0.16, 0.2],
+    }
+    m = {
+        "size_mm": [100, 50],
+        "elements": [
+            {"gid": "figure", "role": "figure", "ink_bbox": [0.02, 0.05, 0.98, 0.95]},
+            {"gid": "axes_0", "role": "axes", "bbox": [0.1, 0.1, 0.75, 0.8]},
+            figure_key,
+        ],
+    }
+    p = quicklayout.Panel(
+        "k",
+        "s.py",
+        [],
+        [0, 0, 100, 50],
+        lambda _: pytest.fail("no candidate to render"),
+        manifest=m,
+        size_mm=m["size_mm"],
+    )
+    request = quicklayout._panel_input("p1", p)
+    assert request["edge_clearance_mm"] == [0, 0, 19.5, 0]
+    assert "fig.legend" not in json.dumps(request)
+    figure_key["editable"][1]["value"] = [0.6, 0.2]
+    assert "edge_clearance_mm" not in quicklayout._panel_input("p1", p)
+    figure_key["editable"][1]["value"] = None
+    figure_key["editable"][0]["value"] = "upper center"
+    figure_key["bbox"] = [0.4, 0.02, 0.2, 0.1]
+    assert quicklayout._panel_input("p1", p)["edge_clearance_mm"] == [0, 7.5, 0, 0]
+    monkeypatch.setattr(
+        quicklayout, "legend_issues", lambda _: [{"legend": "fig.legend_0", "kind": "axes"}]
+    )
+    assert not quicklayout._fix_legends(p)

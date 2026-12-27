@@ -23,6 +23,7 @@ from journal_catalog_signing import (
     envelope,
     public_key,
 )
+from support.fresh_module import fresh_copy
 from tavotto.engine import journalremote as jr
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -389,9 +390,8 @@ def test_snapshot_offline_is_none(env):
 # ------------------------------ 来源与发布闸门 ------------------------------
 def test_production_code_does_not_trust_the_test_key(monkeypatch):
     """生产代码里只有 prod-1：测试钥（公钥与私钥种子）只许出现在 tests/ 里。"""
-    import importlib
-
-    mod = importlib.reload(jr)  # 撤掉 env 夹具注入的测试钥，看真实常量
+    # 看磁盘上的真实常量，不受夹具注入的测试钥影响
+    mod = fresh_copy(jr, monkeypatch)
     assert set(mod.TRUSTED_KEYS) == {"prod-1"}
     assert mod.TRUSTED_KEYS["prod-1"] == "fYO5adiBp/EH0ug9cRcsC3bhij5l1V4Em4rcfYGLW5Q="
     test_pub = b64(public_key(TEST_SEED))

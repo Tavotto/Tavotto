@@ -783,7 +783,7 @@
       },
       "points_err": {
         "title": "Pontos + barras de erro",
-        "why": "Os valores e as barras de erro vêm das respectivas colunas da tabela."
+        "why": "Os pontos representam os valores da tabela. As barras de erro vêm das colunas correspondentes."
       },
       "line_err": {
         "title": "Pontos + linha + barras de erro",
@@ -826,7 +826,7 @@
       "trend_facets": {
         "why_pairs": "Cada painel combina as colunas x e y com o mesmo índice. As escalas podem variar entre os painéis.",
         "title": "Linhas em subgráficos empilhados",
-        "why": "Cada grupo ou variável tem seu próprio painel. Todos os painéis usam a mesma escala horizontal para facilitar a comparação das tendências."
+        "why": "Os painéis são separados por grupo ou variável e usam a mesma escala horizontal para facilitar a comparação das tendências."
       },
       "stacked_bar": {
         "title": "Barras empilhadas",
@@ -982,7 +982,7 @@
     },
     "reason": {
       "no_usable_table": "Nenhuma tabela desta pasta pode ser usada para gerar uma figura.",
-      "interval_source_conflict": "Confira as estimativas, o formato dos intervalos e seus limites. Represente as diferentes medidas de efeito separadamente. Os valores de p não substituem as estimativas.",
+      "interval_source_conflict": "Confira a estimativa do efeito e o intervalo de confiança de cada linha. Represente separadamente os diferentes tipos de medidas de efeito.",
       "value_column_mixed": "Uma coluna de valores contém texto misturado (como “<0.1”). Organize-a primeiro e tente novamente.",
       "table_not_found": "A tabela escolhida não foi encontrada.",
       "no_numeric_column": "Esta tabela não tem nenhuma coluna numérica.",
@@ -1027,7 +1027,7 @@
     },
     "list": {
       "heading": "Dados",
-      "rawRecords": "Ver tabela original",
+      "rawRecords": "Usar tabela original",
       "countRecords": "Contar registros",
       "frequency": "Fonte com {{rows}} linhas e {{columns}} colunas · Contagem sem ponderação",
       "fileMeta": "{{rows}} linhas · {{columns}} colunas",

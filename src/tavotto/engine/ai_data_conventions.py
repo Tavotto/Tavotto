@@ -1306,6 +1306,81 @@ def agreement_names(nums: Sequence[str]) -> tuple[str, str, str, str, str] | Non
     return mean, diff, bias, lower, upper
 
 
+#: 角色词、界限的算法说明（95%、±1.96 SD）与连接词：去掉之后剩下的才是「这是谁的」
+_AGREE_LEVEL = re.compile(
+    r"\d+(?:\.\d+)?\s*%|[+\-−–±]*\s*(?:1\.96|2)?\s*[x×*·]?\s*(?:(?<![a-z])s\.?d\.?(?![a-z])|标准差)",
+    re.I,
+)
+_AGREE_ROLE = re.compile(
+    r"(?<![a-z])(?:mean|average|avg|diff(?:erence)?s?|bias|loa|limits?|agreement)(?![a-z])"
+    r"|一致性界限|平均差|均值|平均|差值|偏倚|^差",
+    re.I,
+)
+_AGREE_FILLER = re.compile(
+    r"(?<![a-z])(?:of|the|for|in|between|and|vs|versus|minus|values?|methods?|groups?)(?![a-z])|方法|[与和及减的组值]",
+    re.I,
+)
+_AGREE_PAIR = re.compile(
+    r"\w\s*(?:[-−–]|(?<![a-z])(?:vs|versus|minus|and)(?![a-z])|[与和减])\W*\w", re.I
+)
+
+
+_AGREE_BRACKET = re.compile(r"[(（\[【]([^()（）\[\]【】]*)[)）\]】]")
+_AGREE_SIDE = re.compile(f"{_LOW.pattern}|{_HIGH.pattern}", re.I)
+
+
+def agreement_without_level(name: str) -> str:
+    """去掉界限的算法说明（`(-1.96 SD)`、`95%`）。要在取单位之前做：`LoA (mV) (-1.96 SD)` 的单位不在末尾。"""
+
+    def note(m: re.Match) -> str:
+        if not _AGREE_LEVEL.search(m[1]):
+            return m[0]
+        left = m[1]
+        for pattern in (_AGREE_LEVEL, _AGREE_ROLE, _AGREE_FILLER):
+            left = pattern.sub(" ", left)
+        return m[0] if re.search(r"\w", left) else " "
+
+    text = _AGREE_LEVEL.sub(" ", _AGREE_BRACKET.sub(note, name))
+    return re.sub(r"\s+", " ", text).strip(" _")
+
+
+def _agreement_rest(name: str) -> str:
+    text = unicodedata.normalize("NFKC", name).replace("_", " ")
+    text = _AGREE_LEVEL.sub(" ", text)
+    # 只有界限列有「下 / 上」这个角色，且只去紧挨着 LoA 的那一个；别处的 low / high 是对象的名字（`Difference low-dose`）
+    if (limit := _AGREE_LIMIT.search(text)) and (sides := list(_AGREE_SIDE.finditer(text))):
+        side = min(sides, key=lambda m: max(limit.start() - m.end(), m.start() - limit.end()))
+        text = f"{text[: side.start()]} {text[side.end() :]}"
+    return _AGREE_ROLE.sub(" ", text)
+
+
+def agreement_owner(name: str) -> tuple[str, ...]:
+    """列名里写明的「这是谁的均值 / 差值 / 偏倚 / 界限」（传进来的名字要先去掉单位）；没写 = 空。次序保留：A−B 与 B−A 的偏倚符号相反。"""
+    return tuple(re.findall(r"\w+", _AGREE_FILLER.sub(" ", _agreement_rest(name)).casefold()))
+
+
+def agreement_owners_match(diff: str, refs: Sequence[str]) -> bool | None:
+    """偏倚与界限是不是这一列差值的：True = 四列写明一致、或都没写是谁的（表里只有一列差值）；False = 写着不同的对象；
+    None = 有的写明有的没写、或一边写得更细，光看名字定不了。"""
+    owner, stated = agreement_owner(diff), [agreement_owner(r) for r in refs]
+    every = [o for o in (owner, *stated) if o]
+    for i, a in enumerate(every):
+        for b in every[i + 1 :]:
+            if a != b and not (set(a) < set(b) or set(b) < set(a)):
+                return False
+    return True if all(o == owner for o in stated) else None
+
+
+def agreement_axes_match(mean: str, diff: str) -> bool:
+    """均值与差值能不能配成一对：写着不同的对象（`Mean B` 对 `Difference A`）= 不能。差值写的是两种方法之差（`A - B`）而均值写的是
+    测量的量（`Mean glucose`）时不算冲突。"""
+    a, b = set(agreement_owner(mean)), set(agreement_owner(diff))
+    if a <= b or b <= a:
+        return True
+    pair = _AGREE_PAIR.search
+    return bool(pair(_agreement_rest(diff))) and not pair(_agreement_rest(mean))
+
+
 # --------------------------------------------------------------------------- 几条曲线之间的关系（只看列名）
 _BRACKET_TAIL = re.compile(r"\s*[(（\[【]([^()（）\[\]【】]*)[)）\]】]\s*$")
 _FIT_TAIL = re.compile(r"[\s_\-]*[(（\[]?(?:fit|fitted|fitting|拟合|拟合曲线)[)）\]]?\s*$", re.I)

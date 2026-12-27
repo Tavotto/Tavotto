@@ -783,7 +783,7 @@
       },
       "points_err": {
         "title": "Punti + barre di errore",
-        "why": "I valori e le barre di errore provengono dalle rispettive colonne della tabella."
+        "why": "I punti rappresentano i valori della tabella. Le barre di errore derivano dalle colonne corrispondenti."
       },
       "line_err": {
         "title": "Punti + linea + barre di errore",
@@ -826,7 +826,7 @@
       "trend_facets": {
         "why_pairs": "Ogni pannello abbina le colonne x e y con lo stesso indice. Le scale possono variare tra i pannelli.",
         "title": "Linee in riquadri sovrapposti",
-        "why": "Ogni gruppo o misura ha un proprio pannello. I pannelli usano la stessa scala orizzontale per facilitare il confronto degli andamenti."
+        "why": "I riquadri sono suddivisi per gruppo o misura e usano la stessa scala orizzontale per facilitare il confronto degli andamenti."
       },
       "stacked_bar": {
         "title": "Barre in pila",
@@ -982,7 +982,7 @@
     },
     "reason": {
       "no_usable_table": "In questa cartella non ci sono tabelle che si possano tracciare.",
-      "interval_source_conflict": "Verifica le stime degli effetti, il formato degli intervalli e i limiti. Rappresenta separatamente le diverse misure di effetto. I valori p non sostituiscono le stime.",
+      "interval_source_conflict": "Verifica la stima dell’effetto e l’intervallo di confidenza di ogni riga. Rappresenta separatamente i diversi tipi di misure di effetto.",
       "value_column_mixed": "Una colonna di valori contiene anche testo (come “<0.1”). Sistemala, poi riprova.",
       "table_not_found": "Impossibile trovare la tabella scelta.",
       "no_numeric_column": "Questa tabella non contiene colonne numeriche.",
@@ -1027,7 +1027,7 @@
     },
     "list": {
       "heading": "Dati",
-      "rawRecords": "Vedi tabella originale",
+      "rawRecords": "Usa tabella originale",
       "countRecords": "Conta record",
       "frequency": "Origine di {{rows}} righe e {{columns}} colonne · Conteggio non ponderato",
       "fileMeta": "{{rows}} righe · {{columns}} colonne",

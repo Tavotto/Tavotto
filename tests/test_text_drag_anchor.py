@@ -61,6 +61,11 @@ def _fig(stem, figfrac=False, **kw):
     ax.annotate("ann offpx", xy=(0.5, 0.2), xytext=(15, -12), textcoords="offset pixels")
     if figfrac:
         ax.annotate("ann figfrac", xy=(0.5, 0.5), xytext=(0.7, 0.9), textcoords="figure fraction")
+        ax.annotate("ann axes", xy=(0., 1.), xycoords=ax.transAxes, xytext=(-6., 5.),
+                    textcoords="offset points")
+        ax.annotate("ann figure", xy=(0.8, 0.75), xycoords=fig.transFigure)
+        ax.annotate("ann custom", xy=(0.25, 0.5), xycoords=ax.transAxes.frozen())
+        ax.annotate("ann variable", xy=(0.7, 0.5), xycoords=ax.transData)
     fig.suptitle("sup " + stem)
     fig.savefig(stem + ".pdf")
     plt.close(fig)
@@ -80,12 +85,18 @@ TEXTS = {
     "ann_offset": "axes_0.texts_3",
     "ann_offpx": "axes_0.texts_4",
     "ann_figfrac": "axes_0.texts_5",
+    "ann_axes": "axes_0.texts_6",
+    "ann_figure": "axes_0.texts_7",
+    "ann_custom": "axes_0.texts_8",
+    "ann_variable": "axes_0.texts_9",
     "title": "axes_0.title",
     "xlabel": "axes_0.xlabel",
     "ylabel": "axes_0.ylabel",
     "suptitle": "fig.texts_0",
 }
-DRAGGABLE = [k for k in TEXTS if k not in ("ann_offpx", "ann_figfrac")]
+PLAIN_ONLY = ("ann_figfrac", "ann_axes", "ann_figure")
+UNSUPPORTED = ("ann_offpx", "ann_custom", "ann_variable")
+DRAGGABLE = [k for k in TEXTS if k not in (*UNSUPPORTED, *PLAIN_ONLY)]
 
 #: 写死的位移（figure 分数，y 向下）：左移、下移，都不是任何网格的整数倍
 DELTA = (-0.05, 0.04)
@@ -152,7 +163,7 @@ def _assert_same(a: dict, b: dict, where: str, tol: float) -> None:
 
 @pytest.mark.parametrize(
     ("stem", "key"),
-    [(s, k) for s in ("N", "C", "T") for k in DRAGGABLE] + [("N", "ann_figfrac")],
+    [(s, k) for s in ("N", "C", "T") for k in DRAGGABLE] + [("N", k) for k in PLAIN_ONLY],
 )
 def test_dragged_text_lands_on_the_written_anchor(hot, stem, key):
     """GEO-B1 + GEO-B2：写下的 figure 分数就是 manifest 量到的落点——有没有布局引擎、
@@ -195,14 +206,14 @@ def test_dragging_one_text_does_not_reflow_the_rest(hot, stem, key):
     _man(hot, stem)
 
 
-@pytest.mark.parametrize("stem", ["C", "T"])
+@pytest.mark.parametrize("stem", ["N", "C", "T"])
 def test_fresh_replay_matches_the_hot_session(hot, figs, stem):
     """写回事务不变式：热态逐步拖（先标题、再轴标签、再改图幅）与一次性 worker 全量重放
     落成同一张图。"""
     base = _man(hot, stem)
     patches = []
     hot_man = None
-    for key in ("title", "xlabel", "ann_axfrac"):
+    for key in ("title", "xlabel", "ann_axfrac", *(PLAIN_ONLY if stem == "N" else ())):
         gid = TEXTS[key]
         patches.append({"gid": gid, "prop": "pos_frac", "value": _target(base, gid)})
         hot_man = _man(hot, stem, patches)
@@ -225,10 +236,11 @@ def test_fresh_replay_matches_the_hot_session(hot, figs, stem):
     )
 
 
-def test_annotation_in_pixel_coords_is_not_claimed_draggable(hot):
+@pytest.mark.parametrize("key", UNSUPPORTED)
+def test_annotation_in_pixel_or_unrecognized_coords_is_not_claimed_draggable(hot, key):
     """'offset pixels' 的注释：写进去的像素随导出 dpi 漂，manifest 不宣称可拖；硬写一条
     `pos_frac` 得到的是明确的 warning，不是静默落到别处。"""
-    gid = TEXTS["ann_offpx"]
+    gid = TEXTS[key]
     base = _man(hot, "N")
     assert base[gid]["draggable"] is False
     resp = hot.override("N", [{"gid": gid, "prop": "pos_frac", "value": [0.5, 0.5]}])
