@@ -6,7 +6,7 @@ import time
 import pytest
 
 from support.origin_http import read_origin_copy
-from tavotto.engine import originchart, originsoftsave
+from tavotto.engine import chartbundle, originchart, originsoftsave
 from test_chart_native_api import project as _native_project
 from test_origin_soft_save import (
     FIXTURES,
@@ -125,12 +125,16 @@ def test_an_untouched_panel_has_no_setting_changes(project, name, page):
     )
     if response.status_code not in (200, 201):
         pytest.skip("this page is not imported")
+    if "origin_source" not in response.get_json()["imported_chart"]:
+        pytest.skip("not an Origin page")
     panel = _panel(client, (name, page))
     body, hot = _shown(client, panel)
     from tavotto import app as m
 
-    drawn = m._render_chart_snapshot(body["id"], body["chart"], overrides=body["patches"])
-    embedded = m.chartbundle.extract_chart(drawn.input_svg)
+    drawn = m._render_chart_snapshot(
+        body["id"], body["chart"], overrides=body["patches"], render_profile="native-manifest/2"
+    )
+    embedded = chartbundle.extract_chart(drawn.input_svg)
     assert originsoftsave.setting_changes(body, embedded) == []
 
 
