@@ -7619,6 +7619,11 @@ def _is_fence_holder(worker) -> bool:
     return getattr(worker, "_fenced", False) is True or getattr(worker, "_closing", False) is True
 
 
+def was_retired(worker) -> bool:
+    """这个会话是不是被池自己收掉的（作废 / 项目级关停 / 淘汰），而不是进程自己没了。"""
+    return bool(getattr(worker, "_retired", False) or getattr(worker, "_evicted", False))
+
+
 def _detach_for_retirement(keys) -> list:
     """（须持 `_lock`）收 `keys` 里要优雅关停的 worker，返回 `(key, worker)`。
 
@@ -7638,6 +7643,7 @@ def _detach_for_retirement(keys) -> list:
         if not is_fenced(w):
             del _workers[k]
         w._retiring = True  # 在同一把锁里立：等名额的人看见它就知道「正在收尾」，`_shutdown_retired` 收完才放下
+        w._retired = True  # 不随收尾完成放下：调用方据此换一个会话重取（`was_retired`）
         victims.append((k, w))
     return victims
 

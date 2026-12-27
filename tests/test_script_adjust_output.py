@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import os
 import subprocess
+import time
 from datetime import date
 from pathlib import Path
 
@@ -557,3 +558,41 @@ fig.savefig(Once())
     )
     _run(tmp_path, "Fig1.py", result.data)
     assert _title(tmp_path / "Fig1.pdf") == "Changed"
+
+
+@real_worker
+@pytest.mark.parametrize("when", ["while-replaying", "while-reading"])
+def test_a_retired_session_does_not_fail_the_export(tmp_path, monkeypatch, when):
+    """项目刷新会在导出途中收掉热会话（脚本登记变了）：热会话空着的重放期间与刚开始取数时各一次。"""
+    fired = []
+
+    def retire(figures_dir):
+        if fired:
+            return
+        fired.append(True)
+        hot = app.engine_pool.peek("Fig1.py", figures_dir)
+        app.engine_pool.invalidate("Fig1.py", figures_dir)
+        deadline = time.monotonic() + 30
+        while hot.alive() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not hot.alive()
+
+    if when == "while-replaying":
+        real = app.engine_pool.one_shot
+
+        def one_shot(script, figures_dir, *args, **kwargs):
+            retire(figures_dir)
+            return real(script, figures_dir, *args, **kwargs)
+
+        monkeypatch.setattr(app.engine_pool, "one_shot", one_shot)
+    else:
+        real_manifest = app._hot_manifest
+
+        def hot_manifest(worker, stem, patches):
+            found = real_manifest(worker, stem, patches)
+            retire(str(worker.figures_dir))
+            return found
+
+        monkeypatch.setattr(app, "_hot_manifest", hot_manifest)
+    data = _delivered(tmp_path, monkeypatch, _script('fig.savefig("Fig1.pdf")'))
+    assert fired and b"_tavotto_adjust" in data

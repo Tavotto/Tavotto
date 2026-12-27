@@ -10034,7 +10034,14 @@ def _replayed_stem(worker, fresh, stem: str) -> str:
 
 
 def _verify_edited_script(
-    worker, stem: str, target: Path, adjusted, hot: dict, tmp_dir: Path, attempt: str = "isolate"
+    worker,
+    stem: str,
+    target: Path,
+    adjusted,
+    hot: dict,
+    tmp_dir: Path,
+    attempt: str = "isolate",
+    hot_png: Path | None = None,
 ):
     """修改后的脚本 + 没写进去的调整，从零重放一遍，必须等于用户看到的图（ADR 0171）。
 
@@ -10072,7 +10079,7 @@ def _verify_edited_script(
                 _alias_baked_copies(hot, man_fresh, getattr(adjusted, "copies", ())), man_fresh
             )[0]
             if not diffs:
-                pixel_diff, state = _replay_pixel_diff(worker, fresh, stem, fresh_stem)
+                pixel_diff, state = _replay_pixel_diff(worker, fresh, stem, fresh_stem, hot_png)
                 if pixel_diff is not None:
                     diffs.append(pixel_diff)
                 elif state != "ok":
@@ -10119,17 +10126,30 @@ def _produce_edited_script(job, tmp_dir: Path):
     try:
         data = script_path.read_bytes()
         job.check_cancelled()
-        # 热态必须正是这组 patches，manifest 才是用户看到的那张图
-        worker.override(stem, patches)
-        if getattr(worker, "script_sha1", "") != hashlib.sha1(data).hexdigest():
-            return fail("script_export_script_changed")
-        shown_index = _shown_index(worker, stem)
-        if shown_index is not None and not re.search(rb"\bshow\s*\(", data):
-            # 既不保存也不显示：脚本在终端里什么都不产出，修改没有生效的时机
-            return fail("script_export_no_savefig")
-        hot = _hot_manifest(worker, stem, patches)
-        if hot is None:
-            return fail("script_export_run_failed")
+        # 热会话上要用的东西一次取齐：后面的干净重放要跑很久，期间热会话空着，项目刷新等会把它收掉
+        for retry in (False, True):
+            try:
+                # 热态必须正是这组 patches，manifest 才是用户看到的那张图
+                worker.override(stem, patches)
+                if getattr(worker, "script_sha1", "") != hashlib.sha1(data).hexdigest():
+                    return fail("script_export_script_changed")
+                shown_index = _shown_index(worker, stem)
+                if shown_index is not None and not re.search(rb"\bshow\s*\(", data):
+                    # 既不保存也不显示：脚本在终端里什么都不产出，修改没有生效的时机
+                    return fail("script_export_no_savefig")
+                hot = _hot_manifest(worker, stem, patches)
+                if hot is None:
+                    return fail("script_export_run_failed")
+                hot_png = tmp_dir / "edited-script-hot.png"
+                shutil.copyfile(worker.render_png(stem, REPLAY_PIXEL_WIDTH), hot_png)
+                if not getattr(worker, "built", True):
+                    # 画到一半会话被透明重开，这张不是用户看到的那张
+                    return fail("script_export_run_failed")
+                break
+            except engine_pool.WorkerError:
+                if retry or not engine_pool.was_retired(worker):
+                    raise
+                worker, stem = _edited_script_worker(src.figure_id)
 
         targets = (getattr(worker, "last_build_script_targets", None) or {}).get(stem) or {
             "own": [],
@@ -10161,7 +10181,9 @@ def _produce_edited_script(job, tmp_dir: Path):
             job.check_cancelled()
             if not candidate.written:
                 return []
-            return _verify_edited_script(worker, stem, target, candidate, hot, tmp_dir, attempt)
+            return _verify_edited_script(
+                worker, stem, target, candidate, hot, tmp_dir, attempt, hot_png
+            )
 
         adjusted = build(hot)
         try:
@@ -23321,7 +23343,9 @@ def _alias_baked_copies(hot: dict, fresh: dict, copies) -> dict:
     }
 
 
-def _replay_pixel_diff(worker, fresh, stem: str, fresh_stem: str | None = None) -> dict | None:
+def _replay_pixel_diff(
+    worker, fresh, stem: str, fresh_stem: str | None = None, hot_png: Path | None = None
+) -> dict | None:
     """写回像素门：热态当前的样子 vs 干净重放，逐像素比对（issue #81）。
 
     `_compare_manifests` 只量几何——颜色 / 线型 / 字体样式 / 透明度 / hatch /
@@ -23349,8 +23373,10 @@ def _replay_pixel_diff(worker, fresh, stem: str, fresh_stem: str | None = None) 
     不再是「用户所见」的热态基准，本次像素比对**作废但如实报告**。误报一次
     分歧，用户学到的就是「这个提示可以无视」。
     """
-    hot_png = Path(worker.render_png(stem, REPLAY_PIXEL_WIDTH))
-    if not getattr(worker, "built", True):
+    # `hot_png`：调用方在热会话还在手时已经画好的那张（重放要跑很久，期间热会话可能被收掉）
+    rendered_earlier = hot_png is not None
+    hot_png = hot_png or Path(worker.render_png(stem, REPLAY_PIXEL_WIDTH))
+    if not rendered_earlier and not getattr(worker, "built", True):
         # 透明重开把 built 置回了 False（且不重放 patches）：探针画的是原样
         LOG.warning("写回像素门：热会话在探针中途被重开，本次像素比对作废: %s", stem)
         return None, "hot_rebuilt"
