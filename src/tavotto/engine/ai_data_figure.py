@@ -453,6 +453,8 @@ class DataSummary:
     #: 单位行里每一列写的单位（列名 → 显示写法：`min`、`a.u.`、`°C`；那一格空着的列没有）。轴标题补单位、「几列能不能同轴」都看它；
     #: 列名自己带单位时以列名为准（`column_unit`）。只是事实，不进 `to_dict`；没有单位行 = 空
     col_units: dict[str, str] = field(default_factory=dict)
+    #: Excel 原表头的格式位置，只供画图排版。不进对外摘要，配方、脚本查列仍用原来的名字。
+    label_scripts: dict[str, tuple[tuple[int, int, str], ...]] = field(default_factory=dict)
     #: 读法的一部分：这张表没有表头行，列名是 `col1`…、第一行是数据（嗅探认出来的；`header_line` 是第一条数据行的物理行号）。脚本照抄；False = 读法不变
     no_header: bool = False
     #: 读法的一部分（XLSX，ADR 0246）：表头有两三层、或夹着整列为空的分隔列时 `(层数, 列名, 删掉的列下标)`——从 `header_row` 起的
@@ -6278,6 +6280,39 @@ def _frequency_summary(book, info, keep_rows, header, rows, spec, source_region=
     )
 
 
+def _header_scripts(columns, rows, drop=()):
+    """只记同一源列、能逐字对齐的一层。空列、跨列补过的标题和重名词片不借用别处的格式。"""
+    result = {}
+    if not rows:
+        return result
+    excluded = set(drop)
+    indices = (j for j in range(len(rows[0])) if j not in excluded)
+    for name, j in zip(columns, indices):
+        parts = []
+        for row in rows:
+            if j >= len(row) or not (spans := getattr(row[j], "scripts", ())):
+                continue
+            raw = row[j]
+            text = raw.strip()
+            base = re.sub(r" \([A-Z]{1,3}\)$", "", name)
+            if (
+                not text
+                or name.count(text) != 1
+                or (text != name and text not in base.split(LAYER_SEP))
+            ):
+                continue
+            lead = len(raw) - len(raw.lstrip())
+            if any(a < lead or b > lead + len(text) for a, b, _ in spans):
+                continue
+            shift = name.index(text) - lead
+            parts.extend((a + shift, b + shift, kind) for a, b, kind in spans)
+        if parts:
+            parts.sort()
+            if all(b <= c for (_, b, _), (c, _, _) in zip(parts, parts[1:])):
+                result[name] = tuple(parts)
+    return result
+
+
 def _summarize_book(
     book: xlsxread.XlsxBook,
     sheet: str | int | None,
@@ -6351,6 +6386,7 @@ def _summarize_book(
             ),
             kind=kind,
             header_layers=(depth, tuple(names), tuple(drop)),
+            label_scripts=_header_scripts(header, rows[:depth], drop),
             region=region,
         )
 
@@ -6560,7 +6596,7 @@ def _summarize_book(
         summary = read(*cut(area), area, region_bounds(area)[0])
         return replace(summary, group_report=report)
 
-    def section_summary(sections, region, nums):
+    def section_summary(sections, region, nums, source_rows):
         mode, header, body, origins, details = sections
         # 区域清单要取表头上方的标题。转置后首行的来源正是区间标签行。
         line = (
@@ -6598,6 +6634,9 @@ def _summarize_book(
             # 原表逐档列出统计量，只有逐项验算通过的浓度才同时具有组别含义。保留原数字供用户点作定量轴。
             groups = len({row[0] for row in body})
             got = replace(got, groups={**got.groups, header[0]: groups})
+        if mode in ("cited_pairs", "depth_profile", "profiles"):
+            raw = source_rows[nums.index(line)]
+            got = replace(got, label_scripts=_header_scripts(header, [raw]))
         if mode == "cited_pairs":
             got = replace(got, col_units=dict(zip(header[-4:-2], details[1:3])))
         if mode == "profiles":
@@ -6644,7 +6683,7 @@ def _summarize_book(
             sections = timed_samples(rows, nums, mg, merges, region)
         if sections:
             # 候选计算会带上预览中识别的表头行重读。仍是同一行时保留块内读法，用户另点一行时遵循指定。
-            panel = section_summary(sections, region, nums)
+            panel = section_summary(sections, region, nums, rows)
             if header_row is None or header_row == panel.header_line:
                 return panel
         return read(rows, nums, mg, region, bounds[0], header_row)
@@ -6652,7 +6691,7 @@ def _summarize_book(
         if header_row is None and len(table) > 1:
             sections = measured_sections(table, numbers, merges)
             if sections and (sections[0] != "runs" or conventions.time_axis(sections[1][0])):
-                return section_summary(sections, None, numbers)
+                return section_summary(sections, None, numbers, table)
         if header_row is None and len(table) > 1 and not merges:
             # 孤立的标定行不属于分段表头。各段的原值和汇总都吻合时，让用户选范围，不静默跳过参数。
             if (
@@ -7033,6 +7072,7 @@ def _summarize(
         encoding=encoding,
         units_row=units_row,
         col_units=unit_row_map(header, unit_cells),
+        label_scripts=_header_scripts(header, table[:1]) if v2 and sheet is not None else {},
         no_header=no_header,
         fill_down=fill,
         fill_blank=blank,

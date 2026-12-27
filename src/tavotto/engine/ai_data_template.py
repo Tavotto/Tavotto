@@ -3663,8 +3663,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         ),
         f"ORDER = {recipe.order!r}",
         *([f"ERR = {recipe.err!r}"] if recipe.err is not None else []),
-        f"XLABEL = {typeset_units(xlabel)!r}",
-        f"YLABEL = {typeset_units(ylabel)!r}",
+        f"XLABEL = {typeset_units(xlabel, entry.summary)!r}",
+        f"YLABEL = {typeset_units(ylabel, entry.summary)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
     ]
     if multi:
@@ -4252,9 +4252,9 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         f"UNIT = {recipe.unit!r}",
         *([f"ERR = {recipe.to_dict()['err']!r}"] if recipe.err is not None else []),
         f"X_IS_DATE = {x_is_date!r}",
-        f"XLABEL = {typeset_units(xlabel)!r}",
-        f"YLABEL = {typeset_units(ylabel)!r}",
-        f"YLABELS = {[typeset_units(n) for n in legend_names or [adf.axis_label(y, legend_units) for y in recipe.y]]!r}",
+        f"XLABEL = {typeset_units(xlabel, entry.summary)!r}",
+        f"YLABEL = {typeset_units(ylabel, entry.summary)!r}",
+        f"YLABELS = {[typeset_units(n, entry.summary) for n in legend_names or [adf.axis_label(y, legend_units) for y in recipe.y]]!r}",
         f"PALETTE = {palette!r}",
         *([f"DRAW = {draw!r}"] if draw else []),
         f"LINESTYLES = {list(styles)!r}",
@@ -4272,7 +4272,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         groups_of = recipe_mod._panel_groups(recipe)
         L += [
             f"PANELS = {list(recipe.panels)!r}",
-            f"PANEL_YLABELS = {[typeset_units(_shared_label(list(cols), entry.summary) if len(cols) > 1 else adf.axis_label(cols[0], entry.summary)) for cols in groups_of]!r}",
+            f"PANEL_YLABELS = {[typeset_units(_shared_label(list(cols), entry.summary) if len(cols) > 1 else adf.axis_label(cols[0], entry.summary), entry.summary) for cols in groups_of]!r}",
         ]
     if is_xlsx:
         reader = _xlsx_reader_expr(entry, "DATA", "SHEET")
@@ -4656,7 +4656,7 @@ def _render_events(entry, recipe, data_rel, stem, style) -> str:
     L += [
         f"X = {recipe.x!r}",
         f"YS = {list(recipe.y)!r}  # 各组；每个非空格是一个个体：1 = 事件，0 = 删失",
-        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
+        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary), entry.summary)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
         "",
         "",
@@ -4718,9 +4718,9 @@ def _render_field(entry, recipe, data_rel, stem, style) -> str:
         f"X = {x!r}",
         f"Y = {y!r}",
         f"COLOR = {c!r}",
-        f"XLABEL = {typeset_units(labels[0])!r}",
-        f"YLABEL = {typeset_units(labels[1])!r}",
-        f"CLABEL = {typeset_units(labels[2])!r}",
+        f"XLABEL = {typeset_units(labels[0], entry.summary)!r}",
+        f"YLABEL = {typeset_units(labels[1], entry.summary)!r}",
+        f"CLABEL = {typeset_units(labels[2], entry.summary)!r}",
         f"EQUAL_AXES = {recipe_mod.field_equal_axes(x, y)!r}",
         f"RASTER_ABOVE = {FIELD_RASTER_ABOVE!r}",
         f"RASTER_DPI = {FIELD_RASTER_DPI!r}",
@@ -4784,7 +4784,7 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
     L += [
         f"X = {recipe.x!r}",
         f"COLS = {list(recipe.y)!r}",
-        f"CLABEL = {typeset_units(adf.unit_shown(recipe.y, entry.summary))!r}",
+        f"CLABEL = {typeset_units(adf.unit_shown(recipe.y, entry.summary), entry.summary)!r}",
         f"CMAP = {(FIELD_DIVERGING_CMAP if recipe.matrix_kind == 'corr' else FIELD_SEQUENTIAL_CMAP)!r}",
         f"RASTER_DPI = {FIELD_RASTER_DPI!r}",
     ]
@@ -4906,8 +4906,8 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         f"Y = {recipe.y[0]!r}",
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
-        f"XLABEL = {typeset_units(xlabel)!r}",
-        f"YLABEL = {typeset_units(ylabel)!r}",
+        f"XLABEL = {typeset_units(xlabel, entry.summary)!r}",
+        f"YLABEL = {typeset_units(ylabel, entry.summary)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
     ]
     reader = _large_reader_expr(entry) if large else _reader_expr(entry, is_xlsx)
@@ -5017,8 +5017,8 @@ def _render_distribution(entry, recipe, data_rel, stem, style) -> str:
         f"Y = {recipe.y[0]!r}",
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
-        f"XLABEL = {typeset_units((_value_label(recipe, entry.summary) if recipe.stack else recipe_mod.field_value_label(recipe.y[0], entry.summary)))!r}",
-        f"YLABEL = {typeset_units(ylabel)!r}",
+        f"XLABEL = {typeset_units((_value_label(recipe, entry.summary) if recipe.stack else recipe_mod.field_value_label(recipe.y[0], entry.summary)), entry.summary)!r}",
+        f"YLABEL = {typeset_units(ylabel, entry.summary)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
     ]
     reader = _reader_expr(entry, is_xlsx)
@@ -5097,15 +5097,65 @@ _UNIT_EXPONENT = re.compile(r"(?<=[A-Za-zµμΩ])\^?\{?([-−–]?\d)\}?(?![\d.]
 _TWO_THETA = re.compile(r"^2[\s_-]*theta\b", re.I)
 
 
-def typeset_units(label: str) -> str:
+def _typeset_header(label, summary):
+    """只在原书明确标出的上、下标内转写数字和符号。用户输入的正文不会进数学表达式。"""
+    fields = getattr(summary, "label_scripts", None)
+    if not fields or "$" in label or "\\" in label:
+        return label
+    # 另一列的原名可能恰好以这个名字加括号开头，不能把格式粘过去。
+    if label in summary.columns:
+        spans = fields.get(label)
+    else:
+        matches = [
+            spans
+            for name, spans in fields.items()
+            if label.startswith(name + " (") and label.endswith(")")
+        ]
+        spans = matches[0] if len(matches) == 1 else None
+    if not spans:
+        return label
+
+    def formula(parts):
+        return "$" + "".join(op + "{" + text + "}" for op, text in parts) + "$"
+
+    out = []
+    parts = []
+    current = 0
+    for start, stop, style in spans:
+        value = label[start:stop].replace("−", "-")
+        if (
+            len(value) > 8
+            or not re.fullmatch(r"[+-]?\d+(?:\.\d+)?[+-]?|[+-]", value, re.ASCII)
+            or style not in ("superscript", "subscript")
+        ):
+            return label
+        operator = "^" if style == "superscript" else "_"
+        if current != start:
+            if parts:
+                out.append(formula(parts))
+                parts = []
+            out.append(label[current:start])
+        if parts and parts[-1][0] == operator:
+            parts[-1] = (operator, parts[-1][1] + value)
+        elif len(parts) < 2:
+            parts.append((operator, value))
+        else:
+            return label
+        current = stop
+    if parts:
+        out.append(formula(parts))
+    return "".join(out) + label[current:]
+
+
+def typeset_units(label: str, summary=None) -> str:
     """轴标题里的单位指数排成上标（`cm^-1`、`mA cm-2` → mathtext `cm$^{-1}$`，与改图约定的写法相同；常用字体没有 `⁻` 这个字），`2Theta` 写成 `2θ`。
-    只动末尾括号里认得出是单位的那一截；已有 `$` 的不动。"""
+    识别末尾括号中明确的单位，也保留 Excel 明写的数值上、下标。已有 `$` 的不动。"""
     if "$" in label:
         return label
-    label = _TWO_THETA.sub("2θ", label)
+    label = _TWO_THETA.sub("2θ", _typeset_header(label, summary))
     m = _LABEL_UNIT.search(label)
     plain = re.sub(r"[\^{}]", "", m[2]).replace("−", "-").replace("–", "-") if m else ""
-    if not m or not adf._unit_cell(plain.strip()):
+    if not m or "$" in m[2] or not adf._unit_cell(plain.strip()):
         return label
     unit = _UNIT_EXPONENT.sub(lambda k: "$^{" + re.sub("[−–]", "-", k[1]) + "}$", m[2])
     return f"{label[: m.start()]}{m[1]}{unit}{m[3]}"
@@ -5328,9 +5378,9 @@ def _render_share(entry, recipe, data_rel, stem, style) -> str:
         f"Y = {recipe.y[0]!r}",
         f"WHOLE = {recipe.whole!r}",
         f"ONE_WHOLE = {recipe.one_whole!r}",
-        f"XLABEL = {typeset_units(('' if recipe.one_whole else adf.axis_label(recipe.x, entry.summary)))!r}",
+        f"XLABEL = {typeset_units(('' if recipe.one_whole else adf.axis_label(recipe.x, entry.summary)), entry.summary)!r}",
         # 纵轴是「占整体的百分比」：一根柱时整体就是计数列的合计，用计数列名；部分 + 整体时用整体列名
-        f"YLABEL = {typeset_units((recipe.whole or recipe.y[0]) + ' (%)')!r}",
+        f"YLABEL = {typeset_units((recipe.whole or recipe.y[0]) + ' (%)', entry.summary)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
     ]
     L += ["", "", "def main():"]
@@ -5390,8 +5440,8 @@ def _render_composition(entry, recipe, data_rel, stem, style) -> str:
         f"PARTS = {list(recipe.y)!r}",
         *([f"PART_NAMES = {part_names!r}"] if part_names != list(recipe.y) else []),
         *([f"TOTAL_ERR = {recipe.total_err!r}"] if recipe.total_err is not None else []),
-        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
-        f"YLABEL = {typeset_units(ylabel)!r}",
+        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary), entry.summary)!r}",
+        f"YLABEL = {typeset_units(ylabel, entry.summary)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
     ]
     legend_src = "PART_NAMES" if part_names != list(recipe.y) else "PARTS"
@@ -5453,8 +5503,8 @@ def _render_paired(entry, recipe, data_rel, stem, style) -> str:
         f"X = {recipe.x!r}",
         f"Y = {recipe.y[0]!r}",
         f"UNIT = {recipe.unit!r}",
-        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
-        f"YLABEL = {typeset_units(_value_label(recipe, entry.summary))!r}",
+        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary), entry.summary)!r}",
+        f"YLABEL = {typeset_units(_value_label(recipe, entry.summary), entry.summary)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
     ]
     L += ["", "", "def main():"]
@@ -5508,7 +5558,7 @@ def _render_interval(entry, recipe, data_rel, stem, style) -> str:
     L += [
         f"X = {recipe.x!r}",
         f"Y = {list(recipe.y)!r}  # 估计值、下限、上限",
-        f"XLABEL = {typeset_units(adf.axis_label(recipe.y[0], entry.summary))!r}",
+        f"XLABEL = {typeset_units(adf.axis_label(recipe.y[0], entry.summary), entry.summary)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
         "",
         "",
