@@ -151,11 +151,13 @@ def test_exported_layout_runtime_uses_public_matplotlib_methods(extensions):
     assert (b"def _layout_with_extensions" in data) is extensions
     tree = ast.parse(data)
     # 线宽 0 的虚线在 matplotlib ≤3.10 上画不出来，兜底只能改私有的 `_dash_pattern`（#3706），与排版无关
-    tree.body = [n for n in tree.body if getattr(n, "name", None) != "_solid_zero_width"]
+    fallback = [n for n in ast.walk(tree) if getattr(n, "name", None) == "_solid_zero_width"]
+    allowed = {id(n) for f in fallback for n in ast.walk(f)}
     private = {
         node.attr
         for node in ast.walk(tree)
         if isinstance(node, ast.Attribute)
+        and id(node) not in allowed
         and node.attr.startswith("_")
         and not node.attr.startswith("_tavotto_")
         and not node.attr.startswith("__")
