@@ -5366,6 +5366,7 @@ def _serialize_figure_with_worker(
     execution_profile: str | None = None,
     transparent: bool = False,
     saved_background_from: str | None = None,
+    session: tuple | None = None,
 ) -> tuple[Path, object, str] | None:
     """`_serialize_figure` 的本体：多回 `(路径, worker-like, 脚本)`——候选后端的执行侧源解析器要拿
     worker 装配回执（`engine/receipt`），旧调用方只取路径。"""
@@ -5378,6 +5379,8 @@ def _serialize_figure_with_worker(
                 "Historical and current source selections conflict.", invalid=True
             )
         worker, stem, script = origin_session.worker, origin_session.stem, origin_session.script
+    elif session is not None:
+        worker, stem, script = session  # 一次性 worker（`_svg_replay_session`）
     elif include_svg or existing_only:
         existing = _existing_export_figure(
             rel_id,
@@ -5794,6 +5797,8 @@ def _execution_source(
     execution_profile: str | None = None,
     existing_only: bool = False,
     document_ref: dict | None = None,
+    session: tuple | None = None,
+    expect_receipt_id: str | None = None,
 ):
     """候选后端的执行侧源：带 override / runtime 素材的面板 → 当次权威 worker 现画的 PDF +
     **回执**（`origin=execution`，`receipt_id` / `receipt_identity` / `patch_hash` 进 RenderPlan 的
@@ -5869,6 +5874,11 @@ def _execution_source(
             **({"execution_profile": execution_profile} if execution_profile is not None else {}),
             **({"existing_only": True} if existing_only else {}),
             **({"expect_receipt_id": reference["receiptId"]} if snapshot_live else {}),
+            **(
+                {"session": session, "expect_receipt_id": expect_receipt_id}
+                if session is not None
+                else {}
+            ),
         )
     except (FigureIdentityChanged, engine_pool.WorkerError) as exc:
         if snapshot_live:
@@ -5945,7 +5955,8 @@ def _execution_source(
         svg=companion,
         svg_text=text_variant,
     )
-    if companion is not None:
+    # 一次性会话不在执行账本里：它的配对只供这次作业，不登记也不归档
+    if companion is not None and session is None:
         owner = _svg_worker_owner(worker, script)
         # PNG 准入从 render 进入，不经过显式运行的描述符捕获。只有执行账本
         # 仍认这一个 worker 和这一次执行，才为已核对的 PDF/SVG 配对登记回执。
@@ -5995,7 +6006,80 @@ def _execution_source(
     return frozen
 
 
+_SVG_REPLAY_LOCK = threading.Lock()
+
+
+def _svg_replay_may_run(root: str, script: str, asset_id: str) -> bool:
+    """只替 safe 档的 Python 起一次性重放：`.r`、用户终端里画的 native 图、样式事务待恢复的不起。"""
+    return (
+        Path(script).suffix.lower() != ".r"
+        and engine_enginesession.profile_of(root, asset_id) == engine_enginesession.PROFILE_SAFE
+        and not engine_scriptstyle.pending(Path(root), script)
+    )
+
+
+@contextlib.contextmanager
+def _svg_replay_session(job, rel_id: str, artifact_source=None):
+    """起一个**一次性** worker 跑一遍脚本，回 `(worker, stem, script)`；不该跑的回 `None`。
+
+    一次性 worker 不进池、不登记执行账本：不挤掉用户开着的图，也不让同一脚本别的面板保存的版本失效。
+    作业取消时当场硬杀。
+    """
+    root = str(require_project())
+    runtime = engine_runtimeasset.is_runtime_id(rel_id)
+    if runtime:
+        info = _resolve_runtime_asset(rel_id)
+        stem = info["stem"] if info is not None else ""
+    else:
+        stem, info = _disk_panel(safe_resolve(rel_id))
+    if info is None:
+        yield None
+        return
+    run = None if runtime else _disk_panel_run(info["script"])
+    asset_id = (
+        rel_id
+        if runtime
+        else engine_figcapture.runtime_asset_id(
+            info["script"], stem, run.config_id if run is not None else ""
+        )
+    )
+    if not _svg_replay_may_run(root, info["script"], asset_id):
+        yield None
+        return
+    if runtime:
+        run = engine_runtimeasset.run_selection(root, info)
+    while not _SVG_REPLAY_LOCK.acquire(timeout=0.2):
+        job.check_cancelled()
+    try:
+        job.check_cancelled()
+        worker = engine_pool.one_shot(
+            info["script"],
+            root,
+            info["entry"],
+            **({"run": run} if run is not None else {}),
+            **_artifact_kwargs(artifact_source),
+        )
+        done = threading.Event()
+
+        def kill_on_cancel():
+            while not done.wait(0.2):
+                if job.cancelled:
+                    worker.force_kill()
+
+        try:
+            threading.Thread(target=kill_on_cancel, daemon=True).start()
+            worker.ensure_built()
+            _admit_artifact(worker, stem, artifact_source)
+            yield worker, stem, str(info["script"])
+        finally:
+            done.set()
+            engine_pool.discard(worker)
+    finally:
+        _SVG_REPLAY_LOCK.release()
+
+
 def _execution_source_for_formats(
+    job,
     obj: dict,
     dpi: int,
     sink: list | None,
@@ -6009,14 +6093,14 @@ def _execution_source_for_formats(
 ):
     """导出作业取执行侧源的入口：SVG 那一份拿不到，不连累本来能出的 PDF / PNG / TIFF。
 
-    要 SVG 时只用现成会话（`_execution_source(include_svg=True)`）。没有会话也没有可用归档、而同一作业还要
-    PDF / PNG / TIFF 时，这几个格式照「不要 SVG」的同一条路出（`existing_only` 就是那条路的值，多半会惰性重建
-    会话）；会话建好后再向它取配对的 PDF/SVG，成了就**整份**换用配对那一版，作业里各格式仍出自同一次执行。
-    仍取不到就只少 SVG（`unpaired` 记下这张图，由调用方按 `svg_snapshot_missing` 报）。
+    要 SVG 时先只用现成会话与归档。两样都没有、而同一作业还要 PDF / PNG / TIFF 时，起一次性 worker
+    画一次配对的 PDF/SVG，各格式都从这一版出；一次性 worker 不登记执行、不进池。起不了（native / R）、
+    没画成、或还要 EPS（它只认池里的活 Figure）时，照「不要 SVG」的同一条路出（`existing_only` 就是
+    那条路的值），只少 SVG（`unpaired` 记下这张图，由调用方按 `svg_snapshot_missing` 报）。
     保存快照 / 历史出处指定了具体版本，拿不到照旧整份失败；只要 SVG 时也不为它启动脚本。
     """
 
-    def draw(svg: bool):
+    def draw(svg: bool, **extra):
         return _execution_source(
             obj,
             dpi,
@@ -6026,6 +6110,7 @@ def _execution_source_for_formats(
             with_text_svg=svg and with_text_svg,
             existing_only=svg or existing_only,
             **kwargs,
+            **extra,
         )
 
     include_svg = engine_exportreq.FORMAT_SVG in formats
@@ -6042,14 +6127,23 @@ def _execution_source_for_formats(
             )
         ):
             raise
-    plain = draw(False)
-    try:
-        return draw(True)
-    except engine_exportreq.ExportRequestError as exc:
-        LOG.info("No SVG companion for %s after building its Figure: %s", obj.get("id"), exc)
-        if unpaired is not None:
-            unpaired.add(str(obj.get("id", "")))
-        return plain
+    rel_id = str(obj.get("id", ""))
+    if engine_exportreq.FORMAT_EPS not in formats:
+        try:
+            with _svg_replay_session(job, rel_id, kwargs.get("artifact_source")) as session:
+                if session is not None:
+                    receipt_id = _execution_receipt(session[0], session[2]).receipt_id
+                    return draw(True, session=session, expect_receipt_id=receipt_id)
+        except (
+            engine_exportreq.ExportRequestError,
+            engine_pool.WorkerError,
+            FigureIdentityChanged,
+        ) as exc:
+            job.check_cancelled()
+            LOG.info("No SVG pair from a one-shot replay of %s: %s", rel_id, exc)
+    if unpaired is not None:
+        unpaired.add(rel_id)
+    return draw(False)
 
 
 def _svg_storage_root(project_root) -> Path:
@@ -8356,6 +8450,7 @@ def _export_produce_original(
 
         try:
             frozen = _execution_source_for_formats(
+                job,
                 {
                     "id": src.figure_id,
                     "overrides": src.overrides,
@@ -9266,6 +9361,7 @@ def _export_produce_rendercore(
 
     def execute(obj):
         frozen = _execution_source_for_formats(
+            job,
             obj,
             dpi,
             job.warnings,

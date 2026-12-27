@@ -2727,16 +2727,20 @@ def test_evicted_edited_figure_keeps_pdf_png_and_gets_svg_again(project, scope):
 
 
 @pytest.mark.parametrize("scope", ["original", "canvas"])
-def test_svg_pair_failure_after_rebuild_only_fails_svg(project, monkeypatch, scope):
+def test_svg_pair_from_another_execution_only_fails_svg(project, monkeypatch, scope):
+    """取配对之前这个会话又跑过一次（回执对不上）：只让 SVG 那一项失败。"""
     client, root = project
     source = run_script(client)
     pool.shutdown_all(figures_dir=str(root), wait=True)
     real = m._serialize_figure_with_worker
 
-    def no_pair(*args, **kwargs):
-        return None if kwargs.get("include_svg") else real(*args, **kwargs)
+    def rerun_before_pairing(*args, **kwargs):
+        if kwargs.get("session") is not None:
+            worker = kwargs["session"][0]
+            worker.last_build_execution_id = worker.last_build_execution_id[::-1]
+        return real(*args, **kwargs)
 
-    monkeypatch.setattr(m, "_serialize_figure_with_worker", no_pair)
+    monkeypatch.setattr(m, "_serialize_figure_with_worker", rerun_before_pairing)
     patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
     body, outputs = output(
         client, spec(source, scope=scope, formats=("pdf", "png", "svg"), patches=patches)
@@ -2744,6 +2748,75 @@ def test_svg_pair_failure_after_rebuild_only_fails_svg(project, monkeypatch, sco
     assert body["status"] == "partial", body
     assert outputs["pdf"]["status"] == outputs["png"]["status"] == "done", body
     assert outputs["svg"]["error"]["code"] == "svg_snapshot_missing", body
+
+
+@pytest.mark.parametrize("formats", [("pdf", "png"), ("pdf", "png", "svg")])
+def test_evicted_sibling_export_and_saved_version_of_the_same_script(project, formats):
+    """同一脚本两张图：B 没有归档、会话已淘汰，A 改过并保存。一起导出时先 B 后 A。
+
+    勾了 SVG：B 走一次性重放，A 的保存版本仍然有效。只勾 PDF+PNG：B 在池里重建、登记新执行，A 的保存
+    版本随之失效——这是原有行为，这里钉住现状。
+    """
+    client, root = project
+    (root / "plot.py").write_text(
+        SCRIPT + "    fig2, ax2 = plt.subplots(figsize=(3, 2))\n    ax2.plot([1, 0])\n"
+        '    fig2.savefig("G.pdf")\n',
+        encoding="utf-8",
+    )
+    registry = root / "tavotto_registry.json"
+    registry.write_text(registry.read_text().replace('["F"]', '["F", "G"]'))
+    saved_figure = run_script(client)
+    other = figcapture.runtime_asset_id("plot.py", "G")
+    patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    saved = client.post("/api/layouts/x?target=project", json=document(saved_figure, patches))
+    assert saved.status_code == 200, saved.get_json()
+    reference = saved.get_json()["figure_snapshots"]["panel"]
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    glyph = [{"gid": "figure", "prop": "text_box_centering", "value": "glyph"}]
+    body, _ = output(client, spec(other, scope="original", formats=formats, patches=glyph))
+    assert body["status"] == "done", body
+    response = client.post(
+        "/api/export",
+        json=spec(
+            saved_figure,
+            scope="original",
+            formats=formats,
+            patches=patches,
+            reference=reference,
+        ),
+    )
+    body = response.get_json()
+    if "svg" in formats:
+        assert response.status_code == 200 and body["status"] == "done", body
+    else:
+        assert body["code"] == "svg_snapshot_missing", body
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_svg_never_starts_a_native_figure(project, monkeypatch, scope):
+    client, root = project
+    source = run_script(client)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    monkeypatch.setattr(
+        m.engine_enginesession,
+        "profile_of",
+        lambda *a, **k: m.engine_enginesession.PROFILE_NATIVE,
+    )
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("native figure was run"))
+    monkeypatch.setattr(pool, "one_shot", lambda *a, **k: pytest.fail("native figure was run"))
+    patches = [{"gid": "axes_0.lines_0", "prop": "color", "value": "red"}]
+    for formats in (("pdf", "png"), ("pdf", "png", "svg")):
+        response = client.post(
+            "/api/export", json=spec(source, scope=scope, formats=formats, patches=patches)
+        )
+        assert response.get_json()["status"] == "failed", response.get_json()
+
+
+def test_svg_replay_is_only_for_safe_python(project):
+    client, root = project
+    source = run_script(client)
+    assert m._svg_replay_may_run(str(root), "plot.py", source)
+    assert not m._svg_replay_may_run(str(root), "plot.r", source)
 
 
 def test_evicted_edited_figure_svg_alone_still_does_not_run_the_script(project, monkeypatch):
