@@ -5318,6 +5318,150 @@ def canonical_digest(values) -> dict:
     }
 
 
+def _visible_pixels(count, extent, view):
+    """把可见区投回图像的行或列。轴和 extent 都可以是反向的。"""
+    a, b = extent
+    if a == b:
+        return slice(0, 0)
+    lo, hi = sorted((p - a) * count / (b - a) for p in view)
+    return slice(max(0, math.floor(lo)), max(0, min(count, math.ceil(hi))))
+
+
+def _detail_sample(n, limit):
+    import numpy as np  # noqa: PLC0415
+
+    ix = np.linspace(0, n - 1, min(n, limit), dtype=int)
+    if n >= 2 * limit - 1:
+        # 等间距恰好都是偶数时，棋盘会看起来只有一种颜色。错开部分内点。
+        ix[1:-1:3] += 1
+    return ix
+
+
+def _field_detail(artist):
+    """色图细节按可见色阶的局部变化估计。固定上限的稀疏采样，不复制原矩阵。"""
+    import numpy as np  # noqa: PLC0415
+
+    field = artist.get_array()
+    if not isinstance(field, np.ndarray) or field.dtype.kind not in "buif":
+        return None
+    if field.ndim == 1 and isinstance(artist, QuadMesh) and field.flags.c_contiguous:
+        # 旧版 Matplotlib 的 QuadMesh 可能把矩阵铺平保存。顶点着色时数量不对就不猜。
+        rows, cols = artist.get_coordinates().shape[:2]
+        if (rows - 1) * (cols - 1) == field.size:
+            field = field.reshape(rows - 1, cols - 1)
+    if field.ndim not in (2, 3) or not field.size:
+        return None
+    alpha = artist.get_alpha()
+    if isinstance(artist, AxesImage):
+        ax = artist.axes
+        if ax is None or artist.get_transform() is not ax.transData:
+            return None
+        left, right, bottom, top = artist.get_extent()
+        if artist.origin == "upper":
+            top, bottom = bottom, top
+        crop = (
+            _visible_pixels(field.shape[0], (bottom, top), ax.viewLim.intervaly),
+            _visible_pixels(field.shape[1], (left, right), ax.viewLim.intervalx),
+        )
+        field = field[crop]
+        if np.ndim(alpha) == 2:
+            alpha = alpha[crop]
+        if not field.size:
+            return None
+    h, w = field.shape[:2]
+    y = _detail_sample(h, 43)
+    x = _detail_sample(w, 47)
+    if field.ndim == 3 and field.shape[2] not in (3, 4):
+        return None
+    # 不去调用自定义归一化或调色板。已经完成自动缩放的标准色图按可见颜色比，
+    # 这样对数色标、离散色阶和掩膜也有意义。透明像素中的原始数值不参与。
+    if field.ndim == 2 and (
+        not type(artist.norm).__module__.startswith("matplotlib.")
+        or not type(artist.get_cmap()).__module__.startswith("matplotlib.")
+        or not artist.norm.scaled()
+    ):
+        return None
+    sample = artist.to_rgba(field[y[:, None], x])
+    opacity = sample[:, :, 3:]
+    if alpha is not None:
+        if np.ndim(alpha) == 0:
+            opacity = opacity * alpha
+        elif np.shape(alpha) == (h, w):
+            opacity = opacity * alpha[y[:, None], x, None]
+    sample = sample[:, :, :3] * opacity + (1 - opacity)
+    visible = None
+    if isinstance(artist, QuadMesh):
+        # 非均匀网格不能用行列序号代替坐标。只取入样格子的角点，避免复制整幅网格。
+        axis = artist.axes
+        coords = artist.get_coordinates()
+        if axis is None or artist.get_transform() is not axis.transData:
+            return None
+        if coords.shape[:2] != (h + 1, w + 1):
+            return None
+        points = np.stack([coords[y[:, None] + dy, x + dx] for dy in (0, 1) for dx in (0, 1)])
+        bounds = axis.viewLim.get_points()
+        visible = (
+            (points.max(axis=0) >= bounds.min(axis=0)) & (points.min(axis=0) <= bounds.max(axis=0))
+        ).all(axis=-1)
+        if not visible.any():
+            return None
+    # 同一条边跨过多少个通道只算一次。大面积渐变与高频条纹应分开。
+    edges = 0.0
+    for dim in (0, 1):
+        change = np.abs(np.diff(sample, axis=dim)) >= 0.075
+        changed = change.any(axis=-1)
+        if visible is not None:
+            changed &= visible[:-1] & visible[1:] if dim == 0 else visible[:, :-1] & visible[:, 1:]
+        edges += np.count_nonzero(changed) / sample.shape[1 - dim]
+    return 1 + sum(1 for limit in (0.5, 3, 8, 16) if edges >= limit)
+
+
+def _scatter_detail(artist):
+    """只数坐标轴内不同位置的小格。重叠散点、裁到图外的点不按条数抢版面。"""
+    import numpy as np  # noqa: PLC0415
+
+    axis = artist.axes
+    if axis is None or artist.get_offset_transform() is not axis.transData:
+        return None
+    offsets = artist.get_offsets()
+    if offsets is None or not len(offsets):
+        return None
+    indices = _detail_sample(len(offsets), 768)
+    offsets = offsets[indices]
+    points = np.ma.asarray(offsets, dtype=float).filled(np.nan)
+    x0, y0, w, h = axis.bbox.bounds
+    if w <= 0 or h <= 0:
+        return None
+    positions = (axis.transData.transform(points) - (x0, y0)) / (w, h)
+    inside = ((positions >= 0) & (positions <= 1)).all(axis=1)
+    sizes = artist.get_sizes()
+    if len(sizes):
+        inside &= sizes[indices % len(sizes)] > 0
+    colored = np.zeros(len(inside), dtype=bool)
+    for rgba in (artist.get_facecolors(), artist.get_edgecolors()):
+        if len(rgba):
+            colored |= rgba[indices % len(rgba), 3] > 0
+    inside &= colored
+    bins = np.minimum((positions[inside] * 24).astype(int), 23)
+    cells = len(np.unique(bins[:, 0] * 24 + bins[:, 1]))
+    return 1 + sum(1 for limit in (6, 18, 48, 125) if cells >= limit)
+
+
+def _layout_detail(artist, role):
+    """只读的排版依据。几何退回外框的大点云、没有路径的位图不以文件大小判断。"""
+    try:
+        if not artist.get_visible():
+            return None
+        if role == "scatter" and isinstance(artist, PathCollection):
+            return _scatter_detail(artist)
+        if isinstance(artist, (AxesImage, QuadMesh)):
+            return _field_detail(artist)
+    except Exception:
+        # 不为缺少可选的细节测量中断绘制。自定义 artist / 变换仍按原有外框处理。
+        return None
+    return None
+
+
 def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
     """这个元素的**数据**由哪几块数组构成；不是数据类元素回 None（不出字段）。
 
@@ -7425,6 +7569,7 @@ def _measure_manifest(
         state.pristine_fields = pristine_fields
 
     fingerprint_budget = [FINGERPRINT_BUDGET]
+    detail_budget = 24
     #: V-001 的计数配额：与指纹同一个上限、另一份计数器（见 `scale_domain`）
     scale_domain_budget = [FINGERPRINT_BUDGET]
     #: V-002 的计数配额：同一个上限、第三份计数器（见 `bar_baseline`）
@@ -7504,6 +7649,10 @@ def _measure_manifest(
         fingerprint = data_fingerprint(artist, fingerprint_budget)
         if fingerprint is not None:
             entry["data_fingerprint"] = fingerprint
+        if detail_budget and (el["role"] == "scatter" or isinstance(artist, (AxesImage, QuadMesh))):
+            detail_budget -= 1
+            if (detail := _layout_detail(artist, el["role"])) is not None:
+                entry["layout_detail"] = int(detail)
         # 文字类元素的显示名跟着**当前**文字走：登记名是 build 那一刻的快照，
         # 改过字（或色条翻转把标签搬了家）之后它就成了旧内容，元素树里对不上
         if el["role"] in ("title", "axis_label", "text", "legend_text"):
