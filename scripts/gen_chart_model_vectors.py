@@ -1558,6 +1558,9 @@ def _radial_and_xy_cases(binding):
         ("negative", {"x": -1.0}, "chart_model_invalid"),
         ("y", {"y": 1.0}, "chart_model_invalid"),
         ("missing", {}, "chart_model_invalid"),
+        ("slanted", {"x": 11.0, "dx": 4.5, "align": "right"}, "ok"),
+        ("offset-text", {"x": 11.0, "dx": "4"}, "chart_model_invalid"),
+        ("unknown-end", {"x": 11.0, "align": "top"}, "chart_model_invalid"),
     ):
         model = base_model()
         model["axes"][0]["tick_label_baseline"] = below

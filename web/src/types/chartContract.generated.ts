@@ -90,6 +90,7 @@ export const PLOT_FRAME_KEYS = ["clip_to_frame", "above_axes"] as const
 export const TITLE_CLEARANCE_KEYS = ["outward", "inward", "offset_pt"] as const
 export const ALIGNED_TITLE_CLEARANCE_KEYS = ["outward", "inward", "offset_pt", "fontfamily", "tick_fontfamily", "arm_gap_pt", "alignment"] as const
 export const TICK_LABEL_CLEARANCE_KEYS = ["outward", "inward", "anchor"] as const
+export const TICK_BASELINE_KEYS = ["x", "dx", "align"] as const
 export const ANCHORED_AXIS_KEYS = ["lower", "upper"] as const
 export const AXIS_PEN_KEYS = ["visible", "linewidth", "color", "labels"] as const
 export const NAMED_TICK_KEYS = ["value", "label"] as const

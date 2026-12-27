@@ -377,6 +377,9 @@ def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
             )
             size = re.search(r"font(?:-size)?:[^;]*?([\d.]+)px", style)
             fill = re.search(r"fill: *(#[0-9a-fA-F]{6})", style)
+            turned = re.search(r"rotate\((-?[\d.]+)", node.get("transform", ""))
+            anchor = node.get("text-anchor") or re.search(r"text-anchor: *(\w+)", style)
+            anchor = anchor if anchor is None or isinstance(anchor, str) else anchor[1]
             texts.append(
                 dict(
                     text="".join(node.itertext()).strip(),
@@ -385,6 +388,8 @@ def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
                     family=family[1] if family else None,
                     size=float(size[1]) if size else None,
                     color=fill[1].upper() if fill else "#000000",
+                    angle=-float(turned[1]) % 360 if turned else 0.0,
+                    align={"middle": "center", "end": "right"}.get(anchor, "left"),
                 )
             )
         elif node.tag in (_SVG + "rect", _SVG + "path") and node not in hidden:
@@ -651,6 +656,10 @@ def build(facts: dict, source: str) -> dict:
         )
         _need([m["text"] for m in drawn_ticks] == list(labels), "r_tick_text_rearranged")
         targets[f"tick_{dim}"] = drawn_ticks
+    slanted = {(round(m["angle"], 3), m["align"]) for m in targets["tick_x"]}
+    _need(len(slanted) == 1, "r_tick_text_rearranged")
+    if angle := next(iter(slanted))[0]:
+        put("axes_0.xticks", rotation=angle)
     for dim, box in (("x", "xlab"), ("y", "ylab")):
         if facts[f"{dim}label"]:
             targets[f"title_{dim}"] = _find(marks, cells[box], facts[f"{dim}label"])
@@ -762,11 +771,24 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
     pad = axes.setdefault("tick_label_pad", {"x": 3.0, "y": 3.0})
     titles = {"title_x": "xlabel_tick_clearance", "title_y": "left_ylabel_layout"}
     # R puts all category labels on one baseline, whatever characters each one has.
-    below = targets["tick_x"][0]["y"] - found["panel"]["y1"]
+    panel, first = found["panel"], targets["tick_x"][0]
+    below = first["y"] - panel["y1"]
     axes["tick_label_baseline"] = {"x": round(below, 3)}
+    if first["angle"]:  # slanted names hang from R's anchor, beside their tick
+        low, high = axes["xlim"]
+        tick = (
+            (axes["named_ticks"]["x"][0]["value"] - low)
+            / (high - low)
+            * (panel["x1"] - panel["x0"])
+        )
+        axes["tick_label_baseline"].update(
+            dx=round(first["x"] - panel["x0"] - tick, 3), align=first["align"]
+        )
     for name, key in titles.items():
         if name in targets:
             axes[key] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
+    if first["angle"] and "title_x" in targets:  # an aligned title keeps its offset here
+        axes["xlabel_tick_clearance"]["alignment"] = {"ha": "center", "va": "top"}
     # R centres a y tick label on its tick by its own font measure; fit the offset.
     shift = axes.setdefault("tick_label_shift", {"y": [0.0, 0.0]})["y"]
     for _ in range(passes):
@@ -847,6 +869,10 @@ def verify(found: dict, svg: str) -> list[dict]:
         off = max(abs(got["x"] - want["x"]), abs(got["y"] - want["y"]))
         if off > TOLERANCE_PT:
             wrong.append(_diff("text_position", text=want["text"], off_pt=round(off, 2)))
+        if abs((got["angle"] - want["angle"] + 180) % 360 - 180) > 0.1:
+            wrong.append(
+                _diff("text_angle", text=want["text"], got=got["angle"], want=want["angle"])
+            )
         for key in ("family", "color"):
             if want[key] and str(got[key]).lower() != str(want[key]).lower():
                 wrong.append(_diff(f"text_{key}", text=want["text"], got=got[key], want=want[key]))

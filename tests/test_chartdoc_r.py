@@ -95,6 +95,26 @@ def test_written_copy_looks_like_the_edited_figure(tmp_path, steps):
     assert source.read_bytes() == original
 
 
+@pytest.mark.parametrize(
+    "extra",
+    [
+        " + theme(axis.text.x = element_text(angle = 45, hjust = 1))",
+        " + theme(axis.text.x = element_text(angle = 45))",
+        " + theme(axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5))",
+        " + theme(axis.text.x = element_text(angle = 30, hjust = 1, vjust = 1))",
+        " + scale_x_discrete(guide = guide_axis(angle = 45))",
+    ],
+)
+def test_opens_slanted_category_names(tmp_path, extra):
+    _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+
+
+def test_slanted_value_labels_are_still_refused(tmp_path):
+    extra = " + theme(axis.text.y = element_text(angle = 45))"
+    got = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
+    assert (got["ok"], got["code"]) == (False, "r_rotated_ticks")
+
+
 def _outlined(tmp_path, args: str):
     """The two-group script with its bars drawn by ``geom_col(position = "dodge", <args>)``."""
     source = _script(tmp_path)

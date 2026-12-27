@@ -681,15 +681,20 @@ def _anchor_source_ticks(axis, clearance):
         _shift_tick_labels(axis, shift)
 
 
-def _anchor_baselines(axis, below_pt):
-    """横轴刻度文字的基线统一放在坐标框下缘之下固定距离处，不随各自的字形高低。"""
+def _anchor_baselines(axis, below_pt, right_pt=0, align=None):
+    """横轴刻度文字的基线统一放在坐标框下缘之下固定距离处，不随各自的字形高低。
+
+    斜排的文字再给横向偏移与对齐端：文字绕这个锚点转。
+    """
     from matplotlib.transforms import ScaledTranslation
 
     axis.get_majorticklabels()
     spine = axis.axes.get_xaxis_transform(which="tick1")
-    shift = ScaledTranslation(0, -below_pt / 72, axis.axes.figure.dpi_scale_trans)
+    shift = ScaledTranslation(right_pt / 72, -below_pt / 72, axis.axes.figure.dpi_scale_trans)
     for tick in axis.get_major_ticks():
         tick.label1.set(va="baseline")
+        if align:
+            tick.label1.set(ha=align, rotation_mode="anchor")
         tick.label1.set_transform(spine + shift)
 
 
@@ -1995,7 +2000,9 @@ def render_scaffold(
         if clearance.get("anchor") == "source":
             _anchor_source_ticks(axis, clearance)
         elif clearance.get("anchor") == "baseline":
-            _anchor_baselines(axis, clearance["below_pt"])
+            _anchor_baselines(
+                axis, clearance["below_pt"], clearance["right_pt"], clearance["align"]
+            )
         elif clearance.get("anchor") == "shift":
             _shift_tick_labels(axis, clearance["shift_em"])
     for line, label in guide_labels:

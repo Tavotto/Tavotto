@@ -80,7 +80,8 @@ need(is.character(sx$get_labels()), "r_formula_ticks")
 for (name in c("axis.text.x.bottom", "axis.text.y.left")) {
   e <- el(name)
   need(!blank(e), "r_hidden_ticks")
-  need((prop(e, "angle") %||% 0) == 0, "r_rotated_ticks")
+  # slanted category names are read off the drawing; value labels stay level
+  need(name == "axis.text.x.bottom" || (prop(e, "angle") %||% 0) == 0, "r_rotated_ticks")
   need((prop(e, "face") %||% "plain") == "plain", "r_styled_ticks")
 }
 if (length(levels_shown)) {

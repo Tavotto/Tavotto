@@ -84,8 +84,9 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
                 result += [(getattr(c, dim + "axis"), source) for c in axes[key].child_axes]
                 continue
             if dim == "x" and "tick_label_baseline" in cfg:
-                below = cfg["tick_label_baseline"]["x"]
-                result.append((axis, {"anchor": "baseline", "below_pt": below}))
+                at = cfg["tick_label_baseline"]
+                beside = {"right_pt": at.get("dx", 0), "align": at.get("align")}
+                result.append((axis, {"anchor": "baseline", "below_pt": at["x"], **beside}))
                 continue
             if isinstance(pad, dict):
                 # 旋转坐标轴的间距只沿边的法线走，不能换成屏幕竖直方向的摆法。

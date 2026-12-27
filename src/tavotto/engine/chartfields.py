@@ -459,6 +459,7 @@ ALIGNED_TITLE_CLEARANCE_KEYS = (
     "alignment",
 )
 TICK_LABEL_CLEARANCE_KEYS = ("outward", "inward", "anchor")
+TICK_BASELINE_KEYS = ("x", "dx", "align")
 ANCHORED_AXIS_KEYS = ("lower", "upper")
 AXIS_PEN_KEYS = ("visible", "linewidth", "color", "labels")
 NAMED_TICK_KEYS = ("value", "label")

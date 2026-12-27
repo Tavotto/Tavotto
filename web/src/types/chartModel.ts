@@ -195,8 +195,9 @@ export interface ChartAxes {
   /** Frame sides drawn clipped to the plot area, so only their inner half shows. */
   clipped_spines?: ('left' | 'right' | 'top' | 'bottom')[]
   /** Spines painted over the data in this order, each followed by its own tick marks. */
-  /** Distance from the frame's bottom to the one baseline of the X tick labels. */
-  tick_label_baseline?: { x: number }
+  /** Distance from the frame's bottom to the one baseline of the X tick labels. Slanted labels also
+   * give how far right of its tick each one hangs (`dx`, pt) and which end it hangs by. */
+  tick_label_baseline?: { x: number; dx?: number; align?: 'left' | 'center' | 'right' }
   /** The lines from the x ticks lie over those from the y ticks where they cross. */
   grid_x_over_y?: true
   axis_paint?: { side: 'left' | 'right' | 'top' | 'bottom'; cap: 'butt' | 'round' | 'projecting' }[]
@@ -1087,8 +1088,10 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ('tick_label_baseline' in ax) {
       const below = ax.tick_label_baseline as Partial<NonNullable<ChartAxes['tick_label_baseline']>> | null
-      if (!keysAllowed(below, ['x']) || oneOf(['polar', 'ternary'], ax.kind)
-        || !isFiniteNumber(below.x) || below.x < 0) return invalid()
+      if (!keysAllowed(below, contract.TICK_BASELINE_KEYS) || oneOf(['polar', 'ternary'], ax.kind)
+        || !isFiniteNumber(below.x) || below.x < 0
+        || ('dx' in below && !isFiniteNumber(below.dx))
+        || ('align' in below && !oneOf(contract.TITLE_ALIGN_HA_VALUES, below.align))) return invalid()
     }
     if ('tick_label_shift' in ax) {
       const shifts = ax.tick_label_shift

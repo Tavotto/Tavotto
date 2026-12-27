@@ -2588,9 +2588,12 @@ def _validate_axis_frame(ax):
             raise ChartModelError("chart_model_invalid", "repeated axis paint side")
     if "tick_label_baseline" in ax:
         below = ax["tick_label_baseline"]
-        _keys(below, ("x",), "tick label baseline")
+        _keys(below, chartfields.TICK_BASELINE_KEYS, "tick label baseline")
         if ax.get("kind") in ("polar", "ternary") or _finite(below.get("x"), "tick baseline") < 0:
             raise ChartModelError("chart_model_invalid", "invalid tick label baseline")
+        _finite(below.get("dx", 0), "tick label offset")
+        if "align" in below and below["align"] not in chartfields.TITLE_ALIGN_HA_VALUES:
+            raise ChartModelError("chart_model_invalid", "invalid tick label alignment")
     if "tick_label_shift" in ax:
         shifts = ax["tick_label_shift"]
         _keys(shifts, chartfields.XY_KEYS, "tick label shift")
