@@ -768,15 +768,15 @@
       },
       "points_err": {
         "title": "Points + error bars",
-        "why": "The table already holds each group's mean, so it is drawn as is."
+        "why": "Data points show the values in the table. Error bars come from the corresponding columns."
       },
       "line_err": {
         "title": "Points + line + error bars",
-        "why": "The table already holds the mean at each position, so the points are joined in order."
+        "why": "The line connects the values in the table. Error bars come from the corresponding columns."
       },
       "bar_err": {
         "title": "Bars + error bars",
-        "why": "The table already holds each group's mean, shown as bar height."
+        "why": "Bar heights show the values in the table. Error bars come from the corresponding columns."
       },
       "ranking_dots": {
         "title": "Horizontal ranked dots",
@@ -810,7 +810,7 @@
       },
       "trend_facets": {
         "title": "Stacked line panels",
-        "why": "The columns have different units or scales, so each gets its own panel and y-axis, sharing one x-axis."
+        "why": "Panels are split by group or measure and share the same horizontal scale, making trends easier to compare."
       },
       "stacked_bar": {
         "title": "Stacked bars",
@@ -966,6 +966,7 @@
     },
     "reason": {
       "no_usable_table": "There is no table in this folder that can be plotted.",
+      "interval_source_conflict": "Check the effect estimate and confidence interval in each row. Plot different types of effect measures separately.",
       "value_column_mixed": "A value column mixes in text (like “<0.1”). Tidy it up first, then try again.",
       "table_not_found": "The table you chose can’t be found.",
       "no_numeric_column": "This table has no numeric column.",
@@ -1010,6 +1011,9 @@
     },
     "list": {
       "heading": "Data",
+      "rawRecords": "Use source table",
+      "countRecords": "Count records",
+      "frequency": "Source {{rows}} rows · {{columns}} columns · Unweighted summary of records",
       "fileMeta": "{{rows}} rows · {{columns}} columns",
       "statRow": "{{name}} (row {{line}})",
       "statRows_one": "{{count}} summary row excluded",
@@ -1238,6 +1242,16 @@
         "unsure": "Not sure yet",
         "independent": "No, different subjects",
         "paired": "Yes, the same subjects"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Different samples",
+          "repeated": "Same sample"
+        },
+        "pairing": {
+          "independent": "Different subjects",
+          "paired": "Same subjects"
+        }
       }
     },
     "aiChoice": {
@@ -1781,6 +1795,8 @@
       "unclearAssistant": "The request wasn't specific enough",
       "log_limit_declined": "Log axis limit left as it was",
       "vector": {
+        "detail_missing_one": "{{count}} detail could not be drawn: {{names}}",
+        "detail_missing_other": "The following {{count}} details could not be drawn: {{names}}",
         "bad_op": "This one wasn’t written correctly",
         "no_reason": "This item cannot be completed at this time; the canvas has not been changed.",
         "unknown_object": "Couldn’t find that object",

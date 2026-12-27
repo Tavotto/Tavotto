@@ -753,15 +753,15 @@
       },
       "points_err": {
         "title": "資料點 + 誤差線",
-        "why": "表格中已是各組的平均值，因此直接繪製。"
+        "why": "資料點表示表格中的數值，誤差線取自對應的欄位。"
       },
       "line_err": {
         "title": "資料點 + 折線 + 誤差線",
-        "why": "表格中已是各位置的平均值，因此依順序連接資料點。"
+        "why": "折線連接表格中的數值，誤差線取自對應的欄位。"
       },
       "bar_err": {
         "title": "長條圖 + 誤差線",
-        "why": "表格中已是各組的平均值，以長條高度表示。"
+        "why": "長條高度表示表格中的數值，誤差線取自對應的欄位。"
       },
       "ranking_dots": {
         "title": "水平排序點圖",
@@ -795,7 +795,7 @@
       },
       "trend_facets": {
         "title": "上下分格折線圖",
-        "why": "各欄的單位或量級不同，因此各自使用獨立的分格與 y 軸，並共用同一條 x 軸。"
+        "why": "依組別或指標分格顯示，橫軸刻度相同，方便比較趨勢。"
       },
       "stacked_bar": {
         "title": "堆疊長條圖",
@@ -951,6 +951,7 @@
     },
     "reason": {
       "no_usable_table": "此資料夾中沒有可繪製的表格。",
+      "interval_source_conflict": "請核對每列的效應量與信賴區間；不同類型的效應量請分開繪製。",
       "value_column_mixed": "數值欄中混有文字（例如「<0.1」）。請先整理後再試一次。",
       "table_not_found": "找不到您選擇的表格。",
       "no_numeric_column": "此表格沒有數值欄。",
@@ -995,6 +996,9 @@
     },
     "list": {
       "heading": "資料",
+      "rawRecords": "使用原表",
+      "countRecords": "按記錄彙總",
+      "frequency": "原表 {{rows}} 列 · {{columns}} 欄 · 按記錄彙總，未加權",
       "fileMeta": "{{rows}} 列 · {{columns}} 欄",
       "statRow": "{{name}}（第 {{line}} 列）",
       "statRows_other": "已排除 {{count}} 列彙總",
@@ -1213,6 +1217,16 @@
         "unsure": "尚不確定",
         "independent": "否，為不同的個體",
         "paired": "是，為相同的個體"
+      },
+      "sketch": {
+        "design": {
+          "independent": "不同樣本",
+          "repeated": "同一樣本"
+        },
+        "pairing": {
+          "independent": "不同對象",
+          "paired": "同一批對象"
+        }
       }
     },
     "aiChoice": {
@@ -1856,6 +1870,7 @@
       "unclearAssistant": "指示不夠具體",
       "log_limit_declined": "對數軸的下限維持原樣",
       "vector": {
+        "detail_missing_other": "以下 {{count}} 處細節未能畫出：{{names}}",
         "bad_op": "此項的寫法有誤",
         "no_reason": "目前無法完成此項；畫布未作任何變更。",
         "unknown_object": "找不到該物件",

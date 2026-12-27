@@ -166,3 +166,20 @@ def test_the_card_gets_a_code_and_where_the_arrow_is(desc, body, issue):
     (k,) = svgdraw.shown_links(_svg(desc, body), PAGE)
     assert k["issue"] == issue
     assert bool(k["boxes"]) == bool(body)
+
+
+@pytest.mark.parametrize(
+    ("relation", "direction"),
+    [
+        ("Pore -> Bath", (34, 44)),
+        ("Bath -> Pore", (44, 34)),
+    ],
+)
+def test_an_arrow_inside_the_liquid_that_holds_both_ends_is_not_flagged(relation, direction):
+    # 溶液横跨孔口，两个箭头端点都在溶液框里：不能从大框证明方向错了，界面不出提示。
+    bath = "<g id='Bath'><rect x='10' y='40' width='80' height='18' fill='#cde'/></g>"
+    pore = "<g id='Pore'><rect x='45' y='48' width='10' height='18' fill='#58a'/></g>"
+    svg = _svg(f"1 | {relation} | at the interface", bath, pore, _arrow(*direction))
+    (check,) = svgdraw.links(svg, PAGE)
+    (visible,) = svgdraw.shown_links(svg, PAGE)
+    assert not check["problem"] and not visible["issue"]

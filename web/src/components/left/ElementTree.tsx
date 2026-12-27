@@ -22,6 +22,7 @@ import {
 } from '@/components/ui/icons'
 import { structuralParent } from '@/components/inspector/roles/hierarchy'
 import { roleIcon } from '@/components/inspector/roles/roleIcons'
+import { SeriesSwatch, seriesSwatchKey } from '@/components/inspector/SeriesSwatch'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import type { Manifest, ManifestElement, ManifestGroup } from '@/lib/api'
 import { isElementHidden } from '@/canvas/interactions'
@@ -416,6 +417,16 @@ function TreeView({
   )
 
   const tree = useMemo(() => buildTree(manifest), [manifest])
+  /** 数据系列行首的小样（真实颜色、线型、标记）；字符串 prop，没变的行不重画 */
+  const swatches = useMemo(() => {
+    const out = new Map<string, string>()
+    for (const el of manifest.elements) {
+      const key = seriesSwatchKey(panel, el, manifest)
+      if (key) out.set(el.gid, key)
+    }
+    return out
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只看生效的修改与图，拖动面板不重算
+  }, [manifest, panel.overrides])
   /** 顶层里没有上级、又已隐藏的文字（Origin 图页自带的 $(v) 一类占位）排到最后，不占着树的开头 */
   const rootsShown = useMemo(() => {
     const gone = (n: TreeNode) => !!n.el && !n.children.length && (hiddenGids.has(n.el.gid) || isElementHidden(n.el))
@@ -609,6 +620,7 @@ function TreeView({
               label={el.label}
               role={el.role}
               name={rowLabel(el)}
+              swatch={swatches.get(el.gid)}
               canHide={canHide(el)}
               lockable={el.gid !== 'figure'}
               readonly={el.editable.length === 0}
@@ -807,6 +819,7 @@ const ElementRow = memo(function ElementRow({
   label,
   role,
   name,
+  swatch,
   canHide,
   lockable,
   readonly,
@@ -831,6 +844,8 @@ const ElementRow = memo(function ElementRow({
   role: string
   /** 行上显示的名字，`rowLabel(el)` 的结果 */
   name: string
+  /** 数据系列的小样（`seriesSwatchKey`）；没有就画角色图标 */
+  swatch?: string
   canHide: boolean
   /** 锁定写在 PanelObject.lockedGids、挡的是画布命中：整张图与组（画布上本来点不中）不给 */
   lockable: boolean
@@ -926,7 +941,7 @@ const ElementRow = memo(function ElementRow({
         onToggle={expanded === undefined ? undefined : () => onToggle(rowKey, expanded)}
         label={expanded === undefined ? undefined : et(expanded ? 'collapse' : 'expand')}
       />
-      <TreeIcon icon={roleIcon(role)} />
+      {swatch ? <SeriesSwatch swatch={swatch} /> : <TreeIcon icon={roleIcon(role)} />}
 
       <span ref={labelRef} data-tree-label className="min-w-0 flex-1 truncate" title={`${shown} · ${roleName(role)} · ${gid}`}>
         {prefix}

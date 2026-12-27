@@ -617,7 +617,7 @@
     "understanding_connection_unavailable": "このモデルに接続できません。別のモデルをお試しください。",
     "trend_too_few_x": "X の値が 3 種類未満のため、傾向を描画できません。",
     "paired_incomplete": "対応のあるデータには 2 つの条件が必要で、各条件で個体ごとに 1 つの値が必要です。",
-    "matrix_too_large": "行列が大きすぎます（最大 60 行、40 列）。",
+    "matrix_too_large": "行列が大きすぎます（最大 200 行、40 列）。",
     "composition_negative": "負の値があるため、全体に対する構成比として描画できません。",
     "composition_total_not_positive": "ある位置で、各部分の合計が正の値になっていません。",
     "composition_too_many_parts": "部分が多すぎます（最大 8 個）。",
@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "スクリプトの実行は完了しましたが、ggplot の図は描画されませんでした。図を変数に格納してから（例：p <- ggplot(...)）、もう一度お試しください。",
     "reserved_name": "この名前は {{product}} で予約されています。別の名前を指定してください。",
     "figure_snapshot_invalid": "この図の編集元が無効なため、保存されませんでした。",
-    "schema_too_new": "このレイアウトには、新しいバージョンの {{product}} の機能が使用されています。アップデートしてから、もう一度開いてください。"
+    "schema_too_new": "このレイアウトには、新しいバージョンの {{product}} の機能が使用されています。アップデートしてから、もう一度開いてください。",
+    "origin_copy_page_failed_render": "グラフページ {{page}} をレンダリングできませんでした。再試行してから、もう一度保存してください。"
   },
   "engine": {
     "apply": "適用",

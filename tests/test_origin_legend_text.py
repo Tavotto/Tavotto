@@ -75,8 +75,11 @@ def test_archive_upgrades_literal_samples_without_retargeting_other_notes(projec
 
     # A user position on the old note cannot silently attach to another note.
     moved = dict(gid=f"fig.texts_{sample}", prop="pos_frac", value=[0.25, 0.65])
-    blocked = save({**old, "patches": [*old["patches"], moved]})
-    assert blocked.status_code == 409 and blocked.get_json()["code"] == "origin_copy_unavailable"
+    noted = save({**old, "patches": [*old["patches"], moved]})
+    assert noted.status_code == 201, noted.get_json()
+    assert (moved["gid"], "pos_frac") in {
+        (e["gid"], e["prop"]) for e in noted.get_json()["not_saved"]
+    }
     reply = save(old)
     assert reply.status_code == 409 and reply.get_json()["code"] == "origin_copy_annotation_layout"
     upgrade = reply.get_json()["params"]

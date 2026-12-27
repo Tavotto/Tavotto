@@ -435,6 +435,7 @@ export default interface Resources {
           "bad_op": "这条改动的写法有误",
           "bad_point": "标注的方位写法有误",
           "bad_value": "给出的值不可用",
+          "detail_missing_other": "以下 {{count}} 处细节未能画出：{{names}}",
           "duplicate_name": "同一批标注里有两个同名的",
           "duplicate_target": "同一个对象被改了两次",
           "kernel_unavailable": "本机缺少所需组件，无法进行这类改动",
@@ -801,7 +802,7 @@ export default interface Resources {
       "candidate": {
         "bar_err": {
           "title": "柱 + 误差棒",
-          "why": "表里已经是各组的均值，用柱高表示。"
+          "why": "柱高表示表中的数值，误差棒取自对应的列。"
         },
         "bar_error": {
           "title": "柱 + 误差棒",
@@ -882,7 +883,7 @@ export default interface Resources {
         },
         "line_err": {
           "title": "点 + 折线 + 误差棒",
-          "why": "表里已经是每个位置的均值，按顺序连起来。"
+          "why": "折线连接表中的数值，误差棒取自对应的列。"
         },
         "line_points": {
           "title": "点 + 折线",
@@ -922,7 +923,7 @@ export default interface Resources {
         },
         "points_err": {
           "title": "点 + 误差棒",
-          "why": "表里已经是各组的均值，直接画出来。"
+          "why": "数据点表示表中的数值，误差棒取自对应的列。"
         },
         "points_mean": {
           "title": "原始点 + 均值",
@@ -992,7 +993,7 @@ export default interface Resources {
         },
         "trend_facets": {
           "title": "上下分格折线",
-          "why": "几列的单位或量级不同，上下分开画，各用各的纵轴，共用同一个横轴。"
+          "why": "按组或指标分格显示，横轴刻度相同，便于比较趋势。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",
@@ -1027,6 +1028,16 @@ export default interface Resources {
           "ci95": "95% CI",
           "sd": "SD",
           "sem": "SEM"
+        },
+        "sketch": {
+          "design": {
+            "independent": "不同样本",
+            "repeated": "同一样本"
+          },
+          "pairing": {
+            "independent": "不同对象",
+            "paired": "同一批对象"
+          }
         },
         "title": "需要你确认"
       },
@@ -1104,8 +1115,10 @@ export default interface Resources {
       "list": {
         "blocks_other": "{{count}} 块数据",
         "connect": "连接数据文件夹",
+        "countRecords": "按记录汇总",
         "empty": "项目里还没有数据文件",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
+        "frequency": "原表 {{rows}} 行 · {{columns}} 列 · 按记录汇总，未加权",
         "heading": "数据",
         "loadFailed": "没能读取这个文件夹的内容。",
         "menu": {
@@ -1115,6 +1128,7 @@ export default interface Resources {
           "open": "打开",
           "remove": "移出选择"
         },
+        "rawRecords": "使用原表",
         "rows": "{{rows}} 行",
         "select": "待框选",
         "sheets_other": "{{count}} 张工作表",
@@ -1259,6 +1273,7 @@ export default interface Resources {
         "figures_dir_unusable": "tavotto_figures 不是普通文件夹，没有生成。",
         "group_limit_exceeded": "分组列「{{column}}」有 {{levels}} 个取值，超过一张图能分清的 {{max}} 个，未按它分组。",
         "group_units_differ": "各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。",
+        "interval_source_conflict": "请核对每行的效应量与置信区间；不同类型的效应量请分开绘制。",
         "matrix_unsupported": "暂不支持这种方阵形式的表。",
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",
@@ -5899,7 +5914,7 @@ export default interface Resources {
       "log_nonpositive": "对数坐标轴上不能有 0 或负数。",
       "mark_not_allowed": "这种图不能用这个画法。",
       "math_unrenderable": "「{{object}}」中的公式「{{chars}}」无法排版，已按原文显示。",
-      "matrix_too_large": "矩阵太大了（最多 60 行、40 列）。",
+      "matrix_too_large": "矩阵太大了（最多 200 行、40 列）。",
       "missing_dependency": "缺少依赖包：{{module}}",
       "missing_figure": "按原图导出没有指定用哪张图。",
       "missing_input": "脚本要读取的数据文件找不到：{{error}}",
@@ -5973,6 +5988,7 @@ export default interface Resources {
       "origin_copy_legend_title": "部分设置只能近似保存，请先预览。",
       "origin_copy_minor_step": "部分设置只能近似保存，请先预览。",
       "origin_copy_page_failed": "图页 {{page}} 未能保存。",
+      "origin_copy_page_failed_render": "图页 {{page}} 无法渲染，请重试后再保存。",
       "origin_copy_page_unready": "图页 {{page}} 还在绘制，请稍后再保存。",
       "origin_copy_scale_tick_length": "部分设置只能近似保存，请先预览。",
       "origin_copy_scale_tick_width": "部分设置只能近似保存，请先预览。",
@@ -6711,6 +6727,7 @@ export default interface Resources {
     },
     "originRefusal": {
       "automaticBins": "直方图使用了自动分箱，暂时无法打开。在 Origin 中指定箱宽并保存后，可再次尝试。",
+      "automaticBinsLayer": "直方图使用了自动分箱。在 Origin 中指定箱宽并保存后，可再次尝试。",
       "pair": "{{first}}、{{second}}",
       "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
       "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
@@ -9040,7 +9057,7 @@ export default interface Resources {
     "canvasDrop": {
       "browser": "浏览器无法获知「{{name}}」所在的文件夹，因此无法直接运行它。",
       "cannotRun": "「{{name}}」的文件名首尾有空格，暂时不能直接运行。",
-      "combinedNotices": "{{first}} {{next}}",
+      "combinedNotices": "{{first}}\n{{next}}",
       "importFailed": "「{{name}}」没能放进画布。{{reason}}",
       "importFailedMany_other": "有 {{count}} 个文件没能放进画布。",
       "noPath": "请在接下来的窗口里再选一次「{{name}}」。",
@@ -9058,14 +9075,18 @@ export default interface Resources {
       "originDensityEstimate": "{{names}} 的点色根据三元数据重新估算。修改数据后会重新计算，颜色可能与 Origin 有差异。",
       "originDrawingOverlays": "{{names}} 中的部分绘图对象保留在 Origin 工程内，当前画布尚未显示这些对象。",
       "originEstimatedBarWidth": "{{names}} 的柱宽由柱子中心间距估算。",
+      "originHiddenLayers_other": "{{names}} 另有 {{count}} 层未显示，请在 Origin 中查看。",
       "originNumericDateAxes": "「{{names}}」含日期轴。当前画布使用工程中的天数绘图，日期标签和日历刻度间距尚未还原。",
+      "originPlotOrder": "{{names}} 的图形叠放次序可能与 Origin 不同，请核对。",
       "originRangeControls": "「{{names}}」的选区可拖动和拉宽，细节图和日期说明会随之更新。播放、预设时段和自动切换刻度模式需要在 Origin 中操作。",
       "originRasterDisplays": "{{names}} 已按工程灰度范围显示。",
       "originReferenceLines": "{{names}} 的参考线标签已导入，参考线本身仅保存在 Origin 工程中。",
+      "originReferenceLinesUnread": "{{names}} 的参考线未能读取，请在 Origin 中查看。",
       "originStackLabels": "{{names}} 的叠放曲线已按工程中的组间距放置。曲线末端标签可在 Origin 工程中查看。",
       "originStoredBoxStatistics": "「{{names}}」的箱线沿用原统计值，改数据仅更新散点。",
       "originStoredHistogramCounts": "「{{names}}」的直方图沿用工程保存的计数，改数据后按工作表重算。",
       "originSurfaceAppearances": "{{names}} 已读取工程中的高程矩阵、视角和配色。曲面明暗和投影刻度文字大小与 Origin 可能有差异。",
+      "originSymbolAppearance": "{{names}} 的部分符号以简化样式显示，请核对。",
       "originTableAppearance": "「{{names}}」中的报表保留原结果，改数据不会重算。",
       "originTextAppearance": "「{{names}}」的部分文字为近似样式或含 Origin 代码，请核对。",
       "originUnresolvedCaptions": "「{{names}}」的部分轴标题或图例仍显示工作表引用表达式。可以直接编辑这些文字。",
@@ -10661,6 +10682,7 @@ export default interface Resources {
       "gapLabel": "图间距",
       "gutterTip": "拖动调整比例",
       "learnPro": "了解 {{pro}}",
+      "matchAxisText": "协调多图坐标轴字号",
       "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
       "previewTitle": "一键排版",
       "target": {
@@ -11358,18 +11380,38 @@ export default interface Resources {
       "originCopySaved": "已将 {{file}} 保存到导出文件夹。",
       "originCopySavedWithDouble": "已将 {{file}} 存至导出文件夹，{{columns}} 已按高精度数值保存。",
       "originDarkPreviewRetained": "深色模式缩略图沿用原样。",
+      "originDataColumn": "数据列 {{column}}",
+      "originDataColumns": "{{total}} 个数据列",
       "originEditedLayer": "当前编辑的第 {{number}} 层",
       "originEditedPage": "当前编辑的图页",
       "originEditedPreviewFailed": "无法显示当前编辑结果。",
       "originEditedPreviewLoading": "正在渲染当前编辑结果…",
       "originIntegration": "Origin 集成",
       "originLayerNumber": "第 {{number}} 层",
-      "originLayerScope": "{{page}} 共 {{total}} 层，请选择要编辑的图层。如需修改共享工作表，请打开整页。",
+      "originLayerScope": "{{page}} 共 {{total}} 层，其中 {{missing}} 层暂时无法打开。请选择图层。",
+      "originListDataRow": "{{item}}（未写入）",
+      "originListJoin": "、",
+      "originNotSavedBoth": "{{data}}的修改未能写入工程文件，{{items}}可能无法准确显示。",
+      "originNotSavedBothCount": "{{data}}的修改未能写入工程文件，其他 {{total}} 项可能无法准确显示。",
+      "originNotSavedData": "{{data}}的修改未能写入工程文件。",
+      "originNotSavedNone": "未写入：{{items}}。",
+      "originNotSavedStyle": "{{items}}可能无法在工程文件中准确显示。",
+      "originNotSavedStyleCount": "{{total}} 项修改可能无法在工程文件中准确显示。",
+      "originNothingWritten": "所做的修改均未能写入工程文件，{{file}} 与原工程一致。",
+      "originNothingWrittenCount": "{{total}} 项修改均未能写入工程文件，{{file}} 与原工程一致。",
+      "originObjectProp": "{{object}}的{{prop}}",
+      "originPageAppearance": "页面外观",
+      "originPageItem": "{{page}} 中的{{item}}",
+      "originPagesNotUpdatedCount_other": "{{count}} 个图页未能更新，在工程文件中保持原样。",
+      "originPagesNotUpdated_other": "{{pages}} 未能更新，在工程文件中保持原样。",
+      "originPagesUnwritten": "{{pages}} 的修改均未能写入工程文件。",
       "originPreviewRetained": "已保留原缩略图，打开图页即可查看修改。",
       "originReferencePngFailed": "请选择有效的 PNG 原图。",
       "originSavedThumbnail": "原工程保存的整页缩略图",
       "originSiblingPreviewsRetained": "{{pages}} 的缩略图沿用原样。",
       "originThumbnailUnavailable": "无法读取这张图页的缩略图。",
+      "originTwoNotes": "{{first}}\n{{second}}",
+      "originWorksheet": "工作表数据",
       "packageCanvasDescription": "项目包只包含所选画布及其引用的资源。",
       "presets": "科研预设与符号…",
       "previewOriginAnnotations": "预览 Origin 效果",

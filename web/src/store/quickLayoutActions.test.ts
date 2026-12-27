@@ -589,10 +589,33 @@ describe('应用', () => {
     quickLayoutPlan.mockResolvedValue(okPlan())
     await runQuickLayout('double', 3)
     expect(lastRequest().fix_spec).toBe(true)
+    expect(lastRequest().match_axis_text).toBe(true)
+    localStorage.setItem('tavotto.quickLayout', JSON.stringify({ fixSpec: true, matchAxisText: false }))
+    useUiStore.getState().setStatus(null)
+    await runQuickLayout('double', 3)
+    expect(lastRequest().fix_spec).toBe(true)
+    expect(lastRequest().match_axis_text).toBeUndefined()
     localStorage.setItem('tavotto.quickLayout', JSON.stringify({ target: 'double', gapMm: 3, fixSpec: false }))
     useUiStore.getState().setStatus(null)
     await runQuickLayout('double', 3)
     expect(lastRequest().fix_spec).toBe(false)
+    expect(lastRequest().match_axis_text).toBeUndefined()
+  })
+
+  it('协调过的字号和排版在同一条历史里：撤销一次，字号与手改项原样回来', async () => {
+    const mine = [{ gid: 'axes_0.lines_0', prop: 'color', value: '#ff0000' }]
+    seed(panel('p1', { overrides: mine }), panel('p2'))
+    const before = JSON.stringify(s().doc)
+    const depth = s().past.length
+    const res = okPlan() as Extract<ReturnType<typeof okPlan>, { ok: true }>
+    res.panels[1].patches = [...res.panels[1].patches, { gid: 'axes_0.xticks', prop: 'fontsize', value: 8 }]
+    quickLayoutPlan.mockResolvedValue(res)
+    await runQuickLayout('double', 3)
+    expect(lastRequest().match_axis_text).toBe(true)
+    expect(JSON.stringify(s().doc)).toContain('"prop":"fontsize","value":8')
+    expect(s().past.length).toBe(depth + 1)
+    s().undo()
+    expect(JSON.stringify(s().doc)).toBe(before)
   })
 
   it('点「撤销」一步撤回整次排版', async () => {
@@ -1201,6 +1224,7 @@ describe('拖分隔线重排（runQuickLayoutRatios）', () => {
     expect(quickLayoutPlan).toHaveBeenCalledTimes(1)
     const req = lastRequest()
     expect(req.fix_spec).toBe(false)
+    expect(req.match_axis_text).toBeUndefined()
     expect(req.columns).toBe(2)
     expect(req.ratios).toEqual({ cols: [1, 2], rows: [1] })
     expect(req.target).toBe('double')
@@ -1283,6 +1307,7 @@ describe('直接排（多图排版助手，ADR 0235 第 3 期）', () => {
     quickLayoutPlan.mockResolvedValue({ ...okPlan(), intent: { applied: true, tier: 2 } })
     expect(await runQuickLayoutArrange(['p1', 'p2'], intent)).toBe('applied')
     expect(lastRequest().intent).toEqual(intent)
+    expect(lastRequest().match_axis_text).toBe(true)
     expect(lastRequest().panels.map((p: { key: string }) => p.key)).toEqual(['p1', 'p2']) // 范围外的 p3 不动
     expect(s().past.length).toBe(depth + 1)
     expect(takeCheckpoint).toHaveBeenCalledTimes(1)

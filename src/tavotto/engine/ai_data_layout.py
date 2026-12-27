@@ -74,8 +74,8 @@ def parse_window(window: str | None, used: tuple[int, int, int, int]) -> tuple[i
         m = _RANGE.match(str(window).strip().upper())
         if m is None:
             raise LayoutError("layout_window_invalid", str(window)[:40])
-        r0, c0 = int(m[2]), adf._col_index(m[1])
-        r1, c1 = (int(m[4]), adf._col_index(m[3])) if m[3] else (ur1, uc1)
+        r0, c0 = int(m[2]), adf._region_column(m[1])
+        r1, c1 = (int(m[4]), adf._region_column(m[3])) if m[3] else (ur1, uc1)
         if r1 < r0 or c1 < c0:
             raise LayoutError("layout_window_invalid", str(window)[:40])
     r1 = min(r1, r0 + LAYOUT_ROWS - 1, max(ur1, r0))
@@ -134,7 +134,7 @@ def _titled_column(book, sheet: str, region: str) -> tuple[int, str] | None:
     m = _RANGE.match(region)
     if m is None or (m[3] or m[1]) != m[1]:
         return None
-    j, lo, hi = adf._col_index(m[1]), int(m[2]), int(m[4] or m[2])
+    j, lo, hi = adf._region_column(m[1]), int(m[2]), int(m[4] or m[2])
     rows = book.read(sheet)
     got = [
         (n, r[j])
@@ -243,6 +243,62 @@ def _telling(found: list[dict], block: dict) -> list[str]:
     return [c for c in block.get("conditions", ()) if c not in shared][:BLOCK_CONDITIONS]
 
 
+def _summary_ranges(rows, numbers):
+    """并排统计报告没有单独的数值格。只标出能完整读取的描述统计段，不把下方的检验当观测。"""
+    if len(rows) > 2000 or not rows or len(rows[0]) > 64:
+        return []
+    found = []
+    for i, row in enumerate(rows):
+        for left, cell in enumerate(row[:-1]):
+            if not cell.strip() or not row[left + 1].strip().casefold().startswith(
+                "statistical results"
+            ):
+                continue
+            right = left + 1
+            while right + 1 < len(row) and row[right + 1].strip().casefold().startswith(
+                "statistical results"
+            ):
+                right += 1
+            end = i + 1
+            while end < len(rows) and any("±" in v for v in rows[end][left : right + 1]):
+                end += 1
+            section = [r[left : right + 1] for r in rows[i:end]]
+            if not adf.reported_means(section, numbers[i:end]):
+                continue
+            title = (
+                i - 1
+                if i
+                and _FIGURE_LABEL.match(rows[i - 1][left].strip())
+                and not any(rows[i - 1][left + 1 : right + 1])
+                else i
+            )
+            found.append((numbers[title], left, numbers[end - 1], right, True))
+    return found
+
+
+def _profile_ranges(found, rows):
+    """同列、多段记录需要相同的测量布局，保留段界。只在列名和各段数值都能相互印证时给出合读区域。"""
+    blocks = {}
+    for a, j, b, k, data in found:
+        if data and 6 <= k - j + 1 <= 14:
+            blocks.setdefault((j, k), []).append((a, b))
+    ranges = []
+    for (j, k), spans in blocks.items():
+        if not 2 <= len(spans) <= 6:
+            continue
+        if any(not 2 <= c - b <= 3 for (_, b), (c, _) in zip(spans, spans[1:])):
+            continue
+        a = spans[0][0]
+        end = spans[-1][1]
+        if end - a > 10000:
+            continue
+        ns = [n for n in range(a, end + 1) if any(rows.get(n, [])[j : k + 1])]
+        table = [rows[n][j : k + 1] for n in ns]
+        if table and (adf.sample_profiles(table, ns) or adf.kinetic_sections(table, ns)):
+            ranges.append((a, j, end, k, True))
+    return ranges
+
+
 def _grid(
     rows: list[list[str]],
     numbers: list[int],
@@ -275,6 +331,19 @@ def _grid(
     ]
     blocks = []
     found = adf.xlsx_blocks(rows, numbers, merges)
+    if sheet_info and not merges and fetch is None:
+        found = _profile_ranges(found, by_row) + found
+    if sheet_info and not merges and not any(b[4] for b in found):
+        reported = _summary_ranges(rows, numbers)
+        if reported:
+            found = [
+                b
+                for b in found
+                if not any(
+                    b[0] <= r[0] and b[1] <= r[1] and b[2] >= r[2] and b[3] >= r[3]
+                    for r in reported
+                )
+            ] + reported
     for b0, b1, b2, b3, is_data in found:
         if any(
             (a0, a1, a2, a3) != (b0, b1, b2, b3) and a0 <= b0 and a1 <= b1 and b2 <= a2 and b3 <= a3

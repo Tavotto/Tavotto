@@ -202,12 +202,12 @@ describe('一键排版按钮', () => {
       })
     }
     await pick('[data-quick-layout-target="single"]')
-    expect(readQuickLayoutPrefs()).toEqual({ target: 'single', gapMm: 3, fixSpec: true, columns: null, canvas: 'auto' })
+    expect(readQuickLayoutPrefs()).toEqual({ target: 'single', gapMm: 3, fixSpec: true, matchAxisText: true, columns: null, canvas: 'auto' })
     await act(async () => {
       q('[data-quick-layout-options]')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))
     })
     await pick('[data-quick-layout-gap="2"]')
-    expect(readQuickLayoutPrefs()).toEqual({ target: 'single', gapMm: 2, fixSpec: true, columns: null, canvas: 'auto' })
+    expect(readQuickLayoutPrefs()).toEqual({ target: 'single', gapMm: 2, fixSpec: true, matchAxisText: true, columns: null, canvas: 'auto' })
     await act(async () => q('[data-quick-layout-run]')!.click())
     expect(runQuickLayout).toHaveBeenCalledWith('single', 2)
   })
@@ -232,12 +232,22 @@ describe('一键排版按钮', () => {
     await open()
     const box = () => document.querySelector('[data-quick-layout-fix-spec]')!
     expect(box().getAttribute('aria-checked')).toBe('true')
+    const axisText = () => document.querySelector<HTMLElement>('[data-quick-layout-match-axis-text]')
+    expect(axisText()?.textContent).toBe('协调多图坐标轴字号')
+    expect(axisText()?.getAttribute('aria-checked')).toBe('true')
+    await act(async () => axisText()!.click())
+    expect(readQuickLayoutPrefs().matchAxisText).toBe(false)
+    expect(readQuickLayoutPrefs().fixSpec).toBe(true)
     // 开关不关菜单：连点两下，勾跟着变
     await toggle()
     expect(readQuickLayoutPrefs().fixSpec).toBe(false)
+    expect(axisText()).toBeNull()
     expect(box().getAttribute('aria-checked')).toBe('false')
     await toggle()
     expect(readQuickLayoutPrefs().fixSpec).toBe(true)
+    expect(axisText()?.getAttribute('aria-checked')).toBe('false')
+    await act(async () => axisText()!.click())
+    expect(readQuickLayoutPrefs().matchAxisText).toBe(true)
   })
 
   it('下拉里的「排列」「画布」：默认按摆放位置 / 自动，选了记在本机；保持画布大小时「宽度」三档置灰并带说明', async () => {
@@ -298,6 +308,7 @@ describe('一键排版按钮', () => {
       })
     await open()
     expect(document.querySelector('[data-quick-layout-columns="2"]')!.hasAttribute('data-disabled')).toBe(true)
+    expect(document.querySelector('[data-quick-layout-match-axis-text]')).toBeNull()
     await open() // 收起
     await act(async () => {
       useDocumentStore.getState().commit(literal('再放一张'), (d) => {
@@ -306,6 +317,7 @@ describe('一键排版按钮', () => {
     })
     await open()
     expect(document.querySelector('[data-quick-layout-columns="2"]')!.hasAttribute('data-disabled')).toBe(false)
+    expect(document.querySelector('[data-quick-layout-match-axis-text]')).toBeTruthy()
   })
 
   it('旧记录里的双栏只是当时的默认，读成自动；选过的单栏、整页与升级后选的双栏都留着', () => {
@@ -322,14 +334,17 @@ describe('一键排版按钮', () => {
 
   it('本机存储坏了 / 不可用：退回默认值，不抛', () => {
     localStorage.setItem('tavotto.quickLayout', '{坏的')
-    expect(readQuickLayoutPrefs()).toEqual({ target: 'auto', gapMm: 3, fixSpec: true, columns: null, canvas: 'auto' })
+    expect(readQuickLayoutPrefs()).toEqual({ target: 'auto', gapMm: 3, fixSpec: true, matchAxisText: true, columns: null, canvas: 'auto' })
     localStorage.setItem('tavotto.quickLayout', JSON.stringify({ target: 'x', gapMm: 9, columns: 7, canvas: 'wide' }))
-    expect(readQuickLayoutPrefs()).toEqual({ target: 'auto', gapMm: 3, fixSpec: true, columns: null, canvas: 'auto' })
+    expect(readQuickLayoutPrefs()).toEqual({ target: 'auto', gapMm: 3, fixSpec: true, matchAxisText: true, columns: null, canvas: 'auto' })
     localStorage.setItem('tavotto.quickLayout', JSON.stringify({ columns: 2, canvas: 'keep' }))
     expect(readQuickLayoutPrefs()).toMatchObject({ columns: 2, canvas: 'keep' })
     localStorage.setItem('tavotto.quickLayout', JSON.stringify({ target: 'single', gapMm: 2, fixSpec: 'no' }))
-    expect(readQuickLayoutPrefs()).toEqual({ target: 'single', gapMm: 2, fixSpec: true, columns: null, canvas: 'auto' })
+    expect(readQuickLayoutPrefs()).toEqual({ target: 'single', gapMm: 2, fixSpec: true, matchAxisText: true, columns: null, canvas: 'auto' })
     localStorage.setItem('tavotto.quickLayout', JSON.stringify({ target: 'single', gapMm: 2, fixSpec: false }))
     expect(readQuickLayoutPrefs().fixSpec).toBe(false)
+    expect(readQuickLayoutPrefs().matchAxisText).toBe(true)
+    localStorage.setItem('tavotto.quickLayout', JSON.stringify({ fixSpec: false, matchAxisText: 'false' }))
+    expect(readQuickLayoutPrefs().matchAxisText).toBe(true)
   })
 })

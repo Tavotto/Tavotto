@@ -87,8 +87,8 @@ class PageSelectionRequired(OriginFormatError):
 
 
 class LayerSelectionRequired(OriginFormatError):
-    def __init__(self, page, numbers, total, detail):
-        super().__init__(detail)
+    def __init__(self, page, numbers, total, detail, codes=()):
+        super().__init__(detail, codes=codes)
         self.page, self.numbers, self.total = page, numbers, total
 
 
@@ -209,8 +209,14 @@ def _radial_spacing(height, fontsize, rows):
     return (height / fontsize - 2 * _SECTOR_BORDER_PAD - rows * _SECTOR_KEY_HEIGHT) / (rows - 1)
 
 
+def radial_height_units(font, spacing, rows, unit_pt):
+    """The saved box of a radial legend: the swatches and gaps alone, in whole units."""
+    height = 2 * _SECTOR_BORDER_PAD + rows * _SECTOR_KEY_HEIGHT + (rows - 1) * spacing
+    return round(height * font / unit_pt)
+
+
 def radial_legend_preview(boxes, fields, manifest, defaults, displayed):
-    """Round the measured height exactly as the native legend writer will."""
+    """The row spacing the box written for this size and spacing reads back as."""
     updates = []
     for gid, box in boxes.values():
         field = fields.get((gid, "labelspacing"))
@@ -222,8 +228,8 @@ def radial_legend_preview(boxes, fields, manifest, defaults, displayed):
             continue
         element = next(e for e in manifest["elements"] if e["gid"] == gid)
         font = next(f["value"] for f in element["editable"] if f["prop"] == "fontsize")
-        height = box.height_units(element) * box.unit_pt
-        spacing = _radial_spacing(height, font, field[1])
+        units = radial_height_units(font, current["labelspacing"], field[1], box.unit_pt)
+        spacing = _radial_spacing(units * box.unit_pt, font, field[1])
         if not 0 <= spacing <= 10:
             raise OriginFormatError("Invalid radial legend row spacing")
         if not math.isclose(spacing, current.get("labelspacing", -1), abs_tol=1e-12, rel_tol=0):
@@ -529,7 +535,14 @@ def _texts(
             try:
                 color = opju.color(header, 51 if legacy_text else color_at)
             except OriginFormatError:
-                pass  # A whole-label colour escape can still own the displayed colour.
+                # A whole-label colour escape can still own the displayed colour.
+                # Automatic ink follows the label; any other unread colour may not.
+                if (
+                    header[color_at : color_at + 4] != opju.AUTO_COLOR
+                    and not hdr[40] & 16
+                    and "color" not in origintext.parse(text).style
+                ):
+                    opju.note_unread("text_appearance")
         font = opju.sparse(packet, 0, 8, minimum=6)
         if rotations is not None:
             rotations[name] = struct.unpack_from("<h", font, 2)[0] / 10 % 360
@@ -684,6 +697,19 @@ def _worksheet_label(column, short, option):
 
 def _ordinary_caption_plots(curves):
     return bool(curves) and all(curve[0][76] in (200, 201, 202, 203, 207, 231) for curve in curves)
+
+
+_WHOLE_RUN = re.compile(r"\\(?:[biu+-]|c\d+|p\d+|color\([^()]*\)|f:[^()]*)\((.*)\)\Z", re.S)
+
+
+def _unwrapped(text):
+    """A text's formula without the runs that wrap the whole of it, drawn or not."""
+    try:
+        return origintext.parse(text).text
+    except OriginFormatError:
+        while match := _WHOLE_RUN.match(text):
+            text = match[1]
+        return text
 
 
 def _caption(
@@ -1178,7 +1204,8 @@ def _axis_format(
                 ink = opju.color(label, 362)
                 label_field("color", 362, "text_color")
             except OriginFormatError:
-                pass
+                if label[362:366] != opju.AUTO_COLOR and any(label_sides):
+                    opju.note_unread("text_appearance")
         result[axis] = (
             opju.uint16(label, 21),
             bool(near[38]),
@@ -1471,6 +1498,14 @@ def import_page(raw: bytes, engine: dict, *, page=None, **options):
     )
 
 
+def layer_count(selected):
+    """How many graph layers the selected page has; a worksheet graph has one."""
+    if isinstance(selected, originembedded.SheetGraph):
+        return 1
+    (_, _, anchors, _), *_ = selected
+    return len(anchors)
+
+
 def import_view(
     raw, selected, engine, *, view=None, suggest_layers=False, check_state=None, **options
 ):
@@ -1512,10 +1547,20 @@ def import_view(
             readable.append(number)
         if not readable:
             raise
-        raise LayerSelectionRequired(name, readable, len(anchors), str(exc)) from exc
+        codes = getattr(exc, "codes", ())
+        raise LayerSelectionRequired(name, readable, len(anchors), str(exc), codes) from exc
 
 
-def import_selected_page(
+def import_selected_page(raw: bytes, selected, engine: dict, **options):
+    """Open one page and report the appearance it could not read."""
+    with opju.track_unread() as unread:
+        source, chart, edits, omissions = _selected_page(raw, selected, engine, **options)
+    if added := [code for code in dict.fromkeys(unread) if code not in omissions]:
+        omissions = [*omissions, *added]
+    return source, chart, edits, omissions
+
+
+def _selected_page(
     raw: bytes,
     selected,
     engine: dict,
@@ -1718,9 +1763,6 @@ def _read_layer(
     dpi_x, dpi_y = struct.unpack_from("<HH", header, 87)
     if not w or not h or not dpi_x or dpi_x != dpi_y:
         raise OriginFormatError("Unresolved physical page size")
-    if layout is not None and fields is not None and name in page_properties:
-        if edit := opju.fixed_page_edit(raw, header, page_properties[name]):
-            layout["fixed_page_edit"] = edit
     unit = 72 / dpi_x
     w *= unit
     h *= unit
@@ -2652,6 +2694,11 @@ def _read_layer(
     def caption(
         gid, native, record, span, *, automatic_y_plot=None, legend_link=None, multiline=False
     ):
+        # A run that cannot be drawn (underline) must not leave the formula on screen.
+        bare = _unwrapped(native)
+        if bare != native and re.fullmatch(r"%\([^()]*\)", bare):
+            native = bare
+            diagnostics.append("axis_format")
         implicit_x = (
             native == "%(?X)"
             and gid in ("axes_0.xlabel", "axes_0.ylabel")
@@ -2785,6 +2832,8 @@ def _read_layer(
         # The displayed triangle shares the layer's bottom edge, but occupies
         # only part of its height. Keep the same ratio as the scale attachment.
         viewport = (*viewport, frame_rect[3] / triangle[3])
+    elif waterfall:
+        viewport = (*viewport, 1, waterfall.x_fraction, waterfall.y_fraction)
     remember("axes_0", "position", layer_record, viewport, "viewport")
     gridlines, grid_frames = {}, {}
     if component_grid:
@@ -3585,7 +3634,7 @@ def _read_layer(
         )
     sample_group = (
         originstrings.box_group_labels(raw, [records[c[2]] for c in curves])
-        if quartiles and texts.get("XB", ("",))[0] == "%(?Y,@LH0)"
+        if quartiles and _unwrapped(texts.get("XB", ("",))[0]) == "%(?Y,@LH0)"
         else None
     )
     category_edge = (
@@ -4325,7 +4374,7 @@ def _read_layer(
             except (OriginFormatError, UnicodeDecodeError):
                 # An optional worksheet caption can have an unknown encoding
                 # while the numeric column and its physical ID remain readable.
-                pass
+                diagnostics.append("unresolved_caption")
             else:
                 info = {k: v for k, v in (("label", long_name), ("unit", units)) if v}
                 if comment and (spatial or waterfall and waterfall.source == "comment"):
@@ -7895,6 +7944,9 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+            # Drawn unscaled, the text is the record's own size.
+            if fields is not None and ("axes_0.legend", "fontsize") not in fields:
+                remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
         if bubble_keys:
             spacing.update(originrowgroups.BUBBLE_KEY_STYLE)
             spacing["labelspacing"] = originrowgroups.bubble_key_spacing(
@@ -7986,6 +8038,9 @@ def _read_layer(
             caption_parts = None
             vertex_title = ternary and key in ("XB", "XT", "YL", "YR", "ZF", "ZB")
             depth_title = waterfall and key in ("ZB", "ZF")
+            if depth_title:
+                # Its box has no saved position, so it can take more lines as it is.
+                remember(owner, "floor_title", text_locations[key][0], True, "floor_title")
             if depth_title and projection_scale != 1:
                 remember(owner, "fontsize", text_locations[key][0], projection_scale, "text_format")
                 size *= projection_scale
@@ -8119,6 +8174,8 @@ def _read_layer(
                     x=0.0, y=frame_rect[1] + frame_rect[3] - y, data_anchor=percentile_notes[key]
                 )
                 patch(gid, "ha", "center")
+                # The offset below the plot is read from the cached box.
+                remember("text:" + sid, "layer_follow", header_span, sid, "layer_follow")
             elif anchor and anchor[0] == 14:
                 # Origin's layer title is centred on a bottom anchor measured from
                 # the top of the layer. Its cached bounding box may contain a formula.

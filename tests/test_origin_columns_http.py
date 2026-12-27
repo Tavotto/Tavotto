@@ -14,6 +14,7 @@ import pytest
 from support.origin_http import (
     as_drawn_sample,
     import_origin_page,
+    noted_origin_copy,
     on_reference_page,
     post_origin_binding,
     post_origin_copy,
@@ -267,7 +268,7 @@ def test_origin_numeric_column_width_tracks_its_own_edited_worksheet(project, mo
 
     # A native width word has discrete steps. Reject an unrepresentable edit before publishing.
     response = save([*patches, dict(gid=gids[0], prop="bar_width", value=0.6001)])
-    assert response.status_code == 409 and "precision" in str(response.get_json())
+    noted_origin_copy(response, (gids[0], "bar_width", "unsupported"))
     saved = save(patches)
     assert saved.status_code == 201, saved.get_json()
     output = saved.get_json()
