@@ -617,7 +617,7 @@
     "understanding_connection_unavailable": "Impossible de joindre ce modèle. Essayez-en un autre.",
     "trend_too_few_x": "Moins de 3 valeurs x distinctes ; aucune tendance ne peut être tracée.",
     "paired_incomplete": "Des données appariées nécessitent deux conditions, avec une valeur par sujet dans chacune.",
-    "matrix_too_large": "La matrice est trop grande (60 lignes et 40 colonnes au maximum).",
+    "matrix_too_large": "La matrice est trop grande (200 lignes et 40 colonnes au maximum).",
     "composition_negative": "Certaines valeurs sont négatives et ne peuvent pas être représentées comme parties d’un tout.",
     "composition_total_not_positive": "À l’une des positions, la somme des parties n’est pas positive.",
     "composition_too_many_parts": "Trop de parties (8 au maximum).",

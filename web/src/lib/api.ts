@@ -6474,6 +6474,8 @@ export interface VectorEditUnhandled {
   /** `too_many_steps`：没收下的步数与上限；`selection_too_large`：选中但没处理的对象数 */
   count?: number
   max?: number
+  /** `detail_missing`：没画出来的部件名 */
+  names?: string[]
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
   field?: string
   op?: unknown
@@ -8481,6 +8483,8 @@ export interface AiDataOverview {
   preview_rows: { line: number; cells: string[] }[]
   /** 附着在测量值上下、读表时去掉的汇总行（均值 / 标准误 / 样本量……）；行号不知道时为 0；没有就没有这一项 */
   stat_rows?: { name: string; line: number }[]
+  /** 预览是分类汇总时的原始表格尺寸 */
+  frequency?: { rows: number; columns: number; region?: string }
   /** 大表（流式读 + 缩减）；小表没有这一项 */
   large?: boolean
   truncated: boolean

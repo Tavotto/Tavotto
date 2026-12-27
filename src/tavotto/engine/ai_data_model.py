@@ -43,8 +43,8 @@ _CONTROL = re.compile(r"[\x00-\x1f\x7f  ]+")
 
 
 def _clip(text: object, limit: int) -> str:
-    """不可信的文字 → 单行、去控制字符、截断。"""
-    return _CONTROL.sub(" ", str(text)).strip()[:limit]
+    """发给模型的文字：单行、去控制字符、遮住回答选项（`mask_options`）、截断。先遮后截——反过来会把认得出的结尾切掉。"""
+    return adf.mask_options(_CONTROL.sub(" ", str(text)).strip())[:limit]
 
 
 def _column(name: str, c: adf.ColumnSummary, sample_cap: int) -> dict:
@@ -77,7 +77,7 @@ def _table(t: adf.TableEntry, sample_cap: int) -> dict:
             _column(n, s.per_column[n], sample_cap) for n in s.columns if n in s.per_column
         ],
     }
-    return out
+    return adf.mask_options(out)
 
 
 def _dumps(obj: object) -> str:
@@ -95,7 +95,8 @@ def _user_text(tables: list[dict], hint: str | None) -> str:
     clean = _clip(hint, MAX_HINT_CHARS) if hint else ""
     if clean:
         parts += ["<user_hint>", _dumps(clean), "</user_hint>"]
-    return "\n".join(parts)
+    # 出门前最后一道：上面漏了哪处遮盖，这里兜住
+    return adf.mask_options("\n".join(parts))
 
 
 @dataclass(frozen=True)
@@ -287,8 +288,12 @@ def propose_recipes(
         }
         if not call.ok or call.value is None:
             return ModelRecipes(call, **base)
+        local = adf.local_names(t.summary for t in profile.tables)
         kept, dropped, moves = parse_recipes(
-            profile, call.value, confirmed=confirmed or r.Confirmed(), values=values
+            profile,
+            adf.rename_text(call.value, local),
+            confirmed=confirmed or r.Confirmed(),
+            values=values,
         )
         proposed = len(call.value["recipes"]) + int(call.value.get("extra", 0))
         return ModelRecipes(call, kept, proposed, dropped, moves=moves, **base)

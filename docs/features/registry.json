@@ -2365,6 +2365,22 @@
       ]
     },
     {
+      "id": "data.record-counts",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "对有明确分类和行政编码的名录按记录数汇总，注明未加权。可以改用原表，再切回汇总。",
+        "en-US": "Show unweighted record counts for registers with clear categories and administrative codes. Switch between the counts and the original rows."
+      },
+      "entry": "数据页 › 名录工作表 › 使用原表 / 按记录汇总",
+      "e2e": [
+        {
+          "spec": "data-record-counts.spec.ts",
+          "title": "数据页名录：按记录汇总 → 使用原表 → 键盘返回汇总，源文件不变"
+        }
+      ]
+    },
+    {
       "id": "assistant.figure-from-data",
       "status": "active",
       "platform": "both",

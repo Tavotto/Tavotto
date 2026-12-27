@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import (
+    ai_data_figure,
     ai_data_gate,
     ai_data_prepare_cli as cli_mod,
     ai_data_prepare_session as prep,
@@ -181,7 +182,7 @@ def _first_message(job: ChatJob, listing: str) -> str:
     where = job.folder or "(the project folder)"
     lines.append(f"Data files in {where} (names and column kinds only):")
     lines.append(listing)
-    return "\n".join(lines)
+    return ai_data_figure.mask_options("\n".join(lines))
 
 
 class ChatSessions:

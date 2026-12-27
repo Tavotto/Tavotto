@@ -12194,4 +12194,5 @@ def data_commit(
     for key in ("fits", "reduced", "prepared", "cells"):
         if key in out:
             result[key] = out[key]
-    return result
+    mask = getattr(getattr(svc, "ai_data_figure", None), "mask_options", None)
+    return mask(result) if mask else result

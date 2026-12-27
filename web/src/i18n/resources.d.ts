@@ -435,6 +435,7 @@ export default interface Resources {
           "bad_op": "这条改动的写法有误",
           "bad_point": "标注的方位写法有误",
           "bad_value": "给出的值不可用",
+          "detail_missing_other": "以下 {{count}} 处细节未能画出：{{names}}",
           "duplicate_name": "同一批标注里有两个同名的",
           "duplicate_target": "同一个对象被改了两次",
           "kernel_unavailable": "本机缺少所需组件，无法进行这类改动",
@@ -801,7 +802,7 @@ export default interface Resources {
       "candidate": {
         "bar_err": {
           "title": "柱 + 误差棒",
-          "why": "表里已经是各组的均值，用柱高表示。"
+          "why": "柱高表示表中的数值，误差棒取自对应的列。"
         },
         "bar_error": {
           "title": "柱 + 误差棒",
@@ -882,7 +883,7 @@ export default interface Resources {
         },
         "line_err": {
           "title": "点 + 折线 + 误差棒",
-          "why": "表里已经是每个位置的均值，按顺序连起来。"
+          "why": "折线连接表中的数值，误差棒取自对应的列。"
         },
         "line_points": {
           "title": "点 + 折线",
@@ -922,7 +923,7 @@ export default interface Resources {
         },
         "points_err": {
           "title": "点 + 误差棒",
-          "why": "表里已经是各组的均值，直接画出来。"
+          "why": "数据点表示表中的数值，误差棒取自对应的列。"
         },
         "points_mean": {
           "title": "原始点 + 均值",
@@ -992,7 +993,7 @@ export default interface Resources {
         },
         "trend_facets": {
           "title": "上下分格折线",
-          "why": "几列的单位或量级不同，上下分开画，各用各的纵轴，共用同一个横轴。"
+          "why": "按组或指标分格显示，横轴刻度相同，便于比较趋势。"
         },
         "violin_points": {
           "title": "小提琴 + 原始点",
@@ -1027,6 +1028,16 @@ export default interface Resources {
           "ci95": "95% CI",
           "sd": "SD",
           "sem": "SEM"
+        },
+        "sketch": {
+          "design": {
+            "independent": "不同样本",
+            "repeated": "同一样本"
+          },
+          "pairing": {
+            "independent": "不同对象",
+            "paired": "同一批对象"
+          }
         },
         "title": "需要你确认"
       },
@@ -1104,8 +1115,10 @@ export default interface Resources {
       "list": {
         "blocks_other": "{{count}} 块数据",
         "connect": "连接数据文件夹",
+        "countRecords": "按记录汇总",
         "empty": "项目里还没有数据文件",
         "fileMeta": "{{rows}} 行 · {{columns}} 列",
+        "frequency": "原表 {{rows}} 行 · {{columns}} 列 · 按记录汇总，未加权",
         "heading": "数据",
         "loadFailed": "没能读取这个文件夹的内容。",
         "menu": {
@@ -1115,6 +1128,7 @@ export default interface Resources {
           "open": "打开",
           "remove": "移出选择"
         },
+        "rawRecords": "使用原表",
         "rows": "{{rows}} 行",
         "select": "待框选",
         "sheets_other": "{{count}} 张工作表",
@@ -1259,6 +1273,7 @@ export default interface Resources {
         "figures_dir_unusable": "tavotto_figures 不是普通文件夹，没有生成。",
         "group_limit_exceeded": "分组列「{{column}}」有 {{levels}} 个取值，超过一张图能分清的 {{max}} 个，未按它分组。",
         "group_units_differ": "各取值的单位不一致，不宜画在同一张图里，请先在右侧选择要显示的取值。",
+        "interval_source_conflict": "请核对每行的效应量与置信区间；不同类型的效应量请分开绘制。",
         "matrix_unsupported": "暂不支持这种方阵形式的表。",
         "no_numeric_column": "这张表里没有数值列。",
         "no_renderable_family": "这张表暂时没有能画的画法。",
@@ -5899,7 +5914,7 @@ export default interface Resources {
       "log_nonpositive": "对数坐标轴上不能有 0 或负数。",
       "mark_not_allowed": "这种图不能用这个画法。",
       "math_unrenderable": "「{{object}}」中的公式「{{chars}}」无法排版，已按原文显示。",
-      "matrix_too_large": "矩阵太大了（最多 60 行、40 列）。",
+      "matrix_too_large": "矩阵太大了（最多 200 行、40 列）。",
       "missing_dependency": "缺少依赖包：{{module}}",
       "missing_figure": "按原图导出没有指定用哪张图。",
       "missing_input": "脚本要读取的数据文件找不到：{{error}}",

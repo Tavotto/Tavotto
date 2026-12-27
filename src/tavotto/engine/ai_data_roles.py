@@ -239,7 +239,7 @@ def _table_payload(
         col = model_mod._column(n, s.per_column[n], sample_cap)
         col.update(column_stats(values, n))
         cols.append(col)
-    return {
+    out = {
         "table": model_mod._clip(entry.path, model_mod.MAX_NAME_CHARS),
         "sheet": None if entry.sheet is None else model_mod._clip(entry.sheet, 200),
         "rows": s.row_count if s.row_count is not None else len(s.rows),
@@ -249,6 +249,7 @@ def _table_payload(
         "repeats": s.repeats,
         "columns": cols,
     }
+    return adf.mask_options(out)
 
 
 def build_request(
@@ -274,7 +275,8 @@ def _user_text(payload: dict, hint: str) -> str:
     ]
     if hint:
         parts += ["<user_hint>", model_mod._dumps(hint), "</user_hint>"]
-    return "\n".join(parts)
+    # 出门前最后一道：上面漏了哪处遮盖，这里兜住
+    return adf.mask_options("\n".join(parts))
 
 
 def build_header_request(preview: Preview) -> tuple[str, str]:
@@ -1646,7 +1648,8 @@ def _judge(
     _add_usage(job, res)
     if not res.ok or res.value is None:
         return ("failed", res.reason or "transport")
-    return Judgement(res.value, header_row, dropped), entry, values
+    local = adf.local_names([values])
+    return Judgement(adf.rename_text(res.value, local), header_row, dropped), entry, values
 
 
 def _no_rows(s: adf.DataSummary) -> adf.DataSummary:
