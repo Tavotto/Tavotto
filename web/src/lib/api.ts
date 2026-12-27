@@ -13343,6 +13343,23 @@ export interface LicenseUsage {
 }
 export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
 
+/** Pro 页功能列表里的一项（线上内容，后端已验签并滤掉这一版没有的功能）。`text` 为 null = 没有这种语言 */
+export interface OnlineProItem {
+  id: string
+  feature: string
+  icon: string
+  demo: string | null
+  text: { name: string; line: string } | null
+  fallback: { name: string; line: string }
+}
+/** `items: null` = 没有可用的线上内容，用内置列表。`refresh` 才联网（后端一天最多一次） */
+export const fetchOnlineProList = (locale: string, refresh: boolean) =>
+  jsonFetch<{ items: OnlineProItem[] | null }>('/api/online-content/pro-list', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ locale, refresh }),
+  })
+
 /* ------------------- 让 AI 整理数据（ADR 0215 接线第 1 期） ------------------- */
 
 export type AiPreparePhase = 'reading' | 'writing' | 'running' | 'checking' | 'cancelling'
