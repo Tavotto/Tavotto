@@ -280,7 +280,15 @@ def hidden_legend_paints(fields, defaults, requested):
 
 
 def compared_values(gid, values):
-    """Values by property, a legend frame that paints nothing stated as a fresh import does: off."""
+    """Values by property, what paints nothing stated as a fresh import does.
+
+    A legend frame with no paint is off. A text box edge with no width or no ink
+    has neither colour nor width.
+    """
+    if values.get("bbox_visible") is True and (
+        values.get("bbox_edgecolor") == "none" or values.get("bbox_linewidth") == 0
+    ):
+        values = {**values, "bbox_edgecolor": "none", "bbox_linewidth": 0.0}
     if not (
         gid.endswith(".legend")
         and values.get("frameon") is True
@@ -3288,7 +3296,7 @@ def _record_changes(
                     note_boxes[position[0]] = position[1], rows
                 value = value.replace("\n", "\r\n")
             elif "\n" in value:
-                if (
+                if not (encoding == "text" and _field(gid, "floor_title", fields, scaffold)) and (
                     encoding != "text"
                     or not gid.endswith(".xlabel")
                     or not position

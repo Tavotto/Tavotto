@@ -23040,6 +23040,11 @@ def _compare_manifests(hot: dict, fresh: dict) -> tuple[list[dict], int]:
     for gid in common:
         for field, n in (("bbox", 4), ("anchor", 2)):
             a, b = hot_els[gid].get(field), fresh_els[gid].get(field)
+            # 底面标题按中点摆放，锚点只是随行数算出的参照点；画在哪由 bbox 与像素门核对。
+            if field == "anchor" and all(
+                el.get("anchor_follows_lines") for el in (hot_els[gid], fresh_els[gid])
+            ):
+                continue
             if a is None and b is None:
                 continue
             va, vb = _vec(a, n), _vec(b, n)

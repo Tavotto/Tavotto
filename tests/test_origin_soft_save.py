@@ -708,3 +708,36 @@ def test_a_new_legend_font_size_is_written_into_a_row_box(project, size):
     assert ("axes_0.legend", "fontsize") not in _missed(result)
     _, cold = _reopen(client, read_origin_copy(result), page="Graph2")
     assert _values(cold["manifest"])["axes_0.legend", "fontsize"] == size
+
+
+@pytest.mark.parametrize(
+    "name, page, gid",
+    [
+        ("iris.opju", "", "axes_0.xlabel"),
+        ("originlab/waterfallcolorfill.opju", "Graph1", "fig.texts_1"),
+    ],
+)
+def test_a_title_box_with_the_default_edge_is_written(project, name, page, gid):
+    # A black edge of no width paints nothing, and reads back as no edge.
+    client, _ = project
+    query = {"page": page} if page else {}
+    panel = _page(client, (FIXTURES / name).read_bytes(), name.split("/")[-1], **query)
+    edits = [_patch(gid, "bbox_visible", True), _patch(gid, "bbox_facecolor", "#ffcc00")]
+    body, hot = _shown(client, panel, edits)
+    assert _values(hot["manifest"])[gid, "bbox_edgecolor"] == "#000000"
+    result = _save(client, body)
+    assert "not_saved" not in result and not result.get("nothing_written")
+    values = _values(_reopen(client, read_origin_copy(result), **query)[1]["manifest"])
+    assert values[gid, "bbox_visible"] is True
+    assert values[gid, "bbox_facecolor"] == "#ffcc00"
+    assert values[gid, "bbox_linewidth"] == 0
+
+
+def test_an_edge_that_is_painted_is_still_compared():
+    from tavotto.engine import originwrite
+
+    box = {"bbox_visible": True, "bbox_edgecolor": "#000000", "bbox_linewidth": 1.0}
+    other = {**box, "bbox_edgecolor": "#ff0000"}
+    assert originwrite.compared_values("a", box) != originwrite.compared_values("a", other)
+    thin = [{**value, "bbox_linewidth": 0.0} for value in (box, other)]
+    assert originwrite.compared_values("a", thin[0]) == originwrite.compared_values("a", thin[1])

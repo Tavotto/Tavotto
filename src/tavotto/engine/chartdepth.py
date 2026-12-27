@@ -271,6 +271,7 @@ class FloorText(Text):
     def lay_on(self, ax, projection, *, centre=None):
         """``centre`` marks a title and places its middle from the anchor, in page fractions."""
         self._floor = ax, projection["offset"], centre
+        self.places_from_middle = bool(centre)
         if centre:
             self.set_ha("center")
             self.set_va("center")

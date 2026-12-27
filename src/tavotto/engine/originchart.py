@@ -8029,6 +8029,9 @@ def _read_layer(
             caption_parts = None
             vertex_title = ternary and key in ("XB", "XT", "YL", "YR", "ZF", "ZB")
             depth_title = waterfall and key in ("ZB", "ZF")
+            if depth_title:
+                # Its box has no saved position, so it can take more lines as it is.
+                remember(owner, "floor_title", text_locations[key][0], True, "floor_title")
             if depth_title and projection_scale != 1:
                 remember(owner, "fontsize", text_locations[key][0], projection_scale, "text_format")
                 size *= projection_scale
