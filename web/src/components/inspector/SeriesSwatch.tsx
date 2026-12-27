@@ -2,7 +2,8 @@ import { memo } from 'react'
 
 import type { GlyphFact, Manifest, ManifestElement } from '@/lib/api'
 import type { PanelObject } from '@/types/document'
-import { GLYPH_DASH, GlyphMark } from './GlyphMark'
+import { effectiveOverride } from '@/lib/effectiveOverride'
+import { GLYPH_DASH, GlyphMark, hasStroke } from './GlyphMark'
 import { pendingElementGlyph, sampleValues } from './pendingGlyph'
 
 /** 16px 里中间被标记盖住，通用虚线只剩两小截实线；带标记时改用更密的节奏，左右各露出一个断口 */
@@ -14,25 +15,76 @@ const SWATCH_ROLES = new Set(['line', 'scatter', 'bar_series', 'bar', 'errorbar'
 const isPaint = (v: unknown): v is string => typeof v === 'string' && v !== '' && v !== 'none'
 const firstPaint = (v: unknown): string | undefined => (Array.isArray(v) ? v.find(isPaint) : isPaint(v) ? v : undefined)
 
+type Read = (prop: string) => unknown
+
+/** 这个元素整个看得见吗。多个值（`mixed`）且没被新值盖掉时，第一个成员说不了全体 */
+function shown(panel: PanelObject, el: ManifestElement, read: Read): boolean {
+  const all = (prop: string) =>
+    !el.editable.find((f) => f.prop === prop)?.mixed || !!effectiveOverride(panel.overrides, el.gid, prop)
+  return !((read('visible') === false && all('visible')) || (read('alpha') === 0 && all('alpha')))
+}
+
+/** 色块此刻真画出来的面与边；两样都没有返回 undefined */
+function patchOf(read: Read): GlyphFact['patch'] {
+  const faces = read('facecolor') ?? read('color')
+  // 没有面色这一项（渐变、按数值上色）说不出面是什么色，不能当成空心
+  if (faces === undefined) return undefined
+  const face = read('fill') === false ? undefined : firstPaint(faces)
+  const edge = read('linewidth') === 0 ? undefined : firstPaint(read('edgecolor'))
+  return face || edge ? { face: face ?? 'none', edge: edge ?? 'none' } : undefined
+}
+
+/** 从引擎给的样子里去掉图上其实没画的那几笔 */
+function drawn(role: string, g: GlyphFact, read: Read): GlyphFact {
+  const flat = read('linewidth') === 0
+  if (g.line && ((role === 'line' && flat) || !(g.line.width > 0) || !hasStroke(g.line.style) || !isPaint(g.line.color))) delete g.line
+  const m = g.marker
+  if (m) {
+    // 散点的 `linewidth` 是标记的描边
+    if (role === 'scatter' && flat) m.paints = m.paints.map(([face]) => [face, 'none'])
+    // 多种 / 太复杂的形状画不出来，不拿圆点顶替
+    const known = m.shape.kind === 'named' || m.shape.kind === 'path'
+    if (!known || read('markersize') === 0 || read('size') === 0 || !m.paints.some((p) => p.some(isPaint))) delete g.marker
+  }
+  return g
+}
+
 /**
  * 一个系列此刻的小样（含还没重画回来的修改），序列化成字符串：元素树的行按 prop 浅比较，
- * 字符串相同就不重画。说不出颜色时返回 undefined，由调用方退回角色图标。
+ * 字符串相同就不重画。小样只画图上真有的东西；看不见或说不出时返回 undefined，由调用方退回角色图标。
  */
 export function seriesSwatchKey(panel: PanelObject, el: ManifestElement, manifest: Manifest): string | undefined {
   if (!SWATCH_ROLES.has(el.role) || el.is_colorbar) return undefined
   const v = sampleValues(el.gid, manifest, panel)
-  let g: GlyphFact | undefined = pendingElementGlyph(panel, el)
+  // 柱形系列的字段说的是第一根柱子，逐根看
+  if (el.role !== 'bar_series' && !shown(panel, el, v)) return undefined
+  const pending = pendingElementGlyph(panel, el)
+  let g: GlyphFact | undefined = pending && drawn(el.role, pending, v)
   if (!g) {
     const alpha = typeof v('alpha') === 'number' ? { alpha: v('alpha') as number } : {}
-    const face = firstPaint(v('facecolor'))
-    const edge = firstPaint(v('edgecolor'))
-    const color = firstPaint(v('color'))
-    if (el.role === 'errorbar' || el.role === 'line') {
-      const c = color ?? edge
-      g = c ? { line: { color: c, style: String(v('linestyle') ?? '-'), width: 1.5 }, ...alpha } : undefined
-    } else {
-      const f = face ?? color
-      g = f || edge ? { patch: { face: f ?? 'none', edge: edge ?? 'none' }, ...alpha } : undefined
+    if (el.role === 'line' || el.role === 'errorbar') {
+      const over = (prop: string) => effectiveOverride(panel.overrides, el.gid, prop)?.value
+      // 误差棒画的是误差线自己的颜色；整条改色（`color`）会把它一起改掉
+      const paint = el.role === 'errorbar' ? (over('ecolor') ?? over('color') ?? v('ecolor') ?? v('color')) : (v('color') ?? v('edgecolor'))
+      const color = firstPaint(paint)
+      const style = String(v('linestyle') ?? '-')
+      const stroked = v('linewidth') !== 0 && (el.role === 'errorbar' || hasStroke(style))
+      g = color && stroked ? { line: { color, style, width: 1.5 }, ...alpha } : undefined
+    } else if (el.role !== 'scatter') {
+      const bars = el.role === 'bar_series' ? manifest.elements.filter((e) => e.gid.startsWith(`${el.gid}.bar_`)) : []
+      const reads = bars.length
+        ? bars.map((bar): Read => {
+            const own = sampleValues(bar.gid, manifest, panel)
+            // 整组改的值盖住没有单独改过的柱子
+            const read: Read = (prop) => {
+              const group = !effectiveOverride(panel.overrides, bar.gid, prop) && effectiveOverride(panel.overrides, el.gid, prop)
+              return group ? group.value : own(prop)
+            }
+            return (prop) => (shown(panel, bar, read) ? read(prop) : undefined)
+          })
+        : shown(panel, el, v) ? [v] : []
+      const patch = reads.map(patchOf).find(Boolean)
+      g = patch ? { patch, ...alpha } : undefined
     }
   }
   return g && (g.line || g.marker || g.patch) ? JSON.stringify([el.role, g]) : undefined
@@ -58,7 +110,7 @@ export const SeriesSwatch = memo(function SeriesSwatch({ swatch }: { swatch: str
           )}
           {g.marker && (
             <g transform={g.line ? 'translate(4.4 4.4) scale(.6)' : 'translate(2 2)'}>
-              <GlyphMark marker={g.marker} fallback={<circle cx={6} cy={6} r={3} fill={g.marker.paints[0]?.[0]} />} />
+              <GlyphMark marker={g.marker} />
             </g>
           )}
           {g.patch &&

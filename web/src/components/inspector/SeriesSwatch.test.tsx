@@ -36,3 +36,66 @@ describe('系列小样', () => {
     expect(key(el('scatter', {}))).toBeUndefined()
   })
 })
+
+describe('小样说的必须是图上真有的', () => {
+  const marker = (kind: string, paints = [['#111111', '#111111']]) => ({ shape: kind === 'named' ? { kind, name: 'o' } : { kind }, paints })
+  const none = (e: ManifestElement, o: object[] = []) => expect(key(e, o)).toBeUndefined()
+
+  it('误差棒用误差线自己的颜色，改了还没重画也立刻跟', () => {
+    const bar = () => el('errorbar', { color: '#111111', ecolor: '#ff0000' })
+    expect(key(bar())).toContain('#ff0000')
+    expect(key(bar())).not.toContain('#111111')
+    expect(key(bar(), [{ gid: 'g', prop: 'ecolor', value: '#00ff00' }])).toContain('#00ff00')
+    // 整条改色会连误差线一起改
+    expect(key(bar(), [{ gid: 'g', prop: 'color', value: '#0000ff' }])).toContain('#0000ff')
+    expect(key(el('errorbar', { color: '#111111' }))).toContain('#111111')
+  })
+
+  it('线宽 0 不画线：没别的可画就退回角色图标，有标记只画标记', () => {
+    none(el('line', { color: '#111111', linestyle: '-', linewidth: 0 }))
+    none(el('errorbar', { color: '#111111', linewidth: 0 }))
+    none(el('line', { color: '#111111', linestyle: 'None' }))
+    const glyph = { line: { color: '#111111', style: '-', width: 1.5 }, marker: marker('named') }
+    const k = key(el('line', { color: '#111111', linestyle: '-', linewidth: 1.5 }, { glyph }), [{ gid: 'g', prop: 'linewidth', value: 0 }])!
+    expect(JSON.parse(k)[1].line).toBeUndefined()
+    expect(JSON.parse(k)[1].marker).toBeDefined()
+    none(el('line', { color: '#111111', linestyle: '-', linewidth: 1.5 }, { glyph: { line: glyph.line } }), [{ gid: 'g', prop: 'linewidth', value: 0 }])
+  })
+
+  it('认不出的散点形状不画成圆点', () => {
+    for (const kind of ['multiple', 'too_complex', 'none']) none(el('scatter', {}, { glyph: { marker: marker(kind) } }))
+    expect(key(el('scatter', {}, { glyph: { marker: marker('named') } }))).toBeDefined()
+    // 引擎没给 glyph 的散点不拿柱子冒充
+    none(el('scatter', { facecolor: '#111111' }))
+  })
+
+  it('看不见的系列没有小样', () => {
+    none(el('line', { color: '#111111', linestyle: '-', visible: false }))
+    none(el('line', { color: '#111111', linestyle: '-' }), [{ gid: 'g', prop: 'visible', value: false }])
+    none(el('line', { color: '#111111', linestyle: '-', alpha: 0 }))
+    none(el('scatter', { alpha: 0 }, { glyph: { marker: marker('named') } }))
+    none(el('scatter', { visible: false }, { glyph: { marker: marker('named') } }))
+    none(el('scatter', {}, { glyph: { marker: marker('named', [['none', 'none']]) } }))
+    none(el('line', { color: 'none', linestyle: '-' }))
+  })
+
+  it('空心、边线宽 0、fill 关着的色块照实说', () => {
+    const patch = (values: Record<string, unknown>) => JSON.parse(key(el('bar', values))!)[1].patch
+    expect(patch({ facecolor: 'none', edgecolor: '#111111', linewidth: 1 })).toEqual({ face: 'none', edge: '#111111' })
+    expect(patch({ facecolor: '#222222', edgecolor: '#111111', linewidth: 0 })).toEqual({ face: '#222222', edge: 'none' })
+    none(el('bar', { facecolor: 'none', edgecolor: '#111111', linewidth: 0 }))
+    none(el('fill', { facecolor: '#222222', fill: false, edgecolor: 'none' }))
+    const dots = key(el('scatter', { linewidth: 0 }, { glyph: { marker: marker('named', [['none', '#111111']]) } }))
+    expect(dots).toBeUndefined()
+  })
+
+  it('柱形系列从第一根真画得出来的柱子取样', () => {
+    const series = el('bar_series', { facecolor: '#aaaaaa', edgecolor: '#000000', linewidth: 0, visible: false }, { gid: 's' })
+    ;(series.editable.find((f) => f.prop === 'visible') as { mixed?: boolean }).mixed = true
+    const bar = (i: number, values: Record<string, unknown>) => el('bar', values, { gid: `s.bar_${i}` })
+    const k = seriesSwatchKey({ id: 'p', type: 'panel', overrides: [] } as unknown as PanelObject, series, {
+      elements: [series, bar(0, { facecolor: '#aaaaaa', visible: false }), bar(1, { facecolor: '#bbbbbb', edgecolor: '#000000', linewidth: 0, visible: true })],
+    } as unknown as Manifest)!
+    expect(JSON.parse(k)[1].patch).toEqual({ face: '#bbbbbb', edge: 'none' })
+  })
+})
