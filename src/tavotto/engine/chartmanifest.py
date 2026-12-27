@@ -681,6 +681,18 @@ def _anchor_source_ticks(axis, clearance):
         _shift_tick_labels(axis, shift)
 
 
+def _anchor_baselines(axis, below_pt):
+    """横轴刻度文字的基线统一放在坐标框下缘之下固定距离处，不随各自的字形高低。"""
+    from matplotlib.transforms import ScaledTranslation
+
+    axis.get_majorticklabels()
+    spine = axis.axes.get_xaxis_transform(which="tick1")
+    shift = ScaledTranslation(0, -below_pt / 72, axis.axes.figure.dpi_scale_trans)
+    for tick in axis.get_major_ticks():
+        tick.label1.set(va="baseline")
+        tick.label1.set_transform(spine + shift)
+
+
 def _shift_tick_labels(axis, shift):
     """来源页面单独挪过刻度文字；量按字号走，斜排的文字一样挪。
 
@@ -1935,7 +1947,7 @@ def render_scaffold(
     for axis, unit in date_tick_units:
         _anchor_date_ticks(axis, unit, tick_geometries[axis]["length_scale"])
     for axis, clearance in tick_clearances:
-        if clearance.get("anchor") in ("source", "shift"):
+        if clearance.get("anchor") in ("source", "shift", "baseline"):
             continue  # 次刻度臂长定下来之后再摆。
         if clearance.get("anchor") == "auto":
             _anchor_bottom_ticks(axis, clearance)
@@ -1982,6 +1994,8 @@ def render_scaffold(
     for axis, clearance in tick_clearances:
         if clearance.get("anchor") == "source":
             _anchor_source_ticks(axis, clearance)
+        elif clearance.get("anchor") == "baseline":
+            _anchor_baselines(axis, clearance["below_pt"])
         elif clearance.get("anchor") == "shift":
             _shift_tick_labels(axis, clearance["shift_em"])
     for line, label in guide_labels:

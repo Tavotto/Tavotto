@@ -195,6 +195,8 @@ export interface ChartAxes {
   /** Frame sides drawn clipped to the plot area, so only their inner half shows. */
   clipped_spines?: ('left' | 'right' | 'top' | 'bottom')[]
   /** Spines painted over the data in this order, each followed by its own tick marks. */
+  /** Distance from the frame's bottom to the one baseline of the X tick labels. */
+  tick_label_baseline?: { x: number }
   /** The lines from the x ticks lie over those from the y ticks where they cross. */
   grid_x_over_y?: true
   axis_paint?: { side: 'left' | 'right' | 'top' | 'bottom'; cap: 'butt' | 'round' | 'projecting' }[]
@@ -1081,6 +1083,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || !painted.every(entry => keysAllowed(entry, contract.AXIS_PAINT_KEYS)
           && oneOf(contract.SPINE_SIDE_VALUES, entry.side) && oneOf(contract.LINE_CAP_VALUES, entry.cap))
         || new Set(painted.map(entry => entry.side)).size !== painted.length) return invalid()
+    }
+    if ('tick_label_baseline' in ax) {
+      const below = ax.tick_label_baseline
+      if (!keysAllowed(below, ['x']) || oneOf(['polar', 'ternary'], ax.kind)
+        || !isFiniteNumber(below.x) || below.x < 0) return invalid()
     }
     if ('tick_label_shift' in ax) {
       const shifts = ax.tick_label_shift

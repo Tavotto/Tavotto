@@ -1542,6 +1542,16 @@ def _radial_and_xy_cases(binding):
         model["axes"][0].update(clipped_spines=["left"], **changes)
         yield case("clipped-spines-" + name, model, "chart_model_invalid", binding)
 
+    for name, below, verdict in (
+        ("ok", {"x": 11.0}, "ok"),
+        ("negative", {"x": -1.0}, "chart_model_invalid"),
+        ("y", {"y": 1.0}, "chart_model_invalid"),
+        ("missing", {}, "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0]["tick_label_baseline"] = below
+        yield case("tick-label-baseline-" + name, model, verdict, binding)
+
     for name, value, verdict in (("ok", True, "ok"), ("false", False, "chart_model_invalid")):
         model = base_model()
         model["axes"][0]["grid_x_over_y"] = value

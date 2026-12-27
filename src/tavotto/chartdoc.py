@@ -26,6 +26,7 @@ import functools
 import hashlib
 import itertools
 import json
+import logging
 import math
 import os
 import tempfile
@@ -33,6 +34,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from . import chartrender
+
+_log = logging.getLogger(__name__)
 
 FORMAT = "tavotto.chart-document"
 VERSION = 1
@@ -303,6 +306,24 @@ def _save(document: dict, doc_path) -> None:
     )
 
 
+class _Unexpected(ChartDocError):
+    def __init__(self, reason_code: str):
+        super().__init__(reason_code)
+        self.reason_code, self.params = reason_code, {}
+
+
+@contextlib.contextmanager
+def _adapting(reason_code: str):
+    """适配器里没料到的异常换成稳定代码，原异常进日志；适配器自己的拒绝原样放行。"""
+    try:
+        yield
+    except Exception as exc:
+        if getattr(exc, "reason_code", ""):
+            raise
+        _log.exception("chart adapter failed: %s", reason_code)
+        raise _Unexpected(reason_code) from exc
+
+
 def _answer(action) -> dict:
     """产品各层的拒绝都带着说明抛异常；这里统一成 {ok, reason}。"""
     try:
@@ -317,9 +338,12 @@ def _answer(action) -> dict:
 def open_source(source_path, doc_out) -> dict:
     def action():
         kind = _SUFFIX_KINDS.get(Path(source_path).suffix.lower())
-        parts = _adapter(kind).open_source(Path(source_path), engine_identity())
-        document = new_document(kind, source_path, parts)
-        _checked(document)
+        adapter, engine = _adapter(kind), engine_identity()
+        Path(source_path).stat()  # a missing file is not the adapter's failure
+        with _adapting("chart_open_failed"):
+            parts = adapter.open_source(Path(source_path), engine)
+            document = new_document(kind, source_path, parts)
+            _checked(document)
         _save(document, doc_out)
         return {"notices": parts.get("notices", [])}
 
@@ -531,7 +555,8 @@ def write_copy(doc_path, out_path) -> dict:
             )
         with tempfile.TemporaryDirectory(dir=out.parent) as folder:
             staged = Path(folder) / out.name
-            adapter.write(document, records, staged)
+            with _adapting("chart_write_failed"):
+                adapter.write(document, records, staged)
             os.replace(staged, out)
 
     return {**_answer(action), "records": records}

@@ -317,19 +317,35 @@ def _merged(strokes: list) -> list:
 def background(svg: str, panel) -> str:
     """The colour filling the plotting area (white when nothing fills it)."""
     color = "#FFFFFF"
-    for node in ET.fromstring(svg.encode("utf-8")).iter():
+    root = ET.fromstring(svg.encode("utf-8"))
+    unsaid, hidden = _default_fill(root), _defined(root)
+    for node in root.iter():
+        if node in hidden:
+            continue
         if node.tag not in (_SVG + "rect", _SVG + "path"):
             continue
-        fill, box = _style(node, "fill"), _box(node)
+        fill, box = _fill(node, unsaid), _box(node)
         if fill and fill != "NONE" and box and max(abs(a - b) for a, b in zip(box, panel)) < 0.5:
             color = fill
     return color
 
 
-def landmarks(svg: str, legend_left: float, fills) -> dict:
+def _holds(box, panel) -> bool:
+    return all(a <= b + TOLERANCE_PT for a, b in zip(box[:2], panel[:2])) and all(
+        a >= b - TOLERANCE_PT for a, b in zip(box[2:], panel[2:])
+    )
+
+
+def _plain(text):
+    """Text that shows as written: R reads no math between dollar signs, matplotlib does."""
+    return text and text.replace("$", r"\$")
+
+
+def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
     """Where the texts and legend keys of one drawing sit (top-left origin, pt)."""
     root = ET.fromstring(svg.encode("utf-8"))
     texts, keys, bars = [], {}, []
+    hidden, unsaid = _defined(root), _default_fill(root)
     for node in root.iter():
         if node.tag == _SVG + "text":
             at = re.search(r"translate\(([-\d.]+)[ ,]+([-\d.]+)\)", node.get("transform", ""))
@@ -350,22 +366,18 @@ def landmarks(svg: str, legend_left: float, fills) -> dict:
                     color=fill[1].upper() if fill else "#000000",
                 )
             )
-        elif node.tag in (_SVG + "rect", _SVG + "path"):
-            fill = re.search(r"fill: *(#[0-9a-fA-F]{6})", node.get("style", ""))
-            if not fill or fill[1].upper() not in fills:
+        elif node.tag in (_SVG + "rect", _SVG + "path") and node not in hidden:
+            fill = _fill(node, unsaid)
+            if fill not in fills or not (box := _box(node)):
                 continue
-            if node.tag == _SVG + "rect":
-                x0, y0 = float(node.get("x")), float(node.get("y"))
-                x1, y1 = x0 + float(node.get("width")), y0 + float(node.get("height"))
-            else:
-                values = _numbers(node.get("d", ""))
-                x0, x1 = min(values[0::2]), max(values[0::2])
-                y0, y1 = min(values[1::2]), max(values[1::2])
+            x0, y0, x1, y1 = box
             if x0 >= legend_left:
-                keys[fill[1].upper()] = (x0, y0, x1, y1)
-            else:
+                # a background of the same colour is always the larger box
+                if fill not in keys or x1 - x0 <= keys[fill][2] - keys[fill][0]:
+                    keys[fill] = box
+            elif not (panel and _holds(box, panel)):  # the page and the panel are no bars
                 edge = _style(node, "stroke") or _default_stroke(root)
-                bars.append((fill[1].upper(), x0, y0, x1, y1, edge if edge != "NONE" else None))
+                bars.append((fill, x0, y0, x1, y1, edge if edge != "NONE" else None))
     return dict(texts=texts, keys=keys, bars=sorted(bars))
 
 
@@ -391,6 +403,8 @@ def _legend_rows(marks: dict, box: dict, facts: dict):
     """
     cell_w = facts["legend_key"]["width"]
     rows = []
+    # Two keys of one colour cannot be told apart, so neither can their labels.
+    _need(len(set(facts["fills"])) == len(facts["fills"]), "r_legend_colours_repeated")
     for level, color in enumerate(facts["fills"], 1):
         _need(color in marks["keys"], "r_legend_unrecognised")
         # R grows a key to the height of a taller label; the colour box sits the
@@ -426,6 +440,7 @@ def _paint(svg: str, left: float) -> list:
     """
     root = ET.fromstring(svg.encode("utf-8"))
     default, hidden = _default_stroke(root), _defined(root)
+    unsaid = _default_fill(root)
     found = []
     for node in root.iter():
         if node in hidden or node.tag not in (_SVG + "rect", _SVG + "path"):
@@ -433,7 +448,7 @@ def _paint(svg: str, left: float) -> list:
         box = _box(node)
         if not box or box[0] < left:
             continue
-        fill, stroke = _style(node, "fill"), _style(node, "stroke") or default
+        fill, stroke = _fill(node, unsaid), _style(node, "stroke") or default
         fill = "" if fill in (None, "NONE", "#FFFFFF") else fill
         stroke = "" if stroke in (None, "NONE") else stroke
         if fill or stroke:
@@ -458,14 +473,16 @@ def build(facts: dict, source: str) -> dict:
     legend_left = legend["x0"] - 0.5 if legend else float("inf")
     marks = landmarks(source, legend_left, set(facts["fills"]))
     colors = set(facts["fills"]) | {b["fill"] for b in facts["bars"] if b.get("fill")}
-    drawn = landmarks(source, legend_left, colors)["bars"]
+    drawn = landmarks(source, legend_left, colors, _corners(panel))["bars"]
     family = next((m["family"] for m in marks["texts"] if m["family"]), None)
     _need(len({m["family"] for m in marks["texts"]}) <= 1, "r_mixed_fonts")
     rect = [panel["x0"], panel["y0"], panel["x1"] - panel["x0"], panel["y1"] - panel["y0"]]
     positions, categories = facts["positions"], facts["category_labels"]
 
-    named = {"x": [{"value": v, "label": t} for v, t in zip(positions, categories)]}
-    named["y"] = [{"value": v, "label": t} for v, t in zip(facts["y_major"], facts["y_labels"])]
+    named = {"x": [{"value": v, "label": _plain(t)} for v, t in zip(positions, categories)]}
+    named["y"] = [
+        {"value": v, "label": _plain(t)} for v, t in zip(facts["y_major"], facts["y_labels"])
+    ]
     axes = dict(
         id="panel",
         rect=rect,
@@ -476,8 +493,8 @@ def build(facts: dict, source: str) -> dict:
         yscale="linear",
         invert_x=False,
         invert_y=False,
-        xlabel=facts["xlabel"],
-        ylabel=facts["ylabel"],
+        xlabel=_plain(facts["xlabel"]),
+        ylabel=_plain(facts["ylabel"]),
         named_ticks=named,
         data_on_top=True,
         grid_x_over_y=True,
@@ -561,7 +578,7 @@ def build(facts: dict, source: str) -> dict:
     if levels:
         _need(legend and facts["legend_key"], "r_legend_unrecognised")
         for row in _legend_rows(marks, legend, facts)[1]:
-            names[row["level"] - 1] = row["text"]["text"] if row["text"] else ""
+            names[row["level"] - 1] = _plain(row["text"]["text"]) if row["text"] else ""
     columns, metadata, series = {}, {}, []
     for index, color in enumerate(facts["fills"], 1):
         bars = sorted((b for b in facts["bars"] if b["level"] == index), key=lambda b: b["x"])
@@ -662,7 +679,7 @@ def build(facts: dict, source: str) -> dict:
         if title:
             put(
                 "axes_0.legend",
-                title=title["text"],
+                title=_plain(title["text"]),
                 title_fontsize=facts["text"]["legend_title"]["size"],
             )
             targets["legend_title"] = title
@@ -709,6 +726,9 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
     targets, axes = result["targets"], result["axes"][0]
     pad = axes.setdefault("tick_label_pad", {"x": 3.0, "y": 3.0})
     titles = {"title_x": "xlabel_tick_clearance", "title_y": "left_ylabel_layout"}
+    # R puts all category labels on one baseline, whatever characters each one has.
+    below = targets["tick_x"][0]["y"] - found["panel"]["y1"]
+    axes["tick_label_baseline"] = {"x": round(below, 3)}
     for name, key in titles.items():
         if name in targets:
             axes[key] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
@@ -726,8 +746,7 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
             _need(same, "r_render_missing_text", text=target["text"])
             return min(same, key=lambda m: abs(m["x"] - target["x"]) + abs(m["y"] - target["y"]))
 
-        first_x, first_y = targets["tick_x"][0], targets["tick_y"][0]
-        pad["x"] += first_x["y"] - ours(first_x)["y"]
+        first_y = targets["tick_y"][0]
         pad["y"] += ours(first_y)["x"] - first_y["x"]
         shift[1] += (ours(first_y)["y"] - first_y["y"]) / first_y["size"]
         for name, key in titles.items():
@@ -811,7 +830,7 @@ def verify(found: dict, svg: str) -> list[dict]:
         if not got or max(abs(a - b) for a, b in zip(got, box)) > TOLERANCE_PT:
             wrong.append(_diff("legend_key", color=color))
     bars = found["source_bars"]
-    got = landmarks(svg, left, {b[0] for b in bars})["bars"]
+    got = landmarks(svg, left, {b[0] for b in bars}, _corners(found["panel"]))["bars"]
     if len(got) != len(bars) or any(
         (a[0], a[5]) != (b[0], b[5])
         or max(abs(x - y) for x, y in zip(a[1:5], b[1:5])) > TOLERANCE_PT

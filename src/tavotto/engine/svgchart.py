@@ -83,6 +83,10 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
                 # 对边单独设样式的刻度画在子坐标轴上。
                 result += [(getattr(c, dim + "axis"), source) for c in axes[key].child_axes]
                 continue
+            if dim == "x" and "tick_label_baseline" in cfg:
+                below = cfg["tick_label_baseline"]["x"]
+                result.append((axis, {"anchor": "baseline", "below_pt": below}))
+                continue
             if isinstance(pad, dict):
                 # 旋转坐标轴的间距只沿边的法线走，不能换成屏幕竖直方向的摆法。
                 if "rotation" in cfg and "anchor" in pad and chartlooks.applies("rotated_layers"):

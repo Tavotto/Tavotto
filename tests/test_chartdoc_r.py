@@ -372,3 +372,69 @@ def test_square_tick_ends_are_refused(tmp_path):
     ticks = 'axis.ticks = element_line(linewidth = 2, lineend = "square")'
     result = chartdoc.open_source(_script(tmp_path, f" + theme({ticks})"), tmp_path / "d.json")
     assert not result["ok"] and '"paint"' in _said(result), result
+
+
+def _fills(first, second):
+    return f' + scale_fill_manual(values = c("{first}", "{second}"))'
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        _fills("#FF0000", "white"),
+        _fills("white", "#FF0000") + " + theme_bw()",
+        _fills("#FF0000", "white") + " + theme_classic()",
+        _fills("#FF0000", "black"),
+        _fills("black", "#000001") + " + theme_classic()",
+        _fills("black", "white") + ' + theme(panel.background = element_rect(fill = "black"))',
+    ],
+)
+def test_opens_white_and_black_bars(tmp_path, extra):
+    _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+
+
+def test_two_groups_of_one_colour_are_named_as_such(tmp_path):
+    extra = _fills("white", "#FFFFFF")
+    result = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
+    assert result["code"] == "r_legend_colours_repeated", result
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ' + xlab("cost $a$ x") + labs(fill = "{x}$_{i}$")',
+        ' + scale_fill_discrete(labels = c("cost $a$ x", "a $ b"))',
+        ' + scale_x_discrete(labels = c("$a$", "{x}$_{i}$", "C"))',
+    ],
+)
+def test_dollar_signs_show_as_r_writes_them(tmp_path, extra):
+    # Opening compares each text with R's, so math typesetting would be refused.
+    _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+
+
+@pytest.mark.parametrize(
+    "labels",
+    [("A", "对照组", "C"), ("浓度 (mg/L) 对照", "B", "C"), ("gyp", "对照 A", "ok 🔬")],
+)
+def test_category_labels_share_one_baseline_whatever_their_characters(tmp_path, labels):
+    written = ", ".join(json.dumps(t, ensure_ascii=False) for t in labels)
+    extra = f" + scale_x_discrete(labels = c({written}))"
+    _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+
+
+@pytest.mark.parametrize("step", ["draft", "calibrate", "verify", "_parts"])
+def test_an_unforeseen_failure_gives_a_stable_code_and_logs_the_error(
+    tmp_path, monkeypatch, caplog, step
+):
+    def broken(*args, **kwargs):
+        raise AttributeError("internal detail")
+
+    monkeypatch.setattr(chartdoc_r, step, broken)
+    result = chartdoc.open_source(_script(tmp_path), tmp_path / "d.json")
+    assert result == {
+        "ok": False,
+        "reason": "chart_open_failed",
+        "code": "chart_open_failed",
+        "params": {},
+    }
+    assert "internal detail" in caplog.text
