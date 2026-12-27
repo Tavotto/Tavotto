@@ -3302,7 +3302,7 @@ def _indexed_trace(s, xi, yi):
         return None
     ordered = (
         not gap
-        and len(xs) >= LOGGED_MIN_X
+        and len(xs) >= MIN_X_TREND
         and (all(a < b for a, b in zip(xs, xs[1:])) or all(a > b for a, b in zip(xs, xs[1:])))
     )
     return ordered, (min(xs), max(xs)), (min(ys), max(ys))
