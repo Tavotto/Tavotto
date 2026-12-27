@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import zipfile
 from types import SimpleNamespace
 
 import pytest
@@ -19,9 +20,11 @@ from tavotto.engine import (
     ai_data_roles as roles,
     ai_data_service as svc,
     config,
+    datalink,
 )
 from tavotto.engine.agent_runner import loop
 from tests.test_ai_data_bins import profiles
+from tests.test_ai_data_profile import make_xlsx
 from tests.test_ai_data_xlsx_layers import book
 
 #: 分箱表正文行首的格子：读法把它们转置成列名
@@ -208,3 +211,141 @@ def test_the_panel_shows_real_names_while_the_history_keeps_neutral_ones(binned)
 def test_a_neutral_name_that_is_part_of_the_original_is_not_mapped_back():
     names = {("cell", "A (n = 31)", "A"), ("column", "Readings 1 · x", "Readings 1 · row 1")}
     assert adf.shown_names(names) == {"Readings 1 · row 1": "Readings 1 · x"}
+
+
+def _second_sheet(root):
+    """第一张是说明页，分箱表在第二张。"""
+    path = make_xlsx(root / "t.xlsx", {"Notes": [["Read me"]], "Raw": profiles()})
+    with zipfile.ZipFile(path) as z:
+        members = {i.filename: z.read(i.filename) for i in z.infolist()}
+    name = "xl/worksheets/sheet2.xml"
+    merged = '<mergeCells count="2"><mergeCell ref="B1:D1"/><mergeCell ref="B9:G9"/></mergeCells>'
+    members[name] = members[name].replace(b"</worksheet>", merged.encode() + b"</worksheet>")
+    with zipfile.ZipFile(path, "w") as z:
+        for member, data in members.items():
+            z.writestr(member, data)
+
+
+def _replies(root, **args):
+    """外部 agent 与内置 AI 两路出备选的回话。"""
+    reply = svc.propose(root, folder=None, render="lazy", understand=False, **args)
+    assert reply["kind"] == "candidates", reply
+    hooks = svc.agent_hooks(root, state=svc.AgentState())
+    said = {k: v for k, v in {**args.get("answers", {}), **args}.items() if k == "table"}
+    return json.dumps(reply, ensure_ascii=False), hooks.propose(said).text
+
+
+@pytest.mark.parametrize("case", ["second-sheet", "linked-folder", "beyond-the-scan"])
+def test_the_names_come_from_the_table_that_was_actually_read(tmp_path, case):
+    root = tmp_path / "proj"
+    root.mkdir()
+    if case == "second-sheet":
+        _second_sheet(root)
+        args = {"table": "t.xlsx"}
+    elif case == "linked-folder":
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        book(outside, profiles(), ["B1:D1", "B9:G9"])
+        datalink.link(root, str(outside))
+        args = {"table": "@data/t.xlsx"}
+    else:
+        _beyond_the_scan(root)
+        args = {"answers": {"table": "zz.xlsx"}}
+    for text in _replies(root, **args):
+        assert not _leaked(text) and "row 1" in text, text[:900]
+
+
+def _beyond_the_scan(root):
+    """分箱表排在扫描清单的上限之外，只能靠点名读到。"""
+    for i in range(adf.MAX_PROFILE_TABLES + 1):
+        (root / f"a{i:02}.csv").write_text("x,y\n1,2\n2,3\n3,5\n", encoding="utf-8")
+    book(root, profiles(), ["B1:D1", "B9:G9"], name="zz.xlsx")
+
+
+@pytest.mark.parametrize("case", ["second-sheet", "beyond-the-scan"])
+def test_neutral_answers_pick_the_columns_of_the_table_that_was_read(tmp_path, case):
+    root = tmp_path / "proj"
+    root.mkdir()
+    y = ["Readings 1 · row 3", "Readings 1 · row 4"]
+    answers = {"x": "Diameter (nm)", "y": y}
+    if case == "second-sheet":
+        _second_sheet(root)
+        args = {"table": "t.xlsx", "answers": answers}
+    else:
+        _beyond_the_scan(root)
+        args = {"answers": {"table": "zz.xlsx", **answers}}
+    reply = svc.propose(root, folder=None, render="lazy", understand=False, **args)
+    assert reply["kind"] == "candidates" and reply["roles"]["y"] == y, reply.get("roles")
+    assert not _leaked(json.dumps(reply, ensure_ascii=False))
+    if case == "second-sheet":
+        state = svc.AgentState()
+        said = svc.agent_hooks(root, state=state).propose({"table": "t.xlsx", **answers}).text
+        assert not _leaked(said) and "row 3" in said, said
+        assert state.handoff.picks["y"] == ["Readings 1 · B before", "Readings 1 · B after"]
+
+
+def test_a_repeated_request_still_sends_no_row_name(binned):
+    root, path, _summary = binned
+    for _ in range(2):
+        reply = svc.propose(
+            root, folder=None, table=path.name, render="lazy", understand=False,
+            client_request_id="same",
+        )  # fmt: skip
+        text = json.dumps(reply, ensure_ascii=False)
+        assert not _leaked(text) and "row 1" in text, text[:900]
+
+
+@pytest.mark.parametrize("kind", ["kinetic", "reported", "treatment_rows"])
+def test_labels_composed_from_data_rows_are_not_in_any_request(tmp_path, kind):
+    from tests.test_ai_data_kinetic_sections import measurements
+    from tests.test_ai_data_measured_sections import treatments
+    from tests.test_ai_data_reports import reported
+
+    root = tmp_path / "proj"
+    root.mkdir()
+    rows, region, hidden = {
+        "kinetic": ([*measurements(23), [], *measurements(37)], "A1:G17", ("= 23", "= 37")),
+        "reported": (reported(), "A1:B5", ("(n = 31)", "(n = 42)")),
+        "treatment_rows": (treatments(), None, ("Drug (mg) = 2", "Drug (mg) = 4")),
+    }[kind]
+    path = book(root, rows)
+    summary = adf.inspect_data_source(path, "Raw", v2=True, region=region)
+    assert summary.sections == kind
+    assert [w for w in hidden if w in str(summary.rows)] == list(hidden)  # 本机照用原文
+    request = roles.build_request(adf.TableEntry(path.name, "Raw", False, summary), summary, None)
+    reply = svc.propose(
+        root, folder=None, table=path.name, sheet="Raw", region=region,
+        render="lazy", understand=False,
+    )  # fmt: skip
+    assert reply["kind"] == "candidates", reply
+    listed = svc.agent_hooks(root, state=svc.AgentState()).inspect(None).text
+    for text in ("".join(request), json.dumps(reply, ensure_ascii=False), listed):
+        assert not [w for w in hidden if w in text], text[:900]
+
+
+def test_a_placeholder_never_repeats_words_the_table_already_has():
+    header = ["Bin", "row 1 size", "Readings 1 · A", "Readings 1 · row 1"]
+    body = [["level 1", "", "", ""]]
+    columns, _ = adf.derived_neutral("intervals", header, body)
+    assert not [new for new in columns.values() if new in header]
+    _, cells = adf.derived_neutral("treatment_rows", ["g", "v"], [["level 1", 1], ["a = 2", 2]])
+    assert cells == {"a = 2": "level 2"}
+
+
+def test_a_placeholder_that_fits_two_tables_has_to_be_picked_again(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    other = [[c.replace("A ", "C ") if isinstance(c, str) else c for c in r] for r in profiles()]
+    book(root, profiles(), ["B1:D1", "B9:G9"], name="a.xlsx")
+    book(root, other, ["B1:D1", "B9:G9"], name="b.xlsx")
+    y = ["Readings 1 · row 1"]
+    with pytest.raises(prop.ProposeError) as hit:
+        svc.propose(root, folder=None, render="lazy", understand=False, answers={"y": y})
+    assert hit.value.detail == prop.NAMES_UNRESOLVED
+    said = svc.agent_hooks(root, state=svc.AgentState()).propose({"y": y})
+    assert not said.ok and "Call again with `table`" in said.text
+    reply = svc.propose(
+        root, folder=None, table="b.xlsx", render="lazy", understand=False,
+        answers={"x": "Diameter (nm)", "y": y},
+    )  # fmt: skip
+    assert reply["kind"] == "candidates" and reply["roles"]["y"] == y

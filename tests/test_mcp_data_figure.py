@@ -409,3 +409,33 @@ def test_commit_reply_carries_no_body_row_name(tmp_path, monkeypatch):
     out = _call(srv, "tavotto_data_commit", args)["structuredContent"]
     assert out["ok"], out
     assert out["fits"] == [{"series": "Readings 1 · row 1"}]
+
+
+def test_commit_reply_names_no_measured_condition_in_its_fits(tmp_path):
+    """按初始浓度分组的动力学表：真实提交算出的拟合带组名，组名里是数据行的值。"""
+    from tests.test_ai_data_kinetic_sections import measurements
+    from tests.test_ai_data_xlsx_layers import book
+
+    project = tmp_path / "work" / "proj"
+    project.mkdir(parents=True)
+    book(project, [*measurements(137.25), [], *measurements(211.5)])
+    srv = _srv()
+    proposed = _call(
+        srv,
+        "tavotto_data_propose",
+        {
+            "project_path": str(project),
+            "table": "t.xlsx",
+            "reading": {"region": "A1:G17"},
+            "include_thumbnails": False,
+        },
+    )["structuredContent"]
+    assert "session" in proposed, proposed
+    assert "137.25" not in json.dumps(proposed, ensure_ascii=False)
+    replies = []
+    for item in proposed["items"]:
+        args = {"project_path": str(project), "session": proposed["session"], "id": item["id"]}
+        replies.append(_call(srv, "tavotto_data_commit", args)["structuredContent"])
+    text = json.dumps(replies, ensure_ascii=False)
+    assert any(r.get("fits") for r in replies), replies
+    assert "level 1" in text and "= 137.25" not in text and "= 211.5" not in text, text[:1500]

@@ -3909,6 +3909,17 @@ def record_names(columns: dict[str, str], cells: dict[str, str]) -> None:
         into.update(("cell", real, neutral) for real, neutral in cells.items())
 
 
+def names_of(summary) -> set:
+    """这份摘要记着的拼名，`recording_names` 同一种形状。"""
+    return {("column", real, neutral) for real, neutral in summary.neutral_columns.items()} | {
+        ("cell", real, neutral) for real, neutral in summary.neutral_cells.items()
+    }
+
+
+#: AI 回来的列名 / 组名长得像占位名
+NEUTRAL_NAME = re.compile(r"(?:^| · )(?:row|level) \d+$")
+
+
 def neutral_maps(names) -> tuple[dict[str, str], dict[str, str]]:
     """记下的那份 → `(列名映射, 单元格映射)`，方向是本机原文 → 中性名。"""
     return (
@@ -3932,17 +3943,26 @@ def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, 
     表头行、列名之上的标题行拼出的名字是列名，不在此列。`mode` 是 `measured_sections` 的读法名。"""
     columns: dict[str, str] = {}
     cells: dict[str, str] = {}
+    #: 表里已有的字样：中性名不许出现在任何一处里（本来就有「level 1」这一组时从 2 起），换回时才不会认错
+    taken = "\n".join([*header, *(str(c) for row in body for c in row)])
+    last: dict[str, int] = {}
+
+    def fresh(template: str) -> str:
+        k = last.get(template, 0) + 1
+        while template.format(k) in taken:
+            k += 1
+        last[template] = k
+        return template.format(k)
 
     def column_values(j: int, name: str, keep=None) -> None:
-        k = 0
         for value in dict.fromkeys(row[j] for row in body):
             if value and value not in cells and (keep is None or keep(value)):
-                k += 1
-                cells[value] = f"{name} {k}"
+                cells[value] = fresh(name + " {}")
 
     if mode == "intervals":  # `interval_profiles`：「段标题 · 数据行名」
-        for k, name in enumerate(header[2:], 1):
-            columns[name] = f"{name.partition(' · ')[0]} · row {k}"
+        for name in header[2:]:
+            title = name.partition(" · ")[0].replace("{", "{{").replace("}", "}}")
+            columns[name] = fresh(title + " · row {}")
     elif mode == "kinetic" and header[-1] == "Series":  # 「列名 = 条件值」
         column_values(len(header) - 1, "level")
     elif mode == "reported":  # 「组名 (n = 次数)」：次数是读出来的
