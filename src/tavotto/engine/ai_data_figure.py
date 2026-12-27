@@ -5558,6 +5558,73 @@ def sample_profiles(table, numbers):
     return head, body, numbers[2:], tuple(units)
 
 
+def depth_profile(table, numbers):
+    """深度剖面。站点说明与列名分开，水样参照没有数值深度，ND 处保留原行和断点。"""
+    if not 4 <= len(table) <= 5000 or len(table[0]) != 2 or any(len(r) != 2 for r in table):
+        return None
+    start = 0
+    site = ""
+    if not table[0][1].strip() and len(table) >= 7:
+        # 一行站名、两对「说明项：值」。导出时重核站点，不把具体位置写进画图脚本。
+        if (
+            parse_cell(table[0][0])[0] != "text"
+            or not all(a.strip().endswith((":", "：")) and b.strip() for a, b in table[1:3])
+            or numbers[3] - numbers[0] != 3
+        ):
+            return None
+        import hashlib
+
+        start = 3
+        site = hashlib.sha256(repr(table[:start]).encode("utf8")).hexdigest()
+    x, y = [c.strip() for c in table[start]]
+    ns = numbers[start + 1 :]
+    if (
+        len(x) > 80
+        or len(y) > 80
+        or not re.fullmatch(r"(?i:(?:[a-z -]+ )?depth)\s*\((?:m|cm|mm|[µμu]m)\)", x)
+        or parse_cell(y)[0] != "text"
+        or y.casefold() == x.casefold()
+        or re.fullmatch(r"(?i:se|sem|sd|std|error|uncertainty|id|n|p[- ]?value)", y)
+        or ns[0] - numbers[start] not in (1, 2)
+        or ns[-1] - ns[0] + 1 != len(ns)
+    ):
+        return None
+    body = []
+    reference = ""
+    quantified = 0
+    last = None
+    missing = False
+    for position, reading in table[start + 1 :]:
+        kind, value = parse_cell(position)
+        if kind != "numeric":
+            label = position.strip()
+            if (
+                last is not None
+                or len(body) >= 2
+                or (reference and reference != label)
+                or not re.fullmatch(r"(?i)(?:bottom|surface|overlying) water", label)
+                or parse_cell(reading)[0] != "numeric"
+            ):
+                return None
+            reference = label
+            body.append(["", reading])
+            continue
+        if value < 0 or (last is not None and value <= last):
+            return None
+        last = value
+        if reading.strip() == "ND":
+            missing = True
+            body.append([position, ""])
+        elif parse_cell(reading)[0] == "numeric":
+            quantified += 1
+            body.append([position, reading])
+        else:
+            return None
+    if quantified < 3 or not (site or reference or missing):
+        return None
+    return [x, y], body, ns, (x, y, site, reference, "ND" if missing else "")
+
+
 def sparse_series(table, numbers):
     """一项测量的两列各有采样点，共用位置和单位。只在这样的选区把双短横线视为空位。"""
     if (
@@ -5655,6 +5722,8 @@ def panel_reading(table, numbers, merges, *, selected=False):
         return ("treatments", *found)
     elif found := reported_means(table, numbers):
         return ("reported", *found)
+    elif selected and (found := depth_profile(table, numbers)):
+        return ("depth_profile", *found)
     elif selected and (found := sparse_series(table, numbers)):
         return ("sparse_series", *found)
     elif selected and (found := treatment_rows(table, numbers, selected=True)):
@@ -6151,7 +6220,9 @@ def _summarize_book(
         mode, header, body, origins, details = sections
         # 区域清单要取表头上方的标题。转置后首行的来源正是区间标签行。
         line = (
-            origins[0]
+            nums[3 if details[2] else 0]
+            if mode == "depth_profile"
+            else origins[0]
             if mode == "intervals"
             else nums[1]
             if mode in ("bin_counts", "sparse_series")

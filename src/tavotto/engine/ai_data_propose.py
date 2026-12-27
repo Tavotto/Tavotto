@@ -1317,7 +1317,9 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
             if y in covered:
                 continue
             kind = adf.parse_cell(row[idx[y]])[0]
-            if kind == "text":
+            if kind == "text" or (
+                values.sections == "depth_profile" and y == values.columns[1] and kind == "empty"
+            ):
                 out.append(_unplotted(values, n, y, "not_a_number"))
                 break  # 每行只记一条：同一行多个 y 都是文字时记第一个，条数 = 行数（不是文字格数）
             elif kind != "numeric" and point_needs_y:

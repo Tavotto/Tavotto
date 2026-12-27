@@ -8193,7 +8193,26 @@ def _section_trends(profile, entry, confirmed, s):
     x, facet = s.columns[0], None
     recs = []
     quantities = {}
-    if s.sections == "sparse_series":
+    if s.sections == "depth_profile":
+        options = list(s.columns[1:])
+        quantities[tuple(options)] = options[0]
+        # 两个连续有值的位置之间才画线；每个观测都孤立时只画点。
+        measured = [bool(a and b) for a, b in s.rows]
+        connected = any(i and j for i, j in zip(measured, measured[1:]))
+        layers = [("points", "none", "main")]
+        if connected:
+            layers.append(("line", "none", "overlay"))
+        recs.append(
+            _recipe(
+                entry,
+                "line_points" if connected else "scatter",
+                "trend" if connected else "relationship",
+                layers,
+                options,
+                x=x,
+            )
+        )
+    elif s.sections == "sparse_series":
         options = list(s.columns[1:])
         quantities[tuple(options)] = s.section_details[0]
         recs.append(_recipe(entry, "scatter", "trend", [("points", "none", "main")], options, x=x))
@@ -8273,7 +8292,7 @@ def _section_views(profile, entry, confirmed, s, picks, hint, named) -> Candidat
         return _elapsed_distributions(profile, entry, confirmed, s)
     if s.sections in ("treatments", "reported"):
         return _summary_points(profile, entry, confirmed, s)
-    if s.sections in ("followup", "bin_counts", "intervals", "sparse_series"):
+    if s.sections in ("followup", "bin_counts", "intervals", "sparse_series", "depth_profile"):
         return _section_trends(profile, entry, confirmed, s)
     if s.sections in adf.GROUP_SECTIONS:
         return _section_comparisons(profile, entry, confirmed, s, picks)
