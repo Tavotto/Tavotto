@@ -1775,22 +1775,20 @@ def build_legend(ax, loc=None, outside=False, fontsize=None, ncol=None):
             fontsize=size,
             frameon=frame,
         )
-    # 分格图的格名（子图标题）也在坐标区正上方：图例从标题的上沿起摆。偏移按磅给，之后 `tight_layout` 改坐标区高度也不走样
-    anchor = {"bbox_to_anchor": (0.0, 1.02)}
+    # 分格图的格名（子图标题）也在坐标区正上方：图例从标题的上沿起摆。锚点仍写成坐标区分数（编辑器里图例位置照样能改）；
+    # 标题高度是固定的磅数，坐标区高度变了分数要重算（`seat_above_titles`）
+    y, rise = 1.02, None
     if ax.get_title():
         ax.figure.draw_without_rendering()
         rise = (ax.title.get_window_extent().y1 - ax.bbox.y1) / ax.figure.dpi + 2 / 72
-        from matplotlib.transforms import offset_copy
-
-        above = offset_copy(ax.transAxes, fig=ax.figure, y=rise, units="inches")
-        anchor = {"bbox_to_anchor": (0.0, 1.0), "bbox_transform": above}
+        y = 1.0 + rise * ax.figure.dpi / ax.bbox.height
     leg = None
     for cols in range(len(labels), 0, -1):
         leg = ax.legend(
             handles,
             labels,
             loc="lower left",
-            **anchor,
+            bbox_to_anchor=(0.0, y),
             borderaxespad=0.0,
             ncol=cols,
             fontsize=size,
@@ -1799,7 +1797,28 @@ def build_legend(ax, loc=None, outside=False, fontsize=None, ncol=None):
         ax.figure.draw_without_rendering()
         if leg.get_window_extent().width <= ax.bbox.width + 1:
             break
+    leg._tavotto_rise = rise
     return leg
+
+
+def seat_above_titles(fig):
+    """挪到子图标题之上的图例：按此刻的坐标区高度重写锚点。改了锚点要再排版，排版又改高度，收敛到不再动为止；最后一次只写锚点。"""
+    for again in (True, True, True, False):
+        fig.draw_without_rendering()
+        moved = False
+        for ax in fig.axes:
+            leg = ax.get_legend()
+            rise = getattr(leg, "_tavotto_rise", None)
+            if rise is None:
+                continue
+            y = 1.0 + rise * fig.dpi / ax.bbox.height
+            was = leg.get_bbox_to_anchor().transformed(ax.transAxes.inverted()).y0
+            if abs(y - was) > 1e-3:
+                leg.set_bbox_to_anchor((0.0, y))
+                moved = True
+        if not (moved and again):
+            return
+        fig.tight_layout()
 
 
 def plot_share(fig, ax):
@@ -2221,6 +2240,7 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
             fig.tight_layout()
         fit_vertical_labels(fig, max_width)
     if floor is None:
+        seat_above_titles(fig)
         return
 
     def roles():
@@ -2308,6 +2328,7 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
         fig.tight_layout()
         if all(ax.bbox.width <= was + 1 for ax, was in zip(narrow, before)):
             break
+    seat_above_titles(fig)
 
 
 def rank_more_cells(header, rows, x, ys, cats):
@@ -2566,6 +2587,7 @@ RUNTIME_FUNCTIONS = (
     pick_fonts,
     legend_hits_data,
     build_legend,
+    seat_above_titles,
     plot_share,
     relieve_legend,
     place_legends,
