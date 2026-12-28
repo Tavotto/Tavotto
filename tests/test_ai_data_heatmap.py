@@ -155,3 +155,41 @@ def test_matrix_data_keeps_rows_columns_and_raw_values():
     d = T.matrix_data(["g", "a", "b"], [["x", "1", "-2"], ["y", "3", "4"]], "g", ["a", "b"])
     assert d["names"] == ["x", "y"] and d["cols"] == ["a", "b"]
     assert d["z"] == [[1.0, -2.0], [3.0, 4.0]] and (d["lo"], d["hi"]) == (-2.0, 4.0)
+
+
+def _tall_matrix(nrows, ncols):
+    import random
+
+    rng = random.Random(1201)
+    return (
+        "\n".join(
+            ",".join(row)
+            for row in [
+                ["Feature", *[f"Sample_{j}" for j in range(ncols)]],
+                *[
+                    [f"Feature_{i}", *[str(round(rng.uniform(0.1, 0.8), 4)) for _ in range(ncols)]]
+                    for i in range(nrows)
+                ],
+            ]
+        )
+        + "\n"
+    )
+
+
+def test_tall_heatmap_keeps_every_cell_when_labels_are_spaced(project):
+    text = _tall_matrix(200, 40)
+    out = run(project, text, hint="heatmap")
+    assert codes(out)[0] == "heatmap"
+    v = out["items"][0]["values"]
+    assert v["x"] == "Feature" and len(v["y"]) == 40
+    header, *rows = [line.split(",") for line in text.splitlines()]
+    data = T.matrix_data(header, rows, v["x"], v["y"])
+    assert data["z"] == [[float(cell) for cell in r[1:]] for r in rows]
+    _m, client, _figs, _s = project
+    done = commit(client, out["session"], out["items"][0]["id"])
+    assert done.status_code == 200 and done.get_json()["data_check"] == "verified", done.get_json()
+
+
+@pytest.mark.parametrize("shape", [(201, 15), (100, 41)])
+def test_outsize_matrix_is_not_truncated(project, shape):
+    assert "heatmap" not in codes(run(project, _tall_matrix(*shape), hint="heatmap"))

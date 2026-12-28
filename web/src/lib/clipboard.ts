@@ -1,5 +1,6 @@
 import { looksLikeSvg } from './svgImport'
 import { pasteSvgText } from '@/store/svgImportActions'
+import { current } from 'immer'
 import { create } from 'zustand'
 import { msg, t as translate, type UiMessage } from '@/i18n'
 import { intakePastedImages, pastedAssetFiles } from '@/lib/canvasFileIntake'
@@ -38,6 +39,7 @@ export { copyFigureToActiveCanvas, materializePaste } from '@/lib/pasteMateriali
 export type { ClipElements, MissingAsset } from '@/lib/pasteMaterialize'
 import { needsFigureArchiveSource } from './panelSourceEvidence'
 import { clearAdoption } from '@/lib/artifactValidation'
+import { setSourceOverrides, sourceOverridesOf } from '@/lib/overrideCounts'
 
 /**
  * 只认一个魔数。改名到 Tavotto 时旧魔数（`magplot/objects@1` 与更早的
@@ -432,6 +434,7 @@ export function materializeRelink(resolved: MissingAsset[], { keepEdits = false 
       const choice = byFileId.get(o.fileId)
       if (!choice || (choice.panelIds && !choice.panelIds.includes(o.id))) continue
       const info = choice.asset
+      const source = keepEdits ? sourceOverridesOf(o) : undefined
       clearAdoption(o)
       delete o.figureOrigin
       delete o.figureSnapshot
@@ -445,7 +448,10 @@ export function materializeRelink(resolved: MissingAsset[], { keepEdits = false 
       o.script = info.script ?? null
       o.cost = info.cost
       o.name = info.name
-      if (!keepEdits) o.overrides = info.baked_overrides ? structuredClone(info.baked_overrides) : []
+      if (!keepEdits) {
+        o.overrides = info.baked_overrides ? structuredClone(info.baked_overrides) : []
+        delete o.sourceStyles
+      } else if (source) setSourceOverrides(o, current(source)) // 还是同一张图：来源样式跟着换到新地址
     }
     // 新素材的写回基线原样放进来（身份不按旧素材的 manifest 重抄，ADR 0083）
   }, { overrides: 'restored' })

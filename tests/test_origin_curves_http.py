@@ -16,7 +16,9 @@ from matplotlib.lines import Line2D
 from matplotlib.markers import MarkerStyle
 
 from support.origin_http import (
+    assert_saved_or_listed,
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
@@ -782,6 +784,10 @@ def test_archived_scatter_group_keeps_live_cells_and_pens(
     )
     upgrade = reply.get_json()["params"]
     assert upgrade.get("reset_legend_anchors", []) == ([] if dragged else ["axes_0.legend"])
+    # A released inherited anchor follows the file; the user's drag and pens do not.
+    listed = {(p["gid"], p["prop"]) for p in upgrade["original"]}
+    assert (("axes_0.legend", "loc_frac") in listed) is not dragged
+    assert not listed & {("axes_0.lines_1", "color"), ("axes_0.lines_1", "markersize")}
     assert upgrade["patches"] and all(
         p["gid"].startswith("axes_0.legend") for p in upgrade["patches"]
     )
@@ -1070,11 +1076,11 @@ def test_origin_copy_keeps_browser_roundtrips_of_large_doubles_exact(project):
     assert [float(v) for v in cells[:2]] == [value, neighbor]
     # Another integer that rounds to the same double must still be rejected.
     cells[1] += 1
-    assert save().status_code == 409
+    noted_origin_copy(save(), ("Book2_A", "cells", "data_differs"))
     cells[1] -= 1
     # At this magnitude browsers always send an exponent, never an integer.
     cells[2] = 10**23
-    assert save().status_code == 409
+    noted_origin_copy(save(), ("Book2_A", "cells", "data_differs"))
     cells[2] = 1e23
     reply = save()
     assert reply.status_code == 201, reply.get_json()
@@ -2162,11 +2168,11 @@ def test_cluster_scatter_rebinds_numeric_groups_and_saves_palette_and_shared_siz
             read = originrowgroups.scatter
 
             def single_marker(*args):
-                group, frame, slot, ellipse = read(*args)
+                group, *rest = read(*args)
                 group["symbols"] = {
                     "markers": [dict(shape="o", width=1.16, height=1.16, offset_y=0)]
                 }
-                return group, frame, slot, ellipse
+                return group, *rest
 
             mp.setattr(originrowgroups, "scatter", single_marker)
         source, page = upload(original)
@@ -2236,6 +2242,103 @@ def test_cluster_scatter_rebinds_numeric_groups_and_saves_palette_and_shared_siz
     assert model["dataset"]["columns"] == cols
     assert dots(_render(client, cold["chart"], cold["overrides"], file=dest)) == points
     assert fixture.read_bytes() == original
+
+
+_ENGINE = dict(tavotto="t", matplotlib="m", numpy="n")
+
+
+def _centroid_pens(raw):
+    """The centroid settings block of the only graph, and the three pen words in it."""
+    seen = []
+    read = originrowgroups.scatter
+    with pytest.MonkeyPatch.context() as mp:
+
+        def spy(data, start, stop, ids, record):
+            packet = opju.plot_column_bindings(data, start, stop, ids, (0x74, 0x72)).packet
+            _, body, _ = originrowgroups.point_lists(packet, (0x74, 0x72))
+            seen.append(bytes(body))
+            return read(data, start, stop, ids, record)
+
+        mp.setattr(originrowgroups, "scatter", spy)
+        originchart.import_page(raw, _ENGINE, page="Graph1")
+    body = seen[0]
+    at = body.find(bytes.fromhex("9511111103000100")) + 12
+    return body, at
+
+
+@pytest.mark.parametrize("width", [0.1, 1.1, 4.0])
+@pytest.mark.parametrize(
+    "name, gid, gids, word",
+    [
+        (
+            "clusterscatters",
+            "axes_0.lines_0",
+            ["axes_0.lines_0", "axes_0.lines_1", "axes_0.lines_2"],
+            10,
+        ),
+        ("clusterellipse", "axes_0.fill_0", ["axes_0.fill_0"], 12),
+    ],
+    ids=["spokes", "prediction-ellipses"],
+)
+def test_centroid_line_width_is_written_into_its_own_pen_word(
+    project, name, gid, gids, word, width
+):
+    client, _ = project
+    original = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    upload = partial(import_origin_page, client, f"{name}.opju", statuses=(200, 201))
+    source, page = upload(original)
+    patches = page["overrides"] + [dict(gid=gid, prop="linewidth", value=width)]
+    hot = _render(client, page["chart"], patches, file=source)
+    response = post_origin_copy(
+        client, source, page, chart=page["chart"], patches=patches, render=hot
+    )
+    assert response.status_code == 201, response.get_json()
+    saved = response.get_json()
+    assert not saved.get("not_saved")
+    copied = read_origin_copy(saved)
+
+    before, at = _centroid_pens(original)
+    after, _ = _centroid_pens(copied)
+    changed = {i for i, (a, b) in enumerate(zip(before, after, strict=True)) if a != b}
+    assert changed and changed <= {at + word, at + word + 1}
+    assert struct.unpack_from("<H", after, at + word)[0] == round(width * 500)
+
+    dest, cold = upload(copied)
+    reopened = _render(client, cold["chart"], cold["overrides"], file=dest)
+    for target in gids:
+        assert _values(_element(reopened, target))["linewidth"] == width
+
+
+@pytest.mark.parametrize(
+    "name, kind, word",
+    [("clusterscatters", "spokes", 10), ("clusterellipse", "ellipse", 12)],
+)
+def test_centroid_pen_words_are_read_independently(name, kind, word):
+    """Origin draws each line kind from its own word; the three need not agree."""
+    raw = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    seen = []
+    read = originrowgroups.scatter
+
+    def spy(data, start, stop, ids, record):
+        result = read(data, start, stop, ids, record)
+        seen.append(result)
+        return result
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(originrowgroups, "scatter", spy)
+        originchart.import_page(raw, _ENGINE, page="Graph1")
+        span, offset = seen[-1][1], seen[-1][4]
+        size, start = opju.varint(raw, span[0])
+        packet = bytearray(raw[start : start + size])
+        for other, value in ((10, 1500), (12, 2000), (14, 2500)):
+            originwrite._replace_sparse(
+                packet, offset - word + other, struct.pack("<H", value), allow_resize=True
+            )
+        edited = originwrite.ProjectEdits({span: originwrite._varbytes(len(packet)) + packet})
+        originchart.import_page(edited.apply(raw), _ENGINE, page="Graph1")
+    group, *_, ellipse, _ = seen[-1]
+    width = group["spokes"]["linewidth"] if kind == "spokes" else ellipse["linewidth"]
+    assert width == {10: 3.0, 12: 4.0}[word]
 
 
 def test_delaunay_topology_follows_observations_through_native_copy(project):
@@ -2751,7 +2854,7 @@ def test_origin_prediction_ellipses_follow_their_scatter_through_native_copy(pro
     brush = _render(client, chart, override, file=asset)
     assert all("fill: #2b7f66" in style for _, style in rings(brush))
     response = post_origin_copy(client, asset, page, chart=chart, patches=override, render=brush)
-    assert response.status_code == 409, response.get_json()
+    noted_origin_copy(response, ("axes_0.fill_0", "facecolor", "unsupported"))
     assert fixture.read_bytes() == original
 
     invalid = copy.deepcopy(model)
@@ -2977,19 +3080,38 @@ def test_origin_copy_snapping_a_line_width_does_not_excuse_another_wrong_value(
     edits = [
         *page["overrides"],
         *(dict(gid=f"axes_0.collections_{n}", prop="linewidth", value=2.0) for n in (1, 3, 5)),
-        dict(gid="axes_0", prop="spine_color", value="#336699"),
+        dict(gid="axes_0.xlabel", prop="color", value="#336699"),
     ]
     hot = _render(client, page["chart"], edits, file=file)
-    encode = originwrite._encode
+    encode, spoilt = originwrite._encode, []
 
     def wrong_color(encoding, value, original):
         if encoding == "color":
+            spoilt.append(value)
             value = "#993366"
         return encode(encoding, value, original)
 
     monkeypatch.setattr(originwrite, "_encode", wrong_color)
     response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
-    assert response.status_code == 409, response.get_json()
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert spoilt, "the writer never stored the colour through the spoilt encoder"
+    monkeypatch.setattr(originwrite, "_encode", encode)
+    copy, reopened = import_origin_page(client, "copy.opju", read_origin_copy(result))
+    cold = _render(client, reopened["chart"], reopened["overrides"], file=copy)
+    before = _render(client, page["chart"], page["overrides"], file=file)
+    # The wrong colour is listed, with the three curves whose stored width is one
+    # thousandth off the preview's; every other value is the previewed one.
+    assert assert_saved_or_listed(hot, before, cold, result["not_saved"]) == [
+        ("axes_0.collections_1", "geometry", "follows"),
+        ("axes_0.collections_3", "geometry", "follows"),
+        ("axes_0.collections_5", "geometry", "follows"),
+        ("axes_0.xlabel", "color", "unsupported"),
+    ]
+    for n in (1, 3, 5):
+        assert _values(_element(cold, f"axes_0.collections_{n}"))["linewidth"] == 2.0
+    title = _values(_element(cold, "axes_0.xlabel"))["color"]
+    assert title == _values(_element(before, "axes_0.xlabel"))["color"] != "#993366"
 
 
 @pytest.mark.parametrize(

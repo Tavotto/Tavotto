@@ -22,6 +22,8 @@ order: 249
   L3 新版式问题只复用 `interference.detect` + `preflight.run`，只算改后新出现的。看护 `tests/test_figure_verifier.py`。
 - **表头证据**（ADR 0247 修订 2026-12-24，只认 XLSX）：条件行（多数格是「名称=取值」）下面的那行才是列名；下面还有同样的表就报读不成、让用户挑块，绝不接成一张。第一列 `name` / `unit` 标签行给列名与单位。列名写明置信区间且整列都是 `估计值 (下限, 上限)` 才拆三列（运行时 `split_interval_cells`，有一格不符整列照旧）。认不准一律照旧读法。看护 `tests/test_ai_data_described_headers.py`。
 - **生存表**（ADR 0178 修订 2026-12-24）：算好的生存率表（`survival_columns`，必须有生存字样）画 post 阶梯线；逐个个体的 0 / 1 记录（`event_table`，生存或寿命字样（含表头上方的标题），或随访列名；一行一个个体）由运行时函数 `adf.km_curves` 算 Kaplan–Meier。列名、表名或表头上方的标题写着生存 / 寿命才排第一（`event_table_sure`；取值与时间间隔不算证据），否则留在第二个备选；全部删失的组照画（修订 2026-12-26 二）。只跳过与表头逐格相同的重复行并如实计数；不算 p 值、置信带、中位数。看护 `tests/test_ai_data_survival.py`。
+- **多对坐标与有符号偏差**（ADR 0178 修订 2026-12-27） 一一对应的编号横纵坐标逐对计数，分格可独立取刻度，不能把横坐标当结果或把系列当重复样本。分箱上下界只定位箱宽；偏差按同一来源的正负列分别画到实测端点。固定条件下不同通道的单行表段要保留各自的限定项和物理行号。校验、绘图脚本重读和界面中的列依据必须一致。
+- **备选的坐标与样本**（ADR 0178 修订 2026-12-27） 每一张备选都要能说明坐标与样本的对应关系。原表标明的独立坐标、测量与误差、不同处理的重复样本，不按行序改配。角色的明确选择仍需原有校验。新增的观测序号轴只标顺序，须在读表和脚本重读时逐行核实通道合计。看护见 `tests/test_ai_data_reading_axes.py` 和 `tests/test_ai_data_indexed_traces.py`。
 - **重复测量按个体汇总**（ADR 0178 修订 2026-12-26 二）：配方带 `unit` 时，凡是汇总出来的层都走 `trend_unit_pool` / `comparison_unit_cells`（先求每个个体的均值），校验里的样本量走 `_count_by(…, unit)`；原始点仍逐个画。新加汇总画法时两处都要接，漏了就是按测量次数加权。看护 `tests/test_ai_data_unit_means.py`。
 - **数据出图 v2 的画法配方（`engine/ai_data_recipe.py`，ADR 0178，在 `ai.data_figure.enabled` 后面——`engine/ai_data_gate.py`，缺省跟随旧实验开关 `ai.taf.enabled`；v1 路由 `POST /api/ai/data-figure`（前端旧表单已由助手面板的「从数据出图」对话替换，ADR 0236 §三） 与候选副本 `ai_bridge._taf_enabled` 仍只认 `ai.taf.enabled`）**：被执行的脚本出自 Tavotto 模板，模型只交一份
   **闭集配方**（`FigureRecipe.from_dict` 严格：未知键 / 未知取值 / 层数 / `why` 不合格一律拒收，码是 `RecipeError.code`）；纯标准库、不执行、不写文件、
@@ -148,7 +150,7 @@ order: 249
 - **分峰拟合图（ADR 0178 修订 2026-12-23）**：`y` 的顺序固定为 原始、背景、包络线、各峰，模板按下标取；峰叠到背景上只走 `trend_data(..., base=)`，脚本与期望值同一份。画的值与表里不同时必须用 `peak_fit_raised` 的说明。看护 `tests/test_ai_data_peak_fit.py`。
 - **类别 × 系列 + 各自的误差列（ADR 0178 修订 2026-12-23）**：`stack_err` 与 `stack` 一一对应；长表里的 `error` 是内部列名，对外一律报 `error_columns` 的真实列名。误差种类不同或没写明的不并排画。看护 `tests/test_ai_data_grouped_error.py`。
 - **分组表头下的误差列（ADR 0178 修订 2026-12-23）**：「0-II · SE」这类列由 `ai_data_figure._layer_error` 认：`se` / `sem` / `std` / `ci` 要同组另有样本量或 P 值列才算（硒、扫描电镜）；同组的 n、P 值、整数编码列默认不当纵轴也不当分组，点名仍可用。组里没有测量值的误差列不配对，不借别组的。几列都配着误差列时，模型点的多列纵轴不许摊开当分组。看护 `tests/test_ai_data_err_column.py`。
-- **Bland-Altman（ADR 0178 修订 2026-12-23）**：`ref_lines` 只有规则写、只取表里的常数列；不自动算一致性界限。用户选了别的列、成立的「数据排布」或不要横轴时不替换（M-27）。看护 `tests/test_ai_data_agreement.py`。
+- **Bland-Altman（ADR 0178 修订 2026-12-23）**：`ref_lines` 只有规则写、只取表里的常数列；不自动算一致性界限。单位或归属与差值列冲突时不挂线、只画散点，只有一边写明时三个数要能由差值算出（修订 2026-12-27）。用户选了别的列、成立的「数据排布」或不要横轴时不替换（M-27）。看护 `tests/test_ai_data_agreement.py`。
 - **森林图（ADR 0178 修订 2026-12-23）**：`interval_columns` 名字写明是置信区间才认，只写 Lower / Upper 不认；区间线带 label、逐点核对，别改回 `ax.errorbar`（容器没有 label，核不了）。右栏选的、话里点名的列都算数（`_hint_picks` + `_mentioned`）：点了森林图画不到的列就不放森林图。看护 `tests/test_ai_data_forest.py`。
 - **领域惯例与曲线之间的关系（ADR 0178 修订 2026-12-23）**：判据只在 `engine/ai_data_conventions.py`（只看已定角色的名字，不决定角色）。`FigureRecipe.convention` 只有规则写（`_with_conventions`），要看取值的都在规则侧定好再写进配方——模板拿不到行数据，在模板里现算会与期望值不一致。成对拟合、渐变色、纵轴共同量名只看列名，模板与 `_expected_trend` 都经 `_series_draw`。看护 `tests/test_ai_data_conventions.py`。
 - **来回扫描、同一个量、铺满的网格（ADR 0178 修订 2026-12-23）**：来回扫描的横轴只在 `ai_data_recipe.sweep_x` 一处认，配方写 `order="by_row"`（只有规则写），模板与数据核对都经 `trend_data(by_row=)`；`panel_columns` 返回全 0 = 同一个量，不分格且这几列全画；没有坐标名字的平面分布图只认 `_full_grid`。看护 `tests/test_ai_data_curve_shapes.py`。

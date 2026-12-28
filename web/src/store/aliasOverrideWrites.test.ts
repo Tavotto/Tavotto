@@ -9,7 +9,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { literal } from '@/i18n'
 import { aliasCovered } from '@/lib/aliasOverrides'
 import type { Manifest, ManifestElement } from '@/lib/api'
-import { clearOverride, readPanelOverride, setOverride, setOverrides, unhideElement } from '@/store/actions'
+import { clearOverride, isSharedValueEdited, readPanelOverride, setOverride, setOverrides, unhideElement } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { useRenderStore } from '@/store/renderStore'
 import { seedExactRender } from '@/test/renderFixtures'
@@ -324,5 +324,30 @@ describe('declared series positions', () => {
     await seed([rank('fit', 2), rank('second', 1)], { elements: manifest.elements } as Manifest)
     setOverride('p1', 'fit', 'zorder', 0.5, true)
     expect(ov()).toEqual([rank('fit', 0.5), rank('second', 1)])
+  })
+})
+
+describe('共享坐标轴：任何一格都看得到「已修改」', () => {
+  const axis = (gid: string, peer: string) =>
+    el(gid, { role: 'axes', alias_covers: { xlim: { xlim: [peer] } }, alias_pure: ['xlim'] })
+  const SHARED = { elements: [axis('axes_0', 'axes_1'), axis('axes_1', 'axes_0'), el('axes_2')] } as unknown as Manifest
+  const at = (gid: string) =>
+    isSharedValueEdited(useDocumentStore.getState().doc.objects[0] as PanelObject, gid, 'xlim')
+  const EDIT = { gid: 'axes_0', prop: 'xlim', value: [0, 5] }
+
+  it('没有来源样式：改一格，共用的那格也算改过，没共用的不算', async () => {
+    await seed([EDIT], SHARED)
+    expect([at('axes_0'), at('axes_1'), at('axes_2')]).toEqual([true, true, false])
+  })
+
+  it('带来源样式：与原图相同不算；改了以后共用的两格都算', async () => {
+    await seed([EDIT], SHARED)
+    const source = (value: unknown) => useDocumentStore.setState((s) => ({
+      doc: { ...s.doc, objects: [{ ...(s.doc.objects[0] as PanelObject), sourceStyles: { of: { fileId: (s.doc.objects[0] as PanelObject).fileId }, overrides: [{ ...EDIT, value }] } }] },
+    }))
+    source([0, 5])
+    expect([at('axes_0'), at('axes_1')]).toEqual([false, false])
+    source([0, 9])
+    expect([at('axes_0'), at('axes_1'), at('axes_2')]).toEqual([true, true, false])
   })
 })

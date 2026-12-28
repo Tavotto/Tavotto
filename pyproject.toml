@@ -156,7 +156,10 @@ artifacts = ["src/tavotto/web/**", "src/tavotto/resources/fonts/**"]
 # 只随安装包走。
 # 画布路径查找器内核的 crate（vecops/，ADR 0185 M2）同理：编出来的 .wasm 经前端构建进 src/tavotto/web/，
 # Rust 源码与 vendor/ 里的上游副本不属于 pip 包，它的 tests/ 同样会撞上 sdist 那条 `tests` 模式。
+# 大批量测试素材只留在仓库：1.1.0 的 sdist 因它们超过 PyPI 单文件 100 MiB 上限（闸在 scripts/ci/artifact_manifest.py）。
+# 写在这里而不是 sdist 目标下：目标自己的 exclude 会**顶掉**这一条，下面这些目录会漏进 sdist。
 exclude = ["runtime", "runtime/**", "build/runtime-cache/**", "build/private-python-bundle/**",
+           "/tests/fixtures/data_figure_cases", "/tests/fixtures/origin",
            "workerd", "workerd/**",
            "codex-plugin", "codex-plugin/**", ".agents", ".agents/**",
            "services", "services/**",

@@ -224,7 +224,8 @@ def exercise(monkeypatch, change, requests):
                     h=h / H,
                 )
             )
-        for i in ROW_ORDER if use and change != "labels" else range(6):
+        swapped = change == "labels" or (change == "late-labels" and len(requests) == 2)
+        for i in ROW_ORDER if use and not swapped else range(6):
             x, y, *_ = rects[i]
             ops.append(dict(op="label.place", ref="f", x=x, y=y - 6))
         return dict(
@@ -264,6 +265,17 @@ def test_bad_label_association_and_inset_edge_restore_original_grid(monkeypatch,
     if change != "old":
         assert "flow_rows" not in requests[-1] and "paired_flow" not in requests[-1]
     for m, (x, y, w, h) in zip(fig.analyze(panel.manifest).mains, ORIGINAL, strict=True):
+        assert m.plot == pytest.approx([x, y, x + w, y + h], abs=0.02)
+
+
+def test_a_failed_label_recheck_keeps_the_columns_that_already_passed(monkeypatch):
+    """首轮配对分栏已通过验收，复核那一轮图号配错：退回通过的那份，不重试原网格。"""
+    requests = []
+    monkeypatch.setattr(fig, "ink_shifted", lambda *a, **k: True)
+    out, panel = exercise(monkeypatch, "late-labels", requests)
+    assert out["ok"] and len(requests) == 2 and all(r["paired_flow"] for r in requests)
+    assert [(lab["x"], lab["y"]) for lab in out["labels"]] == [(r[0], r[1] - 6) for r in ROWS]
+    for m, (x, y, w, h) in zip(fig.analyze(panel.manifest).mains, COLUMNS, strict=True):
         assert m.plot == pytest.approx([x, y, x + w, y + h], abs=0.02)
 
 

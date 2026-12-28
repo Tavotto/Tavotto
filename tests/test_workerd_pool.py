@@ -117,6 +117,7 @@ def _capture_engine_worker_argv(monkeypatch, tmp_path, source):
     return w, box
 
 
+@pytest.mark.no_project_copy
 def test_the_spawn_spec_matches_what_the_python_pool_would_have_run(monkeypatch, tmp_path):
     """**同源性看护**：交给 workerd 的 argv 必须与 Python 池自己 Popen 的一致。
 
@@ -140,6 +141,7 @@ def test_the_spawn_spec_matches_what_the_python_pool_would_have_run(monkeypatch,
     assert spec["handshake_timeout_ms"] == int(pool.HANDSHAKE_TIMEOUT * 1000)
 
 
+@pytest.mark.no_project_copy
 def test_the_bundled_runtime_still_gets_its_args_and_env(monkeypatch, tmp_path):
     """内置 runtime 的 `-B` 与改道的 MPLCONFIGDIR 是「不往安装目录写东西」
     那条纪律的实体，换控制面不许把它们丢掉。
@@ -424,6 +426,41 @@ def test_a_session_we_force_closed_is_not_transparently_reopened(monkeypatch, tm
     with pytest.raises(pool.WorkerError):
         w.ensure_built()
     assert [op for op, _ in client.calls] == ["open_session", "build"]
+
+
+def test_cancelling_while_an_expired_session_is_reopening_never_resends(monkeypatch, tmp_path):
+    """重开进行中收到取消：`force_kill()` 只看得见旧的 session_id。新会话开好后必须当场关掉，
+    请求不许再发——否则刚取消的脚本又跑起来。"""
+    w, client = _worker(
+        monkeypatch,
+        tmp_path,
+        [
+            {"ok": True, "session_id": "s-1"},
+            workerd_client.WorkerdError("会话不存在", code="unknown_session"),
+        ],
+    )
+    original = client.call
+
+    def call(op, **kw):
+        if op == "open_session":
+            client.calls.append((op, kw))
+            assert w.force_kill()  # 取消落在重开窗口里
+            return {"ok": True, "session_id": "s-2"}
+        if op == "close_session":
+            client.calls.append((op, kw))
+            return {"ok": True, "closed": True}
+        return original(op, **kw)
+
+    client.call = call
+    with pytest.raises(pool.WorkerError):
+        w.ensure_built()
+    assert [(op, kw.get("session_id")) for op, kw in client.calls[1:]] == [
+        ("build", "s-1"),
+        ("open_session", None),
+        ("close_session", "s-1"),
+        ("close_session", "s-2"),
+    ]
+    assert not w.alive()
 
 
 def test_the_timeout_tier_travels_with_each_request(monkeypatch, tmp_path):

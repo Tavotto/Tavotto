@@ -617,7 +617,7 @@
     "understanding_connection_unavailable": "Não é possível acessar este modelo. Experimente outro.",
     "trend_too_few_x": "Há menos de 3 valores distintos de x, por isso não é possível desenhar uma tendência.",
     "paired_incomplete": "Dados pareados exigem duas condições, com um valor por indivíduo em cada uma.",
-    "matrix_too_large": "A matriz é grande demais (no máximo 60 linhas e 40 colunas).",
+    "matrix_too_large": "A matriz é grande demais (no máximo 200 linhas e 40 colunas).",
     "composition_negative": "Há valores negativos, que não podem ser desenhados como partes de um todo.",
     "composition_total_not_positive": "Em uma das posições, a soma das partes não resulta em um total positivo.",
     "composition_too_many_parts": "Partes demais (no máximo 8).",
@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "O script terminou sem desenhar um ggplot. Armazene o gráfico em uma variável, por exemplo p <- ggplot(...), e tente novamente.",
     "reserved_name": "Este nome é reservado pelo {{product}}. Escolha outro.",
     "figure_snapshot_invalid": "A origem de edição desta figura não é válida, por isso ela não foi salva.",
-    "schema_too_new": "Este layout usa recursos de uma versão mais recente do {{product}}. Atualize o aplicativo e abra-o novamente."
+    "schema_too_new": "Este layout usa recursos de uma versão mais recente do {{product}}. Atualize o aplicativo e abra-o novamente.",
+    "origin_copy_page_failed_render": "Não foi possível renderizar a página de gráfico {{page}}. Tente novamente e salve outra vez."
   },
   "engine": {
     "apply": "Aplicar",
@@ -876,6 +877,7 @@
     "lockedWriteSkippedMany": "{{n}} arquivos, incluindo {{file}}, estão em uso ou são somente leitura e não foram gravados desta vez",
     "keptAside": "Suas alterações em {{file}} foram mantidas; o resultado do script foi salvo como {{saved}}",
     "keptAsideMany": "Suas alterações em {{n}} arquivos, incluindo {{file}}, foram mantidas; os resultados do script foram salvos na mesma pasta",
+    "keptAsideFolder": "Já existe um arquivo chamado {{file}}; os resultados do script foram salvos na pasta {{saved}}",
     "notSaved": "Não foi possível salvar {{file}} no projeto",
     "notSavedMany": "Não foi possível salvar no projeto {{n}} arquivos, incluindo {{file}}",
     "workdirHintEmptyFigure": "Talvez faltem dados nesta figura: {{script}} procura dados que não estão no sandbox, mas estão na pasta do próprio script.",
@@ -915,7 +917,7 @@
     "workdirOptionFoundNone": "Nenhum dos arquivos que o script lê foi encontrado aqui",
     "workdirOptionHint_project": "Os caminhos relativos partem da pasta do próprio script.",
     "workdirOptionHint_project_root": "Os caminhos relativos (como data/x.csv) partem da pasta raiz do projeto.",
-    "workdirOptionHint_sandbox": "Executa no sandbox: dados lidos com open recorrem à pasta do script (verificações como exists ou glob, não), e os arquivos gravados nunca afetam o projeto.",
+    "workdirOptionHint_sandbox": "Os caminhos relativos partem da pasta do próprio script. Os arquivos gravados não são salvos no projeto.",
     "workdirRecommended": "Recomendado",
     "workdirRootConfirmBody": "O script é executado na pasta raiz do projeto e encontra os dados por caminho relativo a partir dela; os arquivos que ele grava por caminho relativo vão para a pasta do projeto e substituem arquivos com o mesmo nome. As chamadas a savefig no script não gravam arquivos de imagem; a exclusão, renomeação e movimentação de arquivos dentro do projeto são bloqueadas. Vale somente para este projeto.",
     "workdirRootConfirmOk": "Executar na pasta raiz do projeto",

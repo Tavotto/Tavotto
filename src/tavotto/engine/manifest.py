@@ -4371,7 +4371,17 @@ def _tick_fields(ts: TickSet) -> list[dict]:
         read = differ.get(f["prop"])
         if read is not None:
             _mark_mixed(f, _differ(read(t) for t in labels))
+        if f["prop"] == "fontsize" and (multiplier := _multiplier_pt(ts)) not in (None, f["value"]):
+            f["multiplier_pt"] = multiplier  # 只读：改这个字号会把它一起改成同一个数
     return fields
+
+
+def _multiplier_pt(ts: TickSet) -> float | None:
+    """轴端「×10⁴」那条字画着时的字号；没画就是 None。"""
+    text = getattr(ts.ax, ts.which + "axis").offsetText
+    if not text.get_visible() or not text.get_text():
+        return None
+    return round(float(text.get_fontsize()), 2)
 
 
 def _tick_field_list(ts: TickSet) -> list[dict]:
@@ -7509,6 +7519,101 @@ def _text_data_coordinates(text, axes, width, height):
     return result
 
 
+def _projected_tick_widths(state: FigState, axes: dict) -> dict:
+    """只记录已生效的三维主刻度线宽。不调用 locator，不改变已绘制的刻度。"""
+    widths = {}
+    for gid, prop in state.applied:
+        if prop != "width" or gid.partition(".")[0] not in axes:
+            continue
+        ticks = state.index.get(gid)
+        if not isinstance(ticks, TickSet) or ticks.ax.name != "3d":
+            continue
+        try:
+            axis = getattr(ticks.ax, ticks.which + "axis")
+            width = float(axis.get_tick_params(which="major").get("width"))
+            if not 0 < width < math.inf or not axis.majorTicks:
+                continue
+            if any(
+                not getattr(effect, "_tavotto_tick_width", False)
+                for tick in axis.majorTicks
+                for effect in tick.tick1line.get_path_effects()
+            ):
+                continue
+        except Exception:  # noqa: BLE001 -- 自定义轴读不到线宽时只留下这一条，不牵连整套排版。
+            continue
+        widths[gid] = width
+    return widths
+
+
+def _script_layout(state: FigState) -> dict | None:
+    """已同时调整图幅和子图的图，记录重画所需的原生坐标（ADR 0171 / 0098）。
+
+    这次 draw 之后，图幅里的分数已经换算成每个轴所属的 Figure / SubFigure 里的
+    数字。拿 set_position 接受的原框，不取等比例轴在框内缩过一次的可见范围。
+    不再画一遍，不根据四舍五入后的屏幕框反推，脚本端也不复刻引擎的坐标换算。
+    """
+    applied = state.applied
+    if ("figure", "size_mm") not in applied:
+        return None
+    positions = [gid for gid, prop in applied if prop == "position"]
+    if not positions or any(prop in ("frame", "orientation", "extend") for _, prop in applied):
+        return None
+    fig = state.fig
+    if pathgeom.frame_suppressed(fig) or pathgeom.frame_unavailable(fig):
+        return None
+    try:
+        from matplotlib.layout_engine import (
+            ConstrainedLayoutEngine,
+            PlaceHolderLayoutEngine,
+            TightLayoutEngine,
+        )
+
+        engine = fig.get_layout_engine()
+        automatic = engine is not None and not isinstance(engine, PlaceHolderLayoutEngine)
+        if automatic and not isinstance(engine, (ConstrainedLayoutEngine, TightLayoutEngine)):
+            return None
+        axes = {}
+        bars = []
+        extended = []
+        for gid in positions:
+            ax = state.index.get(gid)
+            if not isinstance(ax, Axes) or (automatic and ax.figure is not fig):
+                return None
+            cb = state.index.get(gid + ".colorbar")
+            if isinstance(cb, ColorbarProxy):
+                # 嵌套色条还要解开专属定位器里的原定位器，没有公开的写法。
+                if "_mm_locator0" in vars(ax):
+                    return None
+                bars.append(gid)
+                if cb.cb.extend != "neither":
+                    if ax.get_axes_locator() is None:
+                        return None
+                    extended.append(gid)
+            bounds = [float(v) for v in ax.get_position(original=True).bounds]
+            if not all(map(math.isfinite, bounds)) or min(bounds[2:]) <= 0:
+                return None
+            axes[gid] = bounds
+        if automatic:
+            # 常驻 tight / constrained 会在下一次 savefig 改回去。只有所有主轴
+            # 都已有明确落点时才能停下排版，不能顺带冻结没有编辑的轴。
+            # 插图、次坐标轴与寄生轴由宿主轴带动，不需要独立指定位置。
+            all_axes, children, parasites = ordered_axes(fig)
+            pinned = {id(state.index[gid]) for gid in axes}
+            if {id(ax) for ax in all_axes} - children - parasites - pinned:
+                return None
+        size = pathgeom.figsize_inches(fig)
+        if not all(math.isfinite(v) and v > 0 for v in size):
+            return None
+        layout = {"figsize_in": list(size), "axes": axes, "colorbars": bars, "freeze": automatic}
+        if extended:
+            layout["extended_colorbars"] = extended
+        if widths := _projected_tick_widths(state, axes):
+            layout["projected_widths"] = widths
+        return layout
+    except Exception:  # noqa: BLE001 -- 自定义轴缺少原框也不能拖垮预览；此时不向脚本写出几何。
+        return None
+
+
 @_measure_font_cache()
 def _measure_manifest(
     state: FigState, stem: str, arm, fig, renderer, min_hit=_MIN_HIT_PX, vector_metrics=True
@@ -8353,6 +8458,8 @@ def _measure_manifest(
                     raise ValueError("anchor 不是有限值")
                 entry["anchor"] = anchor
                 entry["drag_prop"] = drag_prop
+                if getattr(artist, "places_from_middle", False):
+                    entry["anchor_follows_lines"] = True
                 # 脚本把轴标题推得比默认（4 pt）远：报事实，不进 `editable`（界面不多一个框），排版缩图时用
                 pad_axis = getattr(artist, "_mm_pad_axis", None)
                 if pad_axis is not None and float(pad_axis.labelpad) > 4.0:
@@ -8471,6 +8578,9 @@ def _measure_manifest(
         "font_fallback_tail": list(fallback_tail()),
     }
     frame = pathgeom.frame_report(fig)
+    layout = _script_layout(state)
+    if layout is not None:
+        out["script_layout"] = layout
     if frame is not None:
         # 加字段协议：老前端原样忽略；没有 frame 的图不出现这个键（ADR 0098）
         out["frame"] = frame

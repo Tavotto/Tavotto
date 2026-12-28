@@ -168,7 +168,7 @@ function AxisTextOption({ checked, onSelect }: { checked: boolean; onSelect: () 
   const inFigure = useFigureScope()
   if (inFigure) return null
   return (
-    <MenuCheckItem checked={checked} onSelect={onSelect} data-quick-layout-match-axis-text className="pl-8">
+    <MenuCheckItem checked={checked} onSelect={onSelect} data-quick-layout-match-axis-text>
       {t('quickLayout.matchAxisText')}
     </MenuCheckItem>
   )

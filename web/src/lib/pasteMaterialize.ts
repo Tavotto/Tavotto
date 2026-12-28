@@ -167,6 +167,7 @@ export function materializePaste(
           copy.name = info.name
           // overrides 绑定在原脚本元素上，跨素材不可靠 → 换链接即清空
           copy.overrides = info.baked_overrides ? structuredClone(info.baked_overrides) : []
+          delete copy.sourceStyles
         }
       }
     }

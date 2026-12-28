@@ -11,13 +11,13 @@ import { card, primary } from './prepCard'
  * 形状：脚本读一个**绝对路径**的数据（项目外、目录在、文件不在），并把图存成 PNG 后用 PIL 读回——safe 的守卫拦下读回，
  * 浏览器模式不静默回退，卡片给「允许并运行」（要页面会话 cookie，所以这里开着会话认证起），用户点一次才以 native 重跑（同一份脚本之后不再问）。
  * 用户此前已经指认过那份数据（改指规则），但 native 不应用改指，所以读原路径落空。
- * 默认档里 safe 读得回自己存的图（ADR 0239 D1-1），这份脚本一次跑完、不走 native；复制流程只在回退 native 时才有，所以前两条关掉覆盖层，
+ * 默认档里 safe 读得回自己存的图（ADR 0239 D1-1），这份脚本一次跑完、不走 native；复制流程只在回退 native 时才有，所以前两条关掉覆盖层与项目副本，
  * 末一条钉住默认档。
  * 判据的主语是磁盘上的真文件：目标路径里真的出现了与数据逐字节相同的文件、重跑出的图名由数据内容决定（`values_42`）。
  */
 
-//: 让 safe 照旧拦下「存图后读回」，脚本才会走到 native
-const NO_OVERLAY = { TAVOTTO_SAFE_OVERLAY: '0' }
+//: 让 safe 照旧拦下「存图后读回」，脚本才会走到 native：覆盖层与项目副本（ADR 0255）里都读得回，两样都关
+const NO_OVERLAY = { TAVOTTO_SAFE_OVERLAY: '0', TAVOTTO_PROJECT_COPY: '0' }
 
 function setup(root: string) {
   const project = path.join(root, 'proj')

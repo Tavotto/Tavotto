@@ -12167,6 +12167,8 @@ def data_commit(
     hooks = svc.CommitHooks(
         refresh=_data_refresh_hook(project), render=_data_render_hook(project, svc)
     )
+    #: 旧引擎没有这个参数：只有回答选项要遮（下面的 `mask_options`）
+    agent = {"for_agent": True} if hasattr(svc, "outbound") else {}
     try:
         out = svc.commit(
             Path(project),
@@ -12175,6 +12177,7 @@ def data_commit(
             client_request_id,
             project_id=project_id(project),
             hooks=hooks,
+            **agent,
         )
     except _data_engine_errors(svc) as exc:
         raise _data_error(exc) from exc
@@ -12194,4 +12197,5 @@ def data_commit(
     for key in ("fits", "reduced", "prepared", "cells"):
         if key in out:
             result[key] = out[key]
-    return result
+    mask = getattr(getattr(svc, "ai_data_figure", None), "mask_options", None)
+    return mask(result) if mask else result

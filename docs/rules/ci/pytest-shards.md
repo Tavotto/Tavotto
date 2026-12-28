@@ -78,6 +78,9 @@ order: 50
   **2026-12-26 `backend-fast` 改为 18 片，会话上限 50 → 80 分钟**（维护者批准）：近 23 个合并组 940 个成功分片最长 48 分钟；
   run 51915568850 的 `(3.10, 3)` 分到慢 runner，50 分钟只跑完 1743/3089 条、没有失败，#3609 被踢出队列。按同一速度跑完约需
   90 分钟，18 片后约 75，故上限取 80。权重表没动，Origin 测试合入后再重算。
+  **2026-12-27 Windows 16 → 20 片（维护者批准）**：run 52093832365 的 Windows 第 10 片分到慢约四成的 runner，撞上 60 分钟会话
+  上限（已跑完九成、没有失败），无关的 #3682 被踢出队列；同样带它的另外两组 44、51 分钟通过。取 8 个成功合并组的 junit 留一法
+  模拟最慢片 pytest 时间：16 片重算权重后中位约 44 分钟（完全均衡也要 39），20 片约 36；慢四成时约 50，留在上限内。会话上限不变。
   改任一个 job 的片数
   要同步改：`tests/test_merge_queue_workflows.py::test_pytest_shards_agree_between_the_matrix_and_the_command`
   按 job_id 各自的期望片数、`tests/test_ci_baseline.py` 里对 `live_workflow[...]["matrix"]`
@@ -109,6 +112,8 @@ order: 50
   变成 `backend-fast (3.10, 1)`，required contexts 仍只有三个 Gate，仓库设置不用重登记。
   权重表 `tests/support/shard_weights.json` 只影响片间平不平衡、不影响覆盖（表坏了是 rc 4 不是
   错分），从 CI 上传的 junit artifact 重算：`python tests/support/shard.py --from-junit …`。
+  **2026-12-28 起表里是相对值**：Windows、macOS 各自的逐文件中位耗时先按本系统平均片长折算再合并。只按 Windows / Linux
+  的秒数取最大值时，macOS 最慢片达 72 分钟、有一组撞上 75 分钟上限；合并后模拟最慢片 Windows 45→39、macOS 63→59 分钟。
   不许为了并行放宽任何产品断言、不加 `-n auto`。设计、本机实测、负例与已知边界：
   `docs/implementation/ci-foundation/CI03A_PYTEST_SHARDS.md`。
 - **用例级挂死看门狗（#1226，2026-10-21）**：`backend-fast` / `backend-platforms` 的 pytest 步骤设
@@ -123,8 +128,8 @@ order: 50
   的结论评论）：所以 900 秒只管真挂死，慢的那类由 `[slow-test]` 时间线和权重重算处理。
 - **整片会话上限与落盘证据（#3057，2026-12-17）**：用例级看门狗管不到「整片慢」——2026-12-17 Windows 第 7 片
   没有一条用例超过 102 秒、整片却慢到 2.4 倍，跑满 90 分钟被取消，日志里看不出停在哪。三条腿的 pytest 步骤另设
-  `TAVOTTO_TEST_SESSION_SECONDS`（backend-fast 80 / Windows 60 / macOS 75 分钟，约为近 40 个合并组成功分片最大值的
-  +19%～+30%）：到点由同一套机制点名在跑的用例、已开始 / 已结束条数、线程栈与子进程树后退出 1。证据同时写进
+  `TAVOTTO_TEST_SESSION_SECONDS`（backend-fast 80 / Windows 60 / macOS 90 分钟，约为近期合并组成功分片最大值的
+  +19%～+30%；macOS 2026-12-28 由 75 抬到 90：成功分片已到 74 分钟，两组只因超时被踢出）：到点由同一套机制点名在跑的用例、已开始 / 已结束条数、线程栈与子进程树后退出 1。证据同时写进
   `TAVOTTO_TEST_EVIDENCE_DIR` 下的 `pytest-progress.txt`（每条用例开始时覆写）与 `hang-report.txt`，由
   `if: always()` 的「分片证据」artifact 带走——取消 / 超时后这一步实测照跑，日志流取不回时证据仍在。step 超时 =
   会话上限 + 3 分钟，只兜计时线程失灵；backend-fast job 超时 = 准备 12 分钟 + step 超时。**runner 失联**

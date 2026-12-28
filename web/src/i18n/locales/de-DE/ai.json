@@ -768,15 +768,15 @@
       },
       "points_err": {
         "title": "Punkte + Fehlerbalken",
-        "why": "Die Tabelle enthält bereits die Mittelwerte der Gruppen und wird daher unverändert dargestellt."
+        "why": "Die Datenpunkte zeigen die Tabellenwerte. Die Fehlerbalken stammen aus den zugehörigen Spalten."
       },
       "line_err": {
         "title": "Punkte + Linie + Fehlerbalken",
-        "why": "Die Tabelle enthält bereits die Mittelwerte an jeder Position; die Punkte werden der Reihe nach verbunden."
+        "why": "Die Linie verbindet die Tabellenwerte. Die Fehlerbalken stammen aus den zugehörigen Spalten."
       },
       "bar_err": {
         "title": "Säulen + Fehlerbalken",
-        "why": "Die Tabelle enthält bereits die Mittelwerte der Gruppen; sie werden als Säulenhöhe dargestellt."
+        "why": "Die Säulenhöhen zeigen die Tabellenwerte. Die Fehlerbalken stammen aus den zugehörigen Spalten."
       },
       "ranking_dots": {
         "title": "Sortierte Punkte, horizontal",
@@ -809,8 +809,9 @@
         "why": "Die Messwerte jedes Messobjekts unter beiden Bedingungen werden durch eine Linie verbunden; so wird die Veränderung jedes einzelnen sichtbar."
       },
       "trend_facets": {
+        "why_pairs": "Jedes Teilbild zeigt die x- und y-Spalten mit demselben Index. Die Skalen können sich unterscheiden.",
         "title": "Übereinander angeordnete Liniendiagramme",
-        "why": "Die Spalten haben unterschiedliche Einheiten oder Größenordnungen; daher erhält jede ein eigenes Teildiagramm mit eigener y-Achse bei gemeinsamer x-Achse."
+        "why": "Die Darstellung ist nach Gruppen oder Messgrößen in Felder unterteilt. Die gleiche Skalierung der horizontalen Achsen erleichtert den Vergleich der Verläufe."
       },
       "stacked_bar": {
         "title": "Gestapelte Säulen",
@@ -966,6 +967,7 @@
     },
     "reason": {
       "no_usable_table": "In diesem Ordner gibt es keine Tabelle, die sich darstellen lässt.",
+      "interval_source_conflict": "Prüfen Sie in jeder Zeile den Effektschätzer und das Konfidenzintervall. Stellen Sie verschiedene Arten von Effektmaßen getrennt dar.",
       "value_column_mixed": "Eine Wertespalte enthält auch Text (etwa „<0.1“). Bereinigen Sie sie zuerst und versuchen Sie es dann erneut.",
       "table_not_found": "Die ausgewählte Tabelle wurde nicht gefunden.",
       "no_numeric_column": "Diese Tabelle enthält keine numerische Spalte.",
@@ -1010,6 +1012,9 @@
     },
     "list": {
       "heading": "Daten",
+      "rawRecords": "Originaltabelle verwenden",
+      "countRecords": "Datensätze zählen",
+      "frequency": "Quelle mit {{rows}} Zeilen und {{columns}} Spalten · Ungewichtete Auszählung",
       "fileMeta": "{{rows}} Zeilen · {{columns}} Spalten",
       "statRow": "{{name}} (Zeile {{line}})",
       "statRows_one": "{{count}} Zusammenfassungszeile ausgeschlossen",
@@ -1238,6 +1243,16 @@
         "unsure": "Noch nicht sicher",
         "independent": "Nein, verschiedene Messobjekte",
         "paired": "Ja, dieselben Messobjekte"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Verschiedene Proben",
+          "repeated": "Dieselbe Probe"
+        },
+        "pairing": {
+          "independent": "Verschiedene Objekte",
+          "paired": "Dieselben Objekte"
+        }
       }
     },
     "aiChoice": {
@@ -1916,6 +1931,8 @@
       "unclearAssistant": "Die Anweisung war nicht konkret genug",
       "log_limit_declined": "Untergrenze der logarithmischen Achse beibehalten",
       "vector": {
+        "detail_missing_one": "{{count}} Detail konnte nicht gezeichnet werden: {{names}}",
+        "detail_missing_other": "Folgende {{count}} Details konnten nicht gezeichnet werden: {{names}}",
         "bad_op": "Dieser Punkt war nicht korrekt formuliert",
         "no_reason": "Dieser Punkt kann derzeit nicht umgesetzt werden. Die Zeichenfläche wurde nicht verändert.",
         "unknown_object": "Das Objekt wurde nicht gefunden",

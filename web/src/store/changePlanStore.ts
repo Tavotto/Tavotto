@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import { editsToCarry } from '@/lib/overrideCounts'
 import { msg } from '@/i18n'
 import {
   EngineError,
@@ -1261,7 +1262,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
             label: fb.label,
             scope: fb.scope,
             target: fb.target,
-            overrides: panel.overrides,
+            overrides: editsToCarry(panel),
             canvas: fb.canvas,
             script: fb.script,
             chat: true,
@@ -1323,7 +1324,7 @@ export const useChangePlanStore = create<ChangePlanState>((set, get) => {
           label: fb.label,
           scope: fb.scope,
           target: fb.target,
-          overrides: panel.overrides,
+          overrides: editsToCarry(panel),
           canvas: fb.canvas,
           script: fb.script,
           ...(restaged?.length ? { attachments: restaged } : {}),

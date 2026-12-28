@@ -234,6 +234,7 @@ def test_actual_failed_execution_never_publishes_a_capture(project):
     assert worker.last_captured_inputs is None
 
 
+@pytest.mark.no_project_copy
 def test_actual_retry_after_failure_binds_a_new_id_in_the_same_pool_generation(project):
     root, make = project
     approve(root)
@@ -309,6 +310,7 @@ def parent_capture(root, candidate, identity):
     }
 
 
+@pytest.mark.no_project_copy
 def test_workerd_unknown_session_retries_the_exact_same_frozen_candidate(project, monkeypatch):
     from tavotto.engine import workerd_client
 

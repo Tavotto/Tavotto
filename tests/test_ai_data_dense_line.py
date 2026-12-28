@@ -58,7 +58,7 @@ out = {"calls": calls, "axes": []}
 for ax in fig.axes:
     out["axes"].append({
         "scatters": [{"label": c.get_label(), "visible": c.get_visible(), "offsets": c.get_offsets().tolist(),
-                      "size": float(c.get_sizes()[0])} for c in ax.collections if len(c.get_offsets()) and len(c.get_sizes())],
+                      "size": float(c.get_sizes()[0]), "alpha": c.get_alpha()} for c in ax.collections if len(c.get_offsets()) and len(c.get_sizes())],
         "lines": [{"label": l.get_label(), "lw": l.get_linewidth(), "marker": l.get_marker(),
                    "xy": l.get_xydata().tolist()} for l in ax.lines],
     })
@@ -228,12 +228,25 @@ def test_each_y_column_is_judged_by_its_own_finite_points(tmp_path):
     assert _matches(m)
 
 
+def test_many_repeats_do_not_cover_the_summary_or_lose_outliers(tmp_path):
+    """同一时点有大量观测，保留原坐标和极值。均值与散点指纹仍与原始数据一一吻合。"""
+    rows = [[x, x + (r % 13) / 8] for x in range(30) for r in range(90)]
+    rows[-1][-1] = -9
+    m = _draw(tmp_path, ["t", "v"], rows, {"x": "t", "y": "v"}, code="line_band")
+    (dots,) = _scatters(m)
+    assert dots["visible"] and 0 < dots["size"] < DOT**2
+    assert 0 < dots["alpha"] < 1 and len(dots["offsets"]) == len(rows)
+    assert dots["offsets"][-1] == [29, -9]
+    assert _matches(m, drop_hidden=True)
+
+
 def test_repeated_positions_do_not_crowd_horizontally(tmp_path):
     """同一横轴位置上的重复测量（均值线 + 带那一档）上下错开、不横向挤占：10 个位置 × 12 次重复仍画圆点。"""
     rows = [[x, _series(12, r)[x % 12] + x] for x in range(10) for r in range(12)]
     m = _draw(tmp_path, ["t", "v"], rows, {"x": "t", "y": "v"}, code="line_band")
     sc = _scatters(m)
     assert len(sc) == 1 and len(sc[0]["offsets"]) == 120 and sc[0]["visible"]
+    assert sc[0]["size"] == DOT**2 and sc[0]["alpha"] in (1, None)
     assert _matches(m)
 
 

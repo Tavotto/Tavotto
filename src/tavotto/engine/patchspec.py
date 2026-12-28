@@ -100,6 +100,15 @@ def make_patch(gid: str, prop: str, value: object, *, identity: str | None = Non
     return item
 
 
+class SourcePatch(dict):
+    """An override read from the source file, not derived from the user's edits."""
+
+
+def from_source(patches) -> list[dict]:
+    """Mark overrides where they are read or backfilled from the source file."""
+    return [SourcePatch(patch) for patch in patches]
+
+
 def with_patch_value(patch: dict, value: object) -> dict:
     """Keep target identity and any caller metadata when deriving an effective edit."""
     return patch | make_patch(patch["gid"], patch["prop"], value)

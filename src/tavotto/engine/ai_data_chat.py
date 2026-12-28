@@ -28,6 +28,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import (
+    ai_data_figure,
     ai_data_gate,
     ai_data_prepare_cli as cli_mod,
     ai_data_prepare_session as prep,
@@ -150,6 +151,32 @@ def _folder(value: object) -> str | None:
     return value
 
 
+def _shown(job: ChatJob) -> list[dict]:
+    """界面上的对话：AI 说的、用户点选带回来的中性名换回表里的原名。存着的那份（下一轮发给模型的历史）不动。"""
+    adf = ai_data_figure
+    back = adf.shown_names(job.agent_state.names.copy())
+    out = []
+    for item in job.items:
+        item = dict(item)
+        if "said" in item:  # 用户自己的话照原样显示
+            item["text"] = item.pop("said")
+        elif item["kind"] == "ai":
+            for key in ("text", "options", "fields"):
+                if key in item:
+                    item[key] = adf.rename_text(item[key], back)
+        out.append(item)
+    return out
+
+
+def _user_item(job: ChatJob, said: str) -> dict:
+    """用户这次的话。`text` 进下一轮给模型的历史：界面上换回过的原名（点选项、照抄）换回中性名；`said` 是他看到的原话。"""
+    adf = ai_data_figure
+    names = job.agent_state.names.copy()
+    back = adf.shown_names(names)
+    text = adf.rename_text(said, {real: neutral for neutral, real in back.items()})
+    return {"kind": "user", "text": text, **({"said": said} if text != said else {})}
+
+
 def _first_message(job: ChatJob, listing: str) -> str:
     """父进程拼的第一条消息：之前的问答（最近几条）+ 用户这次的话 + 数据清单。"""
     earlier = job.items[:-1][-EARLIER_KEEP:]
@@ -181,7 +208,7 @@ def _first_message(job: ChatJob, listing: str) -> str:
     where = job.folder or "(the project folder)"
     lines.append(f"Data files in {where} (names and column kinds only):")
     lines.append(listing)
-    return "\n".join(lines)
+    return ai_data_figure.mask_options("\n".join(lines))
 
 
 class ChatSessions:
@@ -223,7 +250,7 @@ class ChatSessions:
                 "rounds": job.rounds,
                 "max_rounds": MAX_ROUNDS,
                 "rev": job.rev,
-                "items": [dict(it) for it in job.items],
+                "items": _shown(job),
                 "handoff": handoff.public()
                 if handoff is not None and job.state == STATE_HANDOFF
                 else None,
@@ -331,7 +358,7 @@ class ChatSessions:
         job.rounds += 1
         job.state, job.reason = STATE_RUNNING, ""
         job.agent_state.handoff = None
-        job.items.append({"kind": "user", "text": said})
+        job.items.append(_user_item(job, said))
         job.rev += 1
         job.updated = time.time()
 
@@ -367,7 +394,7 @@ class ChatSessions:
                 pass
 
         try:
-            listing = svc.listing_text(job.project_root, job.folder)
+            listing = svc.listing_text(job.project_root, job.folder, job.agent_state.names)
             if model is None:
                 picked = prep.pick_connection()
                 if picked is not None and picked.get("kind") == "cli":
