@@ -34,6 +34,34 @@ afterEach(async () => {
 })
 
 describe('依据默认收起', () => {
+  it('各被测物分面时常显样本、组数、不同刻度和位置列的用法', async () => {
+    await show({
+      rows: 120, drawn: 119, groups: 12, n_min: 9, n_max: 10, x_values: null, skipped_missing: 1, skipped_other: 0,
+      analytes: { id_column: 'sample', samples: 20, factor: 'type', groups: 2, panel: 'compound', panels: 6, shared_y: false, unused_position: 'pos_y' },
+    }, {}, 'points_mean')
+    const basis = q('[data-candidate-basis]')!
+    expect(basis.hidden).toBe(false)
+    expect(basis.textContent).toContain('119 个读数')
+    expect(basis.textContent).toContain('1 行因缺值未计入')
+    expect(basis.textContent).toContain('20 份样本')
+    expect(basis.textContent).toContain('「type」分为 2 组')
+    expect(basis.textContent).not.toContain('12 组')
+    expect(basis.textContent).toContain('6 个面板')
+    expect(basis.textContent).toContain('各面板单独设置纵轴刻度')
+    expect(basis.textContent).toContain('未按「pos_y」分组或校正')
+  })
+
+  it('共用纵轴时即使没有缺值或位置列，也要让用户看见刻度说明', async () => {
+    await show({
+      rows: 36, drawn: 36, groups: 6, n_min: 6, n_max: 6, x_values: null,
+      analytes: { id_column: 'ID', samples: 12, factor: '处理', groups: 2, panel: '分析物', panels: 3, shared_y: true, unused_position: null },
+    }, {}, 'box_points')
+    const basis = q('[data-candidate-basis]')!
+    expect(basis.hidden).toBe(false)
+    expect(basis.textContent).toContain('各面板共用纵轴刻度')
+    expect(basis.textContent).not.toContain('校正')
+  })
+
   it('有依据：说明句保持可见，依据行默认隐藏，点「依据」展开、再点收起；文字与之前一致', async () => {
     await show({ rows: 6, drawn: 6, groups: null, n_min: null, n_max: null, x_values: null })
     const toggle = q('[data-candidate-basis-toggle]')!

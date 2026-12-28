@@ -712,6 +712,7 @@ export default interface Resources {
         "unavailable": "该模型无法连接，请换一个尝试"
       },
       "basis": {
+        "analytePanels": "{{drawn}} 个读数来自按「{{id}}」识别的 {{samples}} 份样本，按「{{factor}}」分为 {{groups}} 组，按「{{panel}}」分成 {{panels}} 个面板",
         "bandMissing": "{{count}} 处只有 1 个数值，算不出误差带",
         "bandMissingOne": "「{{label}}」只有 1 个数值，算不出误差带",
         "colAnd": "和",
@@ -730,8 +731,11 @@ export default interface Resources {
         "join": "；",
         "line": "依据：{{text}}。",
         "listJoin": "、",
+        "panelYSeparate": "各面板单独设置纵轴刻度",
+        "panelYShared": "各面板共用纵轴刻度",
         "plain": "按 {{drawn}} 个数值绘制",
         "points": "按 {{drawn}} 个点绘制，每行一个点",
+        "positionUnused": "组间比较未按「{{column}}」分组或校正",
         "replicates": "前缀相同、编号连续的列已按重复测量合并。",
         "replicatesMerge": "合并重复测量",
         "replicatesSplit": "分别绘制各列",

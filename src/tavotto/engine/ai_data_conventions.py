@@ -21,6 +21,7 @@ CONVENTIONS = (
     "null_zero",
     "null_one",
     "zero_line",
+    "analytes",
     "phasor",
     "subjects",
     "survival",
@@ -484,6 +485,47 @@ def comparison_factor(col: str) -> bool:
 def plot_position(col: str) -> bool:
     """作图位置的简写。带物理单位的位置列不在内。"""
     return bool(re.fullmatch(r"(?:pos[_ ]?[xy]|[xy][ _]?pos)", col.strip(), re.I))
+
+
+def analyte_factor(col: str) -> bool:
+    """样本类别或实验条件。只匹配完整名称，排除 Conditioning time、Treatment intensity 等。"""
+    return comparison_factor(col) or bool(
+        re.fullmatch(
+            r"(?:sample|specimen)[ _-]*(?:type|group)"
+            r"|(?:experimental|treatment|exposure)[ _-]+condition"
+            r"|trt|(?:pre[ _-]?)?conditioning|(?:样本|样品)(?:类型|组别)|预处理|处理条件",
+            col.strip(),
+            re.I,
+        )
+    )
+
+
+def analyte_heading(col: str) -> bool:
+    """各行注明测了哪种物质。没有把任意第二个类别（批次、地点等）当成被测物。"""
+    return bool(
+        re.fullmatch(
+            r"(?:analyte|compound|metabolite|biomarker|element)(?:[ _-]*name)?"
+            r"|(?:分析物|待测物|化合物|代谢物|生物标志物|元素)(?:名称)?",
+            col.strip(),
+            re.I,
+        )
+    )
+
+
+def analyte_reading(col: str) -> bool:
+    """列名明确说是读数，或以质量 / 物质的量每体积为单位。未知的数值列不猜。"""
+    # 不接受括号内的任意说明（如 Value (SEM)、Value (dose)）。
+    unit = r"(?:[fpnuµμmcdk]?(?:g|mol|l|m)|a\.?u\.?|ppm|ppb|cps)"
+    units = rf"(?:{unit}(?:\s*(?:/|_|per)\s*{unit})?|(?:wt\.?\s*)?%)"
+    return bool(
+        re.fullmatch(
+            r"(?:amount|abundance|signal|intensity|measurement|value|concentration|含量|浓度|强度|读数|测量值)"
+            rf"(?:\s*(?:\({units}\)|\[{units}\]))?"
+            r"|[fpnuµμm]?(?:g|mol)\s*(?:/|_|per)\s*[nuµμmdc]?l",
+            col.strip(),
+            re.I,
+        )
+    )
 
 
 def grade_heading(col: str) -> bool:

@@ -8654,6 +8654,17 @@ export interface AiDataFacts {
   /** 重复测量的汇总图：均值与误差按哪一列的几个个体算；别的图没有 */
   units?: number
   unit_column?: string
+  /** 各种被测物分格显示。组数、样本数、面板数分开报，未用于组间比较的位置列也要说明。 */
+  analytes?: {
+    id_column: string
+    samples: number
+    factor: string
+    groups: number
+    panel: string
+    panels: number
+    shared_y: boolean
+    unused_position: string | null
+  }
 }
 
 /** 多个 y 的趋势图每条线各自按什么数画的（`series_facts`）：`rows_any` = 至少一条线有值的行数，`rows_all` = 每条线都有值的行数；`series` 与配方的 y 同序，

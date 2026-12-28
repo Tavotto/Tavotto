@@ -507,6 +507,7 @@ export function DataList({
                     aria-selected={on || isCard(sh)}
                     tabIndex={tabIndexFor(on)}
                     data-studio-sheet
+                    data-sheet={sh.ref.sheet}
                     data-studio-nav
                     data-studio-level={n.depth + 1}
                     data-kind={s.kind}
