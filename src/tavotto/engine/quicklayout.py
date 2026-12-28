@@ -146,6 +146,8 @@ class Panel:
     render: Render
     patches: list = field(default_factory=list)
     manifest: dict | None = None
+    #: 本次事务首次渲染的清单（只套了 `base`，还没缩图）
+    pristine: dict | None = None
     svg_path: str | None = None  # 与 `manifest` 同一次渲染的画布 SVG；没有就只按布局框判重叠
     size_mm: list[float] = field(default_factory=list)
     gid_of: dict[str, str] = field(default_factory=dict)  # 元素短号 → gid
@@ -1780,9 +1782,36 @@ def _space_needs(original: dict, *, fit=False) -> dict:
     return levels
 
 
+def _value(e: dict, prop: str):
+    return next((f.get("value") for f in e.get("editable") or [] if f.get("prop") == prop), None)
+
+
+def _source_boxes(p: Panel, target: float) -> dict[str, list[float]]:
+    """脚本原样的图幅与轴位置（mm），首次点击与再点一次取到同一份。
+
+    首次点击时图已按栏宽等比缩过，constrained / tight 布局会在新尺寸上重排，量当前图
+    得到的不是再点一次时从 `value_original` 读到的那一份。改用缩放前的首次清单。
+    """
+    if boxes := _script_boxes(p, target):
+        return boxes
+    m = p.pristine or {}
+    fig = next((e for e in m.get("elements") or [] if e.get("role") == "figure"), {})
+    size = _value(fig, "size_mm")
+    if not isinstance(size, list) or len(size) != 2 or not _finite(*size) or min(size) <= 0:
+        return {}
+    k = _downscale_factor(m, size[0], target, original=True)
+    w, h = size[0] * k, size[1] * k
+    boxes = {"figure": [0.0, 0.0, w, h]}
+    for ax in _main_axes(m):
+        pos = _original(ax, "position", 4) or _value(ax, "position")
+        if isinstance(pos, list) and len(pos) == 4 and _finite(*pos) and min(pos[2:]) > 0:
+            boxes[ax["gid"]] = [pos[0] * w, pos[1] * h, pos[2] * w, pos[3] * h]
+    return boxes
+
+
 def _source_plot(p: Panel, target: float) -> list[float]:
-    """首次渲染的绘图区宽高。整张等比缩放的图按图幅计。"""
-    boxes = _script_boxes(p, target)
+    """脚本原样的绘图区宽高。整张等比缩放的图按图幅计。"""
+    boxes = _source_boxes(p, target)
     if boxes:
         keys = ["figure"] if p.equal_aspect else [e["gid"] for e in _main_axes(p.manifest or {})]
         if keys and all(k in boxes for k in keys):
@@ -2590,6 +2619,7 @@ def _try_inside(
         legacy=p.legacy,
         keep_content=p.keep_content,
         svg_path=p.svg_path,
+        pristine=p.pristine,
     )
     if extra:
         _render(q, q.base)
@@ -3004,6 +3034,7 @@ def _try_assembly(
             patches=list(p.patches),
             manifest=p.manifest,
             svg_path=p.svg_path,
+            pristine=p.pristine,
             size_mm=list(p.size_mm),
             equal_aspect=p.equal_aspect,
             keep_content=p.keep_content,
@@ -3284,7 +3315,7 @@ def plan(
         p.frame_miss = None
         _render(p, p.patches)
         had[p.key] = _clashes(p.manifest)
-        original[p.key] = p.manifest
+        original[p.key] = p.pristine = p.manifest
         changed = _downscale(p, tw)
         had[p.key] = _untangle_ticks(p, had[p.key])
         # 等比组图在外层只改图幅，不改轴位置。清单此时没有 position 原值。
@@ -4081,9 +4112,9 @@ def _inner_widths(manifest: dict | None) -> dict[str, float]:
 def _initial_widths(p: Panel, target: float) -> dict[str, float]:
     """加列的半宽下限以脚本为准。上次已经缩窄的图不能再按现宽减半。"""
     measured = _inner_widths(p.manifest)
-    if len(measured) < 2 or not p.base:
+    if len(measured) < 2:
         return measured
-    boxes = _script_boxes(p, target)
+    boxes = _source_boxes(p, target)
     if not all(gid in boxes for gid in measured):
         return measured
     return {gid: boxes[gid][2] for gid in measured}
@@ -4509,14 +4540,14 @@ def _arrange_figure(
     solo = len(a.mains) == 1
     modern = not panel.legacy  # 旧组件：下面新增的提示、复核与调整一律不做
     had = inside["had"] if inside else _clashes(panel.manifest)
-    original = panel.manifest
+    original = panel.pristine = panel.manifest
     # 原图里字形真的相压的那些（布局框擦到不算）。趁还没缩图时量，SVG 与清单对得上。
     real = _new_overlaps(panel, {}) if modern and had and not inside else set()
     # tight_layout / constrained_layout 会随字号重新布置主轴，参考比例应来自缩放前。
     # 已定框的组图也要给原始宽高。外框、顺序和分组照当前图走，
     # 否则等比例图旁的普通轴每点一次就以上次变形后的尺寸为基准。
     script_boxes = _script_boxes(panel, tw) if modern else {}
-    source_plots = _source_axes(panel, a, script_boxes) if modern else {}
+    source_plots = _source_axes(panel, a, _source_boxes(panel, tw)) if modern else {}
     may_flow = bool(flow_trial and not (inside or fixed or solo))
     demand = layoutdemand.Demand()
     if modern and not solo:
