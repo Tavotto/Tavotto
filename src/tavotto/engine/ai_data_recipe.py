@@ -8449,6 +8449,9 @@ def _analyte_views(profile, entry, confirmed, s, axes, cells):
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
         return None
     _subject, x, panel, y, pos = axes
+    names = [list(dict.fromkeys(r[s.columns.index(c)].strip() for r in s.rows)) for c in (panel, x)]
+    if not adf.analyte_grid_fits(*names):
+        return None  # 名称长到任何列数都排不下：仍给原来的首图
     rules = _analyte_rules(s, y)
     if cells and tuple(cells.values()) != rules:
         return None  # 用户明确指定了别的处理，仍按原流程执行。

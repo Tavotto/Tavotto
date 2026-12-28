@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import os
 import subprocess
@@ -93,29 +94,6 @@ def test_grouping_is_by_name_and_id_not_order(tmp_path, order):
         explicit = _items(tmp_path, head, rows, hint="x=pos x, y=Amount (µg/L)")[0]["values"]
         assert explicit["x"] == "pos x"
         assert not R.named_figure(entry, s, None, {"x": "pos x"})
-
-
-def test_no_raw_labels_are_invented_for_the_model(tmp_path):
-    rows = measured()
-    for r in rows:
-        if r[2] == "Zn":
-            r[2] = "Private measurement"
-    entry, s = _read(tmp_path, HEAD, rows)
-    assert s.columns == HEAD
-
-    def data(message):
-        return json.loads(message.split("<data>", 1)[1].split("</data>", 1)[0])
-
-    role_table = data(roles.build_request(entry, s, None)[1])
-    (model_table,) = data(model.build_request(adf.profile_folder(tmp_path)).user)["tables"]
-    for tab in (role_table, model_table):
-        assert [c["name"] for c in tab["columns"]] == HEAD
-    facts = service.file_facts(tmp_path, entry.path)
-    for item in (role_table, model_table, facts):
-        assert "Specimen ID" in json.dumps(item)
-        assert all(k not in json.dumps(item) for k in ("Private measurement", "R0-0", "Rinsed"))
-    assert "Private measurement" in s.per_column["Analyte"].text
-    assert overview.overview(tmp_path, entry.path)["preview_rows"][0]["cells"] == s.rows[0]
 
 
 @pytest.mark.parametrize(
@@ -424,3 +402,209 @@ for code in ("points_mean", "box_points", "scatter"):
         ]
         assert len(expected) == 44
         assert json.loads(values) == sorted(expected)
+
+
+LONG_PANELS = (
+    "2,4-Dihydroxy-7-methoxy-1,4-benzoxazin-3-one glucoside",
+    "2-(2,4-Dihydroxy-7,8-dimethoxy)-1,4-benzoxazin-3-one",
+    "6-Methoxy-benzoxazolin-2-one (MBOA)",
+    "2-Hydroxy-4,7-dimethoxy-1,4-benzoxazin-3-one",
+    "DIMBOA-glucoside",
+    "HMBOA",
+)
+ZH_PANELS = (
+    "二羟基甲氧基苯并噁嗪酮葡萄糖苷",
+    "甲氧基苯并噁唑啉酮",
+    "羟基甲氧基苯并噁嗪酮",
+    "丁香酸",
+    "阿魏酸",
+    "咖啡酸",
+)
+LONG_GROUPS = (
+    "Nitrogen-deficient soil with herbivory",
+    "Full nutrient control without herbivory",
+)
+
+
+def _table(groups, panels, n=5):
+    return [
+        [f"S{g}-{i}", group, panel, (j + 1) ** 3 * (6 + (i * 7 + j * 3 + g) % 9)]
+        for g, group in enumerate(groups)
+        for i in range(n)
+        for j, panel in enumerate(panels)
+    ]
+
+
+PLAIN = ["Sample", "Genotype", "Compound", "Amount"]
+
+#: 在另一个 Python 里跑导出脚本，回报每张图的版面
+GEOMETRY = """
+import json, runpy, sys
+from pathlib import Path
+from matplotlib import pyplot as plt
+sys.path.insert(0, str(Path.cwd()))
+for code in sys.argv[1:]:
+    runpy.run_path(code + ".py", run_name="__main__")
+    fig = plt.gcf()
+    fig.canvas.draw()
+    W, H = fig.get_size_inches() * fig.dpi
+    texts, sides, axes = [], [], []
+    for a, ax in enumerate(fig.axes):
+        sides.append(min(ax.bbox.width, ax.bbox.height) / fig.dpi * 25.4)
+        ticks = []
+        for axis, lim in ((ax.xaxis, ax.get_xlim()), (ax.yaxis, ax.get_ylim())):
+            lo, hi = sorted(lim)
+            ticks += [
+                t.label1 for t in axis.get_major_ticks()
+                if lo <= t.get_loc() <= hi and t.label1.get_visible()
+            ]
+        for t in [ax.title, ax.xaxis.label, ax.yaxis.label, *ticks]:
+            if t.get_visible() and t.get_text():
+                texts.append(t)
+        axes.append({
+            "title": ax.get_title(),
+            "xt": [t.get_text() for t in ax.get_xticklabels() if t.get_visible()],
+            "xl": ax.get_xlabel(),
+            "ylim": list(ax.get_ylim()),
+            "yt": [float(v) for v in ax.get_yticks() if ax.get_ylim()[0] <= v <= ax.get_ylim()[1]],
+            "points": [
+                [float(x), float(y), bool(c.get_clip_on())]
+                for c in ax.collections for x, y in c.get_offsets()
+            ],
+        })
+    boxes = [t.get_window_extent() for t in texts]
+    overlap = [
+        [texts[i].get_text(), texts[j].get_text()]
+        for i in range(len(boxes)) for j in range(i + 1, len(boxes))
+        if min(boxes[i].x1, boxes[j].x1) - max(boxes[i].x0, boxes[j].x0) > 1
+        and min(boxes[i].y1, boxes[j].y1) - max(boxes[i].y0, boxes[j].y0) > 1
+    ]
+    outside = [
+        t.get_text() for t, b in zip(texts, boxes)
+        if b.x0 < -1 or b.y0 < -1 or b.x1 > W + 1 or b.y1 > H + 1
+    ]
+    print("GEO", json.dumps({
+        "code": code, "overlap": overlap, "outside": outside, "side": min(sides),
+        "font": min(t.get_fontsize() for t in texts),
+        "turned": sorted({t.get_rotation() for ax in fig.axes for t in ax.get_xticklabels()}),
+        "axes": axes,
+    }))
+    plt.close("all")
+"""
+
+
+def _quoted(tmp_path, head, rows):
+    """化学名里有逗号，按 CSV 规则写。"""
+    path = tmp_path / "t.csv"
+    with path.open("w", encoding="utf-8", newline="") as out:
+        csv.writer(out, lineterminator="\n").writerows([head, *rows])
+    return adf.profile_folder(tmp_path).tables[0], adf.inspect_data_source(path, v2=True)
+
+
+def _render(tmp_path, head, rows):
+    entry, s = _quoted(tmp_path, head, rows)
+    got = _candidates(s)
+    codes = []
+    for cand in got.items:
+        built = T.render_recipe_script(entry, cand.recipe, data_rel=entry.path, stem="out")
+        (tmp_path / built.runtime_name).write_bytes(built.runtime)
+        (tmp_path / f"{cand.code}.py").write_text(built.script, encoding="utf-8")
+        assert cand.recipe.convention == "analytes"
+        codes.append(cand.code)
+    run = subprocess.run(
+        [sys.executable, "-I", "-c", GEOMETRY, *codes],
+        cwd=tmp_path,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "MPLBACKEND": "Agg", "PYTHONIOENCODING": "utf-8"},
+        timeout=180,
+    )
+    assert run.returncode == 0, run.stderr[-1600:]
+    return [json.loads(ln[4:]) for ln in run.stdout.splitlines() if ln.startswith("GEO ")]
+
+
+@pytest.mark.parametrize(
+    "groups,panels",
+    [
+        (("WT", "bx1"), LONG_PANELS),
+        (LONG_GROUPS, LONG_PANELS),
+        (tuple(f"Nitrogen-deficient treatment {i}" for i in range(8)), ("a1", "a2", "a3", "a4")),
+        (("野生型对照组植株", "苯并噁嗪合成缺失突变体"), ZH_PANELS),
+    ],
+    ids=["long panels", "long groups", "eight groups", "chinese"],
+)
+def test_long_names_wrap_without_collisions(tmp_path, groups, panels):
+    for got in _render(tmp_path, PLAIN, _table(groups, panels)):
+        code = got["code"]
+        assert not got["overlap"] and not got["outside"], (code, got["overlap"], got["outside"])
+        assert got["side"] >= 25 and got["font"] >= 7, (code, got["side"], got["font"])
+        assert got["turned"] == [0], code
+        assert all(a["title"].count("\n") < 3 for a in got["axes"]), code
+        assert ["".join(a["title"].split()) for a in got["axes"]] == [
+            "".join(p.split()) for p in panels
+        ]
+
+
+def test_counts_stay_on_every_row_when_they_differ(tmp_path):
+    rows = _table(LONG_GROUPS, LONG_PANELS)
+    rows[0][-1] = ""
+    for got in _render(tmp_path, PLAIN, rows)[:1]:
+        named = [a for a in got["axes"] if a["xt"]]
+        assert any("n = 4" in t for a in named for t in a["xt"])
+        assert got["axes"][0]["xt"], "第一格的样本量与下面的格不同，不能省"
+
+
+def test_names_that_cannot_fit_keep_the_previous_figure(tmp_path, monkeypatch):
+    long = "Averylongunbrokencompoundname" * 8
+    _, s = _read(tmp_path, PLAIN, _table(("WT", "bx1"), (long + "A", long + "B")))
+    actual = _candidates(s)
+    monkeypatch.setattr(adf, "analyte_columns", lambda _s: None)
+    assert actual == _candidates(s)
+
+
+def test_model_gets_the_same_examples_and_preview_as_for_other_tables(tmp_path, monkeypatch):
+    entry, s = _read(tmp_path, HEAD, measured())
+
+    def payloads():
+        return (
+            roles.build_request(entry, s, None)[1],
+            model.build_request(adf.profile_folder(tmp_path)).user,
+            service.file_facts(tmp_path, entry.path),
+            overview.overview(tmp_path, entry.path, outbound=True),
+        )
+
+    actual = payloads()
+    assert "Rinsed" in actual[0] and actual[3]["preview_rows"]
+    monkeypatch.setattr(adf, "analyte_columns", lambda _s: None)
+    assert actual == payloads()
+
+
+@pytest.mark.parametrize("sample", ["样品", "样品编号"])
+def test_chinese_sample_headings(tmp_path, sample):
+    got = _items(
+        tmp_path, [sample, "组别", "化合物", "含量"], _table(("甲组", "乙组"), ("丁香酸", "阿魏酸"))
+    )
+    assert got[0]["facts"]["analytes"]["id_column"] == sample
+
+
+def test_missing_first_reading_does_not_reorder(tmp_path):
+    rows = _table(("Beta", "Alpha"), ("Zinc", "Copper"))
+    rows[0][-1] = ""
+    for i in range(2, 10, 2):
+        rows[i][-1] = rows[i][-1] + 1
+    for got in _render(tmp_path, PLAIN, rows):
+        assert [a["title"] for a in got["axes"]] == ["Zinc", "Copper"], got["code"]
+        labels = [t.split("\n")[0] for t in got["axes"][-1]["xt"]]
+        assert labels == ["Beta", "Alpha"], got["code"]
+
+
+def test_all_zero_and_non_negative_panels_start_at_zero(tmp_path):
+    rows = _table(("WT", "bx1"), ("Cu", "Zn"))
+    for row in rows:
+        if row[2] == "Zn":
+            row[-1] = 0
+    points = _render(tmp_path, PLAIN, rows)[0]
+    zn = points["axes"][1]
+    assert zn["title"] == "Zn" and zn["ylim"][0] == 0 and min(zn["yt"]) >= 0
+    assert len(zn["points"]) == 10 and not any(clip for _x, _y, clip in zn["points"])

@@ -4331,10 +4331,10 @@ def analyte_columns(s: DataSummary | None) -> tuple[str, str, str, str, str | No
         or s.no_header
     ):
         return None
-    # 「样本类型」也含「样本」，会进入通用的 id_like。只有完整列名指明编号时才是这里的样本键。
+    # 只有完整列名指明编号时才是这里的样本键。不看通用的 id_like：它收「样本类型」，不收「样品」。
     subjects = [
         c
-        for c in s.id_like
+        for c in s.columns
         if re.fullmatch(
             r"(?:specimen|sample|patient|subject|participant|individual)(?:[ _.-]*(?:id|number|no\.?|code))?"
             r"|(?:样品|样本|个体|患者|受试者)(?:编号|编码)?",
@@ -4363,12 +4363,6 @@ def analyte_columns(s: DataSummary | None) -> tuple[str, str, str, str, str | No
 
 def outbound_summary(summary: DataSummary) -> DataSummary:
     """发给 AI 的那份摘要：拼出来的列名与文字格换成中性名（本机那份不动）。"""
-    if analyte_columns(summary):
-        # 分组和面板只在本机由原始各行解析。样本编号、处理名、物质名都不作为文字样本外发。
-        summary = replace(
-            summary,
-            per_column={name: replace(col, text=[]) for name, col in summary.per_column.items()},
-        )
     columns, cells = summary.neutral_columns, summary.neutral_cells
     if not columns and not cells:
         return summary
@@ -4597,6 +4591,65 @@ def summary_label(name):
             key,
         )
     )
+
+
+def wrap_name(text, room, measure, lines=None):
+    """长名称按宽度换行：先在空格、连字符后和汉字之间断，不够再在逗号、右括号后断，不拆词。
+    放不进 `lines` 行、或有断不开的长段 = None。`lines` 不给 = 一定给出结果（实在断不开才逐字断）。"""
+    if measure(text) <= room:
+        return text
+    for marks in (r"\s\-‐/_", r"\s\-‐/_,，、)）"):
+        cjk = r"\u3400-\u9fff"
+        pieces = re.split(rf"(?<=[{marks}])|(?<=[{cjk}])|(?=[{cjk}])", text)
+        out = [""]
+        for piece in filter(None, pieces):
+            if out[-1] and measure((out[-1] + piece).rstrip()) > room:
+                out.append("")
+            out[-1] += piece
+        out = [ln.strip() for ln in out]
+        if all(measure(ln) <= room for ln in out) and (lines is None or len(out) <= lines):
+            return "\n".join(out)
+    if lines is not None:
+        return None
+    out = [""]
+    for ch in text:
+        if out[-1] and measure(out[-1] + ch) > room:
+            out.append("")
+        out[-1] += ch
+    return "\n".join(out)
+
+
+def analyte_grid_fits(panels, groups) -> bool:
+    """出图前的估计：名称换行后，有没有一种列数（3 / 2 / 1）让每格短边不小于 25 mm。估不出真实字形，
+    按偏宽的字符宽度算；脚本里再按量到的字框排版（`fit_panel_grid`）。"""
+
+    def measure(text):
+        em = sum(
+            1.0
+            if ord(c) > 0x2E7F
+            else 0.78
+            if c in "mwMW%@"
+            else 0.72
+            if c.isupper()
+            else 0.33
+            if c in " .,'ijlftr|:;-()[]"
+            else 0.5
+            for c in text
+        )
+        return em * 9 * 25.4 / 72
+
+    for ncols in (3, 2, 1):
+        room = 150 / ncols - 20  # 双栏图宽减去每格的纵轴刻度和标题
+        titles = [wrap_name(p, room + 2, measure, 3) for p in panels]
+        names = [wrap_name(g, room / (len(groups) + 0.2) - 1.3, measure, 4) for g in groups]
+        if None in titles or None in names:
+            continue
+        rows = (len(panels) + ncols - 1) // ncols
+        title = max(t.count("\n") + 1 for t in titles)
+        name = max(t.count("\n") + 1 for t in names)
+        if rows * (25 + 4 * title + 2) + 4 * (name + 2) <= 230:
+            return True
+    return False
 
 
 def check_analytes(header, rows, axes, max_groups, max_facets, skip_na=False):

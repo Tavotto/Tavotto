@@ -151,6 +151,7 @@ from .ai_data_figure import (
     treatment_means,
     treatment_rows,
     validation_runs,
+    wrap_name,
     ws_cells,
     xvg_label,
     xvg_text,
@@ -450,14 +451,15 @@ def linear_fit(xs, ys):
 
 
 # ---- 比较各组（comparison）
-def comparison_data(header, rows, x, y, group, facet, order, err=None, unit=None):
+def comparison_data(header, rows, x, y, group, facet, order, err=None, unit=None, every_row=False):
     """每个（分面, 类别, 分组）格子里的有效 y 值（行序）。没有 x（`x` 为 None，distribution 的一种形态）时只有一个类别 `""`。
     给了 x / 分组 / 分面但格子为空的行不画；y 不是数（空、NaN、文字）的行不画。
     类别顺序：`as_given` = 首次出现；`value_desc` / `value_asc` = 按该类别全部有效值的均值排。
     `err`（误差列名，配方的 `err`）：另给 `d["errs"]`——与 `cells` 同键、同序、逐项对应的误差值（同一份行过滤：画进去的行才有；
     这一行的误差格是空 / NaN / 文字 / 负数 = NaN，即「这个点没有误差线」）。不给 `err` 时返回的字典里没有 `errs`。
     `unit`（确认过的个体编号列）：另给 `d["unit_cells"]`——与 `cells` 同键，每个个体一个数（它在这一格里各次测量的均值）；个体为空的行不画，
-    类别按值排序时每个个体也只算一次。"""
+    类别按值排序时每个个体也只算一次。
+    `every_row`：类别、分面的先后按整张表首次出现算，缺读数的行也算。"""
     xi, yi = (header.index(x) if x else None), header.index(y)
     gi = header.index(group) if group else None
     fi = header.index(facet) if facet else None
@@ -484,6 +486,9 @@ def comparison_data(header, rows, x, y, group, facet, order, err=None, unit=None
         if ei is not None:
             ek, ev = parse_cell(r[ei])
             errs.setdefault((p, c, g), []).append(ev if ek == "numeric" and ev >= 0 else math.nan)
+    if every_row:
+        cats = [r[xi].strip() for r in rows] if x else cats
+        panels = [r[fi].strip() for r in rows] if facet else panels
     cats, groups, panels = distinct(cats), distinct(groups) or [""], distinct(panels) or [""]
     unit_cells = {k: [mean_of(vs) for vs in us.values()] for k, us in by_unit.items()}
     if order != "as_given":
@@ -577,6 +582,141 @@ def comparison_boxes(cells, gi, ng):
 
 def comparison_violins(cells, gi, ng):
     return [(ci, cell_pos(ci, gi, ng), *kde_curve(v)) for ci, v in cells]
+
+
+def zero_floor(axes, readings):
+    """读数全部非负的面板，纵轴不出现负刻度：下限从 0 起，零值点不被坐标区裁掉。`readings` 按面板给。"""
+    for ax in axes:
+        shared = ax.get_shared_y_axes().get_siblings(ax)
+        values = [v for a, vs in zip(axes, readings) if a in shared for v in vs]
+        if not values or min(values) < 0:
+            continue
+        lo, hi = ax.get_ylim()
+        if max(values) == 0:
+            ax.set_ylim(0, 1)
+            ax.set_yticks([0])
+        elif any(lo <= t < 0 for t in ax.get_yticks()):
+            ax.set_ylim(0, hi)
+        else:
+            continue
+        for art in [*ax.collections, *ax.lines]:
+            art.set_clip_on(False)
+
+
+def keep_panels_tall(fig):
+    """图例、字号定下之后，绘图区的高度仍不小于 25 mm：不够就把图加高。"""
+    for _ in range(4):
+        fig.draw_without_rendering()
+        short = 25.2 / 25.4 * fig.dpi - min(ax.bbox.height for ax in fig.axes)
+        if short <= 0:
+            return
+        rows = fig.axes[0].get_gridspec().nrows
+        fig.set_figheight(fig.get_figheight() + short * rows / fig.dpi)
+        fig.tight_layout()
+
+
+def fit_panel_grid(fig):
+    """分面的物质名、组名长时：按量到的宽度换行（组名不斜排），放不下再减列（3 → 2 → 1）。
+    同一列下方各格的组名和 n 完全相同时，只在最下一格写。名称都放得下一行、各格短边不小于 25 mm 的图一个字不改。"""
+    import warnings
+
+    with warnings.catch_warnings():  # 试某个列数时版面放不下：这里只是在量，不留告警
+        warnings.filterwarnings("ignore", "Tight layout not applied")
+        _fit_panel_grid(fig)
+
+
+def _fit_panel_grid(fig):
+    axes = list(fig.axes)
+    least = 25 / 25.4 * fig.dpi
+    titles = [ax.get_title() for ax in axes]
+    labels = [
+        [t.get_text().partition("\n(n = ") for t in ax.get_xticklabels()]
+        if type(ax.xaxis.get_major_formatter()).__name__ in ("FixedFormatter", "FuncFormatter")
+        else []
+        for ax in axes
+    ]
+    probe = fig.text(0, 0, "")
+
+    def measure(size):
+        def width(text):
+            probe.set_text(text)
+            probe.set_fontsize(size)
+            return probe.get_window_extent().width
+
+        return width
+
+    title_width = measure(axes[0].title.get_fontsize())
+    tick_size = next(
+        (ax.get_xticklabels()[0].get_fontsize() for ax, names in zip(axes, labels) if names), 9
+    )
+    name_width = measure(tick_size)
+    line = tick_size * fig.dpi / 72
+
+    def slot(ax, names):
+        return ax.bbox.width / (len(names) + 0.2) - line / 2
+
+    before = {k: getattr(fig.subplotpars, k) for k in ("left", "right", "bottom", "top")}
+    before.update(wspace=fig.subplotpars.wspace, hspace=fig.subplotpars.hspace)
+    fig.tight_layout()
+    if all(
+        title_width(title) <= ax.bbox.width + line
+        and all(name_width(name) <= slot(ax, names) for name, _, _ in names)
+        and min(ax.bbox.width, ax.bbox.height) >= least
+        for ax, title, names in zip(axes, titles, labels)
+    ):
+        probe.remove()
+        fig.subplots_adjust(**before)
+        return
+
+    width, start = fig.get_size_inches()
+    ylabel, xlabel = axes[0].get_ylabel(), axes[0].get_xlabel()
+    shared = len(axes) > 1 and axes[1] in axes[0].get_shared_y_axes().get_siblings(axes[0])
+    for ncols in range(axes[0].get_gridspec().ncols, 0, -1):
+        rows = (len(axes) + ncols - 1) // ncols
+        grid = fig.add_gridspec(rows, ncols)
+        for i, (ax, names) in enumerate(zip(axes, labels)):
+            ax.set_subplotspec(grid[i // ncols, i % ncols])
+            first = not shared or i % ncols == 0
+            ax.tick_params(axis="y", labelleft=first)
+            ax.set_ylabel(ylabel if first else "")
+            ax.set_title("x")
+            if names:
+                ax.set_xticklabels(["x"] * len(names))
+                ax.tick_params(axis="x", labelbottom=True)
+            ax.set_xlabel(xlabel)
+        fig.set_size_inches(width, start)
+        fig.tight_layout()
+        room = min(ax.bbox.width for ax in axes)
+        limit = None if ncols == 1 else 3
+        heads = [wrap_name(t, room + line / 2, title_width, limit) for t in titles]
+        ticks = [
+            [wrap_name(n, slot(ax, names), name_width, limit and 4) for n, _, _ in names]
+            for ax, names in zip(axes, labels)
+        ]
+        if ncols > 1 and (room < least or None in heads or any(None in t for t in ticks)):
+            continue
+        full = [
+            [w + sep + n for w, (_, sep, n) in zip(wrapped, names)]
+            for wrapped, names in zip(ticks, labels)
+        ]
+        for i, ax in enumerate(axes):
+            ax.set_title(heads[i])
+            if not full[i]:
+                continue
+            ax.set_xticklabels(full[i])
+            below = full[i + ncols :: ncols]
+            if below and all(other == full[i] for other in below):
+                ax.tick_params(axis="x", labelbottom=False)
+                ax.set_xlabel("")
+        for _ in range(8):
+            short = 30 / 25.4 * fig.dpi - min(ax.bbox.height for ax in axes)
+            if short < 2 or fig.get_figheight() >= 230 / 25.4:
+                break
+            fig.set_figheight(min(230 / 25.4, fig.get_figheight() + short * rows / fig.dpi))
+            fig.tight_layout()
+        if min(min(ax.bbox.width, ax.bbox.height) for ax in axes) >= least:
+            break
+    probe.remove()
 
 
 def cell_counts(d):
@@ -836,7 +976,7 @@ def hline_segment(pool, summary):
 
 
 # ---- 看两个量的关系（relationship）
-def relationship_data(header, rows, x, y, group, facet):
+def relationship_data(header, rows, x, y, group, facet, every_row=False):
     """每个（分面, 分组）里 x、y 都是有限数的点（行序）；分组 / 分面为空的行不画；x 或 y 不是数（空、NaN、文字）的行不画。"""
     xi, yi = header.index(x), header.index(y)
     gi = header.index(group) if group else None
@@ -856,6 +996,9 @@ def relationship_data(header, rows, x, y, group, facet):
         xs, ys = pairs.setdefault((p, g), ([], []))
         xs.append(vx)
         ys.append(vy)
+    if every_row:  # 同 `comparison_data`：缺读数的行也定先后
+        groups = [r[gi].strip() for r in rows] if group else groups
+        panels = [r[fi].strip() for r in rows] if facet else panels
     return {"panels": distinct(panels) or [""], "groups": distinct(groups) or [""], "pairs": pairs}
 
 
@@ -2556,6 +2699,11 @@ RUNTIME_FUNCTIONS = (
     _numbered_axes,
     _channel_names,
     check_analytes,
+    wrap_name,
+    zero_floor,
+    _fit_panel_grid,
+    fit_panel_grid,
+    keep_panels_tall,
     checked_described,
     outside_region,
     summary_label,
@@ -3155,7 +3303,8 @@ def _footer(recipe, style) -> list[str]:
     floor = style.get("fit_floor_pt")
     if floor is None and recipe.convention == "analytes":
         # 多行面板各自的高度本来就小于整张图的一半。按版式字号下限排字，避免一直缩到 5 pt。
-        floor = min(style["font_pt"], style["min_font_pt"])
+        # 名称靠换行和减列放下，字号不低于 7 pt
+        floor = min(style["font_pt"], max(7.0, style["min_font_pt"]))
     call = f"fit_fonts(fig, {floor!r})" if floor is not None else "fit_fonts(fig)"
     cap = style.get("max_width_mm")
     if (
@@ -3537,6 +3686,18 @@ def _figsize(style: dict, panels_expr: str) -> str:
     return f"(({ws!r}, {ws * style['ratio_single']!r}) if {panels_expr} == 1 else ({wd!r}, {wd * style['ratio_multi']!r}))"
 
 
+def _fit_panels(recipe, readings: str, footer: list[str]) -> list[str]:
+    """分面比较图的收尾：纵轴下限、换行与列数，排版之后再核一次绘图区高度。其它图原样返回 `footer`。"""
+    if recipe.convention != "analytes":
+        return footer
+    return [
+        f"    zero_floor(fig.axes, [{readings} for p in panels])",
+        "    fit_panel_grid(fig)",
+        *footer,
+        "    keep_panels_tall(fig)",
+    ]
+
+
 def _sample_check(recipe) -> list[str]:
     if recipe.convention != "analytes":
         return []
@@ -3818,7 +3979,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     L += [
         "    d = comparison_data(header, rows, X, Y, GROUP, FACET, ORDER"
         + (", ERR" if recipe.err is not None else "")
-        + (", unit=UNIT)" if recipe.unit else ")"),
+        + (", unit=UNIT" if recipe.unit else "")
+        + (", every_row=True)" if recipe.convention == "analytes" else ")"),
         "    cats, groups, panels = d['cats'], d['groups'], d['panels']",
         "    ng = len(groups)",
         *(["    more = rank_more_cells(header, rows, X, YS[1:], cats)"] if multi else []),
@@ -3979,7 +4141,11 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     if multi or repeated:
         # 点沿一整列排开，图内没有哪个角是空的：图例一律放在坐标区正上方（一行；放不下才换行），不压点。排完版之后再摆（列数按真实的坐标区宽度取）
         L += ["    fig.tight_layout()", "    build_legend(axes[0][0], outside=True)"]
-    L += _footer(recipe, style)
+    L += _fit_panels(
+        recipe,
+        "[v for k, vs in d['cells'].items() if k[0] == p for v in vs]",
+        _footer(recipe, style),
+    )
     if horizontal and multi:
         # 图例摆定之后图的版面变了（挪到图外坐标区矮了 / 加宽后图内的位置不同）：行距再量一次，再让 `fit_fonts` 核一遍图例有没有压到点（都没变时这两步什么都不改）
         L.append(rank_call)
@@ -5061,7 +5227,8 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         L += ["    import math", ""]
     L += _read_lines(recipe, reader, sections=entry.summary.sections)
     L += [
-        "    d = relationship_data(header, rows, X, Y, GROUP, FACET)",
+        "    d = relationship_data(header, rows, X, Y, GROUP, FACET"
+        + (", every_row=True)" if recipe.convention == "analytes" else ")"),
         "    groups, panels = d['groups'], d['panels']",
     ]
     if any(layer.mark == "identity_line" for layer in recipe.layers):
@@ -5133,7 +5300,11 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
     if logy:
         L.append('        ax.set_yscale("log")')
     L += _group_legend(style)
-    L += _footer(recipe, style)
+    L += _fit_panels(
+        recipe,
+        "[v for k, (_, ys) in d['pairs'].items() if k[0] == p for v in ys]",
+        _footer(recipe, style),
+    )
     L += _tail(stem)
     return "\n".join(L[:main_at] + _via_runtime(L[main_at:]))
 
@@ -6313,6 +6484,7 @@ def _expected_comparison(values, recipe) -> list[dict]:
         recipe.facet,
         recipe.order,
         unit=recipe.unit,
+        every_row=recipe.convention == "analytes",
     )
     ng = len(d["groups"])
     tags = _layer_tags(recipe)
@@ -6377,7 +6549,13 @@ def _expected_field(values, recipe) -> list[dict]:
 
 def _expected_relationship(values, recipe, fits: list | None = None) -> list[dict]:
     d = relationship_data(
-        values.columns, values.rows, recipe.x, recipe.y[0], recipe.group, recipe.facet
+        values.columns,
+        values.rows,
+        recipe.x,
+        recipe.y[0],
+        recipe.group,
+        recipe.facet,
+        every_row=recipe.convention == "analytes",
     )
     logx, logy = recipe.scale in ("log_x", "log_xy"), recipe.scale in ("log_y", "log_xy")
     tags = _layer_tags(recipe)
