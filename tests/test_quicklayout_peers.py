@@ -15,6 +15,7 @@ from tavotto.engine import (
     quicklayoutfig as fig,
 )
 from test_quicklayout_flow import ORIGINAL, H, W, paper
+from test_quicklayout_fonts import _el
 from test_quicklayout_frame import field
 from test_quicklayout_script_labels import _panel
 from test_quicklayout_trace_spacing import chart
@@ -365,3 +366,28 @@ def test_composite_marks_keep_their_own_family_without_impersonating_pure_lines(
         assert layoutpeers.neighbors(groups, d) == pairs
     else:
         assert groups == pairs
+
+
+@pytest.mark.parametrize(
+    "texts",
+    [
+        ("(i)", "(ii)", "(iii)", "(iv)"),
+        ("a  Cell 1", "b  Cell 2", "c  Cell 3", "d  Cell 4"),
+        ("Panel A", "Panel B", "Panel C", "Panel D"),
+        ("1", "2", "3", "4"),
+        ("Day 1", "Day 3", "Day 7", "Day 14"),
+    ],
+)
+def test_authored_order_written_as_text_is_never_regrouped(texts):
+    m = measured([("Time (s)", "Signal (mV)")] * len(GIDS))
+    assert identify(m)
+    for i, value in enumerate(texts):
+        m["elements"].append(_el(f"{GIDS[i]}.title", "title", text=value, fontsize=8))
+    assert identify(m) == ()
+
+
+def test_titles_without_an_order_still_compare():
+    m = measured([("Time (s)", "Signal (mV)")] * len(GIDS))
+    for i, value in enumerate(("Voltage", "Current", "Voltage", "Current")):
+        m["elements"].append(_el(f"{GIDS[i]}.title", "title", text=value, fontsize=8))
+    assert identify(m)

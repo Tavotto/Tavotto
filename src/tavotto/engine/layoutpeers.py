@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from unicodedata import normalize
 
 from . import interference, layoutdemand, layoutframe
@@ -33,8 +34,44 @@ def _unit(value):
     return None if value else ""
 
 
+#: 标题或图内文字开头的次第记号：`a  Cell`、`(iv)`、`2.`、`Panel B`、`图 3`。
+_ORDINAL = re.compile(
+    r"^(?:(?:panel|fig(?:ure|\.)?|图|子图)\s*[(（]?(?:[a-z]|[ivx]+|\d{1,2})\b"
+    r"|[(（]?(?:[a-z]|[ivx]+|\d{1,2})(?:[)）.、:：]|\s|$))",
+    re.IGNORECASE,
+)
+
+
+def _ordered(a, manifest):
+    """原稿是否已经用文字排了先后。
+
+    序号分析只认常见的 `(a)` 写法。罗马数字、`Panel B`、`Day 7` 这类认不出的写法一旦
+    换位，读者看到的就是 a、d、b、c。两张以上子图带次第记号、或标题只在数字上有别时不换位。
+    """
+    names = {m.gid for m in a.mains}
+    marked, series = {}, {}
+    for el in manifest.get("elements") or ():
+        gid = el.get("gid")
+        if el.get("role") not in ("title", "text") or not isinstance(gid, str):
+            continue
+        owner = interference.owner_axes(gid)
+        if owner not in names or not (value := _label(el)):
+            continue
+        if found := _ORDINAL.match(value):
+            marked.setdefault(found[0].strip().casefold(), set()).add(owner)
+        if el["role"] == "title" and re.search(r"\d", value):
+            series.setdefault(re.sub(r"\d+(?:\.\d+)?", "#", value), {})[owner] = value
+    return (
+        len(set().union(*marked.values())) > 1
+        and len(marked) > 1
+        or any(len(set(v.values())) > 1 for v in series.values())
+    )
+
+
 def identify(a, manifest, sizes, demand):
     if not demand.comparison or not demand.readouts or not 2 <= len(a.mains) <= 12:
+        return ()
+    if _ordered(a, manifest):
         return ()
     view = layoutframe.data_view(manifest)
     if not view:
