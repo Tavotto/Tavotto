@@ -18183,15 +18183,12 @@ def api_pro_quick_layout_plan():
                 retired = _retire_hot_worker(st["worker"]) or retired
         return retired
 
-    used = engine_quicklayout.used_letters(
-        [list(p.box) for p in panels],
-        fixed,
-        [
-            {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
-            for t in body.get("page_labels") or []
-            if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
-        ],
-    )
+    marks = [
+        {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
+        for t in body.get("page_labels") or []
+        if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
+    ]
+    used = engine_quicklayout.used_letters([list(p.box) for p in panels], fixed, marks)
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
     _pro_note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
         feature="quick_layout_figure" if len(panels) == 1 else "quick_layout_multi",
@@ -18213,6 +18210,7 @@ def api_pro_quick_layout_plan():
                 match_axis_text=body.get("match_axis_text") is True,
                 canvas=str(body.get("canvas") or "fit"),
                 taken=used,
+                numbered=engine_quicklayout.numbered_beside([list(panels[0].box)], marks),
             )
         else:
             out = engine_quicklayout.plan(

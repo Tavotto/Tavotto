@@ -2,10 +2,9 @@
 
 from __future__ import annotations
 
-import re
 from unicodedata import normalize
 
-from . import interference, layoutdemand, layoutframe
+from . import interference, layoutdemand, layoutframe, quicklayoutfig as fig
 
 
 def _label(el):
@@ -34,44 +33,29 @@ def _unit(value):
     return None if value else ""
 
 
-#: 标题或图内文字开头的次第记号：`a  Cell`、`(iv)`、`2.`、`Panel B`、`图 3`。
-_ORDINAL = re.compile(
-    r"^(?:(?:panel|fig(?:ure|\.)?|图|子图)\s*[(（]?(?:[a-z]|[ivx]+|\d{1,2})\b"
-    r"|[(（]?(?:[a-z]|[ivx]+|\d{1,2})(?:[)）.、:：]|\s|$))",
-    re.IGNORECASE,
-)
+def captioned(a, manifest):
+    """子图上的文字是否把它们各自标定了身份；是的话比较组只对齐尺寸，不换位。
 
-
-def _ordered(a, manifest):
-    """原稿是否已经用文字排了先后。
-
-    序号分析只认常见的 `(a)` 写法。罗马数字、`Panel B`、`Day 7` 这类认不出的写法一旦
-    换位，读者看到的就是 a、d、b、c。两张以上子图带次第记号、或标题只在数字上有别时不换位。
+    时间、浓度、对照组的次序写在标题、图内文字、图例或轴名里，写法认不全，拿不准一律不换：
+    任一子图有标题或图内文字；或轴名、图例文字在子图之间不完全一致。
     """
-    names = {m.gid for m in a.mains}
-    marked, series = {}, {}
+    said = {m.gid: [] for m in a.mains}
     for el in manifest.get("elements") or ():
-        gid = el.get("gid")
-        if el.get("role") not in ("title", "text") or not isinstance(gid, str):
-            continue
+        role, gid = el.get("role"), str(el.get("gid") or "")
         owner = interference.owner_axes(gid)
-        if owner not in names or not (value := _label(el)):
+        if owner not in said or role not in ("title", "text", "axis_label", "legend_text"):
             continue
-        if found := _ORDINAL.match(value):
-            marked.setdefault(found[0].strip().casefold(), set()).add(owner)
-        if el["role"] == "title" and re.search(r"\d", value):
-            series.setdefault(re.sub(r"\d+(?:\.\d+)?", "#", value), {})[owner] = value
-    return (
-        len(set().union(*marked.values())) > 1
-        and len(marked) > 1
-        or any(len(set(v.values())) > 1 for v in series.values())
-    )
+        if not (value := _label(el)):
+            continue
+        if role in ("title", "text"):
+            return True
+        kind = gid.rsplit(".", 1)[-1] if role == "axis_label" else role
+        said[owner].append((kind, value))
+    return len({tuple(sorted(v)) for v in said.values()}) > 1
 
 
 def identify(a, manifest, sizes, demand):
     if not demand.comparison or not demand.readouts or not 2 <= len(a.mains) <= 12:
-        return ()
-    if _ordered(a, manifest):
         return ()
     view = layoutframe.data_view(manifest)
     if not view:
@@ -240,8 +224,6 @@ def row_edges(row, *, last, tol):
 
 def columns(mains, tol):
     """分列时允许各栏的内分隔不同，仍须有横贯全页的共同读行。"""
-    from . import quicklayoutfig as fig
-
     cells = fig._cluster(mains, 0, 2)
     if not 2 <= len(cells) <= 5 or len(cells[0]) < 2:
         return None
