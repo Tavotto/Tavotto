@@ -2895,6 +2895,7 @@ def _propose(
             values=values,
             picks=picks,
             cells=rules,
+            layout=tpl.analyte_layout(style or tpl.style_from_profile()),
         )
         seen["res"] = res
         if not isinstance(res, (recipe_mod.NeedsChoice, recipe_mod.MixedCells)):

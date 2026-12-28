@@ -4594,12 +4594,12 @@ def summary_label(name):
 
 
 def wrap_name(text, room, measure, lines=None):
-    """长名称按宽度换行：先在空格、连字符后和汉字之间断，不够再在逗号、右括号后断，不拆词。
-    放不进 `lines` 行、或有断不开的长段 = None。`lines` 不给 = 一定给出结果（实在断不开才逐字断）。"""
+    """长名称按宽度换行：先在空格、连字符后和汉字、假名之间断，不够再在逗号、右括号后断，不拆单词。
+    放不进 `lines` 行、或有一段断不开又放不下 = None。`lines` 不给 = 照断点换行，放不下的整段原样留着。"""
     if measure(text) <= room:
         return text
     for marks in (r"\s\-‐/_", r"\s\-‐/_,，、)）"):
-        cjk = r"\u3400-\u9fff"
+        cjk = r"\u3040-\u30ff\u3400-\u9fff"
         pieces = re.split(rf"(?<=[{marks}])|(?<=[{cjk}])|(?=[{cjk}])", text)
         out = [""]
         for piece in filter(None, pieces):
@@ -4609,45 +4609,62 @@ def wrap_name(text, room, measure, lines=None):
         out = [ln.strip() for ln in out]
         if all(measure(ln) <= room for ln in out) and (lines is None or len(out) <= lines):
             return "\n".join(out)
-    if lines is not None:
-        return None
-    out = [""]
-    for ch in text:
-        if out[-1] and measure(out[-1] + ch) > room:
-            out.append("")
-        out[-1] += ch
-    return "\n".join(out)
+    return "\n".join(out) if lines is None else None
 
 
-def analyte_grid_fits(panels, groups) -> bool:
-    """出图前的估计：名称换行后，有没有一种列数（3 / 2 / 1）让每格短边不小于 25 mm。估不出真实字形，
-    按偏宽的字符宽度算；脚本里再按量到的字框排版（`fit_panel_grid`）。"""
+def analyte_grid_fits(
+    panels, groups, width=150.0, smallest=7.0, size=9.0, repeated=False, positions=False
+) -> bool:
+    """出图前的估计：按这张图的栏宽（mm），有没有一种列数（3 / 2 / 1）让名称不拆词地换行、每格短边
+    不小于 25 mm、图高不超过 230 mm。估不出真实字形，按偏宽的字符宽度算（宽到 DejaVu 一档），拿不准就
+    当放不下。`size` 是正文字号，整词放不下时脚本退到 `smallest`；`repeated`：各格样本量不同，组名每行
+    都要写；`positions`：另有位置散点图。"""
 
-    def measure(text):
-        em = sum(
-            1.0
-            if ord(c) > 0x2E7F
-            else 0.78
-            if c in "mwMW%@"
-            else 0.72
-            if c.isupper()
-            else 0.33
-            if c in " .,'ijlftr|:;-()[]"
-            else 0.5
-            for c in text
-        )
-        return em * 9 * 25.4 / 72
+    def width_at(pt):
+        def measure(text):
+            em = sum(
+                1.0
+                if ord(c) > 0x2E7F or c in "mwMW%@"
+                else 0.78
+                if c.isupper()
+                else 0.34
+                if c in " .,'ijl|:;"
+                else 0.42
+                if c in "frt-()[]"
+                else 0.63
+                for c in text
+            )
+            return em * pt * 25.4 / 72
+
+        return measure
+
+    def wrap(texts, room, lines):
+        """`(各名称的行数, 用到的字号)`；缩到下限仍有整词放不下或超过 `lines` 行 = None。"""
+        pt = size
+        while any(wrap_name(t, room, width_at(pt), 99) is None for t in texts):
+            if pt <= smallest:
+                return None
+            pt = max(smallest, pt - 0.5)
+        out = [wrap_name(t, room, width_at(pt), lines) for t in texts]
+        return None if None in out else (max(t.count("\n") + 1 for t in out), pt)
 
     for ncols in (3, 2, 1):
-        room = 150 / ncols - 20  # 双栏图宽减去每格的纵轴刻度和标题
-        titles = [wrap_name(p, room + 2, measure, 3) for p in panels]
-        names = [wrap_name(g, room / (len(groups) + 0.2) - 1.3, measure, 4) for g in groups]
-        if None in titles or None in names:
+        room = width / ncols - 20  # 栏宽减去每格的纵轴刻度和标题
+        if room < 25 or ncols > len(panels):
+            continue
+        slot = room / (len(groups) + 0.2) - size * 25.4 / 72 / 2
+        # 单列时脚本不限行数，只受图高约束
+        titles = wrap(panels, room, 3 if ncols > 1 else 99)
+        names = wrap(groups, slot, 4 if ncols > 1 else 99)
+        if titles is None or names is None or width_at(names[1])("(n = 00)") > slot:
             continue
         rows = (len(panels) + ncols - 1) // ncols
-        title = max(t.count("\n") + 1 for t in titles)
-        name = max(t.count("\n") + 1 for t in names)
-        if rows * (25 + 4 * title + 2) + 4 * (name + 2) <= 230:
+        title = titles[0] * 1.3 * titles[1] * 25.4 / 72
+        label = (names[0] + 2) * 1.3 * names[1] * 25.4 / 72
+        height = rows * (28 + title + 3 + (label if repeated else 0)) + (0 if repeated else label)
+        if positions:  # 散点图每行都有位置刻度和轴标题，另有一份组名图例
+            height = max(height, rows * (27 + title + 12) + len(groups) * 5)
+        if height <= 230:
             return True
     return False
 

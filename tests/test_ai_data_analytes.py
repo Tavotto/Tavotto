@@ -15,10 +15,12 @@ from tavotto.engine import (
     ai_data_figure as adf,
     ai_data_model as model,
     ai_data_overview as overview,
+    ai_data_propose as propose,
     ai_data_recipe as R,
     ai_data_roles as roles,
     ai_data_service as service,
     ai_data_template as T,
+    profiles,
 )
 from tests.test_ai_data_first_choice import _items
 from tests.test_ai_data_roles_named import _answers, _read
@@ -484,7 +486,7 @@ for code in sys.argv[1:]:
         if b.x0 < -1 or b.y0 < -1 or b.x1 > W + 1 or b.y1 > H + 1
     ]
     print("GEO", json.dumps({
-        "code": code, "overlap": overlap, "outside": outside, "side": min(sides),
+        "code": code, "height": float(fig.get_figheight()) * 25.4, "overlap": overlap, "outside": outside, "side": min(sides),
         "font": min(t.get_fontsize() for t in texts),
         "turned": sorted({t.get_rotation() for ax in fig.axes for t in ax.get_xticklabels()}),
         "axes": axes,
@@ -608,3 +610,75 @@ def test_all_zero_and_non_negative_panels_start_at_zero(tmp_path):
     zn = points["axes"][1]
     assert zn["title"] == "Zn" and zn["ylim"][0] == 0 and min(zn["yt"]) >= 0
     assert len(zn["points"]) == 10 and not any(clip for _x, _y, clip in zn["points"])
+
+
+def _proposed(tmp_path, rows, width):
+    """走出图接口（带这个栏宽的期刊规范），返回首选候选的脚本版面；不走分面比较 = None。"""
+    root = tmp_path / str(width)
+    (root / "d").mkdir(parents=True)
+    with (root / "d" / "t.csv").open("w", encoding="utf-8", newline="") as out:
+        csv.writer(out, lineterminator="\n").writerows([PLAIN, *rows])
+    spec = None  # 150 mm 是不带期刊规范时的双栏图宽
+    if width != 150:
+        spec = dict(profiles.load(), widths_mm={"single": width, "double": width})
+        spec.pop("page_columns", None)
+    got = propose.propose(
+        root,
+        project=str(root),
+        folder="d",
+        table="t.csv",
+        render="lazy",
+        understand=False,
+        spec=spec,
+    )
+    codes = [it["title_code"] for it in got.get("items", [])]
+    if codes[:1] != ["points_mean"] or "analytes" not in got["items"][0].get("facts", {}):
+        return None
+    propose.ensure_thumbnail(str(root), got["session"], got["items"][0]["id"])
+    session, item = propose.get_item(str(root), got["session"], got["items"][0]["id"])
+    script = session.dir / "tavotto_figures" / f"cand_{item.thumb.stem}.py"
+    run = subprocess.run(
+        [sys.executable, "-I", "-c", GEOMETRY, script.stem],
+        cwd=script.parent,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "MPLBACKEND": "Agg", "PYTHONIOENCODING": "utf-8"},
+        timeout=180,
+    )
+    assert run.returncode == 0, run.stderr[-1600:]
+    (geo,) = [json.loads(ln[4:]) for ln in run.stdout.splitlines() if ln.startswith("GEO ")]
+    return geo
+
+
+@pytest.mark.parametrize("width", [150, 120, 85])
+@pytest.mark.parametrize(
+    "groups,panels",
+    [
+        (tuple(f"Supplemented {i}" for i in range(6)), ("DIMBOA", "HMBOA")),
+        (tuple(f"Treatment line {i}" for i in range(6)), LONG_PANELS),
+        (tuple(f"Phosphorylation {i}" for i in range(5)), ("DIMBOA", "HMBOA", "MBOA", "AMPO")),
+        (("WT", "bx1"), ("Phosphatidylethanolamine", "Sphingomyelinphosphodiesterase")),
+        (LONG_GROUPS, LONG_PANELS),
+        (("窒素欠乏土壌における食害処理グループ", "十分な栄養条件の対照グループ"), ZH_PANELS),
+    ],
+    ids=["one word", "narrow line", "five long words", "long titles", "long groups", "kana"],
+)
+def test_words_stay_whole_and_figures_stay_within_the_page(tmp_path, width, groups, panels):
+    rows = _table(groups, panels)
+    got = _proposed(tmp_path, rows, width)
+    if got is None:  # 这个栏宽排不下：保持原来的首图
+        assert width < 150, "默认栏宽下这些名称都排得下"
+        return
+    assert got["height"] <= 230.5 and got["side"] >= 25 and got["font"] >= 7, got
+    assert not got["overlap"] and not got["outside"], (got["overlap"], got["outside"])
+    assert got["turned"] == [0]
+    written = [a["title"] for a in got["axes"]]
+    written += [t.split("\n(n = ")[0] for a in got["axes"] for t in a["xt"]]
+    for text in written:
+        (name,) = [n for n in (*groups, *panels) if "".join(n.split()) == "".join(text.split())]
+        at = 0
+        for line in text.split("\n")[:-1]:
+            at = name.index(line, at) + len(line)
+            around = name[at - 1 : at + 1]
+            assert not (around.isascii() and around.isalnum()), (width, text)

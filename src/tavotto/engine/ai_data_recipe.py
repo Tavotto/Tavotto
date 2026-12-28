@@ -8445,13 +8445,20 @@ def _analyte_rules(s, y):
     return (CellRule(y, "skip"),) if s.per_column[y].kind == "mixed" else ()
 
 
-def _analyte_views(profile, entry, confirmed, s, axes, cells):
+def _analyte_views(profile, entry, confirmed, s, axes, cells, layout):
     if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
         return None
     _subject, x, panel, y, pos = axes
     names = [list(dict.fromkeys(r[s.columns.index(c)].strip() for r in s.rows)) for c in (panel, x)]
-    if not adf.analyte_grid_fits(*names):
-        return None  # 名称长到任何列数都排不下：仍给原来的首图
+    at = [s.columns.index(c) for c in (x, panel, y)]
+    counts = {}
+    for r in s.rows:
+        if adf.parse_cell(r[at[2]])[0] == "numeric":
+            key = r[at[0]].strip(), r[at[1]].strip()
+            counts[key] = counts.get(key, 0) + 1
+    repeated = any(len({counts.get((g, p)) for p in names[0]}) > 1 for g in names[1])
+    if not adf.analyte_grid_fits(*names, *(layout or ()), repeated=repeated, positions=bool(pos)):
+        return None  # 这个栏宽下任何列数都排不下：仍给原来的首图
     rules = _analyte_rules(s, y)
     if cells and tuple(cells.values()) != rules:
         return None  # 用户明确指定了别的处理，仍按原流程执行。
@@ -9092,6 +9099,7 @@ def default_candidates(
     values: adf.DataSummary | None = None,
     picks: dict | None = None,
     cells: dict[str, CellRule] | None = None,
+    layout: tuple[float, float, float] | None = None,
 ) -> Candidates | NeedsChoice | MixedCells:
     """见 `_default_candidates_core`；数值矩阵（`heatmap_columns`）在常规备选之后多给一张热图（`_with_heatmap`）。"""
     if values is not None and (ask := _sem_question(values, hint, picks or {})) is not None:
@@ -9197,7 +9205,7 @@ def default_candidates(
         and (axes := adf.analyte_columns(values))
     ):
         entry = pick_table(profile, table, sheet, hint)
-        if panels := _analyte_views(profile, entry, confirmed, values, axes, cells):
+        if panels := _analyte_views(profile, entry, confirmed, values, axes, cells, layout):
             if isinstance(panels, MixedCells):
                 return panels
             return _with_identified_axes(panels)

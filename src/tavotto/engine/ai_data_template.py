@@ -611,21 +611,24 @@ def keep_panels_tall(fig):
         if short <= 0:
             return
         rows = fig.axes[0].get_gridspec().nrows
-        fig.set_figheight(fig.get_figheight() + short * rows / fig.dpi)
+        height = min(230 / 25.4, fig.get_figheight() + short * rows / fig.dpi)
+        if height <= fig.get_figheight():
+            return
+        fig.set_figheight(height)
         fig.tight_layout()
 
 
-def fit_panel_grid(fig):
-    """分面的物质名、组名长时：按量到的宽度换行（组名不斜排），放不下再减列（3 → 2 → 1）。
+def fit_panel_grid(fig, smallest):
+    """分面的物质名、组名长时：按量到的宽度换行（组名不斜排，不拆单词）。整词放不下先缩字号到 `smallest`，再减列（3 → 2 → 1）。
     同一列下方各格的组名和 n 完全相同时，只在最下一格写。名称都放得下一行、各格短边不小于 25 mm 的图一个字不改。"""
     import warnings
 
     with warnings.catch_warnings():  # 试某个列数时版面放不下：这里只是在量，不留告警
         warnings.filterwarnings("ignore", "Tight layout not applied")
-        _fit_panel_grid(fig)
+        _fit_panel_grid(fig, smallest)
 
 
-def _fit_panel_grid(fig):
+def _fit_panel_grid(fig, smallest):
     axes = list(fig.axes)
     least = 25 / 25.4 * fig.dpi
     titles = [ax.get_title() for ax in axes]
@@ -645,22 +648,39 @@ def _fit_panel_grid(fig):
 
         return width
 
-    title_width = measure(axes[0].title.get_fontsize())
+    title_size = axes[0].title.get_fontsize()
     tick_size = next(
         (ax.get_xticklabels()[0].get_fontsize() for ax, names in zip(axes, labels) if names), 9
     )
-    name_width = measure(tick_size)
+    title_width, name_width = measure(title_size), measure(tick_size)
     line = tick_size * fig.dpi / 72
 
     def slot(ax, names):
         return ax.bbox.width / (len(names) + 0.2) - line / 2
+
+    def wrap(groups, size, lines):
+        """`groups`：`[(名称, 可用宽度, [不换行的附注])]`。有整词放不下就一起缩字号，缩到下限仍不行 = None。"""
+        while True:
+            width = measure(size)
+            if all(
+                wrap_name(n, room, width, 99) is not None and all(width(t) <= room for t in tails)
+                for n, room, tails in groups
+            ):
+                out = [wrap_name(n, room, width, lines) for n, room, _ in groups]
+                return (None if None in out else out), size
+            if size <= smallest:
+                return None, size
+            size = max(smallest, size - 0.5)
 
     before = {k: getattr(fig.subplotpars, k) for k in ("left", "right", "bottom", "top")}
     before.update(wspace=fig.subplotpars.wspace, hspace=fig.subplotpars.hspace)
     fig.tight_layout()
     if all(
         title_width(title) <= ax.bbox.width + line
-        and all(name_width(name) <= slot(ax, names) for name, _, _ in names)
+        and all(
+            max(name_width(name), name_width("(n = " + n if n else "")) <= slot(ax, names)
+            for name, _, n in names
+        )
         and min(ax.bbox.width, ax.bbox.height) >= least
         for ax, title, names in zip(axes, titles, labels)
     ):
@@ -688,19 +708,27 @@ def _fit_panel_grid(fig):
         fig.tight_layout()
         room = min(ax.bbox.width for ax in axes)
         limit = None if ncols == 1 else 3
-        heads = [wrap_name(t, room + line / 2, title_width, limit) for t in titles]
-        ticks = [
-            [wrap_name(n, slot(ax, names), name_width, limit and 4) for n, _, _ in names]
+        heads, head_size = wrap([(t, room + line / 2, []) for t in titles], title_size, limit)
+        flat = [
+            (name, slot(ax, names), ["(n = " + n] if n else [])
             for ax, names in zip(axes, labels)
+            for name, _, n in names
         ]
-        if ncols > 1 and (room < least or None in heads or any(None in t for t in ticks)):
+        ticks, size = wrap(flat, tick_size, limit and 4)
+        if ncols > 1 and (room < least or heads is None or ticks is None):
             continue
-        full = [
-            [w + sep + n for w, (_, sep, n) in zip(wrapped, names)]
-            for wrapped, names in zip(ticks, labels)
-        ]
+        # 只有数据换过、缩到下限仍有整词放不下时走到这里：整词原样留着
+        if heads is None:
+            heads = [wrap_name(t, room, measure(head_size)) for t in titles]
+        if ticks is None:
+            ticks = [wrap_name(n, w, measure(size)) for n, w, _ in flat]
+        queue = iter(ticks)
+        full = [[next(queue) + sep + n for _, sep, n in names] for names in labels]
         for i, ax in enumerate(axes):
             ax.set_title(heads[i])
+            ax.title.set_fontsize(head_size)
+            if full[i]:
+                ax.tick_params(axis="x", labelsize=size)
             if not full[i]:
                 continue
             ax.set_xticklabels(full[i])
@@ -3686,13 +3714,21 @@ def _figsize(style: dict, panels_expr: str) -> str:
     return f"(({ws!r}, {ws * style['ratio_single']!r}) if {panels_expr} == 1 else ({wd!r}, {wd * style['ratio_multi']!r}))"
 
 
-def _fit_panels(recipe, readings: str, footer: list[str]) -> list[str]:
+def analyte_layout(style: dict) -> tuple[float, float, float]:
+    """分面比较图的 `(图宽 mm, 换行时字号最多退到多少 pt, 正文字号 pt)`。出图前的估计和脚本用同一份。
+    下限是 7 pt；期刊自己规定了更高的下限就用它的。"""
+    journal = style.get("max_width_mm") or style.get("font_range")
+    least = max(7.0, style["min_font_pt"]) if journal else 7.0
+    return style["width_double_mm"], min(style["font_pt"], least), style["font_pt"]
+
+
+def _fit_panels(recipe, style, readings: str, footer: list[str]) -> list[str]:
     """分面比较图的收尾：纵轴下限、换行与列数，排版之后再核一次绘图区高度。其它图原样返回 `footer`。"""
     if recipe.convention != "analytes":
         return footer
     return [
         f"    zero_floor(fig.axes, [{readings} for p in panels])",
-        "    fit_panel_grid(fig)",
+        f"    fit_panel_grid(fig, {analyte_layout(style)[1]!r})",
         *footer,
         "    keep_panels_tall(fig)",
     ]
@@ -4143,6 +4179,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         L += ["    fig.tight_layout()", "    build_legend(axes[0][0], outside=True)"]
     L += _fit_panels(
         recipe,
+        style,
         "[v for k, vs in d['cells'].items() if k[0] == p for v in vs]",
         _footer(recipe, style),
     )
@@ -5302,6 +5339,7 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
     L += _group_legend(style)
     L += _fit_panels(
         recipe,
+        style,
         "[v for k, (_, ys) in d['pairs'].items() if k[0] == p for v in ys]",
         _footer(recipe, style),
     )
