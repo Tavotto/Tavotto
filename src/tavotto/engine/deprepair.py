@@ -3047,6 +3047,7 @@ def worker_self_test(python: str, *, probe: dict | None = None) -> dict:
                 and resp.get("request_id") == env_build["request_id"]
                 and "ok" in resp
             ):
+                resp.pop("replay_inputs", None)  # 本机绝对路径，自检回复留档里不带
                 if probe is not None:
                     probe["reply"] = resp
                 if resp.get("ok"):

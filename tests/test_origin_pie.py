@@ -9,7 +9,12 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import post_origin_binding, post_origin_copy, read_origin_copy
+from support.origin_http import (
+    noted_origin_copy,
+    post_origin_binding,
+    post_origin_copy,
+    read_origin_copy,
+)
 from tavotto.engine import chartmodel, opju, originchart, originworksheet, originwrite
 from test_chart_native_api import _preview_on_white, _render, project as _native_project
 
@@ -216,7 +221,7 @@ def test_native_sector_labels_follow_rows_and_keep_individual_edits(project):
     invalid = [dict(gid="axes_0.sector_label_7", prop="text", value="$(col(A)[i])")]
     snap = _render(c, new["chart"], invalid, file=sid)
     rejected = post_origin_copy(c, sid, new, chart=new["chart"], patches=invalid, render=snap)
-    assert rejected.status_code == 409
+    noted_origin_copy(rejected, ("axes_0.sector_label_7", "text", "unsupported"))
 
 
 def test_first_native_caption_in_a_pie_with_only_a_plot_label_rule(project):
@@ -577,7 +582,7 @@ def test_dial_category_link_and_independent_caption_styles_survive_copy(project)
     rejected = post_origin_copy(
         client, fid, page, chart=page["chart"], patches=invalid, render=rejected_view
     )
-    assert rejected.status_code == 409, rejected.json
+    noted_origin_copy(rejected, ("axes_0.sector_label_3", "text", "unsupported"))
     hot = _render(client, page["chart"], patches, file=fid)
     result = post_origin_copy(client, fid, page, chart=page["chart"], patches=patches, render=hot)
     assert result.status_code == 201, result.json

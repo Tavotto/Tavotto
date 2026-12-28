@@ -4,7 +4,7 @@ from copy import deepcopy
 
 import pytest
 
-from tavotto.engine import layoutfonts, quicklayout
+from tavotto.engine import layoutfonts, profiles, quicklayout, specfix
 
 
 def _el(gid, role, **fields):
@@ -386,6 +386,15 @@ def test_hidden_blank_and_invisible_text_do_not_vote():
     assert "axes_0.xlabel" not in _match(blank, _chart(8))["0"]
 
 
+@pytest.mark.parametrize(("multiplier", "changed"), [(6, False), (8, True), (24, True)])
+def test_a_smaller_axis_multiplier_is_never_enlarged(multiplier, changed):
+    """「×10⁴」随刻度字号一起改：它比目标小就整张不动，免得「只缩小」反而把它放大。"""
+    chart = _chart(14)
+    ticks = next(e for e in chart["elements"] if e["gid"] == "axes_0.yticks")
+    ticks["editable"][0]["multiplier_pt"] = multiplier
+    assert ("1" in _match(_chart(8), chart)) is changed
+
+
 def test_clip_to_the_profile_without_inverting_the_hierarchy():
     ordinary = _chart(8)
     large_label = _chart(14, label=21)
@@ -398,3 +407,93 @@ def test_clip_to_the_profile_without_inverting_the_hierarchy():
     unlabelled["elements"] = [e for e in unlabelled["elements"] if e["role"] != "axis_label"]
     unlabelled["elements"].append(_el("axes_0.legend", "legend", fontsize=12))
     assert not _match(ordinary, unlabelled)
+
+
+@pytest.mark.parametrize("pid", profiles.all_profile_ids())
+@pytest.mark.parametrize("body", [6, 7, 9, 10])
+def test_every_journal_keeps_the_floor_and_the_match_only_shrinks(pid, body):
+    """每本内置规范（含没选期刊时的默认规范）：结果不低于规范下限和 7 pt，只减不增。"""
+    profile = profiles.load(pid)
+    lower, upper = specfix.axis_font_bounds(profile)
+    charts = [_chart(body), _chart(body), _chart(18, label=20)]
+    changed = _match(*charts, profile=profile)
+    before = {el["gid"]: el for el in charts[2]["elements"]}
+    for key, targets in changed.items():
+        assert key == "2"
+        for gid, size in targets.items():
+            assert size >= max(lower, layoutfonts.BODY_PT)
+            assert upper is None or size <= upper
+            assert size < next(
+                f["value"] for f in before[gid]["editable"] if f["prop"] == "fontsize"
+            )
+
+
+def _plannable(font):
+    """能走完整 `plan()` 的假图：图框与轴跟着 `size_mm` 走，字号读回来等于覆盖值。"""
+    fonts = _chart(font)["elements"]
+    fonts = [e for e in fonts if e["role"] in ("ticks", "ticklabel", "axis_label")]
+
+    def render(patches):
+        w, h = next((x["value"] for x in patches if x["prop"] == "size_mm"), [60, 40])
+        ink = [0.5 / w, 5.0 / h, 1 - 1.0 / w, 1 - 5.5 / h]
+        texts = deepcopy(fonts)
+        for i, el in enumerate(texts):
+            el["bbox"] = [0.02 + 0.12 * i, 0.9, 0.08, 0.02]
+            for x in patches:
+                if x["gid"] == el["gid"]:
+                    next(f for f in el["editable"] if f["prop"] == x["prop"])["value"] = x["value"]
+        elements = [
+            {"gid": "figure", "role": "figure", "bbox": [0, 0, 1, 1], "ink_bbox": ink},
+            _el("axes_0", "axes", visible=True) | {"bbox": [0.2, 0.15, 0.7, 0.7]},
+            *texts,
+        ]
+        return {"manifest": {"elements": elements, "size_mm": [w, h]}, "warnings": []}
+
+    return quicklayout.Panel(key="", rel_id="x.py", base=[], box=[0, 0, 60, 40], render=render)
+
+
+def _side_by_side(payload):
+    ops = []
+    for i, p in enumerate(payload["panels"]):
+        x = 1.5 + 74.5 * i
+        ops += [
+            {"op": "panel.place", "ref": p["ref"], "x": x, "y": 1.5, "w": 72.5, "h": 50},
+            {"op": "figure.size", "ref": p["ref"], "w": 72.5, "h": 50},
+            {"op": "label.place", "ref": p["ref"], "x": x + 0.5, "y": 2},
+        ]
+    cells = {p["ref"]: [0, i] for i, p in enumerate(payload["panels"])}
+    grid = {"rows": 1, "cols": 2, "cells": cells, "col_ratios": [0.5, 0.5]}
+    return {"ops": ops, "grid": grid | {"row_ratios": [1.0]}}
+
+
+@pytest.mark.parametrize("manual", [False, True])
+def test_whole_plan_never_rewrites_a_hand_set_font_size(monkeypatch, manual):
+    """走完整的 `plan()`（含规范修正）：手改过 17 pt 的那张原样交回，没手改的对照会缩小。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    monkeypatch.setattr(quicklayout, "target_width", lambda *_a: 150.0)
+    panels = [_plannable(8), _plannable(17)]
+    mine = {"gid": "axes_0.xticks", "prop": "fontsize", "value": 17}
+    for i, p in enumerate(panels):
+        p.key, p.patches = str(i), []
+    panels[1].base = [mine] if manual else []
+    out = quicklayout.plan(
+        panels,
+        [],
+        page={"w": 210, "h": 297, "margin": 0},
+        target="double",
+        gap_mm=3,
+        profile={"severity": {}},
+        label_pt=9,
+        fix_spec=True,
+        match_axis_text=True,
+        solver=_side_by_side,
+    )
+    fonts = {
+        p["key"]: {x["gid"]: x["value"] for x in p["patches"] if x["prop"] == "fontsize"}
+        for p in out["panels"]
+    }
+    assert not fonts["0"]
+    if manual:
+        assert fonts["1"] == {mine["gid"]: 17}
+    else:
+        assert set(fonts["1"].values()) == {8} and len(fonts["1"]) == 4

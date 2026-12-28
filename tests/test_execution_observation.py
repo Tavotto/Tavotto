@@ -88,11 +88,25 @@ def test_uncompiled_target_has_not_entered_user_code(child, observations, failur
 
 
 @needs_user_python
+@pytest.mark.no_project_copy  # 会话建好后才往项目里放模块，副本里没有；先放好的见下一条
 def test_paper_style_entry_counts_before_target_compile_failure(child, observations):
     worker = child("def broken(:\n")
     (worker.base.parent / "project" / "paper_style.py").write_text(
         "def save(*args, **kwargs): pass\n", encoding="utf-8"
     )
+    with pytest.raises(pool.WorkerError):
+        worker.ensure_built()
+    assert executionfact.valid_id(worker.execution_id)
+    assert observations == [(worker, worker.execution_id)]
+
+
+@needs_user_python
+def test_paper_style_in_the_project_counts_when_running_in_a_copy(child, observations, tmp_path):
+    (tmp_path / "project" / "paper_style.py").write_text(
+        "def save(*args, **kwargs): pass\n", encoding="utf-8"
+    )
+    worker = child("def broken(:\n")
+    assert worker.replica is not None
     with pytest.raises(pool.WorkerError):
         worker.ensure_built()
     assert executionfact.valid_id(worker.execution_id)
@@ -119,6 +133,7 @@ def test_missing_cached_entry_does_not_invent_a_second_execution(child, observat
 
 
 @needs_user_python
+@pytest.mark.no_project_copy  # 用副本时失败过的会话不许原地重跑
 def test_cached_entry_rechecks_dynamic_lookup_without_replaying_module_code(child, observations):
     """The second lookup runs user code. Reimporting the module would repeat its side effects."""
     worker = child(
@@ -209,6 +224,7 @@ def test_marker_write_failure_does_not_block_execution_or_reply_fact(
 
 @needs_user_python
 @pytest.mark.parametrize("marker_fails", [False, True])
+@pytest.mark.no_project_copy  # 脚本的记号写在沙盒里，这里靠它判断开跑了
 def test_kill_after_actual_start_uses_early_fact_or_explicit_unknown(
     child, monkeypatch, observations, marker_fails
 ):
@@ -591,6 +607,7 @@ def test_owner_refresh_uses_trusted_owner_fields_without_acquiring_or_locking_ca
 
 
 @needs_user_python
+@pytest.mark.no_project_copy  # 用副本时失败过的会话不许原地重跑
 def test_retry_after_failed_build_has_new_execution_without_new_generation(child, observations):
     worker = child(
         "from pathlib import Path\np = Path('once')\nif not p.exists():\n p.write_text('yes')\n raise RuntimeError('first')\n"

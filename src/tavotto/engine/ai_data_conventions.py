@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import statistics
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 #: `FigureRecipe.convention` 的闭集
 CONVENTIONS = (
@@ -345,6 +345,30 @@ def numbered_subjects(cols: Sequence[str]) -> bool:
     return len(names) >= 3 and all(_NUMBERED_SUBJECT.match(n) for n in names)
 
 
+def subject_panels(cols: Sequence[str]):
+    """每个指标一套时钟和同一批有编号的个体。每一套都要有相同顺序的全部个体，量名不能重复。"""
+    if len(cols) < 8:
+        return ()
+    starts = [i for i, c in enumerate(cols) if time_axis(c.rpartition(" · ")[2])]
+    if not 2 <= len(starts) <= 4 or starts[0] != 0:
+        return ()
+    groups = []
+    subjects = None
+    seen = set()
+    for i, stop in zip(starts, [*starts[1:], len(cols)]):
+        members = cols[i + 1 : stop]
+        found = same_leaf(members)
+        if not found or not numbered_subjects(members):
+            return ()
+        quantity, names = found
+        if not quantity or quantity in seen or (subjects is not None and names != subjects):
+            return ()
+        groups.append((i, quantity, tuple(members)))
+        subjects = names
+        seen.add(quantity)
+    return tuple(groups)
+
+
 def one_quantity_groups(cols: Sequence[str]) -> bool:
     """至少三列，两层表头的下层是同一个写了单位的量、上层各是一个名字（不是编号、不是编了号的个体）：每列是一组观测。"""
     found = same_leaf(cols)
@@ -368,15 +392,26 @@ _COMPARED_TO = re.compile(
 )
 
 
-def nth_rows(cells: Sequence[str]) -> bool:
+def nth_rows(cells: Iterable[str]) -> bool:
     """这一列每格都写着第几个样本（`n = 1`、`n = 2`…，`axon = 1`…，`Replicate 1`、`重复 2`…，从 1 起连着编号，至少两行）：行只是样本，不是横轴。"""
-    found = [_NTH_ROW.match(c.strip()) or _NTH_REPLICATE.match(c.strip()) for c in cells]
-    return (
-        len(found) >= 2
-        and all(found)
-        and len({m["word"].casefold() for m in found}) == 1
-        and [int(m["n"]) for m in found] == list(range(1, len(found) + 1))
-    )
+    # 数值通道常有上万行。只要遇到一个反例，这一列就不可能是连续样本编号。
+    word = None
+    count = 0
+    for count, cell in enumerate(cells, 1):
+        text = cell.strip()
+        match = _NTH_ROW.match(text) or _NTH_REPLICATE.match(text)
+        if not match:
+            return False
+        tag = match["word"].casefold()
+        if word is not None and tag != word:
+            return False
+        word = tag
+        try:
+            if int(match["n"]) != count:
+                return False
+        except ValueError:  # 过长的数字串不是样本编号。
+            return False
+    return count >= 2
 
 
 def _bare(names: Sequence[str]) -> bool:
@@ -664,8 +699,16 @@ def told_units(names: Sequence[str]) -> set[str]:
     return {m[1].strip() for m in found if m}
 
 
+def numbered_visits(a: str, b: str) -> bool:
+    """前后两个时点都写着数字，不能只凭编号或同为 PRE 就猜前后。"""
+    visits = [re.fullmatch(r"(pre|post)\d{1,5}", v, re.I) for v in (a, b)]
+    return {m[1].lower() for m in visits if m} == {"pre", "post"}
+
+
 def _condition_pair(a: str, b: str) -> bool:
     x, y = a.casefold().replace("-", ""), b.casefold().replace("-", "")
+    if numbered_visits(a, b):
+        return True
     if {x, y} == {"past", "current"}:
         return True
     if {x, y} & _FIRST_WORDS and {x, y} & _THEN_WORDS:
@@ -1060,6 +1103,81 @@ def agreement_names(nums: Sequence[str]) -> tuple[str, str, str, str, str] | Non
         return None
     mean, diff, bias, lower, upper = (f[0] for f in found)
     return mean, diff, bias, lower, upper
+
+
+#: 角色词、界限的算法说明（95%、±1.96 SD）与连接词：去掉之后剩下的才是「这是谁的」
+_AGREE_LEVEL = re.compile(
+    r"\d+(?:\.\d+)?\s*%|[+\-−–±]*\s*(?:1\.96|2)?\s*[x×*·]?\s*(?:(?<![a-z])s\.?d\.?(?![a-z])|标准差)",
+    re.I,
+)
+_AGREE_ROLE = re.compile(
+    r"(?<![a-z])(?:mean|average|avg|diff(?:erence)?s?|bias|loa|limits?|agreement)(?![a-z])"
+    r"|一致性界限|平均差|均值|平均|差值|偏倚|^差",
+    re.I,
+)
+_AGREE_FILLER = re.compile(
+    r"(?<![a-z])(?:of|the|for|in|between|and|vs|versus|minus|values?|methods?|groups?)(?![a-z])|方法|[与和及减的组值]",
+    re.I,
+)
+_AGREE_PAIR = re.compile(
+    r"\w\s*(?:[-−–]|(?<![a-z])(?:vs|versus|minus|and)(?![a-z])|[与和减])\W*\w", re.I
+)
+
+
+_AGREE_BRACKET = re.compile(r"[(（\[【]([^()（）\[\]【】]*)[)）\]】]")
+_AGREE_SIDE = re.compile(f"{_LOW.pattern}|{_HIGH.pattern}", re.I)
+
+
+def agreement_without_level(name: str) -> str:
+    """去掉界限的算法说明（`(-1.96 SD)`、`95%`）。要在取单位之前做：`LoA (mV) (-1.96 SD)` 的单位不在末尾。"""
+
+    def note(m: re.Match) -> str:
+        if not _AGREE_LEVEL.search(m[1]):
+            return m[0]
+        left = m[1]
+        for pattern in (_AGREE_LEVEL, _AGREE_ROLE, _AGREE_FILLER):
+            left = pattern.sub(" ", left)
+        return m[0] if re.search(r"\w", left) else " "
+
+    text = _AGREE_LEVEL.sub(" ", _AGREE_BRACKET.sub(note, name))
+    return re.sub(r"\s+", " ", text).strip(" _")
+
+
+def _agreement_rest(name: str) -> str:
+    text = unicodedata.normalize("NFKC", name).replace("_", " ")
+    text = _AGREE_LEVEL.sub(" ", text)
+    # 只有界限列有「下 / 上」这个角色，且只去紧挨着 LoA 的那一个；别处的 low / high 是对象的名字（`Difference low-dose`）
+    if (limit := _AGREE_LIMIT.search(text)) and (sides := list(_AGREE_SIDE.finditer(text))):
+        side = min(sides, key=lambda m: max(limit.start() - m.end(), m.start() - limit.end()))
+        text = f"{text[: side.start()]} {text[side.end() :]}"
+    return _AGREE_ROLE.sub(" ", text)
+
+
+def agreement_owner(name: str) -> tuple[str, ...]:
+    """列名里写明的「这是谁的均值 / 差值 / 偏倚 / 界限」（传进来的名字要先去掉单位）；没写 = 空。次序保留：A−B 与 B−A 的偏倚符号相反。"""
+    return tuple(re.findall(r"\w+", _AGREE_FILLER.sub(" ", _agreement_rest(name)).casefold()))
+
+
+def agreement_owners_match(diff: str, refs: Sequence[str]) -> bool | None:
+    """偏倚与界限是不是这一列差值的：True = 四列写明一致、或都没写是谁的（表里只有一列差值）；False = 写着不同的对象；
+    None = 有的写明有的没写、或一边写得更细，光看名字定不了。"""
+    owner, stated = agreement_owner(diff), [agreement_owner(r) for r in refs]
+    every = [o for o in (owner, *stated) if o]
+    for i, a in enumerate(every):
+        for b in every[i + 1 :]:
+            if a != b and not (set(a) < set(b) or set(b) < set(a)):
+                return False
+    return True if all(o == owner for o in stated) else None
+
+
+def agreement_axes_match(mean: str, diff: str) -> bool:
+    """均值与差值能不能配成一对：写着不同的对象（`Mean B` 对 `Difference A`）= 不能。差值写的是两种方法之差（`A - B`）而均值写的是
+    测量的量（`Mean glucose`）时不算冲突。"""
+    a, b = set(agreement_owner(mean)), set(agreement_owner(diff))
+    if a <= b or b <= a:
+        return True
+    pair = _AGREE_PAIR.search
+    return bool(pair(_agreement_rest(diff))) and not pair(_agreement_rest(mean))
 
 
 # --------------------------------------------------------------------------- 几条曲线之间的关系（只看列名）

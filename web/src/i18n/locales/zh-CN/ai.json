@@ -753,15 +753,15 @@
       },
       "points_err": {
         "title": "点 + 误差棒",
-        "why": "表里已经是各组的均值，直接画出来。"
+        "why": "数据点表示表中的数值，误差棒取自对应的列。"
       },
       "line_err": {
         "title": "点 + 折线 + 误差棒",
-        "why": "表里已经是每个位置的均值，按顺序连起来。"
+        "why": "折线连接表中的数值，误差棒取自对应的列。"
       },
       "bar_err": {
         "title": "柱 + 误差棒",
-        "why": "表里已经是各组的均值，用柱高表示。"
+        "why": "柱高表示表中的数值，误差棒取自对应的列。"
       },
       "ranking_dots": {
         "title": "横向排序点图",
@@ -795,7 +795,7 @@
       },
       "trend_facets": {
         "title": "上下分格折线",
-        "why": "几列的单位或量级不同，上下分开画，各用各的纵轴，共用同一个横轴。"
+        "why": "按组或指标分格显示，横轴刻度相同，便于比较趋势。"
       },
       "stacked_bar": {
         "title": "堆叠柱",
@@ -951,6 +951,7 @@
     },
     "reason": {
       "no_usable_table": "这个文件夹里没有能画的数据表。",
+      "interval_source_conflict": "请核对每行的效应量与置信区间；不同类型的效应量请分开绘制。",
       "value_column_mixed": "数值列中混有文字（如「<0.1」），请整理后再出图。",
       "table_not_found": "找不到你选的那张表。",
       "no_numeric_column": "这张表里没有数值列。",
@@ -995,6 +996,9 @@
     },
     "list": {
       "heading": "数据",
+      "rawRecords": "使用原表",
+      "countRecords": "按记录汇总",
+      "frequency": "原表 {{rows}} 行 · {{columns}} 列 · 按记录汇总，未加权",
       "fileMeta": "{{rows}} 行 · {{columns}} 列",
       "statRow": "{{name}}（第 {{line}} 行）",
       "statRows_other": "已排除 {{count}} 行汇总",
@@ -1213,6 +1217,16 @@
         "unsure": "还不确定",
         "independent": "不是，两组为不同的对象",
         "paired": "是，同一批对象在两种条件下各测一次"
+      },
+      "sketch": {
+        "design": {
+          "independent": "不同样本",
+          "repeated": "同一样本"
+        },
+        "pairing": {
+          "independent": "不同对象",
+          "paired": "同一批对象"
+        }
       }
     },
     "aiChoice": {
@@ -1724,6 +1738,7 @@
       "unclearAssistant": "指令不够具体",
       "log_limit_declined": "按你的选择，保留原来的对数轴下限",
       "vector": {
+        "detail_missing_other": "以下 {{count}} 处细节未能画出：{{names}}",
         "bad_op": "这条改动的写法有误",
         "no_reason": "此项暂无法完成，画布未作改动。",
         "unknown_object": "找不到对应的对象",

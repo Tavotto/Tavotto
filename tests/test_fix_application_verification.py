@@ -580,6 +580,7 @@ def test_even_partial_failed_mutations_revoke_old_application_proof(box, monkeyp
 
 
 @pytest.mark.parametrize("condition", ["font", "output_directory"])
+@pytest.mark.no_project_copy
 def test_real_worker_project_cwd_repair_requires_approval_and_preserves_source(
     client, tmp_path, monkeypatch, condition
 ):

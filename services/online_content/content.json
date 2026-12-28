@@ -1,0 +1,366 @@
+{
+  "schema": 1,
+  "kind": "tavotto-online-content",
+  "rev": 1,
+  "issued": "2026-12-27",
+  "pro_list": [
+    {
+      "id": "agent",
+      "feature": "hosted-ai",
+      "icon": "sparkles",
+      "text": {
+        "de-DE": {
+          "name": "Integrierter {{product}} Agent",
+          "line": "Von Daten zur Abbildung, Modell inklusive"
+        },
+        "en-US": {
+          "name": "Built-in {{product}} Agent",
+          "line": "Data to figure, model on us"
+        },
+        "es-ES": {
+          "name": "{{product}} Agent integrado",
+          "line": "De los datos a la figura, con el modelo incluido"
+        },
+        "fr-FR": {
+          "name": "{{product}} Agent intégré",
+          "line": "Des données à la figure, modèle inclus"
+        },
+        "it-IT": {
+          "name": "{{product}} Agent integrato",
+          "line": "Dai dati alla figura, modello incluso"
+        },
+        "ja-JP": {
+          "name": "内蔵の {{product}} Agent",
+          "line": "データから作図、モデルの準備は不要"
+        },
+        "ko-KR": {
+          "name": "기본 제공 {{product}} Agent",
+          "line": "데이터로 그림 만들기, 모델 기본 제공"
+        },
+        "pt-BR": {
+          "name": "{{product}} Agent integrado",
+          "line": "Dos dados à figura, com o modelo por nossa conta"
+        },
+        "ru-RU": {
+          "name": "Встроенный {{product}} Agent",
+          "line": "От данных к рисунку без API-ключа"
+        },
+        "zh-CN": {
+          "name": "内置 {{product}} Agent",
+          "line": "读懂数据出图，免配 API Key"
+        },
+        "zh-TW": {
+          "name": "內建 {{product}} Agent",
+          "line": "從資料製圖，模型由我們提供"
+        }
+      }
+    },
+    {
+      "id": "quickLayout",
+      "feature": "quick-layout",
+      "icon": "layout-grid",
+      "demo": "quick-layout",
+      "text": {
+        "de-DE": {
+          "name": "Automatisches Layout",
+          "line": "Mehrere Abbildungen auf einer Seite"
+        },
+        "en-US": {
+          "name": "Auto layout",
+          "line": "Figures into one page"
+        },
+        "es-ES": {
+          "name": "Disposición automática",
+          "line": "Varias figuras en una sola página"
+        },
+        "fr-FR": {
+          "name": "Mise en page auto",
+          "line": "Plusieurs figures, une seule page"
+        },
+        "it-IT": {
+          "name": "Layout automatico",
+          "line": "Più figure in una sola pagina"
+        },
+        "ja-JP": {
+          "name": "自動レイアウト",
+          "line": "複数の図を 1 ページに"
+        },
+        "ko-KR": {
+          "name": "자동 레이아웃",
+          "line": "여러 그림을 한 페이지로"
+        },
+        "pt-BR": {
+          "name": "Layout automático",
+          "line": "Várias figuras em uma só página"
+        },
+        "ru-RU": {
+          "name": "Автокомпоновка",
+          "line": "Несколько рисунков на одной странице"
+        },
+        "zh-CN": {
+          "name": "一键排版",
+          "line": "几张图，排成一版"
+        },
+        "zh-TW": {
+          "name": "自動排版",
+          "line": "將多張圖排成一頁"
+        }
+      }
+    },
+    {
+      "id": "annotate",
+      "feature": "change-plan-rerun",
+      "icon": "message-square",
+      "text": {
+        "de-DE": {
+          "name": "Per Kommentar überarbeiten",
+          "line": "Abbildung kommentieren – sie wird überarbeitet"
+        },
+        "en-US": {
+          "name": "Comment to revise",
+          "line": "Comment on the figure, it revises"
+        },
+        "es-ES": {
+          "name": "Revisar con notas",
+          "line": "Añada notas a la figura y se revisará"
+        },
+        "fr-FR": {
+          "name": "Annoter pour réviser",
+          "line": "Annotez la figure : elle est révisée en conséquence"
+        },
+        "it-IT": {
+          "name": "Revisione da commenti",
+          "line": "Commenta la figura per ottenerne una versione rivista"
+        },
+        "ja-JP": {
+          "name": "メモで再修正",
+          "line": "図にメモを付けると、それに沿って修正"
+        },
+        "ko-KR": {
+          "name": "메모로 다시 수정",
+          "line": "그림에 메모를 남기면 이어서 수정"
+        },
+        "pt-BR": {
+          "name": "Revisão por comentários",
+          "line": "Comente na figura e ela será revisada"
+        },
+        "ru-RU": {
+          "name": "Доработка по заметкам",
+          "line": "Оставьте заметку на рисунке — и он будет доработан"
+        },
+        "zh-CN": {
+          "name": "批注重改",
+          "line": "在图上留批注，接着改"
+        },
+        "zh-TW": {
+          "name": "附註修改",
+          "line": "在圖上加入附註，由 AI 修改"
+        }
+      }
+    },
+    {
+      "id": "brush",
+      "feature": "style-brush",
+      "icon": "paintbrush",
+      "text": {
+        "de-DE": {
+          "name": "Stilpinsel",
+          "line": "Stil einer Abbildung per Klick auf andere übertragen"
+        },
+        "en-US": {
+          "name": "Style Brush",
+          "line": "One figure’s style, applied to others with a click"
+        },
+        "es-ES": {
+          "name": "Pincel de estilo",
+          "line": "El estilo de una figura, en otras con un clic"
+        },
+        "fr-FR": {
+          "name": "Pinceau de style",
+          "line": "Le style d’une figure appliqué aux autres en un clic"
+        },
+        "it-IT": {
+          "name": "Pennello di stile",
+          "line": "Lo stile di una figura, su altre con un clic"
+        },
+        "ja-JP": {
+          "name": "スタイルブラシ",
+          "line": "1 つの図のスタイルを、クリックでほかの図に適用"
+        },
+        "ko-KR": {
+          "name": "스타일 브러시",
+          "line": "한 그림의 스타일을 클릭 한 번으로 다른 그림에 적용"
+        },
+        "pt-BR": {
+          "name": "Pincel de estilo",
+          "line": "O estilo de uma figura em outras, com um clique"
+        },
+        "ru-RU": {
+          "name": "Кисть стилей",
+          "line": "Стиль одного рисунка — другим по щелчку"
+        },
+        "zh-CN": {
+          "name": "样式刷",
+          "line": "一张图的样式，点击套到其他图"
+        },
+        "zh-TW": {
+          "name": "樣式筆刷",
+          "line": "一張圖的樣式，點一下即可套用到其他圖"
+        }
+      }
+    },
+    {
+      "id": "diagram",
+      "feature": "mechanism-diagram",
+      "icon": "shapes",
+      "text": {
+        "de-DE": {
+          "name": "Schemazeichnung",
+          "line": "Ein ganzes Schema von Grund auf, Vorabzugang"
+        },
+        "en-US": {
+          "name": "Diagram drawing",
+          "line": "A whole diagram from scratch, early access"
+        },
+        "es-ES": {
+          "name": "Dibujo de esquemas",
+          "line": "Un esquema completo desde cero, acceso anticipado"
+        },
+        "fr-FR": {
+          "name": "Dessin de schémas",
+          "line": "Un schéma complet à partir de zéro, accès anticipé"
+        },
+        "it-IT": {
+          "name": "Disegno di schemi",
+          "line": "Uno schema completo da zero, accesso anticipato"
+        },
+        "ja-JP": {
+          "name": "模式図の作成",
+          "line": "図全体をゼロから作成、先行体験"
+        },
+        "ko-KR": {
+          "name": "모식도 그리기",
+          "line": "그림 전체를 처음부터 작성, 미리 체험"
+        },
+        "pt-BR": {
+          "name": "Desenho de esquemas",
+          "line": "Um esquema completo do zero, acesso antecipado"
+        },
+        "ru-RU": {
+          "name": "Рисование схем",
+          "line": "Целая схема с нуля, ранний доступ"
+        },
+        "zh-CN": {
+          "name": "机理图绘制",
+          "line": "从零画一整张，超前体验"
+        },
+        "zh-TW": {
+          "name": "機理圖繪製",
+          "line": "從零畫一整張，超前體驗"
+        }
+      }
+    },
+    {
+      "id": "submission",
+      "feature": "submission-pack",
+      "icon": "list-checks",
+      "text": {
+        "de-DE": {
+          "name": "Einreichungsprüfung",
+          "line": "Abgleich mit den Journalvorgaben"
+        },
+        "en-US": {
+          "name": "Submission check",
+          "line": "Checked against the journal"
+        },
+        "es-ES": {
+          "name": "Revisión previa al envío",
+          "line": "Comprobación según las normas de la revista"
+        },
+        "fr-FR": {
+          "name": "Contrôle avant soumission",
+          "line": "Contrôle point par point selon la revue"
+        },
+        "it-IT": {
+          "name": "Verifica pre-invio",
+          "line": "Confronto con le norme della rivista"
+        },
+        "ja-JP": {
+          "name": "投稿前チェック",
+          "line": "ジャーナル規定と照合"
+        },
+        "ko-KR": {
+          "name": "투고 전 검사",
+          "line": "학술지 규정에 맞춰 검사"
+        },
+        "pt-BR": {
+          "name": "Verificação pré-submissão",
+          "line": "Item por item, conforme o periódico"
+        },
+        "ru-RU": {
+          "name": "Проверка перед подачей",
+          "line": "Сверка с требованиями журнала"
+        },
+        "zh-CN": {
+          "name": "投稿核对",
+          "line": "对照期刊规范逐项核对"
+        },
+        "zh-TW": {
+          "name": "投稿檢查",
+          "line": "依期刊規範逐項檢查"
+        }
+      }
+    },
+    {
+      "id": "review",
+      "feature": "review-plus",
+      "icon": "upload",
+      "text": {
+        "de-DE": {
+          "name": "Externe Durchsicht",
+          "line": "20 Links pro Tag"
+        },
+        "en-US": {
+          "name": "External review",
+          "line": "20 links a day"
+        },
+        "es-ES": {
+          "name": "Revisión externa",
+          "line": "20 enlaces al día"
+        },
+        "fr-FR": {
+          "name": "Relecture externe",
+          "line": "20 liens par jour"
+        },
+        "it-IT": {
+          "name": "Revisione esterna",
+          "line": "20 link al giorno"
+        },
+        "ja-JP": {
+          "name": "外部レビュー",
+          "line": "1 日 20 件のリンク"
+        },
+        "ko-KR": {
+          "name": "외부 검토",
+          "line": "하루에 링크 20개"
+        },
+        "pt-BR": {
+          "name": "Revisão externa",
+          "line": "20 links por dia"
+        },
+        "ru-RU": {
+          "name": "Внешнее рецензирование",
+          "line": "20 ссылок в день"
+        },
+        "zh-CN": {
+          "name": "外部审阅",
+          "line": "每天 20 个链接"
+        },
+        "zh-TW": {
+          "name": "外部審閱",
+          "line": "每天 20 個連結"
+        }
+      }
+    }
+  ]
+}

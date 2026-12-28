@@ -46,6 +46,7 @@ from . import (
     launcher as launcher_mod,
     logsafe,
     longpath,
+    outsidereach,
     patchspec,
     pathignore,
     projectenv,
@@ -851,6 +852,31 @@ def _worker_key(
     key = (*key, f"run:{run.key}") if run is not None else key
     key = (*key, run_env) if (run_env := runenv.key(figures_dir)) else key
     return (*key, execspec.write_roots_key(write_roots)) if write_roots is not None else key
+
+
+def execution_identity(
+    figures_dir, script_name, entry: str, artifact_source=None, run=None
+) -> tuple:
+    """此刻起一条这个脚本的会话会长什么样。身份对不上的旧 Figure 就是过期的。
+
+    导出重放的复用键（`app._ReplayHolder`）。池键之外的项与 `acquire` 的复用判据、`safe_spec` 的入参
+    同一批出处——那两处加了维度，这里也要加。脚本与数据文件的内容不在这里，由调用方按回执核。
+    """
+    python, source = resolve_worker_python(figures_dir, script=script_name)
+    return (
+        _worker_key(figures_dir, script_name, artifact_source, run),
+        entry,
+        python,
+        source,
+        projectenv.environment_generation(python),
+        launcher_mod.context_key(python),
+        rootenv.generation_of(_overlay_for(figures_dir, python, None)),
+        workdir.mode_for(figures_dir),
+        inputremap.generation(figures_dir),
+        pathignore.paths_for(figures_dir),
+        registry.stem_aliases_for(figures_dir, script_name),
+        projectreplica.wanted(),
+    )
 
 
 def _roots_kw(write_roots) -> dict:
@@ -3456,6 +3482,8 @@ def _store_build_metadata(
     if detached:
         response = copy.deepcopy(response)
     worker.last_build_descriptors = list(response.get("descriptors") or [])
+    targets = response.get("script_targets")
+    worker.last_build_script_targets = targets if isinstance(targets, dict) else {}
     worker.last_build_pdf_pages = list(response.get("pdf_pages") or [])
     worker.last_build_runtime = _runtime_of(response)
     diagnostics = response if diagnostics is None else diagnostics
@@ -3480,6 +3508,10 @@ def _store_build_metadata(
 
 
 def _remember_build_response(worker, response: dict) -> None:
+    # `replay_inputs` 是脚本读过的绝对路径（含项目外、用户目录）：只给导出重放判依赖用，从回包里**取走**，
+    # 不进回包的任何读者（与 `external_modules` 同一纪律）。没带 = 当作看不全
+    seen = response.pop("replay_inputs", None)
+    worker.last_build_replay_inputs = seen if isinstance(seen, dict) else None
     if "captured_inputs" not in response:
         _store_build_metadata(worker, response)
         return
@@ -3743,6 +3775,9 @@ def _open_replica(worker) -> None:
         or writetripwire.has_redirect(worker.write_roots)
     ):
         return
+    if outsidereach.rules_out_copy(worker.figures_dir, worker.script_name):
+        LOG.info("本次运行不用项目副本: %s", "outside")
+        return
     try:
         with _seg("project_copy_ms"):
             worker.replica = projectreplica.create(
@@ -3875,6 +3910,12 @@ def _build_in_copy(worker, send):
         return send()
     except WorkerError as exc:
         raised = exc.extra.pop(figcapture.SAVE_RAISED_IN_COPY, False)
+        if exc.code in outsidereach.MISSING_CODES and not _isolated(worker):
+            # 缺的可能在项目上一级，副本里够不着：下一次不用副本；那样也缺，就是真的没有
+            if getattr(worker, "replica", None) is not None:
+                outsidereach.avoid_next(worker.figures_dir, worker.script_name)
+            else:
+                outsidereach.forget(worker.figures_dir, worker.script_name)
         if not raised or getattr(worker, "replica", None) is None or not worker.alive():
             raise
         try:
@@ -4611,7 +4652,7 @@ class EngineWorker:
                 self.script_name,
             )
         if not resp.get("ok"):
-            raise self._error_of(resp)
+            raise _keep_save_raised(self._error_of(resp), resp.get("error"))
         if existing:
             _check_existing_reply(self, obj.get("expected_execution_id"), resp)
         _accept_captured_inputs(self, resp)
@@ -5112,6 +5153,13 @@ def _spawn_spec(
     }
 
 
+def _keep_save_raised(err: WorkerError, facts) -> WorkerError:
+    """错误换成更具体的码时 `extra` 会整个换掉；「存图的错误抛给过脚本」不能跟着丢，`_build_in_copy` 凭它重跑一次。"""
+    if isinstance(facts, dict) and facts.get(figcapture.SAVE_RAISED_IN_COPY):
+        err.extra = {**(err.extra or {}), figcapture.SAVE_RAISED_IN_COPY: True}
+    return err
+
+
 def _worker_error(
     message: str,
     code: str,
@@ -5460,13 +5508,16 @@ class WorkerdWorker:
             # workerd 只如实报退出状态（`ExitReport`），怎么解释、日志空不空要不要
             # 说，都归这边——与 Python 池的 EOF 路径同一句话（`session_dead_message`）。
             message = session_dead_message(exc.extra.get("exit"), tb, self.log_path)
-        err = _worker_error(
-            message,
-            code,
-            tb,
+        err = _keep_save_raised(
+            _worker_error(
+                message,
+                code,
+                tb,
+                exc.extra,
+                project=getattr(self, "figures_dir", ""),
+                python=getattr(self, "python", ""),
+            ),
             exc.extra,
-            project=getattr(self, "figures_dir", ""),
-            python=getattr(self, "python", ""),
         )
         # 两条控制面在「缺包时上层拿得到哪些事实」上必须给同一个答案
         err.script_name = self.script_name
@@ -5620,6 +5671,11 @@ class WorkerdWorker:
                             declared = self.replica.input_declaration(declared)
                         payload = {**payload, "input_declaration": declared}
                     self._open()
+                    if getattr(self, "_force_closing", False):
+                        # 重开进行中被取消：`force_kill()` 当时只看得见旧的 session_id。刚开好的这条
+                        # 当场关掉，请求不再发（发了 = 把刚取消的脚本又跑一遍）
+                        self.force_kill()
+                        raise self._to_worker_error(exc, is_build=op == "build") from exc
                     continue
                 raise self._to_worker_error(exc, is_build=op == "build") from exc
             watch.acknowledge(resp)
@@ -6513,6 +6569,128 @@ def _remove_oneshot_tree(path: Path, *, script_name: str = "") -> bool:
     return False
 
 
+#: 导出重放的一次性会话在作业结束后最多闲置这么久：同一脚本的下一张图（界面「单独导出」一张图一个作业）接着用。
+ONESHOT_LINGER = 30.0
+#: 闲置期间多久看一次到期、内存与进程。
+ONESHOT_LINGER_POLL = 1.0
+#: 闲置会话占不占住项目文件夹按平台分（`_pins_project_folder`）；用例换它。
+LINGER_OS = os.name
+
+
+def _pins_project_folder(worker, figures_dir: str, platform: str | None = None) -> bool:
+    """留着这个会话会不会挡住用户改项目文件夹的名字：Windows 上进程的工作目录及其上级改不了名、挪不走。
+    工作目录在项目内（「在脚本目录里运行」那几档）才算；项目副本与会话沙盒在项目外。判不出按会挡。"""
+    if (platform or LINGER_OS) != "nt":
+        return False
+    if getattr(worker, "replica", None) is not None:
+        return False
+    try:
+        cwd = worker.spec.cwd
+        return not cwd or Path(_norm_dir(cwd)).is_relative_to(_norm_dir(figures_dir))
+    except (AttributeError, TypeError, OSError, ValueError):
+        return True
+
+
+@dataclass
+class _ParkedOneShot:
+    root: str
+    key: tuple
+    worker: object
+    stamp: dict
+    stop: threading.Event
+
+
+_parked_lock = threading.Lock()
+#: 全局最多一个闲置会话；`_parked_epoch` 在每次「该关了」时加一，让正在用它的作业结束后不再留下。
+_parked: _ParkedOneShot | None = None
+_parked_epoch = 0
+
+
+def _linger_memory_tight() -> bool:
+    """可用内存装不下几个会话了（读不到也算）：闲置的这一个立刻让出来。"""
+    available = sysmem.available_memory_bytes()
+    return available is None or available < 4 * SESSION_MEMORY_ESTIMATE
+
+
+def parked_epoch() -> int:
+    return _parked_epoch
+
+
+def _unpark(entry=None) -> _ParkedOneShot | None:
+    """摘下闲置会话（给了 `entry` 就只摘它），调用方负责接着用或 `discard`。"""
+    global _parked
+    with _parked_lock:
+        if _parked is None or (entry is not None and _parked is not entry):
+            return None
+        taken, _parked = _parked, None
+    taken.stop.set()
+    return taken
+
+
+def park_one_shot(figures_dir: str, key: tuple, worker, stamp: dict | None, epoch: int) -> None:
+    """作业用完的一次性会话先留着；留不得（依赖核不了、进程没了、环境变了、内存紧、占住项目文件夹、
+    期间有人要求关）就当场关。"""
+    global _parked
+    if (
+        stamp is None
+        or not worker.alive()
+        or generation_stale(worker)
+        or _linger_memory_tight()
+        or _pins_project_folder(worker, figures_dir)
+    ):
+        discard(worker)
+        return
+    entry = _ParkedOneShot(_norm_dir(figures_dir), key, worker, stamp, threading.Event())
+    with _parked_lock:
+        if epoch != _parked_epoch:
+            old = entry
+        else:
+            old, _parked = _parked, entry
+    if old is not None:
+        old.stop.set()
+        discard(old.worker)
+    if old is entry:
+        return
+    deadline = time.monotonic() + ONESHOT_LINGER
+
+    def expire() -> None:
+        while not entry.stop.wait(ONESHOT_LINGER_POLL):
+            if time.monotonic() >= deadline or not worker.alive() or _linger_memory_tight():
+                if _unpark(entry) is not None:
+                    discard(worker)
+                return
+
+    try:
+        threading.Thread(target=expire, name="tavotto-oneshot-linger", daemon=True).start()
+    except RuntimeError as exc:  # 进程起不了新线程：没人看到期就不许留；导出本身已经成了
+        LOG.warning("闲置一次性会话的到期线程起不来，当场关掉: %s", exc)
+        if _unpark(entry) is not None:
+            discard(worker)
+
+
+def take_parked(key: tuple) -> tuple | None:
+    """同一个键的闲置会话回 `(worker, stamp)`；别的键（或它已不能用）就地关掉，回 None。"""
+    entry = _unpark()
+    if entry is None:
+        return None
+    if entry.key != key or not entry.worker.alive() or generation_stale(entry.worker):
+        discard(entry.worker)
+        return None
+    return entry.worker, entry.stamp
+
+
+def close_parked(figures_dir: str | Path | None = None) -> None:
+    """项目关闭 / 会话作废 / 进程退出：关掉闲置会话（给了项目只关它的）。"""
+    global _parked_epoch
+    target = _norm_dir(figures_dir) if figures_dir is not None else None
+    with _parked_lock:
+        _parked_epoch += 1
+        entry = _parked
+    if entry is not None and (target is None or entry.root == target):
+        if _unpark(entry) is not None:
+            discard(entry.worker)
+
+
 def discard(worker) -> None:
     """关掉一次性 worker 并删掉它的目录。**绝不抛**——写回的成败与它无关。
 
@@ -6659,6 +6837,7 @@ def shutdown_workers_using(python: str) -> int:
     根本不允许开始安装），而不是被这里杀掉。杀用户正在跑的脚本从来不是
     一个可以由"我要装个包"触发的动作。
     """
+    close_parked()
     with _lock:
         keys = [k for k, w in _workers.items() if same_python(w.python, python)]
         _invalidate_inflight_locked(
@@ -6698,6 +6877,7 @@ def retire_idle_workers_using(python: str) -> int | None:
 
     「判空闲」与「摘出池」在同一把 `_lock` 里：判定之后不会有调用方再从表里取到它们（取会话也走 `_lock`），
     不留「判完空闲、又来一个请求、随后被收掉」的窗口。收尾（优雅关停）与 `shutdown_workers_using` 同一条异步路径。"""
+    close_parked()
     with _lock:
         if any(not p.invalidated and same_python(p.python, python) for p in _inflight.values()):
             return None
@@ -7583,6 +7763,11 @@ def _is_fence_holder(worker) -> bool:
     return getattr(worker, "_fenced", False) is True or getattr(worker, "_closing", False) is True
 
 
+def was_retired(worker) -> bool:
+    """这个会话是不是被池自己收掉的（作废 / 项目级关停 / 淘汰），而不是进程自己没了。"""
+    return bool(getattr(worker, "_retired", False) or getattr(worker, "_evicted", False))
+
+
 def _detach_for_retirement(keys) -> list:
     """（须持 `_lock`）收 `keys` 里要优雅关停的 worker，返回 `(key, worker)`。
 
@@ -7602,6 +7787,7 @@ def _detach_for_retirement(keys) -> list:
         if not is_fenced(w):
             del _workers[k]
         w._retiring = True  # 在同一把锁里立：等名额的人看见它就知道「正在收尾」，`_shutdown_retired` 收完才放下
+        w._retired = True  # 不随收尾完成放下：调用方据此换一个会话重取（`was_retired`）
         victims.append((k, w))
     return victims
 
@@ -8294,6 +8480,7 @@ def invalidate(
     调用方随后经 `get()` 拿到同一条会话，等它那次 build 的结果（`owned is False` 的共享会话规则）。
     已 build 完的、build 失败的、已死的仍照常退役——那才是「重跑」要换掉的东西。
     """
+    close_parked()
     inflight_hits: list[_PendingSpawn] = []
     with _lock:
         keys = [
@@ -8405,6 +8592,7 @@ def invalidate_project(
     `_workers` 的键是 `(项目, 脚本)`，所以"只动本项目"是结构性的——
     另一个图库里同名的 `fig1.py` 不会被顺手打掉。
     """
+    close_parked(figures_dir)
     target = _norm_dir(figures_dir)
     with _lock:
         keys = [k for k in _workers if k[0] == target]
@@ -8449,6 +8637,7 @@ def force_cancel(
     占位期间 `acquire` 看到 `_closing` 直接拒绝（`session_dead`），不在池锁里阻塞；确认关闭后才摘表，
     未确认则保持围栏，下一次 `acquire` 有界重试关闭。不带围栏的旧调用替身维持先摘后杀。
     """
+    close_parked()
     key = _worker_key(figures_dir, script_name, artifact_source, run, **_roots_kw(write_roots))
     inflight_hits: list[_PendingSpawn] = []
     with _lock:
@@ -8561,6 +8750,7 @@ def shutdown_all(figures_dir: str | None = None, wait: bool = False) -> None:
     必须硬杀一次兜底。
     （LRU 淘汰路径不动：那里 worker 还可能是正常在跑的慢脚本。）
     """
+    close_parked(figures_dir)
     target = _norm_dir(figures_dir) if figures_dir is not None else None
     inflight_hits: list[_PendingSpawn] = []
     with _lock:

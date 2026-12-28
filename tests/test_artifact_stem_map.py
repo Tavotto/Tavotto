@@ -744,7 +744,8 @@ def test_file_changed_event_never_carries_a_partial_files_list(client, tmp_path,
     real = os.scandir
 
     def flaky(path="."):
-        if os.path.basename(os.fspath(path)) == "sub":
+        # 删目录树时按目录句柄（数字）列，不是这里要拦的
+        if not isinstance(path, int) and os.path.basename(os.fspath(path)) == "sub":
             raise PermissionError(13, "denied", os.fspath(path))
         return real(path)
 

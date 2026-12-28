@@ -335,7 +335,7 @@ export function Dialog({
   }, [open, initialFocusRef])
 
   // 登记「有模态开着」：通知轨据此把自己移到对话框上面（`dialogLayerStore`）
-  useEffect(() => (open ? registerDialogOpen() : undefined), [open])
+  useEffect(() => (open ? registerDialogOpen(anchor) : undefined), [open, anchor])
   const hasBody = children != null && children !== false
   // 浮动页脚：默认外壳、有正文、没有 status 区时，页脚往上叠进正文的底边（负 margin = 自己的高度），正文底部
   // 留出同样高的内边距——滚动时内容从页脚底下滑过、滚到底时最后一行停在页脚上方。页脚**永远**是 Content 的

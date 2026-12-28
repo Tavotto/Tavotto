@@ -69,6 +69,8 @@ os.environ["TAVOTTO_NO_TELEMETRY"] = "1"
 # 远程期刊目录（ADR 0155 §10）同样硬关：测试进程绝不连 tavotto.cn / tavotto.com、也不签发设备令牌。
 # `TAVOTTO_NO_TELEMETRY` 不代管它（与 updater 同一先例），所以单独钉；期刊远程用例（tests/test_journal_remote.py）自己摘掉并注入假服务器。
 os.environ["TAVOTTO_NO_JOURNAL_SYNC"] = "1"
+# 线上内容（`engine/onlinecontent`）同理；它自己的用例摘掉并注入假服务器
+os.environ["TAVOTTO_NO_ONLINE_CONTENT"] = "1"
 
 # 「发送问题反馈」（ADR 0118）发行版默认开启入口、内置生产端点 `https://tavotto.cn`（G-DIAG 开放，2026-10-13）。
 # 测试进程同样**硬关**：没设任何开关的 pytest 进程里 `diagsend.enabled()` 为 False，不可能误连生产。
@@ -199,6 +201,58 @@ def _journal_facts_index_always_stale(monkeypatch):
     from tavotto.engine import journalfacts_remote as _facts
 
     monkeypatch.setattr(_facts, "INDEX_FRESH_S", 0)
+
+
+@pytest.fixture(autouse=True)
+def _no_project_copy(request, monkeypatch):
+    """`@pytest.mark.no_project_copy`：这条用例考的是**不用项目副本**时的行为（守卫、覆盖层、回退原生）。
+
+    副本默认打开后这条路仍在用：项目太大、含链接、磁盘不够、用户关掉开关时都走它。新行为另有用例。"""
+    if request.node.get_closest_marker("no_project_copy"):
+        monkeypatch.setenv("TAVOTTO_PROJECT_COPY", "0")
+
+
+#: 测试里的项目只有几个小文件，正常几十毫秒就备完；到这个数还没完就是卡住了
+PROJECT_COPY_WAIT_S = 30
+
+
+@pytest.fixture(autouse=True)
+def _project_copy_is_ready_when_open_returns(request, monkeypatch):
+    """打开项目时后台先备一份副本（`projectreplica.prepare`）：测试里等它备完再往下走。
+
+    否则它和用例抢跑：用例换掉 `shutil` / `os` 的函数来数次数、注入故障，会被后台那几次复制用掉，偶发变红。
+    照样真的备，只是不并行；考并行本身的用例标 `@pytest.mark.background_project_copy`，独立进程不受影响。"""
+    if request.node.get_closest_marker("background_project_copy"):
+        yield
+        return
+    from tavotto.engine import projectreplica
+
+    start, late = projectreplica.prepare, []
+
+    def prepare(*args, **kwargs):
+        thread = start(*args, **kwargs)
+        if thread is not None:
+            thread.join(PROJECT_COPY_WAIT_S)
+            if thread.is_alive():
+                late.append(
+                    f"打开项目 {args[0]} 后等了 {PROJECT_COPY_WAIT_S} 秒，后台的项目副本还没备完"
+                )
+                pytest.fail(late[-1])
+        return thread
+
+    monkeypatch.setattr(projectreplica, "prepare", prepare)
+    yield
+    # 项目是在别的线程里打开的：那边的失败传不到用例，这里补报
+    assert not late, late[0]
+
+
+@pytest.fixture(autouse=True)
+def _origin_isolation_never_times_out(monkeypatch):
+    """Origin 软保存的逐项排查有 90 秒上限；慢机器上用满后原因会变成 time_limit。
+    测试一律放宽，测时限的用例自己给短值。"""
+    from tavotto.engine import originsoftsave
+
+    monkeypatch.setattr(originsoftsave, "TIME_LIMIT_S", 3600.0)
 
 
 @pytest.fixture(autouse=True)

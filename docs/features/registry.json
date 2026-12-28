@@ -338,7 +338,7 @@
         "zh-CN": "多图一键排版时可以单独关闭坐标字号协调，保留其他规范修正。选择记在本机。",
         "en-US": "Turn off axis text matching across figures without disabling other style fixes. The preference is saved locally."
       },
-      "entry": "多图排版 → 一键排版下拉菜单 → 同时按规范修文字和线条 → 协调多图坐标字号（Pro）",
+      "entry": "多图排版 → 一键排版下拉菜单 → 同时按规范修文字和线条 → 协调多图坐标轴字号（Pro）",
       "e2e": [
         {
           "spec": "quick-layout-options.spec.ts",
@@ -1835,6 +1835,10 @@
         {
           "spec": "origin-layer.spec.ts",
           "title": "choose a scatter layer, resize its points and reopen its native copy"
+        },
+        {
+          "spec": "origin-layer.spec.ts",
+          "title": "a page that cannot open whole says why, and how many layers are not shown"
         }
       ]
     },
@@ -2361,6 +2365,22 @@
         {
           "spec": "change-plan.spec.ts",
           "title": "结构块：默认开着 → 提问的回答画成可点的方案 → 点一行 = 替用户说那句话，照常出方案卡"
+        }
+      ]
+    },
+    {
+      "id": "data.record-counts",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "对有明确分类和行政编码的名录按记录数汇总，注明未加权。可以改用原表，再切回汇总。",
+        "en-US": "Show unweighted record counts for registers with clear categories and administrative codes. Switch between the counts and the original rows."
+      },
+      "entry": "数据页 › 名录工作表 › 使用原表 / 按记录汇总",
+      "e2e": [
+        {
+          "spec": "data-record-counts.spec.ts",
+          "title": "数据页名录：按记录汇总 → 使用原表 → 键盘返回汇总，源文件不变"
         }
       ]
     },

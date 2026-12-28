@@ -602,6 +602,22 @@ describe('应用', () => {
     expect(lastRequest().match_axis_text).toBeUndefined()
   })
 
+  it('协调过的字号和排版在同一条历史里：撤销一次，字号与手改项原样回来', async () => {
+    const mine = [{ gid: 'axes_0.lines_0', prop: 'color', value: '#ff0000' }]
+    seed(panel('p1', { overrides: mine }), panel('p2'))
+    const before = JSON.stringify(s().doc)
+    const depth = s().past.length
+    const res = okPlan() as Extract<ReturnType<typeof okPlan>, { ok: true }>
+    res.panels[1].patches = [...res.panels[1].patches, { gid: 'axes_0.xticks', prop: 'fontsize', value: 8 }]
+    quickLayoutPlan.mockResolvedValue(res)
+    await runQuickLayout('double', 3)
+    expect(lastRequest().match_axis_text).toBe(true)
+    expect(JSON.stringify(s().doc)).toContain('"prop":"fontsize","value":8')
+    expect(s().past.length).toBe(depth + 1)
+    s().undo()
+    expect(JSON.stringify(s().doc)).toBe(before)
+  })
+
   it('点「撤销」一步撤回整次排版', async () => {
     seed(panel('p1'), panel('p2'))
     quickLayoutPlan.mockResolvedValue(okPlan())

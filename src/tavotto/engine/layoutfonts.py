@@ -38,6 +38,7 @@ class _Style:
     ticks: dict[str, float]
     labels: dict[str, float]
     legend: float
+    multiplier: float  # 「×10⁴」里最小的那条；没有或与刻度同号就是无穷大
 
     @property
     def body(self):
@@ -47,6 +48,8 @@ class _Style:
         if self.body < 1.30 * target or self.body - target < 1.5:
             return {}
         if not self.labels and self.legend > target:
+            return {}
+        if self.multiplier < target:  # 它随刻度一起改，会被放大
             return {}
         result = {k: target for k in self.ticks}
         for gid, current in self.labels.items():
@@ -81,7 +84,7 @@ def _style(manifest, mains):
         if sep:
             marks.add(start + "ticks")
     ticks, labels = {}, {}
-    legend = 0.0
+    legend, multiplier = 0.0, math.inf
     for el in elements:
         role = el.get("role")
         if role not in ("ticks", "axis_label", "legend", "legend_text") or not _visible(el):
@@ -95,6 +98,7 @@ def _style(manifest, mains):
         if role == "ticks":
             if gid not in marks:
                 continue
+            multiplier = min(multiplier, _field(el, "fontsize").get("multiplier_pt", math.inf))
             group = ticks
         else:
             if not str(_field(el, "text").get("value") or "").strip():
@@ -112,7 +116,7 @@ def _style(manifest, mains):
     # 小到不足正文一半的刻度可能是刻意藏起的，不宜作参照。
     if base < 0.5 * BODY_PT or (labels and min(labels.values()) < base):
         return None
-    return _Style(ticks, labels, legend)
+    return _Style(ticks, labels, legend, multiplier)
 
 
 def match(figures, profile, protected):

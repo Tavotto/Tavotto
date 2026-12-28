@@ -1501,7 +1501,8 @@ def _spec_with_fonts(p: Panel, profile: dict, targets: dict, had: dict) -> None:
         _spec_fix(p, profile)
         return
     previous = p.patches
-    p.patches = previous + [{"gid": k, "prop": "fontsize", "value": v} for k, v in targets.items()]
+    for gid, size in targets.items():
+        p.patches = _upsert(p.patches, gid, "fontsize", size)
     _spec_fix(p, profile)
     if (
         p.specfix_ok
@@ -4024,6 +4025,14 @@ def _arrange_figure(
     varied = False
     last_failure = None
     accepted = None
+
+    def view_kept() -> bool:
+        """当前这一帧的轴限与原稿一致；标题收紧过的按收紧后的预期核对。"""
+        end = panel.manifest or {}
+        if title_padding:
+            return title_padding.view == title_view and title_padding.matches(end)
+        return layoutframe.data_view(end) == title_view
+
     projection_growth = False
     clearance: dict[str, list[float]] = {}
     title_padding = None
@@ -4279,13 +4288,9 @@ def _arrange_figure(
         if verify_titles:
             # 原稿的轴限始终是核对基准。首轮规范修正、后几轮挪动和标题
             # 收紧均可能触发重画，不能改用中途某一帧的轴限。
-            if title_padding:
-                valid = title_padding.view == title_view and title_padding.matches(
-                    panel.manifest or {}
-                )
-            else:
-                valid = layoutframe.data_view(panel.manifest or {}) == title_view
-            if not valid:
+            if not view_kept():
+                if accepted is not None:
+                    break
                 raise QuickLayoutError("not_converged", "axis_view")
         a = quicklayoutfig.analyze(panel.manifest or {})
         fresh = _new_overlaps(panel, had)
@@ -4314,9 +4319,14 @@ def _arrange_figure(
             if checked_classes is None or (
                 height_limit and a.size[1] > height_limit + WIDTH_TOL_MM
             ):
+                # 复核没通过不等于排不下：前一轮验收过的分栏还在，退回那一份
+                if accepted is not None:
+                    break
                 raise QuickLayoutError("not_converged", "flow_geometry")
         tiers = flow.tiers(a) if paired else None
         if tiers and sent_mode == "canvas" and not layoutflow.labels_match(tiers, canvas_xy):
+            if accepted is not None:
+                break
             raise QuickLayoutError("not_converged", "flow_numbering")
         bad = quicklayoutfig.check(
             a,
@@ -4469,6 +4479,11 @@ def _arrange_figure(
         if patches != panel.patches:
             panel.patches = patches
             _render(panel, patches)
+        reflowed = flow_trial.source if flow_trial else None
+        if (verify_titles and not view_kept()) or (
+            reflowed and layoutframe.data_view(panel.manifest or {}) != reflowed.view
+        ):
+            raise QuickLayoutError("not_converged", "axis_view")
         a = quicklayoutfig.analyze(panel.manifest or {})
         bad, varied = [], False
     LOG.info("图内排版 总 %.2fs：%s", time.perf_counter() - started, bad or "ok")
