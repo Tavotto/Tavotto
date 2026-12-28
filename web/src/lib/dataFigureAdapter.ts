@@ -32,7 +32,7 @@ export function candidateIdentity(c: Pick<AiDataProposeItem, 'title_code' | 'var
  * 数值跟着数据变本来就是脚本的事（脚本每次都现读数据）。
  */
 export function sameDrawing(a: AiDataProposeItem, b: AiDataProposeItem): boolean {
-  const of = (c: AiDataProposeItem) => JSON.stringify([candidateIdentity(c), c.values, c.error ?? null, c.error_source ?? null, c.error_column ?? null, c.error_columns ?? null])
+  const of = (c: AiDataProposeItem) => JSON.stringify([candidateIdentity(c), c.values, c.error ?? null, c.error_source ?? null, c.error_column ?? null, c.error_lower_column ?? null, c.error_columns ?? null])
   return of(a) === of(b)
 }
 
@@ -95,7 +95,7 @@ export function rolesFromResponse(res: AiDataProposeResponse): ColumnRoles | nul
     xScale: r.x_scale === 'log' || r.x_scale === 'linear' ? r.x_scale : null,
     yScale: r.y_scale === 'log' || r.y_scale === 'linear' ? r.y_scale : null,
     yScaleNote: r.y_scale_note === 'nonpositive' ? r.y_scale_note : null,
-    yDefault: defaulted && r.stack !== true && shown > 1 && total > shown ? { shown, total } : null,
+    yDefault: r.columns_left ?? (defaulted && r.stack !== true && shown > 1 && total > shown ? { shown, total } : null),
     wideOptions: (r.wide_options ?? []).filter((w): w is AiDataWide => w === 'groups' || w === 'xy_pairs'),
     wide: r.wide === 'groups' || r.wide === 'xy_pairs' ? r.wide : null,
     options: { x: r.options?.x ?? [], y: r.options?.y ?? [], group: r.options?.group ?? [], ...(r.field === true ? { color: r.options?.color ?? [] } : {}) },
@@ -154,4 +154,16 @@ export function previewOf(candidates: Candidate[], thumbs: Record<string, ThumbS
   const visible = candidates.filter((c) => thumbs[c.id] !== 'failed')
   const hit = previewKey ? visible.find((c) => candidateIdentity(c) === previewKey && thumbs[c.id] === 'ready') : undefined
   return hit ?? visible[0] ?? null
+}
+
+/** 同一横轴可以分别报告几个量。响应的列角色只描述首图，换图预览时读这一张的原列。
+ * 只接受可选列的完整列表，不把转成长表后的列名、其他横轴的选列或预览动作写进用户答案。
+ */
+export function previewValueColumns(roles: ColumnRoles | null, shown: Candidate | null): string[] {
+  const first = roles?.yAll ?? []
+  if (!roles || roles.stack || roles.wide || roles.field || !shown?.quantity || shown.reading) return first
+  const values = shown.values
+  const names = values?.y
+  if ((values?.x ?? null) !== roles.x || !Array.isArray(names) || !names.length) return first
+  return names.every((c): c is string => typeof c === 'string' && roles.options.y.includes(c)) ? names : first
 }

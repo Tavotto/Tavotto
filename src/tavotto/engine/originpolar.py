@@ -229,7 +229,8 @@ def radial_ticks(raw, start, stop, layer, axis, fields, layout, *, native_rim, g
     try:
         ink = "#000000" if label[362:366] == opju.AUTO_COLOR else opju.color(label, 362)
     except opju.OriginFormatError:
-        return []
+        ink = "#000000"
+        opju.note_unread("text_appearance")
     # The far angular axis switches to a decimal interval outside its manual range.
     # Native range boundaries in dial-tick-intervals.tsv select 2, 5, or 10
     # on successive decades. The renderer only consumes the two candidate steps.
@@ -253,6 +254,8 @@ def radial_ticks(raw, start, stop, layer, axis, fields, layout, *, native_rim, g
         try:
             rim_color = opju.color(marks, 362)
         except opju.OriginFormatError:
+            if marks[38]:
+                opju.note_unread("axis_format")
             rim_color = None
         if rim_color is not None:
             schedule["rim"] = dict(
@@ -388,7 +391,7 @@ def _label_angle(body):
     return struct.unpack_from("<d", edge, 4)[0]
 
 
-def projection(raw, start, stop, layer):
+def projection(raw, start, stop, layer, *, outer_ticks=True, label_box=True):
     obj = opju.layer_axis_object(raw, start, stop, b"\x19_polar_object\x05\x01")
     if obj is None:
         raise opju.OriginFormatError("Missing polar axis properties")
@@ -420,7 +423,61 @@ def projection(raw, start, stop, layer):
         yscale="linear",
         invert_x=False,
         invert_y=False,
-        polar=dict(angular_step_deg=step, radial_intervals=count - 1, label_angle_deg=angle),
+        polar=dict(
+            angular_step_deg=step,
+            radial_intervals=count - 1,
+            label_angle_deg=angle,
+            # 旧面板没有外圈刻度，重读时保持原样
+            **(_outer_ticks(raw, start, stop, layer) if outer_ticks else {}),
+            **(_label_box(raw, start, stop) if label_box else {}),
+        ),
+    )
+
+
+def _outer_ticks(raw, start, stop, layer):
+    """The tick strokes the far angular axis saves for the outer circle."""
+    from . import originmarks
+
+    frames = opju.axis_format_frames(raw, start, stop)
+    if len(frames) != 12:
+        return {}
+    marks = opju.sparse(raw[slice(*frames[5][1:])], 0, 366, minimum=80)
+    if len(marks) < 366 or not marks[38]:
+        return {}
+    directions = originmarks.directions(marks)
+    if not any(directions.values()):
+        return {}
+    return dict(
+        angular_rim=dict(
+            color=opju.color(marks, 362),
+            linewidth=opju.uint16(marks, 21) / 500,
+            length=opju.uint16(marks, 74) / 10 * originmarks.LENGTH_SCALE,
+            minor_count=layer[55],
+            **directions,
+        )
+    )
+
+
+def _label_box(raw, start, stop):
+    """How far Origin's tick label boxes stand off the circle and the radius axis."""
+    from . import originmarks
+
+    frames = opju.axis_format_frames(raw, start, stop)
+    if len(frames) != 12:
+        return {}
+    angular, radial = (opju.sparse(raw[slice(*frames[i][1:])], 0, 366, minimum=80) for i in (5, 9))
+    if min(len(angular), len(radial)) < 366:
+        return {}
+    angle_arm, radial_arm = (
+        opju.uint16(marks, 74) / 10 * originmarks.LENGTH_SCALE for marks in (angular, radial)
+    )
+    # Measured in Origin 2027: the angular gap follows the tick length alone. Beside
+    # the radius axis the gap narrows once the major strokes are saved as reaching out.
+    narrow = originmarks.directions(radial)["major"] in ("out", "inout")
+    return dict(
+        label_box=dict(
+            angle_gap=1.125 * angle_arm, radial_gap=(0.7 if narrow else 1.125) * radial_arm
+        )
     )
 
 
@@ -809,7 +866,10 @@ def _circular_axis(raw, frames, axis, fields, layout, scale, obj, offset, positi
     try:
         ink = opju.color(near, 362)
     except opju.OriginFormatError:
-        return False
+        if not near[38]:
+            return False
+        ink = "#000000"
+        opju.note_unread("axis_format")
     axis["inner_angular_axis"] = dict(
         units="radius" if data[0] == 2 else "percent",
         position=value if data[0] else 0,

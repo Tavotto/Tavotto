@@ -67,6 +67,7 @@ import {
 } from "@/store/zoomToSelection";
 import { normalizeWheel } from "@/lib/wheel";
 import { ObjectView } from "./ObjectView";
+import { TextLayer, useTextLayer } from "./textReflow";
 import { WorkspaceContextBar } from "./WorkspaceContextBar";
 import { IssueSpotlight } from "./IssueSpotlight";
 import { OverlaySvg } from "./OverlaySvg";
@@ -611,8 +612,8 @@ function DropGhost({
  * display:none。切换标签只是 CSS 显隐——docToCanvas/canvasToDoc 共享同一个
  * objects 数组引用，配合 ObjectView 的 memo，标签来回切换时 DOM 与已解码的
  * 图片全部原地保留，不再整树重建、闪白、卡顿。
- * 隐藏图层 display:none：无命中、无绘制成本；快照对象的 id 不在活跃 doc 里，
- * 任何按 id 回写（文字自适应高度这类）都会安静落空，不会误写。
+ * 隐藏图层 display:none：无命中、无绘制成本，也不观察或测量其中的文字。
+ * 不依赖不同画布间的对象 id 互斥。
  */
 function CanvasLayers() {
   const objects = useDocumentStore((s) => s.doc.objects);
@@ -643,6 +644,7 @@ function CanvasLayers() {
           >
             <LayerObjects
               objects={objs}
+              active={active}
               isolation={active ? isolation : null}
             />
           </div>
@@ -660,10 +662,13 @@ function CanvasLayers() {
 export function LayerObjects({
   objects,
   isolation,
+  active = true,
 }: {
   objects: readonly CanvasObject[];
   isolation: string | null;
+  active?: boolean;
 }) {
+  const textLayer = useTextLayer(active);
   const masks = useMemo(() => groupMasks(objects), [objects]);
   const clipCss = useMemo(() => {
     const out = new Map<string, string>();
@@ -678,7 +683,7 @@ export function LayerObjects({
     return out;
   }, [masks]);
   return (
-    <>
+    <TextLayer.Provider value={textLayer}>
       {objects.map((o) => {
         if (isActiveMask(o, masks)) return null;
         const outside = !!isolation && !inScope(o, isolation);
@@ -710,7 +715,7 @@ export function LayerObjects({
         }
         return node;
       })}
-    </>
+    </TextLayer.Provider>
   );
 }
 

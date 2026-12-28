@@ -14,6 +14,8 @@ import { engineTransport } from '@/lib/engineTransport'
 import { msg, t, type UiMessage } from '@/i18n'
 import { classifyArtifactFailure, classifyArtifactReason, isDefiniteRefusal, sourceBackedEligible, type ArtifactFailure } from '@/lib/artifactReason'
 import { registerReconstructionNotifier, registerSourceBackedReviewRunner, runSourceBackedReview, sourceReviewOwner, useSourceBackedReview } from '@/store/sourceBackedReview'
+import { useDialogLayerStore } from '@/store/dialogLayerStore'
+import { useScriptInputStore } from '@/store/scriptInputStore'
 import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmissionMemory } from '@/store/pngAdmissionMemory'
 import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { watchUnqueuedTrial } from '@/store/previewQueue'
@@ -24,7 +26,9 @@ import { newId } from '@/lib/id'
 import { flipCapture } from '@/lib/motion'
 import { emitActivity } from '@/lib/activity'
 import { effectiveOverride, effectiveOverrideIndex } from '@/lib/effectiveOverride'
-import { changeFigureFont, figureFontChoice } from '@/lib/figureFontChoice'
+import { followedSource, isEdited, restoredOverrides, setSourceOverrides, sourceOverridesOf, userEditCount } from '@/lib/overrideCounts'
+import { current } from 'immer'
+import { changeFigureFont, figureFontChoice, figureFontPart } from '@/lib/figureFontChoice'
 import { applyAlign, boundsOf, readingOrder, type AlignMode } from '@/lib/geometry'
 import { clamp, DUPLICATE_OFFSET_MM } from '@/lib/units'
 import { isSubLabel } from '@/lib/stylePresets'
@@ -38,7 +42,7 @@ import { CHECK_PROFILE_ID } from '@/lib/profile'
 import { useJournalCatalogStore } from './journalCatalogStore'
 import { applyCanvasVersion } from './canvasVersionRecipe'
 import { fitInCell, rectsOverlap, type Cell } from '@/lib/batchGrid'
-import { markPageView } from '@/lib/figuresOf'
+import { markPageView, singleFigureOf } from '@/lib/figuresOf'
 import { announceAutoFit, applyMoves, planFigureAdd, type AutoFitPlan } from '@/lib/figureAutoFit'
 import {
   FIGURE_FRAME_VERSION,
@@ -127,7 +131,7 @@ import { gestureVersion, pendingElementTap, useInteractionStore } from './intera
 import { aliasClearPlan, sharedOverrideAddresses } from '@/lib/aliasOverrides'
 import { seriesRankWrites } from '@/lib/seriesRankWrites'
 import { fitContentCrop, isContentFit } from '@/lib/panelEdgeCrop'
-import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, tryPdfRedraw, useRenderStore } from './renderStore'
+import { exactPanelManifest, rejectArtifactRenders, renderEpoch, renderKeyOf, structuralPanelManifest, trackDirectRender, tryPdfRedraw, useRenderStore } from './renderStore'
 import { figureOriginFor } from '@/lib/figureSnapshot'
 import { canEditPanel } from '@/lib/panelEditability'
 import { sourceFrameOverride } from '@/lib/chartFrame'
@@ -307,6 +311,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     figureFrame: FIGURE_FRAME_VERSION,
     ...plan.box,
   }
+  if (imported?.from_origin) setSourceOverrides(obj, structuredClone(imported.overrides))
   const statusBefore = useUiStore.getState().status
   commit(hist('addPanel', { name: info.name }), (d) => {
     markPageView(d, opts?.page)
@@ -836,7 +841,7 @@ export function restoreElementEdits(panelId: string, gid: string): void {
   clearOverrides(
     panelId,
     msg('element.resetElement', undefined, 'inspector'),
-    panel.overrides
+    [...panel.overrides, ...(sourceOverridesOf(panel) ?? [])]
       .filter((o) => o.gid === gid && !(copy && o.prop === COPY_PROP))
       .map((o) => ({ gid: o.gid, prop: o.prop })),
   )
@@ -1374,7 +1379,7 @@ export function setPageSize(w: number, h: number) {
 
 /**
  * 选一本期刊（ADR 0155）：**一次提交**写绑定（中性底 + 该期刊的覆盖 + 出处）并把页宽跟到该期刊最近的一栏——
- * 撤销一步全回去。期刊没规定栏宽就只写绑定，页宽不动。确认只用胶囊 toast（不推挤版面）。
+ * 撤销一步全回去。期刊没规定栏宽、或变窄会裁到已排好的内容，就只写绑定，页宽不动。确认只用胶囊 toast（不推挤版面）。
  */
 export function selectJournal(journalId: string, v2: V2Patch | null = null): void {
   const d0 = doc()
@@ -1414,8 +1419,23 @@ function journalPrevOf(d0: ReturnType<typeof doc>): JournalPrev | undefined {
       }
 }
 
-function commitJournalPick(pick: { binding: SpecBinding; pageW: number | null; label: string }): void {
+/** 页面变窄到 `w` 会不会裁掉现在完整在页面里的东西。单图编辑没有页面（导出是图本身），不会裁；原来就越界的不算这次裁的 */
+function narrowingClips(d: ReturnType<typeof doc>, w: number): boolean {
+  if (w >= d.page.w || singleFigureOf(d)) return false
+  const eps = 0.05
+  return d.objects.some((o) => {
+    if (o.hidden) return false
+    // 转过的标注看它实际占的外框，不看没转的那个框
+    const box = visualBounds(o)
+    const right = Math.max(box.x, box.x + box.w)
+    return right <= d.page.w + eps && right > w + eps
+  })
+}
+
+function commitJournalPick(picked: { binding: SpecBinding; pageW: number | null; label: string }): void {
   const d0 = doc()
+  // 会裁到已排好的内容就不动页宽（维护者 2026-12-26 定）：宽度不合栏宽由「问题」栏照常提示
+  const pick = picked.pageW != null && narrowingClips(d0, picked.pageW) ? { ...picked, pageW: null } : picked
   const p0 = d0.profile
   // 期刊把页宽设成了多少：「不按期刊」只在页宽仍是它时才退回原页宽
   // 新期刊没给页宽（pageW = null）时沿用已记的 setW：当前页宽可能是用户手改的，不能把它当成「期刊设的」
@@ -2003,7 +2023,11 @@ export function unhideElement(panelId: string, gid: string) {
   const manifest = exactPanelManifest(useRenderStore.getState(), panel)
   const visibility = manifest?.elements.find(el => el.gid === (override?.gid ?? gid))
     ?.editable.find(field => field.prop === target.prop)
-  if ((override ? visibility?.value_original : visibility?.value) === false) {
+  // 原图本来就隐藏着：「取消隐藏」要写 true，恢复来源值等于没动
+  if (
+    sourceOverridesOf(panel)?.findLast((o) => o.gid === (override?.gid ?? gid) && o.prop === target.prop)?.value === false ||
+    (override ? visibility?.value_original : visibility?.value) === false
+  ) {
     setOverride(panelId, gid, target.prop, true, true)
     return
   }
@@ -2021,11 +2045,15 @@ export function clearOverride(panelId: string, gid: string, prop: string) {
 /**
  * 批量移除 override：多选同类元素时「回到脚本值」要一次撤销、一次渲染，
  * 逐个调 clearOverride 会留下一串撤销记录。
+ *
+ * 带来源样式的面板默认是「恢复」：回到来源值而不是删掉。`mode: 'remove'` 是写入的一部分
+ * （联动写法先腾掉逐边的值），照旧删掉；`mode: 'discard'` 清理认不出主人的修改，来源里一并删。
  */
 export function clearOverrides(
   panelId: string,
   label: UiMessage,
   targets: { gid: string; prop: string }[],
+  mode: 'restore' | 'remove' | 'discard' = 'restore',
 ) {
   // 「清理孤儿 override」「批量回到脚本值」都是点一下完成的结构性操作：
   // 不先收掉开着的手势，它们会被并进上一条历史（issue #131）
@@ -2033,13 +2061,15 @@ export function clearOverrides(
   const panel = findObject(panelId)
   if (panel?.type !== 'panel') return
   const manifest = structuralPanelManifest(useRenderStore.getState(), panel)
+  const source = mode === 'restore' ? sourceOverridesOf(panel) : undefined
+  const at = (t: { gid: string; prop: string }) => (p: PanelOverride) => p.gid === t.gid && p.prop === t.prop
   const hit = sharedOverrideAddresses(manifest, targets).filter((t) =>
     !(isAdoptedPanel(panel) && t.gid === 'figure' && t.prop === 'frame') &&
-    panel.overrides.some((p) => p.gid === t.gid && p.prop === t.prop),
+    (source ? isEdited(panel, t.gid, t.prop) : panel.overrides.some(at(t))),
   )
   if (!hit.length) return
-  const remaining = panel.overrides.filter(p => !hit.some(t => t.gid === p.gid && t.prop === p.prop))
-  const original = hit.some(t => t.gid === 'figure' && t.prop === 'transparent')
+  const remaining = restoredOverrides(panel.overrides, source, hit)
+  const original = !source && hit.some(t => t.gid === 'figure' && t.prop === 'transparent')
     ? artifactBackgroundOriginal({ ...panel, overrides: remaining }, exactPanelManifest(useRenderStore.getState(), panel)) : undefined
   if (original !== undefined) {
     const i = effectiveOverrideIndex(panel.overrides, 'figure', 'transparent')
@@ -2049,10 +2079,12 @@ export function clearOverrides(
   if (JSON.stringify(remaining) === JSON.stringify(panel.overrides)) return
   updateObject<PanelObject>(panelId, label, (o) => {
     // Keep the draft identities of independent edits for style ownership release.
-    o.overrides = o.overrides.filter(p => !hit.some(t => t.gid === p.gid && t.prop === p.prop))
+    o.overrides = restoredOverrides(o.overrides, source, hit)
     if (original !== undefined) o.overrides.splice(
       Math.min(effectiveOverrideIndex(panel.overrides, 'figure', 'transparent'), o.overrides.length),
       0, { gid: 'figure', prop: 'transparent', value: original })
+    const styles = mode === 'discard' ? sourceOverridesOf(o) : undefined
+    if (styles) setSourceOverrides(o, restoredOverrides(current(styles), undefined, hit))
   })
   const next = findObject(panelId)
   if (next?.type === 'panel') requestRender(next, true)
@@ -2188,12 +2220,20 @@ export function resolveArtifactBackground(panelId: string, key: string, transpar
   setOverride(panelId, 'figure', 'transparent', transparent, true)
 }
 
+/** 「恢复整张图」有没有事可做：有用户修改（带来源样式的面板只看与来源的差别），或清得掉采用状态 */
+const canReset = (panel: PanelObject) => {
+  const source = sourceOverridesOf(panel)
+  return isAdoptedPanel(panel) ||
+    (source ? userEditCount(panel.overrides, source) > 0 : panel.overrides.length > 0)
+}
+
 export function resetOverrides(panelId: string) {
   finishActiveGesture()
   const panel = findObject(panelId)
-  if (panel?.type !== 'panel' || (!panel.overrides.length && !isAdoptedPanel(panel))) return
+  if (panel?.type !== 'panel' || !canReset(panel)) return
   updateObject<PanelObject>(panelId, hist('resetOverrides'), (o) => {
-    o.overrides = []
+    const source = sourceOverridesOf(o)
+    o.overrides = source ? structuredClone(current(source)) : []
     clearAdoption(o)
   })
   const at = useDocumentStore.getState()
@@ -2245,7 +2285,7 @@ function announceReset(panel: PanelObject, entry: HistoryEntry | undefined, sour
  */
 export async function resetOverridesConfirmed(panelId: string): Promise<boolean> {
   const panel = findObject(panelId)
-  if (panel?.type !== 'panel' || (!panel.overrides.length && !isAdoptedPanel(panel))) return false
+  if (panel?.type !== 'panel' || !canReset(panel)) return false
   // 文件里有写回的修改（写回后又改了几笔也算）就先确认：只看文件事实，不要求 overrides 与基线逐字相等
   if (hasCurrentBakedBaseline(useAssetStore.getState().byId[panel.fileId])) {
     const ok = await askConfirm({
@@ -2443,6 +2483,13 @@ export function readPanelOverride(panel: PanelObject, gid: string, prop: string)
   )
 }
 
+/** 这个量是不是用户改过，连同与它共用一个值的地址（共享坐标轴只在其中一格留记录） */
+export function isSharedValueEdited(panel: PanelObject, gid: string, prop: string): boolean {
+  if (!sourceOverridesOf(panel)) return !!readPanelOverride(panel, gid, prop)
+  const manifest = structuralPanelManifest(useRenderStore.getState(), panel)
+  return sharedOverrideAddresses(manifest, [{ gid, prop }]).some((at) => isEdited(panel, at.gid, at.prop))
+}
+
 export function upsertOverrides(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
@@ -2513,6 +2560,8 @@ export function setOverrides(
   label: UiMessage,
   patches: { gid: string; prop: string; value: unknown }[],
   render: boolean | RenderPolicy = true,
+  /** 这批值来自存工程副本前的预览时给：其中哪些地址是原图读出来的值（`followedSource`） */
+  original?: readonly { gid: string; prop: string }[],
 ): boolean {
   if (!patches.length) return true
   // /2 写入侧适配（同 setOverride：先换算再落盘；缺配对帧整批拒绝）
@@ -2524,7 +2573,10 @@ export function setOverrides(
     write = adapted
   }
   updateObject<PanelObject>(panelId, label, (o) => {
+    const source = original && sourceOverridesOf(o)
+    const before = source ? [...current(o.overrides)] : null
     upsertOverrides(o, write)
+    if (before) setSourceOverrides(o, followedSource(current(source!), before, o.overrides, original!))
   })
   const panel = findObject(panelId)
   if (panel?.type === 'panel') requestRender(panel, render)
@@ -2565,7 +2617,8 @@ export function setFigureFontChoice(
   panelId: string,
   gids: string[],
   part: 'primary' | 'fallback',
-  next: string | null,
+  /** `undefined` = 恢复这一半：有来源样式回到来源那一半，没有就等于 null */
+  next: string | null | undefined,
   label: UiMessage,
 ) {
   if (!gids.length) return
@@ -2573,7 +2626,13 @@ export function setFigureFontChoice(
     const patches: { gid: string; prop: string; value: unknown }[] = []
     for (const gid of gids) {
       const existing = effectiveOverride(panel.overrides, gid, 'fontfamily')?.value
-      const value = changeFigureFont(existing, part, next)
+      const from = next === undefined ? effectiveOverride(sourceOverridesOf(panel) ?? [], gid, 'fontfamily')?.value : undefined
+      let value = changeFigureFont(existing, part, next === undefined ? figureFontPart(from, part) as string | null : next)
+      // 另一半也和来源一样：整条用来源那一条（写法不同、含义相同时不留下差异）
+      const other = part === 'primary' ? 'fallback' : 'primary'
+      if (from !== undefined &&
+        JSON.stringify(figureFontPart(value, other)) === JSON.stringify(figureFontPart(from, other)))
+        value = JSON.parse(JSON.stringify(from)) as unknown
       if (value === null) {
         panel.overrides = panel.overrides.filter((o) => !(o.gid === gid && o.prop === 'fontfamily'))
       } else patches.push({ gid, prop: 'fontfamily', value })
@@ -2789,6 +2848,51 @@ function admitPngEntrySingleFlight(panel: PanelObject, leftTab: 'elements' | 'ke
   return promise
 }
 
+/** 这块面板重画时跑的脚本（与 `script.input_requested` 的 `script` 同一口径） */
+const renderedScript = (panel: PanelObject) => panel.script ?? useAssetStore.getState().byId[panel.fileId]?.script
+
+/**
+ * 后台 PNG 准入 / 重画核对等待期间监听新打开的模态对话框（如导出、设置、样式）。
+ * 一旦用户在异步渲染完成前打开了新模态，本次尝试按上下文失效静默让位：
+ * 不把对照确认框压到当前对话框之上，也不因为让位而弹出误导性的拒绝提示。
+ * 自身即将打开对照框或环境确认框前调用 `enterOwnDialog()` 豁免。
+ * 本次渲染的脚本 `input()` / `getpass()` 弹出的输入框（ADR 0099，经 SSE 打开）也是自己的框；
+ * 别的脚本（或 native 会话）的问照样让位，包括同一个框里队首换成了它。
+ */
+function watchDialogInterruption(script: string | null | undefined, onInterrupt?: () => void) {
+  let prevOpen = useDialogLayerStore.getState().open
+  let ownDialog = false
+  let interrupted = false
+  const askedBefore = new Set(useScriptInputStore.getState().queue.map((q) => q.id))
+  const ownQuestion = () => {
+    const head = useScriptInputStore.getState().queue[0]
+    return !!head && !head.native && head.script === script
+  }
+  const interrupt = () => {
+    if (ownDialog || interrupted) return
+    interrupted = true
+    onInterrupt?.()
+  }
+  const check = () => {
+    const { open, tag } = useDialogLayerStore.getState()
+    if (open > prevOpen && !(tag === 'script-input' && ownQuestion())) interrupt()
+    prevOpen = open
+  }
+  const unsubscribeDialogs = useDialogLayerStore.subscribe(check)
+  // 输入框开着时队首换人不会重新登记模态，另看队列
+  const unsubscribeQuestions = useScriptInputStore.subscribe(({ queue, presenters }) => {
+    if (queue[0] && !presenters.length && !askedBefore.has(queue[0].id) && !ownQuestion()) interrupt()
+  })
+  return {
+    ok: () => {
+      check()
+      return !interrupted
+    },
+    enterOwnDialog: () => { ownDialog = true },
+    dispose: () => { unsubscribeDialogs(); unsubscribeQuestions() },
+  }
+}
+
 async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', redraw = false): Promise<boolean> {
   finishActiveGesture()
   const initial = useDocumentStore.getState()
@@ -2798,10 +2902,13 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
   const selection = useSelectionStore.getState().ids
   const attempt = beginArtifactEntry(panel)
   let awaitingEnvironment = false
+  const dialogGuard = watchDialogInterruption(renderedScript(panel), () => {
+    if (artifactEntryCurrent(attempt)) cancelArtifactEntry()
+  })
   const ownsRenderContext = () => renderEpoch() === epoch && currentProjectId() === pj
   const current = () => {
     const now = useDocumentStore.getState()
-    return artifactEntryCurrent(attempt) && ownsRenderContext() && useSelectionStore.getState().ids === selection &&
+    return artifactEntryCurrent(attempt) && dialogGuard.ok() && ownsRenderContext() && useSelectionStore.getState().ids === selection &&
       now.documentId === initial.documentId && now.loadSeq === initial.loadSeq &&
       now.activeCanvasId === initial.activeCanvasId && now.doc === initial.doc &&
       now.past === initial.past && now.future === initial.future && !now.txn &&
@@ -2825,28 +2932,27 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
     if (engineTransport()) throw new ArtifactValidationError('unsupported_render_state')
     // 严格策略（精确）永远先试；只有它被拒、且原因是「像素证据拿不到」时才转来源驱动（ADR 0139 §四）
     let strictRefusal: unknown = null
-    let res: Awaited<ReturnType<typeof engineRender>>
-    if (adopted) {
-      res = await engineRender(panel.fileId, [], fields)
-    } else {
+    const res = await trackDirectRender(panel.fileId, async () => {
+      if (adopted) return engineRender(panel.fileId, [], fields)
       try {
-        res = await engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY })
+        return await engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY })
       } catch (refusal) {
         if (!(refusal instanceof EngineError) || refusal.code !== 'artifact_source_unavailable' ||
             !sourceBackedEligible(classifyArtifactFailure(refusal).reason)) throw refusal
         strictRefusal = refusal
         // 开关关着（默认）：不尝试新策略，原样走 PR1 的失败出路
         if (!(await fetchScriptBackedEnabled())) throw refusal
-        if (!current()) return false
+        if (!current()) return null
         try {
           // 开关刚被关掉的竞态：后端在执行任何东西之前就回 `policy_disabled`，同样当作没有这条路
-          res = await engineRender(panel.fileId, [], { source_policy: SCRIPT_BACKED_SOURCE_POLICY })
+          return await engineRender(panel.fileId, [], { source_policy: SCRIPT_BACKED_SOURCE_POLICY })
         } catch (second) {
           if (classifyArtifactFailure(second).reason === 'policy_disabled') throw refusal
           throw second
         }
       }
-    }
+    })
+    if (!res) return false
     if (!current()) return false
     if (!adopted && !eligible()) return false
     const [w, h] = res.manifest.size_mm
@@ -2860,7 +2966,10 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
         let shownVerdict = verdict
         if (verdict.status === 'needs_confirmation') {
           // 差异要用户亲眼对照过才算数；取消 = 什么都不写，回到 PR1 的失败出路
-          const review = await reviewReconstruction({ mode: 'adopt', panel, fileId: panel.fileId, source, verdict, still: current })
+          const review = await reviewReconstruction({
+            mode: 'adopt', panel, fileId: panel.fileId, source, verdict, still: current,
+            onBeforeAsk: dialogGuard.enterOwnDialog,
+          })
           if (!current() || !eligible()) return false
           if (!review.confirmed) {
             reportAdmissionFailure(panel, strictRefusal)
@@ -2880,7 +2989,7 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
         })
       } else {
         // 重开 / 再次进入：重画摘要若与确认过的不同，确认作废——不自动换基，重新对照
-        const settled = await settleReconstruction(panel, source, verdict, current)
+        const settled = await settleReconstruction(panel, source, verdict, current, dialogGuard.enterOwnDialog)
         if (settled === 'cancelled') {
           if (current()) notifyReconstructionPanel(panel.fileId, guardNow as SourceBackedFigure, 'reconstruction_changed')
           return false
@@ -2920,6 +3029,7 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
       // PNG admission runs before there is a render-store error entry. Hand its gates to the
       // same dialogs, then revalidate the source after the answer without tracking a legacy render.
       awaitingEnvironment = true
+      dialogGuard.enterOwnDialog()
       deferArtifactEntry(attempt, (renderEpochChange) => {
         // Remapping data invalidates existing renders before retrying. Accept only that exact
         // transition; a prior project/render change must still discard this edit intent.
@@ -2957,6 +3067,7 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
     }
     return false
   } finally {
+    dialogGuard.dispose()
     if (artifactEntryCurrent(attempt) && !awaitingEnvironment) cancelArtifactEntry()
   }
 }
@@ -2973,6 +3084,8 @@ interface ReviewArgs {
   verdict: SourceBackedVerdict
   /** 取到图之后、打开对话框之前再核一次：发起时的上下文还在不在 */
   still: () => boolean
+  /** 即将打开对照确认框前的回调（通知模态让位守卫豁免自身弹窗） */
+  onBeforeAsk?: () => void
 }
 
 /**
@@ -3012,6 +3125,7 @@ async function reviewReconstruction(a: ReviewArgs): Promise<{ confirmed: boolean
   if (!a.still()) return no
   const originalSrc = panelSrc(a.fileId, 'raster', REVIEW_BUCKET, useAssetStore.getState().byId[a.fileId]?.mtime)
   if (!originalSrc) return no
+  a.onBeforeAsk?.()
   const confirmed = await useSourceBackedReview.getState().ask({
     mode: a.mode, panelId: a.panel.id, fileId: a.fileId, verdict: shown, originalSrc, reconstructionSrc,
   })
@@ -3031,13 +3145,14 @@ async function settleReconstruction(
   source: { sourceId: string; bytesSha256: string; sizeBytes: number },
   verdict: SourceBackedVerdict,
   still: () => boolean,
+  onBeforeAsk?: () => void,
 ): Promise<Settled> {
   const old = panel.sourceBackedFigure
   if (!old) return 'stale'
   if (old.reconstructionSha256 === verdict.reconstructionSha256) return 'unchanged'
   let confirmedAt: string | undefined
   if (!(old.status === 'exact' && verdict.status === 'exact')) {
-    const review = await reviewReconstruction({ mode: 'changed', panel, fileId: panel.fileId, source, verdict, still })
+    const review = await reviewReconstruction({ mode: 'changed', panel, fileId: panel.fileId, source, verdict, still, onBeforeAsk })
     if (!review.confirmed) return still() ? 'cancelled' : 'stale'
     confirmedAt = new Date().toISOString()
     verdict = review.verdict // 确认绑定显示给用户的那一份
@@ -3064,15 +3179,19 @@ export async function reviewSourceBackedPanel(panelId: string): Promise<boolean>
   const epoch = renderEpoch()
   const pj = currentProjectId()
   const snapshot = JSON.stringify(panel)
+  const dialogGuard = watchDialogInterruption(renderedScript(panel))
   const still = () => {
     const now = useDocumentStore.getState()
-    return renderEpoch() === epoch && currentProjectId() === pj && now.documentId === initial.documentId &&
+    return dialogGuard.ok() && renderEpoch() === epoch && currentProjectId() === pj && now.documentId === initial.documentId &&
       now.loadSeq === initial.loadSeq && now.activeCanvasId === initial.activeCanvasId && !now.txn &&
       JSON.stringify(findObject(panelId)) === snapshot
   }
   try {
     // 零编辑的重画只为拿摘要与差异度量：patches [] 不需要确认摘要，也不会带着编辑跑
-    const res = await engineRender(panel.fileId, [], artifactRequestFields({ ...panel, overrides: [structuredClone(LEGACY_FRAME_OVERRIDE)] }))
+    const res = await trackDirectRender(
+      panel.fileId,
+      () => engineRender(panel.fileId, [], artifactRequestFields({ ...panel, overrides: [structuredClone(LEGACY_FRAME_OVERRIDE)] })),
+    )
     if (!still()) return false
     const guard = panel.sourceBackedFigure!
     const source = verifiedSource(res.artifact_source, panel.fileId, SCRIPT_BACKED_SOURCE_POLICY, guard)
@@ -3088,7 +3207,7 @@ export async function reviewSourceBackedPanel(panelId: string): Promise<boolean>
         if (stale) { target = stale; break }
       }
     }
-    const settled = await settleReconstruction(target, source, verdict, still)
+    const settled = await settleReconstruction(target, source, verdict, still, dialogGuard.enterOwnDialog)
     if (settled === 'updated') {
       const fresh = findObject(target.id)
       if (fresh?.type === 'panel') requestRender(fresh, true)
@@ -3097,6 +3216,8 @@ export async function reviewSourceBackedPanel(panelId: string): Promise<boolean>
   } catch (error) {
     if (still()) reportAdmissionFailure(panel, error)
     return false
+  } finally {
+    dialogGuard.dispose()
   }
 }
 registerSourceBackedReviewRunner(reviewSourceBackedPanel)
@@ -3219,10 +3340,11 @@ export function redrawPdfOriginalsWithScript(
     return p?.type === 'panel' && pdfRedrawCandidate(p) && redrawOffered(p, pdfFontFactsOf(p.fileId))
   })
   if (ids.length === 0) return []
-  // 提示按原件的毛病说：全是缺字就说缺字，否则按 Type 3 说（与画布角标同一套文案）
+  // 提示按原件的毛病说：全是缺字 / 没嵌入就说补齐字体，否则按 Type 3 说
   const missing = ids.every((id) => {
     const p = findObject(id)
-    return p?.type === 'panel' && pdfFontProblem(pdfFontFactsOf(p.fileId)) === 'pdfMissingGlyphs'
+    const problem = p?.type === 'panel' ? pdfFontProblem(pdfFontFactsOf(p.fileId)) : null
+    return problem === 'pdfMissingGlyphs' || problem === 'pdfNotEmbedded'
   })
   const label = msg(missing ? 'artifact.showRedrawMissing' : 'artifact.showRedrawType3', undefined, 'errors')
   const recipe = (d: FigureDocument) => {
@@ -3387,7 +3509,7 @@ export async function prepareScriptedPdfOriginalsForRedraw(
           const patches = withProjectCentering(p, [{ ...REDRAW_FRAME_OVERRIDE }])
           const res = auto
             ? await tryPdfRedraw(p, patches, initial.loadSeq, current, resized, candidates.length === 1)
-            : await engineRender(p.fileId, patches)
+            : await trackDirectRender(p.fileId, () => engineRender(p.fileId, patches))
           if (!res) continue
           const tap = singleTap()
           if (tap && 'fresh' in res && res.fresh) {
@@ -3588,7 +3710,10 @@ async function adoptBitmapForRedraw(panel: PanelObject): Promise<BitmapRedrawOut
   if (!eligible()) return 'kept'
   let res: Awaited<ReturnType<typeof engineRender>>
   try {
-    res = await engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY })
+    res = await trackDirectRender(
+      panel.fileId,
+      () => engineRender(panel.fileId, [], { source_policy: FIGSIZE_SOURCE_POLICY }),
+    )
   } catch (error) {
     if (renderEpoch() === epoch && currentProjectId() === pj && error instanceof EngineError &&
         error.code === 'artifact_source_unavailable') {
@@ -4808,11 +4933,15 @@ export async function replacePanelAsset(panelId: string, info: PanelInfo): Promi
   const panel = findObject(panelId)
   if (panel?.type !== 'panel') return false
   if (panel.fileId === info.id) return false
+  const source = sourceOverridesOf(panel)
+  const edits = source
+    ? userEditCount(panel.overrides, source)
+    : panel.overrides.length
   if (
-    panel.overrides.length &&
+    edits &&
     !(await askConfirm({
       title: msg('confirm.replaceAssetTitle', { name: info.name }, 'workspace'),
-      body: msg('confirm.replaceAssetBody', { count: panel.overrides.length }, 'workspace'),
+      body: msg('confirm.replaceAssetBody', { count: edits }, 'workspace'),
       confirmLabel: msg('confirm.replaceAssetConfirm', undefined, 'workspace'),
       danger: true,
     }))
@@ -4835,6 +4964,7 @@ export async function replacePanelAsset(panelId: string, info: PanelInfo): Promi
     o.cost = info.cost
     o.name = info.name
     o.overrides = info.baked_overrides ? structuredClone(info.baked_overrides) : []
+    delete o.sourceStyles
     // 新素材的写回基线原样放进来：身份是那份基线存下的；此刻能拿到的 manifest 还是
     // **旧素材**的，按它抄会抄到另一张图的对象上（ADR 0083）
   }, { overrides: 'restored' })

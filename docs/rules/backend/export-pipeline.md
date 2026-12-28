@@ -21,6 +21,10 @@ order: 210
   `test_static_svg_original.py`、`test_raster_svg_original.py`、`test_export_svg.py`。
   SVG 配对与仅为 EPS 查找现成 Figure 时才限制已有执行；既有 PDF/位图的编辑与 runtime 来源仍走原惰性重建及来源确认链。
   看护 `test_rendercore_app.py`、`test_foundation_script_first_run.py`、`test_selected_artifact_api.py`。
+  SVG 取不到现成会话与归档、而同一作业还要 PDF / PNG / TIFF 时（`_execution_source_for_formats`，原图与画布共用）：
+  起一次性 worker（`_replay_session`，不进池、不登记执行，别的面板保存的版本不失效）画一次配对，各格式从这一版出；
+  native / R、没画成、或同时要 EPS 时照「不要 SVG」的路出，只让 SVG 一项报 `svg_snapshot_missing`。
+  指定了保存快照 / 历史出处的照旧整份失败，只要 SVG 时不启动脚本。源码样式事务待恢复时，磁盘面板与 runtime 素材一样拒绝执行（`_refuse_pending_style`）。看护 `test_export_svg.py`。
 - **计算原图 EPS**：`rendercore/originaleps.py` 复用 SVGIR 与既有字形/路径 PS 写入器准备完整场景，
   既有 chart worker 的固定 `pack_eps` 动作封装 EPS；不扩展 pdfbackend 公共合同，不新增 PDF→SVG 转换。
   透明度、图片或超过展开预算等不可表达情况只让 EPS 失败；其余格式保留成功结果。
@@ -105,9 +109,9 @@ order: 210
     EPS **只有 worker 的 matplotlib 写得出**
     （计算原图的场景准备见上文）：`scope=canvas` 逐项报 `eps_not_for_canvas`，
     没有脚本的图报 `eps_needs_script`（有脚本但没有活 Figure 另报 `eps_needs_live_figure`），其余格式照常交付；已有活 Figure 时，EPS 与 PDF/PNG/TIFF
-    按同一冻结回执序列化；冷 worker 不自动执行脚本，磁盘来源的格式可继续交付。**不许**用 `Pixmap.save(…, "ps")` 之类把位图裹成 PS 冒充矢量。
+    按同一冻结回执序列化；没有那一次执行的活 Figure 时按下文「EPS 重放」处理，磁盘来源的格式不受影响。**不许**用 `Pixmap.save(…, "ps")` 之类把位图裹成 PS 冒充矢量。
     **选中的磁盘位图和 PDF** 以冻结的原件为准。勾选 EPS 不替用户采用脚本，不改变 PNG / PDF / TIFF / SVG。
-    `_disk_eps_execution_id` 在冻结文件前锁定已有的活 Figure，冷会话不接纳稍后才出现的运行。
+    `_disk_eps_execution_id` 在冻结文件前锁定已有的活 Figure，冷会话不接纳稍后才出现的运行（只认下文重放并核对过的那一次）。
     `_verify_disk_figure` 按原件密度画出未裁剪的候选位图（JPEG 先按 JPEG 编码），
     两边都保留原像素网格。PDF 沿用原始保存策略（`snapshot_only`），避免强制嵌入 Type 42 字体改变对照。
     `artifactcontext.validate_candidate` 核对图幅与像素，再绑定同一执行回执序列化矢量 EPS。
@@ -175,21 +179,43 @@ order: 210
     保存布局先冻结精确编辑变体再一次原子写正文，失败清除待保存正文的旧引用并返回来源 warning，布局仍可保存。
     持久化与旧项目恢复边界见 `layout-versions-and-documents.md`。
     看护：`tests/test_export_svg.py`、`tests/test_svg_execution_lifecycle.py`、`tests/test_worker_svg_pair.py`、`tests/test_svgstore.py`。
+    画面存档只收轮廓版；保存 / 导出的同一次绘制另把文字版旁存到兄弟目录 `figure_snapshot_text/`（`engine/svgtextstore`，按轮廓版 sha256 认，不进存档记录与项目包），
+    没有活 Figure 的带引用导出取它，不为此跑脚本（ADR 0144 修订 2026-12-27；看护 `tests/test_export_svg.py` 的 reopened / kept_text 用例）。
   * **一次作业里，同一张图的所有格式出自同一个基准（#1185 / #1209，A3）**：做不到的格式逐项失败并给出
     真实原因，**不得悄悄换来源、不得为某个格式重新执行脚本换来源**。SVG 素材（`scope=original`、无编辑）的
-    基准是**文件字节**（sha256 取磁盘原始字节）：svg = 这份字节；eps 只有「活 Figure 被证明出自这份字节」（`_svg_asset_binding`，
-    与 PDF 路径同一个 `svgstore.load(…static_sha256=…)` 先例）才给，且只走 `existing_only`（不启动 worker）。
+    基准是**文件字节**（sha256 取磁盘原始字节）：svg = 这份字节；eps 只有「Figure 被证明出自这份字节」（`_svg_asset_binding`，
+    与 PDF 路径同一个 `svgstore.load(…static_sha256=…)` 先例）才给；没有绑定就绝不启动 worker。
     断言写在**作业汇总处**而不是各格式路径里：`Produced.basis`（`copy`/`convert`/`redraw` + 基准 sha256）由生产路径
     如实声明，`exportjob.enforce_one_basis` 对结果核一遍，基准身份与参照不同（含无证明的 `None`）的那一项改成
     `export_basis_mismatch`，其余照常交付；没声明 `basis` 的路径尚不受约束（#1209 A2 把其余路径接进来）。
     失败原因三档、互不混用：`eps_needs_script`（注册表里确实没有脚本）/ `eps_source_unverified`（有脚本，
-    但没有字节绑定的证明）/ `eps_needs_live_figure`
-    （有脚本、没有活 Figure，即冷 worker：先在画布上打开并运行这张图）。前端 `epsAvailability` 拿不到绑定事实，不预先禁用，
+    但没有字节绑定的证明，或重放出来的不是同一幅画）/ `eps_needs_live_figure`
+    （有脚本、没有活 Figure，且没有可对照的依据或重放起不来）。前端 `epsAvailability` 拿不到绑定事实，不预先禁用，
     由后端逐项失败并显示真实原因。看护：`tests/test_export_svg.py`
     （`never_come_from_two_bases` / `byte_bound` / `asserts_one_basis` / `cold_worker_eps` / `saved_by_the_live` / `differs_from_the_live`）。
     **绑定的写入**（`_bind_svg_asset`，在 `_capture_svg_snapshot_best_effort` 里，与 PDF 的 `static_sha256` 同一机制、同一个 `svgstore`）：
     脚本运行后，项目根下 `<stem>.svg` 与活 Figure 刚导出的候选 SVG 抹平 matplotlib 每次都变的日期 / 随机 id 后
     摘要相同（`svgcheck.canonical_digest`）才写；文件名只提名候选、不构成证明；不同就不写。
+  * **EPS 重放（`app._replay_original_eps`）**：EPS 只能由 matplotlib 现写。要的那一次执行没有活 Figure（重启后没进图、
+    常驻会话被挤掉、之后又重跑过）时，只要手里有能对照的依据，就用一次性 worker（`pool.one_shot`，safe 档）跑一遍脚本、
+    套上请求里的修改，核对是同一幅画才出 EPS：保存版本（`figure_snapshot`）走 `_verify_replayed_figure_pair`，磁盘原件走
+    `_verify_disk_figure`，SVG 素材比归档 SVG 抹平日期 / id 后的摘要。写进 EPS 的是另一次绘制，所以图里有任何用户回调（含只算值的刻度
+    formatter / locator：worker 回 `svg_strict_blocker`，matplotlib 自带的不算）一律拒，不靠核对那次画得一样。配对回应没有明确确认（`svg` 路径、无 `svg_error`、有
+    `svg_pairing`、SVG 文件在）同样不出，按起不来处理。
+    不同或被拒 → `eps_source_unverified`；起不来 →
+    原来的 `eps_needs_live_figure`；只影响 EPS。native / R 图绝不替用户执行（runtime 素材与磁盘原件同过 `_replay_may_run`；磁盘原件看同一张图的物化描述符档位）。一次性 worker 不进池、不登记执行账本
+    （不挤掉开着的图，不让别的面板的保存版本失效），全局同一时刻最多一个（与 SVG 配对共用 `_replay_session`），作业取消时硬杀（结束前持续补杀）。
+    同一作业里 `pool.execution_identity` 相同就复用那一个（脚本、import 到的项目内模块、数据变了另起，跑不成的不重跑；
+    起会话新增维度要同步进 `execution_identity`）。**看不全就不复用**（`_dependencies` 回 None）：worker 经审计钩子报
+    读过 / 列过的全部路径（`InputObserver.replay_inputs`，项目外的记状态 + 摘要），起子进程、连网络、载入 C 层读文件的库、
+    清单截断一律算看不全。仍看不到：清单外的自写 C 扩展直接 `fopen`、只探存在性而不打开的动态路径、时间与随机数。
+    作业结束后闲置留在池里（`pool.park_one_shot`，最多一个、不持锁、`ONESHOT_LINGER` 30 秒），下一个同键的作业接手
+    （界面「单独导出」一张图一个作业）；取用前照样核依赖与环境代。换键、到期、内存紧、项目关闭 / 会话作废 /
+    进程退出（`pool.close_parked`）即关；Windows 上工作目录在项目内的会话不留（`pool._pins_project_folder`：留着会让项目
+    文件夹改不了名；判不出按在项目内）；取消或失败的作业不留。
+    **途中换掉的活 Figure 不重放**：作业开头锁定了那一次执行（磁盘原件带 `expect_receipt_id`；SVG 素材在核绑定前
+    活的就是绑定那次），之后被重跑顶掉或脚本登记消失 → 直接 `eps_source_unverified`，不另跑脚本。
+    看护 `tests/test_export_svg.py` 的 `replayed` / `reopened` / `live_limit` / `native_figure` / `native_or_r` / `cancelling` 用例。
   * **来源成为值：`engine/exportroute.py`（#1209 / A2a）**：「这次导出这张图用哪份来源」只在这一个纯标准库模块里回答
     （不执行、不读文件、只收调用方给的事实）。`wants_execution()` 是 `_resolve_panel_source`、原图范围的
     `execution_source`、`rendercore.sources.needs_execution` 共用的唯一谓词。仅加选格式不能改变来源。

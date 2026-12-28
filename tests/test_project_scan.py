@@ -1336,13 +1336,16 @@ def test_a_registered_stem_that_leaves_the_project_is_never_probed(tmp_path, mon
     )
     probed: list[str] = []
     real_lstat, real_isfile = os.lstat, os.path.isfile
+    me = threading.get_ident()  # 只记本线程的：项目副本的后台清理也会 lstat
 
     def spy_lstat(p, *a, **k):
-        probed.append(os.fspath(p))
+        if threading.get_ident() == me:
+            probed.append(os.fspath(p))
         return real_lstat(p, *a, **k)
 
     def spy_isfile(p):
-        probed.append(os.fspath(p))
+        if threading.get_ident() == me:
+            probed.append(os.fspath(p))
         return real_isfile(p)
 
     monkeypatch.setattr(os, "lstat", spy_lstat)

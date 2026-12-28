@@ -1,12 +1,16 @@
 """Origin 2027 ends an inline run with its line: styled multiline labels repeat it per line."""
 
+import base64
+import io
+import json
 import re
+from contextlib import nullcontext
 from pathlib import Path
 
 import pytest
 
-from support.origin_http import post_origin_copy, read_origin_copy
-from tavotto.engine import originchart, origintext, originwrite
+from support.origin_http import assert_saved_or_listed, post_origin_copy, read_origin_copy
+from tavotto.engine import chartprofile, originchart, origintext, originwrite, svgchart
 from tavotto.engine.opju import OriginFormatError
 from test_chart_native_api import _render, project as _native_project
 
@@ -155,17 +159,6 @@ def test_new_words_keep_the_line_styles_only_while_the_lines_match(project, text
     assert ("italic" in element) is italic
 
 
-def test_a_new_weight_on_a_mixed_note_is_refused_at_save(project):
-    client = project[0]
-    file, opened, gid, _ = _note(client, "Italic")
-    patches = [*opened["overrides"], {"gid": gid, "prop": "weight", "value": "bold"}]
-    hot = _render(client, opened["chart"], patches, file=file)
-    saved = post_origin_copy(
-        client, file, opened, chart=opened["chart"], patches=patches, render=hot
-    )
-    assert saved.status_code >= 400
-
-
 @pytest.mark.parametrize(
     ("native", "runs"),
     [
@@ -266,8 +259,8 @@ def test_the_editable_text_of_a_mixed_note_is_drawn_run_by_run(project):
     [
         (MARKUP, "Size", "alpha\nbeta)", 201),
         # Lines around a script follow the saved size, which the kept box cannot
-        # confirm after replay: refused rather than saved somewhere else.
-        (RICH, "Lines", "A\nα$_{1}$\nnote", 409),
+        # confirm after replay: the size is saved and the changed picture is listed.
+        (RICH, "Lines", "A\nα$_{1}$\nnote", None),
     ],
 )
 def test_a_new_size_on_a_mixed_note_reopens_or_is_refused(project, sample, page, text, status):
@@ -279,9 +272,7 @@ def test_a_new_size_on_a_mixed_note_reopens_or_is_refused(project, sample, page,
     saved = post_origin_copy(
         client, file, opened, chart=opened["chart"], patches=patches, render=hot
     )
-    assert saved.status_code == status, saved.get_json()
-    if status != 201:
-        return
+    assert saved.status_code == 201, saved.get_json()
     again = client.post(
         f"/api/assets/import?name=again.opju&page={page}", data=read_origin_copy(saved.get_json())
     ).get_json()
@@ -291,6 +282,15 @@ def test_a_new_size_on_a_mixed_note_reopens_or_is_refused(project, sample, page,
         again["imported_chart"]["overrides"],
         file=again["id"],
     )
+    if status is None:
+        # The list names the note that is drawn differently, and only that.
+        base = _render(client, opened["chart"], opened["overrides"], file=file)
+        listed = assert_saved_or_listed(hot, base, cold, saved.get_json()["not_saved"])
+        assert listed == [(gid, "geometry", "mismatch")]
+        element = next(e for e in cold["manifest"]["elements"] if e["gid"] == gid)
+        size = {e["prop"]: e.get("value") for e in element["editable"]}
+        assert size["fontsize"] == 40
+        return
     # The source identifiers name the file, which the copy changed.
     assert re.sub(r"tvsrc_\w+", "", hot["svg"]) == re.sub(r"tvsrc_\w+", "", cold["svg"])
 
@@ -381,6 +381,24 @@ def test_a_note_given_another_number_of_lines_saves_and_reopens(project, new):
     assert re.sub(r"tvsrc_\w+", "", hot["svg"]) == re.sub(r"tvsrc_\w+", "", cold["svg"])
 
 
+@pytest.mark.parametrize("page", ["Italic", "Color", "Size", "Font", "Nest", "Under"])
+@pytest.mark.parametrize(
+    "prop,value", [("color", "#ff0000"), ("weight", "bold"), ("style", "italic")]
+)
+def test_a_whole_style_on_a_mixed_note_saves_and_reopens(project, page, prop, value):
+    client = project[0]
+    text = "alpha\nbeta))" if page == "Nest" else "alpha\nbeta)"
+    file, opened, gid, _ = _note(client, page, text)
+    patches = [e for e in opened["overrides"] if (e["gid"], e["prop"]) != (gid, prop)]
+    patches.append({"gid": gid, "prop": prop, "value": value})
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
+    _reopen(client, saved, page)
+
+
 def test_an_unreadable_command_opens_as_its_words_and_stays_in_the_file():
     raw = MARKUP.read_bytes()
     fields = {}
@@ -406,3 +424,116 @@ def test_line_spacing_that_cannot_be_worked_out_is_ordinary(monkeypatch):
     _, chart, _, notices = originchart.import_page(MARKUP.read_bytes(), ENGINE, page="Italic")
     assert "text_appearance" in notices
     assert all(item["runs"]["pitch"] == pytest.approx([1.233]) for item in chart["model"]["texts"])
+
+
+def _script_baselines(svg, text):
+    """逐字排的上下标行的基线纵坐标：外层平移加上 ``tspan`` 自己的偏移。"""
+    groups = re.findall(
+        r'<g transform="translate\([\d.]+ ([\d.]+)\)"[^>]*>\s*<text[^>]*>(.*?)</text>', svg, re.S
+    )
+    return [
+        float(y) + float(re.search(r'\by="(-?[\d.]+)"', body)[1])
+        for y, body in groups
+        if "".join(re.findall(r">([^<]*)</tspan>", body)) == text
+    ]
+
+
+def test_a_superscript_line_sits_where_it_does_on_every_matplotlib(project):
+    # Under 页右侧：第一行是上标 alpha。3.11 之前的 matplotlib 按 Arial 的 PCLT 表把它多抬约 12 pt。
+    client = project[0]
+    file, imported, _, item = _note(client, "Under", "$^{\\mathrm{alpha}}$\nbeta)")
+    svg = _render(client, imported["chart"], imported["overrides"], file=file)["svg"]
+    size, (pitch,) = item["fontsize"], item["runs"]["pitch"]
+    (raised,) = _script_baselines(svg, "alpha")
+    # 两行基线相距一个行距，上标再抬 0.388 em；3.8 到 3.11 画出来应当相同。
+    assert item["y"] - raised == pytest.approx((pitch + 0.388) * size, abs=0.5)
+
+
+def _script_svg():
+    """用户自己写的脚本图：Arial 公式、上下标。"""
+    import matplotlib
+    from matplotlib.figure import Figure
+
+    rc = {"svg.hashsalt": "x", "mathtext.default": "regular", "font.family": ["Arial"]}
+    with matplotlib.rc_context(rc):
+        figure = Figure(figsize=(3, 2))
+        figure.text(0.2, 0.5, "cm$^{-1}$ PO$_4$", fontsize=36)
+        buffer = io.BytesIO()
+        figure.savefig(buffer, format="svg", metadata={"Date": None})
+    return buffer.getvalue()
+
+
+def test_an_origin_drawing_leaves_no_mark_on_script_figures(monkeypatch):
+    """同一进程里先后画脚本图与 Origin 图，谁先谁后都不改对方；中途失败也还原。"""
+    import matplotlib
+    from matplotlib import _mathtext, font_manager, mathtext
+
+    _, chart, *_ = originchart.import_page(
+        MARKUP.read_bytes(), {"tavotto": "t", "matplotlib": "t", "numpy": "t"}, page="Under"
+    )
+    model = chart["model"]
+    frame = {"view_box": [0, 0, 400, 300], "w_pt": 400, "h_pt": 300, "preserve": None}
+    original = _mathtext.TruetypeFonts.get_xheight
+
+    def draw():
+        return svgchart.scaffold_fragment(
+            model, frame, render_profile=chartprofile.COMPLETE_PROFILE
+        )["fragment"]
+
+    script = _script_svg()
+    drawn = draw()
+    assert _mathtext.TruetypeFonts.get_xheight is original
+    assert _script_svg() == script
+    assert draw() == drawn  # 脚本图先进了缓存，Origin 图仍按自己的量法
+    with svgchart._measured_xheight(model):
+        inside = _script_svg()  # 同一段公式在替换期间进缓存
+    # 旧版 matplotlib 上两种量法确实不同，下面那句才有意义；没装 Arial 的机器换成别的字体，
+    # 字体没有 PCLT 表时两种量法本来就一样
+    font = font_manager.get_font(font_manager.findfont("Arial"))
+    same = matplotlib.__version_info__[:2] >= (3, 11) or font.get_sfnt_table("pclt") is None
+    assert (inside == script) == same
+    if inside != script:  # 替换期间量出来的缓存不留给后面的图
+        assert mathtext.MathTextParser._parse_cached.cache_info().currsize == 0
+    assert _script_svg() == script
+
+    def fail(*args, **kwargs):
+        _script_svg()  # 在替换期间填进缓存
+        raise RuntimeError("drawing failed")
+
+    monkeypatch.setattr(svgchart, "_scaffold_fragment", fail)
+    with pytest.raises(RuntimeError):
+        draw()
+    assert _mathtext.TruetypeFonts.get_xheight is original
+    assert _script_svg() == script
+
+
+def test_a_chart_without_source_fonts_is_drawn_as_before():
+    from matplotlib import _mathtext
+
+    original = _mathtext.TruetypeFonts.get_xheight
+    with svgchart._measured_xheight({}):
+        assert _mathtext.TruetypeFonts.get_xheight is original
+
+
+def test_a_released_chart_with_superscripts_is_drawn_byte_for_byte_as_before(monkeypatch):
+    """1.0.3 导出的对数轴图（刻度是 10 的乘方）换成 Arial：这段修正不碰它。"""
+    released = Path(__file__).parent / "fixtures/chart_bundle_1_0_3/line_log.svg"
+    encoded = re.search(rb'data-tavotto-chart="([^"]+)"', released.read_bytes()).group(1)
+    meta = json.loads(base64.b64decode(encoded))
+    frame = {"view_box": [0, 0, 400, 300], "w_pt": 400, "h_pt": 300, "preserve": None}
+    ticks = [
+        {"gid": gid, "prop": prop, "value": value}
+        for gid in ("axes_0.xticks", "axes_0.yticks")
+        for prop, value in (("fontfamily", "Arial"), ("fontsize", 24))
+    ]
+    taken = {(patch["gid"], patch["prop"]) for patch in ticks}
+    patches = [p for p in meta["overrides"] if (p["gid"], p["prop"]) not in taken] + ticks
+
+    def draw():
+        return svgchart.scaffold_fragment(
+            meta["model"], frame, render_profile=chartprofile.NATIVE_PROFILE, patches=patches
+        )["fragment"]
+
+    drawn = draw()
+    monkeypatch.setattr(svgchart, "_measured_xheight", lambda model: nullcontext())
+    assert draw() == drawn

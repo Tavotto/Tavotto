@@ -28,7 +28,9 @@ import { hasFigureSnapshotPreview } from '@/lib/figureSnapshotPreview'
 import { resolveCheckSpec, type SpecBinding } from '@/lib/specBinding'
 import { isSubLabel } from '@/lib/stylePresets'
 import { isOutOfLimit } from '@/lib/submitRows'
-import { docToCanvas, type CanvasData, type PanelObject, type TextObject } from '@/types/document'
+import { singleFigureAsPage } from '@/lib/singleExportDoc'
+import { singleFigureOf } from '@/lib/figuresOf'
+import { docToCanvas, type CanvasData, type CanvasObject, type FigureDocument, type PanelObject, type TextObject } from '@/types/document'
 import { useDocumentStore } from './documentStore'
 import { useLicenseStore } from './licenseStore'
 import { useProfileStore } from './profileStore'
@@ -165,13 +167,32 @@ function allCanvases(): CanvasData[] {
   return s.canvases.map((c) => (c.id === s.activeCanvasId ? docToCanvas(s.doc, c.id) : c))
 }
 
+/** 换算只动这些：框与随框缩放的长度量。别的字段（尤其保存链刚写回的回执）不从发出去的那一份抄回文档 */
+const GEOMETRY = ['x', 'y', 'w', 'h', 'crop', 'sizePt', 'padding', 'borderPt', 'strokePt', 'dashPattern', 'cornerRadius', 'baselineOffsetPt'] as const
+function geometryOf(o: CanvasObject | undefined): Partial<CanvasObject> {
+  if (!o) return {}
+  const from = o as unknown as Record<string, unknown>
+  return structuredClone(Object.fromEntries(GEOMETRY.filter((k) => from[k] !== undefined).map((k) => [k, from[k]])))
+}
+
+/** 核对、导出、报告、缩略图看的那一份：单图编辑的画布按图本身的尺寸，排版画布原样（ADR 0216 修订 2026-12-26） */
+export function submitView<T extends Pick<FigureDocument, 'page' | 'objects' | 'pageView' | 'framePad' | 'framePadTight'>>(c: T): T {
+  const single = singleFigureOf(c)
+  return single ? singleFigureAsPage(c, exactPanelManifest(useRenderStore.getState(), single)) : c
+}
+
 interface Prepared {
+  /** 发出去的那一份（`submitView`）：回来只在它有变化时才写进文档 */
+  view: CanvasData
+  /** `view` 是换算出来的（单图画布）：写回时文档先换到同一份几何 */
+  rescaled: boolean
   body: SubmissionCheckRequest['canvases'][number]
   /** 出发时的对象与页面：回来按它比 */
   b0: string
 }
 
-function prepare(c: CanvasData): Prepared | SubmitSkipReason {
+function prepare(raw: CanvasData): Prepared | SubmitSkipReason {
+  const c = submitView(raw)
   const shown = c.objects.filter((o) => !o.hidden)
   const panels = shown.filter((o): o is PanelObject => o.type === 'panel')
   if (!panels.length) return 'empty'
@@ -179,7 +200,9 @@ function prepare(c: CanvasData): Prepared | SubmitSkipReason {
   if (!panels.every((p) => resizable(p) && !p.locked)) return 'not_editable'
   const texts = shown.filter((o): o is TextObject => o.type === 'text')
   return {
-    b0: contentKey(c),
+    view: c,
+    rescaled: c !== raw,
+    b0: contentKey(raw),
     body: {
       key: c.id,
       page: { w: c.page.w, h: c.page.h },
@@ -357,7 +380,22 @@ export async function runSubmitCheck(accept: string[] = [], pendingId: string | 
       // landPanelResult 写的是「等新图回来再按 native 换算」的过渡框（w = 整图框 × 旧 native / 新尺寸）：
       // 不在当前打开的画布这会儿不重画，打开着的也要等重画回来；这期间保存，导出会照过渡框摆、新图越出页面。
       // 所以每块画布都直接把 native 记成新尺寸，框就是最终的整图框；重画回来 native 若有出入，照常按比例同步。
+      const { view, rescaled } = prepared.get(c.key)!
+      const near = (a: number, b: number) => Math.abs(a - b) < 1e-3
+      const untouched = (f: (typeof c.figures)[number]) => {
+        const obj = view.objects.find((o) => o.id === f.key)
+        return obj?.type === 'panel' && same(obj.overrides) === same(f.patches) && fullBoxOf(obj).every((v, i) => near(v, f.box[i]))
+      }
+      // 换算成图幅大小本身不算改动：结果和发出去的那一份一样就不写，不留一条「什么都没变」的历史
+      if (rescaled && near(view.page.w, c.page.w) && near(view.page.h, c.page.h) && c.figures.every(untouched)) continue
       store.commitCanvas(c.key, hist(), (d) => {
+        // 单图画布：结果是按图幅给的，先把文档换到同一份几何，再落这次的改动
+        if (rescaled) {
+          const placed = new Map(view.objects.map((o) => [o.id, o]))
+          for (const o of d.objects) Object.assign(o, geometryOf(placed.get(o.id)))
+          d.page.w = view.page.w
+          d.page.h = view.page.h
+        }
         for (const f of c.figures) {
           const obj = d.objects.find((o) => o.id === f.key)
           if (obj?.type !== 'panel') continue
@@ -389,7 +427,7 @@ export async function runSubmitCheck(accept: string[] = [], pendingId: string | 
         id: c.id,
         name: names.get(c.id) ?? '',
         // 第一次核对时的页宽留着：后面再点按钮，左列仍说「81.3 → 89 mm」
-        fromW: fromW.get(c.id) ?? c.page.w,
+        fromW: fromW.get(c.id) ?? submitView(c).page.w,
         ...(skipped.has(c.id) ? { skipped: skipped.get(c.id) } : {}),
       })),
       requirements: res.requirements,

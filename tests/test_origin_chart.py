@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import io
 import math
 import statistics
 import struct
@@ -30,6 +31,7 @@ from tavotto.engine import (
     originmatrix,
     originpack,
     originpolygon,
+    originprofiles,
     originreplay,
     originstrings,
     origintext,
@@ -4433,6 +4435,16 @@ def test_xrd_page_keeps_both_layers_and_all_source_observations():
     ]
 
 
+def test_xrd_end_labels_use_the_percentage_offsets_measured_in_origin():
+    raw = (FIXTURES / "originlab/xrdpdf.opju").read_bytes()
+    _, page, _, _ = originchart.import_page(raw, ENGINE)
+    note = page["model"]["texts"][0]
+    # 工程里存的是字高百分比 (-537, 77)、16 pt。真 Origin 里把横向值改成 -200、-800
+    # 重出图，量得每 100 走 0.22 pt/pt 字号的 1.375 倍。
+    assert note["x"] == pytest.approx(-537 * 16 * 1.375 / 100)
+    assert note["y"] == pytest.approx(77 * 16 * 1.375 / 100 - 0.345 * 16)
+
+
 def test_stacked_panel_with_custom_x_formula_needs_its_own_scale_mapping():
     raw = (FIXTURES / "originlab/xrdpdf.opju").read_bytes()
     (_, _, (_, child), stop), *_ = originchart.select_page(raw, None)
@@ -5210,6 +5222,189 @@ def test_next_plot_arrows_respect_direction_target_and_active_head_record():
     assert chart["model"]["series"][0]["event_span"] == {"axis": "x", "end_column": "Book1_C"}
 
 
+def test_full_circle_outer_ticks_follow_the_far_angular_axis_and_older_panels_stay_bare():
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    source = (FIXTURES / "originlab/pColormapLine.opju").read_bytes()
+    _, chart, patches, _ = originchart.import_page(source, ENGINE)
+    polar = chart["model"]["axes"][0]["polar"]
+    # 8 磅（700 单位/英寸）的主刻度、均分一次的次刻度，都朝圆心
+    assert polar["angular_rim"] == {
+        "color": "#000000",
+        "linewidth": 1.0,
+        "length": pytest.approx(8 * 72 / 70),
+        "minor_count": 1,
+        "major": "in",
+        "minor": "in",
+    }
+
+    def strokes(model):
+        fragment = svgchart.scaffold_fragment(
+            model,
+            {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+        return sum(e.tag.endswith("}use") for e in ElementTree.fromstring(fragment).iter())
+
+    older = {k: v for k, v in polar.items() if k != "angular_rim"}
+    model = chart["model"]
+    bare = {**model, "axes": [{**model["axes"][0], "polar": older}, *model["axes"][1:]]}
+    # 十二个主刻度、十二个次刻度，每个一笔
+    assert strokes(model) - strokes(bare) == 24
+
+
+def test_full_circle_tick_labels_stand_where_origin_puts_them():
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    source = (FIXTURES / "originlab/pColormapLine.opju").read_bytes()
+    _, chart, patches, _ = originchart.import_page(source, ENGINE)
+    model = chart["model"]
+    polar = model["axes"][0]["polar"]
+    # 外圈 8 磅刻度、半径轴 5 磅刻度：角度标签让开 1.125 倍臂长，半径标签让开 0.7 倍
+    assert polar["label_box"] == {
+        "angle_gap": pytest.approx(1.125 * 8 * 72 / 70),
+        "radial_gap": pytest.approx(0.7 * 5 * 72 / 70),
+    }
+
+    def anchors(model):
+        fragment = svgchart.scaffold_fragment(
+            model,
+            {"w_pt": 771.84, "h_pt": 590.76, "view_box": [0, 0, 771.84, 590.76]},
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+        return {
+            node.text: (float(node.get("x")), float(node.get("y")))
+            for node in ElementTree.fromstring(fragment).iter()
+            if node.tag.endswith("text") and node.get("x")
+        }
+
+    # Origin 2027 导出的 PDF 里同一页各标签的基线锚点（磅）：
+    # 右半圈取左端，左半圈取右端，正上下方取中点
+    expected = {
+        "0°": (568.8, 293.0),
+        "30°": (538.3, 165.6),
+        "60°": (455.0, 82.1),
+        "90°": (340.9, 51.6),
+        "120°": (227.0, 82.1),
+        "150°": (143.5, 165.6),
+        "180°": (113.0, 293.0),
+        "210°": (143.5, 420.7),
+        "240°": (226.7, 504.0),
+        "270°": (341.0, 534.5),
+        "300°": (455.0, 504.0),
+        "330°": (538.3, 420.7),
+        # 半径标签在轴线顺时针一侧，末端那个沿轴向外让开外圈
+        "0": (342.7, 303.4),
+        "16": (390.7, 275.5),
+        "32": (438.7, 247.9),
+        "48": (487.0, 220.1),
+        "63": (541.4, 188.9),
+    }
+    drawn = anchors(model)
+    for text, point in expected.items():
+        assert drawn[text] == pytest.approx(point, abs=0.7), text
+
+    # 离正上下、正左右不到 22.5 度的标签按边的中点摆，其余按角摆
+    step20 = {**model["axes"][0], "polar": {**polar, "angular_step_deg": 20}}
+    fine = anchors({**model, "axes": [step20, *model["axes"][1:]]})
+    # 圆心与半径取自 Origin 的 PDF（磅）；20 度：左端在圆上，高度与 0 度一样按文字框居中
+    ring = 911 * 0.24 + polar["label_box"]["angle_gap"]
+    assert drawn["0°"][1] - fine["20°"][1] == pytest.approx(
+        ring * math.sin(math.radians(20)), abs=0.7
+    )
+    # 80 度：水平居中在圆上那一点
+    assert fine["80°"][0] == pytest.approx(
+        drawn["90°"][0] + ring * math.cos(math.radians(80)), abs=0.7
+    )
+
+    # 半径轴转到别处时，标签仍在顺时针一侧：90 度在右、250 度在左，末端沿轴向外
+    for angle, expected in (
+        (90, {"16": (344.6, 224.9), "63": (344.6, 50.9)}),
+        (250, {"16": (318.6, 331.2), "63": (259.1, 494.6)}),
+    ):
+        turned = {**model["axes"][0], "polar": {**polar, "label_angle_deg": angle}}
+        moved = anchors({**model, "axes": [turned, *model["axes"][1:]]})
+        for text, point in expected.items():
+            assert moved[text] == pytest.approx(point, abs=0.7), (angle, text)
+
+    older = {k: v for k, v in polar.items() if k != "label_box"}
+    before = anchors({**model, "axes": [{**model["axes"][0], "polar": older}, *model["axes"][1:]]})
+    # 旧面板没记录这项，仍按原来的位置画
+    assert abs(before["210°"][1] - drawn["210°"][1]) > 2
+
+
+def test_overcrowded_outer_minor_ticks_are_left_out_without_stalling():
+    import time
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    source = (FIXTURES / "originlab/pColormapLine.opju").read_bytes()
+    _, chart, patches, _ = originchart.import_page(source, ENGINE)
+    model = chart["model"]
+    polar = model["axes"][0]["polar"]
+
+    def strokes(step, minor_count):
+        rim = {**polar["angular_rim"], "minor_count": minor_count}
+        axis = {
+            **model["axes"][0],
+            "polar": {**polar, "angular_step_deg": step, "angular_rim": rim},
+        }
+        fragment = svgchart.scaffold_fragment(
+            {**model, "axes": [axis, *model["axes"][1:]]},
+            {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+            patches=patches,
+            render_profile=chartprofile.NATIVE_PROFILE,
+        )["fragment"]
+        return sum(e.tag.endswith("}use") for e in ElementTree.fromstring(fragment).iter())
+
+    started = time.perf_counter()
+    # 1 度一根辐线、每格 255 个次刻度约 9.2 万根：只画主刻度
+    assert strokes(1, 255) == strokes(1, 0)
+    # wallclock-ok: 本机实测整条用例 9 s，满载的 pc 33 s；上限 = 90 s；反证 = 临时画出约 9.2 万根次刻度，本机 526 s 后以 svg_resource_limit 失败
+    assert time.perf_counter() - started < 90
+
+
+def test_archived_marker_sizes_update_only_when_nothing_else_differs():
+    geometry = [{"shape": "o", "width": 1.16, "height": 1.16, "offset_y": 0}]
+
+    def update(new, old):
+        return originprofiles.archived_marker_updates([{"id": "s", **new}], [{"id": "s", **old}])
+
+    anchor = {"series": "p", "order": "x"}
+    column = {"kind": "line", "style": {"marker": "o"}}
+    sized = {**column, "bar_anchor": {**anchor, "markers": geometry}}
+    for before in (anchor, {**anchor, "stem_profiles": geometry}):
+        old = {**column, "bar_anchor": before}
+        assert update(sized, old) == {"s": {"bar_anchor": sized["bar_anchor"]}}
+        assert update(sized, {**old, "style": {"marker": "s"}}) == {}
+        assert update(sized, {**column, "bar_anchor": {**before, "order": "y"}}) == {}
+
+    style = {"marker": "o", "markeredgewidth": 0}
+    drawn = {"kind": "scatter", "style": style, "marker_geometry": geometry}
+    expected = {"s": {"marker_geometry": geometry, "style": style}}
+    for before in (style, {"marker": "o"}):
+        old = {"kind": "scatter", "style": before}
+        assert update(drawn, old) == expected
+        assert update(drawn, {**old, "x": "other"}) == {}
+        assert update(drawn, {**old, "style": {**before, "color": "#ff0000"}}) == {}
+
+
+def test_next_plot_arrow_heads_are_stroked():
+    source = (FIXTURES / "originlab/arrow.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE)
+    series = chart["model"]["series"]
+    # 3500 × 5000（每英寸 70 单位的千分档），头部填充后再用 2 pt 线身笔描边
+    assert series[0]["event_span"]["head_pt"] == pytest.approx([7.2, 10.2857], abs=1e-4)
+    assert series[0]["event_span"]["filled_head"] is True
+
+
 def test_zero_wind_speed_and_an_offset_baseline_match_native_page_units():
     import numpy as np
     from matplotlib import colormaps
@@ -5859,7 +6054,8 @@ def test_axis_break_requires_a_counted_scale_entry():
     entry = opju.encode_varint(len(row)) + row
     assert originaxisstyle._scale_breaks(scale + b"\1" + entry)
     assert not originaxisstyle._scale_breaks(scale + b"\0" + entry)
-    assert not originaxisstyle._scale_breaks(scale + b"\1" + entry[:-1])
+    with pytest.raises(opju.OriginFormatError):
+        originaxisstyle._scale_breaks(scale + b"\1" + entry[:-1])
 
     # Automatic endpoints do not require a manual location or tick policy.
     row = record(19, 20, 121, 122, 126, 165, 167, 176, 192)
@@ -5868,12 +6064,206 @@ def test_axis_break_requires_a_counted_scale_entry():
     simple = record(123, 143, 159, 165) + b"\x80\x01\x00"
     assert originaxisstyle._scale_breaks(simple + b"\1" + auto) == ({"low": 10, "high": 50},)
     assert not originaxisstyle._scale_breaks(simple + b"\0" + auto)
-    assert not originaxisstyle._scale_breaks(simple + b"\2" + auto + entry[:-1])
+    with pytest.raises(opju.OriginFormatError):
+        originaxisstyle._scale_breaks(simple + b"\2" + auto + entry[:-1])
     formula = record(121, 122, 123, 135, 136, 143, 159, 160, 161, 165)
     prefix = formula + b"\0\4x/24\1x\1\1\0\xde\x02\xfe\xff\x03"
     assert originaxisstyle._scale_breaks(prefix + b"\2" + auto + entry)
-    assert not originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
-    assert not originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+    # A formula that runs past the record hides whether there is a break.
+    with pytest.raises(opju.OriginFormatError):
+        originaxisstyle._scale_breaks(formula + b"\0\xfe\x7f" + auto)
+    with pytest.raises(opju.OriginFormatError):
+        originaxisstyle._scale_breaks(simple + b"\1\1\0" + auto)
+
+
+def test_grouped_cell_and_frame_pens_follow_the_layer_factor():
+    """层的缩放系数同时乘在色块描边与外框上；旧存档按原样重放。"""
+    raw = (FIXTURES / "originlab/HeatmapGroup_Preview.opju").read_bytes()
+    fields = {}
+    fresh = originchart.import_page(raw, ENGINE, page="Graph2", fields=fields, layout={})
+    old = originchart.import_page(raw, ENGINE, page="Graph2", native_cell_strokes=False)
+    for (_, state, _, _), factor in ((fresh, 1.2), (old, 1)):
+        model = state["model"]
+        series, axis = model["series"][0], model["axes"][0]
+        assert series["style"]["linewidth"] == pytest.approx(3 * factor)
+        assert axis["frame_stroke"]["linewidth"] == pytest.approx(3 * factor)
+        assert ("edge_segments" in series["image_spec"]["cell_groups"]) == (factor != 1)
+    # 写回时按同一系数换回原生线宽
+    assert fields["series:plot1", "linewidth"][1][1:] == (1.2, "points")
+    for archived in (fresh, old):
+        state = archived[1]
+        options = originreplay.archive_options(state, state["model"])
+        assert options["native_cell_strokes"] == (archived is fresh)
+
+
+def test_grouped_cell_sides_end_flat_and_leave_the_outer_corner_open():
+    import numpy as np
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartcells
+
+    def corner_and_side(flag):
+        figure = Figure(figsize=(1, 1), dpi=100)
+        canvas = FigureCanvasAgg(figure)
+        ax = figure.add_axes([0.2, 0.2, 0.6, 0.6])
+        ax.set_axis_off()
+        groups = {
+            "x": ["A"],
+            "y": [1],
+            "gap_fraction": 0,
+            **({"edge_segments": True} if flag else {}),
+        }
+        pen = {"edgecolor": "black", "linewidth": 8, "clip_on": False}
+        chartcells.draw(ax, [[1]], [0, 1, 1, 0], groups, "Greys_r", None, pen)
+        canvas.draw()
+        pixels = np.asarray(canvas.buffer_rgba())
+        # 左上角外侧四分之一方块、左边中点外侧
+        return pixels[17, 17, 0], pixels[50, 17, 0]
+
+    assert corner_and_side(True) == (255, 0)
+    assert corner_and_side(False)[1] == 0
+
+
+def _grouped_cells_figure(monkeypatch, flag=True, **pen):
+    import numpy as np
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartcells, pool
+
+    monkeypatch.syspath_prepend(str(Path(pool.__file__).resolve().parent))
+    import manifest
+    import overrides
+
+    figure = Figure(figsize=(2, 2), dpi=100)
+    ax = figure.add_axes([0.2, 0.2, 0.6, 0.6])
+    ax.set_axis_off()
+    groups = {"x": ["A", "A"], "y": [1, 2], "gap_fraction": 0}
+    if flag:
+        groups["edge_segments"] = True
+    style = {"edgecolor": "black", "linewidth": 4, "clip_on": False, **pen}
+    # 白色格面：黑色花纹与描边才看得出来
+    cells = chartcells.draw(ax, np.ones((2, 2)), [0, 1, 1, 0], groups, "Greys", None, style)
+    ax.set_xlim(0, 1)
+    ax.set_ylim(1, 0)
+    state = overrides.FigState(figure)
+    manifest.instrument(state)
+    (gid,) = [gid for gid, art in state.index.items() if art is cells]
+
+    def pixels():
+        buffer = io.BytesIO()
+        figure.savefig(buffer, format="rgba", dpi=100)
+        return np.frombuffer(buffer.getvalue(), np.uint8).reshape(200, 200, 4).astype(int)
+
+    return figure, state, overrides, gid, cells, pixels
+
+
+@pytest.mark.parametrize(
+    "prop, value",
+    [
+        ("edgecolor", "#ff0000"),
+        ("linewidth", 1.0),
+        ("linestyle", "--"),
+        ("alpha", 0.4),
+        ("visible", False),
+        ("hatch", "//"),
+    ],
+)
+def test_grouped_cell_pen_edits_show_and_undo(monkeypatch, prop, value):
+    import numpy as np
+
+    _, state, overrides, gid, _, pixels = _grouped_cells_figure(monkeypatch)
+    before = pixels()
+    overrides.apply(state, [{"gid": gid, "prop": prop, "value": value}])
+    assert np.any(pixels() != before)
+    overrides.apply(state, [])
+    assert np.array_equal(pixels(), before)
+
+
+def test_grouped_cell_widths_stay_per_cell(monkeypatch):
+    *_, pixels = _grouped_cells_figure(monkeypatch, linewidth=[2, 8, 2, 2])
+    image = pixels()
+    # 第二格在右下（y 从 1 到 0）：它的宽笔盖到框外 5 px，左下格的窄笔盖不到
+    assert image[130, 164, 0] == 0
+    assert image[130, 35, 0] == 255
+
+
+def test_translucent_grouped_cell_pen_does_not_darken_where_sides_overlap(monkeypatch):
+    *_, pixels = _grouped_cells_figure(monkeypatch, edgecolor=(0, 0, 0, 0.5))
+    image = pixels()
+    # 相邻两格的公共边、外框一边、拐角内两边相交处是同一种灰
+    shared, side, corner = image[70, 100, 0], image[70, 40, 0], image[41, 41, 0]
+    assert shared == side == corner
+
+
+def test_grouped_cell_fills_and_sides_share_one_svg_group(monkeypatch):
+    from xml.etree import ElementTree
+
+    figure, *_, cells, _ = _grouped_cells_figure(monkeypatch)
+    cells.set_gid("cells-under-test")
+    buffer = io.BytesIO()
+    figure.savefig(buffer, format="svg")
+    root = ElementTree.fromstring(buffer.getvalue())
+    ids = [node.get("id") for node in root.iter() if node.get("id")]
+    assert ids.count("cells-under-test") == 1
+    (group,) = [n for n in root.iter() if n.get("id") == "cells-under-test"]
+    paths = [n for n in group.iter() if n.tag.endswith(("path", "use"))]
+    stroked = [n for n in paths if "stroke:" in (n.get("style") or "")]
+    assert stroked and any("fill: none" in n.get("style") for n in stroked)
+
+
+@pytest.mark.parametrize("value", [0.5, 1.0, 2.0, 2.4, 5.0])
+def test_grouped_cell_and_frame_widths_survive_a_save_and_reopen(value):
+    """层缩放 1.2 下改分隔线与外框线宽，存回原生再打开，界面上仍是那个值。"""
+    from tavotto.engine import originwrite
+
+    raw = (FIXTURES / "originlab/HeatmapGroup_Preview.opju").read_bytes()
+    fields = {}
+    _, _, base, _ = originchart.import_page(raw, ENGINE, page="Graph2", fields=fields, layout={})
+    pens = [
+        ("series:plot1", "linewidth"),
+        ("axes_0.patches_0", "linewidth"),
+        ("axes_0", "spine_top_linewidth"),
+        ("axes_0", "spine_bottom_linewidth"),
+    ]
+    patches = [p for p in base if (p["gid"], p["prop"]) not in pens] + [
+        {"gid": gid, "prop": prop, "value": value} for gid, prop in pens
+    ]
+    saved = originwrite.prepare(raw, fields, {}, base, patches)
+    _, state, reopened, _ = originchart.import_page(saved, ENGINE, page="Graph2", layout={})
+    # 格子与外框的线宽随模型带回，横向两条边线随补丁带回
+    spines = {p["prop"]: p["value"] for p in reopened if p["gid"] == "axes_0"}
+    widths = [
+        state["model"]["series"][0]["style"]["linewidth"],
+        state["model"]["axes"][0]["frame_stroke"]["linewidth"],
+        spines["spine_top_linewidth"],
+        spines["spine_bottom_linewidth"],
+    ]
+    # 原生记录的步长是 1/500 pt，乘层缩放后与输入最多差 0.0012 pt
+    assert widths == pytest.approx([value] * 4, abs=0.0013)
+
+
+def test_grouped_solid_scatter_is_sized_by_shape_without_an_extra_outline():
+    source = (FIXTURES / "origin104/default-groups.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE, page="GS")
+    series = chart["model"]["series"]
+    assert [sr["kind"] for sr in series] == ["scatter"] * 3
+    # 组员的形状跟随组长，墨迹尺寸与描边仍逐条记录
+    assert "marker" in series[1]["style_sources"]
+    for sr in series:
+        assert sr["style"]["markeredgewidth"] == 0
+        assert next(m for m in sr["marker_geometry"] if m["shape"] == "s")["width"] == 1.02
+
+
+def test_solid_column_top_symbols_are_sized_by_shape_whatever_supplies_their_ink():
+    source = (FIXTURES / "originlab/2Ys_StackColLine.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(source, ENGINE)
+    tops = [sr for sr in chart["model"]["series"] if "bar_anchor" in sr and sr["kind"] == "line"]
+    assert [sr["style"]["marker"] for sr in tops] == ["s", "o", "^"]
+    for sr in tops:
+        widths = {m["shape"]: m["width"] for m in sr["bar_anchor"]["markers"]}
+        assert [widths[shape] for shape in "so^"] == [1.02, 1.16, 1.36]
+        assert "stem_profiles" not in sr["bar_anchor"]
 
 
 def test_i_shape_spine_uses_its_own_pen_and_is_absent_when_that_width_is_zero():
@@ -5898,6 +6288,54 @@ def test_heatmap_cell_values_use_the_plot_label_size():
     ticks = next(p for p in edits if (p["gid"], p["prop"]) == ("axes_0.xticks", "fontsize"))
     assert size == pytest.approx(ticks["value"], abs=0.1)
     assert size == pytest.approx(15.36, abs=0.1)
+
+
+def test_split_height_faces_overlap_so_the_underlay_cannot_show_through(monkeypatch):
+    from tavotto.engine import chartprofile, chartvolumes, svgchart
+
+    _, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "originlab/3Dgradbars.opju").read_bytes(), ENGINE, page="Graph3"
+    )
+    draw = chartvolumes.VolumeBar._svg_height_face
+    calls = []
+
+    def spy(bar, renderer, gc, ring, shade, palette, alpha, depth=0, cover=None):
+        calls.append((depth, ring.copy(), cover))
+        return draw(bar, renderer, gc, ring, shade, palette, alpha, depth, cover)
+
+    monkeypatch.setattr(chartvolumes.VolumeBar, "_svg_height_face", spy)
+    svgchart.scaffold_fragment(
+        chart["model"],
+        {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+        patches=patches,
+        render_profile=chartprofile.NATIVE_PROFILE,
+    )
+    # 透视下一面要分成几片画：下面那片铺到整面顶部，最上面那片按自己的边界
+    lower = [(ring, cover) for depth, ring, cover in calls if depth and cover is not None]
+    assert lower
+    assert all((cover[:, 2] >= ring[:, 2].max() - 1e-9).all() for ring, cover in lower)
+    assert any((cover[:, 2] > ring[:, 2].max() + 1e-9).all() for ring, cover in lower)
+
+
+def test_three_dimensional_box_edges_use_black_page_ink():
+    from tavotto.engine import chartprofile, svgchart
+
+    _, chart, patches, _ = originchart.import_page(
+        (FIXTURES / "originlab/3Dgradbars.opju").read_bytes(), ENGINE, page="Graph3"
+    )
+    fragment = svgchart.scaffold_fragment(
+        chart["model"],
+        {"w_pt": 772, "h_pt": 591, "view_box": [0, 0, 772, 591]},
+        patches=patches,
+        render_profile=chartprofile.NATIVE_PROFILE,
+    )["fragment"]
+    from xml.etree import ElementTree
+
+    groups = [
+        g for g in ElementTree.fromstring(fragment).iter() if (g.get("id") or "").endswith("-box")
+    ]
+    styles = [e.get("style", "") for g in groups for e in g.iter() if e.get("d")]
+    assert styles and all("stroke: #000000" in s for s in styles)
 
 
 def test_profile_page_draws_the_column_means_of_its_hidden_boxes_under_the_data():
@@ -5960,3 +6398,33 @@ def test_data_drawn_on_top_of_axes_follows_the_layer_switch():
     ax.set_ylim(0.2, 1)
     ax.figure.canvas.draw()
     assert edge.get_clip_on()
+
+
+def test_origin_gridlines_paint_under_the_bars_and_older_panels_keep_their_drawing():
+    from xml.etree import ElementTree
+
+    from tavotto.engine import chartprofile, svgchart
+
+    raw = (FIXTURES / "originlab/PosNegBar.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE, page="Graph1")
+    frame = {"w_pt": 600, "h_pt": 328, "view_box": [0, 0, 600, 328]}
+
+    def drawn(**options):
+        return svgchart.scaffold_fragment(
+            chart["model"], frame, render_profile=chartprofile.NATIVE_PROFILE, **options
+        )
+
+    def grid_and_bar(result):
+        root = ElementTree.fromstring(result["fragment"])
+        styles = [(p.get("style") or "").lower() for p in root.iter() if p.tag.endswith("path")]
+        return (
+            next(i for i, style in enumerate(styles) if "stroke: #c0c0c0" in style),
+            next(i for i, style in enumerate(styles) if "fill: #cb181d" in style),
+        )
+
+    current = drawn()
+    grid, bar = grid_and_bar(current)
+    assert grid < bar
+    assert ["grid_below"] in current["archive_looks"]
+    grid, bar = grid_and_bar(drawn(former_looks=["grid_below"]))
+    assert grid > bar

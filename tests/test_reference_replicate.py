@@ -15,7 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from tavotto.engine import atomicio, drawingsession as ds, referenceimage as ri, vectoredit as ve
+from tavotto.engine import (
+    atomicio,
+    drawingsession as ds,
+    projectreplica,
+    referenceimage as ri,
+    vectoredit as ve,
+)
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "codex-plugin" / "mcp"))
 
@@ -326,7 +332,14 @@ def test_the_pixel_budget_matches_the_render_stack_constant():
 
 
 class _WriteSpy:
-    """记下被测代码期间所有「以写模式打开」的路径（`open` / `os.open`）。"""
+    """记下被测代码期间所有「以写模式打开」的路径（`open` / `os.open`）。
+
+    项目副本除外：别的用例打开过项目，后台可能还在往副本目录里复制（`projectreplica`）。"""
+
+    def _note(self, path) -> None:
+        path = os.fsdecode(path)
+        if projectreplica.DIRNAME not in Path(path).parts:
+            self.paths.append(path)
 
     def __init__(self, monkeypatch):
         self.paths: list[str] = []
@@ -336,12 +349,12 @@ class _WriteSpy:
 
         def spy_open(file, mode="r", *a, **k):
             if isinstance(file, (str, bytes, os.PathLike)) and any(c in mode for c in "wax+"):
-                self.paths.append(os.fsdecode(file))
+                self._note(file)
             return real_open(file, mode, *a, **k)
 
         def spy_osopen(path, flags, *a, **k):
             if flags & (os.O_WRONLY | os.O_RDWR | os.O_CREAT):
-                self.paths.append(os.fsdecode(path))
+                self._note(path)
             return real_osopen(path, flags, *a, **k)
 
         monkeypatch.setattr(builtins, "open", spy_open)

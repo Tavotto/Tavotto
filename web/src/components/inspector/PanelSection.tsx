@@ -47,7 +47,7 @@ import { useProjectReadinessStore } from '@/store/projectReadinessStore'
 import { isBusyPhase, useScriptRunStore } from '@/store/scriptRunStore'
 import { useUiStore } from '@/store/uiStore'
 import { fastEditPanelOf, useWorkspaceStore } from '@/store/workspaceStore'
-import { overrideCounts, userEditCount } from '@/lib/overrideCounts'
+import { overrideCounts, sourceOverridesOf, userEditCount } from '@/lib/overrideCounts'
 import { isVectorFileKind, type PanelObject, type PanelRotation } from '@/types/document'
 import {
   panelAspectLocked,
@@ -809,7 +809,7 @@ function ElementEditEntry({ panel }: { panel: PanelObject }) {
     : pn('staleScript')
   // 「整张图改了几项」与两颗恢复按钮上的数字是同一件事（审计 T32）：
   // 各自 `panel.overrides.length` 一遍就是同一条判据的两份实现
-  const overrides = overrideCounts(panel.overrides, null).figure
+  const overrides = overrideCounts(panel.overrides, null, sourceOverridesOf(panel)).figure
   return (
     // pb-4 不能再缩：下面那行「脚本已更新」（2 + 12px）就浮在这段内边距里，pb-3 会盖到下一节
     <Section className="pb-4">
@@ -887,7 +887,7 @@ export function SourceSection({
   useTranslation('inspector')
   const open = useInspectorPrefs((s) => s.advancedOpen['panel'] ?? false)
   const setOpen = useInspectorPrefs((s) => s.setAdvancedOpen)
-  const overrides = panel ? userEditCount(panel.overrides) : 0
+  const overrides = panel ? userEditCount(panel.overrides, sourceOverridesOf(panel)) : 0
   const runtime = panel?.fileKind === 'runtime'
   if (!panel?.script && !objs.length) return null
   // 收起时右边写当前值：脚本文件名（mono、ink-3；被截断时 title 给完整路径）——「属性 = 值」的一张表，

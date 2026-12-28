@@ -6,7 +6,7 @@ import { perfCount } from '@/perf/core'
 import { useState } from 'react'
 import { ChevronRight, Pin, X } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { userEditCount } from '@/lib/overrideCounts'
+import { sourceOverridesOf, userEditCount } from '@/lib/overrideCounts'
 import { drawerMotion, type PresenceState } from '@/lib/motion'
 import { t as translate } from '@/i18n'
 import { formatMm } from '@/lib/units'
@@ -361,7 +361,7 @@ function DocumentSummary() {
     : docPage
   const title = single ? (single.name ?? single.fileId) : t('docSummary.title')
   const figures = objects.filter((o): o is PanelObject => o.type === 'panel')
-  const changes = figures.reduce((n, p) => n + userEditCount(p.overrides), 0)
+  const changes = figures.reduce((n, p) => n + userEditCount(p.overrides, sourceOverridesOf(p)), 0)
   const extra = [
     ...(objects.length > figures.length
       ? [t('docSummary.annotations', { count: objects.length - figures.length })]

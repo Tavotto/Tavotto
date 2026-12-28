@@ -11,6 +11,7 @@
  *  - 多个 y（`series_facts`，每条线各自的数）：「N 个系列，各有 n 个数据点」/「分别有 a、b 个数据点」（超过 3 个系列用范围「各有 min–max 个数据点」）；
  *    数量相同但有效的行不是同一批再接「；有效数据覆盖位置不同」；现成误差列里有中心值却缺误差的，跟在「误差线取自…列」后面「，其中 N 处缺失」（界面拼；没有那半句时单独写「N 处缺少误差值」）。
  *    **绝不拿 `facts`（旧响应里是第一条线的数）顶替**：多个 y 却没有 `series_facts` 的旧响应不写数字那半句，误差线取自哪几列那半句照旧
+ *  - 重复测量（`units` / `unit_column`）：主句后接「均值与误差按「列名」的 N 个个体计算，每个个体权重相同」
  *  - 没有 `facts`、也不是多个 y = 不显示（null）
  */
 import type { AiDataFacts, AiDataSeriesFacts } from '@/lib/api'
@@ -28,7 +29,7 @@ const SPECIAL = ['bubble', 'event_raster', 'beeswarm', 'signal_stack', 'ridgelin
 const COMPOSITION = ['stacked_bar', 'grouped_bar']
 
 export interface BasisSentence {
-  key: 'rowsErr' | 'rowsBar' | 'rowsBars' | 'rowsMulti' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
+  key: 'rowsErr' | 'rowsBar' | 'rowsBars' | 'rowsMulti' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'unitMeans' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
   /** `errColumns` 的 `columns` 是列名数组（界面各加引号再相连）；别的都是数 / 字符串 */
   values: Record<string, number | string | string[]>
 }
@@ -40,6 +41,8 @@ export interface Basis {
   errGap: BasisSentence | null
   /** 误差线相关的句子：取自哪一列（`*_err`）、算出来的误差线缺了几处；接在主句之后、没画的行之前 / 之后（见 `basisOf`） */
   errColumn: BasisSentence | null
+  /** 重复测量：均值与误差按几个个体算（不是测量值个数）；没有 = null */
+  unitMeans: BasisSentence | null
   /** 没画的行那一句；没有 = null */
   skipped: BasisSentence | null
   /** 算出来的误差线 / 带缺了几处（只有 1 个数值）那一句；没有 = null */
@@ -48,15 +51,19 @@ export interface Basis {
   missingFor: string[]
 }
 
-export function basisOf(c: {
+type ErrorSources = {
+  error_column?: string
+  error_lower_column?: string
+  error_columns?: { column: string }[]
+}
+
+export function basisOf(c: ErrorSources & {
   title_code: string
   facts?: AiDataFacts | null
   series_facts?: AiDataSeriesFacts | null
   /** 这张图的配方：只取 `y` 判断是不是多个 y（形状不对就当没有） */
   values?: Record<string, unknown> | null
   unplotted?: { count: number } | null
-  error_column?: string
-  error_columns?: { column: string }[]
   error_missing_for?: string[]
 }): Basis | null {
   // 热图：格子数不是「行数」，现成的句子都说不准——不给依据行（不加新文案）
@@ -65,7 +72,9 @@ export function basisOf(c: {
   // 多个 y 的趋势图：有 `series_facts`、或趋势画法配方的 y 不止一列、或各配各的误差列（不能只看 `error_columns`：普通折线也可以多个 y）。
   // 别的族的多列纵轴（区间 / 构成 / 把列当分组……）不在此列，照旧按 `facts` 写；旧响应的多 y 趋势图有 `facts`（第一条线的数）而没有 `series_facts`
   // 几列是重复测量（`values.replicates`）时 `y` 也不止一列，但画的是一个量、有 `facts`：不算多个 y
-  const multi = !!sf || (c.values?.replicates !== true && (TREND.includes(c.title_code) || c.title_code === 'line_err') && ((Array.isArray(c.values?.y) ? c.values.y.length : 0) > 1 || (c.error_columns?.length ?? 0) > 1))
+  // 编号坐标对已经按当前图的所有有效点计过数，一行可能贡献多个点。
+  const paired = Array.isArray(c.values?.pairs) && c.values.pairs.length > 1
+  const multi = !!sf || (!paired && c.values?.replicates !== true && (TREND.includes(c.title_code) || c.title_code === 'line_err') && ((Array.isArray(c.values?.y) ? c.values.y.length : 0) > 1 || (c.error_columns?.length ?? 0) > 1))
   const f = multi ? null : c.facts
   if (!f && !(sf || (multi && c.facts))) return null
   const viaColumn = ERR_COLUMN.includes(c.title_code)
@@ -78,7 +87,15 @@ export function basisOf(c: {
     }
   } else if (f) {
     const trend = TREND.includes(c.title_code)
-    if (COMPOSITION.includes(c.title_code)) {
+    if (paired) {
+      if (f.groups != null && f.n_min != null && f.n_max != null) {
+        main.push(f.n_min === f.n_max
+          ? { key: 'seriesEqual', values: { k: f.groups, n: f.n_min } }
+          : { key: 'seriesRange', values: { k: f.groups, min: f.n_min, max: f.n_max } })
+      } else {
+        main.push({ key: 'plain', values: { drawn: f.drawn } })
+      }
+    } else if (COMPOSITION.includes(c.title_code)) {
       const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
       // 占比图「一根 100% 的柱」：每行是这根柱里的一段，不是「每行一根柱」
       if (c.values?.one_whole === true) main.push({ key: 'plain', values: { drawn: f.drawn } })
@@ -113,6 +130,7 @@ export function basisOf(c: {
     main,
     errGap,
     errColumn: viaColumn ? errColumnOf(c) : null,
+    unitMeans: skipSrc?.units != null && skipSrc.unit_column ? { key: 'unitMeans', values: { n: skipSrc.units, column: skipSrc.unit_column } } : null,
     skipped: skippedOf(skipSrc, c.unplotted?.count ?? 0),
     errMissing: missingOf(missingFor, c.title_code === 'line_band'),
     missingFor,
@@ -139,8 +157,9 @@ function errGapOf(sf: AiDataSeriesFacts): BasisSentence | null {
   return count > 0 ? { key: 'errGap', values: { count } } : null
 }
 
-/** 误差线取自哪些列：多个 y 各配各的时写成「a_sd」和「b_sd」（逐列事实在 `error_columns`），单个 y 是 `error_column` */
-function errColumnOf(c: { error_column?: string; error_columns?: { column: string }[] }): BasisSentence | null {
+/** 误差线取自哪些列：多个 y 各配各的时写成「a_sd」和「b_sd」（逐列事实在 `error_columns`），单个 y 是 `error_column`，有符号的负偏差可单独一列 */
+function errColumnOf(c: ErrorSources): BasisSentence | null {
+  if (c.error_column && c.error_lower_column) return { key: 'errColumns', values: { columns: [c.error_column, c.error_lower_column] } }
   if (c.error_columns && c.error_columns.length > 1) return { key: 'errColumns', values: { columns: c.error_columns.map((x) => x.column) } }
   const one = c.error_column ?? c.error_columns?.[0]?.column
   return one ? { key: 'errColumn', values: { column: one } } : null

@@ -1,4 +1,42 @@
 {
+  "announcement": {
+    "badge": {
+      "pro": "{{pro}}",
+      "early": "{{pro}} 미리 체험",
+      "experimental": "실험적 기능"
+    },
+    "diagram": {
+      "title": "주제만 적으면 모식도 전체를 완성",
+      "body": "사용 중인 AI 구독으로 벡터 그림을 그리며, 완성된 뒤에도 각 부분을 계속 편집할 수 있습니다.",
+      "action": "모식도 그리기",
+      "sample": "히트 파이프의 열 전달"
+    },
+    "dismiss": "나중에",
+    "done": "완료",
+    "gallery": {
+      "title": "전문 차트 갤러리",
+      "body": "갤러리에서 알맞은 차트를 골라 내 데이터로 바꿔 보세요. 전문 차트 13종이 새로 추가되었습니다."
+    },
+    "learnPro": "{{pro}} 알아보기",
+    "next": "다음",
+    "origin": {
+      "title": "Origin 그래프를 열어 바로 편집",
+      "body": "Origin의 .opju 프로젝트를 바로 열어 곡선과 데이터를 편집할 수 있습니다. 원본 파일은 바뀌지 않습니다."
+    },
+    "page": "{{count}}개 중 {{index}}번째",
+    "preview": {
+      "title": "질문하며 고치면 그림에 바로 반영",
+      "body": "AI를 연결하면 그림 도우미의 답변을 바로 선택하고 조정할 수 있으며, 결과가 곧바로 그림에 표시됩니다.",
+      "minFont": "최소 글꼴 크기",
+      "sample": "투고할 수 있나요?"
+    },
+    "styleBrush": {
+      "title": "마음에 드는 스타일을 클릭 한 번으로",
+      "body": "스타일 브러시는 그림의 색, 선, 글꼴을 저장해 두었다가 클릭한 다른 그림에 적용합니다.",
+      "action": "스타일 브러시 열기",
+      "sample": "논문 스타일"
+    }
+  },
   "closeGuard": {
     "body": "닫기 전에 저장하시겠습니까? 저장하지 않아도 로컬 초안이 보관되어 다음에 복원할 수 있습니다.",
     "discard": "저장 안 함",
@@ -1314,6 +1352,7 @@
       },
       "privacySend": "진단 번들은 ‘문제 보고서 보내기’에서 보낼 때마다 확인한 경우에만 Tavotto 개발자 서버로 업로드됩니다. 진단 번들을 내보내면 이 컴퓨터에만 저장됩니다.",
       "privacyContact": "‘개발자에게 문의’에서 작성한 메시지는 ‘보내기’를 누른 경우에만 Tavotto 개발자 서버로 전송됩니다. 자동으로 전송되는 일은 없으며 메일 프로그램도 열리지 않습니다.",
+      "privacyAgentRead": "도우미가 레이아웃, 검토, 학술지 관련 작업을 할 때 읽은 레이아웃 내용, 검토 의견, 참조 이미지는 연결한 AI로 전송됩니다.",
       "creditsTitle": "감사의 말",
       "paletteCredits": "권장 색상 구성은 Okabe–Ito, Paul Tol, ColorBrewer, Fabio Crameri의 과학용 컬러맵과 ggsci의 학술지 스타일 세트를 바탕으로 하며, 각 제작자에게 감사드립니다. 각 구성의 라이선스는 설치 폴더의 THIRD_PARTY_NOTICES.txt에서 확인할 수 있습니다. Crameri 컬러맵을 인용할 때는 다음 문헌을 사용하세요:"
     },
@@ -1635,7 +1674,8 @@
         "clearBody_other": "기억된 해결 방법 {{count}}개를 모두 삭제하시겠습니까? 이 작업은 되돌릴 수 없습니다.",
         "cancel": "취소"
       },
-      "changePlan": "편집하기 전에 수정안 보기"
+      "changePlan": "편집하기 전에 수정안 보기",
+      "answerBlocks": "답변을 체크리스트와 선택지로 표시"
     },
     "canvas": {
       "companionsExplain": "직접 위치를 옮긴 제목, 축 제목, 범례와 컬러바 축, twinx 축이 포함됩니다.",
@@ -2311,6 +2351,7 @@
       "label": "{{pro}}",
       "none": "활성화되지 않음",
       "until": "{{date}}까지 유효",
+      "autoRenew": "{{date}}에 자동 갱신",
       "untilOnline": "온라인 서비스: {{date}}까지",
       "buyoutLocal": "로컬 기능은 계속 사용 가능",
       "codeLabel": "활성화 코드",
@@ -2329,6 +2370,7 @@
         "release": "이 컴퓨터 등록 해제",
         "refresh": "지금 확인",
         "renew": "갱신",
+        "manageRenewal": "관리",
         "retry": "다시 시도",
         "cancel": "취소",
         "renewed": "갱신 완료"
@@ -3184,7 +3226,14 @@
         "name": "메모로 다시 수정",
         "line": "그림에 메모를 남기면 이어서 수정"
       },
-      "diagram": { "name": "모식도 그리기", "line": "그림 전체를 처음부터 작성, 미리 체험" },
+      "brush": {
+        "name": "스타일 브러시",
+        "line": "한 그림의 스타일을 클릭 한 번으로 다른 그림에 적용"
+      },
+      "diagram": {
+        "name": "모식도 그리기",
+        "line": "그림 전체를 처음부터 작성, 미리 체험"
+      },
       "submission": {
         "name": "투고 전 검사",
         "line": "학술지 규정에 맞춰 검사"
@@ -3419,5 +3468,31 @@
       "conflictTitle": "같은 이름의 파일이 이미 있음",
       "namesMore": "{{names}} 외 파일 {{rest}}개"
     }
+  },
+  "paletteLibrary": {
+    "titleNew": "새 팔레트",
+    "titleEdit": "팔레트 편집",
+    "titleBrowse": "팔레트 라이브러리",
+    "mine": "내 팔레트",
+    "name": "이름",
+    "colors": "색상",
+    "color": "색상 {{index}}",
+    "addColor": "색상 추가",
+    "removeColor": "색상 {{index}} 제거",
+    "paste": "색상 코드 붙여넣기",
+    "fromFile": "파일에서 가져오기",
+    "transition": "색 전환",
+    "smooth": "부드럽게",
+    "stepped": "단계별",
+    "reverse": "반전",
+    "count_other": "색상 {{count}}개",
+    "unreadable": "색상을 인식하지 못했습니다. 내용을 확인한 후 다시 시도하세요.",
+    "fileUnreadable": "“{{name}}” 파일에서 색상을 인식하지 못했습니다. 대신 색상 코드를 붙여넣으세요.",
+    "save": "저장",
+    "saveUse": "저장 후 사용",
+    "edit": "편집",
+    "delete": "삭제",
+    "deleted": "“{{name}}” 팔레트 삭제됨",
+    "undo": "실행 취소"
   }
 }

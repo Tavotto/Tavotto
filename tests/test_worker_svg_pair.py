@@ -114,6 +114,10 @@ hot = [{"gid": title.get_gid(), "prop": "text", "value": "Hot title"}]
 pkg.overrides.apply(session.states["F"], hot)
 previous = session.snapshot("F")
 patches = [{"gid": title.get_gid(), "prop": "text", "value": "Export title"}]
+if mode == "snapshot_original":
+    patches = []
+    # 有脚本原件可比对的只有 savefig 捕获；pyplot 兜底捕获的图没有原件
+    session.capture_source["F"] = pkg.figcapture.SOURCE_SAVEFIG
 matplotlib.rcParams["svg.fonttype"] = "none"
 matplotlib.rcParams["svg.image_inline"] = False
 matplotlib.rcParams["pdf.fonttype"] = 3
@@ -463,6 +467,13 @@ def _probe(tmp_path, mode):
 
 
 @needs_user_python
+def test_unedited_snapshot_keeps_the_scripts_own_font_policy(tmp_path):
+    """没改过的存档要与脚本保存的原件逐像素比对，不许替它换字体类型。"""
+    saves = _probe(tmp_path, "snapshot_original")["saves"]
+    assert [save["pdf_fonttype"] for save in saves] == [3]
+
+
+@needs_user_python
 @pytest.mark.parametrize(
     "mode",
     ["pair", "tight", "constrained", "fixed_labels", "annotations", "collections", "snapshot_ok"],
@@ -474,7 +485,8 @@ def test_paired_export_keeps_frame_full_quality_and_state(tmp_path, mode):
     assert {save["title"] for save in result["saves"]} == {"Export title"}
     assert {save["dpi"] for save in result["saves"]} == {300}
     assert result["result"]["svg_pairing"] == "single_draw"
-    assert result["saves"][0]["pdf_fonttype"] == (3 if mode == "snapshot_ok" else 42)
+    # 改过的存档没有原件可比，导出直接拿它当成品：与导出同样写 Type 42
+    assert result["saves"][0]["pdf_fonttype"] == 42
     svg = tmp_path / "pair.svg"
     data = svg.read_bytes()
     assert result["result"]["svg"] == {

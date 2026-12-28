@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { current } from 'immer'
+import { followedSource, setSourceOverrides, sourceOverridesOf } from '@/lib/overrideCounts'
 import { useTranslation } from 'react-i18next'
 import {
   BookOpen,
@@ -33,11 +35,12 @@ import { keyOf } from '@/lib/keymap'
 import { foreignProjectLabel } from '@/lib/projectLabel'
 import { apiUrlFor, currentProjectId } from '@/lib/session'
 import { focusLayoutPanel } from '@/store/workspace'
-import { ApiError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originSpatialLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, saveOriginCopy } from '@/lib/api'
+import { ApiError, EngineError, backendErrorMsg, engineRender, originCopyPageError, originAxesLayoutEdit, originGuideRotationResets, originSourceLayoutEdit, originSpatialLayoutEdit, originLayerCaptionEdits, originSolidTextEdits, originSectorLabelsEdit, originSectorSizeEdits, originLegendLayoutEdits, originLegendMetricEdit, originPositionEdits, originAxisStyleEdits, originPreviewOriginals, saveOriginCopy } from '@/lib/api'
 import { msg } from '@/i18n'
 import { useSelectionStore } from '@/store/selectionStore'
 import { showOriginPageReference } from '@/store/originPageReference'
-import { exactPanelRender, useExactPanelRender, useRenderStore } from '@/store/renderStore'
+import { originNotSavedMessage } from '@/lib/originNotSaved'
+import { exactPanelRender, renderKeyOf, useExactPanelRender, useRenderStore } from '@/store/renderStore'
 import type { PanelObject } from '@/types/document'
 import { bindingForProject } from '@/lib/projectFile'
 import { useProjectStore } from '@/store/projectStore'
@@ -93,6 +96,7 @@ import { useWindowFullscreen } from '@/hooks/useWindowChrome'
 import { SQUEEZE, TopBarSqueezeContext, useTopBarSqueeze, useTopBarSqueezeLevel } from './topBarSqueeze'
 import { cn } from '@/lib/utils'
 import { journalCatalogUi } from '@/lib/journalUi'
+import { useOriginSwitch } from '@/lib/originSwitch'
 import { formatMessage, t as translate } from '@/i18n'
 import { formatTime } from '@/i18n/format'
 import { useFormatMessage } from '@/i18n/react'
@@ -202,37 +206,58 @@ function SaveOriginCopyItem() {
       o.originProject?.sha256 === source && !!o.originProject.page))
   }, [panel, canvases, canvasId, objects])
   if (!panel) return null
-  const saveDisabledReason = busy ? t('topbar.saveSaving')
-    : !exact?.chartRevision ? t('topbar.originEditedPreviewLoading') : undefined
+  const saveDisabledReason = busy ? t('topbar.saveSaving') : undefined
   const save = async (all = false) => {
     const pj = currentProjectId()
-    if (!exact?.chartRevision || !pj || busy) return
+    if (!pj || busy) return
     const documentId = useDocumentStore.getState().documentId
     setBusy(true)
     try {
-      const otherPages: { panel: PanelObject; revision: string }[] = []
-      if (all) {
-        const snapshot = useDocumentStore.getState()
-        for (const sibling of siblings) {
-          if (currentProjectId() !== pj) return
-          let revision = exactPanelRender(useRenderStore.getState(), sibling)?.chartRevision
-          if (!revision) {
-            if (!sibling.chart) throw new ApiError('', 409, { code: 'origin_copy_page_unready', params: { page: sibling.originProject!.page } })
-            const frame = await engineRender(sibling.fileId, sibling.overrides, {
-              chart: sibling.chart, chart_source: sibling.chartSource, render_profile: sibling.chartFrame?.renderProfile,
-            })
-            if (!frame.chart_revision || !frame.manifest)
-              throw new ApiError('', 409, { code: 'origin_copy_page_unready', params: { page: sibling.originProject!.page } })
-            revision = frame.chart_revision
-          }
-          otherPages.push({ panel: sibling, revision })
+      const snapshot = useDocumentStore.getState()
+      // 没有现成结果（还没画、或脚本一变就过期）的图页先画一次
+      // 绘图环境对不上时重试也没用，照实说
+      const mismatched = new Set<PanelObject>()
+      const revisionOf = async (page: PanelObject) => {
+        const ready = exactPanelRender(useRenderStore.getState(), page)?.chartRevision
+        if (ready || !page.chart) return ready
+        try {
+          const frame = await engineRender(page.fileId, page.overrides, {
+            chart: page.chart, chart_source: page.chartSource, render_profile: page.chartFrame?.renderProfile,
+          })
+          return frame.manifest ? frame.chart_revision : undefined
+        } catch (e) {
+          if (e instanceof EngineError && e.code === 'chart_engine_mismatch') mismatched.add(page)
+          return undefined
         }
-        if (currentProjectId() !== pj) return
-        const current = useDocumentStore.getState()
-        if (current.documentId !== snapshot.documentId || current.doc.objects !== objects || current.canvases !== canvases)
-          throw new ApiError('', 409, { code: 'origin_copy_document_changed' })
       }
-      const result = await saveOriginCopy(panel, exact.chartRevision, pj, all ? otherPages : undefined)
+      // 画不出来的图页不送：副本里保持原样，并在完成提示里点名
+      const pages: { panel: PanelObject; revision: string }[] = []
+      const skipped: string[] = []
+      // 跳过的第一页是画布那边还在画，还是画过一次没画成
+      let firstDrawing = false
+      let firstMismatched = false
+      for (const page of all ? [panel, ...siblings] : [panel]) {
+        const revision = page === panel && exact?.chartRevision ? exact.chartRevision : await revisionOf(page)
+        if (currentProjectId() !== pj) return
+        const name = page.originProject!.page ?? page.name ?? ''
+        if (revision) pages.push({ panel: page, revision })
+        else {
+          if (!skipped.length) {
+            firstDrawing = useRenderStore.getState().byKey[renderKeyOf(page)]?.status === 'rendering'
+            firstMismatched = mismatched.has(page)
+          }
+          skipped.push(name)
+        }
+      }
+      const [first, ...others] = pages
+      if (!first) throw new ApiError('', 409, {
+        code: firstMismatched ? 'chart_engine_mismatch' : firstDrawing ? 'origin_copy_page_unready' : 'origin_copy_page_failed_render',
+        params: { page: skipped[0] },
+      })
+      const current = useDocumentStore.getState()
+      if (current.documentId !== snapshot.documentId || current.doc.objects !== snapshot.doc.objects || current.canvases !== snapshot.canvases)
+        throw new ApiError('', 409, { code: 'origin_copy_document_changed' })
+      const result = await saveOriginCopy(first.panel, first.revision, pj, all ? others : undefined)
       if (currentProjectId() !== pj) return
       const retained = Object.entries(result.sibling_previews ?? {})
         .filter(([, status]) => status === 'retained' || status === 'updated_with_secondary')
@@ -240,14 +265,52 @@ function SaveOriginCopyItem() {
       let subline = result.preview === 'retained' ? msg('topbar.originPreviewRetained', undefined, 'workspace')
         : result.preview === 'updated_with_secondary' ? msg('topbar.originDarkPreviewRetained', undefined, 'workspace') : undefined
       if (retained.length) {
-        if (subline && panel.originProject?.page) retained.unshift(panel.originProject.page)
-        subline = msg('topbar.originSiblingPreviewsRetained', { pages: retained.join(', ') }, 'workspace')
+        if (subline && first.panel.originProject?.page) retained.unshift(first.panel.originProject.page)
+        subline = msg('topbar.originSiblingPreviewsRetained', { pages: retained.join(t('topbar.originListJoin')) }, 'workspace')
       }
-      const saved = result.widened_columns?.length
+      const notSaved = result.not_saved?.length ? result.not_saved : undefined
+      let list: string[] | undefined
+      let unwrittenTotal: number | undefined
+      let said: ReturnType<typeof originNotSavedMessage> | undefined
+      if (notSaved) {
+        const panels = [panel, ...(all ? siblings : [])]
+        said = originNotSavedMessage(notSaved, page => {
+          const owner = panels.find(p => p.originProject?.page === page) ?? panel
+          return exactPanelRender(useRenderStore.getState(), owner)?.manifest ?? undefined
+        }, panels.length, result.nothing_written, result.unwritten_pages)
+        list = said.list
+        if (result.nothing_written) unwrittenTotal = said.total
+      }
+      // 画布这边画不出的与存回时核对不了的，都是「保持原样」
+      const missing = [...skipped, ...(result.pages_not_updated ?? [])]
+      if (notSaved || missing.length) {
+        // 一句一行：没更新 / 没写进 / 显示不完全的在前，缩略图那一句在后；一项都没写进时缩略图本来就没变
+        const lines = [
+          !missing.length ? undefined
+            : missing.length > 3
+              ? msg('topbar.originPagesNotUpdatedCount', { count: missing.length }, 'workspace')
+              : msg('topbar.originPagesNotUpdated', { count: missing.length, pages: missing.join(t('topbar.originListJoin')) }, 'workspace'),
+          result.unwritten_pages?.length
+            ? msg('topbar.originPagesUnwritten', { pages: result.unwritten_pages.join(t('topbar.originListJoin')) }, 'workspace') : undefined,
+          said?.message,
+          result.nothing_written ? undefined : subline,
+        ].filter(line => line !== undefined)
+        subline = lines.length
+          ? lines.reduce((first, second) => msg('topbar.originTwoNotes', { first, second }, 'workspace'))
+          : undefined
+      }
+      const saved = result.nothing_written
+        ? unwrittenTotal
+          ? msg('topbar.originNothingWrittenCount', { total: unwrittenTotal, file: result.file }, 'workspace')
+          : msg('topbar.originNothingWritten', { file: result.file }, 'workspace')
+        : result.widened_columns?.length
         ? msg('topbar.originCopySavedWithDouble', { file: result.file, columns: result.widened_columns.join(', ') }, 'workspace')
         : msg('topbar.originCopySaved', { file: result.file }, 'workspace')
-      useUiStore.getState().setStatus(saved, 'done', {
+      useUiStore.getState().setStatus(saved, result.nothing_written || notSaved || missing.length ? 'info' : 'done', {
         subline,
+        list,
+        // 这几项要用户核对：不自己走
+        sticky: !!notSaved || missing.length > 0,
         action: { label: msg('topbar.openOriginCopy', undefined, 'workspace'), run: async () => {
           if (currentProjectId() !== pj || await revealExportedFile(result.export_dir, result.file)) return
           const link = document.createElement('a')
@@ -296,12 +359,14 @@ function SaveOriginCopyItem() {
           }
           if (!useDocumentStore.getState().doc.objects.includes(owner)) return
           if (patches && !chart) {
-            setOverrides(owner.id, label, patches)
+            setOverrides(owner.id, label, patches, true, originPreviewOriginals(cause))
             return
           }
           store.commit(label, d => {
             const target = d.objects.find(o => o.id === owner.id)
             if (target?.type === 'panel' && chart) {
+              const source = sourceOverridesOf(target)
+              const from = source && { styles: current(source), overrides: [...current(target.overrides)] }
               const angles = originGuideRotationResets(cause, owner.chart, chart, owner.overrides)
               if (angles.size) target.overrides = target.overrides.filter(p => p.prop !== 'rotation' || !angles.has(p.gid))
               target.chart = chart
@@ -315,6 +380,7 @@ function SaveOriginCopyItem() {
                 target.overrides = target.overrides.filter(p => p.prop !== 'loc_frac' || !reset.has(p.gid))
               }
               if (patches) upsertOverrides(target, patches)
+              if (from) setSourceOverrides(target, followedSource(from.styles, from.overrides, target.overrides, originPreviewOriginals(cause)))
             }
           })
         } } : feedbackAction(),
@@ -330,10 +396,10 @@ function SaveOriginCopyItem() {
         kind: 'comparison', panelId: panel.id, source: panel.originProject, owner,
       })
     }}>{t('topbar.compareOriginPage')}</MenuItem>
-    {siblings.length > 0 && <MenuItem data-save-origin-pages disabled={!exact?.chartRevision || busy} reason={saveDisabledReason} onSelect={() => void save(true)}>
+    {siblings.length > 0 && <MenuItem data-save-origin-pages disabled={busy} reason={saveDisabledReason} onSelect={() => void save(true)}>
       {t('topbar.saveOriginPages', { total: new Set([panel, ...siblings].map(p => p.originProject!.page)).size })}
     </MenuItem>}
-    <MenuItem data-save-origin-copy disabled={!exact?.chartRevision || busy} reason={saveDisabledReason} onSelect={() => void save()}>
+    <MenuItem data-save-origin-copy disabled={busy} reason={saveDisabledReason} onSelect={() => void save()}>
       {panel.originProject?.page ? t('topbar.saveOriginPageCopy', { page: panel.originProject.page }) : t('topbar.saveOriginCopy')}
     </MenuItem>
   </>
@@ -1057,6 +1123,7 @@ export function DocumentMenu() {
   const documentId = useDocumentStore((s) => s.documentId)
   const recentDocs = useDocumentStore((s) => s.recentDocs)
   const hasMultipleCanvases = useDocumentStore((s) => s.canvases.length > 1)
+  const originOn = useOriginSwitch((s) => s.on)
   const hasOriginProject = useDocumentStore((s) => s.canvases.some(canvas => {
     const objects = canvas.id === s.activeCanvasId ? s.doc.objects : canvas.objects
     return objects.some(o => o.type === 'panel' && !!o.originProject)
@@ -1172,15 +1239,17 @@ export function DocumentMenu() {
       <MenuItem data-open-document onSelect={() => useUiStore.getState().setLayoutOpen(true, 'load')}>
         {t('topbar.openDocument')}
       </MenuItem>
-      <MenuSub label={t('topbar.originIntegration')} width={264} data-origin-menu>
-        <MenuItem onSelect={openOriginGraph}>{t('topbar.openOriginGraph')}</MenuItem>
-        <SaveOriginCopyItem />
-        {hasOriginProject && (
-          <MenuItem data-export-origin-package onSelect={() => void exportPackage('origin-project')}>
-            {t('topbar.exportOriginPackage')}
-          </MenuItem>
-        )}
-      </MenuSub>
+      {originOn && (
+        <MenuSub label={t('topbar.originIntegration')} width={264} data-origin-menu>
+          <MenuItem onSelect={openOriginGraph}>{t('topbar.openOriginGraph')}</MenuItem>
+          <SaveOriginCopyItem />
+          {hasOriginProject && (
+            <MenuItem data-export-origin-package onSelect={() => void exportPackage('origin-project')}>
+              {t('topbar.exportOriginPackage')}
+            </MenuItem>
+          )}
+        </MenuSub>
+      )}
       <MenuItem onSelect={() => void exportPackage()}>{t('topbar.exportPackage')}</MenuItem>
       {hasMultipleCanvases && (
         <>

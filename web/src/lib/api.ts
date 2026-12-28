@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from './brand'
+import type { OriginNotSaved } from '@/lib/originNotSaved'
 import { unknownMathSymbol } from './mathError'
 import { effectiveOverride } from './effectiveOverride'
 import type { ChartSourceReceipt } from './chartSourceReceipts'
@@ -393,6 +394,13 @@ function originAutomaticBins(params: Record<string, unknown> | undefined): boole
   return Array.isArray(reasons) && reasons.length > 0 && reasons.every((r) => r === 'origin_automatic_bins')
 }
 
+/** 图层弹窗里说另几层为什么打不开；没有专句的原因返回空。 */
+export function originLayerReason(params: Record<string, unknown> | undefined): UiMessage | undefined {
+  if (originAutomaticBins(params)) return msg('originRefusal.automaticBinsLayer', undefined, 'errors')
+  const items = originResettable(params)
+  return items ? msg('originRefusal.remedy', { items }, 'errors') : undefined
+}
+
 /** 打不开的 Origin 工程在提示条第二行放什么：能恢复默认的只放做法（第一行已经说了没放进去），否则放通用句。 */
 export function originRefusalHint(params: Record<string, unknown> | undefined): UiMessage {
   if (originAutomaticBins(params)) return msg('originRefusal.automaticBins', undefined, 'errors')
@@ -562,6 +570,8 @@ export interface PanelFontFacts {
   type3: boolean
   /** 有字形落到了占位字（LastResort / `.notdef`）：原件里那几个字是方框 */
   missing_glyphs: boolean
+  /** 用到的字体没嵌进文件（脚本开着 `pdf.use14corefonts` 等）：α、负号可能已存成「?」 */
+  not_embedded: boolean
 }
 
 export const fetchPanelFontFacts = (id: string, pj?: string | null) =>
@@ -3256,9 +3266,13 @@ export interface ImportedChart {
   presentation?: ChartPresentation
   chart_source?: ChartSourceRef
   origin_source?: PanelObject['originProject']
+  /** `overrides` 是原图自带的样式（Origin 导入），不是用户改的 */
+  from_origin?: boolean
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
+  /** 只打开了一个图层时，页面里没打开的层数。 */
+  hidden_layers?: number
 }
 
 export interface ImportedAsset {
@@ -3296,12 +3310,15 @@ export function originSolidTextEdits(err: unknown): PanelOverride[] | null {
   for (let i = 0; i < patches.length; i += 2) {
     const color = patches[i]
     const reset = patches[i + 1]
+    // 文字本身（color + alpha）或带边框的文字底框（bbox_facecolor + bbox_alpha）
+    const box = color?.prop === 'bbox_facecolor'
     if (!color || !reset || typeof color.gid !== 'string' ||
-      !/^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(color.gid) || seen.has(color.gid) ||
-      color.prop !== 'color' || typeof color.value !== 'string' || !/^#[a-f0-9]{6}$/i.test(color.value) ||
-      reset.gid !== color.gid || reset.prop !== 'alpha' || reset.value !== 1) return null
-    seen.add(color.gid)
-    out.push({ gid: color.gid, prop: 'color', value: color.value }, { gid: color.gid, prop: 'alpha', value: 1 })
+      !/^(?:axes_\d+\.[xy]label|fig\.texts_\d+)$/.test(color.gid) || seen.has(`${color.gid} ${color.prop}`) ||
+      (!box && color.prop !== 'color') || typeof color.value !== 'string' ||
+      !(/^#[a-f0-9]{6}$/i.test(color.value) || (box && color.value === 'none')) ||
+      reset.gid !== color.gid || reset.prop !== (box ? 'bbox_alpha' : 'alpha') || reset.value !== 1) return null
+    seen.add(`${color.gid} ${color.prop}`)
+    out.push({ gid: color.gid, prop: color.prop, value: color.value }, { gid: color.gid, prop: reset.prop, value: 1 })
   }
   return out
 }
@@ -3395,6 +3412,12 @@ function originAxisLegends({ model, binding }: PanelChartState) {
     if (owner && !result.has(owner)) result.set(owner, key)
   }
   return result
+}
+
+/** 预览补丁里哪些地址给的是原图自己读出来的值（其余是按用户修改算出来的） */
+export function originPreviewOriginals(err: unknown): { gid: string; prop: string }[] {
+  const list = err instanceof ApiError ? (err.body.params as { original?: unknown } | null)?.original : null
+  return Array.isArray(list) ? list.filter((p) => typeof p?.gid === 'string' && typeof p.prop === 'string') : []
 }
 
 export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: PanelChartState): {
@@ -4076,6 +4099,14 @@ type OriginCopyReceipt = {
   sibling_previews?: Record<string, OriginPreviewStatus>
   widened_columns?: string[]
   pages?: string[]
+  /** 没有照预览写进副本的项（数据在前）；全部写成时没有这个字段 */
+  not_saved?: OriginNotSaved[]
+  /** 副本与原工程逐字节相同：这次的改动一项都没写进去 */
+  nothing_written?: boolean
+  /** 多页保存时，改动一项都没写进去的图页 */
+  unwritten_pages?: string[]
+  /** 核对用的重画一直出错、保持原样没写的图页 */
+  pages_not_updated?: string[]
 }
 
 function originPageEdits(panel: PanelObject, revision: string) {
@@ -4455,6 +4486,10 @@ export interface ElementGeometry {
   stroke: boolean
   /** 描边宽度（pt）。命中容差要把可见墨迹的半宽算进去，宽度只有引擎知道 */
   stroke_pt?: number
+  /** 曲线标记的直径（pt）；与 `marker_xy` 同有同无。点在标记上算点中曲线 */
+  marker_pt?: number
+  /** 实际画出的标记中心（figure 分数、y 向下，已按 markevery 挑过）；标记太多时不给 */
+  marker_xy?: [number, number][]
   /** 裁剪框（figure 分数、y 向下）；只有矩形裁剪才给，非矩形裁剪不给 */
   clip?: [number, number, number, number]
   /**
@@ -5477,7 +5512,10 @@ export interface QuickLayoutRequest {
   /** `key` = 画布上的面板对象 id；`id` = `panel.fileId`（与 engineSpecfix 同一个 id）；`patches` = 此刻的全量覆盖列表（B0） */
   panels: { key: string; id: string; patches: unknown[]; box: [number, number, number, number] }[]
   /** 不能改图幅的面板（非图、旋转 / 翻转、位图）：只当障碍物 / 固定盒子 */
-  fixed: { key: string; box: [number, number, number, number] }[]
+  /** `id` / `patches`：那张图可能自带 (a)(b)，后端渲一次读出占用的字母（不改它） */
+  fixed: { key: string; box: [number, number, number, number]; id?: string; patches?: unknown[] }[]
+  /** 画布上的「(a)」形文字：后端据此知道哪些字母已被不参与排版的图占用 */
+  page_labels?: { text: string; x: number; y: number }[]
   page: { w: number; h: number; margin: number }
   /** auto = 用户没选过宽度：按规范的双栏；规范没写栏宽时单张多子图保持原宽 */
   target: 'single' | 'double' | 'page' | 'auto'
@@ -5486,6 +5524,8 @@ export interface QuickLayoutRequest {
   label_pt: number
   /** 同时按规范修文字和线条（工具条小下拉里的开关） */
   fix_spec: boolean
+  /** 仅在多脚本排版并按规范修正时请求协调轴字号，缺省沿用逐图修正。 */
+  match_axis_text?: boolean
   /** 列数；null = 按各图现在大致的摆放位置认行列（互相压住时后端退回自动网格） */
   columns: number | null
   /** keep = 在当前页面 w×h 里排；fit = 页宽 = 目标期刊宽、页高跟着内容 */
@@ -5560,7 +5600,7 @@ export interface QuickLayoutIntentResult {
  * `in_figure`：这次排的是一张图里面的子图（ADR 0199 §十二）；`label_offset_varied`：为绕开图里原地不动的元素，
  * 个别标签的偏移与别的不同（暂不出文案）；`columns_reduced`：原来的列数放不下文字，自动减到 `count` 列
  */
-export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied' | 'columns_reduced'
+export type QuickLayoutNoteCode = 'equal_aspect' | 'spec_not_fixed' | 'in_figure' | 'label_offset_varied' | 'columns_reduced' | 'crowded'
 
 /** 按规范改过哪几类（封闭集合；关着开关或没改动 = 空） */
 export type QuickLayoutSpecChange =
@@ -5575,24 +5615,31 @@ export type QuickLayoutSpecChange =
 export type QuickLayoutResponse =
   | {
       ok: true
-      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number] }[]
-      labels: { key: string; x: number; y: number }[]
+      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number]; index?: number }[]
+      /** `index`：整页连续编号时这个标签是第几个字母（0 = a）；缺席 = 按数组顺序。`panels[].index` = 这张图的第一个字母 */
+      labels: { key: string; x: number; y: number; index?: number }[]
       notes: { code: QuickLayoutNoteCode; ref: string; count?: number }[]
       spec_changes: QuickLayoutSpecChange[]
       /** 页面收紧到「内容外框 + 页边距」：一键排版的结果就是最终那张图（ADR 0199 §五） */
       page: { w: number; h: number }
+      /** 自动适应内容后仍超过建议页高时，给出建议值，单位 mm */
+      height_advice_mm?: number
+      /** 主绘图区过小时，返回最短边实测值，单位 mm */
+      small_plot_mm?: number
+      /** 上面那个最小绘图区在哪张图里（`panels[].key`） */
+      small_plot_ref?: string
       /** 网格（拖分隔线重排用）；后端说不出 = null（图内排版没有网格） */
       grid: QuickLayoutGrid | null
       replay_required: boolean
       /** 每张图里面排完都与原来看不出差别（各处 ≤ 0.3 mm、样式没改）；摆放与序号由前端自己比 */
       unchanged?: boolean
-      /** `figure` = 图内排版（只有一张可排的图、图里有好几个坐标轴）；多图排版不带 */
+      /** `figure` = 图内排版（只有一张可排的图，含单主轴）；多图排版不带 */
       mode?: 'figure'
       /** 请求带了 `intent` 才有 */
       intent?: QuickLayoutIntentResult
     }
   /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席；`why`：同一个码下的具体原因（目前只有图例压住数据 / 刻度、自动避让后仍重叠） */
-  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap'; replay_required?: boolean }
+  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap' | 'no_axes'; replay_required?: boolean }
 
 const isBox = (v: unknown): v is [number, number, number, number] =>
   Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
@@ -5608,7 +5655,7 @@ const QUICK_LAYOUT_FAILURES: ReadonlySet<string> = new Set([
   'pro_outdated',
   'figure_obstacle',
 ])
-const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied', 'columns_reduced'])
+const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied', 'columns_reduced', 'crowded'])
 const QUICK_LAYOUT_SPEC_CHANGES: ReadonlySet<string> = new Set([
   'font_family',
   'font_size',
@@ -5652,6 +5699,8 @@ function isQuickLayoutGrid(g: unknown): boolean {
   )
 }
 
+const isLetterIndex = (v: unknown): boolean => v === undefined || (typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < 26)
+
 /** 成功体 / 失败体的形状核对：形状不对 = 没拿到，不是「排好了」 */
 function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
   if (body.replay_required !== undefined && typeof body.replay_required !== 'boolean') return false
@@ -5660,13 +5709,18 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
       isStr(body.code) &&
       QUICK_LAYOUT_FAILURES.has(body.code) &&
       (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr))) &&
-      (body.why === undefined || body.why === 'legend_overlap')
+      (body.why === undefined || body.why === 'legend_overlap' || body.why === 'no_axes')
     )
   return (
     body.ok === true &&
     (body.mode === undefined || body.mode === 'figure') &&
     (body.unchanged === undefined || typeof body.unchanged === 'boolean') &&
     (body.intent === undefined || (isRec(body.intent) && typeof body.intent.applied === 'boolean')) &&
+    (body.height_advice_mm === undefined ||
+      (typeof body.height_advice_mm === 'number' && Number.isFinite(body.height_advice_mm) && body.height_advice_mm > 0)) &&
+    (body.small_plot_mm === undefined ||
+      (typeof body.small_plot_mm === 'number' && Number.isFinite(body.small_plot_mm) && body.small_plot_mm > 0)) &&
+    (body.small_plot_ref === undefined || typeof body.small_plot_ref === 'string') &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
     body.panels.every(
@@ -5674,12 +5728,13 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
         isRec(p) &&
         isStr(p.key) &&
         isBox(p.box) &&
+        isLetterIndex(p.index) &&
         Array.isArray(p.patches) &&
         p.patches.every((x) => isRec(x) && isStr(x.gid) && isStr(x.prop) && 'value' in x),
     ) &&
     Array.isArray(body.labels) &&
     body.labels.every(
-      (l) => isRec(l) && isStr(l.key) && typeof l.x === 'number' && Number.isFinite(l.x) && typeof l.y === 'number' && Number.isFinite(l.y),
+      (l) => isRec(l) && isStr(l.key) && isLetterIndex(l.index) && typeof l.x === 'number' && Number.isFinite(l.x) && typeof l.y === 'number' && Number.isFinite(l.y),
     ) &&
     isRec(body.page) &&
     typeof body.page.w === 'number' && Number.isFinite(body.page.w) && body.page.w > 0 &&
@@ -6445,6 +6500,8 @@ export interface VectorEditUnhandled {
   /** `too_many_steps`：没收下的步数与上限；`selection_too_large`：选中但没处理的对象数 */
   count?: number
   max?: number
+  /** `detail_missing`：没画出来的部件名 */
+  names?: string[]
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
   field?: string
   op?: unknown
@@ -6485,7 +6542,9 @@ export interface DrawingLink {
   from: string
   to: string
   what: string
-  issue: 'missing' | 'headless' | 'reversed' | 'far' | null
+  /** 清单中明示的关系符号，省略时为单向箭头（兼容旧方案） */
+  symbol?: '↔' | '⇌' | '⊣' | '—'
+  issue: 'missing' | 'headless' | 'reversed' | 'far' | 'terminal' | null
   boxes: [number, number, number, number][]
 }
 
@@ -8450,6 +8509,8 @@ export interface AiDataOverview {
   preview_rows: { line: number; cells: string[] }[]
   /** 附着在测量值上下、读表时去掉的汇总行（均值 / 标准误 / 样本量……）；行号不知道时为 0；没有就没有这一项 */
   stat_rows?: { name: string; line: number }[]
+  /** 预览是分类汇总时的原始表格尺寸 */
+  frequency?: { rows: number; columns: number; region?: string }
   /** 大表（流式读 + 缩减）；小表没有这一项 */
   large?: boolean
   truncated: boolean
@@ -8517,7 +8578,7 @@ export interface AiDataMixedColumn {
 }
 
 /** 备选是按哪一种理解画的（后端 `Reading`）：每列是一组 / 第一列是结果 / 换回规则默认 */
-export type AiDataReading = { code: 'groups'; answers: { wide: 'groups' } } | { code: 'first_result'; answers: { y: string } } | { code: 'columns'; answers: Record<string, never> }
+export type AiDataReading = { code: 'groups'; answers: { wide: 'groups' } } | { code: 'first_result'; answers: { y: string } } | { code: 'columns'; answers: { sem?: 'measure' } } | { code: 'sem_error'; answers: { sem: 'error' } }
 
 export interface AiDataProposeItem {
   id: string
@@ -8538,7 +8599,7 @@ export interface AiDataProposeItem {
   variant?: { kind: 'split'; column: string } | { kind: 'by_file' } | null
   /** 横轴 / 纵轴是规则猜的时，按另一种理解画的那一张：点它 = 换成 `answers` 重新出图（`columns` 是换回规则默认）；其余没有这一项 */
   reading?: AiDataReading | null
-  /** 几个指标分开画时这一张画的是哪个指标（同一个 `title_code`，靠它分开）；其余没有这个键。用户数据里的表头文字，只进候选身份 */
+  /** 几个指标分开画时这一张画的是哪个指标（同一个 `title_code`，靠它分开）；其余没有这个键。表头文字、误差来源或编号范围，只按原文显示 */
   quantity?: string
   /** 这张图是按什么数出来的（「依据」那句话的素材）：表里的行数、画进去的行数、组数、每组观测数范围、不同横轴取值个数；大表 / 把列当分组时没有这一项 */
   facts?: AiDataFacts
@@ -8550,6 +8611,8 @@ export interface AiDataProposeItem {
   error_source?: 'column' | 'computed'
   /** 取自表里现成的列时，那一列的名字（用户数据：只当文本渲染） */
   error_column?: string
+  /** 与正偏差 error_column 配对的负偏差列，两者都来自原表 */
+  error_lower_column?: string
   /** 多个 y、各配各的现成误差列时的逐列事实（这时没有 `error_column` / `error_stated`；顶层 `error` 只在各列种类一致时才有）；单个 y 没有这个键 */
   error_columns?: { y: string; column: string; kind: AiDataErrorKind; stated: boolean }[]
   /** 误差线的种类是列名自己说明的（如列名叫 sd） */
@@ -8589,6 +8652,9 @@ export interface AiDataFacts {
   /** 没画的行里因缺值没画的行数 / 因那一格不是数没画的行数（两者之和 = `unplotted.count`）；旧响应没有 */
   skipped_missing?: number
   skipped_other?: number
+  /** 重复测量的汇总图：均值与误差按哪一列的几个个体算；别的图没有 */
+  units?: number
+  unit_column?: string
 }
 
 /** 多个 y 的趋势图每条线各自按什么数画的（`series_facts`）：`rows_any` = 至少一条线有值的行数，`rows_all` = 每条线都有值的行数；`series` 与配方的 y 同序，
@@ -8601,6 +8667,8 @@ export interface AiDataSeriesFacts {
   skipped_missing?: number
   skipped_other?: number
   series: { y: string; n: number; x_values: number; err_drawn?: number; err_missing?: number }[]
+  units?: number
+  unit_column?: string
 }
 
 /** 分组列的水平很多时的说明（`group_levels`，ADR 0178 修订 2026-12-03）：`subset` = 按子集画（默认峰值最高的前 8 个，用户可改选）；`rejected` = 点名的分组列没法按分组也没法按子集画。
@@ -8666,6 +8734,8 @@ export interface AiDataRoles {
   /** 纵轴刻度（`answers.y_scale`；模型在 `finish(plot.y_scale)` 里建议对数、或用户在依据行上改过）：趋势图此刻用的刻度；画出来的纵轴含 0 / 负数时回 `linear` 并带 `y_scale_note: 'nonpositive'` */
   y_scale?: 'log' | 'linear'
   y_scale_note?: 'nonpositive'
+  /** 备选一张画一列、排不下时：已画几列、共几个数值列 */
+  columns_left?: { shown: number; total: number }
   /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
   color?: string | null
   /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */
@@ -9594,6 +9664,16 @@ export async function fetchAnswerBlocksEnabled(): Promise<boolean> {
     return v.answer_blocks === true
   } catch {
     return false
+  }
+}
+
+/** 能不能打开 Origin 工程；没问到 = null */
+export async function fetchOriginProjectsEnabled(): Promise<boolean | null> {
+  try {
+    const v = await jsonFetch<{ origin_projects?: unknown }>('/api/experiments')
+    return v.origin_projects === true
+  } catch {
+    return null
   }
 }
 
@@ -13298,6 +13378,31 @@ export interface LicenseUsage {
   day_reset_at?: number
 }
 export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
+
+/** Pro 页功能列表里的一项（线上内容，后端已验签并滤掉这一版没有的功能）。`text` 为 null = 没有这种语言 */
+export interface OnlineProItem {
+  id: string
+  feature: string
+  icon: string
+  demo: string | null
+  text: { name: string; line: string } | null
+  fallback: { name: string; line: string }
+}
+/** `items: null` = 没有可用的线上内容，用内置列表。`refresh` 才联网（后端一天最多一次） */
+export const fetchOnlineProList = (locale: string, refresh: boolean) =>
+  jsonFetch<{ items: OnlineProItem[] | null }>('/api/online-content/pro-list', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ locale, refresh }),
+  })
+
+/** 数据出图「为什么不是这张」的线上文字：只有这种语言有的原因码；空 = 全用应用里的译文。`refresh` 才联网（与 Pro 列表同一份文件、同一个节流） */
+export const fetchOnlineWhyNot = (locale: string, refresh: boolean) =>
+  jsonFetch<{ why_not: Partial<Record<AiDataWhyNotCode, string>> }>('/api/online-content/recommend', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ locale, refresh }),
+  })
 
 /* ------------------- 让 AI 整理数据（ADR 0215 接线第 1 期） ------------------- */
 

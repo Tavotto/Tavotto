@@ -61,6 +61,7 @@ from . import (
     datalink,
     figcapture,
     figureverify,
+    onlinecontent,
     pool,
     probe,
 )
@@ -113,6 +114,8 @@ MAX_REQUESTS = 64
 UNPLOTTED_CODE = "rows_not_plotted"
 #: 没画的行的原因之一：分组列（水平很多、只画了几个）里没被选中的水平的行（`FigureRecipe.keep_levels`）
 GROUP_NOT_SELECTED = "group_not_selected"
+#: 分段读数时就没进图的数字行（旁表、结果汇总）
+OUTSIDE_SECTIONS = "outside_sections"
 #: 表里重复写的表头行（与表头逐格相同）：不是数据
 HEADER_REPEATED = "header_repeated"
 
@@ -142,7 +145,9 @@ _ANSWER_KEYS = (
     "replicates",
     "wide",
     "look",
+    "sem",
 )
+#: `answers.sem`（`ai_data_recipe.SEM_ANSWERS`，别的值当没给）：`SEM depth` 与 `depth` 并列时 SEM 是测量值还是标准误。**不算**接管列角色，进幂等键
 #: `answers.look`（照着论文图来画，ADR 0178 修订 2026-12-25 六）：`/api/ai/data-figure/look` 读出来的画法原样带回（`ai_data_look.parse` 再校验一遍，不合格当没给）。
 #: 只换画法与配色、不定列角色：**不算**接管列角色（不进 `_user_took_over`），进幂等键
 #: `answers.axes`（只认 `user`，别的值当没给）：用户在右栏**亲手**选了横轴 / 纵轴。模型的建议（`merge_suggested`、前端自动套用的 `autoPicks`）永远不带这个键。
@@ -178,6 +183,7 @@ class ProposeError(ValueError):
             raise ValueError(f"未登记的 ProposeError 码：{code}")
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
+        self.detail = detail
         self.params = dict(params or {})
 
 
@@ -343,6 +349,10 @@ class Session:
     style: dict | None = None
     #: 读的是「让 AI 整理数据」整理好的表（而不是项目里的某个文件）：`table` 是占位路径，提交时三样东西一起新建
     prepared: PreparedRef | None = None
+    #: 出备选实际读到的那份表拼出来的字样（`adf.names_of`）：Agent 入口的提交回包照它换名
+    names: frozenset = frozenset()
+    #: 备选按线上内容的哪一版顺序排的（`ai_data_purpose.Resolved.order_rev`）；提交时记进任务结论
+    order_rev: int | None = None
 
     def item(self, item_id: str) -> Item | None:
         return self.items.get(item_id)
@@ -350,7 +360,7 @@ class Session:
 
 _LOCK = threading.RLock()
 _SESSIONS: dict[str, Session] = {}
-_REQUESTS: dict[tuple[str, str, str], tuple[float, dict, str | None]] = {}
+_REQUESTS: dict[tuple[str, str, str], tuple[float, dict, str | None, frozenset]] = {}
 
 
 def _rmtree(path: Path) -> bool:
@@ -756,10 +766,12 @@ def error_missing_for(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) 
             recipe.group,
             recipe.facet,
             recipe.order,
+            unit=recipe.unit,
         )
         for p in d["panels"]:
             for g in d["groups"]:
-                for ci, vals in tpl.comparison_cells(d, p, g):
+                cells = tpl.comparison_unit_cells if recipe.unit else tpl.comparison_cells
+                for ci, vals in cells(d, p, g):
                     _c, lo, hi = tpl.summarize(vals, summary)
                     if not (lo == lo and hi == hi):
                         out.append(label(d["cats"][ci], g, p if recipe.facet else ""))
@@ -778,7 +790,8 @@ def error_missing_for(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) 
         for p in d["panels"]:
             for g in d["groups"]:
                 for y in recipe.y:
-                    cx, cc, lo, hi = tpl.trend_centers(tpl.trend_pool(d, p, g, y), summary)
+                    pool = tpl.trend_unit_pool if recipe.unit else tpl.trend_pool
+                    cx, cc, lo, hi = tpl.trend_centers(pool(d, p, g, y), summary)
                     for x, c, a, b in zip(cx, cc, lo, hi):
                         if c == c and not (a == a and b == b):
                             out.append(
@@ -815,6 +828,15 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
         if recipe.stack_err and out is not None:  # 类别 × 系列：每行一个类别，按原表的行报
             n = len(values.rows)
             return {**out, "rows": n, "drawn": n, "groups": None, "n_min": None, "n_max": None}
+        if recipe.stack_xs and out is not None:
+            # 长表已经保留「有 X 无 Y」的断点，还要计入「有 Y 无 X」的测量；两格全空的只是补齐到同一列长。
+            idx = {c: i for i, c in enumerate(values.columns)}
+            pairs = [(idx[x], idx[y]) for x, y in zip(recipe.stack_xs, recipe.stack)]
+            out["rows"] += sum(
+                adf.parse_cell(row[j])[0] == "numeric" and adf.parse_cell(row[i])[0] != "numeric"
+                for i, j in pairs
+                for row in values.rows
+            )
         by = recipe.stack_x if recipe.stack_factors else None
         if by is not None and out is not None:  # 没写组别的行不进长表：它的测量值算进总数，不算画了
             at = values.columns.index(by)
@@ -831,7 +853,7 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
             skipped = unplotted_rows(values, recipe)
             idx = {c: i for i, c in enumerate(values.columns)}
             out["skipped_missing"], out["skipped_other"] = _skipped_split(values, skipped, idx)
-        return out
+        return _without_split(values, out)
     if values.large is not None or recipe.stack or _multi_y_trend(recipe):
         # 多个 y 的趋势图每条线各有各的有效值：不输出一个「第一条线的数」冒充整张图的依据，改走 `series_facts`
         return None
@@ -880,11 +902,19 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
         if cells:
             out["groups"] = len(cells)
             out["n_min"], out["n_max"] = min(cells.values()), max(cells.values())
+    out.update(_unit_facts(recipe, (r[idx[recipe.unit]] for r in usable) if recipe.unit else ()))
     if recipe.family in ("trend", "relationship") and recipe.x:
         out["x_values"] = len(
             {r[idx[recipe.x]].strip() for r in usable if r[idx[recipe.x]].strip()}
         )
-    return out
+    return _without_split(values, out)
+
+
+def _unit_facts(recipe: recipe_mod.FigureRecipe, cells) -> dict:
+    """均值与误差按个体算的图：是哪一列的几个个体（`units` / `unit_column`）。个体数与测量值个数是两回事，分开报（ADR 0178 修订 2026-12-26 二）；别的图没有这两项。"""
+    if not recipe.unit or all(layer.summary == "none" for layer in recipe.layers):
+        return {}
+    return {"units": len({c.strip() for c in cells if c.strip()}), "unit_column": recipe.unit}
 
 
 def _multi_y_trend(recipe: recipe_mod.FigureRecipe) -> bool:
@@ -895,6 +925,14 @@ def _multi_y_trend(recipe: recipe_mod.FigureRecipe) -> bool:
         and len(recipe.y) > 1
         and recipe.convention != "kaplan_meier"
     )
+
+
+def _without_split(values: adf.DataSummary, facts: dict) -> dict:
+    """有读表时就没进图的行时不分「缺值 / 不是数」两个原因（两样都不是）：界面只说总共几行未计入。"""
+    if values.unread_rows or recipe_mod.indexed_unread(values):
+        facts.pop("skipped_missing", None)
+        facts.pop("skipped_other", None)
+    return facts
 
 
 def _skipped_split(values: adf.DataSummary, skipped: list[dict], idx: dict) -> tuple[int, int]:
@@ -933,6 +971,7 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
     drawn = dict.fromkeys(ys, 0)
     gap = dict.fromkeys(ys, 0)
     eligible = any_ = all_ = 0
+    units: set[str] = set()
     for row in applied.rows:
         d = tpl.trend_data(
             applied.columns,
@@ -949,8 +988,9 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
             continue
         eligible += 1
         ok = 0
-        for (_p, _g, y, _u), (xs, vals) in d["series"].items():
+        for (_p, _g, y, u), (xs, vals) in d["series"].items():
             if vals[0] == vals[0]:
+                units.add(u)
                 ok += 1
                 n_valid[y] += 1
                 xs_of[y].add(xs[0])
@@ -973,7 +1013,7 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
     skipped_all = unplotted_rows(values, recipe)
     skipped = [r for r in skipped_all if r["reason"] != GROUP_NOT_SELECTED]
     missing_n, other_n = _skipped_split(values, skipped, idx)
-    return {
+    facts = {
         "rows": len(values.rows),
         "eligible_rows": eligible,
         "rows_any": any_,
@@ -982,7 +1022,9 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
         "skipped_other": other_n,
         **({"skipped_unselected": len(skipped_all) - len(skipped)} if recipe.keep_levels else {}),
         "series": series,
+        **_unit_facts(recipe, units),
     }
+    return _without_split(values, facts)
 
 
 def figure_style(style: dict) -> dict:
@@ -1013,6 +1055,33 @@ def dropped_entry(p: recipe_mod.Problem, roles: dict | None = None) -> dict:
             },
         }
     return {"reason_code": p.code}
+
+
+#: `ProposeError("propose_input_invalid", …)` 的细节：回答里点的列对不上读到的表，要重选
+NAMES_UNRESOLVED = "names_unresolved"
+
+
+def _check_neutral(values, ans: dict) -> None:
+    """读到的表里有拼出来的列名时，点名的列必须是它的列（原名或占位名）；占位名无论哪张表都一样。对不上不落回默认列。"""
+    if not (values.neutral_columns or values.neutral_cells):
+        return  # 普通表没有占位名：对不上的列照原来的处理
+    local = adf.local_names([values])
+    for key in ("x", "y", "group"):
+        got = ans.get(key)
+        for ref in [got] if isinstance(got, str) else list(got or ()):
+            if ref in ("none", "unsure") or ref in values.columns or ref in local:
+                continue
+            raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
+
+
+def _check_stale(values, said) -> None:
+    """换名之后还剩占位列名（别的表的、重启前发的）：同样让它重选，不当没说过。"""
+    if isinstance(said, str):
+        if said not in values.columns and re.search(r"· row \d|\bcondition \d", said):
+            raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
+    elif isinstance(said, (dict, list, tuple)):
+        for part in [*said, *said.values()] if isinstance(said, dict) else said:
+            _check_stale(values, part)
 
 
 def parse_answers(answers) -> dict:
@@ -1073,6 +1142,8 @@ def parse_answers(answers) -> dict:
                 continue
             if key == "wide" and val not in recipe_mod.WIDE_ANSWERS:
                 continue
+            if key == "sem" and val not in recipe_mod.SEM_ANSWERS:
+                continue
             if val is not None:
                 out[key] = val
     if "cells" in answers:
@@ -1113,6 +1184,8 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
         picks["replicates"] = answers["replicates"]
     if answers.get("wide") in recipe_mod.WIDE_ANSWERS:
         picks["wide"] = answers["wide"]
+    if answers.get("sem") in recipe_mod.SEM_ANSWERS:
+        picks["sem"] = answers["sem"]
     if design == "repeated":
         return recipe_mod.Confirmed(
             "repeated", answers.get("unit") if "unit" in answers else None
@@ -1157,6 +1230,54 @@ def unplotted_total(rows: list[dict]) -> int:
 
 
 def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
+    """`_unplotted_rows` 加上读表时就没进图的数字行（`outside_sections`，见 `DataSummary.unread_rows`）。"""
+    out = _short_pair_rows(values, recipe, _unplotted_rows(values, recipe))
+    if extra := _unread_pair_rows(values, recipe):  # 大表的 `out` 带着总数，没有要加的就原样交回
+        seen = {item["row"] for item in out}
+        out = out + [item for item in extra if item["row"] not in seen]
+    if values.unread_rows:
+        out = out + [
+            {"row": n, "column": "", "reason": OUTSIDE_SECTIONS} for n in values.unread_rows
+        ]
+    return out
+
+
+def _unread_pair_rows(values: adf.DataSummary, recipe) -> list[dict]:
+    """编号坐标表里配不成对、没画的纵轴列：有数的行照实报未计入。用户自己点了别的列时不报。"""
+    # 转成长表后 `y` 是合成的值列：点的是哪几列看 `stack`
+    used = set(recipe.stack or recipe.y)
+    if not used <= {y for _, y in recipe_mod.indexed_readable(values)}:
+        return []
+    at = [values.columns.index(c) for c in recipe_mod.indexed_unread(values)]
+    return [
+        {"row": values.row_number(n), "column": "", "reason": OUTSIDE_SECTIONS}
+        for n, row in enumerate(values.rows)
+        if any(recipe_mod.indexed_has_value(row[i]) for i in at)
+    ]
+
+
+def _short_pair_rows(values: adf.DataSummary, recipe, out: list[dict]) -> list[dict]:
+    """单独一对编号坐标：两格都空是这一对比别的对短，不是没画；只缺一格（空着或占位）的点照实计入。"""
+    x, ys = recipe.x, recipe.y
+    if recipe.stack_xs or len(ys) != 1 or not recipe_mod.indexed_named(values.columns):
+        return out
+    if (x, ys[0]) not in recipe_mod.indexed_readable(values):
+        return out
+    at = [values.columns.index(c) for c in (x, ys[0])]
+    have = {
+        values.row_number(n): sum(recipe_mod.indexed_has_value(row[i]) for i in at)
+        for n, row in enumerate(values.rows)
+    }
+    out = [item for item in out if have.get(item["row"]) != 0]
+    seen = {item["row"] for item in out}
+    return out + [
+        _unplotted(values, n, ys[0], "y_missing")
+        for n in range(len(values.rows))
+        if have[values.row_number(n)] == 1 and values.row_number(n) not in seen
+    ]
+
+
+def _unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
     """配方画不出来的行（`row` 是文件里的行号，表头算第 1 行，XLSX 是表内行号）。**脚本里每一处跳过一行的地方，这里都有对应的一条**
     （sciviz G-055「没画的观测要有计数和规则」；每行只记一个原因）：
 
@@ -1191,14 +1312,18 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
                 if y_ok and not x_ok:
                     out.append(_unplotted(values, n, xc, "x_not_a_value"))
                     break
-                if x_ok and not y_ok and recipe.family == "relationship":
+                # 编号坐标对只画点时看不出断口：缺纵坐标的也要数进去
+                hidden = recipe.family == "relationship" or (
+                    recipe.indexed_pairs and not any(t.mark == "line" for t in recipe.layers)
+                )
+                if x_ok and not y_ok and hidden:
                     why = "not_a_number" if y_kind == "text" else "y_missing"
                     out.append(_unplotted(values, n, yc, why))
                     break
         return out
     if recipe.stack_x is not None and recipe.family in ("trend", "relationship"):
         # 重复测量：原表里横轴不是值的那一行，几次重复一起没画（按原表的行报，不按长表报几遍）
-        return unplotted_rows(
+        return _unplotted_rows(
             values,
             replace(
                 recipe,
@@ -1249,11 +1374,12 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         (recipe.group, "group_empty"),
         (recipe.facet, "facet_empty"),
     ]
-    if recipe.family in ("trend", "paired"):
+    if recipe.family in ("comparison", "trend", "paired"):
         keys.append((recipe.unit, "unit_empty"))
     keys = [(c, why) for c, why in keys if c and c in idx]
     # 比较 / 分布（都走 `comparison_data`）与散点：一行一个点，纵轴没有数就没有这个点；折线的缺失是断开，不在此列
-    point_needs_y = recipe.family != "trend"
+    # 定量横轴上只画带误差的点，没有线能表示此处缺失，仍按点计数。
+    point_needs_y = recipe.family != "trend" or (recipe.why == "points_err" and len(recipe.y) == 1)
     covered = {c.column for c in recipe.cells}
     # 横轴列有处理规则时按**规则作用之后**的格子判：「取数字部分」取出了数的行画得出来，不算；「不画那几行」之后是空格，算没画
     applied = (
@@ -1280,11 +1406,26 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         if empty is not None:
             out.append(_unplotted(values, n, *empty))
             continue
+        if (
+            values.sections == "sparse_series"
+            and recipe.family == "trend"
+            and recipe.why == "scatter"
+        ):
+            # 一条曲线在这一行缺点，另一条仍有数，不算整行漏画。两条都没数时按来源行报一次。
+            if not any(adf.parse_cell(row[idx[c]])[0] == "numeric" for c in recipe.y):
+                out.append(_unplotted(values, n, recipe.y[0], "y_missing"))
+            continue
         for yi, y in enumerate((*recipe.y, *((recipe.color,) if recipe.color else ()))):
             if y in covered:
                 continue
             kind = adf.parse_cell(row[idx[y]])[0]
-            if kind == "text":
+            if kind == "text" or (
+                kind == "empty"
+                and (
+                    (values.sections == "depth_profile" and y == values.columns[1])
+                    or (values.sections == "station_profiles" and y == values.section_details[3])
+                )
+            ):
                 out.append(_unplotted(values, n, y, "not_a_number"))
                 break  # 每行只记一条：同一行多个 y 都是文字时记第一个，条数 = 行数（不是文字格数）
             elif kind != "numeric" and point_needs_y:
@@ -1772,7 +1913,14 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
     res = _with_asked_error(res, ans)
     # 看图目的：只重排（纯排列，不新增 / 不复活备选）；没点 `answers.purpose` 时是恒等，只多响应里的 `purpose` 一项
     # 没点时看那句话里有没有明说（目前只认「看分布」，`said_purpose`）；明说的与点选同一档
-    purpose = purpose_mod.resolve(res.items, ans.get("purpose") or purpose_mod.said_purpose(hint))
+    # 排前面的是哪几种画法可以来自线上内容（ADR 0257）；能动什么由 `usable_order` 把关
+    online = onlinecontent.recommend_order()
+    order = purpose_mod.usable_order(online[1]) if online else purpose_mod.BUILTIN_ORDER
+    purpose = purpose_mod.resolve(
+        res.items, ans.get("purpose") or purpose_mod.said_purpose(hint), order
+    )
+    if online and purpose.source == "user":
+        purpose = replace(purpose, order_rev=online[0])
     res = replace(res, items=purpose.items)
     # 话里明说热图 / 矩阵：热图排第一（ADR 0178 修订 2026-12-15），由那句话推出的看图目的不再把它挤下去（Codex #2963）；
     # 用户在界面上点选的目的更晚、更明确，仍按点选的排
@@ -1797,44 +1945,126 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
         if purpose.source == "user" and looked["matched"]:
             # 给了参考图之后又点了看图目的（前端加图时会去掉旧的目的）：目的更晚，按它排；第一张因此换了就不再说「按参考图画」
             first = res.items[0]
-            res = replace(res, items=purpose_mod.reorder(res.items, purpose.code))
+            res = replace(res, items=purpose_mod.reorder(res.items, purpose.code, order))
             if res.items[0] is not first:
                 looked = {**looked, "matched": False, "unmet": ["chart"]}
     return res, purpose, looked
 
 
-def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
+def _sem_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans, plain):
+    """名字有歧义的 SEM 列按另一种含义画的那一张：默认按测量值画时给「是标准误」；按标准误画着时（点出来的或话里说的）给「按测量值画」。
+    没有歧义 / 这种理解画不出来 = None。"""
+    picks = {k: v for k, v in picks.items() if k != "sem"}
+    if plain is not None:
+        profile, values = plain
+        # 话里说了要误差线时，「换回」必须带上 `sem=measure`，不然那句话又把它认回去
+        said = recipe_mod.said_sem_error(hint)
+        code, answers = "columns", {"sem": "measure"} if said else {}
+        # 主循环替这张图自动填的角色（按「SEM 是误差」填的）不带过来：点它时发出的只有用户自己给过的回答，
+        # 预览要和点完的结果同一套列
+        picks = {k: v for k, v in picks.items() if k not in _ROLE_KEYS or k in asked}
+        picks = picks | {"sem": "measure"}
+    else:
+        found = recipe_mod.ambiguous_sem_columns(values)
+        said = adf._mentioned(hint or "", values.columns)
+        if not found or any(c in said and mate in said for c, mate in found):
+            return None  # 话里点名了要画这两列
+        profile = recipe_mod.profile_with_sem_errors(profile, chosen)
+        values = recipe_mod.with_sem_errors(values)
+        code, answers = "sem_error", {"sem": "error"}
+        drop = ("y", "wide", "axes", "color")
+        picks = {k: v for k, v in picks.items() if k not in drop} | answers
+    alt = _settled(profile, chosen, values, confirmed, hint, picks, rules)
+    if alt is None:
+        return None
+    first = _as_asked(alt, ans, hint, profile, values)[0].items[0]
+    if (code == "sem_error" and first.recipe.err is None) or _recipe_key(first.recipe) in {
+        _recipe_key(c.recipe) for c in res.items if code == "columns"
+    }:
+        return None
+    return replace(first, reading=recipe_mod.Reading(code, answers))
+
+
+def _settled(profile, chosen, values, confirmed, hint, picks, rules):
+    """与出备选的主循环同一条路：问到哪个角色就取「不确定」，直到出备选；出不了 = None。"""
+    for _ in range(len(_ROLE_KEYS) + 1):
+        alt = recipe_mod.default_candidates(
+            profile,
+            table=chosen.path,
+            sheet=chosen.sheet,
+            confirmed=confirmed,
+            hint=hint,
+            values=values,
+            picks=picks,
+            cells=rules,
+        )
+        if not isinstance(alt, recipe_mod.NeedsChoice) or alt.unsure is None:
+            break
+        picks = {**picks, **confirmed_from(dict(alt.unsure.answer))[1]}
+    return alt if isinstance(alt, recipe_mod.Candidates) and alt.items else None
+
+
+def _with_other_reading(
+    res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans, plain=None
+):
+    """SEM 的含义（`_sem_reading`）排第二，其余的理解（`_with_role_readings`）照旧。"""
+    out = _with_role_readings(
+        res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans
+    )
+    if values.large is not None or not values.rows or rules:
+        return out
+    sem = _sem_reading(
+        res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans, plain
+    )
+    if sem is None:
+        return out
+    # 两张「换回默认」画的是同一件事，只留 SEM 的那张；同一张图已在备选里时以带说明的为准
+    key = _recipe_key(sem.recipe)
+    rest = [
+        c
+        for c in out.items[1:]
+        if _recipe_key(c.recipe) != key
+        and not (c.reading is not None and c.reading.code == sem.reading.code)
+    ]
+    return replace(out, items=(out.items[0], sem, *rest))
+
+
+def _with_role_readings(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
     """横轴 / 纵轴是规则猜的（`asked` = 调用方原本给的回答里没有 x / y / 分组 / 排布）时，把别的说得通的理解各画一张首选图，紧跟在推荐后面，
     `reading` 标明是哪一种（`READINGS`）与点它时该换成的回答。已经换成其中一种时反过来给一张规则默认的，好换回去。推荐的那一张不变。"""
+    if values.sections:
+        # 读表时已用表段、标题或统计量确定了列的含义。首列可能是实验条件，不能再自动拿它拟合其它列。
+        return res
     if values.large is not None or not values.rows or rules:
         return res
     top = res.items[0].recipe
+    if top.family == "matrix" and res.items[0].quantity is not None:
+        # 各指标已分别成图。按第一列另猜一张会把同一组的两个指标挑出来做回归。
+        return res
+    # 用户切换读法时保留换回默认的入口。只有自动猜测时，才按推荐本身的结构证据限制改派。
+    automatic = not any(k in asked for k in ("x", "y", "group", "wide", "x_measure"))
+    if automatic and (
+        recipe_mod.reading_axes_fixed(values, res.items[0])
+        or any(c.code == "scatter_identity" for c in res.items)
+    ):
+        return res
     keep = {k: v for k, v in picks.items() if k not in _ROLE_KEYS}
     found: list[tuple[str, dict, dict]] = []  # (哪一种, 点它时的回答, 出图用的 picks)
     first = recipe_mod.first_as_result(values, ())
     if asked.get("wide") == "groups" and recipe_mod.wide_groups(values):
         found.append(("columns", {}, {}))
-    elif (
-        recipe_mod.named_groups(values)
-        and not any(k in asked for k in ("x", "y", "group"))
-        and top.stack
-    ):  # 列名说自己是一个组，推荐就是「每列是一组」：反过来给一张按列选的，要明写横轴与纵轴（空回答会回到推荐）
-        cols = list(recipe_mod.named_groups(values) or ())  # 只在编号的列（`Mouse #`）不当横轴
-        by_col = {"x": cols[0], "y": cols[1:4]}
-        found.append(("columns", by_col, by_col))
-        if first is not None and recipe_mod.named_groups(values, unnamed=False) is None:
-            # 只是看不出横轴、名字没说自己是组：第一列仍可能是结果，这种理解照旧给一张
-            found.append(("first_result", {"y": first}, {"y": first}))
     elif first is not None and asked.get("y") == first:
         if not any(k in asked for k in ("x", "group", "wide")):
             # 换回规则默认的那一张：列名说自己是组的表，默认就是「每列是一组」
             found.append(("groups" if recipe_mod.named_groups(values) else "columns", {}, {}))
-    elif not any(k in asked for k in ("x", "y", "group", "wide", "x_measure")) and not (
-        # 规则其实有把握的两种：两列是同一个量的两次测量（已画 y = x 参照线）、纵轴配着现成的误差列
-        top.err is not None
-        or top.stack_factors  # 列名已经说清两列是同一个量的两个条件
-        or any(c.code == "scatter_identity" for c in res.items)
-    ):
+    elif automatic and top.stack and (cols := recipe_mod.named_groups(values)):
+        # 每列一组的表仍可按列选时，列出实际用的那几列；编号列不当横轴。
+        by_col = {"x": cols[0], "y": list(cols[1:4])}
+        found.append(("columns", by_col, by_col))
+        if first is not None and recipe_mod.named_groups(values, unnamed=False) is None:
+            # 只是看不出横轴、名字没说自己是组：第一列仍可能是结果，这种理解照旧给一张
+            found.append(("first_result", {"y": first}, {"y": first}))
+    elif automatic:
         if recipe_mod.groups_reading(values):
             found.append(("groups", {"wide": "groups"}, {"wide": "groups"}))
         if first is not None and first not in top.y:
@@ -1842,22 +2072,8 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
     seen = {_recipe_key(c.recipe) for c in res.items}
     extra = []
     for code, answers, other in found:
-        alt = None
-        for _ in range(len(_ROLE_KEYS) + 1):  # 与出备选的主循环同一条路：问到哪个角色就取「不确定」
-            alt = recipe_mod.default_candidates(
-                profile,
-                table=chosen.path,
-                sheet=chosen.sheet,
-                confirmed=confirmed,
-                hint=hint,
-                values=values,
-                picks={**keep, **other},
-                cells=rules,
-            )
-            if not isinstance(alt, recipe_mod.NeedsChoice) or alt.unsure is None:
-                break
-            other = {**other, **confirmed_from(dict(alt.unsure.answer))[1]}
-        if not isinstance(alt, recipe_mod.Candidates) or not alt.items:
+        alt = _settled(profile, chosen, values, confirmed, hint, {**keep, **other}, rules)
+        if alt is None:
             continue
         first_item = _as_asked(alt, ans, hint, profile, values)[0].items[0]
         key = _recipe_key(first_item.recipe)
@@ -1941,6 +2157,14 @@ def _read_merged(
 
 def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     r = item.recipe
+    bounds, lower = (
+        adf.bin_error_names(r.x, r.err) if r.convention == "binned_errors" else (None, None)
+    )
+    if r.convention == "qualified_errors":
+        lower = r.err.removesuffix(" +") + " -"
+    # 逐通道分格时，group 是转长表的内部列，界面只显示原始测量列及对应的格号。
+    panels = list(range(len(r.stack))) if r.channel_panels else list(r.panels)
+    pairs = r.indexed_pairs
     by = r.stack_x if r.stack_factors else None  # 两个条件 × 表里的分组列：那一列是组别，不是横轴
     return {
         "id": item.id,
@@ -1954,21 +2178,32 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "x": None if by else r.stack_x if r.stack else r.x,
             "y": list(r.stack or r.y),
             "group": by if r.stack else r.group,
-            "facet": r.facet,
+            "facet": None if r.channel_panels else r.facet,
             "unit": r.unit,
             "layers": [layer.to_dict() for layer in r.layers],
+            **({"bin_bounds": list(bounds)} if bounds else {}),
+            **({"pairs": [list(pair) for pair in pairs]} if pairs else {}),
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
-            **({"replicates": True} if r.stack_labels and not r.stack_err and not by else {}),
+            **(
+                {"replicates": True}
+                if r.stack_labels
+                and not r.stack_err
+                and not by
+                and not r.channel_panels
+                and not pairs
+                else {}
+            ),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
+            **({"panel_scales": list(r.panel_scales)} if r.panel_scales else {}),
             # 横过来画（名字在左、数值在横轴）：界面把数值列那一行写成「数值」
             **({"orient": r.orient} if r.orient == "h" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
             # 上下分格：与 `y` 等长，每列画在第几格（0 起、自上而下）；不分格的备选没有这一项
-            **({"panels": list(r.panels)} if r.panels else {}),
+            **({"panels": panels} if panels else {}),
             # 占比图（ADR 0178 修订 2026-12-15）：「整体」列 / 一根 100% 的柱；别的备选没有这两项
             **({"whole": r.whole} if r.whole is not None else {}),
             **({"one_whole": True} if r.one_whole else {}),
@@ -1992,6 +2227,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
         **({"error": error_of(r)} if error_of(r) is not None else {}),
         # 误差线从哪来（`column` 现成的误差列 / `computed` 用重复值算的）；取自列的另带列名与「列名自己说明了是哪一种」
         **({"error_source": error_source(r)} if error_source(r) is not None else {}),
+        **({"error_lower_column": lower} if lower else {}),
         **({"error_column": r.err} if isinstance(r.err, str) and not r.stack_err else {}),
         **({"error_columns": item.error_columns} if item.error_columns else {}),
         **({"error_stated": True} if item.error_stated else {}),
@@ -2296,6 +2532,7 @@ def _propose(
     understand=None,
     prepared: PreparedSource | None = None,
     region: str | None = None,
+    agent_names: set | None = None,
 ) -> dict:
     """出备选。返回三选一：`{"kind": "ask", question_code, options, unsure}` / `{"kind": "candidates", session, items, dropped}` /
     `{"kind": "nothing", reasons}`。数据读不了（文件夹不存在 / 不在项目内）抛 `DataSourceError`（app 转 400 + 稳定码）。
@@ -2393,6 +2630,8 @@ def _propose(
         with _LOCK:
             hit = _REQUESTS.get((project, client_request_id, digest))
         if hit is not None and (hit[2] is None or hit[2] in _SESSIONS):
+            if agent_names is not None:  # 缓存的回包不会再读表：名字跟回包一起存着
+                agent_names.update(hit[3])
             return hit[1]
 
     #: 「最近一次出图尝试记录」（ADR 0231）要的现场：读到的表与排第一的配方；循环里随读随记，`remember` 收口时一并交出
@@ -2409,7 +2648,14 @@ def _propose(
         _note_feedback(
             project, folder_rel_hint(), response, seen, prepared, tabs is not None, req_sig
         )
-        return _remember(project, client_request_id, response, session_id, digest)
+        named = adf.names_of(seen["values"]) if "values" in seen else set()
+        if agent_names is not None:
+            agent_names.update(named)
+        if session_id is not None:
+            with _LOCK:
+                if session_id in _SESSIONS:
+                    _SESSIONS[session_id].names = frozenset(named)
+        return _remember(project, client_request_id, response, session_id, digest, named)
 
     def folder_rel_hint() -> str:
         return seen.get("folder_rel") or folder or ""
@@ -2544,12 +2790,8 @@ def _propose(
             else [{"reason_code": "x_not_usable", "params": {"column": why[1], "why": why[0]}}]
         )
 
+    plain_reading = None  # 用户说明 SEM 是标准误之前的 `(概览, 数据)`：给「恢复初始选列」那一张用
     for _round in range(MAX_AUTO_ROUNDS if auto else 1):
-        confirmed, picks = confirmed_from(ans)
-        if "design" not in ans and recipe_mod.said_paired(user_text):
-            picks["said_paired"] = True
-        if file_group is not None and "group" not in picks:
-            picks["group"] = file_group
         chosen = recipe_mod.pick_table(profile, table, sheet, hint)
         if isinstance(chosen, recipe_mod.NeedsChoice):
             if auto and chosen.options:  # 懒模式：不问，用第一张（发现遍历的顺序）
@@ -2572,8 +2814,49 @@ def _propose(
             )
             values_key = (chosen.path, chosen.sheet)
             seen["chosen"], seen["values"], seen["folder_rel"] = chosen, values, folder_rel
+        if agent_names is not None:
+            # AI 按占位名点列：照实际读到的这张表换回本机列名。换不出来（指不清是哪张表的、这张表没有）就让它重选
+            agent_names.update(adf.names_of(values))  # 之后的报错也按它换名
+            _check_neutral(values, asked)  # 只核调用方给的；下面自动补的「不确定」不是列名
+            back = adf.local_names([values])
+            ans = adf.rename_text(ans, back)
+            asked = adf.rename_text(asked, back)
+            x_named, y_named = ans.get("x", x_named), ans.get("y", y_named)
+            x_named, y_named = adf.rename_text([x_named, y_named], back)
+            hint = adf.rename_text(hint, back)
+            # 点的列是占位名而读到的是普通表（那个名字是别的表的、或重启前发的）同样报错；普通表的那句话不拦
+            plain = not (values.neutral_columns or values.neutral_cells)
+            _check_stale(values, asked if plain else [asked, hint])
+            # `answers.cells` 按列名记规则（值是规则对象，上面的换名进不去）
+            rules = {
+                back.get(name, name): replace(rule, column=back.get(name, name))
+                for name, rule in rules.items()
+            }
+            if "cells" in ans:
+                ans["cells"] = dict(rules)
+        confirmed, picks = confirmed_from(ans)
+        if "design" not in ans and recipe_mod.said_paired(user_text):
+            picks["said_paired"] = True
+        if file_group is not None and "group" not in picks:
+            picks["group"] = file_group
         if "group_keep" in ans:
             _check_group_keep(ans, values)
+        # 话里说的只在给得出「按测量值画」那一张时照办（不是懒模式、合画、大表、带处理规则的给不出）；不是懒模式照旧问 `pick_sem`
+        said = (
+            "sem" not in ans
+            and auto
+            and merged is None
+            and not rules
+            and values.large is None
+            and recipe_mod.said_sem_error(hint)
+        )
+        if (said or ans.get("sem") == "error") and recipe_mod.ambiguous_sem_columns(values):
+            picks["sem"] = "error"
+            plain_reading = (profile, values)
+            profile = recipe_mod.profile_with_sem_errors(profile, chosen)
+            values = recipe_mod.with_sem_errors(values)
+            chosen = recipe_mod.pick_table(profile, chosen.path, chosen.sheet, hint)
+            seen["chosen"], seen["values"] = chosen, values
         if rules:
             bad = recipe_mod.check_cell_rules(list(rules.values()), chosen.summary, values)
             if bad:
@@ -2650,7 +2933,7 @@ def _propose(
     if auto and merged is None and res.items:
         # 放在按目的重排之后：另一种理解固定在第二张，不参与「为什么不是这张」
         res = _with_other_reading(
-            res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans
+            res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans, plain_reading
         )
     if ans.get("signif") and res.items:
         # 对不上这张图的那几处不放（换过列、换过排布）；排在选图与排序之后，标不标不影响推荐哪一张
@@ -2896,6 +3179,7 @@ def _propose(
         root=Path(root),
         lazy=auto,
         large=values.large is not None,
+        order_rev=purpose.order_rev if purpose is not None else None,
         style=style,
         prepared=(
             PreparedRef(
@@ -3100,11 +3384,17 @@ def _answers_digest(ans: dict) -> dict:
 
 
 def _remember(
-    project: str, rid: str | None, response: dict, session_id: str | None, digest: str
+    project: str,
+    rid: str | None,
+    response: dict,
+    session_id: str | None,
+    digest: str,
+    names: set,
 ) -> dict:
     if rid is not None:
         with _LOCK:
-            _REQUESTS[(project, rid, digest)] = (time.time(), response, session_id)
+            key = (project, rid, digest)
+            _REQUESTS[key] = (time.time(), response, session_id, frozenset(names))
     return response
 
 

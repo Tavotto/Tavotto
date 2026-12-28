@@ -220,8 +220,13 @@ def test_real_worker_and_playground_observe_all_occurrences_without_changing_cap
     desktop = desktop_build(project, "figure.py")
     browser = browser_load(SCRIPT, "figure.py", workspace)
     assert browser.get("ok"), browser
-    assert desktop["savefig_observations"] == browser["savefig_observations"]
-    report = desktop["savefig_observations"]
+    # 桌面在项目副本的脚本目录里跑（ADR 0255），相对路径落在项目里；浏览器仍是执行目录。其余逐字相同
+    seen, played = desktop["savefig_observations"], browser["savefig_observations"]
+    assert {r["destination"]["scope"] for r in seen["records"]} == {"project"}
+    for row in seen["records"]:
+        row["destination"]["scope"] = "execution"
+    assert seen == played
+    report = seen
     assert report["complete"] and report["observed_count"] == 3
     rows = report["records"]
     assert [r["figure_ordinal"] for r in rows] == [1, 1, 2]
@@ -257,7 +262,7 @@ def test_worker_keeps_paper_style_alias_separate_from_destination(tmp_path):
     report = desktop_build(tmp_path, "figure.py")["savefig_observations"]
     (row,) = report["records"]
     assert row["stem"] == "alias"
-    assert row["destination"] == {"scope": "execution", "path": "alias_final.pdf"}
+    assert row["destination"] == {"scope": "project", "path": "alias_final.pdf"}
 
 
 def test_absolute_capture_alias_is_not_disclosed(tmp_path):

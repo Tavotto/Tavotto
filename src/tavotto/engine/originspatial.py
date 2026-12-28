@@ -91,6 +91,7 @@ def camera(
     native_view,
     native_spatial_ticks=True,
     native_floor_axes=True,
+    native_floor_frames=True,
     titles=None,
     ordinate=None,
     grid=None,
@@ -304,6 +305,8 @@ def camera(
         )
         if scale and ordinate is not None:
             ordinate.update(scale, tick_size=tick_size)
+            if spatial_ticks:
+                ordinate["tick_length"] = spatial_ticks["length"]
         if grid_record and not (plot_index or xyz):
             # Each plane owns an enable bit and a separate suppress-grid bit.
             # Sections from the plane table keep their own depth and draw order.
@@ -337,6 +340,8 @@ def camera(
                         },
                     ),
                 )
+                if depth and grid_record.get("depth_unreadable"):
+                    opju.note_unread("axis_format")
                 if depth and "depth_color" in grid_record:
                     placement["depth_color"] = grid_record["depth_color"]
                 grid_record["pen"]["projection"] = placement
@@ -429,6 +434,9 @@ def camera(
             view.update(axis_edges=axis_edges, floor_plane="xy")
         if themes and floor and spatial_ticks:
             view["floor_axes"] = floor
+            if native_floor_frames:
+                # The plane's own enable bit, not its brush, draws its border.
+                floor["frame"] = bool(b[lengths_offset - 22] & 1)
         if (axis_edges or "floor_axes" in view) and native_spatial_ticks and spatial_ticks:
             # XY subdivisions follow their worksheet locators. The depth
             # count in the camera prefix belongs to the primary scale.
@@ -624,7 +632,7 @@ def _width_binding(x, y, axis, count):
     return (x, y, tuple(axis["xlim"]), tuple(axis["ylim"]), lengths, count)
 
 
-def add_intervals(curves, locations, ids, records, data, axis, use, add, remember):
+def add_intervals(curves, locations, ids, records, data, axis, use, add, remember, *, pens=True):
     """Two grouped XYZ plots share the footprint and brush of each vertical interval."""
     if len(curves) != 2 or [r[6] & 48 for r, *_ in curves] != [32, 16]:
         raise opju.OriginFormatError("Unresolved spatial interval pair")
@@ -648,12 +656,20 @@ def add_intervals(curves, locations, ids, records, data, axis, use, add, remembe
     fraction = opju.uint16(head, opju.COLUMN_HALF_WIDTH) / opju.SPATIAL_BAR_SPAN_STEPS
     if not 0 < fraction <= 1:
         raise opju.OriginFormatError("Unsupported spatial interval width")
+    # Both faces of an interval take the pen in the first plot's header.
+    style = dict(
+        facecolor=opju.color(head, 194),
+        edgecolor=opju.optional_color(head, 210),
+        linewidth=opju.uint16(head, 208) / 500,
+    )
+    if not pens:
+        style = dict(facecolor=style["facecolor"], edgecolor="none")
     add(
         "plot2",
         "bar",
         x,
         high,
-        dict(facecolor=opju.color(head, 194), edgecolor="none"),
+        style,
         baseline_column=low,
         bar_volume=_column_volume(y, head, width_fraction=fraction),
     )

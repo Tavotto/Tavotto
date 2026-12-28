@@ -613,19 +613,14 @@ describe('与 ArrangeSection 共用参照', () => {
     await mount(<ArrangeSection count={3} multi />)
     await select(['t1', 't2', 't3'])
     const inBar = () => multiBar()!.querySelector('[data-align-ref-picker]')!
-    // 属性页那边的参照是一个普通下拉（ui/Select，combobox），不是分段：
-    // 判它显示的当前值，改它要先打开再点选项（Radix 把选项 portal 到 body）
+    // 属性页那边是三枚图标的分段（2026-12-28），名字在可达名里
     const inPanel = () =>
-      mountEl.querySelector<HTMLElement>('[role="combobox"][aria-label="对齐到"]')!
+      mountEl.querySelector<HTMLElement>('[role="radiogroup"][aria-label="对齐到"]')!
+    const panelRadio = (name: string) => inPanel().querySelector<HTMLElement>(`[role="radio"][aria-label="${name}"]`)!
     await click(radio(inBar(), '画布'))
-    expect(inPanel().textContent).toContain('画布')
+    expect(panelRadio('画布').getAttribute('aria-checked')).toBe('true')
     expect(useArrangeStore.getState().alignRef).toBe('page')
-    await click(inPanel())
-    const option = [...document.body.querySelectorAll<HTMLElement>('[role="option"]')].find((o) =>
-      o.textContent?.includes('关键对象'),
-    )!
-    expect(option, '下拉没打开或没有「关键对象」这一项').toBeTruthy()
-    await click(option)
+    await click(panelRadio('关键对象'))
     expect(radio(inBar(), '关键对象').getAttribute('aria-checked')).toBe('true')
     // 参照切换不进历史、不动文档
     expect(past()).toHaveLength(0)

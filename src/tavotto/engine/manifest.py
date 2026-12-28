@@ -49,7 +49,7 @@ from matplotlib.offsetbox import AnchoredOffsetbox, AnnotationBbox, OffsetBox, T
 from matplotlib.patches import ConnectionPatch, FancyArrowPatch, Patch
 from matplotlib.path import Path
 from matplotlib.table import Table
-from matplotlib.text import Text
+from matplotlib.text import Annotation, Text
 from matplotlib.textpath import text_to_path
 from matplotlib.transforms import Bbox, IdentityTransform
 
@@ -164,6 +164,7 @@ from overrides import (
     alias_pure,
     annotation_arrow_display,
     annotation_arrow_owner,
+    annotation_fraction,
     annotation_text_draggable,
     artist_identity,
     aspect_text,
@@ -239,6 +240,7 @@ from tickmodel import (
     tick_minor_visible,
     tick_side_visible,
     ticklabel_memo,
+    uniform_tick_pad,
 )
 
 _SKIP_LABELS = ("_child", "_nolegend_")
@@ -401,6 +403,18 @@ def _register_figure_level(state: FigState, owner, prefix: str, counts: dict[str
             _register(state, gid, art, "artist", f"{type(art).__name__} {j + 1}")
     for k, sub in enumerate(getattr(owner, "subfigs", []) or []):
         _register_figure_level(state, sub, f"{prefix}.subfigs_{k}", counts)
+
+
+def _annotation_is_callout(text: Annotation) -> bool:
+    """有箭头、依赖数据或不能确认定位方式的注释不作可挪动的子图序号。"""
+    if text.arrow_patch is not None:
+        return True
+
+    target = text.anncoords
+    offset = isinstance(target, str) and target == "offset points"
+    return not (
+        annotation_fraction(text, text.xycoords) and (offset or annotation_fraction(text, target))
+    )
 
 
 def _depends_on(t, node) -> bool:
@@ -4357,7 +4371,17 @@ def _tick_fields(ts: TickSet) -> list[dict]:
         read = differ.get(f["prop"])
         if read is not None:
             _mark_mixed(f, _differ(read(t) for t in labels))
+        if f["prop"] == "fontsize" and (multiplier := _multiplier_pt(ts)) not in (None, f["value"]):
+            f["multiplier_pt"] = multiplier  # 只读：改这个字号会把它一起改成同一个数
     return fields
+
+
+def _multiplier_pt(ts: TickSet) -> float | None:
+    """轴端「×10⁴」那条字画着时的字号；没画就是 None。"""
+    text = getattr(ts.ax, ts.which + "axis").offsetText
+    if not text.get_visible() or not text.get_text():
+        return None
+    return round(float(text.get_fontsize()), 2)
 
 
 def _tick_field_list(ts: TickSet) -> list[dict]:
@@ -5304,6 +5328,171 @@ def canonical_digest(values) -> dict:
     }
 
 
+def _visible_pixels(count, extent, view):
+    """把可见区投回图像的行或列。轴和 extent 都可以是反向的。"""
+    a, b = extent
+    if a == b:
+        return slice(0, 0)
+    lo, hi = sorted((p - a) * count / (b - a) for p in view)
+    return slice(max(0, math.floor(lo)), max(0, min(count, math.ceil(hi))))
+
+
+def _detail_sample(n, limit):
+    import numpy as np  # noqa: PLC0415
+
+    ix = np.linspace(0, n - 1, min(n, limit), dtype=int)
+    if n >= 2 * limit - 1:
+        # 等间距恰好都是偶数时，棋盘会看起来只有一种颜色。错开部分内点。
+        ix[1:-1:3] += 1
+    return ix
+
+
+def _field_detail(artist):
+    """色图细节按可见色阶的局部变化估计。固定上限的稀疏采样，不复制原矩阵。"""
+    import numpy as np  # noqa: PLC0415
+
+    field = artist.get_array()
+    if not isinstance(field, np.ndarray) or field.dtype.kind not in "buif":
+        return None
+    if field.ndim == 1 and isinstance(artist, QuadMesh) and field.flags.c_contiguous:
+        # 旧版 Matplotlib 的 QuadMesh 可能把矩阵铺平保存。顶点着色时数量不对就不猜。
+        rows, cols = artist.get_coordinates().shape[:2]
+        if (rows - 1) * (cols - 1) == field.size:
+            field = field.reshape(rows - 1, cols - 1)
+    if field.ndim not in (2, 3) or not field.size:
+        return None
+    alpha = artist.get_alpha()
+    if isinstance(artist, AxesImage):
+        ax = artist.axes
+        if ax is None or artist.get_transform() is not ax.transData:
+            return None
+        left, right, bottom, top = artist.get_extent()
+        if artist.origin == "upper":
+            top, bottom = bottom, top
+        crop = (
+            _visible_pixels(field.shape[0], (bottom, top), ax.viewLim.intervaly),
+            _visible_pixels(field.shape[1], (left, right), ax.viewLim.intervalx),
+        )
+        field = field[crop]
+        if np.ndim(alpha) == 2:
+            alpha = alpha[crop]
+        if not field.size:
+            return None
+    h, w = field.shape[:2]
+    y = _detail_sample(h, 43)
+    x = _detail_sample(w, 47)
+    if field.ndim == 3 and field.shape[2] not in (3, 4):
+        return None
+    # 不去调用自定义归一化或调色板。已经完成自动缩放的标准色图按可见颜色比，
+    # 这样对数色标、离散色阶和掩膜也有意义。透明像素中的原始数值不参与。
+    if field.ndim == 2 and (
+        not type(artist.norm).__module__.startswith("matplotlib.")
+        or not type(artist.get_cmap()).__module__.startswith("matplotlib.")
+        or not artist.norm.scaled()
+    ):
+        return None
+    sample = artist.to_rgba(field[y[:, None], x])
+    opacity = sample[:, :, 3:]
+    if alpha is not None:
+        if np.ndim(alpha) == 0:
+            opacity = opacity * alpha
+        elif np.shape(alpha) == (h, w):
+            opacity = opacity * alpha[y[:, None], x, None]
+    sample = sample[:, :, :3] * opacity + (1 - opacity)
+    visible = None
+    if isinstance(artist, QuadMesh):
+        # 非均匀网格不能用行列序号代替坐标。只取入样格子的角点，避免复制整幅网格。
+        axis = artist.axes
+        coords = artist.get_coordinates()
+        if axis is None or artist.get_transform() is not axis.transData:
+            return None
+        if coords.shape[:2] != (h + 1, w + 1):
+            return None
+        points = np.stack([coords[y[:, None] + dy, x + dx] for dy in (0, 1) for dx in (0, 1)])
+        bounds = axis.viewLim.get_points()
+        visible = (
+            (points.max(axis=0) >= bounds.min(axis=0)) & (points.min(axis=0) <= bounds.max(axis=0))
+        ).all(axis=-1)
+        if not visible.any():
+            return None
+    # 同一条边跨过多少个通道只算一次。大面积渐变与高频条纹应分开。
+    edges = 0.0
+    for dim in (0, 1):
+        change = np.abs(np.diff(sample, axis=dim)) >= 0.075
+        changed = change.any(axis=-1)
+        if visible is not None:
+            changed &= visible[:-1] & visible[1:] if dim == 0 else visible[:, :-1] & visible[:, 1:]
+        edges += np.count_nonzero(changed) / sample.shape[1 - dim]
+    return 1 + sum(1 for limit in (0.5, 3, 8, 16) if edges >= limit)
+
+
+def _occupied_cells(axis, points):
+    """两种画点方式共用实际显示坐标。重叠散点、裁到图外的点不按条数抢版面。"""
+    import numpy as np  # noqa: PLC0415
+
+    x0, y0, w, h = axis.bbox.bounds
+    if w <= 0 or h <= 0:
+        return None
+    positions = (points - (x0, y0)) / (w, h)
+    inside = ((positions >= 0) & (positions <= 1)).all(axis=1)
+    bins = np.minimum((positions[inside] * 24).astype(int), 23)
+    cells = len(np.unique(bins[:, 0] * 24 + bins[:, 1]))
+    return 1 + sum(1 for limit in (6, 18, 48, 125) if cells >= limit)
+
+
+def _scatter_detail(artist):
+    import numpy as np  # noqa: PLC0415
+
+    axis = artist.axes
+    if axis is None or artist.get_offset_transform() is not axis.transData:
+        return None
+    offsets = artist.get_offsets()
+    if offsets is None or not len(offsets):
+        return None
+    indices = _detail_sample(len(offsets), 768)
+    offsets = offsets[indices]
+    points = np.ma.asarray(offsets, dtype=float).filled(np.nan)
+    colored = np.zeros(len(points), dtype=bool)
+    face = artist.get_facecolors()
+    if len(face):
+        colored |= face[indices % len(face), 3] > 0
+    edges = artist.get_edgecolors()
+    widths = artist.get_linewidths()
+    if len(edges) and len(widths):
+        lw = np.asarray(widths)[indices % len(widths)]
+        colored |= (edges[indices % len(edges), 3] > 0) & (lw > 0)
+    sizes = artist.get_sizes()
+    if len(sizes):
+        colored &= sizes[indices % len(sizes)] > 0
+    return _occupied_cells(axis, axis.transData.transform(points[colored]))
+
+
+def _layout_detail(artist, role, centers=None):
+    """只读的排版依据。几何退回外框的大点云、没有路径的位图不以文件大小判断。"""
+    try:
+        if not artist.get_visible():
+            return None
+        if role == "scatter" and isinstance(artist, PathCollection):
+            return _scatter_detail(artist)
+        if centers is not None and artist.axes is not None:
+            if not (
+                _stroke_paints(artist, artist.get_markerfacecolor())
+                or _stroke_paints(artist, artist.get_markerfacecoloralt())
+                or (
+                    artist.get_markeredgewidth() > 0
+                    and _stroke_paints(artist, artist.get_markeredgecolor())
+                )
+            ):
+                return 1
+            return _occupied_cells(artist.axes, centers[_detail_sample(len(centers), 768)])
+        if isinstance(artist, (AxesImage, QuadMesh)):
+            return _field_detail(artist)
+    except Exception:
+        # 不为缺少可选的细节测量中断绘制。自定义 artist / 变换仍按原有外框处理。
+        return None
+    return None
+
+
 def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
     """这个元素的**数据**由哪几块数组构成；不是数据类元素回 None（不出字段）。
 
@@ -6051,9 +6240,11 @@ def _text_ink_extent(t: Text, bb, renderer, *, pdf_text=False):
     `bb` 是 artist 自己量的那一个：注释在 `annotation_clip` 下不画时它回 `Bbox.unit()`
     等不可用的框，这种情况原样交回，不另作主张。
     """
-    from matplotlib.text import Annotation
     from matplotlib.transforms import Bbox
 
+    # 躺在底面上的字自己量的就是投影后的全部墨迹（含底框）；下面两步按平面排版算，套上去就偏了。
+    if getattr(t, "tavotto_projected", False):
+        return bb
     if isinstance(t, Annotation):
         if t.arrow_patch is None or not t.get_visible() or not t._check_xy(renderer):  # noqa: SLF001
             base = bb
@@ -7101,6 +7292,68 @@ def measure_data_points(state: FigState, requests: list) -> list[dict]:
     return out
 
 
+def _spanning_peers(
+    ax, state: FigState, registered: dict[int, str], axes: list, slots: dict
+) -> dict[str, list[str]]:
+    """按脚本分配的格子认邻轴。绘图区可能因等比例而远小于格子本身。"""
+
+    def slot(a):
+        if id(a) not in slots:
+            try:
+                spec = a.get_subplotspec()
+                if spec is not None:
+                    slots[id(a)] = (
+                        spec.get_gridspec(),
+                        (
+                            spec.colspan.start,
+                            spec.rowspan.start,
+                            spec.colspan.stop,
+                            spec.rowspan.stop,
+                        ),
+                    )
+                elif a.get_axes_locator() is None:
+                    # add_axes 没有网格，以脚本原本分给它的范围为准。位置覆盖后
+                    # 当前 original 已是缩过的框，撤销备份才是脚本的 original。
+                    saved = state.originals.get((registered[id(a)], "position"))
+                    x, y, w, h = (
+                        saved if saved is not None else a.get_position(original=True).bounds
+                    )
+                    slots[id(a)] = (None, (x, y, x + w, y + h))
+                else:
+                    slots[id(a)] = (None, None)
+            except Exception:  # noqa: BLE001 — 第三方投影或老版本没有网格信息，退回实测框
+                slots[id(a)] = (None, None)
+        return slots[id(a)]
+
+    out = {}
+    if len(axes) < 3:
+        return out
+    grid, rect = slot(ax)
+    if rect is None:
+        return out
+    for i, key in enumerate(("col_peers", "row_peers")):
+        if grid is not None and rect[i + 2] - rect[i] < 2:
+            continue
+        j = 1 - i
+        peers = {}
+        for other in axes:
+            if other is ax or id(other) not in registered or other.figure is not ax.figure:
+                continue
+            other_grid, r = slot(other)
+            if r is None or other_grid is not grid:
+                continue
+            if r[j] < rect[j + 2] - 1e-6 and r[j + 2] > rect[j] + 1e-6:
+                continue
+            if rect[i] - 1e-6 <= r[i] and r[i + 2] <= rect[i + 2] + 1e-6:
+                peers[registered[id(other)]] = r
+        if (
+            len(peers) > 1
+            and min(r[i + 2] for r in peers.values()) <= max(r[i] for r in peers.values()) + 1e-6
+        ):
+            out[key] = list(peers)
+    return out
+
+
 def build_manifest(state: FigState, stem: str, *, timings: dict | None = None) -> dict:
     """准备布局并测量一份 manifest（`overrides.ticklabel_memo` 只包本次测量）。
 
@@ -7266,6 +7519,101 @@ def _text_data_coordinates(text, axes, width, height):
     return result
 
 
+def _projected_tick_widths(state: FigState, axes: dict) -> dict:
+    """只记录已生效的三维主刻度线宽。不调用 locator，不改变已绘制的刻度。"""
+    widths = {}
+    for gid, prop in state.applied:
+        if prop != "width" or gid.partition(".")[0] not in axes:
+            continue
+        ticks = state.index.get(gid)
+        if not isinstance(ticks, TickSet) or ticks.ax.name != "3d":
+            continue
+        try:
+            axis = getattr(ticks.ax, ticks.which + "axis")
+            width = float(axis.get_tick_params(which="major").get("width"))
+            if not 0 < width < math.inf or not axis.majorTicks:
+                continue
+            if any(
+                not getattr(effect, "_tavotto_tick_width", False)
+                for tick in axis.majorTicks
+                for effect in tick.tick1line.get_path_effects()
+            ):
+                continue
+        except Exception:  # noqa: BLE001 -- 自定义轴读不到线宽时只留下这一条，不牵连整套排版。
+            continue
+        widths[gid] = width
+    return widths
+
+
+def _script_layout(state: FigState) -> dict | None:
+    """已同时调整图幅和子图的图，记录重画所需的原生坐标（ADR 0171 / 0098）。
+
+    这次 draw 之后，图幅里的分数已经换算成每个轴所属的 Figure / SubFigure 里的
+    数字。拿 set_position 接受的原框，不取等比例轴在框内缩过一次的可见范围。
+    不再画一遍，不根据四舍五入后的屏幕框反推，脚本端也不复刻引擎的坐标换算。
+    """
+    applied = state.applied
+    if ("figure", "size_mm") not in applied:
+        return None
+    positions = [gid for gid, prop in applied if prop == "position"]
+    if not positions or any(prop in ("frame", "orientation", "extend") for _, prop in applied):
+        return None
+    fig = state.fig
+    if pathgeom.frame_suppressed(fig) or pathgeom.frame_unavailable(fig):
+        return None
+    try:
+        from matplotlib.layout_engine import (
+            ConstrainedLayoutEngine,
+            PlaceHolderLayoutEngine,
+            TightLayoutEngine,
+        )
+
+        engine = fig.get_layout_engine()
+        automatic = engine is not None and not isinstance(engine, PlaceHolderLayoutEngine)
+        if automatic and not isinstance(engine, (ConstrainedLayoutEngine, TightLayoutEngine)):
+            return None
+        axes = {}
+        bars = []
+        extended = []
+        for gid in positions:
+            ax = state.index.get(gid)
+            if not isinstance(ax, Axes) or (automatic and ax.figure is not fig):
+                return None
+            cb = state.index.get(gid + ".colorbar")
+            if isinstance(cb, ColorbarProxy):
+                # 嵌套色条还要解开专属定位器里的原定位器，没有公开的写法。
+                if "_mm_locator0" in vars(ax):
+                    return None
+                bars.append(gid)
+                if cb.cb.extend != "neither":
+                    if ax.get_axes_locator() is None:
+                        return None
+                    extended.append(gid)
+            bounds = [float(v) for v in ax.get_position(original=True).bounds]
+            if not all(map(math.isfinite, bounds)) or min(bounds[2:]) <= 0:
+                return None
+            axes[gid] = bounds
+        if automatic:
+            # 常驻 tight / constrained 会在下一次 savefig 改回去。只有所有主轴
+            # 都已有明确落点时才能停下排版，不能顺带冻结没有编辑的轴。
+            # 插图、次坐标轴与寄生轴由宿主轴带动，不需要独立指定位置。
+            all_axes, children, parasites = ordered_axes(fig)
+            pinned = {id(state.index[gid]) for gid in axes}
+            if {id(ax) for ax in all_axes} - children - parasites - pinned:
+                return None
+        size = pathgeom.figsize_inches(fig)
+        if not all(math.isfinite(v) and v > 0 for v in size):
+            return None
+        layout = {"figsize_in": list(size), "axes": axes, "colorbars": bars, "freeze": automatic}
+        if extended:
+            layout["extended_colorbars"] = extended
+        if widths := _projected_tick_widths(state, axes):
+            layout["projected_widths"] = widths
+        return layout
+    except Exception:  # noqa: BLE001 -- 自定义轴缺少原框也不能拖垮预览；此时不向脚本写出几何。
+        return None
+
+
 @_measure_font_cache()
 def _measure_manifest(
     state: FigState, stem: str, arm, fig, renderer, min_hit=_MIN_HIT_PX, vector_metrics=True
@@ -7327,6 +7675,8 @@ def _measure_manifest(
     #: 一张都造不出来，硬造一个也不代表用户会遇到。所以它靠的是结构上的
     #: 正确（从界面拿到的那张表反查），不是靠一条断言。改动这里的人别指望
     #: 测试会拦你。
+    slots: dict = {}
+    slot_axes = None
     gid_by_artist_id: dict[int, str] = {}
     element_by_gid: dict[str, dict] = {}
     for el in state.elements:
@@ -7345,6 +7695,7 @@ def _measure_manifest(
         state.pristine_fields = pristine_fields
 
     fingerprint_budget = [FINGERPRINT_BUDGET]
+    detail_budget = 24
     #: V-001 的计数配额：与指纹同一个上限、另一份计数器（见 `scale_domain`）
     scale_domain_budget = [FINGERPRINT_BUDGET]
     #: V-002 的计数配额：同一个上限、第三份计数器（见 `bar_baseline`）
@@ -7424,6 +7775,10 @@ def _measure_manifest(
         fingerprint = data_fingerprint(artist, fingerprint_budget)
         if fingerprint is not None:
             entry["data_fingerprint"] = fingerprint
+        if detail_budget and (el["role"] == "scatter" or isinstance(artist, (AxesImage, QuadMesh))):
+            detail_budget -= 1
+            if (detail := _layout_detail(artist, el["role"])) is not None:
+                entry["layout_detail"] = int(detail)
         # 文字类元素的显示名跟着**当前**文字走：登记名是 build 那一刻的快照，
         # 改过字（或色条翻转把标签搬了家）之后它就成了旧内容，元素树里对不上
         if el["role"] in ("title", "axis_label", "text", "legend_text"):
@@ -7484,6 +7839,24 @@ def _measure_manifest(
             # 同步不出 `position` 字段，两处必须一致，否则前端会拿着一个
             # 后端根本不认的 prop 发 override。
             entry["resizable"] = not el.get("position_locked", False)
+            # 一组共享刻度的轴需要保留作者定义的同行、同列关系。
+            if el["role"] == "axes" and any(
+                len(group.get_siblings(artist)) > 1
+                for group in (artist.get_shared_x_axes(), artist.get_shared_y_axes())
+            ):
+                entry["layout_shared_scale"] = True
+            if el["role"] == "axes3d" or any(
+                f.get("prop") == "aspect" and f.get("value") not in (None, "auto")
+                for f in entry["editable"]
+            ):
+                if slot_axes is None:
+                    axes, children, parasites = ordered_axes(fig)
+                    # 归属父图的轴不单独参与分格。
+                    slot_axes = [
+                        a for a in axes if id(a) not in children and id(a) not in parasites
+                    ]
+                if artist in slot_axes:
+                    entry.update(_spanning_peers(artist, state, gid_by_artist_id, slot_axes, slots))
             # 能力被挡掉时**说得出为什么**（`detect → guard → reason → issue → 修`）。
             # 没有这一环，用户看到的就是「位置那一栏凭空没有了」，而拖动、对齐、
             # 成组缩放也一起静默失灵——比不支持更难排查。渲染出口在
@@ -7595,6 +7968,8 @@ def _measure_manifest(
                     "axes_gid": host,
                     "axis": getattr(axis, "_tavotto_tick_dimension", artist.which),
                 }
+            if (pad := uniform_tick_pad(artist)) is not None:
+                entry["tick_pad_pt"] = pad
             projected = artist.projected_labels
             boxes = []
             for t in () if projected else artist.labels:
@@ -7859,7 +8234,14 @@ def _measure_manifest(
         # `collection` / `linecoll`（等值线、hlines / vlines 的线组）也描真实
         # 路径：它们的 bbox 常常就是整个子图，会把底下热力图 / 位图的点击偷走。
         if el["role"] in ("line", "fill", "patch", "scatter", "collection", "linecoll"):
-            geom = pathgeom.element_geometry(artist, W, H, budget)
+            # 无连线的点图即使超出可点击轮廓上限，仍有可供排版估计的中心点。
+            # 复用同一轮变换结果，不再采集一遍长序列。只把档位写进清单。
+            centers = [] if detail_budget and el["role"] == "line" else None
+            geom = pathgeom.element_geometry(artist, W, H, budget, marker_centers=centers)
+            if centers:
+                detail_budget -= 1
+                if (detail := _layout_detail(artist, "line", centers.pop())) is not None:
+                    entry["layout_detail"] = int(detail)
             if geom is not None:
                 entry["geometry"] = geom
             # 线 / 散点序列的首个 / 末个数据点（Agent 锚点 first / last 用；不从抽稀后的 geometry 反推）
@@ -8031,6 +8413,9 @@ def _measure_manifest(
                     if data_axes is not None:
                         entry["data_coordinates"] = _text_data_coordinates(artist, data_axes, W, H)
                         drag_prop = "pos_data"
+                    elif isinstance(artist, Annotation):
+                        if _annotation_is_callout(artist):
+                            entry["is_callout"] = True
                     elif (
                         el["role"] == "text"
                         and type(artist) is Text
@@ -8073,10 +8458,18 @@ def _measure_manifest(
                     raise ValueError("anchor 不是有限值")
                 entry["anchor"] = anchor
                 entry["drag_prop"] = drag_prop
+                if getattr(artist, "places_from_middle", False):
+                    entry["anchor_follows_lines"] = True
                 # 脚本把轴标题推得比默认（4 pt）远：报事实，不进 `editable`（界面不多一个框），排版缩图时用
                 pad_axis = getattr(artist, "_mm_pad_axis", None)
                 if pad_axis is not None and float(pad_axis.labelpad) > 4.0:
                     entry["labelpad_pt"] = round(float(pad_axis.labelpad), 3)
+                # 只对自动定位的二维轴标题记录实测间距。手摆的标题不能
+                # 通过改变 labelpad 取回空间。此处不取整，以免误认自定间距。
+                if pad_axis is not None and getattr(pad_axis, "_autolabelpos", None) is True:
+                    distance = float(pad_axis.labelpad)
+                    if math.isfinite(distance):
+                        entry["auto_labelpad_pt"] = distance
                 # 整张图共用的轴标题 / 总标题（`fig.supxlabel` 等）：是谁就写谁，排版不必从位置猜它管哪几个子图
                 for kind in ("suptitle", "supxlabel", "supylabel"):
                     if artist is getattr(state.fig, f"_{kind}", None):
@@ -8185,6 +8578,9 @@ def _measure_manifest(
         "font_fallback_tail": list(fallback_tail()),
     }
     frame = pathgeom.frame_report(fig)
+    layout = _script_layout(state)
+    if layout is not None:
+        out["script_layout"] = layout
     if frame is not None:
         # 加字段协议：老前端原样忽略；没有 frame 的图不出现这个键（ADR 0098）
         out["frame"] = frame

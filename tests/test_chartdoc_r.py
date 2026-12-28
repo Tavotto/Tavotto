@@ -894,6 +894,11 @@ def test_object_names_show_a_dollar_without_its_backslash(tmp_path):
 
 @pytest.mark.skipif(not svg_mutants.rasterizer(), reason="没有 rsvg-convert，无法判断看不看得出")
 def test_the_picture_check_reports_every_change_one_can_see(tmp_path):
+    """逐个改动画面上的图形，看得出的改动都要被存出前的画面核对报出来。
+
+    “看得出”指平滑边缘与关掉抗锯齿（crispEdges）两种渲染下像素都有差别：只在一种渲染下出现的，
+    是相邻色块之间的半像素接缝或取整误差，不算改动。
+    """
     source = _script(
         tmp_path,
         ' + theme_bw() + labs(title = "A title", subtitle = "two\\nlines")'

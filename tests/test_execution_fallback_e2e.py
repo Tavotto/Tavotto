@@ -17,6 +17,8 @@ import json
 import time
 from pathlib import Path
 
+import pytest
+
 from support import foundation_app as fa, nativekit
 from tavotto.engine import execpolicy
 
@@ -131,6 +133,7 @@ def _runs(log: Path) -> int:
     return len(log.read_text(encoding="utf-8")) if log.exists() else 0
 
 
+@pytest.mark.no_project_copy
 def test_blocked_replace_falls_back_to_native_in_the_same_session_and_runs_twice(tmp_path):
     proj, log = _project(tmp_path, REPLACE_SCRIPT)
     with sidecar_app(proj, tmp_path / "work", env_overrides=ENV) as app:
@@ -196,6 +199,7 @@ def test_a_missing_package_does_not_fall_back(tmp_path):
         assert _native_sessions(app, proj) == []
 
 
+@pytest.mark.no_project_copy
 def test_a_safe_only_project_is_respected(tmp_path, monkeypatch):
     proj, log = _project(tmp_path, REPLACE_SCRIPT)
     work = tmp_path / "work"
@@ -213,6 +217,7 @@ def test_a_safe_only_project_is_respected(tmp_path, monkeypatch):
         assert not (proj / "cache.csv").exists(), "safe 的守卫仍然护着真实图库"
 
 
+@pytest.mark.no_project_copy
 def test_the_kill_switch_disables_the_fallback(tmp_path):
     proj, log = _project(tmp_path, REPLACE_SCRIPT)
     with sidecar_app(
@@ -248,6 +253,7 @@ def test_cancel_before_the_fallback_starts_no_native_run(tmp_path):
         assert _native_sessions(app, proj) == [], "取消之后不应再起 native"
 
 
+@pytest.mark.no_project_copy
 def test_a_browser_mode_service_never_falls_back_to_native(tmp_path):
     """反例：同一份脚本、同一个会话端点，但服务是浏览器模式（本机凭据头认证，不是桌面窗口）：safe 的限制照旧如实报告，
     一个 native 进程都不起、脚本只执行 1 次、历史里写明为什么没回退。"""

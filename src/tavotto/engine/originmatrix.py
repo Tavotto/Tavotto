@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from . import chartmodel, opju, originmarks, originoperation, originscaleaxis, origintext
 from .opju import OriginFormatError
-from .patchspec import make_patch
+from .patchspec import SourcePatch, make_patch
 
 # The version and record size belong to the tagged level-table header.
 _LEVEL_TABLE = re.compile(rb"\x76\x11\x11\x11[\x04\x06]\x00\x01\x00\x60\x00\x00\x00")
@@ -532,16 +532,17 @@ def restore_matrix_frame(axis, native, previous, edits, defaults):
         mirror = far if pen["source"] == "near" else near
         prop = "spine_" + mirror
         if live.get(prop) == old.get(prop) != current[prop]:
-            extra.append(make_patch("axes_0", prop, current[prop]))
+            extra.append(SourcePatch(make_patch("axes_0", prop, current[prop])))
         for attr in ("linewidth", "color"):
             partners = [f"spine_{side}_{attr}" for side in (near, far)]
             if all(k in current for k in partners):
-                value = current[partners[0]]
+                value, patch = current[partners[0]], SourcePatch
                 for k, v in live.items():
                     if k in partners and v != old.get(k):
-                        value = v
+                        # The user's pen wins, so both strokes are now an edit.
+                        value, patch = v, dict
                 extra.extend(
-                    make_patch("axes_0", k, value) for k in partners if live.get(k) != value
+                    patch(make_patch("axes_0", k, value)) for k in partners if live.get(k) != value
                 )
     return extra
 

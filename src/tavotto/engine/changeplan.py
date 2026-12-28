@@ -44,8 +44,11 @@ from . import (
     answerchecks,
     answerfacts,
     config,
+    drawdetail,
     drawhost,
     drawlinks,
+    drawstyle,
+    drawtone,
     figure_facts as facts_mod,
     figureverify,
     interference,
@@ -1678,7 +1681,7 @@ def validate_proposal(
         out["reply"] = reply
     if todos:
         out["todos"] = todos
-    return out
+    return complete_tick_modes(out, manifest)
 
 
 def preset_proposal(
@@ -2074,6 +2077,42 @@ def require_log_lower_limits(proposal: dict, manifest: object) -> dict:
     return {**proposal, "groups": groups, "unhandled": unhandled}
 
 
+def complete_tick_modes(proposal: dict, manifest: object) -> dict:
+    """模型只给了刻度间隔 / 位置时，把对应的模式补进同一组（`patchspec.complete_tick_modes`）。
+
+    补上的那一条带 `switch`：脚本自己用定间隔刻度器时元素表读到的模式已经是 `step`，改前改后一样，
+    但没有这条 override 引擎仍按没开处理，不能当「没生效」丢掉。模型同时给了矛盾的模式时，那个值记
+    `no_effect`，不冒充改好了。"""
+    by_gid = _by_gid(manifest)
+    given = [c for g in proposal["groups"] for c in g["changes"]]
+    _, added, conflicts = patchspec.complete_tick_modes(
+        given, lambda gid: _fields(by_gid.get(gid) or {}).keys()
+    )
+    if not added and not conflicts:
+        return proposal
+    dead = {(c["gid"], c["prop"]) for c in conflicts}
+    unhandled = list(proposal["unhandled"])
+    groups = []
+    for g in proposal["groups"]:
+        changes = []
+        for c in g["changes"]:
+            key = c["gid"], c["prop"]
+            if key in dead:
+                item = {"comment_id": g["comment_id"], "reason": "no_effect"}
+                if item not in unhandled:
+                    unhandled.append(item)
+                continue
+            changes.append(c)
+            changes += [
+                {"gid": a["gid"], "prop": a["prop"], "value": a["value"], "switch": True}
+                for a in added
+                if a["gid"] == c["gid"] and patchspec.tick_switch(c["prop"]) == a["prop"]
+            ]
+        if changes:
+            groups.append({**g, "changes": changes})
+    return {**proposal, "groups": groups, "unhandled": unhandled}
+
+
 # --------------------------------------------------------------------------- 改图联动（ADR 0219 §五）
 #: 改了这几个属性的系列，按关系把联动项列进同一组：系列属性 → (图例示意的属性, 误差线的属性)
 _LINK_PROPS = {
@@ -2398,10 +2437,12 @@ def effective_changes(
                 after = ch["value"]  # 元素没了（隐藏 / 清空文字）：这是唯一的事实
             else:
                 has_a, after = _value_of(a_el, prop)
-                if not has_a or same_value(before, after):
+                if not has_a or (same_value(before, after) and not ch.get("switch")):
                     dead = dead or link is None
                     continue
             row = {"target_gid": gid, "prop": prop, "before": before, "after": after}
+            if ch.get("switch"):
+                row["switch"] = True
             if link is not None:
                 row["link"] = dict(link)
                 linked.append((row, ch))
@@ -3325,6 +3366,7 @@ def carried_groups(plan: dict, proposal: dict) -> list[dict]:
                 "prop": c["prop"],
                 "value": c["patch"]["value"],
                 **({"auto": c["auto"]} if c.get("auto") else {}),
+                **({"switch": True} if c.get("switch") else {}),
                 # 联动行（ADR 0219 §五）带着 link 过去：新一版里仍是可取消的子行，默认勾选照旧
                 **({"link": dict(c["link"])} if isinstance(c.get("link"), dict) else {}),
             }
@@ -4209,10 +4251,45 @@ def ask_vector_edits(
         ),
         None,
     )
+    request = None
+    if whole and broken is not None and "data-detail" in str(broken["op"].get("svg") or ""):
+        # 读不出续画清单（写法含糊、超限、还夹带别的操作）就当普通的坏稿，走下面原有的修补轮
+        if not out["ops"] and not any(u is not broken and u.get("op") for u in out["unhandled"]):
+            try:
+                request = drawdetail.read(str(broken["op"]["svg"]), svgdraw.detail_source)
+            except ValueError as exc:
+                LOG.info("续画清单读不出来，改走修补: %s", exc)
+    if request is not None:
+        _stop_if(stopped)
+        try:
+            completed = _structured(
+                svgdraw.revise_parts_system(canvas.get("page")),
+                request.prompt(instruction),
+                lambda answer: drawdetail.complete(request, answer, svgdraw.detail_source),
+                selection,
+                max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+                timeout_s=VECTOR_TIMEOUT_S,
+            )
+            _stop_if(stopped)
+            final = validate({"ops": [{"op": "draw_svg", "svg": completed["svg"]}]})
+            if _draw_op(final) is None:
+                raise PlanFailure("change_plan_model_failed", "incomplete drawing")
+        except PlanFailure as exc:
+            _stop_if(stopped)
+            # 首稿用户已经付过费：画得成一张图就交首稿并说明缺哪几处，画不成才报失败（可重试）
+            draft = _first_draft(request, canvas, validate)
+            if draft is None:
+                raise
+            LOG.info("补画那次没有回来，用首稿: %s", exc.code)
+            draft["unhandled"].extend(u for u in out["unhandled"] if u is not broken)
+            return draft
+        final["unhandled"].extend(u for u in out["unhandled"] if u is not broken)
+        return {**final, "drawing": completed}
+
     if whole and broken is not None:
         # 整段 SVG 读不进来（多半是一处标签没写好）：只请它改那一处，不整张重画
         _stop_if(stopped)
-        svg = _edited_svg(
+        svg, _ = _edited_svg(
             str(broken["op"].get("svg") or ""),
             instruction,
             canvas,
@@ -4251,6 +4328,28 @@ def ask_vector_edits(
     return out
 
 
+def _first_draft(request, canvas: dict, validate: Callable[[dict], dict]) -> dict | None:
+    """补画没回来时，首稿能不能独立成图：有实物、关系两端不落在空组上。能则回方案（带缺哪几处），不能回 None。"""
+    svg = request.draft()
+    pending = [p.name for p in request.parts]
+    ends = {
+        drawdetail.same_name(link[k])
+        for link in svgdraw.links(svg, canvas.get("page"))
+        for k in ("from", "to")
+        if link[k]
+    }
+    # 关系的某一端是空的（它自己待画，或里面只引用了待画的部件）：箭头指向空处，首稿不能当成稿
+    if drawdetail.hollow(svg, ends, svgdraw.detail_source):
+        return None
+    final = validate({"ops": [{"op": "draw_svg", "svg": svg}]})
+    if _draw_op(final) is None:
+        return None
+    if all(o["type"] == "text" for o in svgdraw.to_objects(svg, canvas.get("page"))):
+        return None
+    final["unhandled"].append(drawdetail.missing_note(pending))
+    return {**final, "drawing": {"svg": svg, "missing": pending}}
+
+
 def _draw_op(proposal: dict) -> dict | None:
     """回包里收下的那条 `draw_svg`；没有 = None。"""
     return next((op for op in proposal.get("ops") or [] if op.get("op") == "draw_svg"), None)
@@ -4279,23 +4378,32 @@ def _edited_svg(
     selection: dict | None,
     images: list | None = None,
     images_sent: list | None = None,
-) -> str:
-    """请模型逐处修改它写的那段 SVG（`svgdraw.revise_system`）→ 改后的整段；没有要改的就是原样。"""
+    *,
+    review: list[dict] | None = None,
+) -> tuple[str, dict[int, bool]]:
+    """返回改后的整段 SVG 以及审图时对各编号的判定。初稿语法修复不涉及投票。"""
+
+    listed = svgdraw.links(svg, canvas.get("page")) if review is None else review
 
     def validate(obj):
         if not isinstance(obj, dict) or not isinstance(obj.get("edits", []), list):
             raise ValueError("revise shape")
-        return {"edits": obj.get("edits", [])}
+        votes = None if review is None else drawlinks.verdicts(listed, obj.get("links"))
+        if review is not None and obj.get("edits") and votes is None:
+            # 修正轮不完整时留在第一版，不为此多问一次模型。
+            return {"edits": []}
+        return {"edits": obj.get("edits", []), "votes": votes or {}}
 
     def ask() -> dict:
         return _structured(
             svgdraw.revise_system(canvas.get("page")),
-            svgdraw.revise_prompt(
-                svg, instruction, found, bool(images), svgdraw.links(svg, canvas.get("page"))
-            ),
+            svgdraw.revise_prompt(svg, instruction, found, bool(images), listed),
             validate,
             selection,
             max_output_tokens=VECTOR_MAX_OUTPUT_TOKENS,
+            # 只在整图修正通道容纳补完后的长稿。初次提问的预算不变。
+            max_input_chars=MODEL_MAX_INPUT_CHARS
+            + min(len(svg), drawdetail.MAX_SHEET_CHARS + drawdetail.MAX_FILL_CHARS),
             timeout_s=VECTOR_TIMEOUT_S,
             images=images,
             images_sent=images_sent,
@@ -4307,7 +4415,7 @@ def _edited_svg(
         if exc.code not in DRAW_RETRY_CODES:
             raise
         got = ask()
-    return svgdraw.apply_edits(svg, got["edits"])
+    return svgdraw.apply_edits(svg, got["edits"]), got.get("votes") or {}
 
 
 #: 画布上的矢量对象到这么多，逐个对象列给模型就列不全了（真图 250–740 个）：改走整份稿子
@@ -4437,28 +4545,38 @@ def look_again(
     op = first["ops"][0]
     done = _revised(canvas, first["ops"])
     now, listed = done["objects"], first["revision"]["links"]
-    found = svgdraw.findings(now, page)
+    report = svgdraw.assess(now, page)
     only = set(op["ids"]) if op.get("ids") else None
     old = {o["id"] for o in canvas["objects"]}
     free = {o["id"] for o in now if o["id"] not in old or o["id"] in only} if only else None
+    draft = svgrevise.write(now, page, free, done["links"])
     user = svgrevise.prompt(
-        svgrevise.write(now, page, free, done["links"]),
+        draft,
         instruction,
         picked=bool(only),
         look=True,
         with_image=bool(images),
-        found=found,
+        found=report.notes + drawstyle.changed_feedback(canvas["objects"], now),
         listed=listed,
     )
     got = _ask_edits(svgrevise.system(page), user, selection, images, images_sent)
     if not got.get("edits"):
         return first
     out = _revision(got, canvas, instruction, locale, only, op["passes"])
-    if not out["ops"] or len(svgdraw.findings(revised_canvas(canvas, out["ops"]), page)) > len(
-        found
-    ):
+    if not out["ops"]:
+        return first
+    revised = _revised(canvas, out["ops"])
+    if svgdraw.assess(revised["objects"], page).worse(report):
         return first
     links = got["links"] or listed
+    if listed:
+        try:
+            was = svgrevise.shown_links(draft, listed, page)
+            after = svgrevise.write(revised["objects"], page, None, revised["links"])
+            if drawlinks.worse(was, svgrevise.shown_links(after, links, page)):
+                return first
+        except svgdraw.SvgDrawError:
+            return first
     return {**out, "unhandled": first["unhandled"], "revision": {"links": links}}
 
 
@@ -4474,11 +4592,25 @@ def revision_links(ops: list[dict], listed: list, canvas: dict) -> list[dict]:
         return []
 
 
-def _links_worse(old: str, new: str, page: dict | None) -> bool:
-    """改过以后，「谁作用于谁」对不上的反而多了，或清单被整份删掉。第一版没写清单的不比。"""
-    was = svgdraw.links(old, page)
-    now = svgdraw.links(new, page)
-    return bool(was) and (not now or len(drawlinks.problems(now)) > len(drawlinks.problems(was)))
+def _links_worse(
+    old: str, new: str, page: dict | None, votes: dict[int, bool] | None = None
+) -> bool:
+    """看图修正后有没有丢掉一条关系或让某一条变差。"""
+    was = svgdraw.shown_links(old, page)
+    if not was:
+        return False
+    now = svgdraw.shown_links(new, page)
+    if drawlinks.worse(was, now, votes):
+        return True
+    listed = {k["n"] for k in now}
+    gone = {k["n"] for k in was} - listed
+    if gone and drawlinks.still_drawn(svgdraw.tidy(new, page)[0], gone):
+        return True
+    if not votes or all(votes.values()):
+        return False
+    return drawlinks.rejected_line_hidden(
+        svgdraw.link_traces(old, page), svgdraw.link_traces(new, page), listed, votes
+    )
 
 
 def revise_drawing(
@@ -4495,18 +4627,37 @@ def revise_drawing(
 
     `first` 是第一版回包；没有要改的、改坏了、或量得出的毛病反而更多，原样还回 `first`。失败抛 `PlanFailure`（调用方用第一版）。"""
     page = canvas.get("page")
-    before = svgdraw.findings(svgdraw.to_objects(drawing["svg"], page), page)
-    svg = _edited_svg(drawing["svg"], instruction, canvas, before, selection, images, images_sent)
+    objects = svgdraw.drawn_objects(drawing["svg"], page)
+    behind = canvas.get("objects")
+    geometry = svgdraw.assess(objects, page, behind=behind)
+    before = geometry.notes + drawstyle.feedback(objects) + drawtone.notes(drawing["svg"])
+    listed = svgdraw.links(drawing["svg"], page)
+    svg, votes = _edited_svg(
+        drawing["svg"], instruction, canvas, before, selection, images, images_sent, review=listed
+    )
     if svg == drawing["svg"]:
+        return first
+    if not drawdetail.retained(svg, drawing.get("instances"), svgdraw.detail_source):
         return first
     ops = [{**op, "svg": svg} if op.get("op") == "draw_svg" else op for op in first["ops"]]
     new = _validate_vector_ops({"ops": ops}, canvas, instruction, None, locale)
     if len(new["ops"]) < len(ops):
         return first
-    after = svgdraw.findings(svgdraw.to_objects(svg, page), page)
-    if len(after) > len(before) or _links_worse(drawing["svg"], svg, page):
+    after = svgdraw.assess(svgdraw.drawn_objects(svg, page), page, behind=behind)
+    if after.worse(geometry) or _links_worse(drawing["svg"], svg, page, votes):
         return first
-    return {**new, "unhandled": first["unhandled"], "drawing": {"svg": svg}}
+    unhandled, drawing = [], {**drawing, "svg": svg}
+    for u in first["unhandled"]:
+        if u.get("code") != "detail_missing":
+            unhandled.append(u)
+            continue
+        # 复核时模型可能把缺的部件补上了：只留下仍然没画出来的。认原始 id（`drawing["missing"]`），
+        # 给界面看的 `names` 换过下划线，不拿它认组
+        drawing["missing"] = drawdetail.unpainted(svg, drawing["missing"], svgdraw.detail_source)
+        if drawing["missing"]:
+            unhandled.append(drawdetail.missing_note(drawing["missing"]))
+    # 首次审图修正后仍需保留每个部件的最低可见实例数，供后续复核使用。
+    return {**new, "unhandled": unhandled, "drawing": drawing}
 
 
 def ask_layout_arrange(

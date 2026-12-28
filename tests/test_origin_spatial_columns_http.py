@@ -12,6 +12,7 @@ import pytest
 
 from support.origin_http import (
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
@@ -69,6 +70,10 @@ def test_spatial_bar_planes_preserve_rows_shared_width_and_native_projection(pro
                 assert f"fill: {ink}" in path.get("style")
                 xy = np.array(NUMBER.findall(path.get("d")), dtype=float).reshape(-1, 2)
                 xy *= [1726 / w, 1322 / h]
+                if path is not frame:
+                    # Top and bottom from Origin 2027's Arial export (1600 wide).
+                    top, bottom = (84.5, 128.5) if ink == "#f14040" else (140.5, 184.5)
+                    bounds = [bounds[0], top * 1726 / 1600, bounds[2], bottom * 1726 / 1600]
                 assert np.r_[xy.min(axis=0), xy.max(axis=0)] == pytest.approx(bounds, abs=2.2)
             assert captions == ["B", "C"]
         else:
@@ -239,7 +244,7 @@ def test_archived_spatial_grid_preview_and_shared_native_switch(project, monkeyp
         el["editable"] for el in hot["manifest"]["elements"] if el["gid"] == "axes_0"
     )
     assert next(f["value"] for f in axis_fields if f["prop"] == "grid_alpha") == 0
-    assert response.status_code == 409
+    noted_origin_copy(response, ("axes_0", "grid_alpha", "unsupported"))
     assert original_path.read_bytes() == original_asset
     assert m._origin_archive(original_sha).read_bytes() == source
 
@@ -407,8 +412,7 @@ def test_floating_xyz_bars_match_viewer_after_shared_edits_and_native_copy(proje
     shown = panel["overrides"]
     hot = _render(client, chart, shown, file=file)
     response = post_origin_copy(client, file, panel, chart=chart, patches=shown, render=hot)
-    assert response.status_code == 409
-    assert "spacing" in response.get_json()["params"]["detail"]
+    noted_origin_copy(response, ("Book1_A", "cells", "unsupported"))
 
 
 @pytest.mark.parametrize("old_panel", [False, True])
@@ -481,7 +485,8 @@ def test_paired_column_legend_keeps_native_ink_and_free_corner(project, monkeypa
         keys = [p for p in elf.findall(f".//{NS}path") if "stroke-width: 0.5" in p.get("style", "")]
         assert dict(gid=gid, prop="frameon", value=False) in patches
         # Bounds of the solid fill from the Viewer Copy Page at 1726 × 1322.
-        for key, top in zip(keys, (74, 135), strict=True):
+        # Top and bottom from Origin 2027's Arial export (1600 wide).
+        for key, (top, bottom) in zip(keys, ((70.5, 105.5), (126.5, 161.5)), strict=True):
             coords = [float(v) for v in NUMBER.findall(key.get("d"))]
             xs, ys = coords[::2], coords[1::2]
             xscale, yscale = 1726 / 771.84, 1322 / 590.76
@@ -490,7 +495,7 @@ def test_paired_column_legend_keeps_native_ink_and_free_corner(project, monkeypa
                 min(ys) * yscale,
                 max(xs) * xscale,
                 max(ys) * yscale,
-            ] == pytest.approx([1276, top, 1362, top + 42], abs=2.5)
+            ] == pytest.approx([1276, top * 1726 / 1600, 1362, bottom * 1726 / 1600], abs=2.5)
     for i, (fontsize, point) in enumerate(
         ((16, [0.68, 0.21]), (24, [0.68, 0.21]), (24, [0.52, 0.35]))
     ):

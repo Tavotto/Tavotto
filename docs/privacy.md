@@ -174,6 +174,18 @@ outside mainland China Tavotto tries `tavotto.com` first, which only forwards th
 the limits above apply to you rather than to the forwarder). Either way the request is handled by
 one service and recorded once: the same records, kept for 1 year.
 
+## Pro feature list and recommendation notes
+
+When you open the Pro page or view recommended charts, Tavotto downloads the latest feature
+list and recommendation notes from its website, `tavotto.cn` or `www.tavotto.com`. After a
+successful download, it does not repeat it within a day.
+
+The request carries none of your data, and no account, license, device or project information.
+The server can see the IP address, the time and the Tavotto version.
+
+The file is verified with a signature, and built-in content is used if the download fails.
+Set `TAVOTTO_NO_ONLINE_CONTENT=1` to turn this off.
+
 ## Package lookup and environment preparation
 
 When the user requests a package lookup, Tavotto runs `pip index versions` against

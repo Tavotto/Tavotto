@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import statistics
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 #: `FigureRecipe.convention` 的闭集
 CONVENTIONS = (
@@ -25,6 +25,8 @@ CONVENTIONS = (
     "subjects",
     "survival",
     "kaplan_meier",
+    "binned_errors",
+    "qualified_errors",
 )
 
 _BINDING = re.compile(r"binding[\s_]*energ|结合能", re.I)
@@ -172,9 +174,34 @@ _UNTREATED = re.compile(
 )
 
 
+def _combination_groups(cols: Sequence[str]) -> bool:
+    """单独处理和组合同时出现。每个组合成分都要有单独列，每个单独列也要出现在组合中。
+    例如 A-1、A-2、B、C、A + B、A + C。后缀只在核对名字时略过，列不合并。
+    """
+    if sum("+" in c for c in cols) < 2 or not unnamed_axis_free(cols):
+        return False
+    singles = set()
+    mixtures = set()
+    for col in cols:
+        parts = tuple(part.strip() for part in col.split("+"))
+        if not all(
+            re.fullmatch(r"[\w.-]+", token) and any(ch.isalpha() for ch in token) for token in parts
+        ):
+            return False
+        if len(parts) == 1:
+            singles.add(re.sub(r"[-_]\d+$", "", parts[0]))
+        elif len(set(parts)) != len(parts):
+            return False
+        else:
+            mixtures.add(frozenset(parts))
+    return len(mixtures) >= 2 and singles == set().union(*mixtures)
+
+
 def all_conditions(cols: Sequence[str]) -> bool:
     """至少三列，而且**每一个**列名都在说一种处理条件，其中至少两个写明加了什么（`-drug, uninfected, 5 µM EFV, 20 µM EFV`）：
     一列横轴都没有，各列是各条件的一组观测。只要有一列说的不是条件（时间、波长、编号）就不算。"""
+    if _combination_groups(cols):
+        return True
     treated = [bool(_SIGNED.match(c.strip()) or _DOSED.match(c.strip())) for c in cols]
     return (
         len(cols) >= 3
@@ -320,6 +347,30 @@ def numbered_subjects(cols: Sequence[str]) -> bool:
     return len(names) >= 3 and all(_NUMBERED_SUBJECT.match(n) for n in names)
 
 
+def subject_panels(cols: Sequence[str]):
+    """每个指标一套时钟和同一批有编号的个体。每一套都要有相同顺序的全部个体，量名不能重复。"""
+    if len(cols) < 8:
+        return ()
+    starts = [i for i, c in enumerate(cols) if time_axis(c.rpartition(" · ")[2])]
+    if not 2 <= len(starts) <= 4 or starts[0] != 0:
+        return ()
+    groups = []
+    subjects = None
+    seen = set()
+    for i, stop in zip(starts, [*starts[1:], len(cols)]):
+        members = cols[i + 1 : stop]
+        found = same_leaf(members)
+        if not found or not numbered_subjects(members):
+            return ()
+        quantity, names = found
+        if not quantity or quantity in seen or (subjects is not None and names != subjects):
+            return ()
+        groups.append((i, quantity, tuple(members)))
+        subjects = names
+        seen.add(quantity)
+    return tuple(groups)
+
+
 def one_quantity_groups(cols: Sequence[str]) -> bool:
     """至少三列，两层表头的下层是同一个写了单位的量、上层各是一个名字（不是编号、不是编了号的个体）：每列是一组观测。"""
     found = same_leaf(cols)
@@ -343,15 +394,26 @@ _COMPARED_TO = re.compile(
 )
 
 
-def nth_rows(cells: Sequence[str]) -> bool:
+def nth_rows(cells: Iterable[str]) -> bool:
     """这一列每格都写着第几个样本（`n = 1`、`n = 2`…，`axon = 1`…，`Replicate 1`、`重复 2`…，从 1 起连着编号，至少两行）：行只是样本，不是横轴。"""
-    found = [_NTH_ROW.match(c.strip()) or _NTH_REPLICATE.match(c.strip()) for c in cells]
-    return (
-        len(found) >= 2
-        and all(found)
-        and len({m["word"].casefold() for m in found}) == 1
-        and [int(m["n"]) for m in found] == list(range(1, len(found) + 1))
-    )
+    # 数值通道常有上万行。只要遇到一个反例，这一列就不可能是连续样本编号。
+    word = None
+    count = 0
+    for count, cell in enumerate(cells, 1):
+        text = cell.strip()
+        match = _NTH_ROW.match(text) or _NTH_REPLICATE.match(text)
+        if not match:
+            return False
+        tag = match["word"].casefold()
+        if word is not None and tag != word:
+            return False
+        word = tag
+        try:
+            if int(match["n"]) != count:
+                return False
+        except ValueError:  # 过长的数字串不是样本编号。
+            return False
+    return count >= 2
 
 
 def _bare(names: Sequence[str]) -> bool:
@@ -407,6 +469,28 @@ def group_heading(col: str) -> bool:
     return _GROUP_HEADING.match(col.strip()) is not None
 
 
+def comparison_factor(col: str) -> bool:
+    """写明组别、处理或基因型的类别名。"""
+    return group_heading(col) or col.strip().casefold() in {
+        "genotype",
+        "treatment",
+        "condition",
+        "基因型",
+        "处理",
+        "实验条件",
+    }
+
+
+def plot_position(col: str) -> bool:
+    """作图位置的简写。带物理单位的位置列不在内。"""
+    return bool(re.fullmatch(r"(?:pos[_ ]?[xy]|[xy][ _]?pos)", col.strip(), re.I))
+
+
+def grade_heading(col: str) -> bool:
+    """列名明说是等级。连续的分数（score）不算。"""
+    return re.search(r"(?:^|[\s_])(?:grade|grading)$|(?:分级|等级)$", col.strip(), re.I) is not None
+
+
 def compared_pair(cols: Sequence[str]) -> bool:
     """只有两列，第一列明说是对照（`WT | KO`、`Control | Drug`），两列都没写单位：两组观测，不是一列随另一列变。"""
     return (
@@ -458,6 +542,29 @@ _COUNT_OR_P = re.compile(r"^(?:n\s*\(.*\)|p[\s_.\-]*val(?:ue)?s?\W*|p[\s_.\-]*ad
 def count_or_p(col: str) -> bool:
     """样本量或 P 值列（`n(cells)`、`P value*`）：统计附带的数，不是测量值。"""
     return _COUNT_OR_P.match(col.strip()) is not None
+
+
+def report_header(columns: Sequence[str]) -> str | None:
+    """检验报告的完整列序。单有 groups、P 值或方法名，不足以区分原始实验和统计输出。"""
+    if not 3 <= len(columns) <= 5:
+        return None
+    names = [re.sub(r"[ ._-]+", "", c.casefold()) for c in columns]
+    if (
+        len(names) == 3
+        and names[0] in ("col1", "treatment", "treatments")
+        and names[2] == "groups"
+        and not count_or_p(columns[1])
+    ):
+        return "letters"
+    if names == ["response", "method", "marginal", "conditional"]:
+        return "model"
+    if (
+        len(names) == 5
+        and names[0] in ("independclaim", "independenceclaim")
+        and names[1:] == ["testtype", "df", "critvalue", "pvalue"]
+    ):
+        return "claims"
+    return None
 
 
 def common_leaf(cols: Sequence[str]) -> str | None:
@@ -566,6 +673,136 @@ def repeat_columns(cols: Sequence[str]) -> bool:
     )
 
 
+def diffraction_scans(xs: Sequence[str], ys: Sequence[str]) -> bool:
+    """各样品分别给出衍射角与强度。不能由一个角度列推出其余各列的测量类型。"""
+    angles, intensities = same_leaf(xs), same_leaf(ys)
+    return bool(
+        angles
+        and intensities
+        and angles[1] == intensities[1]
+        and re.fullmatch(
+            r"2\s*-?\s*(?:theta|θ)(?:\s*[(（\[]?(?:deg(?:rees?)?|°|度)[)）\]]?)?", angles[0], re.I
+        )
+        and re.fullmatch(
+            r"(?:intensity|counts?|强度|衍射强度|计数)(?:\s*[(（\[][^)）\]]+[)）\]])?",
+            intensities[0],
+            re.I,
+        )
+    )
+
+
+def difference_index(name: str) -> bool:
+    """归一化差值型光谱指数。列名和取值都要核对，普通序号或任意无量纲量不算。"""
+    return bool(
+        re.fullmatch(
+            r"ND(?:VI|WI|MI|RE|BI|SI)|normalized difference(?: [a-z ]+)? index|归一化差(?:值|异)?.*指数",
+            name,
+            re.I,
+        )
+    )
+
+
+def temperature_reference(axis: str, level: str) -> bool:
+    """室温有自己的标签。只有横轴也明确写着温度，才把 RT 识别为室温。"""
+    return bool(
+        re.fullmatch(r"rt|room temperature|ambient(?: temperature)?|常温|室温", level, re.I)
+        and re.search(r"(?:\btemp(?:erature)?\b|温度|\b(?:pre)?treatment\s+t\b)", axis, re.I)
+    )
+
+
+def prediction_pairs(cols: Sequence[str], level: str) -> bool:
+    """先写两种实际去向，再按同样顺序写出几对预测。文字水平要能对应到其中一种去向。"""
+    if len(cols) not in (4, 6, 8) or any(not c.strip() for c in cols[:2]):
+        return False
+    targets = [c.split()[-1].casefold() for c in cols[:2]]
+    if level.casefold() not in targets or len(set(targets)) != 2:
+        return False
+    pattern = re.compile(
+        r"(?:(.+)[ _-])?([a-z]+)[ _-](?:prediction|predicted|forecast)(?:_\d+)?", re.I
+    )
+    for a, b in zip(cols[2::2], cols[3::2]):
+        left, right = pattern.fullmatch(a), pattern.fullmatch(b)
+        if not left or not right or left[1] != right[1]:
+            return False
+        if [left[2].casefold(), right[2].casefold()] != targets:
+            return False
+    return True
+
+
+def response_counts(cols: Sequence[str]) -> bool:
+    """每列各是一种反应的次数，不能只因为列名里有一个 n 就当成计数。"""
+    return all(
+        re.fullmatch(r"(?:number|nr\.?|count)[\s_\-]+[^\W\d_][\w \-]*|.+(?:次数|次數)", c, re.I)
+        for c in cols
+    )
+
+
+def numbered_measures(cols: Sequence[str]) -> bool:
+    """同名的一系列参数，从 1 起连续编号。不能据此把它们当成同一个量的重复测量。"""
+    if len(cols) < 2:
+        return False
+    first = re.fullmatch(r"([^\W\d_][^\d]*)1", cols[0])
+    return bool(first and all(c == f"{first[1]}{i}" for i, c in enumerate(cols, 1)))
+
+
+def channel_index_name(cols: Sequence[str]) -> str | None:
+    """同一个量的连续编号通道，末列明确写了这个量的合计。仅提出序号轴，能否采用还要逐行核对。"""
+    if not 3 <= len(cols) <= 6 or any(len(c) > 160 for c in cols):
+        return None
+    *parts, total = (" ".join(c.split()) for c in cols)
+    chinese = re.fullmatch(r"(?:总|合计)(光强|信号|功率|电流|振幅|强度)", total)
+    if chinese:
+        if all(c.replace(" ", "") == f"通道{i}{chinese[1]}" for i, c in enumerate(parts, 1)):
+            return "观测序号"
+        return None
+    combined = re.fullmatch(r"(?:total|sum of) (.+?)(?: \(inset\))?", total, re.I)
+    if not combined or not re.search(
+        r"\b(signal|intensity|power|current|amplitude|flux|counts?)$", combined[1], re.I
+    ):
+        return None
+    quantity = combined[1].casefold() + " "
+    labels = set()
+    for i, part in enumerate(parts, 1):
+        name = part.casefold()
+        if not name.startswith(quantity):
+            return None
+        m = re.fullmatch(
+            r"((?:on|from|at) [a-z]+|channel|ch|sensor|probe|detector)[ _-]*([1-9])",
+            name[len(quantity) :],
+        )
+        if not m or m[2] != str(i):
+            return None
+        labels.add(m[1])
+    return "Observation index" if len(labels) == 1 else None
+
+
+def replicate_blocks(cols: Sequence[str]) -> bool:
+    """至少两组、有重复后缀的样本编号（A_D1_R1、A_D1_R4…）。上层表头若存在，也必须与批次一一对应。
+    允许缺号，只排除自动拿首尾两个样本做回归。不按序号配对，不补样本。
+    """
+    batches: dict[str, str] = {}
+    members: dict[str, set[int]] = {}
+    for col in cols:
+        label, _, leaf = col.rpartition(" · ")
+        prefix, _, number = leaf.rpartition("_")
+        found = _REPEAT_COLUMN.fullmatch(number)
+        if not prefix or not found or len(found[1]) > 5:
+            return False
+        if batches.setdefault(prefix, label) != label:
+            return False
+        index = int(found[1])
+        used = members.setdefault(prefix, set())
+        if index < 1 or index in used:
+            return False
+        used.add(index)
+    levels = set(batches.values())
+    return (
+        len(members) >= 2
+        and (levels == {""} or ("" not in levels and len(levels) == len(batches)))
+        and all(len(ids) >= 2 for ids in members.values())
+    )
+
+
 def named_pairs(cols: Sequence[str]) -> tuple[str, ...] | None:
     """两层表头写明了每两列是一组 x / y（`A · 波数, A · 吸光度, B · 波数, B · 吸光度`）→ 各组的名字；否则 None。
     每一组的两列上层相同，各组的横轴下层相同且说的是横轴，纵轴下层相同，各组不重名。"""
@@ -617,12 +854,67 @@ def told_units(names: Sequence[str]) -> set[str]:
     return {m[1].strip() for m in found if m}
 
 
+def visit_times(names: Sequence[str]) -> bool:
+    """同一量名下标出了两个递增的取样时间，单位和计时起点也要相同。"""
+    if len(names) != 2:
+        return False
+    # S / mS 是电导，H 是电感。只放宽时间起点缩写、完整英语单词的大小写。
+    pattern = r"(\d{1,6}(?:\.\d{1,6})?)\s*(ms|s|min|h|hr|(?i:hours?|days?)|[hd]\s*(?i:apf|pf|pi))"
+    a, b = (re.fullmatch(pattern, v.strip()) for v in names)
+    return bool(
+        a
+        and b
+        and a[2].casefold().replace(" ", "") == b[2].casefold().replace(" ", "")
+        and float(a[1]) < float(b[1])
+    )
+
+
+def numbered_visits(a: str, b: str) -> bool:
+    """前后两个时点都写着数字，不能只凭编号或同为 PRE 就猜前后。"""
+    visits = [re.fullmatch(r"(pre|post)\d{1,5}", v, re.I) for v in (a, b)]
+    return {m[1].lower() for m in visits if m} == {"pre", "post"}
+
+
 def _condition_pair(a: str, b: str) -> bool:
     x, y = a.casefold().replace("-", ""), b.casefold().replace("-", "")
+    if numbered_visits(a, b):
+        return True
+    if {x, y} == {"past", "current"}:
+        return True
     if {x, y} & _FIRST_WORDS and {x, y} & _THEN_WORDS:
         return True
     p, q = _DAY_WORD.fullmatch(a), _DAY_WORD.fullmatch(b)
     return p is not None and q is not None and p[1].lower() == q[1].lower()
+
+
+def condition_levels(cols: Sequence[str]) -> tuple[tuple[str, ...], str] | None:
+    """可分开比较的条件。编号系列须明说负荷、访视或时点，条件按原列的递增顺序。"""
+    if len(cols) == 2:
+        before, after = cols
+        if (
+            before.startswith("前")
+            and after.startswith("后")
+            and before[1:] == after[1:]
+            and before[1:].strip()
+        ):
+            return ("前", "后"), before[1:].strip()
+        return two_conditions(cols)
+    found = [
+        re.fullmatch(r"(load|visit|session|day|week|负荷|访视|时点)[ _-]*(\d+)", c.strip(), re.I)
+        for c in cols
+    ]
+    if len(cols) < 3 or not all(found) or len({m[1].casefold() for m in found}) != 1:
+        return None
+    if any(len(m[2]) > 6 for m in found):
+        return None
+    levels = [int(m[2]) for m in found]
+    return (tuple(cols), "") if levels == sorted(set(levels)) else None
+
+
+def change_heading(name: str, metric: str) -> bool:
+    """变化量明确点名同一指标。"""
+    found = re.fullmatch(r"(?:[△Δ∆]|delta|change)[ _-]*(.+)", name.strip(), re.I)
+    return bool(found and found[1].strip().casefold() == metric.strip().casefold())
 
 
 def two_conditions(cols: Sequence[str]) -> tuple[tuple[str, str], str] | None:
@@ -670,6 +962,37 @@ def subjects(cols: Sequence[str]) -> bool:
     return len({m["who"].lower() for m in found}) == 1 and len({int(m["n"]) for m in found}) == len(
         found
     )
+
+
+_PROFILE_AXIS = re.compile(
+    r"^(?:(?:relative\s+)?(?:position|distance|time|depth)(?![a-z])|(?:相对)?(?:位置|距离|时间|深度))",
+    re.I,
+)
+
+
+def subject_measures(cols: Sequence[str]) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """共享位置列。表头的上层按个体排列，每个个体下面都以相同顺序列出同一套带单位的量。"""
+    if len(cols) < 9 or not _PROFILE_AXIS.match(cols[0]) or not _NAME_UNIT.search(cols[0]):
+        return ()
+    parts = [c.partition(" · ") for c in cols[1:]]
+    names = list(dict.fromkeys(h for h, _, _ in parts))
+    if not subjects(names):
+        return ()
+    labels = [leaf for h, _, leaf in parts if h == names[0]]
+    if not 2 <= len(labels) <= 3 or len(set(labels)) != len(labels):
+        return ()
+    if any(
+        not _NAME_UNIT.search(c)
+        or _STAT_LEAF.search(c)
+        or _PROFILE_AXIS.match(c)
+        or " · " in c
+        or re.search(r"\b(?:standard|error|sd|sem|ci)\b|标准差|标准误|误差", c, re.I)
+        for c in labels
+    ):
+        return ()
+    if list(cols[1:]) != [f"{h} · {y}" for h in names for y in labels]:
+        return ()
+    return tuple((y, tuple(cols[i :: len(labels)])) for i, y in enumerate(labels, 1))
 
 
 _TOTAL_ERROR = re.compile(
@@ -775,6 +1098,15 @@ def survival_named(names: Sequence[str | None]) -> bool:
     return any(_SURVIVAL.search(n) for n in names if n)
 
 
+_LIFETIME = re.compile(r"life[\s_-]*spans?(?![a-z])|kaplan|寿命", re.I)
+
+
+def lifetime_named(names: Sequence[str | None]) -> bool:
+    """写着生存、存活或寿命：逐个个体记录的生存表要有这样的文字才直接画成生存曲线。"""
+    names = [n for n in names if n]
+    return survival_named(names) or any(_LIFETIME.search(n) for n in names)
+
+
 # --------------------------------------------------------------------------- 分峰拟合（原始数据、背景、包络线、各个峰都在表里）
 _PF_RAW = re.compile(
     r"^(?:raw|measured|experimental|exp|observed|counts?|cps|intensity)(?![a-z])|^(?:原始|实测|实验)",
@@ -846,13 +1178,83 @@ _DIFFERENCE = re.compile(
 )
 
 
+# 名字中要有完整的统计量，不能只凭 d、g、delta 猜。
+_STANDARDIZED_DIFFERENCE = re.compile(
+    r"(?<![a-z])(?:cohen(?:['’]?s)?[ _-]+d|hedges(?:['’]s?)?[ _-]+g|glass(?:['’]s?)?[ _-]+(?:delta|Δ))(?![a-z])",
+    re.I,
+)
+_INTERVAL_LEVEL = re.compile(r"(\d+(?:\.\d+)?)\s*[%％]")
+_CREDIBLE = re.compile(r"credible", re.I)
+
+
+def standardized_only(name: str) -> bool:
+    """这个列名只凭标准化效应量的名字才算估计值（没有写估计 / 效应 / 差值之类的词）。"""
+    return bool(_STANDARDIZED_DIFFERENCE.search(name)) and not _ESTIMATE.search(name)
+
+
+_INTERVAL_FILLER = re.compile(
+    r"(?<![a-z])(?:limits?|bounds?|intervals?|level|of|the|for)(?![a-z])|区间|限|界|的",
+    re.I,
+)
+
+
+def _plain_name(name: str) -> str:
+    return re.sub(r"[\W_]+", "", name.replace("’", "'").replace("'", "")).casefold()
+
+
+#: 「估计值」这个词本身不区分是谁的区间（拆格生成的 `X estimate` 与 `X 95% CI low` 同属 X）
+_ESTIMATE_WORD = re.compile(r"(?<![a-z])(?:estimate|est)(?![a-z])|估计值|估计", re.I)
+
+
+def interval_owner(bound: str, units: set[str]) -> str:
+    """上下限列名里写明的「这是谁的区间」（去掉置信、上下限、水平、单位这些词之后剩下的名字）；没写 = 空串。"""
+    text = re.sub(
+        r"[（(]([^（）()]*)[）)]",
+        lambda m: " " if _plain_name(m[1]) in units else f" {m[1]} ",
+        bound,
+    )
+    for pattern in (_INTERVAL_LEVEL, _CI, _LOW, _HIGH, _INTERVAL_FILLER, _ESTIMATE_WORD):
+        text = pattern.sub(" ", text)
+    text = re.sub(r"(?<![a-z\d])\d+(?:\.\d+)?(?![a-z\d])", " ", text, flags=re.I)
+    owner = _plain_name(text)
+    return "" if owner == "值" else owner
+
+
 def interval_names(nums: Sequence[str]) -> tuple[str, str, str] | None:
     """`(估计值, 下限, 上限)` 三列的名字；认不准 = None。上下限要各恰好一列、名字里写明是置信区间（`CI Low`、`LCL`、`95% 置信下限`）：
     只写 `Lower` / `Upper` 不认（可能是范围、一致性界限）。估计值要恰好一列写着估计 / 效应 / 比值 / 差值。"""
     lo = [c for c in nums if _CI.search(c) and _LOW.search(c) and not _HIGH.search(c)]
     hi = [c for c in nums if _CI.search(c) and _HIGH.search(c) and not _LOW.search(c)]
     est = [c for c in nums if _ESTIMATE.search(c) and not _CI.search(c)]
-    return (est[0], lo[0], hi[0]) if len(lo) == len(hi) == len(est) == 1 else None
+    if not est:  # 标准化效应只在没有别的估计量时认，不和普通估计列抢同一组区间
+        est = [c for c in nums if _STANDARDIZED_DIFFERENCE.search(c) and not _CI.search(c)]
+    if len(lo) != 1 or len(hi) != 1:
+        return None
+    others = [c for c in nums if not _CI.search(c)]
+    units = {_plain_name(u) for c in others for u in re.findall(r"[（(]([^（）()]*)[）)]", c)}
+    owners = {interval_owner(c, units) for c in (lo[0], hi[0])}
+    if owners != {""}:
+        # 写明了归属就只配它：两端不一致、或找不到那一列估计量 = 不拼
+        est = [
+            c
+            for c in others
+            if (_ESTIMATE.search(c) or _STANDARDIZED_DIFFERENCE.search(c))
+            and len(owners) == 1
+            and owners
+            & {
+                _plain_name(_ESTIMATE_WORD.sub(" ", c)),
+                _plain_name(_ESTIMATE_WORD.sub(" ", re.sub(r"[（(][^（）()]*[）)]", " ", c))),
+            }
+        ]
+    if len(est) != 1:
+        return None
+    # 不能把不同置信水平，或后验可信区间与置信区间的两端拼在一起。
+    if bool(_CREDIBLE.search(lo[0])) != bool(_CREDIBLE.search(hi[0])):
+        return None
+    levels = {float(level) for c in (lo[0], hi[0]) for level in _INTERVAL_LEVEL.findall(c)}
+    if len(levels) > 1:
+        return None
+    return est[0], lo[0], hi[0]
 
 
 _NULL_COLUMN = re.compile(
@@ -878,7 +1280,7 @@ def null_value(est: str, lows: Sequence[float | None]) -> str | None:
         if _LOGGED.search(est):
             return "null_zero"
         return "null_one" if lows and all(v is not None and v > 0 for v in lows) else None
-    return "null_zero" if _DIFFERENCE.search(est) else None
+    return "null_zero" if _DIFFERENCE.search(est) or _STANDARDIZED_DIFFERENCE.search(est) else None
 
 
 # --------------------------------------------------------------------------- Bland-Altman（两种方法的差值对均值）
@@ -902,6 +1304,81 @@ def agreement_names(nums: Sequence[str]) -> tuple[str, str, str, str, str] | Non
         return None
     mean, diff, bias, lower, upper = (f[0] for f in found)
     return mean, diff, bias, lower, upper
+
+
+#: 角色词、界限的算法说明（95%、±1.96 SD）与连接词：去掉之后剩下的才是「这是谁的」
+_AGREE_LEVEL = re.compile(
+    r"\d+(?:\.\d+)?\s*%|[+\-−–±]*\s*(?:1\.96|2)?\s*[x×*·]?\s*(?:(?<![a-z])s\.?d\.?(?![a-z])|标准差)",
+    re.I,
+)
+_AGREE_ROLE = re.compile(
+    r"(?<![a-z])(?:mean|average|avg|diff(?:erence)?s?|bias|loa|limits?|agreement)(?![a-z])"
+    r"|一致性界限|平均差|均值|平均|差值|偏倚|^差",
+    re.I,
+)
+_AGREE_FILLER = re.compile(
+    r"(?<![a-z])(?:of|the|for|in|between|and|vs|versus|minus|values?|methods?|groups?)(?![a-z])|方法|[与和及减的组值]",
+    re.I,
+)
+_AGREE_PAIR = re.compile(
+    r"\w\s*(?:[-−–]|(?<![a-z])(?:vs|versus|minus|and)(?![a-z])|[与和减])\W*\w", re.I
+)
+
+
+_AGREE_BRACKET = re.compile(r"[(（\[【]([^()（）\[\]【】]*)[)）\]】]")
+_AGREE_SIDE = re.compile(f"{_LOW.pattern}|{_HIGH.pattern}", re.I)
+
+
+def agreement_without_level(name: str) -> str:
+    """去掉界限的算法说明（`(-1.96 SD)`、`95%`）。要在取单位之前做：`LoA (mV) (-1.96 SD)` 的单位不在末尾。"""
+
+    def note(m: re.Match) -> str:
+        if not _AGREE_LEVEL.search(m[1]):
+            return m[0]
+        left = m[1]
+        for pattern in (_AGREE_LEVEL, _AGREE_ROLE, _AGREE_FILLER):
+            left = pattern.sub(" ", left)
+        return m[0] if re.search(r"\w", left) else " "
+
+    text = _AGREE_LEVEL.sub(" ", _AGREE_BRACKET.sub(note, name))
+    return re.sub(r"\s+", " ", text).strip(" _")
+
+
+def _agreement_rest(name: str) -> str:
+    text = unicodedata.normalize("NFKC", name).replace("_", " ")
+    text = _AGREE_LEVEL.sub(" ", text)
+    # 只有界限列有「下 / 上」这个角色，且只去紧挨着 LoA 的那一个；别处的 low / high 是对象的名字（`Difference low-dose`）
+    if (limit := _AGREE_LIMIT.search(text)) and (sides := list(_AGREE_SIDE.finditer(text))):
+        side = min(sides, key=lambda m: max(limit.start() - m.end(), m.start() - limit.end()))
+        text = f"{text[: side.start()]} {text[side.end() :]}"
+    return _AGREE_ROLE.sub(" ", text)
+
+
+def agreement_owner(name: str) -> tuple[str, ...]:
+    """列名里写明的「这是谁的均值 / 差值 / 偏倚 / 界限」（传进来的名字要先去掉单位）；没写 = 空。次序保留：A−B 与 B−A 的偏倚符号相反。"""
+    return tuple(re.findall(r"\w+", _AGREE_FILLER.sub(" ", _agreement_rest(name)).casefold()))
+
+
+def agreement_owners_match(diff: str, refs: Sequence[str]) -> bool | None:
+    """偏倚与界限是不是这一列差值的：True = 四列写明一致、或都没写是谁的（表里只有一列差值）；False = 写着不同的对象；
+    None = 有的写明有的没写、或一边写得更细，光看名字定不了。"""
+    owner, stated = agreement_owner(diff), [agreement_owner(r) for r in refs]
+    every = [o for o in (owner, *stated) if o]
+    for i, a in enumerate(every):
+        for b in every[i + 1 :]:
+            if a != b and not (set(a) < set(b) or set(b) < set(a)):
+                return False
+    return True if all(o == owner for o in stated) else None
+
+
+def agreement_axes_match(mean: str, diff: str) -> bool:
+    """均值与差值能不能配成一对：写着不同的对象（`Mean B` 对 `Difference A`）= 不能。差值写的是两种方法之差（`A - B`）而均值写的是
+    测量的量（`Mean glucose`）时不算冲突。"""
+    a, b = set(agreement_owner(mean)), set(agreement_owner(diff))
+    if a <= b or b <= a:
+        return True
+    pair = _AGREE_PAIR.search
+    return bool(pair(_agreement_rest(diff))) and not pair(_agreement_rest(mean))
 
 
 # --------------------------------------------------------------------------- 几条曲线之间的关系（只看列名）
@@ -981,10 +1458,44 @@ def ramp(n: int) -> list[str]:
 
 #: 列名里没写单位时，只有这些词当纵轴标题（量的名字）；`Imaging model` / `Clinical model` 的共同词 `model` 不是量
 _QUANTITY = frozenset(
-    """counts count intensity absorbance transmittance reflectance signal current voltage potential
+    """counts count yield intensity absorbance transmittance reflectance signal current voltage potential
     conductivity capacitance concentration temperature pressure strain stress accuracy loss
     强度 计数 吸光度 透过率 透射率 反射率 电流 电压 温度 浓度 应力 应变 准确率 损失""".split()
 )
+
+
+_SETTING = re.compile(r"\[\s*([A-Za-zα-ωΑ-Ω]\w*)\s*=\s*([-+]?\d+(?:\.\d+)?)\s*\]$")
+
+
+def _parameter_series(ys: Sequence[str]) -> tuple[str, list[str]] | None:
+    """如 Power (mW) [d=0.2]、[d=0.5]、[d=1]。只有第一列有量名，参数同名且水平互异。"""
+    if len(ys) < 3 or not (first := _SETTING.search(ys[0])):
+        return None
+    title = ys[0][: first.start()].strip()
+    if not title or not _BRACKET_TAIL.search(title) or "[" in title:
+        return None
+    levels = {float(first[2])}
+    for col in ys[1:]:
+        if not (m := _SETTING.fullmatch(col)) or m[1] != first[1]:
+            return None
+        levels.add(float(m[2]))
+    if len(levels) != len(ys):
+        return None
+    return title, [first[0], *ys[1:]]
+
+
+_SIGNAL_OF = re.compile(
+    r"((?i:intensity|absorbance|transmittance|reflectance|counts?)\s*"
+    r"\(((?i:a\.?u\.?|counts?|cps)|[mµμu]?V|%)\))\s+(?i:of)\s+(\S(?:.*\S)?)"
+)
+
+
+def signal_of(column: str) -> tuple[str, str, str] | None:
+    """量名和单位在样品名前，如 Intensity (a.u.) of sample A。保留原列名供查列。"""
+    m = _SIGNAL_OF.fullmatch(column)
+    if not m or _BRACKET_TAIL.search(m[3]) or _FIT_TAIL.search(m[3]):
+        return None
+    return m[1], m[2], m[3]
 
 
 def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
@@ -995,6 +1506,15 @@ def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     短名会变空或重名时图例保留原名。"""
     if len(ys) < 2:
         return None
+    if series := _parameter_series(ys):
+        return series
+    if signals := [sig for y in ys if (sig := signal_of(y))]:
+        if len(signals) != len(ys) or len({title for title, _, _ in signals}) != 1:
+            return None
+        names = [name for _, _, name in signals]
+        if len({name.casefold() for name in names}) != len(ys):
+            return None
+        return signals[0][0], names
     tails = [_BRACKET_TAIL.search(y) for y in ys]
     units = {m[1].strip() if m else None for m in tails}
     if len(units) != 1:
@@ -1019,8 +1539,22 @@ def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     short = [" ".join(b[:-k]) for b in bodies]
     if any(not n for n in short) or len({n.casefold() for n in short}) != len(short):
         short = list(ys)
+    if part[0] == "·":  # 分层表头分隔符不属于共同量名
+        part = part[1:]
     title = " ".join(part)
     return (f"{title} ({unit})" if unit else title), short
+
+
+def different_quantity(title: str, other: str) -> bool:
+    """另一个指标必须写明量名。编号、不同单位、不同分隔符都不能单独证明是另一种量。"""
+
+    def quantity(name):
+        words = re.findall(r"[^\W_]+", _folded(_BRACKET_TAIL.sub("", name)))
+        return words[-1] if words else ""
+
+    a, b = quantity(title), quantity(other)
+    known = _QUANTITY | {"selectivity", "conversion", "efficiency", "选择性", "转化率", "效率"}
+    return a in known and b in known and a != b
 
 
 __all__ = [
@@ -1036,5 +1570,6 @@ __all__ = [
     "ramp",
     "reversed_x",
     "shared_quantity",
+    "different_quantity",
     "unit_diagonal",
 ]

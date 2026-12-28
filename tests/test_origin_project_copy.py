@@ -8,7 +8,11 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import post_origin_binding, read_origin_copy
+from support.origin_http import (
+    noted_origin_copy,
+    post_origin_binding,
+    read_origin_copy,
+)
 from tavotto.engine import opju, originaxisstyle, originchart, originpack, originspatialtitles
 from test_chart_native_api import _element, _render, _values, project as _native_project
 
@@ -469,7 +473,8 @@ def test_projected_title_uses_second_ordinate_then_detaches_without_breaking_leg
     for title in tampered["chart"]["model"]["axes"][0]["spatial_titles"]:
         del title["worksheet_label"]
     rejected = client.post("/api/assets/origin-copy", json=_display(client, tampered))
-    assert rejected.status_code == 409
+    assert read_origin_copy(rejected.get_json()) == raw
+    noted_origin_copy(rejected, ("axis", "spatial_titles", "unsupported"))
     assert not list((root / "tavottofile/export").glob("*.opju"))
     for name, manual, expected in (
         ("Load", None, "Load (N)"),
@@ -610,21 +615,18 @@ def test_save_shared_native_column_only_when_every_displayed_page_agrees(project
     unrelated = _display(client, unrelated)
     directory = root / "tavottofile/export"
 
-    # A conflicting write fails on its record. A stale, unedited view supplies no
-    # record to conflict with: only replaying the merged project can catch it.
-    for other, reason in [
-        (_grid_value(client, b, 1001), "origin_copy_shared_conflict"),
-        (_display(client, b), "origin_copy_unavailable"),
-    ]:
-        failure = client.post("/api/assets/origin-copy", json={"pages": [a, other]})
-        assert failure.status_code == 409, failure.get_json()
-        error = failure.get_json()
-        assert error["code"] == "origin_copy_page_failed"
-        assert error["params"]["page"] == "Graph2"
-        assert error["params"]["reason"] == reason
-        if reason == "origin_copy_unavailable":
-            assert "Source data differs after replay" in error["params"]["cause"]["detail"]
-        assert not list(directory.glob("*.opju"))
+    # Two different values for one record: the second page's change is listed.
+    saved = client.post(
+        "/api/assets/origin-copy", json={"pages": [a, _grid_value(client, b, 1001)]}
+    )
+    entries = noted_origin_copy(saved, ("grid1", "cells", "shared_conflict"))["not_saved"]
+    assert {e["page"] for e in entries if e["kind"] == "data"} == {"Graph2"}
+    # A stale view the user did not edit only looks different: nothing went unwritten.
+    saved = client.post("/api/assets/origin-copy", json={"pages": [a, _display(client, b)]})
+    assert saved.status_code == 201, saved.get_json()
+    assert "not_saved" not in saved.get_json(), saved.get_json()["not_saved"]
+    Path(saved.get_json()["export_dir"], saved.get_json()["file"]).unlink()
+    assert not list(directory.glob("*.opju"))
 
     b = _grid_value(client, b, 1050)
     # Share the archive index only within this save. Every displayed panel,
@@ -1134,7 +1136,12 @@ def test_archived_cyclic_directions_keep_their_geometry_and_labels(project, monk
     assert not any(p["prop"] == "color" and p["gid"].endswith("ticks") for p in saved["patches"])
     page["chart"]["model"]["axes"][0]["direction_arrows"][0]["end"][0] = 0.75
     refused = client.post("/api/assets/origin-copy", json=_display(client, page))
-    assert refused.status_code == 409
+    # Only the moved arrow is left out: the line colour set beside it is still written.
+    written = _page(client, read_origin_copy(refused.json), "Beside.opju", "Graph1")
+    shown = _render(client, written["chart"], written["patches"], file=written["id"])
+    assert _values(_element(shown, "axes_0.lines_4"))["color"] == "#175b87"
+    receipt = noted_origin_copy(refused, ("axis", "direction_arrows", "unsupported"))
+    assert not any(e["gid"] == "axes_0.lines_4" for e in receipt["not_saved"])
 
 
 def test_archived_pair_restores_both_depth_counts_before_native_save(project, monkeypatch):
@@ -1545,9 +1552,7 @@ def test_shared_column_views_may_only_be_absent_on_an_older_asset(project, monke
         assert cold["dataset"] == panel["chart"]["model"]["dataset"]
         assert cold["series"][0]["style"]["color"].lower() == "#089d76"
     else:
-        assert response.status_code == 409, response.json
-        assert response.json["code"] == "origin_copy_unavailable"
-        assert "binding or dataset differs" in response.json["params"]["detail"]
+        noted_origin_copy(response, ("axes_0.lines_0", "color", "unsupported"))
         assert list(root.rglob("*.opju")) == [source]
 
 

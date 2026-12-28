@@ -228,6 +228,34 @@ class FigState:
         self.source_format: str | None = None  # defining savefig, before overrides (ADR 0098)
         self.title_metrics: tuple[tuple, dict[int, tuple[float, float]]] | None = None
         self.table_inputs: list[_TableLayout] = []
+        # 持久 tight 会把每次试排的边距写回 subplotpars。全量撤销时恢复下一次
+        # draw 的输入，不能让上一次缩图的刻度和边距决定脚本的第一帧。
+        self.tight_start = None
+        engine = fig.get_layout_engine() if isinstance(fig, Figure) else None
+        if type(engine) is TightLayoutEngine:
+            params = ("left", "right", "top", "bottom", "wspace", "hspace")
+            self.tight_start = (
+                engine,
+                {k: getattr(fig.subplotpars, k) for k in params},
+                [
+                    (weakref.ref(a), a.get_position(original=True).bounds)
+                    for a in ordered_axes(fig)[0]
+                ],
+            )
+
+    def restore_tight_inputs(self) -> None:
+        original, params, boxes = self.tight_start
+        engine = self.fig.get_layout_engine()
+        if isinstance(engine, PinnedTightLayoutEngine):
+            engine = engine._inner  # noqa: SLF001
+        if engine is not original:
+            return
+        self.fig.subplotpars.update(**params)
+        for ref, bounds in boxes:
+            ax = ref()
+            if ax is not None and ax.get_figure() is not None:
+                # 与 subplots_adjust 同一写法，不能把轴踢出自动排版。
+                ax._set_position(bounds)  # noqa: SLF001
 
     def remember_table(self, table: Table) -> None:
         if type(table) is Table and all(type(c) is Cell for c in table.get_celld().values()):
@@ -375,6 +403,18 @@ class SeriesGroup:
         return list(self.artists)
 
 
+def annotation_fraction(t: Annotation, coords) -> bool:
+    """脚本可以直接把本轴或本图的分数变换交给 annotate。只认同一个对象。
+
+    轴范围是 0 到 1 时 transData 的数值可能与 transAxes 一样，缩放后就不一样了。
+    """
+    if isinstance(coords, str):
+        return coords in ("axes fraction", "figure fraction", "subfigure fraction")
+    return (t.axes is not None and coords is t.axes.transAxes) or (
+        t.figure is not None and coords is t.figure.transFigure
+    )
+
+
 def annotation_text_draggable(t) -> bool:
     """这段文字的 `pos_frac` 能不能**可靠地**落到写下的 figure 分数上。
 
@@ -389,11 +429,15 @@ def annotation_text_draggable(t) -> bool:
     """
     if not isinstance(t, Annotation):
         return True
-    if not _ann_coords_invertible(t.anncoords, text_end=True):
+    if not (
+        annotation_fraction(t, t.anncoords) or _ann_coords_invertible(t.anncoords, text_end=True)
+    ):
         return False
     coords = t.anncoords if isinstance(t.anncoords, tuple) else (t.anncoords,)
     if any(isinstance(c, str) and c.startswith("offset") for c in coords):
-        return _ann_coords_invertible(t.xycoords, text_end=False)
+        return annotation_fraction(t, t.xycoords) or _ann_coords_invertible(
+            t.xycoords, text_end=False
+        )
     return True
 
 
@@ -1717,6 +1761,26 @@ def mathtext_roman_pattern(math_family: str) -> str | None:
         return _MATH_SETS[math_family]["rm"]
     if math_family == "custom":
         return str(mpl.rcParams.get("mathtext.rm") or "")
+    # 导出的脚本只向 Matplotlib 登记。_math_custom 把已转义的正体模式用作键的后缀。
+    prefix = "tavotto-custom:"
+    if math_family.startswith(prefix):
+        try:
+            from matplotlib._mathtext import UnicodeFonts
+            from matplotlib.font_manager import FontProperties
+            from matplotlib.mathtext import MathTextParser
+            from matplotlib.rcsetup import _validators
+
+            fonts = MathTextParser._font_type_mapping.get(math_family)
+            if (
+                _validators["mathtext.fontset"].valid.get(math_family) == math_family
+                and isinstance(fonts, type)
+                and issubclass(fonts, UnicodeFonts)
+            ):
+                pattern = math_family[len(prefix) :]
+                if pattern and FontProperties(pattern).get_file() is None:
+                    return pattern
+        except (ImportError, AttributeError, KeyError, TypeError, ValueError):
+            return None
     return None
 
 
@@ -4325,6 +4389,26 @@ def _heal_zero_dashes(coll) -> None:
     if any(a is not b and a != b for a, b in zip(healed, ls)):
         coll._linestyles = healed  # noqa: SLF001
         coll.stale = True
+
+
+def _heal_zero_dash_strokes(fig) -> None:
+    """`_heal_zero_dashes` 的 Line2D / Patch 版：matplotlib ≤3.10 里，这两类线宽 0 + 虚线在
+    任何后端（含 Agg）画图都抛同一个 ValueError。
+
+    整图扫而不是挂在各个 setter 上：网格线（`tick_params`）、图例示意线、bbox / 箭头色块、组级键
+    落到的对象太多。只改缩放后的 `_dash_pattern`，`_unscaled_dash_pattern` 与 `get_linestyle()`
+    原样，线宽调回正数时 `set_linewidth` 自己重新缩放。`findobj` 不进 `Text` 的 bbox 与标注箭头，
+    所以单独取。"""
+    for artist in fig.findobj(lambda a: isinstance(a, (Line2D, Patch, Text))):
+        if isinstance(artist, Text):
+            strokes = (artist.get_bbox_patch(), getattr(artist, "arrow_patch", None))
+        else:
+            strokes = (artist,)
+        for stroke in strokes:
+            seq = getattr(stroke, "_dash_pattern", (0, None))[1]
+            if seq is not None and len(seq) and not any(x > 0 for x in seq):
+                stroke._dash_pattern = (0, None)  # noqa: SLF001
+                stroke.stale = True
 
 
 def _set_linestyle(a, v) -> None:
@@ -7054,6 +7138,14 @@ def _is_geometry_key(prop: str, artist) -> bool:
     return prop in ("position", "xscale", "yscale", "zscale") and isinstance(artist, Axes)
 
 
+def _position_twins(ax):
+    """set_position 同步写入的孪生轴。普通 sharex / sharey 子图的位置各自独立。"""
+    twins = getattr(ax, "_twinned_axes", None)
+    if twins is None:
+        return []
+    return [peer for peer in twins.get_siblings(ax) if peer is not ax]
+
+
 def _must_replay(prop: str, artist, state=None) -> bool:
     """每次 apply 都必须重放的 prop（「值没变就跳过」那条捷径对它们是错的）。
 
@@ -7069,6 +7161,9 @@ def _must_replay(prop: str, artist, state=None) -> bool:
             or prop in tickmodel.TICK_LINE_PROPS
             or prop in ("weight", "style")
         )
+    # 孪生轴共用一个位置。只交换两条覆盖的先后，最后生效的值也会变。
+    if prop == "position" and _position_twins(artist):
+        return True
     # 注释箭头的端点：它生不生效取决于注释**这一轮**的文字（见 `_set_arrow_endpoints`）。
     # 文字 override 撤掉 / 加上而端点值没变时，跳过它热态就停在上一次的裁决上——所以
     # **裁决变了**就重放。裁决没变不重放：布局会在锚点落下后重排，每轮重算会追着布局走
@@ -7264,6 +7359,9 @@ def _alias_same_element(narrow_prop: str):
 #:     刻度模型不同名，而且它俩的先后已经由 `_RANK_TICK_TEXT` + `_must_replay`
 #:     管住了（刻度文字永远最后、且每次重放）。
 ALIAS_GROUPS: dict[tuple[str, str], object] = {
+    # 一键排版同时移动主轴和右轴。趁第一条还没应用，先记下所有兄弟的脚本原位，
+    # 否则撤销时第二条会把刚恢复的主轴又推回试排位置。
+    ("axes", "position"): _alias_by_artists(_position_twins, "position"),
     # 图例整体字号 → 每一条图例项的字号
     # 组员 = 全部图例项（含隐藏的）：整组字号连隐藏项一起写（见 `legendmodel._set_legend_fontsize`），
     # 隐藏项上的单条字号被盖掉之后也要进脏组重放
@@ -7582,8 +7680,13 @@ def apply(state: FigState, patches: list[dict]) -> list[str]:
     if state.table_inputs:
         state.restore_table_inputs()
     _adopt_external_hatch_colors(state)
+    # 仅整张图幅还原才回放脚本的第一帧。单独拖轴仍按布局引擎原来的迭代顺序走。
+    undo_layout = state.tight_start and not patches and ("figure", "size_mm") in state.applied
     try:
-        return _apply(state, patches)
+        warnings = _apply(state, patches)
+        if undo_layout and not state.applied and not warnings:
+            state.restore_tight_inputs()
+        return warnings
     finally:
         _stamp_hatch_colors(state)
 
@@ -8129,5 +8232,9 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                     gid_by_artist.setdefault(id(a), g)
             gid = gid_by_artist.get(id(artist), "patch")
             warnings.append(f"应用失败 {gid}.size_frac: {error}")
+
+    # 只在改过线型 / 线宽时扫（放在最后：图例重建出来的示意线也要扫到）
+    if any("linestyle" in prop or prop.endswith("width") for _gid, prop in state.applied):
+        _heal_zero_dash_strokes(state.fig)
 
     return warnings

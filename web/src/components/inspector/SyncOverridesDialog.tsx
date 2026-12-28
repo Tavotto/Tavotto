@@ -1,4 +1,5 @@
 import { refuseArtifactOperation } from '@/lib/artifactValidation'
+import { editsToCarry } from '@/lib/overrideCounts'
 import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { TriangleAlert } from '@/components/ui/icons'
@@ -120,7 +121,7 @@ function SyncOverridesDialog({ panel, onClose }: { panel: PanelObject; onClose: 
       for (const targetPanel of useDocumentStore.getState().doc.objects) {
         if (targetPanel.type === 'panel' && targetPanel.fileId === info.id) refuseArtifactOperation(targetPanel)
       }
-      const data = await syncOverrides(panel.fileId, info.id, panel.overrides)
+      const data = await syncOverrides(panel.fileId, info.id, editsToCarry(panel))
       if (seq === reqSeq.current) setResultOf({ id: info.id, data })
     } catch (e) {
       if (seq === reqSeq.current) setError(backendErrorText(e))

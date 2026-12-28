@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from tavotto.engine import chartbind, chartdata, chartmodel, svgchart
+from tavotto.engine.chartprofile import NATIVE_PROFILE
 from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
 from tavotto.svgcompose import compose_scene
 
@@ -157,3 +158,60 @@ def test_heatmap_compose_replaces_image_node():
     # 产物过 svgcheck（引用闭合），且包含 image（组合后的网格）
     images = [e for e in root.iter() if e.tag.endswith("image")]
     assert images
+
+
+def _planar_model(**axes_extra):
+    """一条折线、一个直角坐标轴；不带任何来源特有的刻度摆法。"""
+    axes = {
+        "id": "ax1",
+        "rect": [10.0, 10.0, 80.0, 80.0],
+        "xlim": [0.0, 2.0],
+        "ylim": [0.0, 4.0],
+        "xscale": "linear",
+        "yscale": "linear",
+        "invert_x": False,
+        "invert_y": False,
+        **axes_extra,
+    }
+    dataset = {"columns": {"x": [0.0, 1.0, 2.0], "y": [0.0, 1.0, 4.0]}}
+    return {
+        "schema": chartmodel.MODEL_SCHEMA,
+        "rev": 1,
+        "axes": [axes],
+        "series": [
+            {
+                "id": "s1",
+                "kind": "line",
+                "axes": "ax1",
+                "node": "curve",
+                "x": "x",
+                "y": "y",
+                "style": {},
+            }
+        ],
+        "dataset": dataset,
+        "scene_digest": "a" * 64,
+        "data_digest": chartmodel.digest_of(dataset),
+        "engine": dict(ENGINE),
+    }
+
+
+def _native_svg(model) -> str:
+    frame = {"view_box": [0.0, 0.0, 100.0, 100.0], "w_pt": 100.0, "h_pt": 100.0, "preserve": None}
+    return svgchart.scaffold_fragment(model, frame, render_profile=NATIVE_PROFILE)[
+        "fragment"
+    ].decode()
+
+
+def test_grid_on_top_draws_over_the_data_without_tick_label_arms():
+    grid = {"y_major": {"color": "#ff00ff", "linewidth": 1.0, "linestyle": "-", "visible": True}}
+    svg = _native_svg(_planar_model(gridlines=grid, grid_on_top=True))
+    assert svg.index('id="tv-grid-y') > svg.index('id="axes_0.lines_0"')
+
+
+def test_reference_dashes_without_a_page_unit_stay_pen_relative():
+    model = _planar_model(
+        identity_line={"color": "#404040", "linewidth": 2.0, "linestyle": "--"},
+        reference_dash_stroke={"patterns": {"--": [5.5, 5]}, "capstyle": "butt"},
+    )
+    assert "stroke-dasharray: 11,10" in _native_svg(model)

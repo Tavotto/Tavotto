@@ -992,6 +992,8 @@ def install_agg_unhinted_glyph_fallback(backend_agg) -> None:
 #: 每次执行的观察预算，独立于旧的逐 stem 调用表。超限必须说历史不完整，
 #: 不能把「最后一条留下的记录」当成「磁盘上最后一次保存」。不保留 Figure 强引用。
 MAX_SAVEFIG_OBSERVATIONS = 128
+#: 认图用的路径记录上限；超出就当作记不全（`script_targets` 回 None）。
+MAX_SAVEFIG_TARGETS = 2000
 MAX_SAVEFIG_OBSERVATION_BYTES = 8192
 
 #: 根 Figure 上挂图幅（frame，ADR 0098）四边外伸的属性名。唯一的写入方是
@@ -2533,6 +2535,10 @@ def source_artifact_from_file(
     )
 
 
+#: 取路径名没有副作用的几种类型
+_PLAIN_PATHS = (str, bytes, pathlib.PosixPath, pathlib.WindowsPath)
+
+
 def savefig_targets_path(fname) -> bool:
     """`savefig(fname)` 写的是不是一个**路径**（而不是 BytesIO / 脚本自己打开的文件对象）。
 
@@ -2754,7 +2760,8 @@ def savefig_call(fname, kwargs: dict) -> dict:
     bbox = _pick("bbox_inches", "savefig.bbox")
     if bbox is not None and not isinstance(bbox, str):
         try:
-            bbox = [round(float(v), 6) for v in bbox.extents]
+            # 这份记录会用来还原裁切，不是显示值。反复运行导出的脚本也要保留同一个框。
+            bbox = [float(v) for v in bbox.extents]
         except (AttributeError, TypeError, ValueError):
             bbox = str(bbox)
     extra = kwargs.get("bbox_extra_artists")
@@ -3999,10 +4006,54 @@ class _SnapshotPickler(pickle.Pickler):
         return NotImplemented
 
 
-def _snapshot_dumps(fig) -> bytes:
+#: 还原后要接回的通知：色阶、图像、色条之间 matplotlib 自己登记的那几种
+_COLOUR_CALLBACKS = frozenset(
+    {
+        ("changed", "changed"),
+        ("changed", "update_normal"),
+        ("xlim_changed", "_do_extends"),
+        ("ylim_changed", "_do_extends"),
+    }
+)
+
+
+def _colour_links(memo: dict) -> tuple:
+    """保存这一刻真实存在的色阶通知：`(登记处, 信号, 编号, 接收者, 方法名)`，对象用它在 pickle 里的序号指代。
+
+    matplotlib 序列化时会丢掉这些登记：还原后画面相同，但改色阶范围只有图像变、色条停在旧刻度。
+    照实记，不从「有没有色条」去猜——脚本可能特意断开了某根色条。`memo` 里全是已过白名单的库对象；
+    方法只认 matplotlib 类上原样的那几个，用户登记的函数不收。"""
+    from matplotlib.cbook import CallbackRegistry  # noqa: PLC0415
+
+    links = []
+    for at, owner in memo.values():
+        inst = getattr(owner, "__dict__", None) if not _is_class_type(type(owner)) else None
+        registry = inst.get("callbacks") if type(inst) is dict else None
+        if type(registry) is not CallbackRegistry:
+            continue
+        for signal, table in registry.callbacks.items():
+            for cid, ref in table.items():
+                # 用户可以登记任何带 `__self__` / `__func__` 的对象，取用 WeakMethod 会构造那个类型：先核类型再碰
+                if type(signal) is not str or type(ref) is not weakref.WeakMethod:
+                    continue
+                if ref._meth_type is not types.MethodType:
+                    continue
+                func, receiver = ref._func_ref(), weakref.ref.__call__(ref)
+                if type(func) is not types.FunctionType or id(receiver) not in memo:
+                    continue
+                name = func.__name__
+                if (signal, name) not in _COLOUR_CALLBACKS:
+                    continue
+                if getattr(type(receiver), name, None) is func:
+                    links.append((at, signal, cid, memo[id(receiver)][0], name))
+    return tuple(links)
+
+
+def _snapshot_dumps(fig) -> tuple[bytes, tuple]:
     buf = io.BytesIO()
-    _SnapshotPickler(buf, protocol=pickle.HIGHEST_PROTOCOL).dump(fig)
-    return buf.getvalue()
+    pickler = _SnapshotPickler(buf, protocol=pickle.HIGHEST_PROTOCOL)
+    pickler.dump(fig)
+    return buf.getvalue(), _colour_links(pickler.memo.copy())
 
 
 def _structure_signature(fig) -> tuple:
@@ -4077,6 +4128,25 @@ class SaveMomentLedger:
             for parent in links:
                 TransformNode.set_children(parent, node)
 
+    @staticmethod
+    def _relink_colour_callbacks(nodes: dict, links: tuple) -> None:
+        """按保存时记下的 `links` 接回「色阶 → 图像 → 色条」的变更通知（`_colour_links`）。
+
+        只登记，不触发重画。matplotlib 靠对象上记着的编号断开连接，所以原来指着这条连接的编号一并换成新的。"""
+        for owner_at, signal, old, receiver_at, method in links:
+            owner, receiver = nodes[owner_at], nodes[receiver_at]
+            new = owner.callbacks.connect(signal, getattr(receiver, method))
+            holder, name = {
+                "update_normal": (owner, "colorbar_cid"),
+                "_do_extends": (receiver, f"_extend_cid{1 if signal == 'xlim_changed' else 2}"),
+                "changed": (
+                    receiver,
+                    "_id_norm" if "_id_norm" in receiver.__dict__ else "_id_colorizer",
+                ),
+            }[method]
+            if holder.__dict__.get(name) == old:
+                setattr(holder, name, new)
+
     def _drop(self, key: int) -> None:
         row = self._rows.pop(key, None)
         if row is not None and row["blob"] is not None:
@@ -4091,6 +4161,7 @@ class SaveMomentLedger:
         row = {
             "ref": weakref.ref(fig),
             "blob": None,
+            "links": (),
             "occurrence": occurrence,
             "signature": None,
             "reason": None,
@@ -4145,7 +4216,7 @@ class SaveMomentLedger:
             # 复制品不能带「还原时挂回 pyplot」：临时摘掉 canvas.manager（matplotlib 据此写 `_restore_to_pylab`），用完放回
             manager = getattr(canvas, "manager", None)
             canvas.manager = None
-            row["blob"] = _snapshot_dumps(fig)
+            row["blob"], row["links"] = _snapshot_dumps(fig)
             # 签名最后算：序列化通过 = 图里全是库类型，读 `ax.lines` 之类不会落到用户重写的属性上
             row["signature"] = _structure_signature(fig)
         except Exception:  # noqa: BLE001 —— 快照尽力而为：失败只是退回「告知」
@@ -4188,7 +4259,9 @@ class SaveMomentLedger:
         try:
             reader = _RestrictedUnpickler(io.BytesIO(row["blob"]))
             restored = reader.load()
-            cls._relink_snapshot_transforms(reader.memo.copy().values())
+            nodes = reader.memo.copy()
+            cls._relink_snapshot_transforms(nodes.values())
+            cls._relink_colour_callbacks(nodes, row["links"])
             if _structure_signature(restored) != row["signature"]:
                 return None, "structure_mismatch"
         except Exception:  # noqa: BLE001
@@ -4741,6 +4814,38 @@ class SavefigObservations:
         #: 记录下标 -> 保存完成那一刻的事实（时刻、字节数、mtime）。**不进 `report()`**：
         #: 观察报告的形状是既有合同，这是 P08a 给「只读原件」做核对用的内部旁证。
         self._saved_facts: dict[int, dict] = {}
+        #: 每次路径保存的 (图的弱引用, 调用方给的路径, 当时解出的绝对路径)。给「导出修改后的脚本」认图用（ADR 0171）。
+        #: 同样不进 `report()`：根外的绝对路径只进用户自己那份脚本。
+        self._targets: list[tuple] = []
+        self._targets_complete = True
+
+    def script_targets(self, fig, script_dir, cwd, project_root) -> dict | None:
+        """这张图存去了哪些文件、别的图又存去了哪些（ADR 0171）。记不全回 None，不猜。
+
+        项目内的写成相对脚本目录；沙盒 cwd 下的相对存盘原样相对；其余保留绝对路径。只要有一个目的地
+        两张图都写过，`own` 就整个留空：独立运行时分不出那个文件该是哪一张，导出时列为未写入。
+        """
+        if not self._targets_complete:
+            return None
+        base, sandbox, project = (os.path.realpath(p) for p in (script_dir, cwd, project_root))
+
+        def inside(path, root) -> bool:
+            try:
+                return os.path.commonpath((path, root)) == root
+            except ValueError:  # Windows 不同盘符
+                return False
+
+        own, others = set(), set()
+        for ref, raw, absolute in self._targets:
+            path = os.path.realpath(absolute)
+            if inside(path, base) or inside(path, project):
+                name = os.path.relpath(path, base)
+            elif not os.path.isabs(raw) or inside(path, sandbox):
+                name = os.path.relpath(path, sandbox)
+            else:
+                name = path
+            (own if ref() is fig else others).add(name.replace(os.sep, "/"))
+        return {"own": [] if own & others else sorted(own), "others": sorted(others)}
 
     def record(self, fig, fname, stem, call, *, explicit_format=False, backend=None):
         """返回待完成记录的下标。失败只标不完整，不改变原 savefig 的返回 / 异常。
@@ -4752,6 +4857,16 @@ class SavefigObservations:
             return self._record_pdf_page(fig, fname, call)
         if not savefig_targets_path(fname):
             return None
+        try:
+            # 与 `_destination` 同一条：自定义 PathLike 的 __fspath__ 可能有副作用，观察器不调用它。
+            # 不知道这次存去了哪里，就当整份记不全。
+            if len(self._targets) >= MAX_SAVEFIG_TARGETS or type(fname) not in _PLAIN_PATHS:
+                self._targets_complete = False
+            else:
+                raw = os.fsdecode(fname)
+                self._targets.append((weakref.ref(fig), raw, os.path.abspath(raw)))
+        except Exception:  # noqa: BLE001 - 认不出的路径：整份记录作废，不影响这次保存
+            self._targets_complete = False
         self._observed_count += 1
         if self._observed_count > MAX_SAVEFIG_OBSERVATIONS:
             self._complete = False
@@ -4911,7 +5026,7 @@ class SavefigObservations:
     def _destination(self, fname, call, explicit_format):
         unknown = {"scope": "unresolved", "path": None}
         # 自定义 PathLike 的 __fspath__ 可能有副作用；观察器不多调用它一次。
-        if type(fname) not in (str, bytes, pathlib.PosixPath, pathlib.WindowsPath):
+        if type(fname) not in _PLAIN_PATHS:
             if not explicit_format:
                 call["format"] = None
             return unknown
@@ -5497,6 +5612,43 @@ INPUT_OBSERVER_UNOBSERVED = ("native_io", "network", "subprocess", "os_open")
 #: 观察到的文件里剔掉的源码后缀（它们归 `source_revision` / `local_modules`）。
 CODE_SUFFIXES = frozenset({"py", "pyc", "pyi", "pyw"})
 OBSERVATION_PARTIAL = "partial"
+#: 导出重放判「这次运行的输入看全了没有」用（`InputObserver.replay_inputs`）：记的路径上限
+REPLAY_MAX_PATHS = 512
+#: 审计事件 → 看不全的原因。出现任何一个，这次运行的会话就不给下一张图复用
+_REPLAY_BLIND_EVENTS = {
+    **dict.fromkeys(
+        (
+            "subprocess.Popen",
+            "os.system",
+            "os.posix_spawn",
+            "os.spawn",
+            "os.exec",
+            "os.fork",
+            "os.forkpty",
+            "os.startfile",
+            "_winapi.CreateProcess",
+        ),
+        "subprocess",
+    ),
+    **dict.fromkeys(("socket.connect", "socket.getaddrinfo", "socket.sendto"), "network"),
+}
+#: 在 C 层自己开文件的库（审计看不到它读了什么）：载入过就算看不全
+_REPLAY_NATIVE_READERS = (
+    "h5py",
+    "netCDF4",
+    "tables",
+    "cv2",
+    "osgeo",
+    "rasterio",
+    "fiona",
+    "duckdb",
+    "polars",
+    "pyarrow.csv",
+    "pyarrow.dataset",
+    "pyarrow.feather",
+    "pyarrow.orc",
+    "pyarrow.parquet",
+)
 
 
 def _within(real: str, root: str, *, pathmod=os.path) -> bool:
@@ -5549,12 +5701,34 @@ def interpreter_dirs_within(root: str) -> tuple[str, ...]:
     return tuple(out)
 
 
-#: 副本备好那一刻原项目里每个文件的 `{相对路径: [大小, 修改时间]}`，放在副本目录旁边（ADR 0255）
+#: 副本备好那一刻原项目里每个文件的 `{相对路径: [大小, 修改时间]}`，放在这次运行的目录里（`copy_holder`，ADR 0255）
 COPY_BASELINE_FILE = "baseline.json"
 #: 同一处：父进程把用过的副本恢复原样后留下，运行进程凭它重跑一次（用掉即删）
 COPY_RESTORED_FILE = "restored"
 #: 失败信封里的事实：副本里存图失败，错误抛给过脚本
 SAVE_RAISED_IN_COPY = "save_raised_in_copy"
+#: 副本上面垫的空文件夹，项目真实有几级上级就垫几层：脚本往上走几级，都还在这次运行自己的目录里
+COPY_NEST = "="
+
+
+def copy_holder(root) -> str:
+    """副本根所在的这次运行的目录：去掉中间垫的那几层。记账、清单都放在这里。"""
+    here = os.path.dirname(os.path.abspath(root))
+    while os.path.basename(here) == COPY_NEST:
+        here = os.path.dirname(here)
+    return here
+
+
+def own_roots(root, script_dir, original=None) -> tuple[str, ...]:
+    """判「这个路径是不是项目自己的」用的几处：项目根、脚本目录；`root` 是副本时再加上原项目里对应的两处。"""
+    root = os.path.abspath(root)
+    out = [root, os.path.abspath(script_dir)] if script_dir else [root]
+    if original and os.path.abspath(original) != root:
+        original = os.path.abspath(original)
+        out.append(original)
+        if script_dir and _within(out[1], root):
+            out.append(os.path.normpath(os.path.join(original, os.path.relpath(out[1], root))))
+    return tuple(dict.fromkeys(out))
 
 
 class _CopiedProject:
@@ -5615,7 +5789,8 @@ class _CopiedProject:
         if self._baseline is None:
             try:
                 with _IO_OPEN(
-                    os.path.join(os.path.dirname(self._copy), COPY_BASELINE_FILE), encoding="utf-8"
+                    os.path.join(copy_holder(self._copy), COPY_BASELINE_FILE),
+                    encoding="utf-8",
                 ) as fh:
                     self._baseline = json.load(fh)
             except (OSError, ValueError):
@@ -5673,6 +5848,12 @@ class InputObserver:
         self._seen: dict[str, str] = {}  # realpath → 项目相对 POSIX 路径
         self.truncated = False
         self._uninstall = None
+        #: 重放审计（`audit()` 打开，只有 safe worker 用）：读过 / 列过的路径与看不全的原因
+        self._audit_on = False
+        self._audit_hooked = False
+        self._audit_paths: set[str] = set()
+        self._audit_blind: set[str] = set()
+        self._audit_skip: tuple[str, ...] = ()
         #: 实际装上了的观察通道（`report()` 的 `channels`）：numpy 没载入时就没有 `numpy_datasource`
         self._channels: list[str] = []
         #: numpy 通道的还原（装上了才有）：`install()` 时已载入就当场装，否则由调用方在 numpy 载入那一刻补
@@ -5693,6 +5874,84 @@ class InputObserver:
         self.truncated = False
         if self._copied is not None:
             self._copied.reset()
+
+    # ---- 重放审计 ----
+    def audit(self) -> None:
+        """从这里到 `replay_inputs()` 之间经审计钩子记下读过的**任何**路径（项目外、`os.open` 的也算）与
+        看不到内容的通道。钩子装上就撤不掉，所以只给一次性进程归 Tavotto 的 safe worker 用。"""
+        self._audit_paths, self._audit_blind = set(), set()
+        # 字体缓存在 import 时建（扫系统字体、起 `system_profiler` / `fc-list`）：是库的事，先做完再开审计
+        with contextlib.suppress(Exception):
+            import matplotlib.font_manager  # noqa: F401
+        root = os.path.realpath(self.project_root)
+        skip = [*_stdlib_and_site_dirs(), os.path.dirname(os.path.realpath(__file__))]
+        matplotlib = sys.modules.get("matplotlib")
+        if matplotlib is not None:
+            skip.append(os.path.realpath(matplotlib.get_cachedir()))
+        # 解释器目录把项目包在里面时不能排除：项目里的数据会跟着消失
+        self._audit_skip = (
+            "/dev",
+            "/proc",
+            "/sys",
+            *(d for d in skip if not _within(root, d)),
+        )
+        self._audit_on = True
+        if not self._audit_hooked:
+            self._audit_hooked = True
+            sys.addaudithook(self._on_audit)
+
+    def _on_audit(self, event: str, args: tuple) -> None:
+        if not self._audit_on or getattr(self._pause, "depth", 0):
+            return
+        try:
+            if event == "open":
+                path, mode, flags = args
+                if isinstance(mode, str):
+                    reads = "w" not in mode and ("r" in mode or "+" in mode)
+                else:
+                    reads = not flags & (os.O_WRONLY | os.O_TRUNC)
+                if reads:
+                    self._audit_note(path)
+            elif event in ("os.listdir", "os.scandir"):
+                self._audit_note("." if args[0] is None else args[0])
+            elif event == "sqlite3.connect":
+                if args[0] != ":memory:":
+                    self._audit_note(args[0])
+            elif event in _REPLAY_BLIND_EVENTS:
+                self._audit_blind.add(_REPLAY_BLIND_EVENTS[event])
+        except Exception:  # noqa: BLE001 —— 观察器绝不影响脚本；记不下来就算看不全
+            self._audit_blind.add("observer_error")
+
+    def _audit_note(self, path) -> None:
+        if isinstance(path, int):
+            return
+        name = os.fsdecode(os.fspath(path))
+        if name.lower().endswith(
+            (".pyc", ".pyd", ".so", ".dylib", ".dll", ".ttf", ".otf", ".ttc", ".afm", ".dfont")
+        ):
+            return
+        # `realpath` 会 lstat / readlink，不触发被记的事件
+        real = os.path.realpath(name)
+        if any(_within(real, d) for d in self._audit_skip):
+            return
+        if self._copied is not None and _within(real, os.path.realpath(self.project_root)):
+            rel = os.path.relpath(real, os.path.realpath(self.project_root))
+            real = os.path.normpath(os.path.join(self._copied.original, rel))
+        if len(self._audit_paths) >= REPLAY_MAX_PATHS and real not in self._audit_paths:
+            self._audit_blind.add("truncated")
+            return
+        self._audit_paths.add(real)
+
+    def replay_inputs(self) -> dict:
+        """结束审计：`paths` = 读过 / 列过的绝对路径与 import 到的非解释器源文件；`blind` = 看不全的原因。"""
+        self._audit_on = False
+        for module in list(sys.modules.values()):
+            source = getattr(module, "__file__", None)
+            if isinstance(source, str) and source.endswith((".py", ".pyw")):
+                self._audit_note(source)
+        if any(name in sys.modules for name in _REPLAY_NATIVE_READERS):
+            self._audit_blind.add("native_io")
+        return {"paths": sorted(self._audit_paths), "blind": sorted(self._audit_blind)}
 
     # ---- 记账 ----
     def _note(self, file) -> None:
@@ -5887,8 +6146,10 @@ class InputObserver:
             self._pause.depth -= 1
 
     # ---- 报告 ----
-    def report(self, *, local_modules: list[dict] | None = None) -> dict:
-        """回执的 `inputs` 段：观察到的文件（相对路径 + 大小 + sha256）、本地模块、观察的完备性。"""
+    def report(self, *, local_modules: list[dict] | None = None, rewritten=None) -> dict:
+        """回执的 `inputs` 段：观察到的文件（相对路径 + 大小 + sha256）、本地模块、观察的完备性。
+
+        `rewritten(路径)` 为真 = 脚本自己写过它：现在的内容不是当初读到的，hash 留空（没核过），不报成「数据变了」。"""
         files, listed = [], set()
         if self._copied is not None:
             # 写死项目路径 import 的模块从原项目加载，副本那一侧的清单里没有
@@ -5921,7 +6182,7 @@ class InputObserver:
             try:
                 size = os.path.getsize(real)
                 entry["size"] = size
-                if size <= INPUT_OBSERVER_HASH_LIMIT:
+                if size <= INPUT_OBSERVER_HASH_LIMIT and not (rewritten and rewritten(real)):
                     entry["sha256"] = hash_file(real)[0]
             except OSError:
                 pass

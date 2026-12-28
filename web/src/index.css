@@ -1829,7 +1829,7 @@
     --color-syntax-type: #6fc7ad;
     --color-syntax-builtin: #e3a457;
     --color-thumb: #3c3a35;
-    --color-thumb-frame: color-mix(in srgb, var(--color-ink) 38%, transparent);
+    --color-thumb-frame: color-mix(in srgb, var(--color-ink) 64%, transparent);
     --color-switch-on: #efeee9;
     --color-switch-off: #585652;
     --color-switch-edge: color-mix(in srgb, #ffffff 10%, transparent);
@@ -1890,7 +1890,7 @@
   --color-syntax-type: #6fc7ad;
   --color-syntax-builtin: #e3a457;
   --color-thumb: #3c3a35;
-  --color-thumb-frame: color-mix(in srgb, var(--color-ink) 38%, transparent);
+  --color-thumb-frame: color-mix(in srgb, var(--color-ink) 64%, transparent);
   --color-switch-on: #efeee9;
   --color-switch-off: #585652;
   --color-switch-edge: color-mix(in srgb, #ffffff 10%, transparent);

@@ -1,6 +1,7 @@
 import type { CanvasObject, TextObject } from '@/types/document'
 import { MM_PER_PT } from '@/lib/units'
 import { WRITING_MODE_VERTICAL } from '@/lib/typography'
+import { borderPixels } from './textMeasurement'
 import { useViewportStore, worldToMm } from '@/store/viewportStore'
 
 /**
@@ -33,24 +34,27 @@ export const fitWidthMm = (naturalMm: number, sizePt: number): number =>
 
 /** 这份文字此刻占的长度与不折行时的自然长度（世界 px，都含内边距与描边）。量完同一帧还原 */
 function measureLine(el: HTMLElement, vertical: boolean, rotated = false): { cur: number; natural: number } {
-  // 取小数长度（getBoundingClientRect 回屏幕 px，除缩放换回世界 px）：offsetWidth 是整数，向下取整会让收后的框
-  // 比字窄一丁点而折行
-  const zoom = useViewportStore.getState().zoom || 1
-  // 转过的文字，屏幕包围盒不是行长：退到不受变换影响的整数长度
-  const length = () =>
-    rotated ? el.offsetWidth : (vertical ? el.getBoundingClientRect().height : el.getBoundingClientRect().width) / zoom
-  const cur = length()
   const prop = vertical ? 'height' : 'width'
+  const length = () => {
+    const local = borderPixels(el, prop)
+    if (local !== null) return local
+    // 旧环境不提供 used value 时只对未旋转的物体量屏幕长度。转过的框不能从外接长反推。
+    if (rotated) return vertical ? el.offsetHeight : el.offsetWidth
+    return el.getBoundingClientRect()[prop] / (useViewportStore.getState().zoom || 1)
+  }
+  const cur = length()
   const prev = { size: el.style[prop], min: el.style.minWidth, max: el.style.maxWidth, whiteSpace: el.style.whiteSpace }
-  el.style[prop] = 'max-content'
-  el.style.minWidth = el.style.maxWidth = '' // 就地编辑时跟着字变宽的上下限，量自然宽时不算
-  el.style.whiteSpace = 'pre'
-  const natural = length()
-  el.style[prop] = prev.size
-  el.style.minWidth = prev.min
-  el.style.maxWidth = prev.max
-  el.style.whiteSpace = prev.whiteSpace
-  return { cur, natural }
+  try {
+    el.style[prop] = 'max-content'
+    el.style.minWidth = el.style.maxWidth = '' // 就地编辑时跟着字变宽的上下限，量自然宽时不算
+    el.style.whiteSpace = 'pre'
+    return { cur, natural: length() }
+  } finally {
+    el.style[prop] = prev.size
+    el.style.minWidth = prev.min
+    el.style.maxWidth = prev.max
+    el.style.whiteSpace = prev.whiteSpace
+  }
 }
 
 /** 收框的结果：横排收的是 x / w（行长是宽），竖排收的是 y / h（行长是高）——只含被改的那一对 */
@@ -62,8 +66,9 @@ export type FitBox = { x: number; w: number } | { y: number; h: number }
  */
 export function fitSingleLineBox(o: TextObject): FitBox | null {
   if (o.text.includes('\n')) return null
+  // 预设和常驻的隐藏画布也保留文字 DOM。不能让它们参与用户在当前页发起的收框。
   const el = document.querySelector<HTMLElement>(
-    `[data-object-id="${CSS.escape(o.id)}"] [data-text-body]`,
+    `[data-object-id="${CSS.escape(o.id)}"] [data-text-body]:not([data-text-preview])`,
   )
   if (!el) return null
   const vertical = o.writingMode === WRITING_MODE_VERTICAL
@@ -101,18 +106,16 @@ export function labelRoomMm(o: TextObject, pageW: number): number {
  * 贴着字的横排标注（ADR 0163 第 4 条的补充）：框宽就是字宽加收框余量，不是用户拉出来的行宽。
  * 这样的框在改字、改字号之后跟着字变（`TextView`）；框明显比字宽、正在折行、或正文带换行的，框宽是用户定的，不跟。
  * （`pre` 量出的是带换行文字的最长一行，单凭宽度认不出多行。）
- * 返回此刻是不是贴着字，以及跟着字走时的新框（锚住 `align` 那一边；转过的沿文字方向挪，锚点在页面上不动）。
+ * 返回此刻是不是贴着字，以及跟着字走时的新宽度。落点由 measuredTextRect 在写入时按实时的框算。
  */
 export function measureLabel(
   o: TextObject,
   el: HTMLElement,
   pageW: number,
-): { snug: boolean; box: { x: number; y: number; w: number } } {
+): { snug: boolean; width: number } {
   const natural = worldToMm(measureLine(el, false, !!o.rotationDeg).natural)
+  if (!Number.isFinite(natural) || natural <= 0) return { snug: false, width: o.w }
   const fit = fitWidthMm(natural, o.sizePt)
-  const snug = !o.text.includes('\n') && natural > 0 && natural <= o.w + 0.05 && o.w <= fit + 0.1
-  const w = Math.min(fit, labelRoomMm(o, pageW))
-  const d = (w - o.w) * (o.align === 'left' ? 0.5 : o.align === 'right' ? -0.5 : 0) // 框中心沿文字方向挪多少
-  const t = ((o.rotationDeg ?? 0) * Math.PI) / 180
-  return { snug, box: { x: o.x + o.w / 2 + d * Math.cos(t) - w / 2, y: o.y + d * Math.sin(t), w } }
+  const snug = !o.text.includes('\n') && natural <= o.w + 0.05 && o.w <= fit + 0.1
+  return { snug, width: Math.min(fit, labelRoomMm(o, pageW)) }
 }

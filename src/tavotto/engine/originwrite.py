@@ -27,6 +27,7 @@ from . import (
     originspatial,
     originspatialtitles,
     origintext,
+    origintextbox,
 )
 from .manifest_fields import AXIS_FRAME_SIDES
 from .opju import (
@@ -34,6 +35,7 @@ from .opju import (
     encode_varint as _varbytes,
     graph_preview_spans,
     indexed_text_frame,
+    not_written,
     preview_directory as _preview_directory,
     record_frame,
     sparse,
@@ -46,7 +48,7 @@ from .originpack import (
     replace_header_fields,
     replace_sparse as _replace_sparse,
 )
-from .patchspec import make_patch
+from .patchspec import make_patch, with_patch_value
 
 
 class SharedRecordConflict(OriginFormatError):
@@ -117,6 +119,149 @@ def removed_heading_sizes(fields, defaults, requested):
     ]
 
 
+def move_legend_box(record, box, before, after, *, resize):
+    """Move the stored corners and the page anchor by as far as the legend moved."""
+    old, new = (
+        next(e for e in m["elements"] if e["gid"] == "axes_0.legend")["bbox"]
+        for m in (before, after)
+    )
+    shift = [new[i] - old[i] for i in (0, 1)]
+    for offset, axis in ((3, 0), (5, 1), (7, 0), (9, 1)):
+        at = struct.unpack_from("<h", sparse(record, 0, 35), offset)[0]
+        at += round(shift[axis] * box.page[axis])
+        if not -32768 <= at <= 32767:
+            raise OriginFormatError("The legend exceeds the native page coordinate range")
+        _replace_sparse(record, offset, struct.pack("<h", at), allow_resize=resize)
+    point = struct.unpack_from("<2d", sparse(record, 0, 35), 19)
+    moved = [value + delta for value, delta in zip(point, shift, strict=True)]
+    _replace_sparse(record, 19, struct.pack("<2d", *moved), allow_resize=resize)
+
+
+def rounded_row_box(overrides, replayed, box):
+    """The edits with a row box's place and pads as the stored integer box gives them.
+
+    None unless something differs, and nothing by more than one stored unit.
+    """
+    wanted = {(p["gid"], p["prop"]): p["value"] for p in replayed if p["gid"].endswith(".legend")}
+    shown = {(p["gid"], p["prop"]): p["value"] for p in overrides}
+    patches = []
+    for (gid, prop), now in wanted.items():
+        was = shown.get((gid, prop), 0)
+        if was == now:
+            continue
+        if prop in ("loc_frac", "loc_anchor") and was:
+            steps = (abs(a - b) * side for a, b, side in zip(was, now, box.page, strict=True))
+        elif prop in ("labelspacing", "handletextpad", "borderpad"):
+            moved = now - was
+            if prop == "handletextpad":
+                # The file stores the whole gap, inset included. The reader splits
+                # it, and the inset follows the height, so compare what is stored.
+                pad = (gid, "borderpad")
+                moved += 2 * (wanted.get(pad, 0) - shown.get(pad, 0))
+            steps = (abs(moved) * wanted.get((gid, "fontsize"), 0) / box.unit_pt,)
+        else:
+            continue
+        if any(step > 1 for step in steps):
+            return None
+        patches.append(make_patch(gid, prop, now))
+    if not patches:
+        return None
+    changed = {(p["gid"], p["prop"]) for p in patches}
+    return [*(p for p in overrides if (p["gid"], p["prop"]) not in changed), *patches]
+
+
+def pinned_legend_overrides(overrides, manifest):
+    """The edits with each named legend corner replaced by the point it is drawn at.
+
+    None when there is no named corner to replace. An outside anchor keeps its
+    own meaning and is left to the ordinary refusal.
+    """
+    named = {p["gid"] for p in overrides if p["prop"] == "loc" and p["gid"].endswith(".legend")}
+    named -= {p["gid"] for p in overrides if p["prop"] == "loc_anchor"}
+    points = []
+    for element in manifest.get("elements", ()):
+        if element["gid"] in named:
+            x, y, _, height = element["bbox"]
+            points.append(make_patch(element["gid"], "loc_frac", [x, y + height]))
+    if not points:
+        return None
+    pinned = {p["gid"] for p in points}
+    kept = [p for p in overrides if p["gid"] not in pinned or p["prop"] not in ("loc", "loc_frac")]
+    return [*kept, *points]
+
+
+def explicit_minor_overrides(overrides, manifest):
+    """The edits with automatic minor ticks spelled as the interval they are drawn at.
+
+    A project stores a number of subdivisions. None when no edit shows automatic
+    minor ticks over a stated major interval.
+    """
+    touched = {
+        p["gid"]
+        for p in overrides
+        if (p["prop"], p["value"]) in (("minor_mode", "auto"), ("minor_visible", True))
+    }
+    # An interval only spaces the ticks of a linear scale.
+    linear = {
+        f"{element['gid']}.{f['prop'][0]}ticks"
+        for element in manifest.get("elements", ())
+        for f in element["editable"]
+        if f["prop"] in ("xscale", "yscale") and f.get("value") == "linear"
+    }
+    spelled = {}
+    for element in manifest.get("elements", ()):
+        if element["gid"] not in touched & linear:
+            continue
+        values = {f["prop"]: f.get("value") for f in element["editable"]}
+        major = values.get("major_step")
+        if (
+            values.get("minor_visible") is not True
+            or values.get("minor_mode") != "auto"
+            or type(major) not in (int, float)
+            or not major > 0
+        ):
+            continue
+        # matplotlib's AutoMinorLocator divides these leading digits in five.
+        leading = 10 ** (math.log10(major) % 1)
+        parts = 5 if any(math.isclose(leading, x, rel_tol=1e-5) for x in (1, 2.5, 5, 10)) else 4
+        spelled[element["gid"]] = major / parts
+    if not spelled:
+        return None
+    kept = [
+        p
+        for p in overrides
+        if p["gid"] not in spelled or p["prop"] not in ("minor_mode", "minor_step")
+    ]
+    for gid, step in spelled.items():
+        kept += [make_patch(gid, "minor_mode", "step"), make_patch(gid, "minor_step", step)]
+    return kept
+
+
+def dormant_minor_overrides(overrides, defaults):
+    """The edits without the imported interval of minor ticks that are hidden.
+
+    A project stores only the number of subdivisions, and hiding them stores
+    none, so the reopened copy has no interval to report. An interval the user
+    set is kept, and the ordinary check refuses to lose it. None when there is
+    nothing to leave out.
+    """
+    original = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    requested = {(p["gid"], p["prop"]): p["value"] for p in overrides}
+    hidden = {
+        gid
+        for (gid, prop), value in {**original, **requested}.items()
+        if prop == "minor_visible" and value is False
+    }
+    kept = [
+        p
+        for p in overrides
+        if p["gid"] not in hidden
+        or p["prop"] not in ("minor_mode", "minor_step")
+        or original.get((p["gid"], p["prop"])) != p["value"]
+    ]
+    return None if len(kept) == len(overrides) else kept
+
+
 def hidden_legend_paints(fields, defaults, requested):
     """Preview losing dormant colours before removing a free legend's two native paints."""
     displayed = {(p["gid"], p["prop"]): p["value"] for p in defaults}
@@ -134,8 +279,47 @@ def hidden_legend_paints(fields, defaults, requested):
     return resets
 
 
+def redrawn_legend_spacing(overrides, replayed, defaults):
+    """``overrides`` with the spacing a reopened legend derives at its new font size.
+
+    The file keeps these lengths itself, so a spacing nobody edited reads back as
+    another share of the new size. The caller still requires the same picture.
+    """
+
+    def values(patches):
+        return {(p["gid"], p["prop"]): p["value"] for p in patches}
+
+    wanted, shown, before = values(overrides), values(replayed), values(defaults)
+    derived = {}
+    for (gid, prop), now in shown.items():
+        key = gid, prop
+        size = gid, "fontsize"
+        if (
+            gid.endswith(".legend")
+            and prop in ("labelspacing", "borderpad", "handletextpad")
+            and wanted.get(size) != before.get(size)
+            and wanted.get(key) == before.get(key)
+            and wanted.get(key) not in (None, now)
+        ):
+            derived[key] = now
+    if not derived:
+        return []
+    return [
+        with_patch_value(p, derived[key]) if (key := (p["gid"], p["prop"])) in derived else p
+        for p in overrides
+    ]
+
+
 def compared_values(gid, values):
-    """Values by property, a legend frame that paints nothing stated as a fresh import does: off."""
+    """Values by property, what paints nothing stated as a fresh import does.
+
+    A legend frame with no paint is off. A text box edge with no width or no ink
+    has neither colour nor width.
+    """
+    if values.get("bbox_visible") is True and (
+        values.get("bbox_edgecolor") == "none" or values.get("bbox_linewidth") == 0
+    ):
+        values = {**values, "bbox_edgecolor": "none", "bbox_linewidth": 0.0}
     if not (
         gid.endswith(".legend")
         and values.get("frameon") is True
@@ -208,6 +392,10 @@ def legend_sizes(value, encoding, control):
     return origintext.page_points(size, scale), size
 
 
+# Bold, italic, underline, colour, font and size escapes.
+_STYLE_ESCAPE = re.compile(r"\\(?:[biu]|c\d+|color\([^)]*\)|f:[^(]*|p\d+)\(")
+
+
 def _text_layout(record):
     style_size, style = varint(record, 1)
     style_end = style + style_size
@@ -260,7 +448,11 @@ def _rewrite_text(
                 try:
                     preview = origintext.parse(caption)
                 except OriginFormatError:
-                    pass
+                    # Legends routinely fail here on their plot symbols. Refuse
+                    # only when plain words would drop styling that was not read.
+                    plain = not _STYLE_ESCAPE.search(value.decode())
+                    if not preview and plain and _STYLE_ESCAPE.search(caption):
+                        raise
             if preview and (preview.percentages or preview.style):
                 value = origintext.formatted(value.decode(), preview.style, preview.percentages)
         text[left:right] = value
@@ -529,6 +721,10 @@ def _encode(encoding, value, original):
         ):
             return original[:1]
         return bytes([opju.LINESTYLES.index(value)])
+    # 按旧几何重放的可编辑图里 "*" 画的是八线星号，新选时写回同一个形状
+    star = b"\x12"
+    if encoding.startswith("ray_"):
+        encoding, star = encoding.removeprefix("ray_"), b"\x08"
     if encoding in ("marker", "box_marker", "scatter_marker"):
         from .originquartiles import OUTLIER_MARKERS
 
@@ -537,6 +733,9 @@ def _encode(encoding, value, original):
             "marker": opju.MARKERS,
             "scatter_marker": opju.SCATTER_MARKERS,
         }[encoding]
+        if value == "*" and original:
+            # An unchanged asterisk keeps its shape; a newly picked star is filled.
+            return original[:1] if markers.get(original[0]) == "*" else star
         for code, symbol in markers.items():
             if value == symbol:
                 return bytes([code])
@@ -997,6 +1196,12 @@ def _sector_sizes(value, scale):
     return displayed, size
 
 
+def scaled_text_size_preview(value, scale):
+    """The nearest size the file stores for a text it scales, or None if ``value`` is one."""
+    displayed, _ = _sector_sizes(value, scale)
+    return displayed if not math.isclose(displayed, value, abs_tol=1e-9, rel_tol=0) else None
+
+
 def sector_size_preview(fields, gid, value):
     """Existing labels and labels created for new rows share the layer scale."""
     match = _SECTOR_LABEL.fullmatch(gid)
@@ -1031,11 +1236,19 @@ def _sector_fontsize(value):
 
 
 def viewport_bounds(page_size, value):
-    """Resolve the shared viewport onto the native page's device grid."""
-    page_width, page_height, *layer_height_ratio = page_size
+    """Resolve the shared viewport onto the native page's device grid.
+
+    ``page_size`` may add the layer's height ratio, then the fractions of its own
+    width and height by which a waterfall displays the plot right of and above the
+    stored frame.
+    """
+    page_width, page_height, *extra = page_size
     left, bottom, width, height = value
-    if layer_height_ratio:
-        height *= layer_height_ratio[0]
+    if extra:
+        ratio, *shift = extra
+        if shift:
+            left, bottom = left - shift[0] * width, bottom - shift[1] * height
+        height *= ratio
     edges = (
         left * page_width,
         (1 - bottom - height) * page_height,
@@ -1083,8 +1296,10 @@ def snapped_to_native(fields, gid_roles, replayed, overrides):
         field = fields.get((gid, patch["prop"])) or fields.get((gid_roles.get(gid), patch["prop"]))
         value = patch["value"]
         # A layer with its own height ratio (ternary) keeps the confirmation.
-        if field and field[2] == "viewport" and len(field[1]) == 2 and gid in replayed:
-            page_width, page_height = field[1]
+        # A waterfall adds its display shift to the page (five items); it rounds
+        # on the same grid as an ordinary layer.
+        if field and field[2] == "viewport" and len(field[1]) in (2, 5) and gid in replayed:
+            page_width, page_height = field[1][:2]
 
             def edges(box):
                 left, bottom, width, tall = box
@@ -1186,6 +1401,18 @@ def _retain_page_anchor(record, old, new, *, resize):
     _replace_sparse(record, 19, struct.pack("<2d", *position), allow_resize=resize)
 
 
+def _follow_layer(record, old, new, *, resize):
+    """Move a cached box with its layer: along x with its centre, along y with the foot."""
+    left, top, right, bottom = struct.unpack_from("<4h", sparse(record, 0, 11), 3)
+    across = ((left + right) / 2 - old[0]) / (old[2] - old[0])
+    dx = round(new[0] + across * (new[2] - new[0]) - (left + right) / 2)
+    dy = new[3] - old[3]
+    box = left + dx, top + dy, right + dx, bottom + dy
+    if not all(-32768 <= edge <= 32767 for edge in box):
+        raise OriginFormatError("Object rectangle exceeds its device coordinates")
+    _replace_sparse(record, 3, struct.pack("<4h", *box), allow_resize=resize, prefix_size=3)
+
+
 def _write_span_bounds(raw, changes, style_span, geometry, bounds):
     header_span, page_w, page_h, (x0, y0, x1, y1) = geometry
     if bounds is None or x1 <= x0:
@@ -1261,6 +1488,7 @@ def cartesian_pen_preview(scales, axes, facts, requested, fields, scaffold):
 
 
 def _edit_fields(requested, canonical, fields, scaffold, grid_frames, grid_scale):
+    unavailable = []
     for (gid, prop), value in requested.items():
         if (gid, prop) in canonical and canonical[gid, prop] == value:
             continue
@@ -1289,7 +1517,8 @@ def _edit_fields(requested, canonical, fields, scaffold, grid_frames, grid_scale
             if mode_field and mode_field[2] == "radial_tick_mode":
                 continue  # Automatic positions do not use a manual interval.
         if field is None:
-            raise OriginFormatError(f"Native save is not available for {gid}.{prop}")
+            unavailable.append((gid, prop))
+            continue
         if field[2] == "paired_tick":
             span, (far, offset, encoding), _ = field
             for target in (span, far):
@@ -1300,6 +1529,9 @@ def _edit_fields(requested, canonical, fields, scaffold, grid_frames, grid_scale
                 yield gid, prop, value, (target, logarithmic, encoding)
         else:
             yield gid, prop, value, field
+    if unavailable:
+        gid, prop = unavailable[0]
+        raise not_written(f"Native save is not available for {gid}.{prop}", *unavailable)
 
 
 @dataclasses.dataclass
@@ -1358,7 +1590,6 @@ def plan_records(
     column_metadata=None,
     worksheet_plan=None,
     isolated_layer_span=None,
-    fixed_page_edit=None,
     plot_header_changes=None,
     plot_order=None,
     ring_setting_edits=(),
@@ -1429,9 +1660,6 @@ def plan_records(
             raise LayerScopeError(
                 "Saving this edit requires changing shared project data outside the open layer"
             )
-    if fixed_page_edit and not isolated_layer_span and (changes or slots):
-        frame, edit = fixed_page_edit
-        replace_header_fields(raw, changes, frame, [edit])
     return ProjectEdits(changes, slots)
 
 
@@ -1700,6 +1928,7 @@ def _record_changes(
         if control and control[2] in (
             "group_color",
             "group_marker",
+            "ray_group_marker",
             "group_hatch",
         ):
             _, slot = control[1]
@@ -2254,6 +2483,7 @@ def _record_changes(
                 "note_anchor",
                 "data_note_anchor",
                 "layer_note_anchor",
+                "layer_follow",
                 "label_visible",
                 "axis_reverse",
                 "numeric_scale",
@@ -2319,6 +2549,8 @@ def _record_changes(
         other_edits, canonical, fields, scaffold, grid_frames, grid_scale
     ):
         (start, end), offset, encoding = field
+        if encoding == "legend_box_anchor":
+            continue  # The saved box moves with the drawn one, after any resize.
         if encoding == "radial_legend_height":
             # Row spacing is encoded by the measured box below, along with font edits.
             continue
@@ -2536,6 +2768,25 @@ def _record_changes(
                 spacing=requested.get((gid, "columnspacing"), gap),
             )
             text_changes.setdefault(((start, end), "text"), {})
+            continue
+        if encoding == "text_box":
+            if (start, end) in frame_paints:
+                continue
+            frame_paints.add((start, end))
+            header = sparse(raw, offset[0], origintextbox.TRANSPARENCY + 1, stop=offset[1])
+            name = bytes(header[70:]).split(b"\0", 1)[0].decode("utf-8", errors="replace")
+            box, transparency = origintextbox.bytes_for(
+                {k: requested[gid, k] for k in origintextbox.DEFAULTS if (gid, k) in requested},
+                {k: canonical[gid, k] for k in origintextbox.DEFAULTS if (gid, k) in canonical},
+                originchart._title_style(raw, (start, end)),
+                name not in ("XB", "YL", "XT", "YR") and not originlegend.NOTE.fullmatch(name),
+            )
+            if box:
+                legend_styles.setdefault((start, end), {}).update(box)
+                text_changes.setdefault(((start, end), "text"), {})
+            at = origintextbox.TRANSPARENCY
+            if transparency is not None and header[at : at + 1] != transparency:
+                _replace_sparse(edit_record(offset), at, transparency, allow_resize=True)
             continue
         if encoding == "legend_frame":
             # A solid free legend's active paints determine its visibility.
@@ -2884,6 +3135,9 @@ def _record_changes(
             encoding = "color"
         if encoding == "sector_visible":
             encoding = "object_visible"
+        rays = encoding == "ray_group_marker"
+        if rays:
+            encoding = "group_marker"
         if encoding in ("group_color", "group_marker", "group_hatch"):
             offset, slot = offset
             value = palette_values.get(slot, value)
@@ -2893,6 +3147,9 @@ def _record_changes(
                 # The increment list owns the symbol. Never overwrite the
                 # separately numbered marker cache of an individual plot.
                 group_slots[slot] = origingroupstyle.group_symbol(value, original)
+                if rays and value == "*" and group_slots[slot] != original:
+                    # 旧图把新选的星画成八线星号，分组列表写不出同一形状
+                    raise OriginFormatError("Unsupported Origin group marker")
                 continue
             group_slots[slot] = _encode(encoding, value, original).ljust(4, b"\0")
             if isinstance(offset, origingroupstyle.StyleSlot):
@@ -3072,7 +3329,7 @@ def _record_changes(
                     note_boxes[position[0]] = position[1], rows
                 value = value.replace("\n", "\r\n")
             elif "\n" in value:
-                if (
+                if not (encoding == "text" and _field(gid, "floor_title", fields, scaffold)) and (
                     encoding != "text"
                     or not gid.endswith(".xlabel")
                     or not position
@@ -3102,6 +3359,12 @@ def _record_changes(
                         slot,
                         bytes(pair[index] for pair in packed),
                         allow_resize=(start, end) in native_frames,
+                    )
+                if fraction := fields.get((gid, "title_fraction")):
+                    payload, (x, per_count, base), _ = fraction
+                    text_changes.setdefault((payload, "text"), {})
+                    legend_styles.setdefault(payload, {})[62] = struct.pack(
+                        "<d", x + (counts[0] - base) * per_count
                     )
                 continue
             if encoding in ("data_note_anchor", "layer_note_anchor"):
@@ -3140,6 +3403,19 @@ def _record_changes(
                 fx, fy = struct.unpack_from("<2d", sparse(record, 0, 35), 19)
                 if legend_box is None:
                     raise OriginFormatError("Missing native legend rectangle")
+                # Store the box, not the painted inset: reading the copy adds it again.
+                page = legend_box.page_width, legend_box.page_height
+                was, now = (
+                    [
+                        legend_box.margin_em
+                        * values.get((gid, "fontsize"), 0)
+                        / (side * legend_box.unit_pt)
+                        for side in page
+                    ]
+                    for values in (canonical, requested)
+                )
+                value = [value[0] - now[0], value[1] - now[1]]
+                ox, nx = ox - was[0], nx - now[0]
                 target_corner = 8 if legend_box.bottom_left_drag else 0
                 if corner != target_corner:
                     legend_corners[style_span] = target_corner
@@ -3200,6 +3476,10 @@ def _record_changes(
                     "optional_color",
                     "hatchcolor",
                     "linestyle",
+                    "marker",
+                    "scatter_marker",
+                    "ray_marker",
+                    "ray_scatter_marker",
                     "grid_visible",
                     "grid_visible_bit",
                     "axis_edge_visible",
@@ -3319,7 +3599,13 @@ def _record_changes(
                     and prop in ("text", "fontfamily", "weight", "style")
                 )
                 or (
-                    (legend_box.font_scaled or legend_box.font_relative_keys)
+                    (
+                        legend_box.font_scaled
+                        or legend_box.font_relative_keys
+                        or legend_box.rows_fill
+                        # Only the top left corner is read: move it with the height.
+                        or legend_box.stale_scale is not None
+                    )
                     and gid == "axes_0.legend"
                     and prop
                     in (
@@ -3363,18 +3649,48 @@ def _record_changes(
             if (
                 legend_box.font_scaled
                 or legend_box.font_relative_keys
+                or legend_box.rows_fill
                 or canonical.get(("axes_0.legend", "handletextpad")) == 0
             ):
                 width = target_width
             edge = legend_box.right - width if right_anchored else legend_box.left + width
             write_edge(3 if right_anchored else 7, edge)
+        radial = fields.get(("axes_0.legend", "labelspacing"))
+        if radial and radial[2] == "radial_legend_height":
+            # The reader takes the spacing from the box itself, so the box is
+            # computed from the spacing and not from the drawn height.
+            size, spacing = (
+                requested.get(key, canonical.get(key))
+                for key in (("axes_0.legend", "fontsize"), ("axes_0.legend", "labelspacing"))
+            )
+            if (size, spacing) != (
+                canonical.get(("axes_0.legend", "fontsize")),
+                canonical.get(("axes_0.legend", "labelspacing")),
+            ):
+                initial_height = legend_box.bottom - legend_box.top
+                target_height = originchart.radial_height_units(
+                    size, spacing, radial[1], legend_box.unit_pt
+                )
         dy = target_height - initial_height
         if dy:
             height = legend_box.bottom - legend_box.top
-            if canonical.get(("axes_0.legend", "labelspacing")) == 0:
+            # A box kept at an unapplied scale only places the corner: it moves by
+            # the drawn change, whatever height it holds.
+            if (
+                canonical.get(("axes_0.legend", "labelspacing")) == 0
+                and legend_box.stale_scale is None
+            ):
                 height = initial_height
             height += dy
-            if legend_box.font_scaled or legend_box.font_relative_keys:
+            if legend_box.pitch_from_height:
+                size = ("axes_0.legend", "fontsize")
+                saved = legend_box.bottom - legend_box.top
+                target_height += round(
+                    (saved - initial_height)
+                    * requested.get(size, canonical[size])
+                    / canonical[size]
+                )
+            if legend_box.font_scaled or legend_box.font_relative_keys or legend_box.rows_fill:
                 # A linked worksheet label can outgrow its cached rectangle. Keep
                 # the live anchor displacement and store the new measured height.
                 if legend_box.anchor_corner == "lower left":
@@ -3397,13 +3713,40 @@ def _record_changes(
             ):
                 # Origin stores the upper corner. The shared free legend keeps
                 # its lower-left point as a change in typeface resizes the text.
-                _, sy, _, _ = anchor[1]
+                sx, sy, _, _ = anchor[1]
                 record = changes[span]
-                fy = struct.unpack_from("<d", sparse(record, 0, 35), 27)[0]
-                fy += (edge - legend_box.top) * sy / legend_box.page_height
-                _replace_sparse(
-                    record, 27, struct.pack("<d", fy), allow_resize=span in native_frames
+                fx, fy = struct.unpack_from("<2d", sparse(record, 0, 35), 19)
+                # A row box draws its margin, which follows the font size, inside the
+                # stored corner: move that corner so the paint stays where it was.
+                grown = legend_box.margin_em * (
+                    requested.get(("axes_0.legend", "fontsize"), 0)
+                    - canonical.get(("axes_0.legend", "fontsize"), 0)
                 )
+                fx -= grown * sx / (legend_box.page_width * legend_box.unit_pt)
+                fy -= grown * sy / (legend_box.page_height * legend_box.unit_pt)
+                if legend_box.stale_scale is None:
+                    fy += (edge - legend_box.top) * sy / legend_box.page_height
+                else:
+                    # The reader adds the drawn height to this corner, unrounded.
+                    before, after = (
+                        element.get("legend_full_size", element["bbox"][2:])[1]
+                        for manifest in (scaffold["manifest"], hot_manifest)
+                        for element in manifest["elements"]
+                        if element["gid"] == "axes_0.legend"
+                    )
+                    fy -= (after - before) * sy
+                _replace_sparse(
+                    record, 19, struct.pack("<2d", fx, fy), allow_resize=span in native_frames
+                )
+    anchor = ("axes_0.legend", "loc_anchor")
+    if anchor in fields and canonical.get(anchor) != requested.get(anchor):
+        move_legend_box(
+            edit_record(fields[anchor][0]),
+            legend_box,
+            scaffold["manifest"],
+            hot_manifest,
+            resize=fields[anchor][0] in native_frames,
+        )
     if viewport:
         # A named legend with a parent-relative anchor already moves with its
         # axes. Only a free (page-positioned) legend needs its fractions rebased.
@@ -3421,6 +3764,9 @@ def _record_changes(
                 # both fractions and lengths unless it has an explicit edit.
                 if not control.page_anchor and not control.follows_layer:
                     scale_positions.setdefault(span, (control, None))
+                continue
+            if encoding == "layer_follow":
+                _follow_layer(edit_record(span), *viewport, resize=span in native_frames)
                 continue
             if encoding not in ("legend_anchor", "note_anchor"):
                 continue

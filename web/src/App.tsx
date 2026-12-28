@@ -42,6 +42,7 @@ import { MissingInputDialog } from '@/components/MissingInputDialog'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
+import { useSourceStyleBackfill } from '@/store/sourceStyleBackfill'
 import { EngineRenderSync, useEngineDocumentSync } from '@/hooks/useEngineSync'
 import { PrewarmSync } from '@/hooks/usePrewarm'
 import { startStyleBindingSync } from '@/store/styleBinding'
@@ -69,6 +70,7 @@ import { refreshStartupEnvironment } from '@/store/envStore'
 import { useTelemetryStore } from '@/store/telemetryStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
 import { checkUpdateOnStartup } from '@/store/updateStore'
+import { loadOriginSwitch } from '@/lib/originSwitch'
 import { syncJournalCatalog } from '@/lib/journalCatalogSync'
 import { restoreSession, startAutosave } from '@/store/documentStore'
 import { startLayoutAutoReflow } from '@/store/actions'
@@ -148,6 +150,7 @@ export function App() {
     void checkStartupProject()
     // 静默取一次版本状态（有新版本才弹 UpdateNoticeDialog、点顶栏圆点）。
     // 桌面与浏览器是两条互斥的升级通道，由 checkUpdateOnStartup 决定查哪一条
+    void loadOriginSwitch()
     checkUpdateOnStartup()
     // 远程期刊索引：静默同步一次（入口关着时什么都不发；失败退回缓存 / 种子，不弹错）
     void syncJournalCatalog()
@@ -234,6 +237,7 @@ function Workspace() {
   useKeyboard()
   useServerEvents()
   useJournalV2Sync()
+  useSourceStyleBackfill()
   // 同步器的渲染态一侧挂在树尾的叶子 <EngineRenderSync /> 上：新图到达时渲染态要变
   // 两三回，挂在这里的话每一回都把整个工作区重画一遍（见 useEngineDocumentSync）
   useEngineDocumentSync()

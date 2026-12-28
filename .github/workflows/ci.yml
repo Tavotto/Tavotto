@@ -40,7 +40,7 @@ name: CI
 # 真实合并组的实测（资格中位 56.9 → 26.4 分钟）也在那里。
 #
 # pytest 分片（CI03a，2026-09-16）：backend-fast / backend-platforms 的 matrix 各加一根
-# `shard` 轴，目前 backend-fast 是 `[1..15]`（`--shard=K/15`）、backend-platforms 按系统分（Windows 16、macOS 10），
+# `shard` 轴，目前 backend-fast 是 `[1..18]`（`--shard=K/18`）、backend-platforms 按系统分（Windows 20、macOS 10），
 # 每档全量 pytest 拆成并行 job（按文件分、不拆文件、
 # 每个进程先算全部各片并自验并集 == 全集）。**覆盖一条没减**：漏片在进程里
 # 就是 rc 4；任一片不 success，`needs.backend-fast.result` 就不是 success，Gate
@@ -1335,7 +1335,7 @@ jobs:
       # os 固定 ubuntu-24.04，写在 runs-on 上，不再是 matrix 的一维。
       matrix:
         python: ["3.10", "3.13", "3.14"]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
     # 分片后每片实测 10–20 分钟（合入后三个真实合并组 35061049078 / 35069266028 /
     # 35073686963 的 18 片：610–1201s）；分片前整档中位 29–35 分钟、max 36。
     # 2026-09-25 用例增长后分片 1 在 hosted runner 上实测 35–40 分钟，两个合并组
@@ -1359,7 +1359,8 @@ jobs:
     # 最坏 55 → 28 分钟；runner 排队实测 ≈ 0（公开仓库 + Enterprise 500 并发），只多耗 runner 分钟。合并组里仍被
     # backend-platforms 的 Windows 腿盖住，那条另开 PR 按系统拆片数。
     # #3156 的 12 片连续两轮触及 50 分钟，补权重后仍有 4 片超时。改为 15 片，实测见 docs/rules/ci/pytest-shards.md。
-    timeout-minutes: 65  # 2026-12-17 由 90 收到 65（#3057）；实测整 job 最长 43，理由见 pytest 步骤上的注释
+    # 2026-12-26 由 15 片加到 18 片、会话上限 50 → 80 分钟（维护者批准）：依据见 pytest 步骤上的注释。
+    timeout-minutes: 95  # 准备 ≤12 分钟 + pytest 步骤 83
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
@@ -1422,16 +1423,19 @@ jobs:
       # 处 runner 失联；Windows 一片 90 分钟只跑到 65%），用例级 900 秒看不见。数据：最近 15 个成功合并组 1331 个
       # backend-fast 分片 pytest 步骤 p50 29 / p95 37 / p99 40 / 最大 42 分钟（job 最长 43）。
       # 会话上限 50 分钟（比最大值多 8 分钟、+19%）：到点点名在跑的用例、打所有线程栈、写 `hang-report.txt`、
-      # 退出码 1——步骤变成点名的红灯，而不是整个 job 被取消；step 超时 53 分钟是会话上限失灵（C 层死锁）时的兜底；
-      # job 超时 90 → 65（准备 ≤12 分钟 + 53）。证据（进度 / 报告）进下面 `if: always()` 的「分片证据」artifact。
+      # 退出码 1——步骤变成点名的红灯，而不是整个 job 被取消；step 超时（会话上限 + 3 分钟）是会话上限失灵（C 层死锁）时的兜底。
+      # 证据（进度 / 报告）进下面 `if: always()` 的「分片证据」artifact。
+      # 2026-12-26 会话上限 50 → 80 分钟：近 23 个合并组 940 个成功分片 p50 33 / p95 43 / p99 46 / 最长 48 分钟（整 job），
+      # 余量只剩 2 分钟；run 51915568850 的 `backend-fast (3.10, 3)` 分到慢 runner，50 分钟只跑完 1743/3089 条、没有失败，
+      # #3609 因此被踢出队列。真卡死的单条用例仍由上面的 900 秒点名。
       - name: pytest
-        timeout-minutes: 53
+        timeout-minutes: 83
         env:
           TAVOTTO_TEST_HANG_SECONDS: "900"
-          TAVOTTO_TEST_SESSION_SECONDS: "3000"
+          TAVOTTO_TEST_SESSION_SECONDS: "4800"
           TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
-          python -m pytest --shard=${{ matrix.shard }}/15
+          python -m pytest --shard=${{ matrix.shard }}/18
           --shard-manifest="${{ runner.temp }}/shard-manifest.json"
           --junitxml "${{ runner.temp }}/junit.xml"
           --durations=50 -rs
@@ -1494,19 +1498,19 @@ jobs:
     strategy:
       fail-fast: false
       # 2026-11-24 起片数按系统分（交付提速方案 B3）：
-      # Windows 16 片——合并组里 8 片每片 47–55 分钟，是合并组最长腿；按 11-24 权重表留一法模拟最慢片 pytest
-      # p50 51 → 28 分钟。macOS 2026-12-25 起 10 片（原 8 片，维护者批准）：最近 22 个合并组的 176 片中位 55、最慢 70 分钟，
+      # Windows 2026-12-27 起 20 片（原 16 片，维护者批准）：最慢片平时 44–50 分钟，一台慢约四成的 runner 让第 10 片
+      # 撞上 60 分钟会话上限、把无关的 #3682 踢出队列；按 8 个合并组留一法模拟最慢片 44 → 36 分钟。macOS 2026-12-25 起 10 片（原 8 片，维护者批准）：最近 22 个合并组的 176 片中位 55、最慢 70 分钟，
       # #3430 有一片撞上 75 分钟的会话上限被踢出队列。按比例估算 10 片每片中位约 44、最慢约 56 分钟；每个合并组占 13 个
       # macOS job，5 组并行 65 个，略超并发上限 60。python 固定 3.13，写在 setup-python 上。
       # **2026-12-18 起 full-ci PR 不跑 macOS 后端各片，只在 merge_group 跑**（维护者批准）：当天 PR 上的 full-ci
       # 用掉约 118 macOS 机时（前一天约 50），并发碰到 50 的上限，合并组的 macOS job 排队 p90 到 26–32 分钟。
-      # 所以写成 os × shard 的轴 + exclude：前 6 行去掉 macOS 不存在的 11..16 片，最后一行按事件去掉 macOS。
+      # 所以写成 os × shard 的轴 + exclude：前 10 行去掉 macOS 不存在的 11..20 片，最后一行按事件去掉 macOS。
       # `include` 的格不受 exclude 影响，不能用它写。full-ci 的绿因此**不含** macOS 后端，Gate 步骤会在 summary 写明。
       # 合同（tests/test_merge_queue_workflows.py）把这张表按两种事件各展开一遍：merge_group 必须是 macOS 1..10
-      # 加 Windows 1..16，full-ci PR 必须恰好是 Windows 1..16；命令里的 N 按系统取。
+      # 加 Windows 1..20，full-ci PR 必须恰好是 Windows 1..20；命令里的 N 按系统取。
       matrix:
         os: [macos-latest, windows-latest]
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
         exclude:
           - { os: macos-latest, shard: 11 }
           - { os: macos-latest, shard: 12 }
@@ -1514,6 +1518,10 @@ jobs:
           - { os: macos-latest, shard: 14 }
           - { os: macos-latest, shard: 15 }
           - { os: macos-latest, shard: 16 }
+          - { os: macos-latest, shard: 17 }
+          - { os: macos-latest, shard: 18 }
+          - { os: macos-latest, shard: 19 }
+          - { os: macos-latest, shard: 20 }
           # full-ci PR 上去掉全部 macOS 格；merge_group 上这一行展开成不存在的 'none'，什么都不去掉。
           - { os: "${{ github.event_name == 'pull_request' && 'macos-latest' || 'none' }}" }
     # 快速失败步骤取消本 run 要 actions: write；其余保持顶层的只读（最小授权；ci-lanes.md「合并组快速失败」）。
@@ -1535,7 +1543,8 @@ jobs:
     # #919 的 windows-latest 2 在 60:16 被取消（run 38044245065），重跑才过。合并队列的
     # check_response_timeout 是 180 分钟（线上值，仓库里 scripts/ci/merge_queue_ruleset.py 已同步，
     # 测试要求与 job 上限差 ≥30 分钟），90 仍在其内；拆片 / 重平衡权重（#636）做完再收回。
-    timeout-minutes: 90
+    # 2026-12-28 抬到 105：macOS 会话上限 75→90 分钟（理由见 pytest 步骤），Gate 关键路径 110→125，仍在 180-30 之内。
+    timeout-minutes: 105
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -1568,7 +1577,7 @@ jobs:
       # worker 复用的决定要从这份名单来，不从猜。
       # 路径用 `${{ runner.temp }}`（runner 替换，与 shell 无关）：Windows 腿默认 pwsh、
       # macOS 腿 bash，`$RUNNER_TEMP` / `$env:RUNNER_TEMP` 两种写法只有一种能同时成立。
-      # `--shard=K/N` 的 N 按系统取（Windows 16、macOS 10），合同测试按系统对拍片号恰好 1..N；
+      # `--shard=K/N` 的 N 按系统取（Windows 20、macOS 10），合同测试按系统对拍片号恰好 1..N；
       # 两个 conftest 选项写成 `--opt=值` 的理由见 backend-fast 那一步。
       # 挂死看门狗（#1226）：任一用例超过 900 秒 → 打 nodeid + 所有线程栈 + 子进程并以退出码 1 结束，
       # 变成一个点名的红灯，而不是整片跑满 90 分钟被取消。900 的取法：本仓库单条最慢的正常用例
@@ -1577,16 +1586,20 @@ jobs:
       # 机制与合同：tests/support/hang_watchdog.py、tests/test_hang_watchdog.py。
       # 整片上限（#3057，理由与数据见 backend-fast 同名步骤）。最近 15 个成功合并组：Windows 591 个分片
       # pytest 步骤 p50 30 / p99 43 / 最大 46 分钟 → 会话上限 60 分钟（+30%）；macOS 285 个 p50 49 / p99 60 /
-      # 最大 63 分钟 → 75 分钟（+19%）。step 超时 = 会话上限 + 3 分钟兜底。job 级 90 不动（macOS 单片整 job 最长
-      # 64 分钟，Gate 关键路径 110 分钟不变；job 级 timeout-minutes 必须是纯数字，`merge_queue_ruleset.py` 按数字读）。
+      # 最大 63 分钟 → 75 分钟（+19%）。step 超时 = 会话上限 + 3 分钟兜底（job 级 timeout-minutes 必须是纯数字，
+      # `merge_queue_ruleset.py` 按数字读）。
+      # 2026-12-28 macOS 75 → 90 分钟：套件变长后成功组的 macOS 分片平均 60–66、最大 74 分钟，#3714、#3666 各有一组
+      # 只因第 3 片到 75 分钟被掐断、没有用例失败而被踢出。单条用例 900 秒的挂死上限不变。
+      # 2026-12-28 Windows 60 → 75 分钟：最近几组成功的 Windows 分片已多次到 56–58 分钟（整个 job），#3717 那组的第 16 片在慢机器上
+      # 跑到 60 分钟、2714 条只剩 2 条时被掐断，没有用例失败却被踢出。仍短于 macOS 的 90 分钟，Gate 关键路径与 job 上限不变。
       - name: pytest
-        timeout-minutes: ${{ matrix.os == 'macos-latest' && 78 || 63 }}
+        timeout-minutes: ${{ matrix.os == 'macos-latest' && 93 || 78 }}
         env:
           TAVOTTO_TEST_HANG_SECONDS: "900"
-          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '4500' || '3600' }}
+          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '5400' || '4500' }}
           TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
-          python -m pytest --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 10 || 16 }}
+          python -m pytest --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 10 || 20 }}
           --shard-manifest="${{ runner.temp }}/shard-manifest.json"
           --junitxml "${{ runner.temp }}/junit.xml"
           --durations=50 -rs -vv

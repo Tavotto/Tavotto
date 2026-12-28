@@ -7,7 +7,7 @@ import random
 import pytest
 
 from tavotto.engine import ai_data_figure as adf, ai_data_recipe as R
-from tests.test_ai_data_first_choice import _items
+from tests.test_ai_data_first_choice import _items, _proposed_items
 
 SALTS = ["Na2SO4", "MgSO4", "MgCl2", "CaCl2", "NaCl", "LiCl", "KCl", "K2SO4", "ZnCl2", "CuSO4"]
 SPECIES = ["maple", "oak", "pine", "birch", "elm", "ash", "beech", "larch", "yew", "fir"]
@@ -120,3 +120,64 @@ def test_many_coded_names_show_the_distribution_first(tmp_path):
 )
 def test_what_counts_as_a_code(name, cells, coded):
     assert R.coded_names(name, cells) is coded
+
+
+def test_enrichment_is_the_quantity_not_the_reference_count_or_fdr(tmp_path):
+    rows = [[term, 20 + i, "+", 3.5 - i / 4, 0.003 * i] for i, term in enumerate(SPECIES)]
+    head = ["Term", "Reference count", "Direction", "Fold enrichment", "FDR"]
+    items = _items(tmp_path, head, rows)
+    assert _top(items) == ("ranking_points", "Term", ["Fold enrichment"])
+    assert all(item["values"]["y"] == ["Fold enrichment"] for item in items)
+    explicit = _items(tmp_path, head, rows, hint="plot FDR against Reference count")
+    assert _top(explicit)[1:] == ("Reference count", ["FDR"])
+
+
+def test_different_indices_do_not_share_a_color_scale_or_imply_a_fit(tmp_path):
+    head = ["Sample ID", "Chao1", "Shannon", "Simpson", "InvSimpson"]
+    rows = []
+    for i in range(45):
+        fraction = 0.1 + (i * 3 % 47) / 55
+        rows.append([f"A{i * 7 % 61}", 70 + i * 9 % 61, 2.1 + i / 90, fraction, 1 / fraction])
+    items = _items(tmp_path, head, rows)
+    assert items[0]["values"]["family"] == "distribution"
+    assert all(item["values"]["y"] == ["Chao1"] for item in items)
+    assert all(item["values"]["x"] in (None, head[0]) for item in items)
+    assert "ranking_dots" in [item["title_code"] for item in items]
+
+    # 数值差异本身不作判据。同一组数换成多个样本，或用户明说要热图，都仍可选。
+    generic = _items(tmp_path, ["Sample ID", "X1", "X2", "X3", "X4"], rows)
+    assert "heatmap" in [item["title_code"] for item in generic]
+    assert _top(_items(tmp_path, head, rows, hint="heatmap")) == ("heatmap", head[0], head[1:])
+    again = _proposed_items(tmp_path, answers={"x": head[0], "y": head[1:], "group": "none"})
+    assert _top(again)[1:] == (head[0], ["Chao1"])
+    assert _top(again[-1:]) == ("heatmap", head[0], head[1:])
+    explicit = _items(tmp_path, head, rows, hint="plot Simpson against Chao1")
+    assert _top(explicit)[1:] == ("Chao1", ["Simpson"])
+
+
+def test_diversity_estimators_show_every_sample_before_a_shortlist(tmp_path):
+    head = ["Sample ID", "Chao1", "Shannon", "Simpson"]
+    rows = [[f"A{i * 7 % 61}", 70 + i * 9 % 61, 2.1 + i / 90, i / 52] for i in range(45)]
+    top = _items(tmp_path, head, rows)[0]
+    assert top["values"]["family"] == "distribution"
+    assert top["values"]["y"] == ["Chao1"]
+    assert top["facts"]["drawn"] == len(rows)
+
+
+@pytest.mark.parametrize(
+    "labels,entries",
+    [
+        (["Name", "Fold enrichment", "FDR"], [[s, 2 + i, 2.3] for i, s in enumerate(SPECIES)]),
+        (["Name", "Fold enrichment", "FDR"], [["same", 2 + i, 0.1] for i in range(6)]),
+        (
+            ["Name", "Fold enrichment", "Fold_enrichment", "FDR"],
+            [[s, 3, 2 + i, 0.2] for i, s in enumerate(SPECIES)],
+        ),
+        (["Sample", "Chao1", "Time"], [[f"Z{i}", v, i] for i, v in enumerate(_mess(9, 1, 9))]),
+        (["Sample", "Height", "Weight"], [[f"Z{i}", v, i] for i, v in enumerate(_mess(9, 1, 9))]),
+    ],
+)
+def test_no_summary_preference_for_ambiguous_results(tmp_path, labels, entries):
+    _items(tmp_path, labels, entries)
+    s = adf.inspect_data_source(tmp_path / "t.csv", v2=True)
+    assert R._reported_quantity(s) is None

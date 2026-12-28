@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": ", ",
+    "files": "{{files}} exportiert",
+    "location": "Gespeichert in",
+    "failed": "{{formats}}: Export fehlgeschlagen",
+    "issues": "Problemarten aus der Prüfung vor dem Export: {{count}}",
+    "unsaved": "Exportiert wurde die gespeicherte Fassung; nicht gespeicherte Änderungen sind nicht enthalten",
+    "revealFailed": "Anzeige im Dateimanager nicht möglich; die Datei liegt unter {{path}}"
+  },
   "chip": {
     "adjustFontSize": "Schriftgröße anpassen",
     "adjustMarkerSize": "Markergröße anpassen",
@@ -93,6 +102,9 @@
       "runSettingsChangedExported": "Laufzeitargumente geändert, Dateien exportiert",
       "changed": "Geändert",
       "unchanged": "Keine Änderung",
+      "layoutChanged": "Layout geändert",
+      "runSettingsChanged": "Laufzeitargumente geändert",
+      "exported": "Dateien exportiert",
       "reviewShared": "Prüflink erstellt",
       "reviewUpdated": "Prüflink aktualisiert",
       "replySent": "Antwort gesendet",
@@ -266,6 +278,9 @@
     "doneRunSettingsExported": "Fertig; Laufzeitargumente geändert und Dateien exportiert",
     "doneChanged": "Änderungen in das Skript geschrieben.",
     "doneNoChange": "Fertig; das Skript ist unverändert",
+    "doneLayout": "Fertig; das Layout wurde geändert",
+    "doneRunSettings": "Fertig; Laufzeitargumente geändert",
+    "doneExported": "Fertig; Dateien exportiert",
     "restoredNote": "Verbindung zu einer noch laufenden Aufgabe wiederhergestellt. Frühere Ausgaben werden nicht angezeigt; das Ergebnis erscheint, sobald die Aufgabe abgeschlossen ist.",
     "reverted": "Rückgängig gemacht. Das Skript ist wieder im vorherigen Zustand.",
     "revertedStatus": "Änderung des Assistenten rückgängig gemacht. Abbildung wird neu erstellt …",
@@ -313,6 +328,9 @@
     "aiChangedRefreshFailed": "Der Assistent hat das Skript bearbeitet, das Projekt konnte jedoch nicht aktualisiert werden: {{reason}}. Ihre Änderung ist gespeichert, und Tavotto versucht es automatisch erneut.",
     "aiFailed": "Der Assistent ist fehlgeschlagen",
     "aiNoChange": "Der Assistent ist fertig; das Skript ist unverändert",
+    "aiLayoutChanged": "Der Assistent ist fertig; das Layout wurde geändert",
+    "aiRunSettingsChanged": "Fertig; Laufzeitargumente geändert",
+    "aiExported": "Der Assistent hat nach {{dir}} exportiert",
     "aiSuperseded": "Diese Anweisung wurde durch die überarbeitete ersetzt und wird nicht ausgeführt.",
     "aiTaskFailedChanged": "Der Assistent hat das Skript bearbeitet, aber die Prüfungen sind fehlgeschlagen. Sie können die Änderung rückgängig machen.",
     "aiTaskPartial": "Der Assistent hat das Skript bearbeitet; einige Prüfungen konnten nicht abgeschlossen werden",
@@ -346,11 +364,19 @@
       "open": "Beziehungen prüfen",
       "title": "Bitte prüfen Sie jede Beziehung in der Abbildung",
       "outside": "Außerhalb",
+      "symbol": {
+        "directed": "Eine Richtung",
+        "bidirectional": "Beide Richtungen",
+        "reversible": "Umkehrbar",
+        "inhibition": "Hemmt",
+        "association": "Ungerichteter Zusammenhang"
+      },
       "issue": {
-        "missing": "Kein passender Pfeil in der Abbildung gefunden",
+        "missing": "Keine passende Linie oder kein passendes Objekt gefunden",
         "headless": "Die Pfeilrichtung ist unklar",
-        "reversed": "Der Pfeil zeigt möglicherweise in die falsche Richtung",
-        "far": "Der Pfeil erreicht sein Ziel möglicherweise nicht"
+        "reversed": "Die Richtung der Linie ist möglicherweise vertauscht",
+        "far": "Die Linie erreicht das Objekt möglicherweise nicht",
+        "terminal": "Die Linienenden passen möglicherweise nicht zur angegebenen Beziehung"
       }
     }
   },
@@ -692,6 +718,7 @@
     "reading": {
       "groups": "Jede Spalte ist eine Gruppe",
       "first_result": "„{{column}}“ als y-Achse",
+      "sem_error": "SEM als Standardfehler",
       "columns": "Ursprüngliche Spalten"
     },
     "variant": {
@@ -742,15 +769,15 @@
       },
       "points_err": {
         "title": "Punkte + Fehlerbalken",
-        "why": "Die Tabelle enthält bereits die Mittelwerte der Gruppen und wird daher unverändert dargestellt."
+        "why": "Die Datenpunkte zeigen die Tabellenwerte. Die Fehlerbalken stammen aus den zugehörigen Spalten."
       },
       "line_err": {
         "title": "Punkte + Linie + Fehlerbalken",
-        "why": "Die Tabelle enthält bereits die Mittelwerte an jeder Position; die Punkte werden der Reihe nach verbunden."
+        "why": "Die Linie verbindet die Tabellenwerte. Die Fehlerbalken stammen aus den zugehörigen Spalten."
       },
       "bar_err": {
         "title": "Säulen + Fehlerbalken",
-        "why": "Die Tabelle enthält bereits die Mittelwerte der Gruppen; sie werden als Säulenhöhe dargestellt."
+        "why": "Die Säulenhöhen zeigen die Tabellenwerte. Die Fehlerbalken stammen aus den zugehörigen Spalten."
       },
       "ranking_dots": {
         "title": "Sortierte Punkte, horizontal",
@@ -783,8 +810,9 @@
         "why": "Die Messwerte jedes Messobjekts unter beiden Bedingungen werden durch eine Linie verbunden; so wird die Veränderung jedes einzelnen sichtbar."
       },
       "trend_facets": {
+        "why_pairs": "Jedes Teilbild zeigt die x- und y-Spalten mit demselben Index. Die Skalen können sich unterscheiden.",
         "title": "Übereinander angeordnete Liniendiagramme",
-        "why": "Die Spalten haben unterschiedliche Einheiten oder Größenordnungen; daher erhält jede ein eigenes Teildiagramm mit eigener y-Achse bei gemeinsamer x-Achse."
+        "why": "Die Darstellung ist nach Gruppen oder Messgrößen in Felder unterteilt. Die gleiche Skalierung der horizontalen Achsen erleichtert den Vergleich der Verläufe."
       },
       "stacked_bar": {
         "title": "Gestapelte Säulen",
@@ -940,6 +968,7 @@
     },
     "reason": {
       "no_usable_table": "In diesem Ordner gibt es keine Tabelle, die sich darstellen lässt.",
+      "interval_source_conflict": "Prüfen Sie in jeder Zeile den Effektschätzer und das Konfidenzintervall. Stellen Sie verschiedene Arten von Effektmaßen getrennt dar.",
       "value_column_mixed": "Eine Wertespalte enthält auch Text (etwa „<0.1“). Bereinigen Sie sie zuerst und versuchen Sie es dann erneut.",
       "table_not_found": "Die ausgewählte Tabelle wurde nicht gefunden.",
       "no_numeric_column": "Diese Tabelle enthält keine numerische Spalte.",
@@ -984,6 +1013,9 @@
     },
     "list": {
       "heading": "Daten",
+      "rawRecords": "Originaltabelle verwenden",
+      "countRecords": "Datensätze zählen",
+      "frequency": "Quelle mit {{rows}} Zeilen und {{columns}} Spalten · Ungewichtete Auszählung",
       "fileMeta": "{{rows}} Zeilen · {{columns}} Spalten",
       "statRow": "{{name}} (Zeile {{line}})",
       "statRows_one": "{{count}} Zusammenfassungszeile ausgeschlossen",
@@ -1005,6 +1037,7 @@
         "label": "Aktionen für Datendatei",
         "open": "Öffnen",
         "add": "Zur Auswahl hinzufügen",
+        "addAll": "Alle zur Auswahl hinzufügen",
         "remove": "Aus Auswahl entfernen"
       }
     },
@@ -1128,6 +1161,7 @@
       "errColumn": "Fehlerbalken aus der Spalte „{{column}}“",
       "errMissing": "an {{count}} Stellen liegt nur ein Wert vor, daher lässt sich dort kein Fehlerbalken berechnen",
       "errMissingOne": "„{{label}}“ hat nur einen Wert, daher lässt sich kein Fehlerbalken berechnen",
+      "unitMeans": "Mittelwerte und Fehler werden aus den Messobjekten in „{{column}}“ berechnet (n = {{n}}), jeweils gleich gewichtet",
       "bandMissing": "an {{count}} Stellen liegt nur ein Wert vor, daher lässt sich dort kein Fehlerband berechnen",
       "bandMissingOne": "„{{label}}“ hat nur einen Wert, daher lässt sich kein Fehlerband berechnen",
       "listJoin": ", ",
@@ -1210,6 +1244,16 @@
         "unsure": "Noch nicht sicher",
         "independent": "Nein, verschiedene Messobjekte",
         "paired": "Ja, dieselben Messobjekte"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Verschiedene Proben",
+          "repeated": "Dieselbe Probe"
+        },
+        "pairing": {
+          "independent": "Verschiedene Objekte",
+          "paired": "Dieselben Objekte"
+        }
       }
     },
     "aiChoice": {
@@ -1412,7 +1456,17 @@
       "tuneSample": "Aa",
       "tuneDown": "Verringern",
       "tuneUp": "Erhöhen",
-      "sketch": { "linear": "Linear", "log": "Logarithmisch", "data": "Rohdaten", "errBar": "Fehlerbalken", "errBand": "Fehlerband", "errPoints": "Rohdatenpunkte", "sigBracket": "Klammer mit Sternen", "sigStars": "Nur Sterne", "sigP": "Exakter p-Wert" },
+      "sketch": {
+        "linear": "Linear",
+        "log": "Logarithmisch",
+        "data": "Rohdaten",
+        "errBar": "Fehlerbalken",
+        "errBand": "Fehlerband",
+        "errPoints": "Rohdatenpunkte",
+        "sigBracket": "Klammer mit Sternen",
+        "sigStars": "Nur Sterne",
+        "sigP": "Exakter p-Wert"
+      },
       "vision": {
         "normal": "Normalsichtigkeit",
         "deutan": "Grünschwäche",
@@ -1878,6 +1932,8 @@
       "unclearAssistant": "Die Anweisung war nicht konkret genug",
       "log_limit_declined": "Untergrenze der logarithmischen Achse beibehalten",
       "vector": {
+        "detail_missing_one": "{{count}} Detail konnte nicht gezeichnet werden: {{names}}",
+        "detail_missing_other": "Folgende {{count}} Details konnten nicht gezeichnet werden: {{names}}",
         "bad_op": "Dieser Punkt war nicht korrekt formuliert",
         "no_reason": "Dieser Punkt kann derzeit nicht umgesetzt werden. Die Zeichenfläche wurde nicht verändert.",
         "unknown_object": "Das Objekt wurde nicht gefunden",

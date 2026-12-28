@@ -254,6 +254,7 @@ _flaky_once()
 
 
 @needs_worker
+@pytest.mark.no_project_copy  # 用副本时失败过的会话不许原地重跑，见下一条
 def test_retry_in_the_same_worker_still_snapshots(tmp_path):
     """第一次 build 在 instrument 阶段临时失败、同 worker 重试成功：存后改图的图仍按保存瞬间采用，且与一次性重放一致。"""
     src = FLAKY_PUBLISH_PREFIX + REFERENCE + MUTATIONS["title_and_color"]
@@ -281,6 +282,36 @@ def test_retry_in_the_same_worker_still_snapshots(tmp_path):
     )
     assert replay_man["save_moment"] == "restored"
     assert filecmp.cmp(replay_png, png, shallow=False)
+
+
+@needs_worker
+def test_reopening_after_a_failed_run_still_snapshots(tmp_path):
+    """默认路径（用副本）：第一次临时失败，再打开换一条新会话重跑，存后改图的图仍按保存瞬间采用。"""
+    mark = tmp_path / "failed-once"
+    # 标记要跨进程存活：放在项目外、由用例事先建好，脚本第一次跑时读到就失败
+    flaky = FLAKY_PUBLISH_PREFIX.replace(
+        'getattr(builtins, "_tav_flaky_done", False)', f"open({str(mark)!r}).read()"
+    )
+    assert flaky != FLAKY_PUBLISH_PREFIX
+    d = tmp_path / "reopen"
+    d.mkdir()
+    (d / "s.py").write_text(flaky + REFERENCE + MUTATIONS["title_and_color"], encoding="utf-8")
+    mark.write_text("", encoding="utf-8")
+    first = pool.get("s.py", str(d), "main")
+    try:
+        with pytest.raises(pool.WorkerError):
+            first.ensure_built()
+        mark.write_text("done", encoding="utf-8")
+        again = pool.get("s.py", str(d), "main")
+        assert again is not first
+        man = again.override("fig", [])["manifest"]
+        png = tmp_path / "reopen.png"
+        png.write_bytes(Path(again.render_png("fig", 300)).read_bytes())
+    finally:
+        pool.shutdown_all(str(d), wait=True)
+    assert man["save_moment"] == "restored", man.get("save_moment_unavailable")
+    _man, ref = _run(tmp_path, REFERENCE, "ref_reopen")
+    assert filecmp.cmp(ref, png, shallow=False)
 
 
 # ---- 单元：账本本身（不起 worker） ----
@@ -355,6 +386,144 @@ def test_snapshot_transform_parent_ids_follow_the_restored_figure():
     assert parents[id(title)]() is title
     assert copy.dpi_scale_trans._parents[id(shift)]() is shift
     plt.close(fig)
+
+
+@pytest.mark.parametrize("kind", ["image", "mesh", "scatter", "contourf", "two_bars"])
+def test_a_restored_colorbar_still_follows_its_mappable(kind):
+    """还原出来的图改色阶范围 / 色图，与原图改同样的内容，画出来逐像素相同（色条刻度跟着走）。"""
+    mpl = pytest.importorskip("matplotlib")
+    mpl.use("Agg")
+    import matplotlib.pyplot as plt
+    import numpy as np
+
+    data = np.arange(16.0).reshape(4, 4) / 4
+    fig, ax = plt.subplots(figsize=(3, 2))
+    if kind in ("image", "two_bars"):
+        mappable = ax.imshow(data, vmin=1, vmax=4)
+    elif kind == "mesh":
+        mappable = ax.pcolormesh(data, vmin=1, vmax=4)
+    elif kind == "scatter":
+        mappable = ax.scatter([0, 1, 2], [0, 1, 2], c=[1, 2, 4], vmin=1, vmax=4)
+    else:
+        mappable = ax.contourf(data, vmin=1, vmax=4)
+    fig.colorbar(mappable, extend="both")
+    if kind == "two_bars":
+        fig.colorbar(mappable, orientation="horizontal")
+    ledger = figcapture.SaveMomentLedger()
+    ledger.take(fig, 1)
+    copy, reason = ledger.restore(fig)
+    assert reason is None
+
+    def pixels(target):
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+
+        canvas = FigureCanvasAgg(target)
+        canvas.draw()
+        return np.asarray(canvas.buffer_rgba()).copy()
+
+    first = pixels(copy)
+    assert np.array_equal(first, pixels(fig)), "还原本身不许改变画面"
+    for target in (fig, copy):
+        artist = (
+            target.axes[0].images[0] if target.axes[0].images else target.axes[0].collections[0]
+        )
+        artist.set_clim(1, 40)
+        artist.set_cmap("magma")
+    edited = pixels(copy)
+    assert not np.array_equal(first, edited)
+    assert np.array_equal(edited, pixels(fig))
+    plt.close("all")
+
+
+def test_a_restored_colorbar_keeps_the_connections_it_had_when_saved():
+    """照保存时的连接还原：特意断开的色条仍然不跟；共用 Colorizer 时各自的编号都对，移除后不再收到通知。"""
+    mpl = pytest.importorskip("matplotlib")
+    mpl.use("Agg")
+    import matplotlib.pyplot as plt
+
+    def restored(fig):
+        ledger = figcapture.SaveMomentLedger()
+        ledger.take(fig, 1)
+        copy, reason = ledger.restore(fig)
+        assert reason is None
+        return copy
+
+    fig, ax = plt.subplots()
+    image = ax.imshow([[1, 2], [3, 4]], vmin=1, vmax=4)
+    fixed = fig.colorbar(image)
+    image.callbacks.disconnect(image.colorbar_cid)
+    copy = restored(fig)
+    copy.axes[0].images[0].set_clim(1, 40)
+    assert copy.axes[1].get_ylim() == fixed.ax.get_ylim() == (1, 4)
+
+    fig, axs = plt.subplots(1, 2)
+    first = axs[0].imshow([[1, 2], [3, 4]], vmin=1, vmax=4)
+    shared = getattr(first, "colorizer", None)
+    if shared is None:
+        pytest.skip("这一版 matplotlib 没有可共用的 Colorizer")
+    second = axs[1].imshow([[1, 2], [3, 4]], colorizer=shared)
+    fig.colorbar(first, ax=axs[0])
+    fig.colorbar(second, ax=axs[1])
+    # 编号错开：否则新旧编号碰巧相同，看不出漏换
+    spare = first.callbacks.connect("changed", lambda _: None)
+    first.callbacks.disconnect(spare)
+    copy = restored(fig)
+    a, b = copy.axes[0].images[0], copy.axes[1].images[0]
+    a.set_clim(1, 40)
+    assert [x.get_ylim() for x in copy.axes[2:]] == [(1, 40), (1, 40)]
+    copy.axes[2]._colorbar.remove()
+    assert not a.callbacks.callbacks.get("changed"), "移除后不许还连着"
+    assert b.callbacks.callbacks.get("changed")
+    plt.close("all")
+
+
+def test_recording_colour_callbacks_never_runs_a_user_callback_object():
+    """登记的若是用户自己的「类方法对象」，看它一眼（WeakMethod 取用）就会执行它的构造函数：不许发生。"""
+    fig = _figure()
+    image = fig.axes[0].imshow([[1, 2], [3, 4]])
+    ran = []
+
+    class Wrapper:
+        def __init__(self, func, owner):
+            ran.append("init")
+            self.__func__, self.__self__ = func, owner
+
+        def __call__(self, *_):
+            ran.append("call")
+
+    keep = Wrapper(type(image).changed, image)
+    image.callbacks.connect("changed", keep)
+    image.norm.callbacks.connect("changed", keep)
+    ran.clear()
+    ledger = figcapture.SaveMomentLedger()
+    ledger.take(fig, 1)
+    copy, reason = ledger.restore(fig)
+    assert reason is None and copy is not None
+    assert ran == []
+
+
+@needs_worker
+def test_clim_edit_after_a_late_change_moves_image_and_colorbar_together(tmp_path):
+    """整条路：脚本存完又改了标题，在界面里改色阶范围，结果与没有后续改动的脚本一样。"""
+    source = """\
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+
+def main():
+    fig, ax = plt.subplots(figsize=(2.4, 1.8))
+    im = ax.imshow([[1, 2], [3, 4]], vmin=1, vmax=4)
+    fig.colorbar(im)
+    fig.savefig("fig.png")
+"""
+    patch = [{"gid": "axes_0.images_0", "prop": "vmax", "value": 40}]
+    ref_man, ref_png = _run(tmp_path, source, "ref", patch)
+    _, plain_png = _run(tmp_path, source, "plain")
+    man, png = _run(tmp_path, source + '    ax.set_title("late")\n', "late", patch)
+    assert man.get("save_moment") == "restored", man.get("save_moment_unavailable")
+    assert not filecmp.cmp(ref_png, plain_png, shallow=False), "改动必须真的生效"
+    assert filecmp.cmp(ref_png, png, shallow=False)
 
 
 def test_snapshot_relink_rejects_an_unexpected_parent_without_calling_it():

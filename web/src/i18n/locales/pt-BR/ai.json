@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": ", ",
+    "files": "Exportado: {{files}}",
+    "location": "Salvo em",
+    "failed": "Não foi possível exportar: {{formats}}",
+    "issues": "Tipos de problemas encontrados na verificação antes da exportação: {{count}}",
+    "unsaved": "Foi exportada a versão salva; as alterações não salvas não estão incluídas",
+    "revealFailed": "Não foi possível mostrar no gerenciador de arquivos; o arquivo está em: {{path}}"
+  },
   "chip": {
     "adjustFontSize": "Ajustar tamanho da fonte",
     "adjustMarkerSize": "Ajustar tamanho dos marcadores",
@@ -95,6 +104,9 @@
       "runSettingsChangedExported": "Argumentos alterados, arquivos exportados",
       "changed": "Alterado",
       "unchanged": "Sem alterações",
+      "layoutChanged": "Layout alterado",
+      "runSettingsChanged": "Argumentos de execução alterados",
+      "exported": "Arquivos exportados",
       "reviewShared": "Link de revisão criado",
       "reviewUpdated": "Link de revisão atualizado",
       "replySent": "Resposta enviada",
@@ -275,6 +287,9 @@
     "doneRunSettingsExported": "Concluído; argumentos de execução alterados e arquivos exportados",
     "doneChanged": "Alterações gravadas no script.",
     "doneNoChange": "Concluído; o script não foi alterado",
+    "doneLayout": "Concluído; layout alterado",
+    "doneRunSettings": "Concluído; argumentos de execução alterados",
+    "doneExported": "Concluído; arquivos exportados",
     "restoredNote": "Reconectado a uma tarefa ainda em execução. A saída anterior não é exibida; o resultado aparecerá quando ela terminar.",
     "reverted": "Alteração revertida. O script voltou ao estado anterior.",
     "revertedStatus": "Alteração do assistente revertida. Recriando a figura…",
@@ -323,6 +338,9 @@
     "aiChangedRefreshFailed": "O assistente editou o script, mas não foi possível atualizar o projeto: {{reason}}. A edição foi salva, e o Tavotto tentará novamente de forma automática.",
     "aiFailed": "Falha na tarefa do assistente",
     "aiNoChange": "O assistente terminou; o script não foi alterado",
+    "aiLayoutChanged": "O assistente terminou; o layout foi alterado",
+    "aiRunSettingsChanged": "Concluído; argumentos de execução alterados",
+    "aiExported": "O assistente exportou para {{dir}}",
     "aiSuperseded": "Esta instrução foi substituída pela versão reescrita e não será executada.",
     "aiTaskFailedChanged": "O assistente editou o script, mas as verificações falharam. Você pode reverter a alteração.",
     "aiTaskPartial": "O assistente editou o script; algumas verificações não puderam ser concluídas",
@@ -356,11 +374,19 @@
       "open": "conferir relações",
       "title": "Confira cada relação da figura",
       "outside": "Exterior",
+      "symbol": {
+        "directed": "Um sentido",
+        "bidirectional": "Ambos os sentidos",
+        "reversible": "Reversível",
+        "inhibition": "Inibe",
+        "association": "Associação sem direção"
+      },
       "issue": {
-        "missing": "Nenhuma seta correspondente encontrada na figura",
+        "missing": "A linha ou o objeto correspondente não foi encontrado",
         "headless": "A direção da seta não está clara",
-        "reversed": "A seta pode estar apontando no sentido errado",
-        "far": "A seta pode não alcançar o destino"
+        "reversed": "O sentido da linha pode estar invertido",
+        "far": "A linha pode não chegar até o objeto",
+        "terminal": "As extremidades da linha podem não corresponder à relação indicada"
       }
     }
   },
@@ -707,6 +733,7 @@
     "reading": {
       "groups": "Cada coluna é um grupo",
       "first_result": "“{{column}}” como eixo y",
+      "sem_error": "SEM como erro padrão",
       "columns": "Colunas iniciais"
     },
     "variant": {
@@ -757,15 +784,15 @@
       },
       "points_err": {
         "title": "Pontos + barras de erro",
-        "why": "A tabela já contém a média de cada grupo, por isso os valores são desenhados diretamente."
+        "why": "Os pontos representam os valores da tabela. As barras de erro vêm das colunas correspondentes."
       },
       "line_err": {
         "title": "Pontos + linha + barras de erro",
-        "why": "A tabela já contém a média em cada posição, por isso os pontos são ligados em ordem."
+        "why": "A linha conecta os valores da tabela. As barras de erro vêm das colunas correspondentes."
       },
       "bar_err": {
         "title": "Barras + barras de erro",
-        "why": "A tabela já contém a média de cada grupo, representada pela altura das barras."
+        "why": "A altura das barras representa os valores da tabela. As barras de erro vêm das colunas correspondentes."
       },
       "ranking_dots": {
         "title": "Pontos ordenados na horizontal",
@@ -798,8 +825,9 @@
         "why": "As medidas de cada indivíduo nas duas condições são ligadas por uma linha, mostrando como cada um mudou."
       },
       "trend_facets": {
+        "why_pairs": "Cada painel combina as colunas x e y com o mesmo índice. As escalas podem variar entre os painéis.",
         "title": "Linhas em subgráficos empilhados",
-        "why": "As colunas têm unidades ou escalas diferentes, por isso cada uma tem o próprio subgráfico e eixo y, com um eixo x compartilhado."
+        "why": "Os painéis são separados por grupo ou variável e usam a mesma escala horizontal para facilitar a comparação das tendências."
       },
       "stacked_bar": {
         "title": "Barras empilhadas",
@@ -955,6 +983,7 @@
     },
     "reason": {
       "no_usable_table": "Nenhuma tabela desta pasta pode ser usada para gerar uma figura.",
+      "interval_source_conflict": "Confira a estimativa do efeito e o intervalo de confiança de cada linha. Represente separadamente os diferentes tipos de medidas de efeito.",
       "value_column_mixed": "Uma coluna de valores contém texto misturado (como “<0.1”). Organize-a primeiro e tente novamente.",
       "table_not_found": "A tabela escolhida não foi encontrada.",
       "no_numeric_column": "Esta tabela não tem nenhuma coluna numérica.",
@@ -999,6 +1028,9 @@
     },
     "list": {
       "heading": "Dados",
+      "rawRecords": "Usar tabela original",
+      "countRecords": "Contar registros",
+      "frequency": "Fonte com {{rows}} linhas e {{columns}} colunas · Contagem sem ponderação",
       "fileMeta": "{{rows}} linhas · {{columns}} colunas",
       "statRow": "{{name}} (linha {{line}})",
       "statRows_one": "{{count}} linha de resumo excluída",
@@ -1023,6 +1055,7 @@
         "label": "Ações do arquivo de dados",
         "open": "Abrir",
         "add": "Adicionar à seleção",
+        "addAll": "Adicionar tudo à seleção",
         "remove": "Remover da seleção"
       }
     },
@@ -1149,6 +1182,7 @@
       "errColumn": "barras de erro da coluna “{{column}}”",
       "errMissing": "{{count}} posições têm apenas um valor, por isso não é possível calcular a barra de erro",
       "errMissingOne": "“{{label}}” tem apenas um valor, por isso não é possível calcular a barra de erro",
+      "unitMeans": "as médias e os erros são calculados a partir dos indivíduos de “{{column}}” (n = {{n}}), todos com o mesmo peso",
       "bandMissing": "{{count}} posições têm apenas um valor, por isso não é possível calcular a faixa de erro",
       "bandMissingOne": "“{{label}}” tem apenas um valor, por isso não é possível calcular a faixa de erro",
       "listJoin": ", ",
@@ -1235,6 +1269,16 @@
         "unsure": "Ainda não sei",
         "independent": "Não, indivíduos diferentes",
         "paired": "Sim, os mesmos indivíduos"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Amostras diferentes",
+          "repeated": "Mesma amostra"
+        },
+        "pairing": {
+          "independent": "Sujeitos diferentes",
+          "paired": "Mesmos sujeitos"
+        }
       }
     },
     "aiChoice": {
@@ -1438,7 +1482,17 @@
       "tuneSample": "Aa",
       "tuneDown": "Diminuir",
       "tuneUp": "Aumentar",
-      "sketch": { "linear": "Linear", "log": "Logarítmica", "data": "Dados brutos", "errBar": "Barras de erro", "errBand": "Faixa de erro", "errPoints": "Pontos dos dados brutos", "sigBracket": "Colchete com asteriscos", "sigStars": "Só asteriscos", "sigP": "Valor p exato" },
+      "sketch": {
+        "linear": "Linear",
+        "log": "Logarítmica",
+        "data": "Dados brutos",
+        "errBar": "Barras de erro",
+        "errBand": "Faixa de erro",
+        "errPoints": "Pontos dos dados brutos",
+        "sigBracket": "Colchete com asteriscos",
+        "sigStars": "Só asteriscos",
+        "sigP": "Valor p exato"
+      },
       "vision": {
         "normal": "Visão típica",
         "deutan": "Deuteranomalia",
@@ -1938,6 +1992,9 @@
       "unclearAssistant": "O pedido não é específico o suficiente",
       "log_limit_declined": "O limite inferior do eixo logarítmico foi mantido",
       "vector": {
+        "detail_missing_one": "Não foi possível desenhar {{count}} detalhe: {{names}}",
+        "detail_missing_many": "Não foi possível desenhar os seguintes {{count}} detalhes: {{names}}",
+        "detail_missing_other": "Não foi possível desenhar os seguintes {{count}} detalhes: {{names}}",
         "bad_op": "Este item não está em um formato válido",
         "no_reason": "Não é possível concluir este item no momento; a prancheta não foi alterada.",
         "unknown_object": "Não foi possível encontrar o objeto",

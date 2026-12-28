@@ -64,6 +64,7 @@ type DotBinning = { placement?: 'sample'; start: number; step: number; height: n
 interface TickClearance { outward: number; inward: number }
 interface AxisTitleLayout extends TickClearance {
   arm_gap_pt?: number
+  lift_em?: number
   offset_pt: [number, number]
   fontfamily?: string
   tick_fontfamily?: string
@@ -89,13 +90,23 @@ interface WorksheetCaptionPart {
 
 export interface ChartAxes {
   series_order?: string[][]
+  /** 数据画在框线之上；未开 clip_data 时，记号中心全在范围内的线和散点整枚画出。 */
   data_on_top?: true
+  /** 刻度文字画在数据之上。 */
   labels_over_data?: true
+  /** 配合 data_on_top：仍按数据框裁剪记号。 */
+  clip_data?: true
+  /** 网格线压在数据之上、框线之下；三元、极坐标、投影和 spatial_major_grid 的轴不生效。 */
+  grid_on_top?: true
+  /** 网格线 / 参考线的虚线段长；unit_pt 缺省时按笔宽倍数原样画，给出时取整到该磅数网格。 */
   grid_dash_stroke?: ChartDashStroke & { unit_pt?: number }
+  reference_dash_stroke?: ChartDashStroke & { unit_pt?: number }
+  /** 三维视图各主网格共用一支笔，与 gridlines 互斥；projection 指投到哪些面、是否画深度刻度线。 */
   spatial_major_grid?: ChartGridPen & {
     projection?: { faces: ('floor' | 'side' | 'opposite' | 'sections')[]; depth: boolean; depth_color?: string; dash_stroke?: ChartDashStroke }
   }
   id: string
+  /** 数据框，场景单位、y 向下。xlim / ylim 两端不同、通常升序，反向用 invert_*（降序加 true 互相抵消）。 */
   rect: [number, number, number, number]
   xlim: [number, number]
   ylim: [number, number]
@@ -103,6 +114,7 @@ export interface ChartAxes {
   yscale: ChartScale
   invert_x: boolean
   invert_y: boolean
+  /** false 时隐藏本轴全部数据图元，轴与图例项保留；缺省 true。 */
   data_visible?: boolean
   collapse_hidden_columns?: boolean
   /** Hide scale marks after positioning the axis titles in their authored layout. */
@@ -111,34 +123,47 @@ export interface ChartAxes {
   ylabel?: string
   axis_label_links?: Partial<Record<'x' | 'y', WorksheetCaptionPart>>
   axis_label_sources?: Partial<Record<'x' | 'y', { series: string; fallback: string }[]>>
+  /** 径向柱图的内圈角轴，仅配合 bar_inner_ratio；percent 为相对半径下限的量程百分比，正值朝圆心。 */
   inner_angular_axis?: { units: 'percent' | 'radius'; position: number; visible: boolean; color: string; linewidth: number }
+  // 按键依次判定：angle_scale、bar_inner_ratio、sector_column、angular_category、spoke_column，否则为等
+  // 间隔。各字段含义见 chartfields.py 同名键组。注意：label_box 同时管摆位与层次（半径文字画到数据之上）；
+  // layer_scale 不参与绘制，只看在不在。
   /** A polar worksheet supplies angles in degrees or ordered categories. Axis limits use radians. */
   polar?:
     | { angle_scale: { period: number; zero_deg: number; clockwise: boolean }; radial_grid?: { step: number; minor_count: number; count?: number }; angular_ticks?: { end: number; step: number; max_intervals: number; count?: number; automatic_step: number; inset_em: number; mark_offset: number; label_background?: string; rim?: { visible: boolean; color: string; linewidth: number; major: 'in' | 'out' | 'inout' | null; minor: 'in' | 'out' | 'inout' | null; minor_count: number; length_scale: number; outside_label_offset: number; minor_ratio: number } } }
-    | { angular_step_deg: number; radial_intervals: number; label_angle_deg: number }
+    | { angular_step_deg: number; radial_intervals: number; label_angle_deg: number; angular_rim?: { color: string; linewidth: number; length: number; minor_count: number; major: 'in' | 'out' | 'inout' | null; minor: 'in' | 'out' | 'inout' | null }; label_box?: { angle_gap: number; radial_gap: number } }
     | { bar_inner_ratio: number }
     | { sector_column: string; rim_color: string }
     | { spoke_column: string; radial_step: number; label_angle_deg: number; rulers?: { length_scale: number; unit_pt: number; inward: number; outward: number; x_offset_em: [number, number]; y_offset_em: [number, number] } }
     | { angular_category: string; radial_category: string; angular_period: number; inner_ratio: number; radial_step: number; layer_scale?: number; category_rim?: { visible: boolean; color: string; linewidth: number; length: number; major: 'in' | 'out' | 'inout' | null; minor: 'in' | 'out' | 'inout' | null } }
   kind?: ChartAxisKind
   categories?: string[]
+  /** 文本列，按首现顺序给类别槽位 1..n；与 categories 互斥。 */
   category_column?: string
   y_category_column?: string
+  /** 三维落地填充带远端的名称；color 为 auto 时各条取 ink_series 线色。 */
   band_end_labels?: {
     items: { series_end: string; text: string; visible: boolean; ink_series?: string }[]
     fontsize: number; offset_em: [number, number]; color: string; bold: boolean; white_out: boolean
   }
+  /** 三维轴标题（需相机）。有 orientation 时按实测刻度文字让位，不用 tick_gap / tick_fontsize；
+   *  worksheet_label 或 column+header 代替 text。 */
   spatial_titles?: { axis: 'x' | 'y' | 'z'; sides: [number | 'front' | 'back', number | 'front' | 'back']; text: string; fontsize: number; rotation: number; visible: boolean; offset_em: [number, number]; tick_gap: number; orientation?: 'axis_plane' | 'screen'; tick_fontsize?: number; worksheet_label?: WorksheetCaptionPart; column?: string; header?: 'label' | 'unit' | 'comment' | 'parameter' }[]
+  /** 第三根轴：无 camera 是沿 offset（坐标框分数）的斜投影，有 camera 是三维视图并排除
+   *  offset/edges/grid_planes/floor_fill。camera.basis 有两种含义：有 view 时为旋转前的场景向量，无 view
+   *  时直接是屏幕右、上、朝眼分量。其余见 chartfields.py。 */
   depth_projection?: {
     limits: [number, number]
     step: number
     offset?: [number, number]
     source?: 'label' | 'unit' | 'comment' | 'parameter'
     secondary_z?: { limits: [number, number]; step: number; minor_count?: number; sides: ['front' | 'back', 'front' | 'back'] }
+    labels_in_plane?: true
+    plane_titles?: Record<string, [number, number]>
     camera?: {
       base_xy_axes?: true
       spatial_ticks?: { edges?: ['both' | 'line', 'none' | 'line'][]; length: number; inward: boolean; outward: boolean; marks_in_plane: boolean; labels_in_plane: boolean; minor?: { length: number; inward: boolean; outward: boolean; depth_count: number }; labels: 'numeric' | 'worksheet' | 'degrees_minutes' | 'auto_numeric' }
-      floor_axes?: { x: [FloorAxisEdge, FloorAxisEdge]; z: [FloorAxisEdge, FloorAxisEdge]; x_labels: 'numeric' | 'worksheet'; grid: ('x' | 'z')[]; headers?: { column: string; fallback: string }[] }
+      floor_axes?: { x: [FloorAxisEdge, FloorAxisEdge]; z: [FloorAxisEdge, FloorAxisEdge]; x_labels: 'numeric' | 'worksheet'; grid: ('x' | 'z')[]; headers?: { column: string; fallback: string }[]; frame?: boolean }
       back_planes?: Partial<Record<'xy' | 'xz' | 'yz', string>>
       floor_plane?: 'xy'
       light?: { direction: [number, number, number]; rgb: [number, number, number] }
@@ -146,6 +171,7 @@ export interface ChartAxes {
       z_grid_faces?: ('xz' | 'yz')[]
       axis_edges?: ['back' | 'front', 'back' | 'front' | 0 | 1][]
       depth_labels?: boolean
+      front_ticks?: { length: number; clearance: number }
       marker_scale?: number
       clip_margin?: number
       clip_volume?: [[number, number], [number, number], [number, number]]
@@ -160,38 +186,49 @@ export interface ChartAxes {
     }
     grid_planes?: ('xy' | 'yz' | 'xz')[]
     floor_fill?: string
-    edges?: Record<'near' | 'far', { visible: boolean; color: string; linewidth: number; length: number; label_size: number; label_color: string }>
+    edges?: Record<'near' | 'far', { visible: boolean; color: string; linewidth: number; length: number; label_size: number; label_color: string; label_shift_em?: [number, number] }>
   }
   y_stack?: { group_starts: number[]; gap_fraction: number }
   calendar_ticks?: Partial<Record<'x' | 'y', { unix_day: number; interval: (typeof contract.DATE_INTERVALS)[number]; label: (typeof contract.DATE_LABELS)[number]; midpoint: boolean; include_end?: true; step_days?: number; week_start?: number }>>
   log_ticks?: Partial<Record<'x' | 'y', { increment: number, linear_decades: number, linear_region?: [number, number], linear_break?: { low: number, high: number, near_arm_pt?: number, far_arm_pt?: number }, max_ticks: number, minor_count?: number, decade_subs?: number[], label_subs?: number[], label_from?: 'lower' | 'upper', switchable?: true }>>
   decimal_digits?: Partial<Record<'x' | 'y', number>>
+  /** 刻度文字显示“值/除数”；top/right 作用于 secondary_ticks 的边。 */
   tick_divisors?: Partial<Record<'x' | 'y' | 'top' | 'right', number>>
   decimal_exponents?: Partial<Record<'x' | 'y', [number, number]>>
+  /** 各样本列均值处的记号；edge_width_ratio 与 markeredgewidth 二选一，cache 仅在 digest 匹配时使用。 */
   mean_markers?: {
     samples: { x: number; column: string; edge_series: string; cache?: { value: number; digest: string } }[]
     marker: string; visible: boolean; markersize: number; edge_width_ratio?: number; markeredgewidth?: number; markeredgecolor: string; markerfacecolor: string
   }
+  /** 贴数据框四边的线（分面时逐面），与数据无关。 */
   bound_guides?: Partial<Record<'x_start' | 'x_end' | 'y_start' | 'y_end', ChartGridPen>>
   power_guides?: { factor: number; exponent: 1 | -1; pen: ChartGridPen; caption?: string; caption_x?: number }[]
   identity_line?: { color: string; linewidth: number; linestyle: string }
+  /** x 为竖线、y 为横线，画在所列列的合并均值处。 */
   mean_lines?: Partial<Record<'x' | 'y', { columns: string[]; color: string; linewidth: number; linestyle: string }>>
   background?: { color: string; alpha: number }
   x_spans?: { left: number; right: number; facecolor: string; edgecolor: string; fill_alpha: number; linewidth: number; visible: boolean }[]
   frame_stroke?: { color: string; linewidth: number } | { follow_spine: 'left' | 'right' | 'top' | 'bottom'; visible: boolean }
+  /** x：y=0 处横线用上下框线笔；y：x=0 处竖线用左右框线笔。 */
   zero_lines?: ('x' | 'y')[]
   hidden_axis_lines?: ('left' | 'right' | 'top' | 'bottom')[]
+  /** 对边两条框线共用颜色与宽度；source 指墨色来自哪边，tick_widths 指线宽随框线的刻度级别。 */
   mirrored_axis_pens?: Partial<Record<'x' | 'y', { source: 'near' | 'far'; tick_widths: ('major' | 'minor')[] }>>
+  /** 在对侧（上 / 右）重复主刻度文字。 */
   mirrored_tick_labels?: ('x' | 'y')[]
+  /** 是否裁到数据框、是否画在框线之上（柱；line_frame 为线、散点、边界带）。 */
   bar_frame?: { clip_to_frame: boolean; above_axes: boolean }
   line_frame?: ChartAxes['bar_frame']
   /** 刻度文字偏出默认位置的量 `[右, 上]`，单位为字号。 */
   tick_label_shift?: { x?: [number, number]; y?: [number, number] }
+  /** 主刻度文字离轴距离：磅数，或按臂长倍数的对象（模型有 tick_label_arms 时在未旋转的平面轴上被其替换）。 */
   tick_label_pad?: { x?: number | (TickClearance & { anchor?: 'auto' }); y?: number | TickClearance }
   date_tick_unit_pt?: number
+  /** 范围两端各一条轴线笔，另一方向反向时换到对侧屏幕边；labels 缺省不改刻度数字显隐。 */
   x_axis_at_y_min?: Record<'lower' | 'upper', { visible: boolean; linewidth: number; color: string; labels?: boolean }>
   y_axis_at_x_min?: ChartAxes['x_axis_at_y_min']
   rotation?: number
+  /** 独立轴的 Y 刻度与标题放右侧；不与 right_y_of 并用。 */
   y_axis_side?: 'right'
   /** Frame sides drawn clipped to the plot area, so only their inner half shows. */
   clipped_spines?: ('left' | 'right' | 'top' | 'bottom')[]
@@ -202,11 +239,15 @@ export interface ChartAxes {
   /** The lines from the x ticks lie over those from the y ticks where they cross. */
   grid_x_over_y?: true
   axis_paint?: { side: 'left' | 'right' | 'top' | 'bottom'; cap: 'butt' | 'round' | 'projecting' }[]
+  /** 与更早的某轴共用 X、自己的 Y 在右侧；框线由宿主画。 */
   right_y_of?: string
   component_layout?: 'cyclic'
   direction_arrows?: { start: [number, number]; end: [number, number]; head_pt: [number, number]; pen: ChartGridPen; tick_axis?: 'x' | 'y' | 'z'; space?: 'data' | 'figure' | 'axes'; dash_stroke?: ChartDashStroke & { unit_pt?: number } }[]
+  /** 可见范围超过 max_intervals 个主步长时改用自动刻度。 */
   linear_ticks?: Partial<Record<'x' | 'y' | 'z', { max_intervals: number; minor_count: number }>>
+  /** 上 / 右边缘另设样式的刻度与文字，null 为不画刻度线。 */
   secondary_ticks?: Partial<Record<'x' | 'y', Record<'major' | 'minor', 'in' | 'out' | 'inout' | null>>>
+  /** near 为下 / 左边、far 为上 / 右边；length 是整根长度（inout 含两臂）；color 可为 'spine' 跟随框线。 */
   tick_marks?: Partial<Record<'x_major' | 'x_minor' | 'y_major' | 'y_minor' | 'z_major' | 'z_minor', {
     near: boolean
     far: boolean
@@ -217,20 +258,30 @@ export interface ChartAxes {
     cap?: 'butt' | 'round' | 'projecting'
   }>>
   tick_label_spines?: { x?: 'bottom' | 'top'; y?: 'left' | 'right' }
+  /** 左右框线或 Y 标题在用户改色前借用某系列的线色。 */
   curve_inks?: Partial<Record<(typeof contract.CURVE_INK_KEYS)[number], string>>
   spine_fill_links?: Partial<Record<'bottom' | 'top' | 'left' | 'right', { series: string; shade: number }>>
+  /** 次刻度臂长相对主臂长的倍数（本项为上 / 右边，下一项为主边）。 */
   secondary_minor_tick_length_ratio?: Partial<Record<'x' | 'y', number>>
   minor_tick_length_ratio?: Partial<Record<'x' | 'y', number>>
   tick_geometry?: { length_scale: number; minor_arm_step?: number }
+  /** X 轴下两行标签：内行 labels，外行固定 text 或 prefix + 列非空个数 + suffix。 */
   tick_label_table?: { labels: string[]; columns: string[]; padding_em?: number } & ({ text: string } | { prefix: string; suffix: string })
+  /** 恰在范围两端的刻度文字留空。 */
   hidden_bound_labels?: Partial<Record<'x' | 'y', ('lower' | 'upper')[]>>
+  /** 常规刻度之外追加的带文字刻度。 */
   named_ticks?: Partial<Record<'x' | 'y', { value: number; label: string }[]>>
+  /** 整数位置 1..n 的标签。 */
   row_tick_labels?: Partial<Record<'x' | 'y', string | (string | WorksheetCaptionPart)[] | null | ({ column: string } & WorksheetNumberFormat)>>
+  /** 主刻度位置取自数值列或序号 1..n；unlabelled_step 在首末之外续无文字刻度。 */
   tick_columns?: Partial<Record<'x' | 'y', ({ column: string; ordinal_count?: never } | { ordinal_count: number; column?: never }) & { include_min: boolean; unlabelled_step?: number }>>
+  /** 上刻度文字之上的页面文字（text 为其 id）作轴标题，需 secondary_ticks.x。 */
   top_xlabel_layout?: { text: string; fontfamily: string; inward: number; outward: number }
   right_ylabel_layout?: ChartAxes['left_ylabel_layout']
+  /** 左 Y 标题放在最宽刻度文字之外；不与 right_ylabel_layout 并用。 */
   left_ylabel_layout?: AxisTitleLayout
   xlabel_tick_clearance?: (TickClearance & { alignment?: never; offset_pt?: [number, number] }) | (AxisTitleLayout & Required<Pick<AxisTitleLayout, 'alignment'>>)
+  /** 未列出的组用绘图默认。 */
   gridlines?: Partial<Record<'x_major' | 'x_minor' | 'y_major' | 'y_minor' | 'z_major' | 'z_minor', ChartGridPen>>
 }
 
@@ -259,6 +310,8 @@ interface ColorScaleEdge {
 }
 
 interface ChartColorScale extends ChartPalette {
+  /** title 给出时关闭自动标题摆放；label_cell 按当前字号推导色带尺寸；layer_anchor 按坐标轴分数贴住色带；
+   *  edges 为 bottom/top 时色条横向。 */
   colorbar_style?: {
     title?: { fontfamily: string; fontsize: number; color: string; gap: number; side?: 'bottom'; cell?: { unit_pt: number; em_scale?: number; offset: [number, number] } }
     label_fontfamily?: string
@@ -271,12 +324,16 @@ interface ChartColorScale extends ChartPalette {
     outline_visible?: boolean
     edges?: Record<'left' | 'right', ColorScaleEdge> | Record<'bottom' | 'top', ColorScaleEdge>
   }
+  /** 与 colorbar_significant_digits 互斥；colorbar_trim_zeros 只配本项。 */
   colorbar_decimal_places?: number
   colorbar_trim_zeros?: boolean
   colorbar_significant_digits?: number
+  /** 要标注的 levels 递增子集。 */
   colorbar_ticks?: number[]
+  /** 横向色条端三角磅长（小于半宽），需 colorbar_extend 且刻度恰为首末边界。 */
   horizontal_endcap_pt?: number
   colorbar_extend?: 'neither' | 'min' | 'max' | 'both'
+  /** [左, 上, 宽, 高]，场景单位；与 colorbar_title 同时出现，缺省不画色条。 */
   colorbar_rect?: [number, number, number, number]
   colorbar_title?: string
 }
@@ -284,10 +341,13 @@ interface ChartColorScale extends ChartPalette {
 export interface ChartImageSpec extends ChartColorScale {
   masked_value?: number
   colorbar_tick_count?: number
+  /** [x0, x1, y0, y1]，首行在 y0；普通网格为单元外缘，有 contour_axes 时为首末采样点。 */
   extent: [number, number, number, number]
+  /** 总格缝占网格宽、高的分数。 */
   cell_gaps?: [number, number]
   contour_axes?: [number[], number[]]
-  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number }
+  /** 分组单元布局与标注；gap_fraction 为组间总缝占网格宽的分数。 */
+  cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number; edge_segments?: true }
 }
 
 /** 闭集取值只有一份：`engine/chartfields.py` 的 `*_VALUES`，经生成合同给到这里。 */
@@ -443,12 +503,16 @@ interface ChartChord {
 export interface ChartSeries {
   orientation?: 'horizontal'
   bar_gradient?: string[]
+  /** 替换线型的段长与端帽。 */
   dash_stroke?: ChartDashStroke & { unit_pt?: number }
+  /** 分组极坐标柱（轴须有 bar_inner_ratio）；grouped_intervals 为分组横向区间柱。 */
   radial_bars?: { group_column: string; gap_fraction: number; colors: string[] }
   grouped_intervals?: { gap_fraction: number; colors: string[]; labels_visible?: boolean; group_column?: string; row_label_colors?: string[]; row_labels_visible?: boolean }
+  /** 逐行柱起点，此时 y（横向为 x）是终点值而非长度。 */
   baseline_column?: string
   id: string
   kind: ChartSeriesKind
+  /** 弦图：x、y 是每行连接两端的节点；gap_angle 为每个节点之后的间隔（度）。 */
   chord?: ChartChord
   axes: string
   node: string
@@ -456,6 +520,8 @@ export interface ChartSeries {
   y: string
   connection?: (typeof contract.LINE_CONNECTIONS)[number]
   event_span?: { axis: 'x' | 'y'; filled_head?: boolean } & ({ length: number; baseline?: never; end_column?: never; head_pt?: never } | { baseline: number; length?: never; end_column?: never; head_pt?: [number, number] } | { end_column: string; head_pt?: [number, number]; length?: never; baseline?: never })
+  /** x 为类别、y 为非负权重。global_categories 让这些列在各父扇区下同序；labels 仅单环，ring_labels 按环
+   *  内到外。其余见 chartfields.py PIE_SECTORS_KEYS。 */
   pie?: {
     radius: number; start_angle: number; sweep_angle?: number; color_by_row?: true; clockwise: boolean; colors?: string[]
     subcategories?: string[]; scale?: ChartColorScale
@@ -478,18 +544,24 @@ export interface ChartSeries {
     } & ({ distance: number; decimals: number } | { content: 'category'; radial_offset: number; bold: boolean })
   }
   region?: { shape: 'ellipse' | 'rectangle'; radius_x: string; radius_y: string; center_series?: string } | { shape: 'half_violin'; side: 'left' | 'right' | 'top' | 'bottom'; position: number; width: number; sample_bandwidth_sd?: number } | { shape: 'polygon' | 'polygon_exterior' | 'radar_polygon' } | { shape: 'prediction_ellipses'; source: string; level: number; tint: number }
+  /** 带填到当前 y 下限；row_x_start 把各行放在连续整数位置。 */
   to_axis_floor?: true
   row_x_start?: number
   skip_missing?: true
+  /** 空串格：break 断开、connect 连接、close 每段闭合（仅线）。 */
   missing_rows?: 'break' | 'connect' | 'close'
+  /** 带的另一条边界列。boundary_series 为堆叠带上下边所跟的两条线；y_offset 整条线上移（仅线）。 */
   y2?: string
   boundary_series?: [string, string]
   y_offset?: number
+  /** 非负误差列，逐行对齐；grid 为图像系列的矩阵 id。 */
   yerr?: string
   grid?: string
   width_column?: string
+  /** 折线每点为一列样本的均值；marker_gap 为记号周围挖掉的半径（记号大小倍数）。 */
   sample_means?: { columns: string[]; marker_gap?: number }
   percentile_guide?: number
+  /** 以样本正态曲线代替样本点，峰高对齐分箱最高密度。percentile_guide 为该分位处贯穿竖线。 */
   histogram_normal?: { start: number; step: number }
   sample_histogram?: { start: number; step: number; bins: number; baseline: number } & (
     { height: number } | { normalization: 'count'; group_column: string; group_index: number; group_count: number; cache?: { digest: string; counts: number[] } }
@@ -498,6 +570,7 @@ export interface ChartSeries {
   notched_box?: { part: 'body' | 'outliers' | 'mean' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number; neck_fraction?: number }
   stored_box_summary?: Record<'whiskers' | 'quartiles' | 'mean' | 'extrema' | 'percentiles', string> & { positions: string[]; calculation?: { quantiles: 'averaged_inverted_cdf'; whiskers: 'min_max' } }
   box_summary?: { quantile_method: 'averaged_inverted_cdf'; whisker_iqr: number; q1: string; q3: string; lower: string; upper: string; median?: string }
+  /** 一条线 / 散点按行组拆成不同样式的成员；profile_columns 时每行一条跨各 x 位置的线。 */
   row_groups?: {
     column?: string; colors: string[]; dashes?: number[][]
     profile_columns?: string[]
@@ -507,13 +580,17 @@ export interface ChartSeries {
     spokes?: { center: 'mean'; linewidth: number }
     symbols?: { sequence_length?: number; legend_marker_only?: boolean; gap?: number; legend_gap?: number; fixed_shape?: string; markers: ChartMarker[] }
   }
+  /** 瀑布柱：subtotal_rows 是面板内从 1 起的行号（0 为末行）；colors 为升、降、小计。 */
   bridge?: { subtotal_rows: number[]; colors: string[]; group_column?: string; panel_header?: { label?: string; fontsize: number; fontfamily: string; color: string; fill: string; weight?: string; style?: string } }
+  /** 非负与负柱分色。 */
   signed_fill?: { positive: string; negative: string }
+  /** 逐行方格加文字；width_x 为 X 数据单位，style 只可设 alpha。 */
   square_cells?: {
     width_x: number; unit_pt: number; edgewidth: number; edgecolor: string; fill: 'none' | 'scale'
     scale?: ChartColorScale & { column: string; missing_color: string }
     label: { column: string; anchor: 'center' | 'right'; offset_pt: [number, number]; fontsize: number; fontfamily: string; fontweight: 'normal' | 'bold'; color: string }
   }
+  /** 气泡色阶与大小；category_color 时 edgecolor / edgewidth 必填。 */
   point_scale?: ChartColorScale & (
     { density: 'simplex_kde'; diameter_step?: number; column?: never; size_column?: never } |
     { density?: never; diameter_step?: never; column: string; size_column: string }
@@ -525,24 +602,40 @@ export interface ChartSeries {
     edgewidth?: number
     size_key?: { rect: [number, number, number, number]; values?: number[]; range_count?: number; fontsize: number; fontfamily?: string; visible: boolean; stepped_leader?: boolean }
   }
+  /** 沿用更早系列 stroke_scale 的色阶（深度投影）。contour_scale 为散点插值填充等高线。 */
   interval_scale_source?: string
   contour_scale?: ChartColorScale & { column: string }
+  /** 按值给线段着色；vectors 改画箭头，links 改画节点间加权边。 */
   stroke_scale?: ChartColorScale & { column: string; links?: { node_keys: string; source: string; target: string; markers: string; page_unit_pt: number; curvature: number; transparency_percent: [number, number] }; vectors?: { direction: string; magnitude: string; factor: number; head_length_pt: number; head_angle: number; page_unit_pt?: number } }
+  /** 按数据列给各柱分箱色。height_surface 把矩阵画成三维曲面。 */
   fill_scale?: ChartPalette & { column: string }
   height_surface?: { walls?: [string, string] }
+  /** 连续图像的数据范围 [左, 右, 下, 上]，首行在上，关掉框与刻度、无色条。 */
   raster_extent?: [number, number, number, number]
+  /** 分箱色阶与单元布局。 */
   image_spec?: ChartImageSpec
+  /** 样式属性 → 供值的更早系列 id，编辑保持联动；该属性不能同时写在 style。 */
   style_sources?: Partial<Record<'color' | 'linewidth' | 'linestyle' | 'marker' | 'markersize' | 'markerfacecolor' | 'markeredgecolor' | 'edgecolor' | 'alpha' | 'visible' | 'facecolor' | 'hatch' | 'hatch_linewidth' | 'hatchcolor', string>>
   ternary?: { z: string, x_vertex: 'left' | 'right' }
   marker_geometry?: ChartMarker[]
+  /** 三维实体柱：x 与 y_column 定位置、y 为终值；face_inset 与相机 basis 同一单位。 */
   bar_volume?: ChartVolumeSurface & { y_column: string; cell_grid?: { shape: [number, number]; extent: [number, number, number, number]; scale: ChartPalette; depth_fraction?: number; manual_bins?: Record<'x' | 'y', { column: string; start: number; step: number }> }; height_colors?: string[]; width_fraction?: number; width_source?: string; stack_by?: 'comment' | 'all'; depth_axis?: 'secondary' }
+  /** 三维盒内坐标平面上的柱；有 shape / shape_source 时画成实体。 */
   bar_plane?: ChartVolumeSurface & { axes: 'xy' | 'xz'; position: number; depth_width?: number } & ({ width_fraction: number } | { width_source: string })
+  /** 误差棒跟随同轴同 x、y 的记号系列；band_fill 给出时上下限连成带，须 linestyle 为 none 且无 capsize。 */
   error_anchor?: { symbol: string, color?: 'edge', band_fill?: number | string }
+  /** 用更早柱系列的柱顶代替点位；markers 与 stem_profiles 互斥。 */
   bar_anchor?: { series: string, gaps?: true, color?: 'edge' | 'face', order?: 'x', marker_edge?: string, markers?: ChartMarker[], stem_profiles?: ChartMarker[] }
+  /** 以 (x, anchor_y) 为中心的小堆叠柱；indexed_stack 为同组堆叠、异组并排。 */
   anchored_stack?: { anchor_y: string; members: string[]; width_fraction: number; height_fraction: number; normalize: boolean }
   indexed_stack?: { group: string, span: number, span_steps?: number, x_mode?: 'row' | 'data', paint_order?: 'row' }
   band_gradient?: ChartBandGradient
+  /** 旧色条的场景节点，重画的色条替换它。 */
   cbar_node?: string
+  /** marker_stride：每 N 点画一个记号（并画末点）。marker_shading='sphere'：球状明暗记号。
+   *  hatch_spacing_pt：阴影线间距（磅）。bar_width_fraction：柱宽占平均柱距。face_tint：边色按百分比刷白
+   *  作填色。fill_opacity：只改填充透明度。cap_thickness='linewidth'：帽线与误差棒同宽。error_direction：
+   *  误差画哪一侧。label：图元名，分组图例条目读它。 */
   style?: Partial<Record<Exclude<ChartSeriesStyleKey, 'visible' | 'hatch_spacing_pt'>, number | string>> & { visible?: boolean; hatch_spacing_pt?: number | Record<string, number> }
 }
 
@@ -608,14 +701,18 @@ export interface ChartLegendEntry {
   label: string
   /** 缺席 = custom（保持脚本原样示意）；在场 = follow_source（模型 series id）。 */
   series?: string
+  /** none 只占位；colormap 画图像系列色标条。 */
   sample?: (typeof contract.LEGEND_SAMPLE_VALUES)[number]
   member?: number
+  /** 从表头取条目文字；comment_separator 时为“注释+分隔符+列名”，不回落到 label。 */
   worksheet_label?: { column: string; include_unit: boolean; prefer_comment: boolean; comment_separator?: string }
   group_label?: true
+  /** 这些柱全部隐藏时改用该锚定折线作示意。 */
   when_hidden?: string
 }
 
 export interface ChartLegendBinding {
+  /** 承载图例的坐标轴；缺省按条目引用的系列归属推断。 */
   axes?: string
   /** 图例 role 名（`legend:<id>`），进 chartmanifest。 */
   id: string
@@ -625,12 +722,22 @@ export interface ChartLegendBinding {
   rect: [number, number, number, number]
   /** 文字宽高变化时固定的矩形角。旧绑定保留初始左上定位。 */
   label_metrics?: 'typographic'
+  /** tabs：逐列向下填并按制表位对齐；stacked：名称写在示意下方。label_metrics='typographic' 按字体排版度
+   *  量留行高。 */
   column_layout?: (typeof contract.LEGEND_COLUMN_LAYOUT_VALUES)[number]
   handle_height?: number
   /** Extra left, top, right and bottom row padding in font units. */
   row_padding?: Record<'clear' | 'painted', [number, number, number, number]>
+  // 字号倍数。三种效果：条目全带 member 时只收画出框的右、下边；否则向外扩框；带 anchor 且无
+  // handle_height / row_padding 时另让框角落在锚点上。
   /** Distance the frame extends beyond the anchored content box, in font units. */
   frame_outset?: number
+  /** 矩形示意高占示意框比例；row_offset 为 [名称右移, 各行下移]；sample_box 为 [水平平移, 水平拉伸, 矩形
+   *  高]，给出时矩形不用 sample_ink。 */
+  sample_ink?: number
+  row_offset?: [number, number]
+  sample_box?: [number, number, number]
+  /** 系列隐藏时收起其行；frame_over_keys：仅描边的框画在示意之上。 */
   follow_visibility?: boolean
   frame_over_keys?: boolean
   title_align?: 'left' | 'center' | 'right'
@@ -809,7 +916,7 @@ function reject(code: ChartErrorCode): ChartVerdict {
   return { ok: false, code }
 }
 
-type ChartMarker = { shape: string; width: number; height: number; offset_y: number; offset_x?: number; stem_bounds?: [number, number]; stroke_width?: number; interior?: 'open' | 'cross' | 'dot' }
+type ChartMarker = { shape: string; width: number; height: number; offset_y: number; offset_x?: number; stem_bounds?: [number, number]; stroke_width?: number; min_stroke?: number; interior?: 'open' | 'cross' | 'dot' }
 
 function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
@@ -856,6 +963,7 @@ function validMarkers(value: unknown, line = false): value is ChartMarker[] {
       : 'stroke_width' in m ? m.shape === '*' || oneOf(contract.STROKED_MARKER_SHAPE_VALUES, m.shape)
         : oneOf(contract.FILLED_MARKER_SHAPE_VALUES, m.shape))
     && (!('stroke_width' in m) || (isFiniteNumber(m.stroke_width) && m.stroke_width > 0 && m.stroke_width <= 1))
+    && (!('min_stroke' in m) || ('stroke_width' in m && isFiniteNumber(m.min_stroke) && m.min_stroke > 0 && m.min_stroke <= 1))
     && [m.width, m.height].every(v => isFiniteNumber(v) && v > 0 && v <= 10)
     && (!('offset_x' in m) || (isFiniteNumber(m.offset_x) && Math.abs(m.offset_x) <= 10))
     && (!('stem_bounds' in m) || (Array.isArray(m.stem_bounds) && m.stem_bounds.length === 2 &&
@@ -976,6 +1084,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || p.limits[0] >= p.limits[1] || !Number.isFinite(p.limits[1] - p.limits[0])
         || !isFiniteNumber(p.step) || p.step <= 0 || (p.limits[1] - p.limits[0]) / p.step > 1000
         || !p.limits.every(v => Number.isFinite(v / p.step)) || (('source' in p || !p.camera) && !oneOf(contract.WORKSHEET_HEADER_VALUES, p.source as string))
+        || ('labels_in_plane' in p && p.labels_in_plane !== true)
+        || ('plane_titles' in p && !(typeof p.plane_titles === 'object' && p.plane_titles !== null && !Array.isArray(p.plane_titles)
+          && Object.values(p.plane_titles).every(c => Array.isArray(c) && c.length === 2 && c.every(isFiniteNumber))))
         || ((ax.kind ?? 'numeric') !== 'numeric' && !(ax.kind === 'categorical' && p.camera && volumeAxes.has(ax.id))) || 'y_stack' in ax || 'right_y_of' in ax) return invalid()
       if ('secondary_z' in p) {
         const z = p.secondary_z
@@ -1003,6 +1114,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
             !Array.isArray(pair) || pair.length !== 2 || !oneOf(contract.CAMERA_SIDE_VALUES, pair[0])
             || (!oneOf(contract.CAMERA_SIDE_VALUES, pair[1]) && !(camera.spatial_ticks?.edges && (pair[1] === 0 || pair[1] === 1))))))
           || ('depth_labels' in camera && typeof camera.depth_labels !== 'boolean')
+          || ('front_ticks' in camera && (camera.depth_labels !== false
+            || !keysAllowed(camera.front_ticks, ['length', 'clearance'])
+            || ![camera.front_ticks?.length, camera.front_ticks?.clearance].every(v => isFiniteNumber(v) && v > 0)))
           || ('marker_scale' in camera && (!('clip_volume' in camera) || !isFiniteNumber(camera.marker_scale) || camera.marker_scale <= 0))
           || ('clip_volume' in camera && (!Array.isArray(camera.clip_volume) || camera.clip_volume.length !== 3
             || !camera.clip_volume.every(v => Array.isArray(v) && v.length === 2 && v.every(isFiniteNumber) && v[0] < v[1])))
@@ -1025,6 +1139,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
           if (!keysAllowed(f, contract.FIXED_FLOOR_AXES_KEYS) || camera.axis_edges || !camera.spatial_ticks || camera.floor_plane
             || !oneOf(contract.FLOOR_X_LABELS_VALUES, f.x_labels) || ![f.x, f.z].every(s => Array.isArray(s) && s.length === 2 && s.every(v => oneOf(contract.FLOOR_SIDE_CONTENT_VALUES, v)))
             || !Array.isArray(f.grid) || !f.grid.every(d => oneOf(contract.FLOOR_GRID_VALUES, d)) || new Set(f.grid).size !== f.grid.length
+            || ('frame' in f && typeof f.frame !== 'boolean')
             || ('headers' in f && (!Array.isArray(f.headers) || !f.headers.length || f.headers.length > 1000
               || !f.headers.every(h => keysAllowed(h, contract.DEPTH_LABEL_KEYS) && typeof h.column === 'string' && h.column && typeof h.fallback === 'string' && h.fallback)))) return invalid()
         }
@@ -1065,6 +1180,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
           if (!keysAllowed(edge, contract.DEPTH_EDGE_KEYS)
             || typeof edge.visible !== 'boolean' || ![edge.color, edge.label_color].every(isRgb)
             || ![edge.linewidth, edge.length, edge.label_size].every(v => isFiniteNumber(v) && v >= 0)) return invalid()
+          if ('label_shift_em' in edge && (!Array.isArray(edge.label_shift_em) || edge.label_shift_em.length !== 2
+            || !edge.label_shift_em.every(isFiniteNumber))) return invalid()
         }
       }
     }
@@ -1288,6 +1405,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!gap || typeof gap !== 'object' || Array.isArray(gap)) return invalid()
       const withAlignment = key !== 'xlabel_tick_clearance' || 'alignment' in gap
       if ('arm_gap_pt' in gap && (!isFiniteNumber(gap.arm_gap_pt) || gap.arm_gap_pt < 0)) return invalid()
+      if ('lift_em' in gap && (!isFiniteNumber(gap.lift_em) || gap.lift_em < 0)) return invalid()
       if ('alignment' in gap) {
         const anchor = gap.alignment
         if (!keysAllowed(anchor, contract.AXIS_TITLE_ALIGNMENT_KEYS)
@@ -1409,8 +1527,12 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('spatial_major_grid' in ax && ('gridlines' in ax || !validSpatialGrid(ax.spatial_major_grid as ChartAxes['spatial_major_grid'], (ax.depth_projection as ChartAxes['depth_projection'])?.camera))) return invalid()
     if ('data_on_top' in ax && ax.data_on_top !== true) return invalid()
     if ('labels_over_data' in ax && ax.labels_over_data !== true) return invalid()
+    if ('clip_data' in ax && (ax.clip_data !== true || !('data_on_top' in ax))) return invalid()
+  if ('grid_on_top' in ax && (ax.grid_on_top !== true || !('gridlines' in ax))) return invalid()
     if ('grid_dash_stroke' in ax && (!ax.gridlines || !Object.keys(ax.gridlines).length
-      || 'depth_projection' in ax || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && 'radial_grid' in ax.polar)) || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
+      || 'camera' in ((ax.depth_projection as object | undefined) ?? {}) || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && ('radial_grid' in ax.polar || 'angular_category' in ax.polar))) || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
+    if ('reference_dash_stroke' in ax
+      && ((!ax.identity_line && !ax.mean_lines) || !validDashStroke(ax.reference_dash_stroke, true))) return invalid()
     if ('gridlines' in ax) {
       const groups = ax.gridlines
       if (!keysAllowed(groups, baseTicks ? contract.DEPTH_TICK_GROUP_KEYS : 'depth_projection' in ax ? contract.PROJECTED_GRID_KEYS : contract.TICK_GROUP_KEYS)) return invalid()
@@ -1536,6 +1658,18 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || !isFiniteNumber(p.angular_step_deg) || p.angular_step_deg < 1 || p.angular_step_deg > 360
         || !isFiniteNumber(p.radial_intervals) || !Number.isInteger(p.radial_intervals) || p.radial_intervals < 1 || p.radial_intervals > 100
         || lo !== 0 || hi <= 0) return invalid()
+      else if ('angular_rim' in p) {
+        const rim = p.angular_rim as Record<string, unknown> | null
+        if (!keysAllowed(rim, contract.INTERVAL_RIM_KEYS) || !isRgb(rim.color)
+          || [rim.linewidth, rim.length].some(v => !isFiniteNumber(v) || v < 0 || v > 100)
+          || !isFiniteNumber(rim.minor_count) || !Number.isInteger(rim.minor_count) || rim.minor_count < 0 || rim.minor_count > 255
+          || [rim.major, rim.minor].some(v => v !== null && v !== 'in' && v !== 'out' && v !== 'inout')) return invalid()
+      }
+      if ('label_box' in p) {
+        const box = p.label_box as Record<string, unknown> | null
+        if (!keysAllowed(box, contract.POLAR_LABEL_BOX_KEYS)
+          || [box.angle_gap, box.radial_gap].some(v => !isFiniteNumber(v) || v < 0 || v > 200)) return invalid()
+      }
     }
     if ('y_category_column' in ax && (ax.yscale !== 'linear'
       || typeof ax.y_category_column !== 'string')) return invalid()
@@ -2116,6 +2250,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         const groups = spec.cell_groups
         if (!keysAllowed(groups, contract.CELL_GROUPS_KEYS)
           || !isFiniteNumber(groups.gap_fraction) || groups.gap_fraction < 0 || groups.gap_fraction >= 1) return invalid()
+        if ('edge_segments' in groups && groups.edge_segments !== true) return invalid()
         if ('label_columns' in groups && (!groups.label_columns || typeof groups.label_columns !== 'object' ||
           Array.isArray(groups.label_columns) || !Object.keys(groups.label_columns).length || !keysAllowed(groups.label_columns, contract.XY_KEYS))) return invalid()
         const grid = (ds.grids as ChartDataset['grids'])![sr.grid]
@@ -3300,6 +3435,16 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
     for (const rawItem of legend) {
       const item = rawItem as Record<string, unknown>
       if (!keysAllowed(item, contract.LEGEND_KEYS)) return invalid()
+      if ('sample_ink' in item && (!isFiniteNumber(item.sample_ink) || item.sample_ink <= 0 || item.sample_ink > 1)) return invalid()
+      if ('row_offset' in item) {
+        const offset = item.row_offset
+        if (!Array.isArray(offset) || offset.length !== 2 || !offset.every(v => isFiniteNumber(v) && v >= 0 && v <= 1)) return invalid()
+      }
+      if ('sample_box' in item) {
+        const box = item.sample_box
+        if (!Array.isArray(box) || box.length !== 3 || !isFiniteNumber(box[0]) || Math.abs(box[0]) > 1
+          || !box.slice(1).every(v => isFiniteNumber(v) && v > 0 && v <= 3)) return invalid()
+      }
       if ('frame_outset' in item && (!isFiniteNumber(item.frame_outset) || item.frame_outset < 0 || item.frame_outset > 10)) return invalid()
       if ('column_layout' in item && !oneOf(contract.LEGEND_COLUMN_LAYOUT_VALUES, item.column_layout)) return invalid()
       if ('label_metrics' in item && !oneOf(contract.LEGEND_LABEL_METRICS_VALUES, item.label_metrics)) return invalid()

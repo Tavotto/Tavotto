@@ -2461,6 +2461,11 @@ def test_no_test_id_can_blow_the_windows_env_var_limit():
     这里量的是 pytest 真正生成的 id，不是猜哪些用例可疑——阈值取上限的
     四分之一，给「文件还会长」留足余量，同时任何按内容参数化的写法都会
     立刻越线（那些 id 动辄上万字符）。
+
+    pytest 9.2 起超过 100 字符的 str/bytes 参数默认改用「参数名 + 序号」当 id，
+    9.2 之前（requirements-dev.txt 锁的版本在内）仍用全文。CI 装的是最新版，
+    照默认收集的话这条守卫永远看不见按内容参数化——所以子进程里切回全文
+    （`legacy`）；旧版本不认这个键，`-o` 上的未知键会被静默忽略，行为本来就是全文。
     """
     # **不能加 -q**：安静模式把每个文件折叠成一行计数，id 根本不出现，
     # 这条守卫就永远是绿的（第一版正是这么写的，改回原 bug 也没红）
@@ -2473,6 +2478,8 @@ def test_no_test_id_can_blow_the_windows_env_var_limit():
             "--no-header",
             "-p",
             "no:cacheprovider",
+            "-o",
+            "parametrize_long_str_id_strategy=legacy",
             str(Path(__file__).parent),
         ],
         capture_output=True,
@@ -3308,8 +3315,11 @@ def test_discard_logs_the_exact_path_when_the_tree_survives(tmp_path, monkeypatc
     base = w.base
 
     attempts: list = []
+    real_rmtree = shutil.rmtree
 
-    def never_deletable(path, ignore_errors=False, **_kw):
+    def never_deletable(path, ignore_errors=False, **kw):
+        if Path(path).name != base.name:  # 别的线程也在删自己的目录（项目副本的后台清理）
+            return real_rmtree(path, ignore_errors=ignore_errors, **kw)
         attempts.append(path)
         exc = PermissionError(13, "used by another process")
         exc.winerror = 32
@@ -4850,6 +4860,8 @@ def test_native_r_build_registration_retry_is_bounded_and_only_for_sharing_viola
     real_replace = os.replace
 
     def missing(src, dst):
+        if Path(dst).parent != tmp_path:
+            return real_replace(src, dst)
         calls["n"] += 1
         raise _SharingViolation(3)
 
@@ -4896,6 +4908,8 @@ def test_conversion_state_write_survives_a_status_poll_holding_the_file(tmp_path
     real_replace, calls = os.replace, []
 
     def flaky(src, dst):
+        if Path(dst).name != ai_convert.META_NAME:  # 不比整条路径：Windows 上带长路径前缀
+            return real_replace(src, dst)
         calls.append(dst)
         if len(calls) <= 2:
             raise _SharingViolation(5)

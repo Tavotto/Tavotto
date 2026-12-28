@@ -186,6 +186,8 @@ export async function startApp(opts: AppOptions = {}): Promise<RunningApp> {
         TAVOTTO_NO_DIAG_UPLOAD: '1',
         // 「联系作者」（ADR 0145）同理：线路是内置的两个生产主机，e2e 默认硬关；要测它的用例（contact.spec.ts）显式传 '0' + 回环端点。
         TAVOTTO_NO_CONTACT: '1',
+        // 打开 Origin 工程默认关（1.1.0）；它的 e2e 照跑
+        TAVOTTO_ORIGIN_PROJECTS: '1',
         // 「外部审阅」（ADR 0187 / 0233）：两条线路内置的也是生产主机，打开 Pro 页 / 分享审阅就会去查额度，每次都叫醒线上数据库、按格计费
         // （2026-12-17 一天 596 次来自 CI）。不硬关（那样「分享审阅」入口会从所有用例里消失），改指到没人监听的回环端口：界面照常、请求出不了本机。
         TAVOTTO_DIAG_DEV_LOOPBACK: '1',
@@ -332,7 +334,7 @@ const CARDS_LEARNED = Object.fromEntries(CARD_HINTS.map((k) => [k, { shows: 0, l
  * （`src/lib/onboarding/e2eFlowVersion.test.ts` 看护）。它是一张居中的模态卡，用过两天以上的老用户一进工作台就会出、挡住画布，
  * 所以夹具替每个用例记成看过；要测它的用例自己清掉那一格。没有要介绍的写空数组。
  */
-export const CURRENT_ANNOUNCEMENTS = ['gallery', 'origin', 'preview', 'styleBrush', 'diagram'] as const
+export const CURRENT_ANNOUNCEMENTS = ['preview', 'gallery', 'origin', 'styleBrush', 'diagram'] as const
 
 /**
  * 老手的一格：新手引导走完过（`completed`），主页是老手版、不会自动出现引导。要「老手版主页」的用例直接用它，

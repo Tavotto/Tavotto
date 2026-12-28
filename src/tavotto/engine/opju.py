@@ -36,6 +36,18 @@ class OriginFormatError(ValueError):
         self.code = self.codes[0] if self.codes else None
 
 
+def not_written(message: str, *items: tuple[str, str], reason: str = "unsupported"):
+    """The error to raise when these ``(gid, prop)`` changes have no native form.
+
+    Saving a copy then leaves out only them and lists each one with ``reason``.
+    Raising any other ``ValueError`` is safe too: the copy isolates the change by
+    probing, which is slower and reports the reason ``unsupported``.
+    """
+    error = OriginFormatError(message)
+    error.items, error.reason = tuple(items), reason
+    return error
+
+
 class LinePen(NamedTuple):
     style: str
     grouped: list[float]  # Centre-line lengths used by row groups and floating plots.
@@ -174,8 +186,11 @@ CLASSIC_COLORS = (
     "FF80FF",
     "404040",
 )
+# Plot-record symbol shapes, numbered as LabTalk ``set -k``. 8 is Origin's eight-ray
+# asterisk and 18 its filled star; both read as "*".
 MARKERS = {1: "s", 2: "o", 3: "^", 4: "v", 5: "D", 6: "+", 7: "x", 8: "*"}
-SCATTER_MARKERS = {**MARKERS, 9: "_", 10: "|", 17: "h"}
+MARKERS |= {15: "<", 16: ">", 17: "h", 18: "*", 19: "p"}
+SCATTER_MARKERS = {**MARKERS, 9: "_", 10: "|"}
 
 
 def color(r, offset):
@@ -195,6 +210,11 @@ def symbol_thickness(header):
     if not 0 < code <= 200:
         raise OriginFormatError("Unsupported Origin scatter symbol thickness")
     return code / 200
+
+
+# Origin draws no symbol outline thinner than one unit of its page pen, 1/300 inch
+# (measured on vector exports of symbols from 2 to 25 pt).
+MIN_SYMBOL_PEN = 72 / 300
 
 
 def independent_symbol(r):
@@ -706,6 +726,26 @@ def track_resaved_layouts():
 def note_resaved_layout(name):
     if (seen := _resaved.get()) is not None:
         seen.append(name)
+
+
+_unread: ContextVar[list[str] | None] = ContextVar("origin_unread_appearance", default=None)
+
+
+@contextmanager
+def track_unread():
+    """Collect the omission codes for appearance that could not be read on a page."""
+    seen: list[str] = []
+    token = _unread.set(seen)
+    try:
+        yield seen
+    finally:
+        _unread.reset(token)
+
+
+def note_unread(code):
+    """The page still opens; its notice names the part that looks different."""
+    if (seen := _unread.get()) is not None:
+        seen.append(code)
 
 
 def plot_settings_child(body, stop, version):
@@ -1611,38 +1651,6 @@ def _worksheet_records(b, first):
     if headless - parsed:
         raise error
     return records
-
-
-def fixed_page_edit(raw, header, extent):
-    """Keep the selected page's saved coordinates when reopening an edited copy.
-
-    A page can carry both a custom resolution and a previous paper size.
-    With bit 7 set, Viewer reflows the margins on open, moving even untouched
-    axes. Only bind the bit on a page with its own alternate size record.
-    """
-    if len(header) < 143 or not header[138] & 0x80:
-        return None
-    paper_x, paper_y = struct.unpack_from("<HH", header, 139)
-    if not paper_x or paper_x != paper_y or paper_x == uint16(header, 87):
-        return None
-    end, layer = extent
-    tag = b"\x1d_OSTG_PGSIZEETC\x04\x01"
-    offset = raw.find(tag, end, layer)
-    if offset < 0:
-        return None
-    start = offset + len(tag)
-    if start + 2 > layer:
-        return None
-    size = uint16(raw, start)
-    if size < 24 or start + 2 + size > layer:
-        return None
-    width, height, dpi = struct.unpack_from("<III", raw, start + 14)
-    if not width or not height or dpi != paper_x:
-        return None
-    for _, at, _ in _windows(raw):
-        if at < end and record_end(raw, at) == end:
-            return record_frame(raw, at), (138, bytes(header[138:139]), bytes([header[138] & 0x7F]))
-    raise OriginFormatError("Unresolved native page header")
 
 
 def project_windows(b: bytes):

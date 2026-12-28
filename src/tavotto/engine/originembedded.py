@@ -69,6 +69,14 @@ class SheetGraph:
         return originpack.assemble(projected, changes)
 
 
+def _unreadable(result, book, sheet, span):
+    """Keep a sheet graph that cannot be decoded in the page list; opening it refuses."""
+    try:
+        result.append(SheetGraph(book, sheet.decode("utf-8"), b"", b"", span))
+    except UnicodeDecodeError:
+        raise OriginFormatError("Unreadable worksheet graph") from None
+
+
 def sheet_graphs(raw, *, windows=None):
     """Resolve a sheet's named property. Ordinary sparklines have a different object descriptor."""
     if _PROPERTY not in raw:
@@ -103,6 +111,7 @@ def sheet_graphs(raw, *, windows=None):
             try:
                 size, packed = opju.varint(raw, body + len(_PROPERTY))
             except OriginFormatError:
+                _unreadable(result, book, raw[name:after], (frame, limit))
                 continue
             if (
                 size < 5
@@ -120,6 +129,7 @@ def sheet_graphs(raw, *, windows=None):
                     raw, packed + 5, limit - 1, declared, limit=declared, prefix=single
                 )
             except OriginFormatError:
+                _unreadable(result, book, raw[name:after], (frame, limit))
                 continue
             # A single page at sheet level. Cell sparklines carry row/column coordinates
             # and can share the same property with several other cell objects.

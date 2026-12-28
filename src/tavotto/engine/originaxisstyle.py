@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from . import opju, originreference, origintext
-from .patchspec import make_patch
+from .patchspec import SourcePatch, make_patch
 
 # These fields share a varint encoding. The display block and counted formatter
 # have separate decoders. Preserve the entire suffix at the first unknown type.
@@ -78,6 +78,13 @@ def grid_dash_pen(unit):
     )
 
 
+def mean_line_dash_pen(unit):
+    """Mean reference lines repeat a shorter dash than curves and grids do."""
+    pen = grid_dash_pen(unit)
+    pen["patterns"]["--"] = [4.5, 4.5]
+    return pen
+
+
 def scaled_font_preview(fields, defaults, archived, edits):
     """Restore unedited nominal defaults and snap new edits in native units."""
 
@@ -125,19 +132,29 @@ def scaled_font_preview(fields, defaults, archived, edits):
             scale, units = control[1], 1
         elif encoding == "text_format" and control is not None:
             scale, units = control, 100
+        elif encoding == "integer_points":
+            scale, units = 1, 1  # 工程里只存整数磅，小数写进去重读就对不上。
         else:
             continue
-        if scale == 1:
+        if scale == 1 and encoding != "integer_points":
             continue
-        if gid.endswith((".xticks", ".yticks")) and gid in inherited and gid not in families:
-            updates.append(inherited[gid])
+        # 补绑默认字体只为缩放过的图层；1 倍图层不补，只改别的项时不该冒出预览。
+        if (
+            encoding != "integer_points"
+            and gid.endswith((".xticks", ".yticks"))
+            and gid in inherited
+            and gid not in families
+        ):
+            updates.append(SourcePatch(inherited[gid]))
         if value == native[gid]:
             continue
         if value == before.get(gid) and math.isclose(value * scale, native[gid], rel_tol=1e-12):
-            result = native[gid]
-        else:
-            nominal = max(1, math.floor(value / scale * units + 0.5)) / units
-            result = origintext.page_points(nominal, scale)
+            # The untouched nominal default: give back what the file reads as.
+            if not math.isclose(value, native[gid], rel_tol=1e-12):
+                updates.append(SourcePatch(make_patch(gid, "fontsize", native[gid])))
+            continue
+        nominal = max(1, math.floor(value / scale * units + 0.5)) / units
+        result = origintext.page_points(nominal, scale)
         if not math.isclose(value, result, rel_tol=1e-12):
             updates.append(make_patch(gid, "fontsize", result))
     return updates
@@ -1281,6 +1298,7 @@ def _properties(body, linestyles):
                 line = originreference.read(body, (group_at, start, p), dim, linestyles)
             except opju.OriginFormatError:
                 line = None
+                opju.note_unread("reference_lines_unread")
             if line:
                 means[dim] = line
         p += 2
@@ -1366,18 +1384,22 @@ def _properties(body, linestyles):
                 if bit < display_stop:
                     continue
                 if bit == 91:
+                    unread = None
                     try:
                         display_end = _tick_display_end(bits, values, pos, version)
-                    except (opju.OriginFormatError, UnicodeDecodeError):
-                        display_end = None
+                    except (opju.OriginFormatError, UnicodeDecodeError) as error:
+                        display_end, unread = None, error
                     if display_end is None and version == b"\x0d\x04":
                         # A re-saved record keeps its older display block.
                         try:
                             display_end = _tick_display_end(bits, values, pos, b"\x0a\x04")
                             if display_end is not None:
                                 opju.note_resaved_layout("tick display block")
-                        except (opju.OriginFormatError, UnicodeDecodeError):
-                            display_end = None
+                        except (opju.OriginFormatError, UnicodeDecodeError) as error:
+                            display_end, unread = None, error
+                    if display_end is None and unread is not None:
+                        # Without it the axis would be drawn with other ticks.
+                        raise opju.OriginFormatError("Unresolved tick label display") from unread
                     if display_end is not None:
                         display_end, named, label_row = display_end
                         scalars[bit] = bytes(values[pos:display_end])
@@ -1477,7 +1499,7 @@ def _scale_breaks(packet):
             elif bit in (88, 135, 136, 143, 160, 161):
                 _, pos = opju.varint(packet, pos)
             else:
-                return ()
+                raise opju.OriginFormatError("Unresolved axis break")
         count, pos = opju.varint(packet, pos)
         for _ in range(count):
             size, pos = opju.varint(packet, pos)
@@ -1485,22 +1507,22 @@ def _scale_breaks(packet):
             pos += size
             fields = opju.property_bits(opju.property_mask(row) or b"")
             if len(row) != size or row[:2] != packet[:2] or fields[:2] != (19, 20):
-                return ()
+                raise opju.OriginFormatError("Unresolved axis break")
             start = 3 + row[2]
             if 23 in fields or 25 in fields:
                 _, start = opju.varint(row, start)
             low, start = opju.decode_number(row, start + 1, row[start])
             high, stop = opju.decode_number(row, start + 1, row[start])
             if not math.isfinite(low) or not math.isfinite(high) or low == high:
-                return ()
+                raise opju.OriginFormatError("Unresolved axis break")
             # Only the automatic layout has no location, independent tick
             # policy or extra style flags. Preserve other entries as omissions.
             automatic = fields == (19, 20, 121, 122, 126, 165, 167, 176, 192) and row[
                 stop:
             ] == bytes(7)
             rows.append(dict(low=low, high=high) if automatic and low < high else None)
-    except (opju.OriginFormatError, IndexError):
-        return ()
+    except IndexError as error:
+        raise opju.OriginFormatError("Unresolved axis break") from error
     return tuple(rows)
 
 
@@ -1548,18 +1570,18 @@ def read(raw, layer, stop, *, linestyles=(), breaks=None):
         try:
             positioned = _positioned_axis(body)
         except (opju.OriginFormatError, IndexError):
+            # The ticks still follow the layer scale; only the axis line may sit elsewhere.
             positioned = False
+            opju.note_unread("axis_format")
         if positioned:
             # Dropping the record would draw the axis along the frame.
             raise opju.OriginFormatError("Unsupported Origin axis position")
-        try:
-            edges, means, strokes, scales = _properties(body, linestyles)
-            if breaks is not None:
-                for dim, (_, a, b) in scales.items():
-                    if entries := _scale_breaks(body[a:b]):
-                        breaks[dim] = entries[0] if len(entries) == 1 else None
-        except opju.OriginFormatError:
-            return None
+        # A record that cannot be read would leave the axes drawn with defaults.
+        edges, means, strokes, scales = _properties(body, linestyles)
+        if breaks is not None:
+            for dim, (_, a, b) in scales.items():
+                if entries := _scale_breaks(body[a:b]):
+                    breaks[dim] = entries[0] if len(entries) == 1 else None
         if edges or means or strokes:
             return Cartesian(
                 at, start, end, value, body, {**edges, **strokes}, means, strokes, scales

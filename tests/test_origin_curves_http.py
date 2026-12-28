@@ -12,21 +12,28 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+from matplotlib.lines import Line2D
+from matplotlib.markers import MarkerStyle
 
 from support.origin_http import (
+    assert_saved_or_listed,
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
+    read_without_sample_drawing,
     worksheet_tsv,
 )
 from tavotto import app as m
 from tavotto.engine import (
+    chartconnections,
     chartmodel,
     opju,
     originchart,
     origingroupstyle,
     originpack,
+    originreplay,
     originrowgroups,
     originwrite,
 )
@@ -584,6 +591,123 @@ def test_origin_stroke_marker_shape_survives_a_symbol_change(project, grouped):
             assert "stroke-width: 5.25" in path.get("style")
 
 
+def _outline_points(spec):
+    """Count what is really drawn: eight rays are four bare strokes, a filled star is a polygon."""
+    line = Line2D([0], [0], marker="*")
+    chartconnections.set_group_shape(line, spec, native_stroke=True)
+    return len(MarkerStyle(line.get_marker()).get_path().vertices)
+
+
+def _star_source(name, code):
+    """A page whose first series stores symbol ``code``, on its plot or in the group list."""
+    grouped = name != "iris.opju"
+    raw = (Path(__file__).parent / "fixtures/origin" / name).read_bytes()
+    if not grouped:
+        records = {}
+        (_, _, [layer], stop), *_ = originchart.select_page(raw, None)
+        head, at, _ = next(opju.plot_headers(raw, layer, stop))
+        originpack.replace_header_fields(
+            raw, records, opju.record_frame(raw, at), [(23, head[23:24], bytes([code]))]
+        )
+        return originpack.assemble(raw, records)
+    slot = _symbol_slot(raw)
+    listed = struct.pack("<I", {18: 9, 8: 14}.get(code, code))
+    return originwrite.ProjectEdits(slots={slot: listed}).apply(raw)
+
+
+def _symbol_slot(raw):
+    fields = {}
+    originchart.import_page(raw, m._chart_engine_identity(), fields=fields)
+    return fields["series:plot1", "marker"][1][1]
+
+
+def _stored_symbol(name, raw):
+    if name != "iris.opju":
+        return {9: 18, 14: 8}.get(struct.unpack("<I", _symbol_slot(raw).original(raw))[0])
+    (_, _, [layer], stop), *_ = originchart.select_page(raw, None)
+    return next(opju.plot_headers(raw, layer, stop))[0][23]
+
+
+@pytest.mark.parametrize("name", ["iris.opju", "originlab/ScaSmoLines.opju"])
+@pytest.mark.parametrize("code", [8, 18])
+def test_origin_star_and_asterisk_stay_apart(project, name, code):
+    client, _ = project
+    source = _star_source(name, code)
+    file, page = import_origin_page(client, "star.opju", source)
+    series = page["chart"]["model"]["series"][0]
+    assert series["style"]["marker"] == "*"
+    # 只有 8 号带八线星号的描边几何；18 号要么是实心星的实测尺寸，要么直接用星形
+    drawn = [g for g in series.get("marker_geometry", ()) if g["shape"] == "*"]
+    rays = any("stroke_width" in g and "interior" not in g for g in drawn)
+    assert rays == (code == 8)
+    hot = _render(client, page["chart"], page["overrides"], file=file)
+    response = post_origin_copy(
+        client, file, page, chart=page["chart"], patches=page["overrides"], render=hot
+    )
+    assert response.status_code == 201, response.get_json()
+    assert _stored_symbol(name, read_origin_copy(response.get_json())) == code
+
+
+@pytest.mark.parametrize("name", ["iris.opju", "originlab/ScaSmoLines.opju"])
+def test_origin_newly_picked_star_is_the_filled_one(project, name):
+    client, _ = project
+    file, page = import_origin_page(client, "round.opju", _star_source(name, 2))
+    chart, gid = page["chart"], "axes_0.lines_0"
+    edits = [*page["overrides"], dict(gid=gid, prop="marker", value="*")]
+    hot = _render(client, chart, edits, file=file)
+    response = post_origin_copy(client, file, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    saved = read_origin_copy(response.get_json())
+    assert _stored_symbol(name, saved) == 18
+    other, panel = import_origin_page(client, "picked.opju", saved)
+    cold = _render(client, panel["chart"], panel["overrides"], file=other)
+    assert hot["svg"] == cold["svg"]
+
+
+@pytest.mark.parametrize(
+    ("symbol", "code"), [("<", 15), (">", 16), ("h", 17), ("*", 18), ("p", 19)]
+)
+def test_origin_copy_writes_a_plot_symbol_outside_the_basic_eight(project, symbol, code):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/iris.opju").read_bytes()
+    file, page = import_origin_page(client, "iris.opju", raw)
+    chart, gid = page["chart"], "axes_0.lines_0"
+    edits = [*page["overrides"], dict(gid=gid, prop="marker", value=symbol)]
+    hot = _render(client, chart, edits, file=file)
+    response = post_origin_copy(client, file, page, chart=chart, patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    saved = read_origin_copy(response.get_json())
+    (_, _, [layer], stop), *_ = originchart.select_page(saved, None)
+    head, *_ = next(opju.plot_headers(saved, layer, stop))
+    assert head[23] == code
+    other, panel = import_origin_page(client, "copy.opju", saved)
+    cold = _render(client, panel["chart"], panel["overrides"], file=other)
+    assert hot["svg"] == cold["svg"]
+    if symbol == "*":
+        # 18 号是实心星，不能画成八线星号；后者只属于 8 号
+        series = panel["chart"]["model"]["series"][0]
+        (star,) = [g for g in series["marker_geometry"] if g["shape"] == "*"]
+        assert star["width"] != star["height"]
+        assert _outline_points(star) > 8
+        records = {}
+        (_, _, [layer], stop), *_ = originchart.select_page(saved, None)
+        head, at, _ = next(opju.plot_headers(saved, layer, stop))
+        originpack.replace_header_fields(
+            saved, records, opju.record_frame(saved, at), [(23, head[23:24], bytes([8]))]
+        )
+        _, panel = import_origin_page(client, "rays.opju", originpack.assemble(saved, records))
+        series = panel["chart"]["model"]["series"][0]
+        (rays,) = [g for g in series["marker_geometry"] if g["shape"] == "*"]
+        assert rays["width"] == rays["height"]
+        assert _outline_points(rays) == 8
+        # 按旧几何存档的图重放时仍是八线星号的画法
+        model = panel["chart"]["model"]
+        old = dict(model={**model, "series": [series]}, binding={})
+        assert originreplay._source_options(old)["archived_star_rays"]
+        fresh = dict(model=model, binding={})
+        assert not originreplay._source_options(fresh)["archived_star_rays"]
+
+
 def test_archived_group_shape_repreviews_before_recoloring(
     project, monkeypatch, grouped_worksheet_scatter
 ):
@@ -598,6 +722,11 @@ def test_archived_group_shape_repreviews_before_recoloring(
     )
     with monkeypatch.context() as old:
         old.setitem(origingroupstyle.GROUP_SYMBOLS, 6, "+")
+        # That reader did not measure the inks of solid grouped symbols either.
+        read = m._origin_render
+        old.setattr(
+            m, "_origin_render", lambda *a, **kw: read(*a, **kw, archived_scatter_defaults=True)
+        )
         file, page = import_origin_page(client, "old.opju", raw)
     chart = page["chart"]
     assert chart["model"]["series"][1]["style"]["marker"] == "+"
@@ -636,6 +765,7 @@ def test_archived_scatter_group_keeps_live_cells_and_pens(
     with monkeypatch.context() as old:
         read = m._origin_render
         old.setattr(m, "_origin_render", lambda *a, **kw: read(*a, **kw, native_group_pens=False))
+        read_without_sample_drawing(old)
         file, panel = import_origin_page(client, "old.opju", grouped_worksheet_scatter)
     assert "style_sources" not in panel["chart"]["model"]["series"][1]
     chart = _change_scatter_cell(client, file, panel)
@@ -654,6 +784,10 @@ def test_archived_scatter_group_keeps_live_cells_and_pens(
     )
     upgrade = reply.get_json()["params"]
     assert upgrade.get("reset_legend_anchors", []) == ([] if dragged else ["axes_0.legend"])
+    # A released inherited anchor follows the file; the user's drag and pens do not.
+    listed = {(p["gid"], p["prop"]) for p in upgrade["original"]}
+    assert (("axes_0.legend", "loc_frac") in listed) is not dragged
+    assert not listed & {("axes_0.lines_1", "color"), ("axes_0.lines_1", "markersize")}
     assert upgrade["patches"] and all(
         p["gid"].startswith("axes_0.legend") for p in upgrade["patches"]
     )
@@ -732,8 +866,10 @@ def test_archived_scatter_page_owns_caption_mode_and_group_head_owns_pens(
     ]
     hot = _render(client, chart, edits, file=file)
     reply = post_origin_copy(client, file, panel, chart=chart, patches=edits, render=hot)
-    code = "origin_copy_symbol_layout" if independent else "origin_copy_annotation_layout"
-    assert reply.status_code == 409 and reply.get_json()["code"] == code, reply.get_json()
+    # 成组实心符号现在按形状取墨迹尺寸，旧面板两种分组都要先预览标记样式；图题一并带上
+    assert reply.status_code == 409 and reply.get_json()["code"] == "origin_copy_symbol_layout", (
+        reply.get_json()
+    )
     upgrade = reply.get_json()["params"]
     assert caption(upgrade["chart"]) == "Sample A"
     if independent:
@@ -940,11 +1076,11 @@ def test_origin_copy_keeps_browser_roundtrips_of_large_doubles_exact(project):
     assert [float(v) for v in cells[:2]] == [value, neighbor]
     # Another integer that rounds to the same double must still be rejected.
     cells[1] += 1
-    assert save().status_code == 409
+    noted_origin_copy(save(), ("Book2_A", "cells", "data_differs"))
     cells[1] -= 1
     # At this magnitude browsers always send an exponent, never an integer.
     cells[2] = 10**23
-    assert save().status_code == 409
+    noted_origin_copy(save(), ("Book2_A", "cells", "data_differs"))
     cells[2] = 1e23
     reply = save()
     assert reply.status_code == 201, reply.get_json()
@@ -1406,6 +1542,151 @@ def test_line_replay_keeps_the_stroke_distinct_from_a_cached_symbol_ink(project,
         assert path.get("d").count("M") == (1 if independent else 3)
 
 
+@pytest.mark.parametrize(
+    "name,gid,plots",
+    [
+        ("XXXYPlots", "axes_0.lines_1", ["plot1", "plot2", "plot3"]),
+        # 带垂线的符号（event_span）走另一条读取路径
+        ("xrdpdf", "axes_1.lines_1", ["layer2_plot1", "layer2_plot2", "layer2_plot3"]),
+    ],
+)
+def test_solid_symbols_take_shape_sized_ink_and_older_panels_still_save(
+    project, monkeypatch, name, gid, plots
+):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab" / f"{name}.opju").read_bytes()
+    _, today = import_origin_page(client, "Symbols.opju", raw)
+    for sr in today["chart"]["model"]["series"]:
+        if sr["id"] not in plots:
+            continue
+        widths = {
+            m["shape"]: round(m["width"] + m.get("stroke_width", 0), 2)
+            for m in sr["marker_geometry"]
+        }
+        assert [widths[shape] for shape in "so^"] == [1.02, 1.16, 1.36]
+    # 先前版本导入的面板没有按形状记录的墨迹尺寸
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for sr in chart["model"]["series"]:
+                sr.pop("marker_geometry", None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    assert all("marker_geometry" not in sr for sr in chart["model"]["series"])
+    edits = [*panel["overrides"], dict(gid=gid, prop="color", value="#bc168a")]
+    hot = _render(client, chart, edits, file=asset)
+    blocked = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert blocked.status_code == 409, blocked.get_json()
+    assert blocked.get_json()["code"] == "origin_copy_symbol_layout"
+    updates = blocked.get_json()["params"]["symbols"]
+    assert sorted(updates) == plots
+    for sr in chart["model"]["series"]:
+        sr.update(updates.get(sr["id"], {}))
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    _, reopened = import_origin_page(client, "Copy.opju", read_origin_copy(saved.get_json()))
+    series = {sr["id"]: sr for sr in reopened["chart"]["model"]["series"]}
+    assert series[plots[1]]["style"]["color"] == "#BC168A"
+
+
+def test_older_column_top_symbols_preview_their_ink_size_before_saving(project, monkeypatch):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/2Ys_StackColLine.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for sr in chart["model"]["series"]:
+                anchor = sr.get("bar_anchor", {})
+                if "markers" in anchor:
+                    anchor["stem_profiles"] = anchor.pop("markers")
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    gid = "axes_1.lines_0"
+    edits = [*panel["overrides"], dict(gid=gid, prop="color", value="#bc168a")]
+    hot = _render(client, chart, edits, file=asset)
+    blocked = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert blocked.status_code == 409, blocked.get_json()
+    assert blocked.get_json()["code"] == "origin_copy_symbol_layout"
+    updates = blocked.get_json()["params"]["symbols"]
+    assert len(updates) == 3
+    for sr in chart["model"]["series"]:
+        sr.update(updates.get(sr["id"], {}))
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+
+
+@pytest.mark.parametrize(
+    "missing", [(), ("angular_rim", "label_box"), ("angular_rim",), ("label_box",)]
+)
+def test_a_polar_panel_saves_whichever_refinements_it_was_imported_with(
+    project, monkeypatch, missing
+):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/pColormapLine.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for ax in chart["model"]["axes"]:
+                for field in missing:
+                    ax.get("polar", {}).pop(field, None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    edits = [
+        *panel["overrides"],
+        dict(gid="axes_0.xticks", prop="fontsize", value=20),
+        dict(gid="axes_0.yticks", prop="fontsize", value=24),
+    ]
+    hot = _render(client, chart, edits, file=asset)
+    # 半径标签画在数据之上时改字号仍然生效
+    assert re.search(r"font-size: 24px[^>]*>32<", hot["svg"])
+    if "label_box" not in missing:
+        # 半径标签排在数据之后，画在曲线上面
+        assert hot["svg"].index('id="axes_0.collections_0"') < hot["svg"].index(">32<")
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+
+
+def test_an_arrow_panel_imported_with_unstroked_heads_still_saves(project, monkeypatch):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/arrow.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+        older_heads = []
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for sr in chart["model"]["series"]:
+                if sr.get("event_span", {}).pop("filled_head", None):
+                    older_heads.append(sr["id"])
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    assert older_heads
+    chart = panel["chart"]
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+
+
 @pytest.mark.parametrize("connection", ["modified_bezier", "bspline"])
 def test_origin_smoothed_lines_keep_observations_and_shared_native_pens(project, connection):
     client, _ = project
@@ -1689,6 +1970,26 @@ def test_old_origin_line_group_still_saves_compatible_edits(project, monkeypatch
 
 
 @pytest.mark.parametrize("project_name", ["gLine", "gLineSymbol"])
+def test_grouped_line_legend_takes_the_native_box(project, project_name):
+    client, _ = project
+    raw = (
+        Path(__file__).parent / "fixtures/origin/originlab" / f"{project_name}.opju"
+    ).read_bytes()
+    source, page = import_origin_page(client, f"{project_name}.opju", raw, statuses=(200, 201))
+    render = _render(client, page["chart"], page["overrides"], file=source)
+    box = next(e for e in render["manifest"]["elements"] if e["gid"] == "axes_0.legend")["bbox"]
+    # Origin 2027 draws this legend 1761 x 676 units on a 6432 x 4923 page (Arial).
+    assert box[2] == pytest.approx(1761 / 6432, rel=0.015)
+    assert box[3] == pytest.approx(676 / 4923, rel=0.015)
+
+
+def _stroke_group(root, gid):
+    """按分组拆开的连线画在 ``<gid>.links``；其余曲线的连线就在自己的组里。"""
+    links = root.find(f".//*[@id='{gid}.links']")
+    return root.find(f".//*[@id='{gid}']") if links is None else links
+
+
+@pytest.mark.parametrize("project_name", ["gLine", "gLineSymbol"])
 def test_origin_lines_follow_noncontiguous_categories_and_keep_native_legend_references(
     project, project_name
 ):
@@ -1706,7 +2007,7 @@ def test_origin_lines_follow_noncontiguous_categories_and_keep_native_legend_ref
         for node in root.iter():
             gid = node.get("id", "")
             if re.fullmatch(r"axes_0\.lines_\d+", gid):
-                path = node.find(f"{NS}path")
+                path = _stroke_group(root, gid).find(f"{NS}path")
                 marks = node.findall(f".//{NS}use")
                 count = (
                     len(marks)
@@ -1769,7 +2070,8 @@ def test_origin_lines_follow_noncontiguous_categories_and_keep_native_legend_ref
         line = root.find(".//*[@id='axes_0.lines_0']")
         sq = line.find(f"{NS}defs/{NS}path")
         assert max(abs(float(v)) for v in NUMBER.findall(sq.get("d"))) == pytest.approx(6.12)
-        ends = [float(v) for v in NUMBER.findall(line.find(f"{NS}path").get("d"))]
+        stroke = _stroke_group(root, "axes_0.lines_0").find(f"{NS}path")
+        ends = [float(v) for v in NUMBER.findall(stroke.get("d"))]
         points = [(float(n.get("x")), float(n.get("y"))) for n in line.findall(f".//{NS}use")]
         assert min(math.dist(ends[:2], centre) for centre in points) == pytest.approx(
             0.82 * 12, abs=1e-5
@@ -1866,11 +2168,11 @@ def test_cluster_scatter_rebinds_numeric_groups_and_saves_palette_and_shared_siz
             read = originrowgroups.scatter
 
             def single_marker(*args):
-                group, frame, slot, ellipse = read(*args)
+                group, *rest = read(*args)
                 group["symbols"] = {
                     "markers": [dict(shape="o", width=1.16, height=1.16, offset_y=0)]
                 }
-                return group, frame, slot, ellipse
+                return group, *rest
 
             mp.setattr(originrowgroups, "scatter", single_marker)
         source, page = upload(original)
@@ -1940,6 +2242,103 @@ def test_cluster_scatter_rebinds_numeric_groups_and_saves_palette_and_shared_siz
     assert model["dataset"]["columns"] == cols
     assert dots(_render(client, cold["chart"], cold["overrides"], file=dest)) == points
     assert fixture.read_bytes() == original
+
+
+_ENGINE = dict(tavotto="t", matplotlib="m", numpy="n")
+
+
+def _centroid_pens(raw):
+    """The centroid settings block of the only graph, and the three pen words in it."""
+    seen = []
+    read = originrowgroups.scatter
+    with pytest.MonkeyPatch.context() as mp:
+
+        def spy(data, start, stop, ids, record):
+            packet = opju.plot_column_bindings(data, start, stop, ids, (0x74, 0x72)).packet
+            _, body, _ = originrowgroups.point_lists(packet, (0x74, 0x72))
+            seen.append(bytes(body))
+            return read(data, start, stop, ids, record)
+
+        mp.setattr(originrowgroups, "scatter", spy)
+        originchart.import_page(raw, _ENGINE, page="Graph1")
+    body = seen[0]
+    at = body.find(bytes.fromhex("9511111103000100")) + 12
+    return body, at
+
+
+@pytest.mark.parametrize("width", [0.1, 1.1, 4.0])
+@pytest.mark.parametrize(
+    "name, gid, gids, word",
+    [
+        (
+            "clusterscatters",
+            "axes_0.lines_0",
+            ["axes_0.lines_0", "axes_0.lines_1", "axes_0.lines_2"],
+            10,
+        ),
+        ("clusterellipse", "axes_0.fill_0", ["axes_0.fill_0"], 12),
+    ],
+    ids=["spokes", "prediction-ellipses"],
+)
+def test_centroid_line_width_is_written_into_its_own_pen_word(
+    project, name, gid, gids, word, width
+):
+    client, _ = project
+    original = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    upload = partial(import_origin_page, client, f"{name}.opju", statuses=(200, 201))
+    source, page = upload(original)
+    patches = page["overrides"] + [dict(gid=gid, prop="linewidth", value=width)]
+    hot = _render(client, page["chart"], patches, file=source)
+    response = post_origin_copy(
+        client, source, page, chart=page["chart"], patches=patches, render=hot
+    )
+    assert response.status_code == 201, response.get_json()
+    saved = response.get_json()
+    assert not saved.get("not_saved")
+    copied = read_origin_copy(saved)
+
+    before, at = _centroid_pens(original)
+    after, _ = _centroid_pens(copied)
+    changed = {i for i, (a, b) in enumerate(zip(before, after, strict=True)) if a != b}
+    assert changed and changed <= {at + word, at + word + 1}
+    assert struct.unpack_from("<H", after, at + word)[0] == round(width * 500)
+
+    dest, cold = upload(copied)
+    reopened = _render(client, cold["chart"], cold["overrides"], file=dest)
+    for target in gids:
+        assert _values(_element(reopened, target))["linewidth"] == width
+
+
+@pytest.mark.parametrize(
+    "name, kind, word",
+    [("clusterscatters", "spokes", 10), ("clusterellipse", "ellipse", 12)],
+)
+def test_centroid_pen_words_are_read_independently(name, kind, word):
+    """Origin draws each line kind from its own word; the three need not agree."""
+    raw = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    seen = []
+    read = originrowgroups.scatter
+
+    def spy(data, start, stop, ids, record):
+        result = read(data, start, stop, ids, record)
+        seen.append(result)
+        return result
+
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(originrowgroups, "scatter", spy)
+        originchart.import_page(raw, _ENGINE, page="Graph1")
+        span, offset = seen[-1][1], seen[-1][4]
+        size, start = opju.varint(raw, span[0])
+        packet = bytearray(raw[start : start + size])
+        for other, value in ((10, 1500), (12, 2000), (14, 2500)):
+            originwrite._replace_sparse(
+                packet, offset - word + other, struct.pack("<H", value), allow_resize=True
+            )
+        edited = originwrite.ProjectEdits({span: originwrite._varbytes(len(packet)) + packet})
+        originchart.import_page(edited.apply(raw), _ENGINE, page="Graph1")
+    group, *_, ellipse, _ = seen[-1]
+    width = group["spokes"]["linewidth"] if kind == "spokes" else ellipse["linewidth"]
+    assert width == {10: 3.0, 12: 4.0}[word]
 
 
 def test_delaunay_topology_follows_observations_through_native_copy(project):
@@ -2241,7 +2640,7 @@ def test_paired_observations_keep_each_ordinate_through_native_copy(project):
         svg = ET.fromstring(render["svg"])
         rows = [svg.find(f".//*[@id='axes_0.lines_{i}']") for i in range(7)]
         assert all(row is not None and len(list(row.iter(NS + "use"))) == 2 for row in rows)
-        path = rows[2].find(NS + "path")
+        path = _stroke_group(svg, "axes_0.lines_2").find(NS + "path")
         assert "stroke: " + ink in path.get("style").lower()
         xy = [float(v) for v in path.get("d").split() if v not in ("M", "L")]
         # Independent coordinates measured from the free Viewer's vector page, in points.
@@ -2367,9 +2766,10 @@ def test_repeated_well_name_has_two_disconnected_profiles_and_one_legend_key(pro
     asset = response.get_json()
     page = asset["imported_chart"]
     replay = _render(client, page["chart"], page["overrides"], file=asset["id"])
-    group = ET.fromstring(replay["svg"]).find(".//*[@id='axes_0.lines_0']")
+    svg = ET.fromstring(replay["svg"])
+    group = svg.find(".//*[@id='axes_0.lines_0']")
     assert group is not None
-    path = group.find(NS + "path").get("d").split()
+    path = _stroke_group(svg, "axes_0.lines_0").find(NS + "path").get("d").split()
     assert path.count("M") == 2 and path.count("L") == 12
     assert len(list(group.iter(NS + "use"))) == 14
     assert [_values(_element(replay, f"axes_0.legend.texts_{i}"))["text"] for i in (0, 4, 8)] == [
@@ -2454,7 +2854,7 @@ def test_origin_prediction_ellipses_follow_their_scatter_through_native_copy(pro
     brush = _render(client, chart, override, file=asset)
     assert all("fill: #2b7f66" in style for _, style in rings(brush))
     response = post_origin_copy(client, asset, page, chart=chart, patches=override, render=brush)
-    assert response.status_code == 409, response.get_json()
+    noted_origin_copy(response, ("axes_0.fill_0", "facecolor", "unsupported"))
     assert fixture.read_bytes() == original
 
     invalid = copy.deepcopy(model)
@@ -2502,6 +2902,31 @@ def test_grouped_open_line_symbols_save_a_newly_picked_shape(project, shape):
         client, "copy.opju&page=Graph2", read_origin_copy(saved.get_json())
     )
     assert _render(client, cold["chart"], cold["overrides"], file=other)["svg"] == hot["svg"]
+
+
+def test_grouped_hollow_star_opens_as_a_star_and_stays_one_after_saving(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/MeanRef.opju").read_bytes()
+    file, panel = import_origin_page(client, "marks.opju&page=Graph2", raw)
+    edits = [*panel["overrides"], dict(gid="axes_0.lines_0", prop="marker", value="*")]
+    hot = _render(client, panel["chart"], edits, file=file)
+    saved = post_origin_copy(client, file, panel, chart=panel["chart"], patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    data = read_origin_copy(saved.get_json())
+    # 打开工程副本就是空心五角星；不改任何东西再存一次，重开仍是
+    for name in ("star", "again"):
+        other, page = import_origin_page(client, f"{name}.opju&page=Graph2", data)
+        series = page["chart"]["model"]["series"][0]
+        assert series["style"]["marker"] == "*"
+        (star,) = [g for g in series["marker_geometry"] if g["shape"] == "*"]
+        assert star["interior"] == "open" and _outline_points(star) > 8
+        cold = _render(client, page["chart"], page["overrides"], file=other)
+        assert cold["svg"] == hot["svg"]
+        saved = post_origin_copy(
+            client, other, page, chart=page["chart"], patches=page["overrides"], render=cold
+        )
+        assert saved.status_code == 201, saved.get_json()
+        data = read_origin_copy(saved.get_json())
 
 
 @pytest.mark.parametrize(
@@ -2655,19 +3080,38 @@ def test_origin_copy_snapping_a_line_width_does_not_excuse_another_wrong_value(
     edits = [
         *page["overrides"],
         *(dict(gid=f"axes_0.collections_{n}", prop="linewidth", value=2.0) for n in (1, 3, 5)),
-        dict(gid="axes_0", prop="spine_color", value="#336699"),
+        dict(gid="axes_0.xlabel", prop="color", value="#336699"),
     ]
     hot = _render(client, page["chart"], edits, file=file)
-    encode = originwrite._encode
+    encode, spoilt = originwrite._encode, []
 
     def wrong_color(encoding, value, original):
         if encoding == "color":
+            spoilt.append(value)
             value = "#993366"
         return encode(encoding, value, original)
 
     monkeypatch.setattr(originwrite, "_encode", wrong_color)
     response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
-    assert response.status_code == 409, response.get_json()
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert spoilt, "the writer never stored the colour through the spoilt encoder"
+    monkeypatch.setattr(originwrite, "_encode", encode)
+    copy, reopened = import_origin_page(client, "copy.opju", read_origin_copy(result))
+    cold = _render(client, reopened["chart"], reopened["overrides"], file=copy)
+    before = _render(client, page["chart"], page["overrides"], file=file)
+    # The wrong colour is listed, with the three curves whose stored width is one
+    # thousandth off the preview's; every other value is the previewed one.
+    assert assert_saved_or_listed(hot, before, cold, result["not_saved"]) == [
+        ("axes_0.collections_1", "geometry", "follows"),
+        ("axes_0.collections_3", "geometry", "follows"),
+        ("axes_0.collections_5", "geometry", "follows"),
+        ("axes_0.xlabel", "color", "unsupported"),
+    ]
+    for n in (1, 3, 5):
+        assert _values(_element(cold, f"axes_0.collections_{n}"))["linewidth"] == 2.0
+    title = _values(_element(cold, "axes_0.xlabel"))["color"]
+    assert title == _values(_element(before, "axes_0.xlabel"))["color"] != "#993366"
 
 
 @pytest.mark.parametrize(
@@ -2699,11 +3143,36 @@ def test_a_panel_imported_with_axes_over_its_data_still_saves(project, monkeypat
             source, chart, *rest = read(*args, **kwargs)
             for ax in chart["model"]["axes"]:
                 ax.pop("data_on_top", None)
+                ax.pop("clip_data", None)
             return source, chart, *rest
 
         mp.setattr(originchart, "import_view", older)
         asset, panel = import_origin_page(client, "Older.opju", raw)
     chart = panel["chart"]
+    edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+
+
+def test_a_panel_saved_before_the_clip_field_still_saves(project, monkeypatch):
+    """主线时代的面板已经带 data_on_top，只缺裁剪开关。"""
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/xrdpdf.opju").read_bytes()
+    with monkeypatch.context() as mp:
+        read = originchart.import_view
+
+        def older(*args, **kwargs):
+            source, chart, *rest = read(*args, **kwargs)
+            for ax in chart["model"]["axes"]:
+                ax.pop("clip_data", None)
+            return source, chart, *rest
+
+        mp.setattr(originchart, "import_view", older)
+        asset, panel = import_origin_page(client, "Older.opju", raw)
+    chart = panel["chart"]
+    axes = chart["model"]["axes"]
+    assert any("data_on_top" in ax for ax in axes) and not any("clip_data" in ax for ax in axes)
     edits = [*panel["overrides"], dict(gid="axes_0.xticks", prop="fontsize", value=20)]
     hot = _render(client, chart, edits, file=asset)
     saved = post_origin_copy(client, asset, panel, chart=chart, patches=edits, render=hot)

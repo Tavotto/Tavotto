@@ -331,6 +331,8 @@ cols = []
 for c in ax.collections:
     cols.append({"offsets": [list(map(float, o)) for o in c.get_offsets()],
                  "px": [list(map(float, p)) for p in c.get_offset_transform().transform(c.get_offsets())],
+                 "face": c.get_facecolors().tolist(), "edge": c.get_edgecolors().tolist(),
+                 "width": float(c.get_linewidths()[0]), "diameter": float(c.get_sizes()[0] ** 0.5),
                  "label": c.get_label()})
 def _shown(axis, lim):
     lo, hi = sorted(lim)
@@ -343,6 +345,7 @@ gaps = [boxes[i].y0 - boxes[i + 1].y1 for i in range(len(boxes) - 1)]
 print(json.dumps({
     "collections": cols, "ylim": list(ax.get_ylim()), "canvas": [W, H], "inches": list(fig.get_size_inches()),
     "legend": [t.get_text() for t in leg.get_texts()] if leg is not None else None,
+    "handles": [[h.get_marker(), h.get_markersize(), h.get_markerfacecolor(), h.get_markeredgecolor()] for h in leg.get_lines()] if leg else [],
     "legend_box": [lb.x0, lb.y0, lb.x1, lb.y1] if lb is not None else None,
     "inside": bool(all(t.get_window_extent().x0 >= -1 and t.get_window_extent().x1 <= W + 1 and t.get_window_extent().y0 >= -1 and t.get_window_extent().y1 <= H + 1 for t in texts)
               and (lb is None or (lb.x0 >= -1 and lb.x1 <= W + 1 and lb.y0 >= -1 and lb.y1 <= H + 1))),
@@ -404,6 +407,35 @@ def test_vertical_three_colours_share_the_category_position(tmp_path):
         got = [(int(p), round(v, 3)) for p, v in c["offsets"]]
         assert got == [(i, rows[nm][1 + k]) for i, nm in enumerate(order)], k
     assert _legend_clear_of_points(m)
+
+
+@pytest.mark.parametrize("n, count, code", [(6, 2, "ranking_points"), (35, 3, "ranking_dots")])
+def test_coincident_points_share_coordinates_but_leave_all_series_visible(tmp_path, n, count, code):
+    from matplotlib.colors import to_rgba
+
+    names = _names(n)
+    cols = COLS[:count]
+    f = _table(
+        tmp_path, "ties", ["name", *cols], [[v, *([1 + i] * count)] for i, v in enumerate(names)]
+    )
+    out = _run(f, {"x": "name", "y": cols})
+    m = _measure(_script_of(out, code), tmp_path)
+    parts = m["collections"]
+    assert len(parts) == len(m["handles"]) == count
+    assert m["legend"] == cols and m["inside"] and _legend_clear_of_points(m)
+    assert parts[0]["face"] and parts[0]["offsets"]
+    assert all(c["offsets"] == parts[0]["offsets"] for c in parts[1:])
+    assert all(not c["face"] and c["edge"] and c["width"] > 0 for c in parts[1:])
+    for inner, outer in zip(parts, parts[1:]):
+        assert inner["diameter"] + inner["width"] < outer["diameter"] - outer["width"]
+    for i, (part, (marker, size, face, edge)) in enumerate(zip(parts, m["handles"])):
+        assert marker == ("s" if i == 2 else "o")
+        assert size == pytest.approx(part["diameter"])
+        if i:
+            assert to_rgba(face)[-1] == 0
+            assert to_rgba(edge) == pytest.approx(part["edge"][0])
+        else:
+            assert to_rgba(face) == pytest.approx(part["face"][0])
 
 
 def test_names_are_not_clipped_with_the_legend_present(tmp_path):

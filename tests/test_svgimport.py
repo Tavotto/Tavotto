@@ -5,7 +5,7 @@
 3. 样式：CSS 类 / id / 标签选择器按优先级、style 属性最高、继承、currentColor、渐变（userSpaceOnUse / 比例）、虚线换 pt；
 4. 结构：组（两个以上子对象才成组）、use / defs / symbol、clipPath → 剪切组的蒙版（ADR 0191）；
 5. 文字：字号、粗体、对齐、旋转；做不准的 dx / textPath / 斜切文字 → 不支持；tspan 的上下标（baseline-shift / dy 配小字号）与局部粗斜
-   保留成文字对象的 LaTeX 子集（ADR 0208 第 5 期）；
+   保留成文字对象的 LaTeX 子集（ADR 0208 第 5 期）；认不出的位置照样给出纯文字对象并记不支持；
 6. 线端标记：简单三角 / 开口箭头 / 圆点的 `marker-start / marker-end` → 路径的 `headStart / headEnd`（ADR 0208 第 5 期），别的仍不支持；
 7. 兜底：图片 / 蒙版 / 图案 / 复杂标记 / 复杂选择器 / 非静态元素记不支持；编辑器命名空间与无作用 CSS 放行；接口。攻击样例在 `test_svgimport_security.py`。
 """
@@ -18,6 +18,7 @@ from pathlib import Path
 
 import pytest
 
+from tavotto import richtext
 from tavotto.rendercore import geometry, svgimport
 
 ROOT = Path(__file__).resolve().parent
@@ -612,6 +613,178 @@ def test_tspan_shift_that_is_not_a_script_is_unsupported_not_flattened():
         assert imp(body)["unsupported"] == {"text_layout": 1}, body
 
 
+def _script_text(body: str) -> list[tuple[str, str]]:
+    """`font-size="2.5"` 的一行 → [(文字, 上下标)]；必须没有任何不支持。"""
+    t = one_text(f'<text x="5" y="20" font-size="2.5">{body}</text>')
+    return [(text, script) for text, script, _, _ in runs_of(t)]
+
+
+def _sub(ch: str, size: str = "2.3", dy: float = 0.5) -> str:
+    """模型画机理图时的写法：字号几乎不缩，用 dy 挪下去，下一段再挪回来。"""
+    return f'<tspan dy="{dy}" font-size="{size}">{ch}</tspan><tspan dy="{-dy}">'
+
+
+@pytest.mark.parametrize(
+    "body, want",
+    [
+        (f"CO{_sub('2')}</tspan>", [("CO", ""), ("2", "sub")]),
+        (f"H{_sub('2')}O（水蒸气）</tspan>", [("H", ""), ("2", "sub"), ("O（水蒸气）", "")]),
+        (f"CH{_sub('4')}（甲烷）</tspan>", [("CH", ""), ("4", "sub"), ("（甲烷）", "")]),
+        (f"CO{_sub('2', '2.5', 0.45)} 分子</tspan>", [("CO", ""), ("2", "sub"), (" 分子", "")]),
+        ('Li<tspan dy="-0.9" font-size="1.7">+</tspan>', [("Li", ""), ("+", "sup")]),
+        (
+            'SO<tspan dy="0.5" font-size="2.3">4</tspan><tspan dy="-1.3" font-size="2.3">2−</tspan>'
+            '<tspan dy="0.8">根</tspan>',
+            [("SO", ""), ("4", "sub"), ("2−", "sup"), ("根", "")],
+        ),
+        (
+            f"（CO{_sub('2', '2.5', 0.45)}、H</tspan>{_sub('2', '2.5', 0.45)}O、CH</tspan>"
+            f"{_sub('4', '2.5', 0.45)} 等）</tspan>",
+            [("（CO", ""), ("2", "sub"), ("、H", ""), ("2", "sub"), ("O、CH", ""), ("4", "sub"), (" 等）", "")],
+        ),
+        (f"C{_sub('6')}</tspan>{_sub('12')}</tspan>", [("C", ""), ("612", "sub")]),
+        ('C<tspan dy="0.5" font-size="1.7">6</tspan><tspan font-size="1.7">12</tspan>', [("C", ""), ("612", "sub")]),
+        ('CO<tspan baseline-shift="-0.5">2</tspan> 气体', [("CO", ""), ("2", "sub"), (" 气体", "")]),
+        ('CO<tspan dx="0.1" dy="0.5" font-size="1.7">2</tspan>', [("CO", ""), ("2", "sub")]),
+        ('Li<tspan dy="-1">+</tspan>', [("Li", ""), ("+", "sup")]),
+        ('Ca<tspan dy="-1">2+</tspan>', [("Ca", ""), ("2+", "sup")]),
+        (f"CO{_sub('2', '2.5', 0.21)} 气体</tspan>", [("CO", ""), ("2", "sub"), (" 气体", "")]),
+    ],
+    ids=["co2", "h2o", "ch4", "same-size", "li+", "so4", "mixed-cjk", "adjacent", "two-sub-tspans", "baseline-shift", "dx-nudge", "same-size-li+", "same-size-charge", "tiny-shift"],
+)  # fmt: skip
+def test_scripts_written_with_dy_are_recognised(body, want):
+    assert _script_text(body) == want
+
+
+@pytest.mark.parametrize("word", ["x", "δ", "1−x", "1-x", "n−1"])
+def test_an_index_expression_barely_smaller_than_the_text_is_still_a_subscript(word):
+    # 模型常把下标字号只缩一点（12 → 11.3）：带变量的下标式不能因此被排成正文。
+    t = one_text(
+        f'<text x="5" y="20" font-size="12">Li<tspan dy="2.7" font-size="11.3">{word}</tspan>'
+        '<tspan dy="-2.7">MO</tspan></text>'
+    )
+    assert [r[:2] for r in runs_of(t)] == [("Li", ""), (word, "sub"), ("MO", "")]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'Li<tspan dy="2.7">1−x</tspan><tspan dy="-2.7">MO</tspan>',  # 字号没缩
+        'Li<tspan dy="2.7" font-size="11.3">1−x</tspan>',  # 不回基线
+        'Li<tspan dy="2.7">x</tspan><tspan dy="-2.7">C</tspan>',  # 单个字母、字号没缩
+        'at<tspan dy="2.7" font-size="11.3">a</tspan><tspan dy="-2.7">B</tspan>',  # 不是常见的变量字母
+        'at<tspan dy="2.7" font-size="11.3">max</tspan><tspan dy="-2.7">B</tspan>',
+    ],
+)
+def test_other_shifted_words_are_still_not_guessed(body):
+    got = imp(f'<text x="5" y="20" font-size="12">{body}</text>')
+    assert got["unsupported"] == {"text_layout": 1}
+
+
+@pytest.mark.parametrize("word", ["total", "crit", "cell", "环境温度"])
+def test_small_font_subscripts_of_any_length_are_kept(word):
+    t = one_text(
+        f'<text x="5" y="20" font-size="12">k<tspan dy="3" font-size="70%">{word}</tspan></text>'
+    )
+    assert [r[:2] for r in runs_of(t)] == [("k", ""), (word, "sub")]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        'A<tspan dy="4">word</tspan><tspan dy="-4">B</tspan>',
+        'A<tspan dy="6" font-size="11">next</tspan>',
+        'A<tspan dy="4" font-size="11">max</tspan><tspan dy="-4">B</tspan>',  # 带字母的要确实缩了字号（12 里的 11 不算）
+        'A<tspan dy="4">ab</tspan><tspan dy="-4">B</tspan>',
+        '第<tspan dy="4">12</tspan><tspan dy="-4">章</tspan>',
+        'Fig <tspan dy="4">12</tspan><tspan dy="-4">. 结果</tspan>',
+        '编号<tspan dy="-4" font-size="11.9">3</tspan>',
+    ],
+)
+def test_staggered_words_are_not_turned_into_scripts(body):
+    got = imp(f'<text x="5" y="20" font-size="12">{body}</text>')
+    assert got["unsupported"] == {"text_layout": 1}
+    assert all("textFormat" not in o for o in got["objects"])
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        '<text rotate="10">Start<tspan x="5"/>Hello</text>',
+        '<text><tspan/>Hello</text>',
+        '<text x="5" y="20">Start<tspan x="5"/>Hello</text>',  # 严格路径
+        '<text x="5" y="20">a<tspan x="5"> </tspan>b</text>',
+        '<text><tspan x="5" dy="9"></tspan>尾<tspan y="30"/>巴</text>',
+        '<text x="5" y="20"><title>t</title>标题后<desc>d</desc>面</text>',
+        '<text x="5" y="20">外<tspan>内<title>t</title>尾<tspan/>又<tspan>深</tspan>浅</tspan>末</text>',
+        '<text x="5" y="20" rotate="1">外<tspan dx="1 2">内<tspan x="3"/>尾<tspan y="9">深</tspan>浅</tspan>末</text>',
+        '<path id="p" d="M0 9H90"/><text>前<textPath href="#p">沿<tspan/>线</textPath>后</text>',
+        '<text x="1 2 3" dy="1 2">逐<tspan dy="1 2">字</tspan>定<tspan x="4 5">位</tspan>尾</text>',
+    ],
+)  # fmt: skip
+def test_no_visible_character_is_lost_from_odd_text(body):
+    from xml.etree import ElementTree
+
+    def visible(el):
+        if el.tag in ("title", "desc"):
+            return ""
+        return (el.text or "") + "".join(visible(c) + (c.tail or "") for c in el)
+
+    root = ElementTree.fromstring(f"<svg>{body}</svg>")
+    want = "".join("".join(visible(t).split()) for t in root.iter("text"))
+    objs = [o for o in imp(body)["objects"] if o["type"] == "text"]
+    got = "".join(r.text for o in objs for r in richtext.parse_runs(o["text"], o.get("textFormat")))
+    assert "".join(got.split()) == want
+
+
+def test_lines_with_scripts_stay_separate_lines():
+    got = imp(
+        '<text x="5" y="20" font-size="4">吸收 CO<tspan dy="0.8" font-size="3">2</tspan>'
+        '<tspan x="5" dy="4">放出 O</tspan><tspan dy="0.8" font-size="3">2</tspan></text>'
+    )
+    assert not got["unsupported"]
+    first, second = got["objects"]
+    assert [r[:2] for r in runs_of(first)] == [("吸收 CO", ""), ("2", "sub")]
+    assert [r[:2] for r in runs_of(second)] == [("放出 O", ""), ("2", "sub")]
+    assert second["y"] - first["y"] == pytest.approx(4.8 * PX, abs=1e-3)  # 下标没回正的量一直算数
+
+
+@pytest.mark.parametrize(
+    "body, code, words",
+    [
+        ('<text x="5" y="20" font-size="12">x<tspan dy="-4">2</tspan></text>', "text_layout", ["x2"]),
+        ('<text x="5" y="20" font-size="12">升<tspan dy="-9">高很多的话</tspan></text>', "text_layout", ["升高很多的话"]),
+        ('<text x="5" y="20" dy="1 2 3">逐字下移</text>', "text_layout", ["逐字下移"]),
+        ('<text x="5 9 13" y="20">逐字定位</text>', "text_layout", ["逐字定位"]),
+        ('<text x="5" y="20">a<tspan dx="1 2">逐字</tspan>b</text>', "text_layout", ["a逐字b"]),
+        ('<text x="5" y="20" font-size="12">大<tspan dx="30">间隔</tspan></text>', "text_layout", ["大间隔"]),
+        ('<text x="5" y="20" rotate="10">歪</text>', "text_layout", ["歪"]),
+        ('<text x="5" y="20" transform="scale(2 1)">拉宽</text>', "skew_text", ["拉宽"]),
+        ('<path id="p" d="M10 40H90"/><text><textPath href="#p">沿着线</textPath></text>', "text_path", ["沿着线"]),
+    ],
+)  # fmt: skip
+def test_text_that_cannot_be_placed_is_kept_as_plain_text_and_still_reported(body, code, words):
+    got = imp(body)
+    assert got["unsupported"] == {code: 1}
+    assert [o["text"] for o in got["objects"] if o["type"] == "text"] == words
+    assert all("textFormat" not in o for o in got["objects"])
+
+
+def test_fallback_keeps_the_position_that_can_be_read():
+    (o,) = imp('<text x="10" y="20" dy="6">A</text>')["objects"]
+    (same,) = imp('<text x="10" y="26">A</text>')["objects"]
+    assert (o["x"], o["y"]) == pytest.approx((same["x"], same["y"]))
+    (on_path,) = [
+        o
+        for o in imp('<path id="p" d="M10 40H90"/><text><textPath href="#p">A</textPath></text>')[
+            "objects"
+        ]
+        if o["type"] == "text"
+    ]
+    (there,) = imp('<text x="10" y="40">A</text>')["objects"]
+    assert (on_path["x"], on_path["y"]) == pytest.approx((there["x"], there["y"]))
+
+
 def test_tspan_local_bold_and_italic():
     t = one_text(
         '<text x="5" y="20" font-size="12">a <tspan font-weight="bold">b</tspan> <tspan font-style="italic">c</tspan></text>'
@@ -1008,3 +1181,65 @@ def test_group_names_only_when_asked():
     assert "group_names" not in svgimport.import_svg(svg)
     got = svgimport.import_svg(svg, names=True)
     assert got["group_names"][got["objects"][0]["groupId"]] == "pump"
+
+
+def test_measure_selected_subtrees_keeps_source_identity_and_parent_coordinates():
+    source = """<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 120 80' width='120mm' height='80mm'>
+    <defs><g id='origin'><circle r='4'/><circle cx='1' cy='-1' r='1' fill='white'/></g></defs>
+    <g transform='translate(8 3)' fill='#728089'>
+      <g id='ignored'><rect width='12' height='6'/></g>
+      <g id='assembly'>
+        <use id='left' href='#origin' x='22' y='30'/>
+        <use id='right' href='#origin' x='71' y='30'/>
+        <g display='none'><use id='absent' href='#origin'/></g>
+      </g>
+      <path id='tail' d='M5 70H80' stroke='gray'/>
+    </g></svg>"""
+    original = svgimport.import_svg(source)
+    assert len(original["objects"]) == 6 and "spans" not in original
+
+    def choose(tree):
+        return [e for e in tree.iter() if e.get("id") in {"assembly", "left", "right", "absent"}]
+
+    selected = svgimport.import_svg(source, select=choose)
+    spans = {e.get("id"): pair for e, pair in selected["spans"].items()}
+    assert spans == {"assembly": (0, 4), "left": (0, 2), "right": (2, 4), "absent": (0, 0)}
+
+    def content(items):
+        return [
+            {k: v for k, v in o.items() if k not in ("id", "groupId", "groupPath")} for o in items
+        ]
+
+    assert content(selected["objects"]) == content(original["objects"][1:5])
+    assert svgimport.import_svg(source) == original
+
+
+def test_measure_only_a_use_of_another_visible_object_keeps_its_own_transform():
+    source = """<svg viewBox='0 0 120 80' width='120mm' height='80mm'>
+    <circle id='source' r='2' cx='10' cy='18'/><use id='placement' href='#source' x='33'/>
+    <g transform='translate(60 0)'><use href='#source'/></g></svg>"""
+
+    def both(root):
+        return (e for e in root.iter() if e.get("id"))
+
+    one = svgimport.import_svg(source, select=both)
+    assert {el.get("id"): r for el, r in one["spans"].items()} == {
+        "source": (0, 1),
+        "placement": (1, 2),
+    }
+    a, b = one["objects"]
+    assert b["x"] - a["x"] == pytest.approx(33, abs=0.001)
+    empty = svgimport.import_svg(source, select=lambda _root: ())
+    assert empty["spans"] == {} and empty["objects"] == []
+
+
+def test_measurement_accounts_for_clips_and_invisible_selections():
+    source = """<svg width='80' height='40'>
+    <defs><clipPath id='window'><rect x='6' y='6' width='28' height='28'/></clipPath></defs>
+    <g id='cut' clip-path='url(#window)'><circle cx='18' cy='18' r='17'/></g>
+    <g id='hidden' opacity='0'><path d='M3 3H48' stroke='#555'/></g>
+    <g id='missing' visibility='hidden'><path d='M3 3H48' stroke='#555'/></g></svg>"""
+    parts = svgimport.import_svg(source, select=lambda tree: [e for e in tree if e.get("id")])
+    spans = {el.get("id"): r for el, r in parts["spans"].items()}
+    assert spans == {"cut": (0, 2), "hidden": (0, 0), "missing": (0, 0)}
+    assert parts["objects"][1]["clipMask"]

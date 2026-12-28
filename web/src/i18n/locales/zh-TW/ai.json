@@ -1,4 +1,13 @@
 {
+  "exported": {
+    "listSep": "、",
+    "files": "已匯出 {{files}}",
+    "location": "儲存位置：",
+    "failed": "{{formats}} 未能匯出",
+    "issues": "匯出前檢查發現 {{count}} 類問題",
+    "unsaved": "匯出的是已儲存的版本，不包含尚未儲存的變更",
+    "revealFailed": "無法在檔案管理員中顯示。檔案位於：{{path}}"
+  },
   "chip": {
     "adjustFontSize": "調整字型大小",
     "adjustMarkerSize": "調整標記大小",
@@ -91,6 +100,9 @@
       "runSettingsChangedExported": "修改了執行參數，匯出了檔案",
       "changed": "已變更",
       "unchanged": "未變更",
+      "layoutChanged": "修改了排版",
+      "runSettingsChanged": "修改了執行參數",
+      "exported": "匯出了檔案",
       "reviewShared": "產生了審閱連結",
       "reviewUpdated": "更新了審閱連結",
       "replySent": "傳送了回覆",
@@ -257,6 +269,9 @@
     "doneRunSettingsExported": "已完成，修改了執行參數，匯出了檔案",
     "doneChanged": "修改已寫入指令碼。",
     "doneNoChange": "已完成；指令碼未變更",
+    "doneLayout": "已完成，修改了排版",
+    "doneRunSettings": "已完成，修改了執行參數",
+    "doneExported": "已完成，匯出了檔案",
     "restoredNote": "已重新連接至仍在執行的任務。先前的輸出不會顯示；任務完成後會顯示結果。",
     "reverted": "已還原。指令碼已回到修改前的狀態。",
     "revertedStatus": "已還原助理的修改。正在重新建立圖…",
@@ -303,6 +318,9 @@
     "aiChangedRefreshFailed": "助理已修改指令碼，但無法重新整理專案：{{reason}}。修改已儲存，Tavotto 會自動重試。",
     "aiFailed": "助理無法完成任務",
     "aiNoChange": "助理已完成；指令碼未變更",
+    "aiLayoutChanged": "助理已完成，排版已修改",
+    "aiRunSettingsChanged": "已完成，修改了執行參數",
+    "aiExported": "助理已匯出至 {{dir}}",
     "aiSuperseded": "這則指示已由改寫後的指示取代，因此不會執行。",
     "aiTaskFailedChanged": "助理已修改指令碼，但未通過檢查。您可以還原此修改。",
     "aiTaskPartial": "助理已修改指令碼；部分檢查無法完成",
@@ -336,11 +354,19 @@
       "open": "檢視關係",
       "title": "請逐條核對圖中的關係",
       "outside": "圖外",
+      "symbol": {
+        "directed": "單向",
+        "bidirectional": "雙向",
+        "reversible": "可逆",
+        "inhibition": "抑制",
+        "association": "無向關聯"
+      },
       "issue": {
-        "missing": "圖上未找到對應的箭頭",
+        "missing": "圖中找不到對應的連線或物件",
         "headless": "箭頭方向不明確",
-        "reversed": "箭頭方向可能相反",
-        "far": "箭頭可能未指到位"
+        "reversed": "連線方向可能相反",
+        "far": "連線可能未連到對應物件",
+        "terminal": "連線端點與所列關係可能不符"
       }
     }
   },
@@ -677,6 +703,7 @@
     "reading": {
       "groups": "每一欄為一組",
       "first_result": "以「{{column}}」為縱軸",
+      "sem_error": "SEM 為標準誤",
       "columns": "恢復初始選欄"
     },
     "variant": {
@@ -727,15 +754,15 @@
       },
       "points_err": {
         "title": "資料點 + 誤差線",
-        "why": "表格中已是各組的平均值，因此直接繪製。"
+        "why": "資料點表示表格中的數值，誤差線取自對應的欄位。"
       },
       "line_err": {
         "title": "資料點 + 折線 + 誤差線",
-        "why": "表格中已是各位置的平均值，因此依順序連接資料點。"
+        "why": "折線連接表格中的數值，誤差線取自對應的欄位。"
       },
       "bar_err": {
         "title": "長條圖 + 誤差線",
-        "why": "表格中已是各組的平均值，以長條高度表示。"
+        "why": "長條高度表示表格中的數值，誤差線取自對應的欄位。"
       },
       "ranking_dots": {
         "title": "水平排序點圖",
@@ -768,8 +795,9 @@
         "why": "每個個體在兩種條件下的測量值以線段相連，可看出各個體的變化。"
       },
       "trend_facets": {
+        "why_pairs": "每格依編號配對橫、縱座標。各格的刻度可能不同。",
         "title": "上下分格折線圖",
-        "why": "各欄的單位或量級不同，因此各自使用獨立的分格與 y 軸，並共用同一條 x 軸。"
+        "why": "依組別或指標分格顯示，橫軸刻度相同，方便比較趨勢。"
       },
       "stacked_bar": {
         "title": "堆疊長條圖",
@@ -925,6 +953,7 @@
     },
     "reason": {
       "no_usable_table": "此資料夾中沒有可繪製的表格。",
+      "interval_source_conflict": "請核對每列的效應量與信賴區間；不同類型的效應量請分開繪製。",
       "value_column_mixed": "數值欄中混有文字（例如「<0.1」）。請先整理後再試一次。",
       "table_not_found": "找不到您選擇的表格。",
       "no_numeric_column": "此表格沒有數值欄。",
@@ -969,6 +998,9 @@
     },
     "list": {
       "heading": "資料",
+      "rawRecords": "使用原表",
+      "countRecords": "按記錄彙總",
+      "frequency": "原表 {{rows}} 列 · {{columns}} 欄 · 按記錄彙總，未加權",
       "fileMeta": "{{rows}} 列 · {{columns}} 欄",
       "statRow": "{{name}}（第 {{line}} 列）",
       "statRows_other": "已排除 {{count}} 列彙總",
@@ -987,6 +1019,7 @@
         "label": "資料檔案動作",
         "open": "開啟",
         "add": "加入選取範圍",
+        "addAll": "全部加入選取",
         "remove": "從選取範圍中移除"
       }
     },
@@ -1107,6 +1140,7 @@
       "errColumn": "誤差線取自「{{column}}」欄",
       "errMissing": "有 {{count}} 處只有一個數值，無法計算誤差線",
       "errMissingOne": "「{{label}}」只有一個數值，無法計算誤差線",
+      "unitMeans": "平均值與誤差按「{{column}}」的 {{n}} 個個體計算，每個個體權重相同",
       "bandMissing": "有 {{count}} 處只有一個數值，無法計算誤差帶",
       "bandMissingOne": "「{{label}}」只有一個數值，無法計算誤差帶",
       "listJoin": "、",
@@ -1185,6 +1219,16 @@
         "unsure": "尚不確定",
         "independent": "否，為不同的個體",
         "paired": "是，為相同的個體"
+      },
+      "sketch": {
+        "design": {
+          "independent": "不同樣本",
+          "repeated": "同一樣本"
+        },
+        "pairing": {
+          "independent": "不同對象",
+          "paired": "同一批對象"
+        }
       }
     },
     "aiChoice": {
@@ -1386,7 +1430,17 @@
       "tuneSample": "字",
       "tuneDown": "減小",
       "tuneUp": "增大",
-      "sketch": { "linear": "線性", "log": "對數", "data": "原始資料", "errBar": "誤差棒", "errBand": "誤差帶", "errPoints": "原始資料點", "sigBracket": "括號加星號", "sigStars": "只標星號", "sigP": "精確 p 值" },
+      "sketch": {
+        "linear": "線性",
+        "log": "對數",
+        "data": "原始資料",
+        "errBar": "誤差棒",
+        "errBand": "誤差帶",
+        "errPoints": "原始資料點",
+        "sigBracket": "括號加星號",
+        "sigStars": "只標星號",
+        "sigP": "精確 p 值"
+      },
       "vision": {
         "normal": "一般視覺",
         "deutan": "綠色弱",
@@ -1818,6 +1872,7 @@
       "unclearAssistant": "指示不夠具體",
       "log_limit_declined": "對數軸的下限維持原樣",
       "vector": {
+        "detail_missing_other": "以下 {{count}} 處細節未能畫出：{{names}}",
         "bad_op": "此項的寫法有誤",
         "no_reason": "目前無法完成此項；畫布未作任何變更。",
         "unknown_object": "找不到該物件",

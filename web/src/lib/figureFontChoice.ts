@@ -22,6 +22,14 @@ export function changeFigureFont(value: unknown, part: 'primary' | 'fallback', n
   return f ? { primary: p, fallback: f } : p
 }
 
+/** 这条 `fontfamily` 值里的一半；没有是 null */
+export function figureFontPart(value: unknown, part: 'primary' | 'fallback'): string | string[] | null {
+  const choice = figureFontChoice(value)
+  if (part === 'fallback') return choice?.fallback ?? null
+  if (choice) return choice.primary
+  return typeof value === 'string' || (Array.isArray(value) && value.every((x) => typeof x === 'string')) ? value as string | string[] : null
+}
+
 /** Primary value for existing single-font controls. */
 export function figurePrimaryValue(value: unknown, original: unknown): unknown {
   const choice = figureFontChoice(value)

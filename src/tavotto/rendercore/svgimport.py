@@ -25,6 +25,7 @@ import math
 import re
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from .. import richtext
@@ -757,6 +758,12 @@ class _Ctx:
     seq: int = 0
     gseq: int = 0
     count: int = 0
+    # names=True 才计。只读本次转换结果，不改变组的保留、裁剪或命名规则。
+    group_instances: dict[str, int] | None = None
+    painted: int = 0
+    # 仅局部测量时填写。键就是这次受限解析树上的元素，区间指向本次 objects。
+    spans: dict | None = None
+    needed: set | None = None
     use_depth: int = 0
     anchors: int = 0
     deadline: float = math.inf
@@ -766,6 +773,9 @@ class _Ctx:
     parents: dict = field(default_factory=dict)
     #: 组 id → 源里 `<g id>` 的名字（只给要名字的调用方）
     group_names: dict[str, str] = field(default_factory=dict)
+    # 作者在绘图稿里给出的名字是后续编辑的定位符。普通粘贴依旧清理单层包装。
+    keep_names: bool = False
+    item_names: dict[str, str] = field(default_factory=dict)
 
     def note(self, code: str, hint: str | None = None) -> None:
         self.notes[code] = self.notes.get(code, 0) + 1
@@ -1171,6 +1181,17 @@ _SCRIPT_MAX_SIZE = 0.85
 _SCRIPT_KEYWORD_SHIFT = 0.4
 #: 上下标偏移的上限（正文字号的倍数）：再大的不是上下标，是错开的另一行
 _SCRIPT_MAX_SHIFT = 1.0
+#: 小字号的上下标不看内容。字号没缩到「小字号」的另看内容，免得把错开排的普通词改成下标：
+#: * 只认数字 / 正负号短记号（模型常写 `CO<tspan dy="0.45">2</tspan><tspan dy="-0.45">…`），要紧跟在西文字母、数字
+#:   或右括号后面，偏移更小也算、上限更紧，而且后面回到基线（或字号略缩、或是带正负号的电荷）；
+#: * 单个变量或带一个变量的下标式（`Li<tspan dy="0.55">x</tspan>`、`…>1−x</tspan>`）：字号略缩、后面回到基线才认；
+#: * 其余带字母或汉字的一律不认。
+_SCRIPT_TOKEN_SHIFT = 0.08
+_SCRIPT_TOKEN_MAX_SHIFT = 0.6
+_SCRIPT_NUMBER_RE = re.compile(r"[0-9+\-−–*·.,′″]{1,4}")
+_SCRIPT_INDEX_RE = re.compile(r"[nxyzδ]|[0-9]{1,2}[+\-−–][a-zδ]|[a-zδ][+\-−–][0-9]{1,2}")
+#: `dx` 在这个范围内（正文字号的倍数）只是字距微调：照顺排
+_DX_NUDGE = 0.5
 _DY_RE = re.compile(r"\s*(" + _NUM + r")(px|em)?\s*")
 
 
@@ -1220,19 +1241,42 @@ def _shift_up(nst: dict, fs: float, base_fs: float) -> tuple[float, bool]:
     return _length(v, fs, 0.0), False
 
 
-def _classify_script(off_up: float, fs: float, base_fs: float, keyword: bool) -> str:
-    if abs(off_up) < _SCRIPT_MIN_SHIFT * base_fs:
+def _classify_script(
+    off_up: float,
+    fs: float,
+    base_fs: float,
+    keyword: bool,
+    text: str,
+    before: str,
+    returns: bool,
+) -> str | None:
+    """一段文字相对基线的偏移 → "" / "sup" / "sub"；None = 认不出是什么位置关系。
+    `before`：紧挨着它前面的那个字；`returns`：后面回到了基线。"""
+    word = text.strip()
+    shift = abs(off_up) / base_fs if base_fs else 0.0
+    # 数字记号紧跟在西文字母 / 数字 / 右括号后面（化学式、指数）；「第12章」这类错开排的编号不算
+    after_symbol = before in (")", "]", "）") or (before.isalnum() and ord(before) < 0x2E80)
+    index = (
+        bool(_SCRIPT_INDEX_RE.fullmatch(word)) and after_symbol and returns and fs < 0.99 * base_fs
+    )
+    number = index or (bool(_SCRIPT_NUMBER_RE.fullmatch(word)) and after_symbol)
+    if not word or shift < (_SCRIPT_TOKEN_SHIFT if number else _SCRIPT_MIN_SHIFT):
         return ""
-    if abs(off_up) > _SCRIPT_MAX_SHIFT * base_fs or not (
-        keyword or fs <= _SCRIPT_MAX_SIZE * base_fs
-    ):
-        raise _TextLayout  # 偏了但字号没缩小（不是上下标）、或偏得太远
+    small = keyword or fs <= _SCRIPT_MAX_SIZE * base_fs
+    charge = word[-1] in "+-−–"  # `Li<tspan dy="-1">+</tspan>`：行尾的电荷常常不回基线
+    plain = (
+        number and shift <= _SCRIPT_TOKEN_MAX_SHIFT and (returns or charge or fs < 0.99 * base_fs)
+    )
+    if shift > _SCRIPT_MAX_SHIFT or not (small or plain):
+        # 偏了但看不出是上下标、或偏得太远；不够 `_SCRIPT_MIN_SHIFT` 的照旧当没偏
+        return "" if shift < _SCRIPT_MIN_SHIFT else None
     return "sup" if off_up > 0 else "sub"
 
 
 @dataclass
 class _Chunk:
-    """一个 `<text>` 里连续排的一段文字（有自己的 x / y）。片段 = [文字, 粗体, 斜体, 上下标]"""
+    """一个 `<text>` 里连续排的一段文字（有自己的 x / y）。片段 = [文字, 粗体, 斜体, 向上的偏移, 字号, 是不是关键字]，
+    收完由 `_resolve_scripts` 换成 [文字, 粗体, 斜体, 上下标]"""
 
     x: float
     y: float
@@ -1243,41 +1287,80 @@ class _Chunk:
 
 
 def _collect(
-    node, nst: dict, parent_fs: float, bs_up: float, chunk: _Chunk, ctx: _Ctx, placed: bool = False
+    node,
+    nst: dict,
+    parent_fs: float,
+    bs_up: float,
+    chunk: _Chunk,
+    ctx: _Ctx,
+    placed: bool = False,
+    lenient: bool = False,
 ) -> None:
-    """一个 tspan（含嵌套）的文字按顺序收进 `chunk.segs`，每一段带自己的粗斜与上下标。做不准抛 `_TextLayout`。
-    `placed`：这个 tspan 自己的 dy 已经算进了 `chunk.y`（新起一行）。"""
+    """一个 tspan（含嵌套）的文字按顺序收进 `chunk.segs`，每一段带自己的粗斜与偏移。做不准抛 `_TextLayout`。
+    `placed`：这个 tspan 自己的 dy 已经算进了 `chunk.y`（新起一行）。`lenient`：做不准的定位一律略过，只保住文字。"""
     _check_clock(ctx)
-    if any(node.get(a) for a in ("dx", "rotate", "textLength")):
-        raise _TextLayout
     fs = _rel_size(nst.get("font-size"), parent_fs)
+    if not lenient and (
+        any(node.get(a) for a in ("rotate", "textLength")) or not _nudge(node, fs, chunk.fs)
+    ):
+        raise _TextLayout
     if node.get("dy") and not placed:
         m = _DY_RE.fullmatch(node.get("dy"))
-        if not m or len(m.group(1)) > MAX_NUM_CHARS:
+        if m and len(m.group(1)) <= MAX_NUM_CHARS:
+            chunk.dy += float(m.group(1)) * (fs if m.group(2) == "em" else 1.0)
+        elif not lenient:
             raise _TextLayout  # 多值 dy（逐字下移）
-        chunk.dy += float(m.group(1)) * (fs if m.group(2) == "em" else 1.0)
-    shift, kw = _shift_up(nst, fs, chunk.fs)
+    try:
+        shift, kw = _shift_up(nst, fs, chunk.fs)
+    except _TextLayout:
+        if not lenient:
+            raise
+        shift, kw = 0.0, False
     bs = bs_up + shift
     bold, italic = _style_flags(nst)
     if node.text:
-        chunk.segs.append(
-            [node.text, bold, italic, _classify_script(bs - chunk.dy, fs, chunk.fs, kw)]
-        )
+        chunk.segs.append([node.text, bold, italic, bs - chunk.dy, fs, kw])
     for child in node:
         if not isinstance(child.tag, str):
             continue
         t = _local(child.tag)
-        if t == "textPath":
+        if t == "textPath" and not lenient:
             raise _TextLayout("text_path")
-        if t != "tspan":
-            continue
-        if child.get("x") or child.get("y"):
-            raise _TextLayout  # 嵌套里的绝对定位
-        _collect(child, _computed(child, nst, ctx), fs, bs, chunk, ctx)
-        if child.tail:  # 子 tspan 的 dy 会一直延续：尾巴按此刻的累计偏移判
-            chunk.segs.append(
-                [child.tail, bold, italic, _classify_script(bs - chunk.dy, fs, chunk.fs, kw)]
-            )
+        if t in ("tspan", "textPath"):
+            if not lenient and (child.get("x") or child.get("y")):
+                raise _TextLayout  # 嵌套里的绝对定位
+            _collect(child, _computed(child, nst, ctx), fs, bs, chunk, ctx, lenient=lenient)
+        if (
+            child.tail
+        ):  # 别的子元素后面的字也是正文；子 tspan 的 dy 会一直延续：尾巴按此刻的累计偏移判
+            chunk.segs.append([child.tail, bold, italic, bs - chunk.dy, fs, kw])
+
+
+def _nudge(node, fs: float, base_fs: float) -> bool:
+    """没有 `dx`，或只是一个很小的字距微调"""
+    v = node.get("dx")
+    if not v:
+        return True
+    m = _DY_RE.fullmatch(v)
+    if not m or len(m.group(1)) > MAX_NUM_CHARS:
+        return False
+    return abs(float(m.group(1))) * (fs if m.group(2) == "em" else 1.0) <= _DX_NUDGE * base_fs
+
+
+def _resolve_scripts(chunk: _Chunk, lenient: bool) -> None:
+    """片段的偏移换成上下标（要看后面回没回到基线，所以整段收完才判）。认不出的：抛 `_TextLayout`，`lenient` 下当普通字。"""
+    level = _SCRIPT_TOKEN_SHIFT * chunk.fs
+    returns = abs(chunk.dy) < level
+    for i in range(len(chunk.segs) - 1, -1, -1):
+        text, bold, italic, off_up, fs, kw = chunk.segs[i]
+        before = text[: len(text) - len(text.lstrip())]  # 自己带前导空白 = 不是紧挨着
+        if not before and i:
+            before = chunk.segs[i - 1][0]
+        script = _classify_script(off_up, fs, chunk.fs, kw, text, before[-1:], returns)
+        if script is None and not lenient:
+            raise _TextLayout
+        chunk.segs[i] = [text, bold, italic, script or ""]
+        returns = returns or (bool(text.strip()) and abs(off_up) < level)
 
 
 def _chunk_segments(chunk: _Chunk) -> list[list]:
@@ -1328,74 +1411,105 @@ def _text_width_em(segs: list[list]) -> float:
     )
 
 
-def _emit_text(el, st, ctm, ctx: _Ctx, path: list[str], opacity: float) -> None:
-    """`<text>` → 文字对象：每个有自己 x / y 的 tspan 各成一个；tspan 里的上下标（baseline-shift / dy 配小字号）与局部粗斜
-    保留成文字对象的局部样式；dx / rotate / 逐字 dy / textPath 做不准 → 记不支持。"""
+def _text_chunks(el, st, ctx: _Ctx, lenient: bool) -> list[_Chunk]:
+    """`<text>` → 若干段（每个有自己 x / y 的 tspan 各成一段）。做不准抛 `_TextLayout`；`lenient` 下不抛，定位取得到多少算多少。"""
     x0 = _nums(el.get("x") or "0")
     y0 = _nums(el.get("y") or "0")
     cx, cy = (x0[0] if x0 else 0.0), (y0[0] if y0 else 0.0)
-    if any(el.get(a) for a in ("dx", "dy", "rotate", "textLength")) or len(x0) > 1 or len(y0) > 1:
-        ctx.note("text_layout")
-        return
     base_fs = _length(st.get("font-size", "16"), 16, 16)
+    if any(el.get(a) for a in ("dx", "dy", "rotate", "textLength")) or len(x0) > 1 or len(y0) > 1:
+        if not lenient:
+            raise _TextLayout
+        dx, dy = (_DY_RE.match(el.get(a) or "0") for a in ("dx", "dy"))
+        cx += float(dx.group(1)) * (base_fs if dx.group(2) == "em" else 1.0) if dx else 0.0
+        cy += float(dy.group(1)) * (base_fs if dy.group(2) == "em" else 1.0) if dy else 0.0
     bold0, italic0 = _style_flags(st)
     chunks: list[_Chunk] = []
     line_y = cy
-    try:
-        if el.text and el.text.strip():
-            c0 = _Chunk(cx, cy, st, base_fs)
-            c0.segs.append([el.text, bold0, italic0, ""])
-            chunks.append(c0)
-        for child in el:
-            _check_clock(ctx)  # 每个 tspan 都要走一遍样式级联，子节点数 × 规则数
-            t = _local(child.tag)
-            if t == "textPath":
-                ctx.note("text_path")
-                return
-            if t != "tspan":
-                continue
-            cst = _computed(child, st, ctx)
-            if any(child.get(a) for a in ("dx", "rotate", "textLength")):
+    if el.text and el.text.strip():
+        c0 = _Chunk(cx, cy, st, base_fs)
+        c0.segs.append([el.text, bold0, italic0, 0.0, base_fs, False])
+        chunks.append(c0)
+    for child in el:
+        _check_clock(ctx)  # 每个 tspan 都要走一遍样式级联，子节点数 × 规则数
+        t = _local(child.tag)
+        if t == "textPath":
+            if not lenient:
+                raise _TextLayout("text_path")
+            if not (el.get("x") or el.get("y")):
+                cx, cy = _path_start(child, ctx) or (cx, cy)
+                line_y = cy
+        elif t != "tspan":
+            # `<a>`、`<title>` 这类不展开，但后面的字是正文
+            if child.tail and child.tail.strip() and not chunks:
+                chunks.append(_Chunk(cx, line_y, st, base_fs))
+            if child.tail and chunks:
+                off = -chunks[-1].dy
+                chunks[-1].segs.append([child.tail, bold0, italic0, off, base_fs, False])
+            continue
+        cst = _computed(child, st, ctx)
+        if not lenient and any(child.get(a) for a in ("rotate", "textLength")):
+            raise _TextLayout
+        xs, ys = _nums(child.get("x") or ""), _nums(child.get("y") or "")
+        if not lenient and (len(xs) > 1 or len(ys) > 1):
+            raise _TextLayout
+        tx, ty = (xs[0] if xs else None), (ys[0] if ys else None)
+        if tx is None and ty is None and chunks:
+            # 同一行接着写：并到上一段（上下标等按上一段的正文字号判）
+            was = chunks[-1].dy
+            _collect(child, cst, base_fs, 0.0, chunks[-1], ctx, lenient=lenient)
+            line_y += chunks[-1].dy - was
+            tail_chunk = chunks[-1]
+        else:
+            fs = _rel_size(cst.get("font-size"), base_fs)
+            if not lenient and not _nudge(child, fs, fs):
                 raise _TextLayout
-            xs, ys = _nums(child.get("x") or ""), _nums(child.get("y") or "")
-            if len(xs) > 1 or len(ys) > 1:
-                raise _TextLayout
-            tx, ty = (xs[0] if xs else None), (ys[0] if ys else None)
-            if tx is None and ty is None and chunks:
-                # 同一行接着写：并到上一段（上下标等按上一段的正文字号判）
-                was = chunks[-1].dy
-                _collect(child, cst, base_fs, 0.0, chunks[-1], ctx)
-                line_y += chunks[-1].dy - was
-                tail_chunk = chunks[-1]
-            else:
-                fs = _rel_size(cst.get("font-size"), base_fs)
-                # 没写 y：接着当前所在的高度（前面的 dy 一直算数）；dy 从那里再往下挪（SVG 里分行的常见写法）
-                down = line_y if ty is None else ty
-                if child.get("dy"):
-                    m = _DY_RE.fullmatch(child.get("dy"))
-                    if not m or len(m.group(1)) > MAX_NUM_CHARS:
-                        raise _TextLayout
+            # 没写 y：接着当前所在的高度（前面的 dy 一直算数）；dy 从那里再往下挪（SVG 里分行的常见写法）
+            down = line_y if ty is None else ty
+            if child.get("dy"):
+                m = _DY_RE.fullmatch(child.get("dy"))
+                if m and len(m.group(1)) <= MAX_NUM_CHARS:
                     down += float(m.group(1)) * (fs if m.group(2) == "em" else 1.0)
-                cc = _Chunk(tx if tx is not None else cx, down, cst, fs)
-                line_y = down
-                _collect(child, cst, base_fs, 0.0, cc, ctx, placed=True)
-                line_y += cc.dy
-                if not any(s[0].strip() for s in cc.segs):
-                    continue  # 空的 tspan 不成对象（与以前相同）
+                elif not lenient:
+                    raise _TextLayout
+            cc = _Chunk(tx if tx is not None else cx, down, cst, fs)
+            line_y = down
+            _collect(child, cst, base_fs, 0.0, cc, ctx, placed=True, lenient=lenient)
+            line_y += cc.dy
+            if any(s[0].strip() for s in cc.segs):
                 chunks.append(cc)
                 tail_chunk = cc
-            if child.tail:  # 只有空白的尾巴也留（`a <tspan>b</tspan> <tspan>c</tspan>` 中间的空格）；首尾空白最后统一去
-                tail_chunk.segs.append(
-                    [
-                        child.tail,
-                        bold0,
-                        italic0,
-                        _classify_script(-tail_chunk.dy, base_fs, tail_chunk.fs, False),
-                    ]
-                )
+            elif chunks:  # 空的 tspan 不成对象，它后面的字接着上一段
+                chunks[-1].segs.extend(cc.segs)
+                tail_chunk = chunks[-1]
+            elif child.tail and child.tail.strip():
+                chunks.append(cc)
+                tail_chunk = cc
+            else:
+                continue
+        if child.tail:  # 只有空白的尾巴也留（`a <tspan>b</tspan> <tspan>c</tspan>` 中间的空格）；首尾空白最后统一去
+            tail_chunk.segs.append([child.tail, bold0, italic0, -tail_chunk.dy, base_fs, False])
+    for ck in chunks:
+        _resolve_scripts(ck, lenient)
+    return chunks
+
+
+def _path_start(text_path, ctx: _Ctx) -> tuple[float, float] | None:
+    """`textPath` 引用的那条路径的起点（退回纯文字时放在这里）"""
+    target = ctx.ids.get((_href(text_path) or "").removeprefix("#"))
+    geom = _geometry(target, "path", ctx) if target is not None else None
+    return geom[0]["nodes"][0]["p"] if geom and geom[0]["nodes"] else None
+
+
+def _emit_text(el, st, ctm, ctx: _Ctx, path: list[str], opacity: float) -> None:
+    """`<text>` → 文字对象：每个有自己 x / y 的 tspan 各成一个；tspan 里的上下标（baseline-shift，或 dy 偏移）与局部粗斜
+    保留成文字对象的局部样式。逐字定位 / rotate / textPath / 认不出的偏移做不准 → 记不支持，同时照样给出纯文字对象：
+    收下对象的调用方（整张示意图）不丢字，看 `unsupported` 的调用方（外部导入）整个当图片放。"""
+    try:
+        chunks = _text_chunks(el, st, ctx, False)
     except _TextLayout as e:
         ctx.note(str(e) or "text_layout")
-        return
+        chunks = _text_chunks(el, st, ctx, True)
     a, b, c, d = ctm[:4]
     sx = math.hypot(a, b)
     sy = math.hypot(c, d)
@@ -1403,7 +1517,11 @@ def _emit_text(el, st, ctm, ctx: _Ctx, path: list[str], opacity: float) -> None:
     if det <= 0 or abs(a * c + b * d) > 1e-6 * sx * sy or abs(sx - sy) > 1e-6 * max(sx, sy):
         # 斜切 / 非等比 / 镜像的文字：文字对象表达不了
         ctx.note("skew_text")
-        return
+        if not sx * sy:
+            return
+        sx = sy = math.sqrt(sx * sy)  # 按等比、不镜像放下纯文字
+        if det < 0 and a < 0:
+            a, b = -a, -b
     rot = math.degrees(math.atan2(b, a))
     for ck in chunks:
         _check_clock(ctx)
@@ -1501,7 +1619,25 @@ def _clip_mask(cid: str, ctm: Matrix, ctx: _Ctx, bbox_ctm: Matrix) -> list[dict]
     return subs or None
 
 
+def _painted_leaf(obj: dict) -> bool:
+    """细节组要有着色的叶子。透明填色与透明描边分开判断，保留开放线稿。"""
+    if obj["type"] == "text":
+        return bool(obj.get("text", "").strip())
+
+    def ink(part: str) -> bool:
+        if obj.get(part + "Opacity", 1) <= 0:
+            return False
+        stops = (obj.get(part + "Gradient") or {}).get("stops")
+        return not stops or any(stop.get("opacity", 1) > 0 for stop in stops)
+
+    if obj.get("fill") and ink("fill"):
+        return True
+    return obj.get("stroke", True) and ink("stroke")
+
+
 def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity: float) -> None:
+    if ctx.needed is not None and not ctx.use_depth and el not in ctx.needed:
+        return
     ctx.count += 1
     if ctx.count > IMPORT_BUDGET.max_expanded_elements:
         raise SvgImportError("too_many_elements", "展开后的元素超出上限")
@@ -1559,8 +1695,21 @@ def _walk(el, st_parent: dict, ctm: Matrix, path: list[str], ctx: _Ctx, opacity:
                     if len(inner) >= 2:
                         mask["groupPath"] = list(inner)
                     ctx.objects.append(mask)
+            if ctx.spans is not None and not ctx.use_depth and el in ctx.spans:
+                ctx.spans[el] = (start, len(ctx.objects)) if op > 0 else (0, 0)
             return
+    before, count = ctx.painted, len(ctx.objects)
     _walk_inner(el, tag, st, m, path, ctx, op)
+    if ctx.spans is not None and not ctx.use_depth and el in ctx.spans:
+        ctx.spans[el] = (count, len(ctx.objects)) if op > 0 else (0, 0)
+    if ctx.group_instances is None or op <= 0:
+        return
+    if tag == "g" and (name := el.get("id")) and ctx.painted > before:
+        # 每次 use 独立计一次，组中有数百个对象也只加一。无需在每个对象里记一串祖先。
+        ctx.group_instances[name] = ctx.group_instances.get(name, 0) + 1
+    elif len(ctx.objects) > count and (tag == "text" or tag in _GEOMETRY_TAGS):
+        if any(_painted_leaf(obj) for obj in ctx.objects[count:]):
+            ctx.painted += 1
 
 
 # --------------------------------------------------------------------- 线端标记 → 路径的端型（ADR 0208 第 5 期）
@@ -1984,8 +2133,23 @@ def _walk_inner(el, tag: str, st: dict, m: Matrix, path: list[str], ctx: _Ctx, o
         drawable = [
             c for c in kids if _local(c.tag) not in ("title", "desc", "metadata", "defs", "style")
         ]
-        # 只有一个子对象的组不成组（Illustrator 的「图层」包装一层很常见），两个以上才成组
-        inner = [*path, _new_gid(ctx, el)] if len(drawable) >= 2 and path is not None else path
+        # 粘贴时去掉 Illustrator 的单成员图层包装。绘图稿中明确命名的组保留给续改和导出。
+        named = ctx.keep_names and el.get("id") and drawable
+        inner = (
+            [*path, _new_gid(ctx, el)]
+            if path is not None and (len(drawable) >= 2 or named)
+            else path
+        )
+        # 作者把多个基本部件明确放在一组（如杆、尖和注释），即使忘了取名也一起选。
+        # 外层仅作坐标变换的包装不再套一层，不依赖审图标记。
+        if (
+            ctx.keep_names
+            and inner is not path
+            and not named
+            and (not path or len(ctx.parents.get(el, ())) > 1)
+            and all(_local(c.tag) != "g" for c in drawable)
+        ):
+            ctx.group_names[inner[-1]] = ""  # 空名：这一组要留着，但不代它起名
         for c in kids:
             _walk(c, st, m, inner, ctx, op)
         return
@@ -2019,12 +2183,26 @@ def _walk_inner(el, tag: str, st: dict, m: Matrix, path: list[str], ctx: _Ctx, o
                     ctx.note("symbol_viewbox")
                     return
                 kids = [c for c in target if isinstance(c.tag, str)]
-                inner = [*path, _new_gid(ctx)] if len(kids) >= 2 else path
+                owner = el if el.get("id") else target
+                named = ctx.keep_names and owner.get("id")
+                inner = (
+                    [*path, _new_gid(ctx, owner if named else None)]
+                    if path is not None and (len(kids) >= 2 or named)
+                    else path
+                )
                 sst = _computed(target, st, ctx)
                 for c in kids:
                     _walk(c, sst, um, inner, ctx, op)
             else:
-                _walk(target, st, um, path, ctx, op)
+                start = len(ctx.objects)
+                # 重复使用多部件图形时保留实例名，里面仍然可以选中定义里的子组。
+                instance = ctx.keep_names and el.get("id") and path is not None
+                parent = instance and _local(target.tag) in ("g", "use")
+                inner = [*path, _new_gid(ctx, el)] if parent else path
+                _walk(target, st, um, inner, ctx, op)
+                # 单一图形优先用自己的名字。不能改到前一实例。
+                if instance and not parent and len(ctx.objects) == start + 1:
+                    ctx.item_names[ctx.objects[start]["id"]] = el.get("id")
         finally:
             ctx.use_depth -= 1
         return
@@ -2038,6 +2216,8 @@ def _walk_inner(el, tag: str, st: dict, m: Matrix, path: list[str], ctx: _Ctx, o
     obj = _emit_shape(geom, st, to_mm, ctx, path, op)
     if obj is not None:
         obj.update(heads)
+        if ctx.keep_names and el.get("id"):
+            ctx.item_names[obj["id"]] = el.get("id")
         ctx.objects.append(obj)
 
 
@@ -2108,11 +2288,29 @@ class _Rejected(Exception):
         self.code = code
 
 
-def import_svg(svg_text: str, *, names: bool = False) -> dict:
+def _select(ctx: _Ctx, root, select: Callable) -> None:
+    """只走选中子树、祖先和实际引用。保留父级变换和层叠顺序，嵌套选区也只展开一次。
+
+    选择器从本次已校验的根节点选元素。不要按名字匹配，多个 use 可以有相同的来源。
+    跳过的元素仍可被 use、渐变和剪切引用。隐藏、缺失或空的子树保留空区间。
+    """
+    ctx.spans = dict.fromkeys(select(root), (0, 0))
+    inside = set(ctx.spans)
+    for el in root.iter():
+        if el in inside:
+            inside.update(el)
+    ctx.needed = inside
+    for el in ctx.spans:
+        while (el := ctx.parents.get(el)) is not None and el not in inside:
+            inside.add(el)
+
+
+def import_svg(svg_text: str, *, names: bool = False, select: Callable | None = None) -> dict:
     """SVG 文本 → `{objects, size_mm: [w, h], unsupported: {code: count}}`。
 
+    `select` 仅供内部局部测量，返回 `spans`（所选源元素 → 对象起止下标，左闭右开），不传时导入整张。
     `unsupported` 非空 = 有做不准的东西，调用方应把整个 SVG 当图片放进来（`objects` 仍给出，只供诊断）。
-    `names`：另回 `group_names`（组 id → 源里那个 `<g>` 的 id）。"""
+    `names`：保留显式命名的组，另回 `group_names` 和 `item_names`（内部 id → 源里的 id）。"""
     # 墙钟从入口起算：XML 解析、受限校验、CSS 清理与解析、换算共用这一份预算（Codex 线程 4656678188）
     deadline = time.monotonic() + DEADLINE_S
     try:
@@ -2138,7 +2336,9 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
     for c in css:
         rules += parse_css(c, notes, len(rules), deadline)
     rules.sort(key=lambda r: (r.spec, r.order))  # 一次排好，级联时按序取用
-    ctx = _Ctx(ids=ids, rules=rules, notes=notes, deadline=deadline, parents=parents)
+    ctx = _Ctx(
+        ids=ids, rules=rules, notes=notes, deadline=deadline, parents=parents, keep_names=names
+    )
     # 视口：width / height（缺省按 viewBox，单位 px = 1/96 in）；viewBox 等比放进视口（preserveAspectRatio 缺省 xMidYMid meet）
     vb = _nums(root.get("viewBox") or "")
     vbw, vbh = (vb[2], vb[3]) if len(vb) == 4 and vb[2] > 0 and vb[3] > 0 else (None, None)
@@ -2160,25 +2360,35 @@ def import_svg(svg_text: str, *, names: bool = False) -> dict:
         tx = (w - vbw * k) / 2 - vb[0] * k
         ty = (h - vbh * k) / 2 - vb[1] * k
         m = (k, 0, 0, k, tx, ty)
+    if names:
+        ctx.group_instances = {}
+    if select is not None:
+        _select(ctx, root, select)
     st_root = _computed(root, {}, ctx)
     for c in root:
         if isinstance(c.tag, str):
             _walk(c, st_root, mul(m, IDENTITY), [], ctx, float(st_root.get("opacity", "1") or 1))
     # 只剩一个成员的组（子对象被跳过了）不算组：拿掉这一层
-    _prune_groups(ctx.objects, deadline)
+    _prune_groups(ctx.objects, deadline, keep=frozenset(ctx.group_names) if names else frozenset())
     out = {
         "objects": ctx.objects,
         "size_mm": [_r(w * MM_PER_PX), _r(h * MM_PER_PX)],
         "unsupported": dict(sorted(ctx.notes.items())),
     }
+    if select is not None:
+        out["spans"] = ctx.spans
     if names:
+        out["group_instances"] = ctx.group_instances
         out["group_names"] = dict(ctx.group_names)
+        out["item_names"] = dict(ctx.item_names)
     if ctx.hints:
         out["hints"] = dict(sorted(ctx.hints.items()))
     return out
 
 
-def _prune_groups(objs: list[dict], deadline: float = math.inf) -> None:
+def _prune_groups(
+    objs: list[dict], deadline: float = math.inf, *, keep: frozenset[str] = frozenset()
+) -> None:
     from collections import Counter
 
     def chain(o):
@@ -2195,6 +2405,7 @@ def _prune_groups(objs: list[dict], deadline: float = math.inf) -> None:
         clip_groups = {chain(o)[-1] for o in objs if o.get("clipMask") and chain(o)}
         if top and counts.get(top[0]) == len(objs) and top[0] not in clip_groups:
             lonely.add(top[0])
+        lonely.difference_update(keep)
         if not lonely:
             return
         for tick, o in enumerate(objs):

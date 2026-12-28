@@ -33,12 +33,15 @@ pytest_plugins = ("support.scriptadjust_harness",)
 #: 扫描采不到（或刻意不进扫描）的写得进脚本的键 → 证明它等价的专用用例名。
 #: 覆盖断言（`test_every_writable_key_is_swept_or_named`）要求 `WRITES` 的每个键二者居一。
 _DEDICATED: dict[tuple[str, str], str] = {
+    ("figure", "size_mm"): "test_composed_axes_and_size_survive_plain_python_export",
+    ("axes", "position"): "test_composed_axes_and_size_survive_plain_python_export",
     ("text", "pos_frac"): "test_moves_on_a_tight_cropped_figure_land_where_the_editor_shows",
     ("legend", "loc_frac"): "test_moves_on_a_tight_cropped_figure_land_where_the_editor_shows",
     # 创建型修改：不在 manifest 的可编辑字段里，扫描采不到；六类源 × 无 / tight / constrained 布局各一条用例
     ("text", "copy_of"): "test_edited_script_with_a_copy_passes_the_replay_gate",
     # 只有一键排版写、manifest 不发可编辑字段
     ("text", "offset_pt"): "test_a_moved_bar_number_is_written_to_the_script",
+    ("ticks", "tick_label_pad"): "test_tick_edits_combine_like_the_editor",
     ("text", "fontfamily"): "test_font_edits_replay_identically",
     ("legend_text", "fontfamily"): "test_font_edits_replay_identically",
     ("ticks", "fontfamily"): "test_font_edits_replay_identically",
