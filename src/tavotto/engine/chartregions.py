@@ -370,6 +370,21 @@ def add(ax, series, columns, render_scale):
     return collection
 
 
+def edged_key_handler(color):
+    """色块照系列画；系列本身不描边时补上工程给图例的框色。"""
+    from matplotlib.legend_handler import HandlerPatch, update_from_first_child
+
+    def update(key, source):
+        if hasattr(source, "patches"):
+            update_from_first_child(key, source)
+        else:
+            key.update_from(source)
+        if not key.get_edgecolor()[3]:
+            key.set_edgecolor(color)
+
+    return HandlerPatch(update_func=update)
+
+
 def box_legend_handler(part):
     from matplotlib.legend_handler import HandlerBase
     from matplotlib.lines import Line2D

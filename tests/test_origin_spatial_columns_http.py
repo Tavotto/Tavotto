@@ -940,3 +940,14 @@ def test_grouped_spatial_stacks_follow_native_worksheet_comments_and_signed_valu
         _render(client, single["chart"], single["overrides"], file=single_file),
         oracle["NoSubgroups"],
     )
+
+
+def test_legend_keys_of_unedged_cones_take_the_project_pen(project):
+    """模式 3 的实体不描边，但 Origin 仍按工程里的灰笔给图例色块加框。"""
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/3DConLine.opju").read_bytes()
+    fid, imported = import_origin_page(client, "key.opju", raw)
+    svg = _render(client, imported["chart"], imported["overrides"], file=fid)["svg"]
+    legend = svg[svg.index('id="axes_0.legend"') :]
+    assert legend.count("stroke: #808080") == 3
+    assert svg.count("stroke: #808080") == 3
