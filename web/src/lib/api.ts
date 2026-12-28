@@ -13394,6 +13394,14 @@ export const fetchOnlineProList = (locale: string, refresh: boolean) =>
     body: JSON.stringify({ locale, refresh }),
   })
 
+/** 数据出图「为什么不是这张」的线上文字：只有这种语言有的原因码；空 = 全用应用里的译文。`refresh` 才联网（与 Pro 列表同一份文件、同一个节流） */
+export const fetchOnlineWhyNot = (locale: string, refresh: boolean) =>
+  jsonFetch<{ why_not: Partial<Record<AiDataWhyNotCode, string>> }>('/api/online-content/recommend', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ locale, refresh }),
+  })
+
 /* ------------------- 让 AI 整理数据（ADR 0215 接线第 1 期） ------------------- */
 
 export type AiPreparePhase = 'reading' | 'writing' | 'running' | 'checking' | 'cancelling'
