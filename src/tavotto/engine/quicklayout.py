@@ -2437,6 +2437,72 @@ def _small_plot_advice(panels: list[Panel]) -> dict:
     return {"small_plot_mm": mm, "small_plot_ref": key} if 0 < mm < SMALL_PLOT_MM else {}
 
 
+#: 手动摆成一排时，顶边（或中线）差这么多以内仍算同一行
+ORDER_ROW_TOL_MM = 8.0
+
+
+def _canvas_order(boxes: dict[str, list[float]]) -> tuple[list[str], dict[str, list]] | None:
+    """画布上一眼读得出的先后（行内从左到右，行从上到下），和能让组件照这个先后读的框。
+
+    认不清（分栏拼贴、同一行左右叠着）给 `None`，交给组件自己认。几张叠成一摞的按添加先后。
+    框只用来认行列与先后：同一行给同一条中线、行距拉开，左右位置与宽度原样。
+    """
+    refs = list(boxes)
+
+    def overlap(a: list, b: list) -> float:
+        ix = min(a[0] + a[2], b[0] + b[2]) - max(a[0], b[0])
+        iy = min(a[1] + a[3], b[1] + b[3]) - max(a[1], b[1])
+        small = min(a[2] * a[3], b[2] * b[3])
+        return max(0.0, ix) * max(0.0, iy) / small if small > 0 else 0.0
+
+    pairs = [(boxes[a], boxes[b]) for i, a in enumerate(refs) for b in refs[i + 1 :]]
+    if all(overlap(a, b) > 0.3 and b[0] >= a[0] and b[1] >= a[1] for a, b in pairs):
+        return refs, {r: [i * 0.001, 0.0, 100.0, 100.0] for i, r in enumerate(refs)}
+    rows: list[list[str]] = []
+    for ref in sorted(refs, key=lambda r: boxes[r][1]):
+        x, y, w, h = boxes[ref]
+        if rows:
+            first = boxes[rows[-1][0]]
+            middle = abs(y + h / 2 - first[1] - first[3] / 2)
+            if min(abs(y - first[1]), middle) <= ORDER_ROW_TOL_MM:
+                rows[-1].append(ref)
+                continue
+        rows.append([ref])
+    for row in rows:
+        row.sort(key=lambda r: boxes[r][0])
+        if any(boxes[b][0] < boxes[a][0] + boxes[a][2] - 0.5 for a, b in zip(row, row[1:])):
+            return None
+    for above, below in zip(rows, rows[1:]):
+        floor = max(boxes[r][1] + boxes[r][3] for r in above) - ORDER_ROW_TOL_MM
+        if min(boxes[r][1] for r in below) < floor:
+            return None
+    spread = {
+        r: [boxes[r][0], i * 1000.0 + 500.0 - boxes[r][3] / 2, boxes[r][2], boxes[r][3]]
+        for i, row in enumerate(rows)
+        for r in row
+    }
+    return [r for row in rows for r in row], spread
+
+
+def _placed_order(result: dict) -> list[str] | None:
+    """组件排出来的先后：优先按网格位置，旧回包没有网格位置时按序号的先后。"""
+    grid = result.get("grid")
+    cells = grid.get("cells") if isinstance(grid, dict) else None
+    if isinstance(cells, dict) and cells:
+        return sorted(cells, key=cells.__getitem__)
+    ops = result.get("ops")
+    marks = [
+        o.get("ref")
+        for o in (ops if isinstance(ops, list) else [])
+        if isinstance(o, dict) and o.get("op") == "label.place"
+    ]
+    return marks or None
+
+
+def _with_boxes(body: dict, boxes: dict[str, list]) -> dict:
+    return {**body, "panels": [{**p, "box": boxes[p["ref"]]} for p in body["panels"]]}
+
+
 def plan(
     panels: list[Panel],
     fixed: list[dict],
@@ -2490,6 +2556,8 @@ def plan(
     ask = solver or (lambda payload: prohost.call("quick_layout.plan", payload, feature=FEATURE))
     refs = {f"p{i + 1}": p for i, p in enumerate(panels)}
     by_short = {ref: p.key for ref, p in refs.items()}
+    reading = _canvas_order({ref: list(p.box) for ref, p in refs.items()})
+    reorder = False  # 组件认错过先后：之后都发认得出先后的框
     intent_info: dict | None = None
     intent_fields: dict = {}
     clean_intent: dict | None = None  # 核对过的意图（短号）：排完按它说版面
@@ -2593,6 +2661,23 @@ def plan(
     original: dict[str, dict | None] = {}  # 各图原样的 manifest
     start: dict[str, list] = {}  # 各图的起点：原来的覆盖，大图幅的另加等比缩小
     _each(panels, first_render, bind)
+
+    def ask_in_order(body: dict) -> dict:
+        """旧组件按框的中线分带认先后，高矮不同或差几毫米就会认错。认错了才换框重问一次。"""
+        nonlocal reorder
+        if reorder:
+            return ask(_with_boxes(body, reading[1]))
+        said = ask(body)
+        if modern or intent is not None or reading is None or "error" in said:
+            return said
+        if _placed_order(said) in (None, reading[0]):
+            return said
+        again = ask(_with_boxes(body, reading[1]))
+        if "error" in again or _placed_order(again) != reading[0]:
+            return said
+        reorder = True
+        return again
+
     base_box = {p.key: list(p.box) for p in panels}
     base_inner = {
         p.key: _inner_widths(p.manifest) if p.legacy else _initial_widths(p, tw) for p in panels
@@ -2703,11 +2788,11 @@ def plan(
                     request = {**payload, "panels": adjusted}
             t_s = time.perf_counter()
             try:
-                result = ask(request)
+                result = ask_in_order(request)
                 if request is not payload and result.get("error") == "page_too_small":
                     # 留宽是可选提示。放不下就按同轮原始测量再求一次，不增加渲染。
                     edges = None
-                    result = ask(payload)
+                    result = ask_in_order(payload)
             except prohost.ProUnavailable as exc:
                 raise QuickLayoutError("unavailable", exc.code) from None
             stats.setdefault(f"sidecar{rnd}", []).append(time.perf_counter() - t_s)
