@@ -441,25 +441,29 @@ def solve(
     used = quicklayout.used_letters([list(p.box) for p in panels], letters, texts)
     pg = canvas.get("page") or {}
     try:
-        return quicklayout.plan(
+        return quicklayout.guarded(
             panels,
-            fixed,
-            page={
-                "w": float(pg.get("w", 0)),
-                "h": float(pg.get("h", 0)),
-                "margin": pg.get("margin") or 0,
-            },
-            target="double",
-            gap_mm=3.0,
-            profile={"severity": {}},
-            label_pt=10.0,
-            fix_spec=False,
-            canvas="keep",
-            solver=solver,
-            intent=intent,
-            pro_api=pro_api,
-            pro_caps=pro_caps,
-            taken=used,
+            lambda ps, caps: quicklayout.plan(
+                ps,
+                fixed,
+                page={
+                    "w": float(pg.get("w", 0)),
+                    "h": float(pg.get("h", 0)),
+                    "margin": pg.get("margin") or 0,
+                },
+                target="double",
+                gap_mm=3.0,
+                profile={"severity": {}},
+                label_pt=10.0,
+                fix_spec=False,
+                canvas="keep",
+                solver=solver,
+                intent=intent,
+                pro_api=pro_api,
+                pro_caps=caps,
+                taken=used,
+            ),
+            pro_caps,
         )
     except quicklayout.QuickLayoutError as exc:
         raise ArrangeApplyError(exc.code, str(exc), exc.why) from exc

@@ -20,7 +20,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
 from . import (
     interference,
@@ -187,6 +187,163 @@ def _modern(pro_caps: frozenset[str] | None, solver: Callable | None) -> bool:
 
 def licensed() -> bool:
     return engine_license.has(FEATURE)
+
+
+# ---------------------------------------------------------------------------
+# 质量闸：新解法不许比组件 1.0.2 走的旧路径差
+# ---------------------------------------------------------------------------
+#: 1.0.2 组件报的能力：带它走一遍，宿主与组件都按旧判据解，结果与线上一致
+BASELINE_CAPS = frozenset({layoutintent.CAP_PLACEMENT})
+#: 主绘图区的最小短边或最小面积比旧结果小到这个比例以下，算变差
+GATE_KEEP = 0.9
+#: 旧结果本身看得清时，新结果的页高最多多出这么多
+GATE_TALLER = 1.25
+#: 旧结果「看得清」：没有新增重叠，且最小绘图区短边不小于它（mm）
+GATE_READABLE_MM = 18.0
+#: 新解法已经用掉这么久（秒）就不再求第二遍
+GATE_BUDGET_S = 30.0
+
+
+@dataclass(frozen=True)
+class Shape:
+    side: float
+    area: float
+    height: float
+    clashes: int
+
+
+def _crossed_legends(manifest: dict) -> int:
+    """曲线或数据实际穿过图例框、图例文字框的图例数（干涉检测里「确定」与量得到几何的「可能」）。"""
+    by_gid = {e.get("gid"): e for e in manifest.get("elements") or []}
+    out = 0
+    for issue in interference.detect(manifest):
+        if issue.get("id") != interference.CHECK_LEGEND_OVER_DATA:
+            continue
+        hits = (issue.get("detail") or {}).get("targets") or []
+        if (issue.get("detail") or {}).get("certain") or any(
+            ((by_gid.get(g) or {}).get("geometry") or {}).get("paths") for g in hits
+        ):
+            out += 1
+    return out
+
+
+def _shape(panels: list[Panel], out: dict) -> Shape:
+    """按落位后的实际渲染量最小的主绘图区与重叠数。同时把各图留在这一版结果上。"""
+    by_key = {e["key"]: e for e in out["panels"]}
+    sides, areas, clashes = [], [], 0
+    for p in panels:
+        if p.key not in by_key:
+            continue
+        _render(p, list(by_key[p.key]["patches"]))
+        manifest = p.manifest or {}
+        width, height = manifest["size_mm"]
+        scale = by_key[p.key]["box"][2] / width
+        for axis in _main_axes(manifest):
+            w, h = axis["bbox"][2] * width * scale, axis["bbox"][3] * height * scale
+            sides.append(min(w, h))
+            areas.append(w * h)
+        clashes += len(_clashes(manifest)) + _crossed_legends(manifest)
+    return Shape(min(sides, default=0.0), min(areas, default=0.0), out["page"]["h"], clashes)
+
+
+def worse(new: Shape, old: Shape) -> bool:
+    """页面变矮不能拿绘图区变小来换；旧结果看得清时，也不能为放大而把页面拉得很长。"""
+    if new.clashes > old.clashes:
+        return True
+    if new.clashes < old.clashes:
+        return False
+    if new.side < GATE_KEEP * old.side or new.area < GATE_KEEP * old.area:
+        return True
+    return (
+        not old.clashes and old.side >= GATE_READABLE_MM and new.height > GATE_TALLER * old.height
+    )
+
+
+def _at_rest(inputs: list[Panel], out: dict) -> bool:
+    """这一版结果与进来时的摆放看不出差别：说明当前版面就是它上次排出来的。"""
+
+    def close(a, b) -> bool:
+        if isinstance(a, list) and isinstance(b, list):
+            return len(a) == len(b) and all(map(close, a, b))
+        if _finite(a, b):
+            return abs(a - b) <= 0.003 * max(1.0, abs(a))
+        return a == b
+
+    by_key = {e["key"]: e for e in out["panels"]}
+    for p in inputs:
+        if (e := by_key.get(p.key)) is None:
+            continue
+        if any(abs(a - b) > SAME_MM for a, b in zip(p.box, e["box"], strict=True)):
+            return False
+        old = {(x["gid"], x["prop"]): x["value"] for x in p.base}
+        new = {(x["gid"], x["prop"]): x["value"] for x in e["patches"]}
+        if old.keys() != new.keys() or not all(close(old[k], new[k]) for k in old):
+            return False
+    return True
+
+
+def guarded(
+    panels: list[Panel],
+    solve: Callable[[list[Panel], frozenset[str] | None], dict],
+    pro_caps: frozenset[str] | None = None,
+) -> dict:
+    """新版组件下同一请求求两遍：现行解法，与组件 1.0.2 的旧路径。现行解法排不下或更差就用旧的。
+
+    `solve(panels, pro_caps)` 是 `plan` / `plan_figure` 的调用。旧组件只求一遍。`panels` 每张停在
+    返回结果的覆盖上；两遍都失败时抛现行解法的错。"""
+    if pro_caps is None and licensed():
+        try:
+            pro_caps = prohost.caps(FEATURE)
+        except prohost.ProUnavailable:
+            pro_caps = None  # 让 solve 按原样报原因
+    if pro_caps is None or CAP_SOLO not in pro_caps:
+        return solve(panels, pro_caps)
+
+    def copies() -> list[Panel]:
+        return [
+            replace(p, base=deepcopy(p.base), box=list(p.box), patches=deepcopy(p.patches))
+            for p in panels
+        ]
+
+    spare, spare_inputs = copies(), copies()
+    started = time.perf_counter()
+    new, error = None, None
+    try:
+        new = solve(panels, pro_caps)
+    except QuickLayoutError as exc:
+        error = exc
+    if new is not None and time.perf_counter() - started > GATE_BUDGET_S:
+        return new
+    try:
+        old = solve(spare, BASELINE_CAPS)
+        old_shape = _shape(spare, old)
+    except QuickLayoutError:
+        if new is None:
+            raise error from None
+        old = None
+    keep_new = old is None
+    if old is not None and new is not None:
+        new_shape = _shape(panels, new)
+        rest_new, rest_old = _at_rest(spare_inputs, new), _at_rest(spare_inputs, old)
+        # 连点两次不能挪动版面：上次用的是哪一版，没有多出重叠就还用它
+        if rest_new != rest_old:
+            keep_new = (
+                new_shape.clashes <= old_shape.clashes
+                if rest_new
+                else new_shape.clashes < old_shape.clashes
+            )
+        else:
+            keep_new = not worse(new_shape, old_shape)
+    if not keep_new:
+        for p, q in zip(panels, spare, strict=True):
+            p.patches, p.manifest, p.svg_path = q.patches, q.manifest, q.svg_path
+    # 两遍共用绘图进程，量两版时各渲过一次：停回返回的这一版
+    out = new if keep_new else old
+    by_key = {e["key"]: e for e in out["panels"]}
+    for p in panels:
+        if p.key in by_key:
+            _render(p, list(by_key[p.key]["patches"]))
+    return out
 
 
 # ---------------------------------------------------------------------------
@@ -3197,6 +3354,8 @@ def plan(
         for rnd in range(1, MAX_ROUNDS + 1):
             payload = {
                 "round": rnd,
+                # 旧判据这一遍要组件也给 1.0.2 的解（真 1.0.2 组件不认这个字段）
+                **({} if modern else {"baseline": True}),
                 "page": {k: float(page[k]) for k in ("w", "h", "margin") if k in page},
                 "target": {"width_mm": tw, "gap_mm": float(gap_mm), "padding_mm": padding},
                 "label": {"pt": float(label_pt)},
@@ -4484,6 +4643,7 @@ def _arrange_figure(
             band = 0.0
         payload = {
             "round": rnd,
+            **({"baseline": True} if panel.legacy else {}),
             "figure": {"size_mm": [round(w0, 4), round(h0, 4)]},
             "target": {
                 "width_mm": tw,

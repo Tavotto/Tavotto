@@ -18198,40 +18198,49 @@ def api_pro_quick_layout_plan():
         if len(panels) == 1:
             # 作用范围里只有一张可排的图：同一个按钮做「图内排版」（ADR 0199 §十二）。
             # 先渲出 B0 再区分单主轴与组图，没有可排的主轴才回 too_few。
-            out = engine_quicklayout.plan_figure(
-                panels[0],
-                fixed=fixed,
-                outer_gap_mm=gap_mm,
-                page=page,
-                target=str(body.get("target") or "double"),
-                profile=profile,
-                label_pt=label_pt,
-                fix_spec=body.get("fix_spec") is not False,
-                match_axis_text=body.get("match_axis_text") is True,
-                canvas=str(body.get("canvas") or "fit"),
-                taken=used,
-                numbered=engine_quicklayout.numbered_beside([list(panels[0].box)], marks),
+            numbered = engine_quicklayout.numbered_beside([list(panels[0].box)], marks)
+            out = engine_quicklayout.guarded(
+                panels,
+                lambda ps, caps: engine_quicklayout.plan_figure(
+                    ps[0],
+                    fixed=fixed,
+                    outer_gap_mm=gap_mm,
+                    page=page,
+                    target=str(body.get("target") or "double"),
+                    profile=profile,
+                    label_pt=label_pt,
+                    fix_spec=body.get("fix_spec") is not False,
+                    match_axis_text=body.get("match_axis_text") is True,
+                    canvas=str(body.get("canvas") or "fit"),
+                    taken=used,
+                    numbered=numbered,
+                    pro_caps=caps,
+                ),
             )
         else:
-            out = engine_quicklayout.plan(
+            out = engine_quicklayout.guarded(
                 panels,
-                fixed,
-                page=page,
-                target=str(body.get("target") or "double"),
-                gap_mm=gap_mm,
-                profile=profile,
-                label_pt=label_pt,
-                fix_spec=body.get("fix_spec") is not False,
-                match_axis_text=body.get("match_axis_text") is True,
-                columns=int(body["columns"])
-                if isinstance(body.get("columns"), int)
-                and not isinstance(body.get("columns"), bool)
-                else None,
-                canvas=str(body.get("canvas") or "fit"),
-                ratios=body.get("ratios") if isinstance(body.get("ratios"), dict) else None,
-                bind=(lambda: bound_project(ql_ctx)) if ql_ctx is not None else None,
-                intent=body.get("intent") if isinstance(body.get("intent"), dict) else None,
-                taken=used,
+                lambda ps, caps: engine_quicklayout.plan(
+                    ps,
+                    fixed,
+                    page=page,
+                    target=str(body.get("target") or "double"),
+                    gap_mm=gap_mm,
+                    profile=profile,
+                    label_pt=label_pt,
+                    fix_spec=body.get("fix_spec") is not False,
+                    match_axis_text=body.get("match_axis_text") is True,
+                    columns=int(body["columns"])
+                    if isinstance(body.get("columns"), int)
+                    and not isinstance(body.get("columns"), bool)
+                    else None,
+                    canvas=str(body.get("canvas") or "fit"),
+                    ratios=body.get("ratios") if isinstance(body.get("ratios"), dict) else None,
+                    bind=(lambda: bound_project(ql_ctx)) if ql_ctx is not None else None,
+                    intent=body.get("intent") if isinstance(body.get("intent"), dict) else None,
+                    taken=used,
+                    pro_caps=caps,
+                ),
             )
         for st in states:
             _require_route_unchanged(st["id"])
