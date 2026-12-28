@@ -680,6 +680,7 @@ ALIGNED_TITLE_CLEARANCE_KEYS = (
     "tick_fontfamily",
     "arm_gap_pt",
     "lift_em",
+    "offset_share",
     "alignment",
 )
 # outward / inward：刻度朝外（或双向）/ 朝内时，文字间隙相对主刻度臂长的倍数；隐藏的刻度按朝内（按

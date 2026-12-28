@@ -2868,6 +2868,10 @@ def _validate_tick_appearance(ax):
             raise ChartModelError("chart_model_invalid", "invalid title arm gap")
         if "lift_em" in clearance and _finite(clearance["lift_em"], "title lift") < 0:
             raise ChartModelError("chart_model_invalid", "invalid title lift")
+        if "offset_share" in clearance and not (
+            -1 <= _finite(clearance["offset_share"], "title offset share") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid title offset share")
         if has_alignment:
             anchor = clearance["alignment"]
             _keys(anchor, chartfields.AXIS_TITLE_ALIGNMENT_KEYS, "axis title alignment")

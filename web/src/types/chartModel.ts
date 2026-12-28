@@ -65,6 +65,7 @@ interface TickClearance { outward: number; inward: number }
 interface AxisTitleLayout extends TickClearance {
   arm_gap_pt?: number
   lift_em?: number
+  offset_share?: number
   offset_pt: [number, number]
   fontfamily?: string
   tick_fontfamily?: string
@@ -1365,6 +1366,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const withAlignment = key !== 'xlabel_tick_clearance' || 'alignment' in gap
       if ('arm_gap_pt' in gap && (!isFiniteNumber(gap.arm_gap_pt) || gap.arm_gap_pt < 0)) return invalid()
       if ('lift_em' in gap && (!isFiniteNumber(gap.lift_em) || gap.lift_em < 0)) return invalid()
+      if ('offset_share' in gap && (!isFiniteNumber(gap.offset_share) || Math.abs(gap.offset_share) > 1)) return invalid()
       if ('alignment' in gap) {
         const anchor = gap.alignment
         if (!keysAllowed(anchor, contract.AXIS_TITLE_ALIGNMENT_KEYS)

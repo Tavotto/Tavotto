@@ -125,6 +125,6 @@ def test_a_waterfall_title_is_drawn_where_its_stored_share_puts_it():
     axis = next(a for a in chart["model"]["axes"] if "xlabel_tick_clearance" in a)
     share = struct.unpack("<d", STORED[:8])[0]
     # 图层宽的 1.2%，即标题中心在 Origin 2027 里偏右的 6.24 pt。
-    shift = axis["xlabel_tick_clearance"]["offset_pt"][0]
-    assert shift == pytest.approx(share * axis["rect"][2], abs=0.01)
-    assert shift == pytest.approx(6.24, abs=0.01)
+    clearance = axis["xlabel_tick_clearance"]
+    assert clearance["offset_share"] == share and clearance["offset_pt"][0] == 0
+    assert share * axis["rect"][2] == pytest.approx(6.24, abs=0.01)

@@ -3883,9 +3883,8 @@ def _read_layer(
                         # A waterfall title is redrawn from its stored share of the
                         # layer width, not from the counts (see title_fraction).
                         if len(style) >= 78 and any(stored := struct.unpack_from("<2d", style, 62)):
-                            policy["offset_pt"][0] = (
-                                stored[0] * (layer_box[2] - layer_box[0]) * unit
-                            )
+                            policy["offset_pt"][0] = 0.0
+                            policy["offset_share"] = stored[0]
                     ax["xlabel_tick_clearance" if axis == "x" else "left_ylabel_layout"] = policy
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
                     title_fraction(gid, payload, style, box, counts)
@@ -7932,10 +7931,16 @@ def _read_layer(
             # sharing a layer with another plot type draw a smaller key, by a
             # rule not read from the record: leave their samples as they were.
             mixed = "bar" in keys and len(plot_types) > 1
-            if not mixed or reader.native_mixed_rows:
-                legends[-1]["row_offset"] = list(_ROW_BOX_OFFSET)
-            if not mixed and (keys <= {"line", "scatter"} or keys == {"bar"}):
-                legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
+            # One painted row is read like the box of an unapplied layer scale
+            # below: Origin re-saves such a layer as scale 1 and keeps the box.
+            if frame_on and reader.native_unscaled_box and len(items) == 1:
+                edges = [0, _ROW_LINE_PAD_EM, 0, 0]
+                legends[-1]["row_padding"] = dict(clear=edges, painted=list(edges))
+            else:
+                if not mixed or reader.native_mixed_rows:
+                    legends[-1]["row_offset"] = list(_ROW_BOX_OFFSET)
+                if not mixed and (keys <= {"line", "scatter"} or keys == {"bar"}):
+                    legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
             if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
                 legends[-1]["frame_outset"] = 0.125
             if layout is not None:
@@ -8875,10 +8880,6 @@ def _fit_legend_box(legend, edits, measure_legends, frame, legend_box, gid):
     if stale or outgrown:
         # Only the saved top left corner still stands; the rows measure themselves.
         kept = {"loc_frac": [left / w, top / h + measured[3]]}
-        if stale and "row_padding" in legend:
-            # The unscaled box also has a width: the saved one over that scale.
-            spare = width / legend_box.stale_scale - measured[2] * w
-            kept["handletextpad"] = own["handletextpad"] + max(0.0, spare) / font
         if outgrown:
             kept["handletextpad"] = originlegend.SPACE_EM
         return [
