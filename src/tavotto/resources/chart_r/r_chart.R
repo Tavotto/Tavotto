@@ -77,7 +77,8 @@ el <- function(name) calc_element(name, theme)
 blank <- function(e) is.null(e) || inherits(e, "element_blank") || inherits(e, "ggplot2::element_blank")
 prop <- function(e, name) if (isS4(e) || inherits(e, "S7_object")) S7::prop(e, name) else e[[name]]
 labels <- built$plot$labels
-for (name in c("title", "subtitle", "caption", "tag")) need(is.null(labels[[name]]), "r_figure_titles")
+need(is.null(labels[["tag"]]), "r_figure_titles")
+for (name in c("title", "subtitle", "caption")) need(is.null(labels[[name]]) || is.character(labels[[name]]), "r_formula_text")
 for (name in c("x", "y")) need(is.null(labels[[name]]) || is.character(labels[[name]]), "r_formula_text")
 need(is.character(sx$get_labels()), "r_formula_ticks")
 for (name in c("axis.text.x.bottom", "axis.text.y.left")) {
@@ -134,7 +135,8 @@ cell <- function(pattern) {
   l <- gt$layout[i, ]
   list(x0 = xs[l$l], x1 = xs[l$r + 1L], y0 = ys[l$t], y1 = ys[l$b + 1L])
 }
-cells <- list(panel = cell("^panel"), xlab = cell("^xlab-b"), ylab = cell("^ylab-l"), axis_x = cell("^axis-b"),
+cells <- list(title = cell("^title$"), subtitle = cell("^subtitle$"), caption = cell("^caption$"),
+              panel = cell("^panel"), xlab = cell("^xlab-b"), ylab = cell("^ylab-l"), axis_x = cell("^axis-b"),
               axis_y = cell("^axis-l"), legend = cell("^guide-box-right|^guide-box$"))
 need(!is.null(cells$panel) && !is.null(cells$axis_x) && !is.null(cells$axis_y), "r_layout_unrecognised")
 
@@ -177,6 +179,16 @@ edge <- function(name) {
     cap = end("lineend", "butt"), join = end("linejoin", "round")
   )
 }
+# 图标题、副标题、图注：画出来的才记
+titles <- list()
+for (name in c("title", "subtitle", "caption")) {
+  e <- el(paste0("plot.", name))
+  if (is.null(labels[[name]]) || !nzchar(labels[[name]]) || blank(e)) next
+  hjust <- prop(e, "hjust") %||% 0
+  need(hjust %in% c(0, 0.5, 1), "r_title_align")
+  titles[[length(titles) + 1L]] <- list(name = name, text = labels[[name]], size = prop(e, "size"),
+                                        color = hex(prop(e, "colour")), hjust = hjust)
+}
 background <- el("panel.background")
 page <- el("plot.background")
 need(blank(page) || hex(prop(page, "fill")) %in% c("#FFFFFF", "none"), "r_page_background")
@@ -192,6 +204,7 @@ finish(list(
   y_major = as.list(as.numeric(na.omit(params$y$get_breaks()))),
   y_minor = as.list(as.numeric(na.omit(params$y$get_breaks_minor()))),
   y_labels = as.list(as.character(params$y$get_labels()[!is.na(params$y$get_breaks())])),
+  titles = titles,
   xlabel = labels$x %||% "",
   ylabel = labels$y %||% "",
   legend_key = if (length(levels_shown)) list(width = bp(el("legend.key.width") %||% el("legend.key.size")),

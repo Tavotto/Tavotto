@@ -663,3 +663,105 @@ def test_a_faded_text_or_line_in_the_preview_is_seen(tmp_path):
         assert old in drawn, old
         wrong = chartdoc_r.verify(fitted, drawn.replace(old, new))
         assert said in [d["code"] for d in wrong], (new, wrong)
+
+
+_THREE = ' + labs(title = "A title", subtitle = "and a subtitle", caption = "Source: lab")'
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ' + ggtitle("Expression $level$")',
+        _THREE,
+        ' + ggtitle("Centred") + theme(plot.title = element_text(hjust = 0.5))',
+        ' + ggtitle("Right") + theme(plot.title = element_text(hjust = 1))',
+        ' + labs(title = "Two line\\ntitle", caption = "one\\nlonger caption")',
+        ' + labs(title = "Flush", caption = "cap") + theme(plot.title.position = "plot",'
+        ' plot.caption.position = "plot")',
+        ' + ggtitle("")',
+        # a title almost on the panel, inside the reach of the value labels
+        ' + ggtitle("Close") + theme(plot.title = element_text(margin = margin(b = 0)))',
+    ],
+)
+def test_opens_titles_subtitles_and_captions(tmp_path, extra):
+    _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+
+
+@pytest.mark.parametrize(
+    ("code", "extra"),
+    [
+        ("r_formula_text", " + ggtitle(expression(alpha^2))"),
+        ("r_title_align", ' + ggtitle("T") + theme(plot.title = element_text(hjust = 0.3))'),
+        ("r_styled_text", ' + ggtitle("T") + theme(plot.title = element_text(face = "bold"))'),
+        ("r_figure_titles", ' + labs(tag = "A")'),
+    ],
+)
+def test_refuses_a_title_it_cannot_draw(tmp_path, code, extra):
+    got = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
+    assert (got["ok"], got["code"]) == (False, code), _said(got)
+
+
+def _title(index, prop, value):
+    return dict(object=f"fig.texts_{index}", prop=prop, value=value)
+
+
+def _words(path):
+    """Every text of one drawing with its colour, size and anchor."""
+    marks = chartdoc_r.landmarks(path.read_text("utf-8"), float("inf"), set())["texts"]
+    return {m["text"]: (m["color"].upper(), round(m["size"], 1), m["x"], m["y"]) for m in marks}
+
+
+def test_written_titles_look_like_the_preview(tmp_path):
+    document, copy_path = tmp_path / "d.json", tmp_path / "copy.R"
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), document))
+    said = 'New "quoted" \\ $x$ 标题'
+    edits = [
+        _title(0, "text", said),
+        _title(0, "color", "#AA0000"),
+        _title(1, "color", "#0000AA"),
+        _title(2, "text", "A much longer caption than before"),
+    ]
+    _ok(chartdoc.edit(document, edits, document))
+    _ok(chartdoc.write_copy(document, copy_path))
+    _ok(chartdoc.render(document, tmp_path / "preview.svg"))
+    chartdoc_r._run(copy_path, tmp_path)
+    theirs, mine = _words(tmp_path / "source.svg"), _words(tmp_path / "preview.svg")
+    for text in (said, "and a subtitle", "A much longer caption than before"):
+        assert theirs[text][:2] == mine[text][:2], text
+    # the caption is aligned right: the preview starts where R's ends minus its own width
+    for text in (said, "and a subtitle"):
+        assert theirs[text][2:] == pytest.approx(mine[text][2:], abs=chartdoc_r.TOLERANCE_PT)
+    _ok(chartdoc.open_source(copy_path, tmp_path / "again.json"))
+
+
+def test_a_written_title_size_is_the_one_asked_for(tmp_path):
+    document, copy_path = tmp_path / "d.json", tmp_path / "copy.R"
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), document))
+    edits = [_title(0, "fontsize", 18), _title(2, "fontsize", 12)]
+    _ok(chartdoc.edit(document, edits, document))
+    _ok(chartdoc.write_copy(document, copy_path))
+    chartdoc_r._run(copy_path, tmp_path)
+    drawn = _words(tmp_path / "source.svg")
+    assert (drawn["A title"][1], drawn["Source: lab"][1]) == (18.0, 12.0)
+    _ok(chartdoc.open_source(copy_path, tmp_path / "again.json"))
+
+
+def test_other_title_properties_are_not_written(tmp_path):
+    document = tmp_path / "d.json"
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), document))
+    said = _ok(chartdoc.edit(document, [_title(0, "rotation", 90)], document))
+    reasons = [(r["writable"], r["reason"]) for r in said["records"]]
+    assert reasons == [(False, "r_write_only_title_text_size_colour")]
+    assert not chartdoc.write_copy(document, tmp_path / "copy.R")["ok"]
+
+
+def test_a_dollar_typed_into_a_title_shows_as_a_dollar_in_both(tmp_path):
+    # The editor writes a typed dollar sign as \$.
+    document, copy_path = tmp_path / "d.json", tmp_path / "copy.R"
+    _ok(chartdoc.open_source(_script(tmp_path, ' + ggtitle("cost $ and $x$")'), document))
+    _ok(chartdoc.edit(document, [_title(0, "text", r"T \$u\$ \$9")], document))
+    _ok(chartdoc.write_copy(document, copy_path))
+    _ok(chartdoc.render(document, tmp_path / "preview.svg"))
+    chartdoc_r._run(copy_path, tmp_path)
+    for name in ("source.svg", "preview.svg"):
+        assert "T $u$ $9" in _words(tmp_path / name), name

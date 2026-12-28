@@ -409,6 +409,11 @@ def caption_part(part, metadata):
     return part if isinstance(part, str) else worksheet_caption(part, part["fallback"], metadata)
 
 
+def literal_dollars(text) -> bool:
+    """Whether every dollar sign of a text is written ``\\$``: it shows as a dollar, not math."""
+    return "$" in text and "$" not in text.replace(r"\$", "")
+
+
 def page_caption(parts, metadata):
     return "".join(caption_part(part, metadata) for part in parts)
 

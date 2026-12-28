@@ -1290,7 +1290,7 @@ def _scaffold_fragment(
                 fontsize=item["fontsize"],
                 color="black" if ink == "auto" else ink,
                 va="baseline",
-                parse_math=False,
+                parse_math=chartmodel.literal_dollars(caption),
             )
             if edge := item.get("font_cell_edge"):
                 clearance = item.get("base_tick_clearance")

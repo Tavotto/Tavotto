@@ -21,7 +21,7 @@ from pathlib import Path
 from xml.etree import ElementTree as ET
 
 from tavotto import chartrender, svgscene
-from tavotto.engine import chartpage, chartprofile, rlocate
+from tavotto.engine import chartmodel, chartpage, chartprofile, rlocate
 
 _R = Path(__file__).parent / "resources" / "chart_r"
 _SVG = "{http://www.w3.org/2000/svg}"
@@ -794,6 +794,38 @@ def build(facts: dict, source: str) -> dict:
         )
 
     targets, steps = {}, []
+    texts, titled = [], []
+    for title in facts["titles"]:
+        cell = cells[title["name"]]
+        _need(cell, "r_layout_unrecognised")
+        # an anchor on the edge of its cell is written with two decimals
+        room = dict(
+            x0=cell["x0"] - 0.5, y0=cell["y0"] - 0.5, x1=cell["x1"] + 0.5, y1=cell["y1"] + 0.5
+        )
+        drawn_lines = sorted((m for m in marks["texts"] if _inside(m, room)), key=lambda m: m["y"])
+        _need(
+            [m["text"] for m in drawn_lines] == [t.strip() for t in title["text"].split("\n")],
+            "r_text_unrecognised",
+            text=title["text"],
+        )
+        titled += drawn_lines
+        if len(drawn_lines) > 1:
+            steps.append(_line_step(drawn_lines))
+        # A page text is placed by the baseline of its last line and reads no math.
+        texts.append(
+            dict(
+                id=title["name"],
+                node=title["name"],
+                x=drawn_lines[0]["x"],
+                y=drawn_lines[-1]["y"],
+                text=_plain(title["text"]),
+                fontsize=title["size"],
+                color=title["color"],
+            )
+        )
+        if title["hjust"]:
+            put(f"fig.texts_{len(texts) - 1}", ha={0.5: "center", 1: "right"}[title["hjust"]])
+
     for dim, labels, along, sign in (("x", categories, "x", 1), ("y", facts["y_labels"], "y", -1)):
         cell = cells[f"axis_{dim}"]
         if cell and dim == "y":  # the label of a break at the panel's edge reaches past it
@@ -801,7 +833,8 @@ def build(facts: dict, source: str) -> dict:
             cell = dict(cell, y0=cell["y0"] - reach, y1=cell["y1"] + reach)
         lines = [label.split("\n") for label in labels]
         drawn_ticks = sorted(
-            (m for m in marks["texts"] if _inside(m, cell)),
+            # a title can sit as close to the panel as the label of a break at its edge
+            (m for m in marks["texts"] if _inside(m, cell) and m not in titled),
             key=lambda m: (sign * m[along], m["y"]),
         )
         _need(
@@ -912,6 +945,7 @@ def build(facts: dict, source: str) -> dict:
         dataset={"columns": columns},
         column_metadata=metadata,
         legends=legends,
+        texts=texts,
         overrides=overrides,
         targets=targets,
         source_texts=marks["texts"],
@@ -1096,6 +1130,7 @@ def _parts(found: dict, engine: dict) -> dict:
     width, height = found["page"]["width_pt"], found["page"]["height_pt"]
     names = ["panel", *(s["id"] for s in found["series"])]
     names += ["legend"] if found["legends"] else []
+    names += [t["id"] for t in found["texts"]]
     nodes = "".join(f'<g id="{n}"><rect width="1" height="1" fill="none"/></g>' for n in names)
     root = ET.fromstring(
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}pt" height="{height}pt" '
@@ -1103,6 +1138,7 @@ def _parts(found: dict, engine: dict) -> dict:
     )
     entries = [{"object": f"series:{s['id']}", "node": s["id"]} for s in found["series"]]
     entries.append({"object": "axes:panel", "node": "panel"})
+    entries += [{"object": f"text:{t['id']}", "node": t["node"]} for t in found["texts"]]
     family = found["default_fontfamily"]
     scene, chart, overrides, _ = chartpage.bound_page(
         root,
@@ -1114,6 +1150,7 @@ def _parts(found: dict, engine: dict) -> dict:
         found["overrides"],
         [],
         legends=found["legends"],
+        texts=found["texts"],
         metric_compatible_fonts=True,
         column_metadata=found["column_metadata"],
         **({"default_fontfamily": family} if family else {}),
@@ -1165,6 +1202,7 @@ def open_source(path: Path, engine: dict) -> dict:
 
 
 _PRINT = re.compile(r"^\s*print\(\s*([A-Za-z.][A-Za-z0-9._]*)\s*\)\s*(#.*)?$")
+_TITLE = re.compile(r"fig\.texts_(\d+)")
 _BAR = re.compile(r"axes_0\.barseries_(\d+)(?:\.bar_(\d+))?")
 
 
@@ -1212,6 +1250,9 @@ def plan(document: dict, view: dict) -> list[dict]:
             reason="",
         )
         records.append(record)
+        if at := _TITLE.fullmatch(edit["gid"]):
+            _plan_title(record, document["chart"]["model"]["texts"][int(at[1])]["id"])
+            continue
         at, value = _BAR.fullmatch(edit["gid"]), edit["value"]
         if not at or edit["prop"] not in ("facecolor", "edgecolor", "linewidth"):
             record["reason"] = "r_write_only_bar_colours"
@@ -1249,6 +1290,31 @@ def plan(document: dict, view: dict) -> list[dict]:
     return records
 
 
+def _plan_title(record: dict, name: str) -> None:
+    """Whether an edit of the figure's title, subtitle or caption can go into the script."""
+    prop, value = record["prop"], record["after"]
+    if prop == "text" and isinstance(value, str):
+        record["writable"] = True
+    elif prop == "fontsize" and type(value) in (int, float) and 0 < value < math.inf:
+        record["writable"] = True
+    elif prop == "color" and isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
+        record["writable"] = True
+    else:
+        record["reason"] = "r_write_only_title_text_size_colour"
+    if record["writable"]:
+        record["locators"] = [dict(title=name)]
+
+
+def _title_call(plot: str, record: dict) -> str:
+    title, value = record["locators"][0]["title"], record["after"]
+    if record["prop"] == "text":
+        if chartmodel.literal_dollars(value):  # show in R what the preview shows
+            value = value.replace(r"\$", "$")
+        return f"{plot} <- {plot} + ggplot2::labs({title} = {_literal(value)})"
+    setting = f"size = {value:.6g}" if record["prop"] == "fontsize" else f'colour = "{value}"'
+    return f"{plot} <- {plot} + ggplot2::theme(plot.{title} = ggplot2::element_text({setting}))"
+
+
 # r_chart.R's stroke(): ggplot2 linewidth -> points
 _POINTS_PER_LINEWIDTH = 72.27 / 25.4 * 0.75
 
@@ -1268,6 +1334,9 @@ def write(document: dict, records: list[dict], out_path: Path) -> None:
     name = printed[1]
     calls = []
     for record in records:
+        if _TITLE.fullmatch(record["object"]):
+            calls.append(_title_call(name, record))
+            continue
         column = {"facecolor": "fill", "edgecolor": "colour", "linewidth": "linewidth"}
         column = column[record["prop"]]
         value = (  # points back to ggplot2's millimetres

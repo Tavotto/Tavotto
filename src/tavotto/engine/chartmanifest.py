@@ -1921,6 +1921,13 @@ def render_scaffold(
                     break
     # Figure notes are literal by default. Parse only the bounded script
     # runs of a native caption or an edit that round-trips through its reader.
+    from .chartmodel import literal_dollars
+
+    # An editor writes a typed dollar sign as ``\$``; such a note shows the sign alone.
+    for (gid, prop), value in state.applied.items():
+        if prop == "text" and gid.startswith("fig.texts_") and isinstance(value, str):
+            if "$" in value:
+                state.resolve(gid).set_parse_math(literal_dollars(value))
     scripted_notes = set()
     for (gid, prop), value in state.applied.items():
         if (
