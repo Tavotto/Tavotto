@@ -240,9 +240,9 @@ def test_a_box_drawn_unscaled_is_its_saved_rectangle_over_the_scale():
     font = next(
         e["value"] for e in edits if e["gid"] == "axes_0.legend" and e["prop"] == "fontsize"
     )
-    # Layer scale 1.4; one row of the record's own 13 pt is 1.117 em high.
     top = legend["row_padding"]["painted"][1]
-    assert top == pytest.approx(legend["rect"][3] / 1.4 / font - originchart._LP_ROW_EM, abs=1e-4)
-    assert 0.15 < top < 0.25
+    assert top == originchart._ROW_LINE_PAD_EM
+    # Layer scale 1.4: what the record saved is one whole line of its 13 pt.
+    assert legend["rect"][3] / 1.4 / font == pytest.approx(top + 0.716 + 0.207, abs=0.02)
     saved, _ = _legend("Delaunay.opju", "Graph2", native_unscaled_box=False)
     assert "row_padding" not in saved

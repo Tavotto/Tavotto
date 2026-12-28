@@ -191,8 +191,9 @@ def _key_margins(raw, record):
 # on Viewer exports, which fit a 1.33 em line (Segoe UI, inferred from the ratio);
 # the sample itself is drawn for Arial (1.149 em).
 _SAMPLE_INK = 1.149 / 1.33
-# The plot library makes a one-line row as high as "lp" (Arial).
-_LP_ROW_EM = 0.716 + 0.207
+# A font's whole line (Arial .905 up, .212 down) less the "lp" extent that the
+# plot library makes a one-line row (.716, .207).
+_ROW_LINE_PAD_EM = round(0.905 + 0.212 - 0.716 - 0.207, 3)
 # Origin centres a row on the font's whole line (Arial .905 up, .212 down). The plot
 # library centres it on the extent of "lp" (.716, .207): this far higher, in em.
 # Names also start a little further from their keys than the fitted gap puts them.
@@ -7955,12 +7956,11 @@ def _read_layer(
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
             # The box is the saved rectangle over the scale it never took: one
-            # row is that high, so what exceeds a Matplotlib row goes above it.
+            # row is the font's whole line high, above what a Matplotlib row takes.
+            # In ems, so a new font size keeps the box its saved copy reads as.
             if reader.native_unscaled_box and len(legends[-1]["entries"]) == 1:
-                top = legrect[3] / native_scale / size - _LP_ROW_EM
-                if top > 0:
-                    edges = [0, round(top, 4), 0, 0]
-                    legends[-1]["row_padding"] = dict(clear=edges, painted=list(edges))
+                edges = [0, _ROW_LINE_PAD_EM, 0, 0]
+                legends[-1]["row_padding"] = dict(clear=edges, painted=list(edges))
             # Drawn unscaled, the text is the record's own size.
             if fields is not None and ("axes_0.legend", "fontsize") not in fields:
                 remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
