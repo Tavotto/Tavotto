@@ -6,14 +6,14 @@ import itertools
 import sys
 from pathlib import Path
 
-import matplotlib
-
-matplotlib.use("Agg")
-
-import matplotlib.pyplot as plt
 import pytest
 
-from tavotto.engine import ai_data_template as tpl
+matplotlib = pytest.importorskip("matplotlib")  # 测试解释器可以没有科学栈（见 tests/conftest.py）
+matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt  # noqa: E402
+
+from tavotto.engine import ai_data_template as tpl  # noqa: E402
 
 ENGINE = Path(__file__).resolve().parents[1] / "src" / "tavotto" / "engine"
 sys.path.insert(0, str(ENGINE))  # 引擎模块按裸名互相导入
