@@ -50,6 +50,7 @@ UNMET_CONSTRAINT_IDS = frozenset(
         "commit.staged",
         "correction",
         "data",
+        "data.errorbar.count",
         "data.verifiable",
         "font.uniform",
         "goal.figure_created",
