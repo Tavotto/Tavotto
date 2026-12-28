@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { FileCodeCorner } from '@/components/ui/icons'
 import { Spinner } from '@/components/ui/Spinner'
+import { SUBTLE_LINK_CLASS } from '@/components/ui/subtleLink'
 import { CardMeta, CardPreview } from '@/components/left/assetCardParts'
 import { WelcomePickDialog } from '@/components/WelcomePickDialog'
 import { formatOf } from '@/lib/assetCardText'
@@ -79,7 +80,11 @@ export function EmptyPickCards({ items, paperW, paperH }: { items: readonly Welc
       {/* 只在有新信息时说一句（仅可排版的图、还在后台画的张数）；「添加后即可排版与编辑」是按钮自己就说明了的事，不再写（2026-12-17 维护者：去掉不必要的说明文字） */}
       {(layoutOnlyHover || pending > 0) && (
         <p className="type-caption" data-empty-pick-note>
-          {layoutOnlyHover ? pk('pickLayoutOnly') : pk('welcomeNote', { count: pending })}
+          {layoutOnlyHover
+            ? pk('pickLayoutOnly')
+            : pending === items.length
+              ? pk('welcomeNoteAll')
+              : pk('welcomeNote', { count: pending })}
         </p>
       )}
       {shown.length > 0 && <div className="flex flex-wrap justify-center" style={{ width: cols * CARD_W + (cols - 1) * GAP, gap: GAP }}>
@@ -101,10 +106,11 @@ export function EmptyPickCards({ items, paperW, paperH }: { items: readonly Welc
           ),
         )}
       </div>}
+      {/* 放不下的那几张里常常就有要找的脚本：这一行本身就能打开完整清单（与下面「选择要添加的图…」同一个框） */}
       {shown.length > 0 && rest > 0 && (
-        <p className="type-caption" data-welcome-more={rest}>
+        <button type="button" className={cn(SUBTLE_LINK_CLASS, 'type-caption')} data-welcome-more={rest} onClick={() => setChoosing(true)}>
           {pk('welcomeMore', { count: rest })}
-        </p>
+        </button>
       )}
       <div className="flex items-center gap-2">
         <Button

@@ -56,6 +56,14 @@ describe('欢迎状态上的待生成脚本', () => {
     expect(addWelcomeItems).toHaveBeenCalledTimes(1)
     useBatchPrepareStore.setState({ active: false })
   })
+
+  it('「另外 N 张」本身能打开完整清单', async () => {
+    await mount(340, 400)
+    const more = document.querySelector<HTMLButtonElement>('button[data-welcome-more]')!
+    expect(more).not.toBeNull()
+    await act(async () => more.click())
+    expect(document.querySelectorAll('[data-welcome-pick-row]')).toHaveLength(items.length)
+  })
 })
 
 describe('生成中的脚本卡', () => {
