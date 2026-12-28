@@ -55,6 +55,7 @@ import sys
 import threading
 import time
 import types
+import weakref
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 
@@ -64,6 +65,8 @@ from matplotlib import (
     _tight_bbox,
     artist as martist,
     backend_bases,
+    colorbar as mcolorbar,
+    colors as mcolors,
     contour as mcontour,
     figure as mfigure,
     ticker,
@@ -77,7 +80,13 @@ from matplotlib.figure import Figure
 from matplotlib.layout_engine import PlaceHolderLayoutEngine
 from matplotlib.lines import Line2D
 from matplotlib.patches import Rectangle
-from matplotlib.scale import FuncTransform, LinearScale
+from matplotlib.scale import (
+    FuncTransform,
+    InvertedLogTransform,
+    LinearScale,
+    LogScale,
+    LogTransform,
+)
 from matplotlib.spines import Spine
 from matplotlib.text import Annotation, Text
 from matplotlib.ticker import ScalarFormatter
@@ -205,7 +214,72 @@ _STATIC_TRANSFORMS = {
         transforms.TransformedPatchPath,
     )
 }
+
+
+def _callable_method_names(cls):
+    names = set()
+    for base in cls.__mro__:
+        if base is object:
+            continue
+        for name, attr in base.__dict__.items():
+            if name == "__call__" or not (name.startswith("__") and name.endswith("__")):
+                if callable(attr) or isinstance(attr, (classmethod, staticmethod)):
+                    names.add(name)
+    return tuple(sorted(names))
+
+
+def _snapshot_all_methods(classes):
+    return {
+        cls: tuple(
+            (name, inspect.getattr_static(cls, name)) for name in _callable_method_names(cls)
+        )
+        for cls in classes
+    }
+
+
+# Disposable layout paint only (`_layout_paint`, `layout_only=True`): keep PNG adoption's
+# stricter linear-scale contract untouched while avoiding redundant Agg rasterization on log plots.
+# Snapshot every callable MRO method (including helpers like `_non_decade_format` and
+# `_num_to_string`) so any instance or class patch falls back to the full Agg draw.
+_LAYOUT_LOG_TICK_SNAPSHOTS = _snapshot_all_methods(
+    (
+        ticker.LogLocator,
+        ticker.LogFormatter,
+        ticker.LogFormatterExponent,
+        ticker.LogFormatterMathtext,
+        ticker.LogFormatterSciNotation,
+    )
+)
+_LAYOUT_LOG_SCALE_SNAPSHOTS = _snapshot_all_methods((LogScale,))
+_LAYOUT_LOG_TRANSFORM_SNAPSHOTS = _snapshot_all_methods((LogTransform, InvertedLogTransform))
+_STANDARD_LOG_UFUNCS = (np.log, np.log2, np.log10)
 _STALE_CALLBACKS = (None, martist._stale_axes_callback, mfigure._stale_figure_callback)
+_COLORBAR_LOCATOR_CLS = getattr(mcolorbar, "_ColorbarAxesLocator", None)
+_STATIC_COLORBAR_LOCATORS = (
+    _snapshot_all_methods((_COLORBAR_LOCATOR_CLS,)) if _COLORBAR_LOCATOR_CLS is not None else {}
+)
+_STATIC_COLORBARS = _snapshot_all_methods((mcolorbar.Colorbar,))
+_STATIC_NORMS = _snapshot_all_methods(
+    tuple(
+        cls
+        for cls in vars(mcolors).values()
+        if isinstance(cls, type)
+        and issubclass(cls, mcolors.Normalize)
+        and cls.__module__ == "matplotlib.colors"
+        and cls.__name__ != "FuncNorm"
+    )
+)
+_STATIC_COLORMAPS = _snapshot_all_methods(
+    tuple(
+        cls
+        for cls in vars(mcolors).values()
+        if isinstance(cls, type)
+        and issubclass(cls, mcolors.Colormap)
+        and cls.__module__ == "matplotlib.colors"
+    )
+)
+_COLORBAR_DO_EXTENDS = getattr(mcolorbar.Colorbar, "_do_extends", None)
+_FIGURE_DELAXES = getattr(Figure, "delaxes", None)
 
 
 def _standard_methods(value, known, names):
@@ -217,9 +291,37 @@ def _standard_methods(value, known, names):
     )
 
 
-def _standard_tick_item(item):
+def _standard_all_methods(value, snapshots, *, allowed_callable_vars=()):
+    cls = type(value)
+    expected = snapshots.get(cls)
+    if expected is None:
+        return False
+    inst_vars = vars(value)
+    if any(k not in allowed_callable_vars and callable(v) for k, v in inst_vars.items()):
+        return False
+    return all(
+        name not in inst_vars and inspect.getattr_static(cls, name, None) is method
+        for name, method in expected
+    )
+
+
+def _standard_layout_log_transform(value):
+    if not _standard_all_methods(value, _LAYOUT_LOG_TRANSFORM_SNAPSHOTS):
+        return False
+    log_funcs = getattr(value, "_log_funcs", None)
+    if log_funcs is not None and (
+        type(log_funcs) is not dict
+        or not all(any(fn is std for std in _STANDARD_LOG_UFUNCS) for fn in log_funcs.values())
+    ):
+        return False
+    return True
+
+
+def _standard_tick_item(item, *, layout_only=False):
     if _standard_methods(item, _STATIC_TICKS, _TICK_METHODS):
         return not (isinstance(item, ScalarFormatter) and item.get_useLocale())
+    if layout_only and _standard_all_methods(item, _LAYOUT_LOG_TICK_SNAPSHOTS):
+        return True
     # Matplotlib 3.10+ implements ax.set_xticks(ticks, labels) via
     # FuncFormatter(functools.partial(Axis._format_with_dict, dict)).
     # Admit only that exact unmodified static lookup; keep rejecting user callbacks.
@@ -239,6 +341,103 @@ def _standard_tick_item(item):
     return type(mapping) is dict and all(
         type(k) in _STATIC_TICK_KEY_TYPES and type(v) is str for k, v in mapping.items()
     )
+
+
+def _standard_colorbar_for_axes(ax):
+    """Return the verified standard Matplotlib Colorbar owning ``ax``, or ``None``."""
+    locator = ax.get_axes_locator()
+    if locator is None:
+        return None
+    if not _standard_all_methods(locator, _STATIC_COLORBAR_LOCATORS):
+        return False
+    if getattr(locator, "_orig_locator", None) is not None:
+        return False
+    cbar = getattr(locator, "_cbar", None)
+    if (
+        cbar is None
+        or getattr(cbar, "ax", None) is not ax
+        or not _standard_all_methods(
+            cbar,
+            _STATIC_COLORBARS,
+            allowed_callable_vars=(
+                "cmap",
+                "norm",
+                "_locator",
+                "_minorlocator",
+                "_formatter",
+                "_ax_remove",
+            ),
+        )
+    ):
+        return False
+    ax_remove = vars(cbar).get("_ax_remove")
+    if ax_remove is not None and (
+        getattr(ax_remove, "__self__", None) is not ax.figure
+        or getattr(ax_remove, "__func__", None) is not _FIGURE_DELAXES
+    ):
+        return False
+    for attr in ("_locator", "_minorlocator", "_formatter"):
+        item = vars(cbar).get(attr)
+        if item is not None and not _standard_tick_item(item):
+            return False
+    norm = getattr(cbar, "norm", None)
+    cmap = getattr(cbar, "cmap", None)
+    mappable = getattr(cbar, "mappable", None)
+    if (
+        mappable is None
+        or not type(mappable).__module__.startswith("matplotlib.")
+        or getattr(mappable, "norm", None) is not norm
+        or getattr(mappable, "cmap", None) is not cmap
+    ):
+        return False
+    if isinstance(mappable, martist.Artist):
+        if mappable.figure is not ax.figure:
+            return False
+    elif any(callable(v) and v is not norm and v is not cmap for v in vars(mappable).values()):
+        return False
+    if not _standard_all_methods(norm, _STATIC_NORMS) or not _standard_all_methods(
+        cmap, _STATIC_COLORMAPS
+    ):
+        return False
+    if not _colorbar_limits_current(cbar, norm):
+        return False
+    return cbar
+
+
+def _colorbar_limits_current(cbar, norm) -> bool:
+    """Whether the drawn bar still spans the norm's limits.
+
+    A disconnected listener leaves the same norm object with new limits while the bar keeps
+    the old scale; the first colorbar edit would then redraw a different one.
+    """
+    limits = (norm.vmin, norm.vmax)
+    span = (getattr(cbar, "vmin", None), getattr(cbar, "vmax", None))
+    if None in limits or None in span:
+        return False
+    # Bar endpoints are ``vmin + 1.0 * (vmax - vmin)``, so allow rounding in the last place.
+    return bool(np.allclose(span, limits, rtol=0, atol=1e-9 * abs(limits[1] - limits[0])))
+
+
+def _standard_axes_callbacks(ax, cbar) -> bool:
+    """Allow only Matplotlib's built-in ``Colorbar._do_extends`` callbacks on a verified colorbar axis."""
+    callbacks = ax.callbacks.callbacks
+    if not callbacks:
+        return True
+    if cbar is None or _COLORBAR_DO_EXTENDS is None:
+        return False
+    for event, handlers in callbacks.items():
+        if not handlers:
+            continue
+        if event not in ("xlim_changed", "ylim_changed"):
+            return False
+        for ref in handlers.values():
+            fn = ref() if isinstance(ref, weakref.ReferenceType) else ref
+            if (
+                getattr(fn, "__self__", None) is not cbar
+                or getattr(fn, "__func__", None) is not _COLORBAR_DO_EXTENDS
+            ):
+                return False
+    return True
 
 
 @contextmanager
@@ -361,11 +560,11 @@ def _fixed_title_preview(state, manifest):
     return proof
 
 
-def _static_transform(transform):
-    return _static_transforms([transform])
+def _static_transform(transform, *, layout_only=False):
+    return _static_transforms([transform], layout_only=layout_only)
 
 
-def _static_transforms(roots):
+def _static_transforms(roots, *, layout_only=False):
     pending, seen = list(roots), set()
     while pending:
         item = pending.pop()
@@ -381,7 +580,9 @@ def _static_transforms(roots):
             ):
                 return False
             pending.append(child)
-        elif not _standard_methods(item, _STATIC_TRANSFORMS, _TRANSFORM_METHODS):
+        elif not _standard_methods(item, _STATIC_TRANSFORMS, _TRANSFORM_METHODS) and not (
+            layout_only and _standard_layout_log_transform(item)
+        ):
             return False
         # Only standard transform children, never parent weakrefs/arbitrary graphs.
         pending.extend(v for v in vars(item).values() if isinstance(v, transforms.TransformNode))
@@ -429,7 +630,7 @@ def _matplotlib_source_file(function):
     return code is not None and os.path.abspath(code.co_filename).startswith(package + os.sep)
 
 
-def _edit_artist_profile(art) -> bool:
+def _edit_artist_profile(art, *, layout_only=False) -> bool:
     """编辑档（来源驱动策略）：去掉「类型必须在白名单」，判据改为「类型来自 matplotlib 本体，
     实例与类（含被 monkeypatch 的）都没有覆写绘制方法」。其余安全条件由调用方统一保留。"""
     cls = type(art)
@@ -448,7 +649,7 @@ def _edit_artist_profile(art) -> bool:
     # 白名单类型没有、而放开类型后才出现的用户代码入口（集合的偏移变换、标注的坐标回调、
     # 色阶映射的 norm / cmap）：与白名单档对 transform / formatter 的要求同一口径。
     offset = getattr(art, "get_offset_transform", None)
-    if offset is not None and not _static_transform(offset()):
+    if offset is not None and not _static_transform(offset(), layout_only=layout_only):
         raise ArtifactSourceUnavailable("unsupported_render_state")
     if isinstance(art, Annotation):
         pending = [art.xycoords, art.get_anncoords()]
@@ -457,7 +658,7 @@ def _edit_artist_profile(art) -> bool:
             if isinstance(coord, tuple):
                 pending.extend(coord)
             elif isinstance(coord, transforms.Transform):
-                if not _static_transform(coord):
+                if not _static_transform(coord, layout_only=layout_only):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
             elif not isinstance(coord, str):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
@@ -495,17 +696,24 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
     axes, children, parasites = ordered_axes(fig)
     if children or parasites:
         raise ArtifactSourceUnavailable("unsupported_render_state")
+    outside_profile = False
     for ax in axes:
-        if type(ax) is not Axes or ax.name != "rectilinear" or ax.get_axes_locator() is not None:
+        if type(ax) is not Axes or ax.name != "rectilinear":
             raise ArtifactSourceUnavailable("unsupported_render_state")
-        if ax.callbacks.callbacks:
+        cbar = _standard_colorbar_for_axes(ax)
+        if cbar is False or not _standard_axes_callbacks(ax, cbar):
             raise ArtifactSourceUnavailable("unsupported_render_state")
+        if cbar is not None and artist_profile is _pixel_artist_profile:
+            outside_profile = True
         for axis in (ax.xaxis, ax.yaxis):
             if type(axis) not in (XAxis, YAxis):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
             converter = axis.get_converter() if hasattr(axis, "get_converter") else axis.converter
-            if converter is not None or not _standard_methods(
-                axis._scale, _STATIC_SCALES, _SCALE_METHODS
+            if converter is not None or (
+                not _standard_methods(axis._scale, _STATIC_SCALES, _SCALE_METHODS)
+                and not (
+                    layout_only and _standard_all_methods(axis._scale, _LAYOUT_LOG_SCALE_SNAPSHOTS)
+                )
             ):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
             for item in (
@@ -514,19 +722,22 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
                 axis.get_major_locator(),
                 axis.get_minor_locator(),
             ):
-                if not _standard_tick_item(item):
+                if not _standard_tick_item(item, layout_only=layout_only):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
     # Only the preliminary layout paint may batch this walk. Axes, ticks and
     # labels share transform subgraphs. Hold ephemeral roots alive and inspect
     # their final contents once, discarding all identities before the draw.
     roots = []
-    pending, seen, outside_profile = [fig], set(), False
+    pending, seen = [fig], set()
     while pending:
         art = pending.pop()
         if id(art) in seen:
             continue
         seen.add(id(art))
-        outside_profile |= artist_profile(art)
+        if layout_only and artist_profile is _edit_artist_profile:
+            outside_profile |= _edit_artist_profile(art, layout_only=True)
+        else:
+            outside_profile |= artist_profile(art)
         if art.get_agg_filter() is not None or art.get_path_effects():
             raise ArtifactSourceUnavailable("unsupported_render_state")
         if not _standard_stale_callback(art.stale_callback) or art._callbacks.callbacks:
@@ -539,7 +750,7 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
         if isinstance(art, Text) and (art.get_usetex() or art.get_fontproperties().get_file()):
             raise ArtifactSourceUnavailable("unsupported_render_state")
         pending.extend(art.get_children())
-    if layout_only and not _static_transforms(roots):
+    if layout_only and not _static_transforms(roots, layout_only=True):
         raise ArtifactSourceUnavailable("unsupported_render_state")
     if outside_profile:
         raise ArtifactSourceUnavailable("artist_profile")
@@ -2490,8 +2701,6 @@ class LiveFigureSession:
         if svg_text_path is not None:
             if not isinstance(svg_text_path, str) or not svg_text_path or svg_path is None:
                 raise ValueError("svg_text_path needs a nonempty path and an SVG companion")
-            if snapshot_only:
-                raise ValueError("snapshot_only never writes the text variant")
             if (
                 len({Path(svg_text_path).resolve(), Path(svg_path).resolve(), Path(path).resolve()})
                 != 3
@@ -2588,9 +2797,10 @@ class LiveFigureSession:
             with self.real_output():
                 # Automatic capture witnesses the script's original output policy;
                 # forcing PDF Type 42 here would change a saved Type 3 source's pixels.
+                # An edited archive has no original to match, and exports deliver it as is.
                 with (
                     _NULL_CTX
-                    if snapshot_only
+                    if snapshot_only and not patches
                     else export_font_context(fmt, svg_fonttype or "path"),
                     manifest_mod.output_layers(state, fmt),
                 ):

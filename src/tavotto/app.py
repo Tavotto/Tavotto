@@ -186,6 +186,7 @@ from .engine import (
     nativesession as engine_nativesession,
     notebookscript as engine_notebookscript,
     onboardingstage as engine_onboardingstage,
+    onlinecontent as engine_onlinecontent,
     originalspec as engine_originalspec,
     originrecord as engine_originrecord,
     patchspec as engine_patchspec,
@@ -1606,6 +1607,8 @@ class _OriginPagePlan:
     #: ``reopen(candidate)`` -> (worksheet, manifest, SVG, captions) as a fresh import reads them.
     reopen: Callable[[bytes], tuple[dict, dict, str, dict]]
     dataset: dict
+    #: Values ``verify`` accepted as storage rounding but large enough to name.
+    rounded: list[dict]
 
 
 def _plan_origin_page(body, project):
@@ -2596,6 +2599,10 @@ def _plan_origin_page(body, project):
             native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
             if value != native_size:
                 sizes.append(dict(gid=gid, prop=prop, value=native_size))
+        if field and field[2] == "scaled_text_size":
+            nearest = originwrite.scaled_text_size_preview(value, field[1])
+            if nearest is not None:
+                sizes.append(dict(gid=gid, prop=prop, value=nearest))
     sizes.extend(originwrite.legend_pen_preview(fields, defaults, requested))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
@@ -2756,7 +2763,6 @@ def _plan_origin_page(body, project):
         title_offsets=title_offsets,
         worksheet_plan=worksheet_plan,
         isolated_layer_span=layout.get("isolated_layer_span"),
-        fixed_page_edit=layout.get("fixed_page_edit"),
         plot_order=layout.get("plot_order"),
         plot_header_changes=plot_header_changes,
         ring_setting_edits=ring_edits,
@@ -2881,7 +2887,10 @@ def _plan_origin_page(body, project):
         captions = cold["model"].get("column_metadata", {})
         return dataset, replay["manifest"], svg, captions
 
+    rounded_places = []
+
     def verify(candidate):
+        rounded_places.clear()
         dataset, cold, cold_layout, candidate_fields, svg, both, replay_edits = reread(candidate)
         first, replay = both
         if dataset != new_dataset:
@@ -2974,6 +2983,15 @@ def _plan_origin_page(body, project):
                 )
                 if snapped and matches_preview(hot.chart, overrides=snapped):
                     failure = None
+                    from .engine import originsoftsave
+
+                    rounded_places.extend(
+                        originsoftsave.shifted(
+                            hot.manifest,
+                            replay["manifest"],
+                            (hot.scene["w_pt"], hot.scene["h_pt"]),
+                        )
+                    )
             if failure and (box := layout.get("legend")) is not None and box.rows_fill:
                 # A row box is stored in whole units and its rows fill it, so a
                 # new font size moves them by less than one unit.
@@ -2988,6 +3006,10 @@ def _plan_origin_page(body, project):
                     hot.overrides, [*replay_edits, *attached], box
                 )
                 if rounded and matches_preview(hot.chart, overrides=rounded):
+                    failure = None
+            if failure:
+                spaced = originwrite.redrawn_legend_spacing(hot.overrides, replay_edits, defaults)
+                if spaced and matches_preview(hot.chart, overrides=spaced):
                     failure = None
             if failure:
                 displayed_objects = editable_objects(hot.manifest)
@@ -3266,6 +3288,7 @@ def _plan_origin_page(body, project):
         verify=verify,
         reopen=reopen,
         dataset=new_dataset,
+        rounded=rounded_places,
     )
 
 
@@ -3474,6 +3497,7 @@ def _save_origin_pages(pages, original, left_out):
     from .engine import (
         chartprofile,
         originchart,
+        originowners,
         originreplay,
         originsoftsave,
         originworksheet,
@@ -3509,6 +3533,52 @@ def _save_origin_pages(pages, original, left_out):
                 exc.origin_index = index
                 exc.origin_page = body["origin_source"].get("page")
             raise
+
+    def described(snap):
+        return originowners.owners(snap.manifest, snap.gid_roles, snap.chart)
+
+    def follow_objects(body, hot, embedded, dropped, items):
+        """The reduced request with every kept edit on the object it was made on.
+
+        Returns ``(request, its snapshot, edits that lost their object, mapping)``,
+        the mapping from shown numbers to the request's.
+        """
+        reduced = originsoftsave.without(body, embedded, dropped)
+        asked = {(i[1], i[2]) for i in items if i[0] == "style" and i not in dropped}
+        imported = {(p["gid"], p["prop"]): p["value"] for p in embedded.overrides}
+        try:
+            drawn = snapshot(reduced)
+        except probing:
+            # An edit left on a number that is now another object may not apply to it.
+            drawn = snapshot(
+                {
+                    **reduced,
+                    "patches": [
+                        p
+                        for p in reduced["patches"]
+                        if (p["gid"], p["prop"]) not in asked or p["prop"] == "entry_order"
+                    ],
+                }
+            )
+        mapping = originowners.rehome(described(hot), described(drawn))
+        identities = {e["gid"]: e.get("identity") for e in drawn.manifest["elements"]}
+        patches, lost = originowners.moved_patches(
+            reduced["patches"], asked, mapping, imported, identities
+        )
+        if patches != drawn.overrides:
+            reduced = {**reduced, "patches": patches}
+            drawn = snapshot(reduced)
+        return reduced, drawn, lost, mapping
+
+    def renumbered(hot, mapping):
+        """The preview the user saw, numbered as the restored panel numbers its objects."""
+        if all(new == old for old, new in mapping.items()):
+            return hot
+        elements = [
+            {**e, "gid": mapping.get(e["gid"], e["gid"]) or f"shown:{e['gid']}"}
+            for e in hot.manifest["elements"]
+        ]
+        return dataclasses.replace(hot, manifest={**hot.manifest, "elements": elements})
 
     def read_page(data, body, hot, embedded, plan):
         """``(dataset, manifest, svg, captions)`` of one page of ``data``."""
@@ -3553,10 +3623,33 @@ def _save_origin_pages(pages, original, left_out):
         _assert_origin_of_panel(project, body, embedded)
         displayed.append((index, body, hot, embedded))
 
+    def read_today(body, hot, embedded):
+        """The page as today's reader sees the source, or ``None``."""
+        ref = body["origin_source"]
+        view = ref.get("page")
+        if "layer" in ref:
+            from .engine import originlayers
+
+            view = originlayers.LayerView(view, ref["layer"])
+        try:
+            _, state, *_ = _origin_render(
+                original,
+                hot.chart["model"]["engine"],
+                view,
+                **originreplay.annotation_options(embedded.model),
+            )
+        except probing:
+            LOG.warning("Origin copy page cannot be read again", exc_info=True)
+            return None
+        return {"model": state["model"], "binding": state["binding"]}
+
     combined = originwrite.ProjectEdits()
     plans, outcomes = [], []
     for index, body, hot, embedded in displayed:
         name = body["origin_source"].get("page")
+        items = originsoftsave.changes(
+            body, embedded, functools.partial(read_today, body, hot, embedded)
+        )
         hints, declared = [], {}
 
         accepted = {}
@@ -3570,12 +3663,19 @@ def _save_origin_pages(pages, original, left_out):
             declared=declared,
             accepted=accepted,
             name=name,
+            items=items,
         ):
             try:
-                reduced = originsoftsave.without(body, embedded, dropped)
+                clamped, mapping, viewed = [], {}, hot
+                reduced = body
                 if dropped:
-                    reduced = {**reduced, "chart_revision": snapshot(reduced).render_revision}
-                clamped = []
+                    reduced, drawn, lost, mapping = follow_objects(
+                        body, hot, embedded, dropped, items
+                    )
+                    reduced = {**reduced, "chart_revision": drawn.render_revision}
+                    clamped = [("style", gid, prop) for gid, prop in lost]
+                    viewed = renumbered(hot, mapping)
+                back = {new: old for old, new in mapping.items() if new}
                 try:
                     plan = _plan_origin_page(reduced, project)
                 except originsoftsave.FixedHeight as exc:
@@ -3584,7 +3684,7 @@ def _save_origin_pages(pages, original, left_out):
                     reduced = {**reduced, "patches": patches}
                     reduced["chart_revision"] = snapshot(reduced).render_revision
                     plan = _plan_origin_page(reduced, project)
-                    clamped = [("style", gid, prop) for gid, prop in moved]
+                    clamped += [("style", back.get(gid, gid), prop) for gid, prop in moved]
                 if not isinstance(plan, _OriginPagePlan):
                     return None, "preview_required"
                 trial = originwrite.ProjectEdits(dict(combined.records), dict(combined.slots))
@@ -3616,14 +3716,37 @@ def _save_origin_pages(pages, original, left_out):
                         (manifest, dataset, captions),
                         [
                             preview(plan.hot, dataset),
-                            preview(hot, dataset),
+                            preview(viewed, dataset),
                             (base_manifest, base_data, base_captions),
                             *shared_data((base_manifest, base_data, base_captions), dataset),
                         ],
                     ):
                         return None, "unsupported"
-                kept = [i for i in originsoftsave.changes(body, embedded) if i not in dropped]
-                if originsoftsave.vanished(hot.manifest, manifest, kept):
+                kept = [
+                    (i[0], mapping.get(i[1], i[1]), i[2]) if i[0] == "style" else i
+                    for i in items
+                    if i not in dropped and i not in clamped
+                ]
+                if originsoftsave.vanished(viewed.manifest, manifest, kept):
+                    return None, "unsupported"
+                asked = [
+                    (i[1], i[2])
+                    for i in items
+                    if i[0] == "style" and i not in dropped and i not in clamped
+                ]
+                if any(item[0] != "style" for item in dropped) and (
+                    originowners.wrong_rows(
+                        hot.chart, plan.hot.chart, hot.gid_roles, mapping, asked
+                    )
+                    or originowners.misplaced(
+                        hot.manifest,
+                        described(hot),
+                        manifest,
+                        plan.reopen(original)[1],
+                        described(plan.hot),
+                        asked,
+                    )
+                ):
                     return None, "unsupported"
             except originwrite.SharedRecordConflict:
                 return None, "shared_conflict"
@@ -3632,19 +3755,20 @@ def _save_origin_pages(pages, original, left_out):
             except probing as exc:
                 _raise_origin_redraw_failure(exc, name)
                 LOG.info("Origin copy attempt refused: %s", type(exc).__name__, exc_info=True)
-                named = [("style", gid, prop) for gid, prop in getattr(exc, "items", ())]
+                named = [
+                    ("style", back.get(gid, gid), prop) for gid, prop in getattr(exc, "items", ())
+                ]
                 hints.extend(named)
                 declared.update(dict.fromkeys(named, getattr(exc, "reason", "unsupported")))
                 return None, "unsupported"
-            accepted[tuple(dropped)] = (manifest, dataset, captions), clamped
+            accepted[tuple(dropped)] = (manifest, dataset, captions), clamped, mapping
             return (plan, trial), None
 
         def probe(dropped, index=index, body=body, attempt=attempt):
             return twice(index, body, functools.partial(attempt, dropped))
 
-        items = originsoftsave.changes(body, embedded)
         result, _ = probe([])
-        dropped, reasons = [], {}
+        dropped, reasons, mapping = [], {}, {}
         if result is None and items:
             isolation = originsoftsave.Isolation(items, probe)
             result, dropped = isolation.run(hints)
@@ -3657,9 +3781,14 @@ def _save_origin_pages(pages, original, left_out):
         else:
             plan, combined = result
             plans.append(plan)
-            reading, clamped = next(v for k, v in accepted.items() if set(k) == set(dropped))
+            reading, clamped, mapping = next(
+                v for k, v in accepted.items() if set(k) == set(dropped)
+            )
             dropped = [*dropped, *clamped]
-        outcomes.append((index, name, body, hot, embedded, plan, dropped, reasons, reading))
+        hot = renumbered(hot, mapping)
+        outcomes.append(
+            (index, name, body, hot, embedded, plan, dropped, reasons, reading, items, mapping)
+        )
 
     candidate = combined.apply(original)
     previews, sibling_previews = dict.fromkeys((p.name for p in plans), "unchanged"), {}
@@ -3676,7 +3805,7 @@ def _save_origin_pages(pages, original, left_out):
             candidate = combined.apply(original)
             previews = dict.fromkeys((p.name for p in plans), "retained")
 
-    def damaged(index, name, body, hot, embedded, plan, dropped, reasons, reading):
+    def damaged(index, name, body, hot, embedded, plan, dropped, reasons, reading, *_):
         """Whether the final bytes hold something no accepted page or original does."""
         try:
             dataset, manifest, _, captions = twice(
@@ -3738,14 +3867,14 @@ def _save_origin_pages(pages, original, left_out):
         candidate, plans, sibling_previews = original, [], {}
         previews = {}
         outcomes = [
-            (i, name, body, hot, emb, None, originsoftsave.changes(body, emb), {}, None)
-            for i, name, body, hot, emb, *_ in outcomes
+            (i, name, body, hot, emb, None, items, {}, None, items, mapping)
+            for i, name, body, hot, emb, *_, items, mapping in outcomes
         ]
     for body in pages:
         previews.setdefault(body["origin_source"].get("page"), "unchanged")
 
     not_saved, unwritten = [], []
-    for index, name, body, hot, embedded, plan, dropped, reasons, _ in outcomes:
+    for index, name, body, hot, embedded, plan, dropped, reasons, _, asked, mapping in outcomes:
         differences = []
         try:
             dataset, manifest, svg, captions = twice(
@@ -3758,22 +3887,29 @@ def _save_origin_pages(pages, original, left_out):
             _raise_origin_redraw_failure(exc, name)
             # The page itself cannot be reread: every change of it is unsaved.
             LOG.warning("Origin copy page cannot be compared", exc_info=True)
-            dropped = originsoftsave.changes(body, embedded)
+            dropped = asked
             differences = [originsoftsave.appearance()]
-        asked = originsoftsave.changes(body, embedded)
         if asked and set(asked) <= set(dropped):
             unwritten.append(name)
+
+        def numbered(gid, mapping=mapping):
+            return mapping.get(gid, gid) or f"shown:{gid}"
+
+        def now(item, numbered=numbered):
+            return ("style", numbered(item[1]), item[2]) if item[0] == "style" else item
+
         entries = originsoftsave.report(
             name,
-            dropped,
+            [now(item) for item in dropped],
             differences,
-            patches=body.get("patches", []),
-            reasons=reasons,
-            changed={(item[1], item[2]) for item in asked if item[0] == "style"},
+            patches=[{**p, "gid": numbered(p["gid"])} for p in body.get("patches", [])],
+            reasons={now(item): why for item, why in reasons.items()},
+            changed={(numbered(item[1]), item[2]) for item in asked if item[0] == "style"},
         )
-        # A setting of the chart itself (ring hole, bin width) is a change too.
-        model = (body.get("chart") or {}).get("model", embedded.model)
-        changed = bool(asked) or model != embedded.model
+        # The panel on screen names objects by the numbers it was shown with.
+        back = {numbered(old): old for old in mapping}
+        entries = [{**e, "gid": back.get(e["gid"], e["gid"])} for e in entries]
+        changed = bool(asked)
         # Nothing to report on a page without changes that writes nothing: an older
         # panel, or a view of data another page changed, only looks different.
         if not changed and (plan is None or not (plan.edits.records or plan.edits.slots)):
@@ -3884,6 +4020,9 @@ def api_origin_copy():
         for plan in plans:
             name = plan.name
             _assert_chart_source(plan.hot.path, plan.hot.source_sha256)
+        moved = [{"page": plan.name, **entry} for plan in plans for entry in plan.rounded]
+        if moved:
+            notes = {"not_saved": moved}
     # An unforeseen state inside the writer must not refuse the whole save either.
     except (*failures, KeyError, IndexError, TypeError, MemoryError) as exc:
         if isinstance(exc, originwrite.SharedRecordConflict):
@@ -4967,6 +5106,8 @@ class _ChartSnapshot:
     render_frame: dict | None = None
     #: Refinements missing from this archived drawing (chartlooks).
     former_looks: list = dataclasses.field(default_factory=list)
+    #: Which series, axes, legend or text each manifest element belongs to.
+    gid_roles: dict = dataclasses.field(default_factory=dict)
 
 
 def _read_chart_source(path: Path) -> bytes:
@@ -5230,6 +5371,7 @@ def _render_chart_snapshot(
         scaffold.get("composition"),
         (scaffold.get("manifest") or {}).get("render_frame"),
         list(scaffold.get("former_looks", ())),
+        dict(scaffold.get("gid_roles") or {}),
     )
 
 
@@ -5492,6 +5634,7 @@ def _serialize_figure(
     source_path_required: bool = True,
     figure_origin=None,
     saved_background_from: str | None = None,
+    session: tuple | None = None,
 ) -> Path | None:
     """让引擎按 `fmt` **直接序列化**一张图（matplotlib `savefig`，worker 侧）。
 
@@ -5522,6 +5665,7 @@ def _serialize_figure(
             if saved_background_from is not None
             else {}
         ),
+        **({"session": session} if session is not None else {}),
     )
     return rendered[0] if rendered is not None else None
 
@@ -5977,6 +6121,8 @@ def _serialize_figure_with_worker(
     execution_profile: str | None = None,
     transparent: bool = False,
     saved_background_from: str | None = None,
+    session: tuple | None = None,
+    responses: list | None = None,
 ) -> tuple[Path, object, str] | None:
     """`_serialize_figure` 的本体：多回 `(路径, worker-like, 脚本)`——候选后端的执行侧源解析器要拿
     worker 装配回执（`engine/receipt`），旧调用方只取路径。"""
@@ -5989,6 +6135,8 @@ def _serialize_figure_with_worker(
                 "Historical and current source selections conflict.", invalid=True
             )
         worker, stem, script = origin_session.worker, origin_session.stem, origin_session.script
+    elif session is not None:
+        worker, stem, script = session  # EPS 重放的一次性 worker（`_eps_replay_session`）
     elif include_svg or existing_only:
         existing = _existing_export_figure(
             rel_id,
@@ -6138,6 +6286,8 @@ def _serialize_figure_with_worker(
             done.add(rel_id)
     if resp is None:
         resp = dispatch(companion_args)
+    if responses is not None:
+        responses.append(resp)
     assert_expected_execution()
     if (
         "saved_background_from" in companion_args
@@ -6198,8 +6348,9 @@ def _serialize_figure_with_worker(
         try:
             if "svg_text_path" not in companion_args or info.get("path") != str(text_svg):
                 raise ValueError("no text variant acknowledged")
-            _normalize_worker_svg(text_svg, info)
-            _extend_text_svg_families(text_svg)
+            # 只为存档的那一次（保存排版）不在这里过闸：大图解析要几百毫秒，旁存件取用时才处理
+            if not snapshot_only:
+                _finish_text_svg(text_svg, info)
         except (ValueError, OSError, engine_exportreq.ExportRequestError):
             # 成品的文字版是可选的：缺了就用 path 版如实交（text_policy=outlines）
             text_svg.unlink(missing_ok=True)
@@ -6228,6 +6379,12 @@ def _supported_export_kwargs(worker, **wanted) -> dict:
     if any(p.kind is inspect.Parameter.VAR_KEYWORD for p in params.values()):
         return dict(wanted)
     return {k: v for k, v in wanted.items() if k in params}
+
+
+def _finish_text_svg(path: Path, expected: dict | None = None) -> None:
+    """文字版进成品前的处理：与别的 worker SVG 同一道闸（svgcheck），再补字体回退链。"""
+    _normalize_worker_svg(path, expected)
+    _extend_text_svg_families(path)
 
 
 def _extend_text_svg_families(path: Path) -> None:
@@ -6280,6 +6437,71 @@ def _execution_receipt(worker, script: str):
         grant=engine_workdir.grant_for(spec.project_root),
         binding=binding,
     )
+
+
+def _archive_with_live_text(saved, rel_id, overrides, dpi, out_dir, reference, artifact_source):
+    """存档只有轮廓版 SVG：给它补一份可编辑文字的成品（ADR 0144）。
+
+    先取存档时旁存的那一份（按轮廓版字节认，不需要活 Figure）；没有，才看活 Figure 是不是存档那一次
+    执行。PDF 与轮廓版仍用存档。回执相同只说明是同一次执行：带状态的刻度函数每画一遍都会变，所以补画时
+    还要求同批画出的轮廓版与存档那份是同一幅画，才附上文字版。补不成就原样退回存档，绝不为此重跑脚本或
+    让导出失败。"""
+    from .engine import svgtextstore
+    from .rendercore import sources as rc_sources
+
+    def with_text(data: bytes, path: Path):
+        text = rc_sources.FrozenSource(
+            dataclasses.replace(
+                saved.artifact,
+                kind="svg",
+                bytes_sha256=hashlib.sha256(data).hexdigest(),
+                size_bytes=len(data),
+            ),
+            path,
+            saved.receipt,
+        )
+        return dataclasses.replace(saved, svg_text=text)
+
+    try:
+        outline = saved.svg_representation()
+        archived = rc_sources.read_frozen(outline) if outline is not None else None
+        if archived is None or b"<text" in archived:
+            return saved  # R 图的存档本来就是可编辑文字，不用再画一遍
+        kept = svgtextstore.get(lambda: _svg_storage_root(require_project()), archived)
+        if kept is not None and out_dir is not None:
+            path = Path(out_dir) / f"kept-{uuid.uuid4().hex[:8]}.text.svg"
+            try:
+                path.write_bytes(kept)
+                _finish_text_svg(path)
+                return with_text(path.read_bytes(), path)
+            except (ValueError, OSError):  # 过不了成品那道闸 = 当没有
+                LOG.info("Kept text SVG of a Figure snapshot is unusable", exc_info=True)
+        rendered = _serialize_figure_with_worker(
+            rel_id,
+            overrides,
+            "pdf",
+            dpi,
+            None,
+            out_dir,
+            **_artifact_kwargs(artifact_source),
+            include_svg=True,
+            svg_text=True,
+            existing_only=True,
+            expect_receipt_id=reference["receiptId"],
+        )
+        if rendered is None:
+            return saved
+        redrawn = Path(rendered[0]).with_suffix(".svg")
+        text_path = Path(rendered[0]).with_suffix(".text.svg")
+        if not redrawn.is_file() or not text_path.is_file():
+            return saved
+        if not engine_artifactinspect.same_worker_svg(redrawn.read_bytes(), archived):
+            LOG.info("The live Figure no longer draws its saved snapshot; keeping outlines")
+            return saved
+        return with_text(text_path.read_bytes(), text_path)
+    except Exception:  # noqa: BLE001 — 存档本身已能交付；补文字版不成（含登记已不在、文件读不到）绝不连累这次导出
+        LOG.info("No live text SVG for the saved Figure snapshot", exc_info=True)
+        return saved
 
 
 def _transparent_from_archive(saved, rel_id: str, sink: list | None, out_dir: Path):
@@ -6386,6 +6608,10 @@ def _execution_source(
                     {"id": rel_id},
                 )
         if not snapshot_live:
+            if include_svg and with_text_svg and origin is None:
+                return _archive_with_live_text(
+                    saved, rel_id, overrides, dpi, out_dir, reference, artifact_source
+                )
             return saved
     if snapshot_live:
         existing_only = True
@@ -6582,13 +6808,28 @@ def _save_svg_snapshot(
         )
 
     try:
-        return save()
+        saved = save()
     except svgstore.SnapshotBudgetExceeded:
         # 项目里的导出快照满了：回收没有任何文档 / 版本引用的旧变体再试一次；
         # 引用扫不全就一个都不删，照旧报满（细则「项目配对存储与不可变 archive」）。
         if not _reclaim_svg_snapshots(root, incoming_bytes=len(pdf) + len(svg)):
             raise
-        return save()
+        saved = save()
+    _keep_svg_text(frozen, root, svg)
+    return saved
+
+
+def _keep_svg_text(frozen, root, outline: bytes) -> None:
+    """同一次绘制的文字版旁存一份（`engine/svgtextstore`）；存不下不影响存档。"""
+    from .engine import svgstore
+    from .rendercore.sources import read_frozen
+
+    try:
+        text = frozen.svg_text_representation()
+        if text is not None:
+            svgstore.keep_text(_svg_storage_root(root), outline, read_frozen(text))
+    except Exception:  # noqa: BLE001 — 文字版是附带品
+        LOG.info("Cannot keep the editable-text SVG of a Figure snapshot", exc_info=True)
 
 
 #: 正在冻结、尚未落盘的文档正文：同一次保存里前一个面板刚写下的引用还不在磁盘上，
@@ -7654,6 +7895,7 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                         [],
                         Path(temporary),
                         include_svg=True,
+                        with_text_svg=True,
                         snapshot_only=True,
                     )
                     saved = svgstore.load(
@@ -7738,6 +7980,7 @@ def _freeze_document_svg_sources_best_effort(document: dict) -> list[str]:
                         [],
                         Path(temporary),
                         include_svg=True,
+                        with_text_svg=True,
                         snapshot_only=True,
                         document_ref=document_ref,
                         **_artifact_kwargs(context),
@@ -8033,7 +8276,9 @@ def _export_produce_original_annotated(
         else:
             captured = execution_sources.get(src.figure_id)
             if (
-                (formats or disk_figure is not None)
+                formats
+                and disk_figure is None
+                and src.figure_snapshot is None
                 and captured is None
                 and disk_receipt_id is None
                 and Path(src.figure_id).suffix.lower() not in SVG_EXT
@@ -8043,7 +8288,7 @@ def _export_produce_original_annotated(
                     engine_exportjob.Produced(
                         format=engine_exportreq.FORMAT_EPS,
                         error_code="eps_needs_live_figure"
-                        if rerender_ids or disk_figure is not None
+                        if rerender_ids
                         else "eps_source_unverified",
                         error_params={"figure": src.figure_id},
                     )
@@ -8949,7 +9194,13 @@ def _export_produce_original(
         tmp = tmp_dir / f"out.{fmt}"
         try:
             if fmt == engine_exportreq.FORMAT_EPS:
-                if execution_receipt_id is None and _has_runnable_script(src.figure_id):
+                if (
+                    execution_receipt_id is None
+                    # 有原件或保存版本可对照的，交给下面重放核对
+                    and disk_figure is None
+                    and src.figure_snapshot is None
+                    and _has_runnable_script(src.figure_id)
+                ):
                     produced.append(
                         engine_exportjob.Produced(
                             format=fmt,
@@ -9062,7 +9313,11 @@ def _export_produce_original(
                         else _honoured_background(req, fmt),
                     )
                 )
-        except (engine_exportreq.ExportRequestError, engine_artifactcontext.ArtifactContextError):
+        except (
+            engine_exportreq.ExportRequestError,
+            engine_artifactcontext.ArtifactContextError,
+            engine_exportjob.Cancelled,
+        ):
             raise
         except Exception as exc:  # noqa: BLE001
             LOG.warning("原图导出 %s 失败: %s", fmt, exc)
@@ -9188,7 +9443,7 @@ def _disk_eps_execution_id(rel_id, artifact_sources):
     return _execution_receipt(worker, script).receipt_id
 
 
-def _verify_disk_figure(frozen, dpi, tmp_dir, artifact_source, receipt_id):
+def _verify_disk_figure(frozen, dpi, tmp_dir, artifact_source, receipt_id, *, session=None):
     """Only a Figure reproducing the selected original can supply EPS or a transparent redraw.
 
     Compare the full, uncropped source before applying any panel transforms.
@@ -9219,6 +9474,7 @@ def _verify_disk_figure(frozen, dpi, tmp_dir, artifact_source, receipt_id):
         saved_background_from=kind,
         expect_receipt_id=receipt_id,
         **_artifact_kwargs(artifact_source),
+        **({"session": session} if session is not None else {}),
     )
     if candidate is None:
         raise FigureIdentityChanged(rel_id)
@@ -9255,6 +9511,8 @@ def _produce_original_eps(
     expect_receipt_id: str | None = None,
     figure_origin=None,
     disk_figure=None,
+    svg_witness: bytes | None = None,
+    live_pinned: bool = False,
 ):
     """`scope=original` 的 EPS：由 worker 的 matplotlib 直接序列化（ADR 0046）。
 
@@ -9262,63 +9520,92 @@ def _produce_original_eps(
     脚本（或它是 runtime 素材）。没有就如实报 `eps_needs_script`，别的格式照常
     交付。尺寸事实从 EPS 自己的 `%%BoundingBox` 读（`engine/epsfile`），不拿
     请求里的 mm 数冒充测量值。
+
+    活 Figure 不在（或已不是要的那一次执行）时，只要手里有能对照的依据——保存版本
+    （`figure_snapshot`）、磁盘原件（`disk_figure`）或字节绑定的存档 SVG（`svg_witness`）——
+    就另起一次性 worker 重放并核对，同一幅画才出 EPS（`_replay_original_eps`）。
+
+    例外：作业开头已经锁定了那一次执行的活 Figure（`live_pinned`；磁盘原件凡带 `expect_receipt_id`
+    的都是），途中它被换掉（重跑、脚本登记消失）就如实失败，不另跑一遍顶上。
     """
     if src.figure_snapshot is not None:
         existing_only = True
         expect_receipt_id = src.figure_snapshot["receiptId"]
+    elif disk_figure is not None and expect_receipt_id is not None:
+        live_pinned = True
+    failure = {"figure": src.figure_id}
     try:
-        if disk_figure is not None:
-            if expect_receipt_id is None:
-                return engine_exportjob.Produced(
-                    format=engine_exportreq.FORMAT_EPS,
-                    error_code="eps_needs_script",
-                    error_params={"figure": src.figure_id},
-                )
-            _verify_disk_figure(disk_figure, dpi, tmp_dir, artifact_source, expect_receipt_id)
-        path = _serialize_figure(
-            src.figure_id,
-            src.overrides,
-            "eps",
-            dpi,
-            job.warnings,
-            tmp_dir,
-            **_artifact_kwargs(artifact_source),
-            **(
-                {"saved_background_from": disk_figure.artifact.kind}
-                if disk_figure is not None
-                else {}
-            ),
-            **({"existing_only": True} if existing_only else {}),
-            **({"expect_receipt_id": expect_receipt_id} if expect_receipt_id else {}),
-            **({"figure_origin": figure_origin} if figure_origin is not None else {}),
-        )
+        path = None
+        if disk_figure is None or expect_receipt_id is not None:
+            if disk_figure is not None:
+                _verify_disk_figure(disk_figure, dpi, tmp_dir, artifact_source, expect_receipt_id)
+            path = _serialize_figure(
+                src.figure_id,
+                src.overrides,
+                "eps",
+                dpi,
+                job.warnings,
+                tmp_dir,
+                **_artifact_kwargs(artifact_source),
+                **(
+                    {"saved_background_from": disk_figure.artifact.kind}
+                    if disk_figure is not None
+                    else {}
+                ),
+                **({"existing_only": True} if existing_only else {}),
+                **({"expect_receipt_id": expect_receipt_id} if expect_receipt_id else {}),
+                **({"figure_origin": figure_origin} if figure_origin is not None else {}),
+            )
     except engine_pool.WorkerError as exc:
         if exc.code != engine_figcapture.EpsBackgroundUnsupported.code:
             raise
         return engine_exportjob.Produced(
             format=engine_exportreq.FORMAT_EPS,
             error_code="eps_background_unsupported",
-            error_params={"figure": src.figure_id},
+            error_params=failure,
         )
     except (FigureIdentityChanged, NotFound) as exc:
         if isinstance(exc, NotFound) and disk_figure is None:
             raise
         # The disk image has already been captured. A vanished script can
         # invalidate EPS, but cannot invalidate the other formats.
-        return engine_exportjob.Produced(
+        result = engine_exportjob.Produced(
             format=engine_exportreq.FORMAT_EPS,
             error_code="eps_source_unverified",
-            error_params={"figure": src.figure_id},
+            error_params=failure,
         )
-    if path is None or not path.is_file():
+        if live_pinned:
+            return result
+    else:
+        if path is not None and path.is_file():
+            return _original_eps_result(path, disk_figure)
         # `existing_only` 下 `None` 有两种成因：没有脚本，或脚本在但没有活 Figure（冷 worker）。
         # 后者不是「没有脚本」——文案要让用户知道先打开这张图（A3b）
-        cold = existing_only and _has_runnable_script(src.figure_id)
-        return engine_exportjob.Produced(
+        cold = (existing_only or disk_figure is not None) and _has_runnable_script(src.figure_id)
+        result = engine_exportjob.Produced(
             format=engine_exportreq.FORMAT_EPS,
             error_code="eps_needs_live_figure" if cold else "eps_needs_script",
-            error_params={"figure": src.figure_id},
+            error_params=failure,
         )
+    has_witness = (
+        src.figure_snapshot is not None or disk_figure is not None or svg_witness is not None
+    )
+    if figure_origin is None and has_witness and result.error_code != "eps_needs_script":
+        replayed = _replay_original_eps(
+            job,
+            src,
+            dpi,
+            tmp_dir,
+            artifact_source=artifact_source,
+            disk_figure=disk_figure,
+            svg_witness=svg_witness,
+        )
+        if replayed is not None:
+            return replayed
+    return result
+
+
+def _original_eps_result(path: Path, disk_figure=None):
     bbox = engine_epsfile.bounding_box_pt(path)
     return engine_exportjob.Produced(
         format=engine_exportreq.FORMAT_EPS,
@@ -9332,6 +9619,223 @@ def _produce_original_eps(
         if disk_figure is not None
         else None,
     )
+
+
+#: EPS 重放同一时刻只起一个：多张图逐张起、逐张导，不随图数堆解释器。
+_EPS_REPLAY_LOCK = threading.Lock()
+
+
+def _eps_replay_may_run(root: str, script: str, asset_ids: list[str]) -> bool:
+    """EPS 重放能不能替用户跑这个脚本——两条分支（runtime 素材 / 磁盘原件）同一道检查。
+
+    只跑 safe 档的 Python：`.r` 不交给 Python worker；描述符记着 native 的图（用户自己终端里画的，
+    ADR 0021；与渲染路由同一个出处 `enginesession.profile_of`）绝不替用户执行；源码样式事务待恢复时不跑。
+    """
+    return (
+        Path(script).suffix.lower() != ".r"
+        and all(
+            engine_enginesession.profile_of(root, asset_id) == engine_enginesession.PROFILE_SAFE
+            for asset_id in asset_ids
+        )
+        and not engine_scriptstyle.pending(Path(root), script)
+    )
+
+
+@contextlib.contextmanager
+def _eps_replay_session(job, rel_id: str, artifact_source=None):
+    """给 EPS 起一个**一次性** worker 跑一遍脚本，回 `(worker, stem, script)`；不该跑的回 `None`。
+
+    解释器、沙盒、运行配置与进图时的 safe 渲染同一套（`_resolve_engine_worker` 的判据）；native
+    图是用户自己终端里的进程（ADR 0021），这里绝不替它执行。一次性 worker 不进池、不登记执行账本：
+    不挤掉用户开着的图，也不让别的面板保存的版本失效。作业取消时当场硬杀。
+    """
+    root = str(require_project())
+    runtime = engine_runtimeasset.is_runtime_id(rel_id)
+    if runtime:
+        info = _resolve_runtime_asset(rel_id)
+        stem = info["stem"] if info is not None else ""
+    else:
+        stem, info = _disk_panel(safe_resolve(rel_id))
+    if info is None:
+        yield None
+        return
+    run = None if runtime else _disk_panel_run(info["script"])
+    # 磁盘原件自己没有档位记录：看同一张图（脚本 + stem，含当前运行配置那份）的物化描述符
+    asset_ids = (
+        [rel_id]
+        if runtime
+        else [
+            engine_figcapture.runtime_asset_id(info["script"], stem, config)
+            for config in ("", run.config_id if run is not None else "")
+        ]
+    )
+    if not _eps_replay_may_run(root, info["script"], asset_ids):
+        yield None
+        return
+    if runtime:
+        run = engine_runtimeasset.run_selection(root, info)
+    while not _EPS_REPLAY_LOCK.acquire(timeout=0.2):
+        job.check_cancelled()
+    try:
+        job.check_cancelled()
+        worker = engine_pool.one_shot(
+            info["script"],
+            root,
+            info["entry"],
+            **({"run": run} if run is not None else {}),
+            **_artifact_kwargs(artifact_source),
+        )
+        done = threading.Event()
+
+        def kill_on_cancel():
+            # 不在第一次强杀后收手：控制面正在重开会话时那一次只杀得到旧的，直到重放结束前持续补杀
+            while not done.wait(0.2):
+                if job.cancelled:
+                    worker.force_kill()
+
+        watcher = threading.Thread(target=kill_on_cancel, daemon=True)
+        try:
+            watcher.start()
+            worker.ensure_built()
+            _admit_artifact(worker, stem, artifact_source)
+            yield worker, stem, str(info["script"])
+        finally:
+            done.set()
+            engine_pool.discard(worker)
+    finally:
+        _EPS_REPLAY_LOCK.release()
+
+
+def _replay_original_eps(
+    job, src, dpi: int, tmp_dir: Path, *, artifact_source, disk_figure, svg_witness
+):
+    """重放脚本 + 存档的修改，核对是同一幅画之后出 EPS。
+
+    核对沿用现成的判据：保存版本走归档出处冷回放那一道（`_verify_replayed_figure_pair`），磁盘原件走
+    `_verify_disk_figure`，SVG 素材比抹平日期 / 随机 id 后的摘要。回 `None` = 没法起（或不该起），
+    调用方保留原来的失败原因；画出来不一样回 `eps_source_unverified`。只影响 EPS 这一项。
+    """
+    from .rendercore import sources as rc_sources, svgcheck
+
+    failure = {"figure": src.figure_id}
+    mismatch = engine_exportjob.Produced(
+        format=engine_exportreq.FORMAT_EPS,
+        error_code="eps_source_unverified",
+        error_params=failure,
+    )
+    work = Path(tmp_dir) / f"eps-replay-{uuid.uuid4().hex[:8]}"
+    work.mkdir(parents=True)
+    try:
+        record = None
+        if src.figure_snapshot is not None:
+            # 依据先读到手再决定要不要跑脚本：保存版本读不出 / 不是 safe 档画的，就不跑
+            saved = _load_svg_snapshot(
+                src.figure_id,
+                src.overrides,
+                work,
+                reference=src.figure_snapshot,
+                **_png_redraw_binding(artifact_source),
+            )
+            if saved is None or saved.receipt.get("profile") != engine_enginesession.PROFILE_SAFE:
+                return None
+            record = {
+                "pdf": rc_sources.read_frozen(saved),
+                "svg": rc_sources.read_frozen(saved.svg_representation()),
+            }
+        with _eps_replay_session(job, src.figure_id, artifact_source) as session:
+            if session is None:
+                return None
+            receipt_id = _execution_receipt(session[0], session[2]).receipt_id
+            responses: list = []
+
+            def paired_draw() -> Path:
+                return _serialize_figure_with_worker(
+                    src.figure_id,
+                    src.overrides,
+                    "pdf",
+                    engine_exportreq.PPI_DEFAULT,
+                    None,
+                    work,
+                    **_artifact_kwargs(artifact_source),
+                    include_svg=True,
+                    snapshot_only=True,
+                    existing_only=True,
+                    expect_receipt_id=receipt_id,
+                    session=session,
+                    responses=responses,
+                )[0]
+
+            if record is not None or svg_witness is not None:
+                pdf = Path(paired_draw())
+                svg = pdf.with_suffix(".svg")
+                if record is not None:
+                    _verify_replayed_figure_pair(
+                        SimpleNamespace(path=pdf, svg=SimpleNamespace(path=svg)), record
+                    )
+                elif svgcheck.canonical_digest(svg.read_bytes()) != svgcheck.canonical_digest(
+                    svg_witness
+                ):
+                    return mismatch
+            else:
+                _verify_disk_figure(
+                    disk_figure, dpi, work, artifact_source, receipt_id, session=session
+                )
+                # 磁盘原件的核对不带存档修改，回调资格另用带修改的一次绘制取
+                svg = Path(paired_draw()).with_suffix(".svg")
+            # 写进 EPS 的是**另一次**绘制：只算值的用户回调（刻度 formatter / locator）有状态或认输出格式时，
+            # 核对那次对得上也不代表 EPS 里一样。按独立多次绘制的完整阻断（`svg_strict_blocker`）拒掉
+            reply = responses[-1]
+            if reply.get("svg_strict_blocker"):
+                return mismatch
+            # 只有明确通过才放行：SVG 那一路失败或回应里没有配对字段时 `svg_strict_blocker` 也不在，
+            # 那是「没查成」，不是「查过没问题」
+            if not (
+                (reply.get("svg") or {}).get("path") == str(svg)
+                and not reply.get("svg_error")
+                and reply.get("svg_pairing")
+                and svg.is_file()
+            ):
+                return None
+            job.check_cancelled()
+            path = _serialize_figure(
+                src.figure_id,
+                src.overrides,
+                "eps",
+                dpi,
+                job.warnings,
+                work,
+                **_artifact_kwargs(artifact_source),
+                existing_only=True,
+                expect_receipt_id=receipt_id,
+                session=session,
+                **(
+                    {"saved_background_from": disk_figure.artifact.kind}
+                    if disk_figure is not None
+                    else {}
+                ),
+            )
+        if path is None or not path.is_file():
+            return None
+        return _original_eps_result(path, disk_figure)
+    except (FigureIdentityChanged, _FigureOriginError) as exc:
+        LOG.info("EPS replay does not reproduce the saved Figure: %s", exc)
+        return mismatch
+    except engine_exportjob.Cancelled:
+        raise
+    except engine_pool.WorkerError as exc:
+        job.check_cancelled()  # 取消时硬杀出来的错误不是这张图的错
+        if exc.code == engine_figcapture.EpsBackgroundUnsupported.code:
+            return engine_exportjob.Produced(
+                format=engine_exportreq.FORMAT_EPS,
+                error_code="eps_background_unsupported",
+                error_params=failure,
+            )
+        LOG.warning("EPS replay failed: %s: %s", src.figure_id, exc)
+        return None
+    except Exception as exc:  # noqa: BLE001 — 重放起不来只能让 EPS 这一项失败，不连累别的格式
+        job.check_cancelled()
+        LOG.warning("EPS replay failed: %s: %s", src.figure_id, exc)
+        return None
 
 
 #: 这一遍导出是不是「位图用的透明那一遍」（QA 1207 P1-5）：真的在脚本里把 figure / axes 底色去掉再出中间 PDF。
@@ -9512,8 +10016,10 @@ def _has_runnable_script(rel_id: str) -> bool:
     return _disk_panel_rel(rel_id)[1] is not None
 
 
-def _svg_asset_binding(src, tmp_dir: Path) -> tuple[str, str] | None:
-    """SVG 素材的活 Figure 是否被证明出自这份文件的字节：是则回 `(被绑定的 sha256, 绑定时那次执行的回执 id)`，否则 `None`。
+def _svg_asset_binding(src, tmp_dir: Path) -> tuple[str, str, bytes | None] | None:
+    """SVG 素材的活 Figure 是否被证明出自这份文件的字节：是则回
+    `(被绑定的 sha256, 绑定时那次执行的回执 id, 那次执行归档的 SVG)`，否则 `None`。
+    归档 SVG 只在 safe 档画的时候带（没有活 Figure 时据它重放核对）。
 
     回执 id 钉的是「哪一次 build 的活 Figure」：之后拿到 worker 要再核它（`expect_receipt_id`），
     期间重跑过就不能把新 Figure 画的 EPS 挂上旧绑定的基准。
@@ -9530,21 +10036,30 @@ def _svg_asset_binding(src, tmp_dir: Path) -> tuple[str, str] | None:
     if saved is None or not saved.svg_source_sha256:
         return None
     receipt_id = (saved.receipt or {}).get("receipt_id")
-    return (saved.svg_source_sha256, receipt_id) if receipt_id else None
+    if not receipt_id:
+        return None
+    archived = None
+    if saved.svg is not None and saved.receipt.get("profile") == engine_enginesession.PROFILE_SAFE:
+        archived = rc_sources.read_frozen(saved.svg)  # 静态 SVG 源另带的那份归档配对
+    return saved.svg_source_sha256, receipt_id, archived
 
 
 def _produce_svg_asset_eps(job, src, dpi: int, tmp_dir: Path, *, artifact_source=None):
     """SVG 素材（原图范围、无编辑）的 EPS：只在活 Figure 被证明出自这份文件时才给。
 
     顺序：没有脚本 → `eps_needs_script`；有脚本但无字节绑定的证明 → `eps_source_unverified`
-    （**不碰 worker、不重跑脚本**）；有证明但没有活 Figure → `eps_needs_live_figure`（`existing_only`，
-    同样不启动 worker）。给出的 EPS 带 `redraw` 基准，由 `enforce_one_basis` 与 SVG 的基准对质。
+    （**不碰 worker、不重跑脚本**）；有证明但没有活 Figure → 重放并核对与归档 SVG 是同一幅画
+    （`_replay_original_eps`）。给出的 EPS 带 `redraw` 基准，由 `enforce_one_basis` 与 SVG 的基准对质。
     """
     failure = {"figure": src.figure_id}
     if not _has_runnable_script(src.figure_id):
         return engine_exportjob.Produced(
             format=engine_exportreq.FORMAT_EPS, error_code="eps_needs_script", error_params=failure
         )
+    # 绑定核对之前先记下此刻的活执行：它就是绑定的那一次时，途中被换掉不许另跑一遍顶上
+    live_at_start = _disk_eps_execution_id(
+        src.figure_id, {src.figure_id: artifact_source} if artifact_source is not None else {}
+    )
     bound = _svg_asset_binding(src, tmp_dir)
     if bound is None:
         return engine_exportjob.Produced(
@@ -9552,7 +10067,7 @@ def _produce_svg_asset_eps(job, src, dpi: int, tmp_dir: Path, *, artifact_source
             error_code="eps_source_unverified",
             error_params=failure,
         )
-    bound_sha, bound_receipt_id = bound
+    bound_sha, bound_receipt_id, archived_svg = bound
     try:
         result = _produce_original_eps(
             job,
@@ -9562,6 +10077,8 @@ def _produce_svg_asset_eps(job, src, dpi: int, tmp_dir: Path, *, artifact_source
             artifact_source=artifact_source,
             existing_only=True,
             expect_receipt_id=bound_receipt_id,
+            svg_witness=archived_svg,
+            live_pinned=live_at_start == bound_receipt_id,
         )
     except FigureIdentityChanged:
         # 绑定核过之后又重跑了：现在的活 Figure 没被证明出自这份文件，不挂旧基准
@@ -13462,6 +13979,16 @@ def api_license_account():
 def api_license_usage():
     """Pro 页的内置 AI 用量比例：包一层 infra `/v1/ai/usage`，失败静默 `{agent_used: null}`。入口没开 404。"""
     return _license_result(engine_license.ai_usage)
+
+
+@app.post("/api/online-content/pro-list")
+def api_online_content_pro_list():
+    """Pro 页的功能列表（线上内容，`engine/onlinecontent.py`）：`{items}`，null = 用内置的。`refresh` 才联网，永不报错。"""
+    body = _review_body()
+    locale = body.get("locale") if isinstance(body.get("locale"), str) else None
+    if body.get("refresh") is True:
+        engine_onlinecontent.refresh(locale)
+    return jsonify({"items": engine_onlinecontent.pro_list(locale)})
 
 
 @app.post("/api/license/plate-name")
@@ -18674,7 +19201,7 @@ def api_pro_quick_layout_plan():
             state["worker"], state["stem"] = wk, st
             if resp.get("warnings"):
                 state["clean"] = False
-            return resp
+            return {**resp, "svg_path": str(wk.svg_path(st))}
 
         states.append(state)
         panels.append(
@@ -18717,7 +19244,7 @@ def api_pro_quick_layout_plan():
     try:
         if len(panels) == 1:
             # 作用范围里只有一张可排的图：同一个按钮做「图内排版」（ADR 0199 §十二）。
-            # 它有没有 ≥ 2 个主坐标轴要先渲出 B0 才知道（前端此刻不一定有精确 manifest），不够就回 too_few
+            # 先渲出 B0 再区分单主轴与组图，没有可排的主轴才回 too_few。
             out = engine_quicklayout.plan_figure(
                 panels[0],
                 fixed=fixed,
@@ -21744,7 +22271,8 @@ class _AgentLayoutHost:
             return None
 
         def render(patches: list) -> dict:
-            return worker.override(stem, patches, None)
+            resp = worker.override(stem, patches, None)
+            return {**resp, "svg_path": str(worker.svg_path(stem))}
 
         return fid, render
 
@@ -23124,6 +23652,11 @@ def _compare_manifests(hot: dict, fresh: dict) -> tuple[list[dict], int]:
     for gid in common:
         for field, n in (("bbox", 4), ("anchor", 2)):
             a, b = hot_els[gid].get(field), fresh_els[gid].get(field)
+            # 底面标题按中点摆放，锚点只是随行数算出的参照点；画在哪由 bbox 与像素门核对。
+            if field == "anchor" and all(
+                el.get("anchor_follows_lines") for el in (hot_els[gid], fresh_els[gid])
+            ):
+                continue
             if a is None and b is None:
                 continue
             va, vb = _vec(a, n), _vec(b, n)

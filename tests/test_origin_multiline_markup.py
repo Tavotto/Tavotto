@@ -466,7 +466,7 @@ def _script_svg():
 def test_an_origin_drawing_leaves_no_mark_on_script_figures(monkeypatch):
     """同一进程里先后画脚本图与 Origin 图，谁先谁后都不改对方；中途失败也还原。"""
     import matplotlib
-    from matplotlib import _mathtext, mathtext
+    from matplotlib import _mathtext, font_manager, mathtext
 
     _, chart, *_ = originchart.import_page(
         MARKUP.read_bytes(), {"tavotto": "t", "matplotlib": "t", "numpy": "t"}, page="Under"
@@ -487,8 +487,11 @@ def test_an_origin_drawing_leaves_no_mark_on_script_figures(monkeypatch):
     assert draw() == drawn  # 脚本图先进了缓存，Origin 图仍按自己的量法
     with svgchart._measured_xheight(model):
         inside = _script_svg()  # 同一段公式在替换期间进缓存
-    # 旧版 matplotlib 上两种量法确实不同，下面那句才有意义
-    assert (inside == script) == (matplotlib.__version_info__[:2] >= (3, 11))
+    # 旧版 matplotlib 上两种量法确实不同，下面那句才有意义；没装 Arial 的机器换成别的字体，
+    # 字体没有 PCLT 表时两种量法本来就一样
+    font = font_manager.get_font(font_manager.findfont("Arial"))
+    same = matplotlib.__version_info__[:2] >= (3, 11) or font.get_sfnt_table("pclt") is None
+    assert (inside == script) == same
     if inside != script:  # 替换期间量出来的缓存不留给后面的图
         assert mathtext.MathTextParser._parse_cached.cache_info().currsize == 0
     assert _script_svg() == script

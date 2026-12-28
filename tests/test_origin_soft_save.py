@@ -614,3 +614,222 @@ def test_a_waterfall_note_that_cannot_move_is_listed_and_the_rest_saved(project)
     assert ("fig.texts_1", "pos_frac") in _missed(result)
     assert ("axes_0.xlabel", "color") not in _missed(result)
     _assert_nothing_silent(client, result, hot, patches)
+
+
+LAYER_EDITS = {
+    "move": ("position", [0.0838, 0.1149, 0.8723, 0.7228]),
+    "resize": ("position", [0.0638, 0.0949, 0.8287, 0.6867]),
+    "move_resize": ("position", [0.0838, 0.1149, 0.8287, 0.6867]),
+    "xlim": ("xlim", [1000.0, 6000.0]),
+    "xlim_reversed": ("xlim", [5500.0, 1250.0]),
+    "ylim": ("ylim", [0.5, 1.5]),
+    "ylim_reversed": ("ylim", [1.3, 0.61]),
+}
+
+
+def _changed_histogram(client, change="move_resize"):
+    """Save BoxHist with its layer changed, accepting the native grid if asked."""
+    raw = (FIXTURES / "originlab/BoxHist.opju").read_bytes()
+    page = _page(client, raw, "BoxHist.opju", page="Graph2")
+    body, hot = _shown(client, page, [_patch("axes_0", *LAYER_EDITS[change])])
+    response = client.post("/api/assets/origin-copy", json=body)
+    if response.status_code == 409:
+        assert response.get_json()["code"] == "origin_copy_viewport", response.get_json()
+        suggested = {p["gid"]: p for p in response.get_json()["params"]["patches"]}
+        page = {**page, "patches": [p for p in body["patches"] if p["gid"] not in suggested]}
+        body, hot = _shown(client, page, suggested.values())
+        response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    return response.get_json(), hot
+
+
+def _places(manifest):
+    return {e["gid"]: e["bbox"] for e in manifest["elements"] if e["gid"].startswith("fig.texts_")}
+
+
+@pytest.mark.parametrize("change", list(LAYER_EDITS))
+def test_notes_on_the_scale_follow_a_changed_layer(project, change):
+    """百分位标签随图层和坐标范围走，其余文字原样：副本与画布一致，清单为空。"""
+    client, _ = project
+    result, hot = _changed_histogram(client, change)
+    assert "not_saved" not in result, result["not_saved"]
+    _, cold = _reopen(client, read_origin_copy(result), page="Graph2")
+    shown, saved = _places(hot["manifest"]), _places(cold["manifest"])
+    for gid in shown:
+        assert saved[gid] == pytest.approx(shown[gid], abs=1e-4), gid
+
+
+def test_a_note_left_behind_is_the_only_object_listed(project, monkeypatch):
+    """反例：人为让一个标签不跟着走，清单恰好列它一项。"""
+    client, _ = project
+    follow, left_behind = originwrite._follow_layer, []
+
+    def all_but_one(record, *args, **kwargs):
+        box = bytes(originwrite.sparse(record, 0, 11)[3:11])
+        left_behind[1:] = []
+        if not left_behind:
+            left_behind.append(box)
+        if box != left_behind[0]:
+            follow(record, *args, **kwargs)
+
+    monkeypatch.setattr(originwrite, "_follow_layer", all_but_one)
+    result, _ = _changed_histogram(client)
+    assert left_behind
+    missed = _missed(result)
+    assert len(missed) == 1, missed
+    ((gid, prop),) = missed
+    assert gid.startswith("fig.texts_") and prop == "geometry"
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "box", "listed"),
+    [
+        # A coarse page: the right edge lands 0.67 pt from where it was asked for.
+        ("PStackedBarMap", "Graph2", [0.1854, 0.1561, 0.5499, 0.7569], True),
+        ("gradSunburst", "Graph1", [0.0911, 0.0692, 0.7886, 0.845], False),
+    ],
+)
+def test_a_plot_area_rounded_by_more_than_a_quarter_point_is_named(
+    project, name, page, box, listed
+):
+    client, _ = project
+    raw = (FIXTURES / f"originlab/{name}.opju").read_bytes()
+    shown = _page(client, raw, f"{name}.opju", page=page)
+    body, _ = _shown(client, shown, [_patch("axes_0", "position", box)])
+    result = _save(client, body)
+    assert "nothing_written" not in result
+    assert _missed(result) == ({("axes_0", "position")} if listed else set())
+
+
+@pytest.mark.parametrize("moved", [False, True])
+def test_clip_names_alone_do_not_make_an_object_look_redrawn(moved):
+    def svg(name, width):
+        return (
+            f'<svg xmlns="http://www.w3.org/2000/svg"><clipPath id="{name}">'
+            f'<rect x="0" width="{width}"/></clipPath>'
+            f'<g id="bar"><path d="M0 0" clip-path="url(#{name})"/></g></svg>'
+        )
+
+    manifest = {"elements": [{"gid": "bar"}]}
+    found = originsoftsave.redrawn(manifest, svg("p01", 5), svg("p02", 6 if moved else 5))
+    assert [entry["gid"] for entry in found] == (["bar"] if moved else [])
+
+
+# The stored box gives the gap and the inset in whole units. A new font size
+# splits them a little differently, which is not a change that was lost.
+@pytest.mark.parametrize("size", [21, 23, 48])
+def test_a_new_legend_font_size_is_written_into_a_row_box(project, size):
+    client, _ = project
+    raw = (FIXTURES / "originlab/ErrorRectangle.opju").read_bytes()
+    panel = _page(client, raw, "ErrorRectangle.opju", page="Graph2")
+    body, _ = _shown(client, panel, [_patch("axes_0.legend", "fontsize", size)])
+    result = _save(client, body)
+    assert not result.get("nothing_written")
+    assert ("axes_0.legend", "fontsize") not in _missed(result)
+    _, cold = _reopen(client, read_origin_copy(result), page="Graph2")
+    assert _values(cold["manifest"])["axes_0.legend", "fontsize"] == size
+
+
+@pytest.mark.parametrize(
+    "name, page, gid",
+    [
+        ("iris.opju", "", "axes_0.xlabel"),
+        ("originlab/waterfallcolorfill.opju", "Graph1", "fig.texts_1"),
+    ],
+)
+def test_a_title_box_with_the_default_edge_is_written(project, name, page, gid):
+    # A black edge of no width paints nothing, and reads back as no edge.
+    client, _ = project
+    query = {"page": page} if page else {}
+    panel = _page(client, (FIXTURES / name).read_bytes(), name.split("/")[-1], **query)
+    edits = [_patch(gid, "bbox_visible", True), _patch(gid, "bbox_facecolor", "#ffcc00")]
+    body, hot = _shown(client, panel, edits)
+    assert _values(hot["manifest"])[gid, "bbox_edgecolor"] == "#000000"
+    result = _save(client, body)
+    assert "not_saved" not in result and not result.get("nothing_written")
+    values = _values(_reopen(client, read_origin_copy(result), **query)[1]["manifest"])
+    assert values[gid, "bbox_visible"] is True
+    assert values[gid, "bbox_facecolor"] == "#ffcc00"
+    assert values[gid, "bbox_linewidth"] == 0
+
+
+def test_an_edge_that_is_painted_is_still_compared():
+    from tavotto.engine import originwrite
+
+    box = {"bbox_visible": True, "bbox_edgecolor": "#000000", "bbox_linewidth": 1.0}
+    other = {**box, "bbox_edgecolor": "#ff0000"}
+    assert originwrite.compared_values("a", box) != originwrite.compared_values("a", other)
+    thin = [{**value, "bbox_linewidth": 0.0} for value in (box, other)]
+    assert originwrite.compared_values("a", thin[0]) == originwrite.compared_values("a", thin[1])
+
+
+@pytest.mark.parametrize(
+    "name, gid, want",
+    [
+        # The file keeps the spacing as lengths, so it reads back as another share.
+        ("originlab/DistBoxData.opju", "axes_1.legend", 19),
+        # A ring of swatches: the spacing is read from the box, and the text size
+        # is a whole size the layer scales. Both are offered before saving.
+        ("originlab/gcirbar.opju", "axes_0.legend", 17),
+        ("originlab/gcirbar.opju", "axes_0.legend", 34.88),
+        ("originlab/gradSunburst.opju", "axes_0.legend", 18.6),
+    ],
+)
+def test_the_offered_legend_size_is_one_that_is_written(project, name, gid, want):
+    client, _ = project
+    query = {"page": "Graph1"}
+    panel = _page(client, (FIXTURES / name).read_bytes(), name.split("/")[-1], **query)
+    edits = [_patch(gid, "fontsize", want)]
+    for _ in range(3):
+        body, _hot = _shown(client, panel, edits)
+        response = client.post("/api/assets/origin-copy", json=body)
+        if response.status_code != 409:
+            break
+        offer = response.get_json()["params"]["patches"]
+        offered = {(p["gid"], p["prop"]) for p in offer}
+        edits = [p for p in edits if (p["gid"], p["prop"]) not in offered] + offer
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert "not_saved" not in result and not result.get("nothing_written")
+    values = _values(_reopen(client, read_origin_copy(result), **query)[1]["manifest"])
+    size = next(p["value"] for p in edits if (p["gid"], p["prop"]) == (gid, "fontsize"))
+    assert values[gid, "fontsize"] == pytest.approx(size)
+
+
+@pytest.mark.parametrize("page", ["N00", "N01"])
+def test_an_offered_size_ends_in_a_copy_once_accepted(project, page):
+    # At the offered size N01's key name may or may not wrap, so the value cannot
+    # be written there: accepting it still saves the copy and lists the size.
+    client, _ = project
+    raw = (FIXTURES / "refused/key-names.opju").read_bytes()
+    panel = _page(client, raw, "key-names.opju", page=page)
+    legend = ("axes_0.legend", "fontsize")
+    body, _hot = _shown(client, panel, [_patch(*legend, 30.52)])
+    response = client.post("/api/assets/origin-copy", json=body)
+    asked = 0
+    while response.status_code == 409 and asked < 4:
+        asked += 1
+        offer = {(p["gid"], p["prop"]): p for p in response.get_json()["params"]["patches"]}
+        kept = [p for p in body["patches"] if (p["gid"], p["prop"]) not in offer]
+        body, _hot = _shown(client, panel, [*kept, *offer.values()])
+        response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 201, response.get_json()
+    assert (legend in _missed(response.get_json())) is (page == "N01")
+
+
+@pytest.mark.parametrize("size", [12, 28])
+def test_a_legend_in_a_box_of_an_unapplied_scale_takes_a_new_size(project, size):
+    # Only the box's top left corner is read, so it moves to keep the drawn key.
+    client, _ = project
+    raw = (FIXTURES / "originlab/Delaunay.opju").read_bytes()
+    panel = _page(client, raw, "Delaunay.opju", page="Graph2")
+    body, hot = _shown(client, panel, [_patch("axes_0.legend", "fontsize", size)])
+    result = _save(client, body)
+    assert "not_saved" not in result and not result.get("nothing_written")
+    cold = _reopen(client, read_origin_copy(result), page="Graph2")[1]["manifest"]
+
+    def box(manifest):
+        return next(e["bbox"] for e in manifest["elements"] if e["gid"] == "axes_0.legend")
+
+    assert _values(cold)["axes_0.legend", "fontsize"] == size
+    assert box(cold) == pytest.approx(box(hot["manifest"]), abs=1e-6)

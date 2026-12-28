@@ -61,7 +61,7 @@ order: 60
   `web/AGENTS.md`——引擎侧只需知道：render 请求带 `inline_svg` 时 SVG 与
   manifest 必须同一次响应返回；SSE 的 render.started/done 只带 fileId。
 - **export 的两个可选「保留文字」字段（ADR 0144，加字段协议）**：`svg_fonttype`（`"none"`，仅 `format=svg`）与 `svg_text_path`
-  （要带 `svg_path`、不与 `snapshot_only` 同用；应答多 `svg_text` / `svg_text_error`）。只给成品用，path 基准字节与 #1185 等价证人不动；
+  （要带 `svg_path`，可与 `snapshot_only` 同用；应答多 `svg_text` / `svg_text_error`）。只给成品用，path 基准字节与 #1185 等价证人不动；
   旧 worker 静默忽略，父进程只对签名里有这两个参数的 worker 带上，回退为 path 版。看护 `tests/test_worker_svg_pair.py`、`tests/test_export_svg.py`。
 - **export 的 `transparent`（QA 1207 P1-5，加字段协议，2026-12-08）**：严格布尔、只给 `format=pdf`、不与 `svg_path` 同用（否则 `bad_request`）；
   `do_export` 里 `savefig(transparent=True, facecolor="none", edgecolor="none")`——figure / axes 底色画这一次时去掉、画完还原；应答多 `transparent: true`，
@@ -128,7 +128,8 @@ order: 60
   调用方被读成「自己以退出码 0 结束了」——4 张图同时重渲、上限为 3 时稳定丢一张。**只有 LRU 淘汰**摘除会话时先置 `_evicted`；
   排在后面的老引用请求认出它，一个字节不写，回 `session_dead` + `extra["evicted"]`（不解释退出码），
   `app._engine_attempt` 只对这一种重新取会话重试一次。用户取消（`force_kill`）/ 超时 / 看门狗 / 失效重建 / 切项目 / 整体关停
-  都不置、不重试——重试会把用户刚停掉的脚本又跑起来；真崩溃同样不重试。看护 `tests/test_pool_lru_lease.py`、`tests/test_workerd_pool.py`。
+  都不置、不重试——重试会把用户刚停掉的脚本又跑起来；真崩溃同样不重试。workerd 的 `unknown_session` 透明重开进行中被 `force_kill` 时，
+  新开的会话当场关掉、请求不再发（`WorkerdWorker._call_observed`）。看护 `tests/test_pool_lru_lease.py`、`tests/test_workerd_pool.py`。
   **忙的会话同样不收**：租约在第一条请求开始就清零，之后 build 跑几秒、build → override 两条请求之间会话都是「最久未用」候选——
   4 张图同时冷启动、上限 3 时被收掉的恰是正在 build 的那条，重取又淘汰别的，重试用完用户就见到报错。`pool.hold(worker)`
   计数（`request` / workerd `_call` 与 `app._engine_attempt` 整次尝试都握着），`_is_leased` 一并看它；忙时上限是软的，忙完下次取会话再收。按候选顺序跳过受保护会话、继续收够空闲名额；后台请求不挤掉前台会话。

@@ -121,7 +121,8 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
       expect(response.status()).toBe(201)
       if (storedCounts && file === source) {
         await expect(page.locator('[data-status-live]')).toHaveAttribute('data-status-key', 'canvasDrop.originStoredHistogramCounts')
-        await expect(page.locator('[data-status-tone="done"]').filter({ hasText: path.basename(file) })).toBeVisible()
+        // 要用户核对的提示配 ⓘ，不配 ✓
+        await expect(page.locator('[data-status-tone="info"]').filter({ hasText: path.basename(file) })).toBeVisible()
       }
       const rendered = await waitForPanel()
       const chart = rendered.request().postDataJSON()
@@ -1151,6 +1152,8 @@ async function editAndReopen(sample: WorksheetSample, page: Page, app: typeof st
         await field.locator('[data-rich-source]').fill(wrappedTitle)
         expect((await rendered).status()).toBe(200)
         await field.locator('[data-rich-action="mode"]').click()
+        // 切回富文本后编辑器下一帧才拿焦点；不等它，后面的 blur 可能抢在前面，方向键就落进文字框。
+        await expect(field.locator('[contenteditable="true"]')).toBeFocused()
       }
       if (sample.file === 'originlab/Ternary0at1node') {
         const size = page.locator('[data-prop="fontsize"] input')

@@ -493,13 +493,12 @@ ci-infra 的实例 checkout `Tavotto/Tavotto` 也靠它（第 5 节）。
 不会把重跑派给旧的执行机。对应的注册和回收改动须先在私有调度仓库生效，再部署本工作流。
 仅更新公开仓库时，没有带专属标签的执行机可用。
 
-原有资格检查须在 180 分钟内通过。接下来从同一提交建立独立源码副本，仅复制本次核验过的字体，
-重新核对 SHA 和字体，连续运行至少 8 小时。每周与发行档整个作业上限 750 分钟。失败或被抢占后，
-重跑完整派发，不能只重跑后半段或拼接多次记录。两段都通过后，报告任务才可以派发发布验证。
-正式使用前应在获授权的演练中核验真实的注册、计时、归档与回收。
+发行档须在 180 分钟内通过，不跑 8 小时浏览器长测（维护者 2026-12-27）。`weekly` 档在常规检查之后从同一提交建立独立源码副本，仅复制本次核验过的字体，
+重新核对 SHA 和字体，连续运行至少 8 小时。`weekly` 整个作业上限 750 分钟。失败或被抢占后，
+重跑完整派发，不能只重跑后半段或拼接多次记录。正式使用前应在获授权的演练中核验真实的注册、计时、归档与回收。
 
 其他档位仍匹配 `tavotto-lab`，不会申请竞价机。若常驻机停用，手工调用这些档位会排队。
-日常托管检查及浏览器短测见 [nightly.yml](../../.github/workflows/nightly.yml)，不授予发行长测资格。
+日常托管检查及浏览器短测见 [nightly.yml](../../.github/workflows/nightly.yml)，不能替代长测。
 入口与路由合同见 `tests/test_merge_queue_workflows.py::TestRunnerTrustZones` 和 `tests/test_browser_soak.py`。
 
 **机器不在这个仓库里管。** 它由私有仓库 `Tavotto/ci-infra` 的 `lab-qualification.yml` 管：
@@ -508,7 +507,7 @@ ci-infra 的实例 checkout `Tavotto/Tavotto` 也靠它（第 5 节）。
 | --- | --- | --- |
 | 开机 | `machine-up`（托管机，仅 `mode=release` 真开机） | 腾讯云香港开一台竞价机（SPOTPAID，机型 × 可用区依次回退，全部售罄再按量计费），用 `generate-jitconfig` 注册 JIT runner（同时带上面两项标签），等它 online |
 | 状态 | runner 的 `JOB_STARTED` / `JOB_COMPLETED` 钩子 | 开跑前从 COS 桶拉 `/srv/tavotto-ci` 的 `baselines/ upgrade/ reports/`（约 2 MB），跑完推回去；`tmp/ cache/ locks/` 不同步 |
-| 跑 | 本仓库的 `_lab-qualification.yml` | 常规与长测阶段共用一个 JIT runner，作业结束即注销 |
+| 跑 | 本仓库的 `_lab-qualification.yml` | 发行档的常规验证用一个 JIT runner，作业结束即注销 |
 | 释放 | `machine-down`（`if: always()`）+ `lab-reaper.yml`（每 30 分钟） | 按运行号与尝试号释放。超过 4 小时须核对活跃任务，810 分钟起无条件回收，840 分钟本机兜底关机 |
 | 被回收 | `lab-retry.yml` | 竞价机被腾讯云回收导致 qualify 失败时，自动重跑**一次**（`run_attempt == 1`） |
 

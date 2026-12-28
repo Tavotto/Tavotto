@@ -28,11 +28,115 @@ def _values(patches) -> dict:
     return {(p["gid"], p["prop"]): p["value"] for p in patches or ()}
 
 
-def changes(body: dict, embedded) -> list[tuple]:
+# Keys that only follow other content.
+DERIVED_KEYS = ("dataset", "data_digest", "scene_digest")
+# Settings kept inside a series that are edited one field at a time.
+SERIES_GROUPS = ("pie", "event_span")
+_ABSENT = object()
+# A key missing from the panel is a change only where the interface removes it.
+REMOVABLE = ("sweep_angle", "hole_fraction", "ring_gap", "column_metadata")
+
+
+def _by_id(items):
+    """``items`` keyed by id, or ``None`` when that does not name each one."""
+    if not isinstance(items, list) or not all(isinstance(i, dict) and "id" in i for i in items):
+        return None
+    keyed = {item["id"]: item for item in items}
+    return keyed if len(keyed) == len(items) else None
+
+
+def _paths(before, after, at=()):
+    """Paths of the settings that differ: one per value the user could have set."""
+    if before is not _ABSENT and after is not _ABSENT and _same(before, after):
+        return
+    old, new = _by_id(before), _by_id(after)
+    if old is not None and new is not None and list(old) == list(new):
+        for key in old:
+            yield from _paths(old[key], new[key], (*at, key))
+        return
+    # The chart, one of its axes, series or legends, a group of series
+    # settings and the column headers are containers; anything else is one value.
+    nested = (
+        len(at) == 0
+        or (len(at) == 2 and at[0] in ("axes", "series", "texts", "column_metadata"))
+        or (len(at) == 3 and at[0] == "series" and at[2] in SERIES_GROUPS)
+        or (len(at) == 1 and at[0] in ("binding", "column_metadata"))
+        or (len(at) == 3 and at[:2] == ("binding", "legend"))
+    )
+    if nested and isinstance(before, dict) and isinstance(after, dict):
+        for key in dict.fromkeys((*before, *after)):
+            if key not in DERIVED_KEYS:
+                yield from _paths(before.get(key, _ABSENT), after.get(key, _ABSENT), (*at, key))
+        return
+    yield at
+
+
+def _at(tree, path):
+    for key in path:
+        if isinstance(tree, list):
+            tree = (_by_id(tree) or {}).get(key, _ABSENT)
+        elif isinstance(tree, dict):
+            tree = tree.get(key, _ABSENT)
+        else:
+            return _ABSENT
+    return tree
+
+
+def _set(tree, path, value):
+    """A copy of ``tree`` holding ``value`` at ``path``; other branches are shared."""
+    key, rest = path[0], path[1:]
+    if isinstance(tree, list):
+        return (
+            [_set(item, rest, value) if item["id"] == key else item for item in tree]
+            if rest
+            else [value if item["id"] == key else item for item in tree]
+        )
+    tree = dict(tree or {})
+    if rest:
+        tree[key] = _set(tree.get(key), rest, value)
+    elif value is _ABSENT:
+        tree.pop(key, None)
+    else:
+        tree[key] = value
+    return tree
+
+
+def _chart_tree(chart: dict) -> dict:
+    return {**chart["model"], "binding": chart.get("binding", {})}
+
+
+def setting_changes(body: dict, embedded, native=None) -> list[tuple]:
+    """``("setting", path)`` for every chart setting the panel holds differently.
+
+    ``native()`` reads the source as today's reader does. A value it shares with
+    the panel was added by replaying an older panel, not chosen by the user.
+    """
+    shown = _chart_tree(body["chart"])
+    paths = [
+        path
+        for path in _paths(
+            _chart_tree({"model": embedded.model, "binding": embedded.binding}), shown
+        )
+        if _at(shown, path) is not _ABSENT or path[-1] in REMOVABLE or path[0] in REMOVABLE
+    ]
+    if paths and native is not None and (read := native()) is not None:
+        today = _chart_tree(read)
+        paths = [
+            path
+            for path in paths
+            if (value := _at(shown, path)) is _ABSENT
+            or (other := _at(today, path)) is _ABSENT
+            or not _same(value, other)
+        ]
+    return [("setting", path) for path in paths]
+
+
+def changes(body: dict, embedded, native=None) -> list[tuple]:
     """What the displayed panel changed since import, data first.
 
-    Each change is ``("data", target)`` or ``("style", gid, prop)``. A change of
-    the worksheet shape is one item: half a row edit is never written.
+    Each change is ``("data", target)``, ``("style", gid, prop)`` or
+    ``("setting", path)``. A change of the worksheet shape is one item: half a
+    row edit is never written.
     """
     before = embedded.model["dataset"]
     after = body["chart"]["model"]["dataset"]
@@ -54,7 +158,7 @@ def changes(body: dict, embedded) -> list[tuple]:
         for key in dict.fromkeys((*shown, *imported))
         if key not in imported or key not in shown or not _same(imported[key], shown[key])
     ]
-    return data + style
+    return data + setting_changes(body, embedded, native) + style
 
 
 def without(body: dict, embedded, dropped) -> dict:
@@ -85,6 +189,15 @@ def without(body: dict, embedded, dropped) -> dict:
         model["dataset"] = dataset
         model["data_digest"] = chartmodel.digest_of(dataset)
         reduced["chart"] = {**body["chart"], "model": model}
+    settings = [item[1] for item in dropped if item[0] == "setting"]
+    if settings:
+        chart = reduced["chart"]
+        tree = _chart_tree(chart)
+        imported_tree = _chart_tree({"model": embedded.model, "binding": embedded.binding})
+        for path in settings:
+            tree = _set(tree, path, _at(imported_tree, path))
+        binding = tree.pop("binding")
+        reduced["chart"] = {**chart, "model": tree, "binding": binding}
     return reduced
 
 
@@ -106,11 +219,11 @@ class Isolation:
     ``attempt(dropped)`` returns ``(result, None)`` or ``(None, reason)``.
     """
 
-    def __init__(self, items, attempt, *, limit=PROBE_LIMIT, seconds=TIME_LIMIT_S):
+    def __init__(self, items, attempt, *, limit=None, seconds=None):
         self.items = list(items)
         self.attempt = attempt
-        self.limit = limit
-        self.deadline = time.monotonic() + seconds
+        self.limit = PROBE_LIMIT if limit is None else limit
+        self.deadline = time.monotonic() + (TIME_LIMIT_S if seconds is None else seconds)
         self.probes = 0
         self.exhausted = False
         self.reasons: dict = {}
@@ -313,6 +426,7 @@ def redrawn(manifest, before: str, after: str) -> list[dict]:
         # Source identifiers name the file, which every copy changes.
         text = svg.decode("utf-8") if isinstance(svg, bytes) else svg
         root = ET.fromstring(re.sub(r"tvsrc_\w+", "", text).encode("utf-8"))
+        _name_clips_by_shape(root)
         groups.append({node.get("id"): node for node in root.iter() if node.get("id") in gids})
     old, new = groups
     differ = {
@@ -322,6 +436,56 @@ def redrawn(manifest, before: str, after: str) -> list[dict]:
         gid for gid in differ if any(node.get("id") in differ - {gid} for node in old[gid].iter())
     }
     return [{**appearance(), "gid": gid, "prop": "geometry"} for gid in sorted(differ - outer)]
+
+
+def _name_clips_by_shape(root) -> None:
+    """Clip names differ between two drawings of one region; compare the regions."""
+    shapes = {
+        f"url(#{clip.get('id')})": "".join(ET.tostring(part, encoding="unicode") for part in clip)
+        for clip in root.iter()
+        if clip.tag.rpartition("}")[2] == "clipPath"
+    }
+    for node in root.iter():
+        for name, value in node.attrib.items():
+            if value in shapes:
+                node.set(name, shapes[value])
+
+
+def shifted(shown, saved, size_pt, limit=0.25) -> list[dict]:
+    """Plot areas the copy places more than ``limit`` pt from where the preview has them.
+
+    The project stores layer edges as whole page units; a coarse page can move
+    an edge far enough to be worth telling the user, though not to refuse.
+    """
+    positions = [
+        {
+            element["gid"]: field["value"]
+            for element in manifest["elements"]
+            for field in element["editable"]
+            if field["prop"] == "position" and field.get("value") is not None
+        }
+        for manifest in (shown, saved)
+    ]
+    wanted, actual = positions
+
+    def edges(box):
+        left, bottom, width, height = box
+        return left, bottom, left + width, bottom + height
+
+    pages = (*size_pt, *size_pt)
+    return [
+        {
+            "gid": gid,
+            "prop": "position",
+            "wanted": box,
+            "actual": actual[gid],
+            "kind": "style",
+            "reason": "mismatch",
+        }
+        for gid, box in wanted.items()
+        if gid in actual
+        and max(abs(a - b) * p for a, b, p in zip(edges(box), edges(actual[gid]), pages)) > limit
+    ]
 
 
 def appearance() -> dict:
@@ -341,6 +505,7 @@ def report(page, dropped, differences, *, patches=(), reasons=None, changed=None
     listed = set()
     gone = {(item[1], item[2]) for item in dropped if item[0] == "style"}
     lost = [item[1] for item in dropped if item[0] == "data"]
+    settings = [item[1] for item in dropped if item[0] == "setting"]
     # An object the user only moved, and whose position is listed, is drawn
     # elsewhere for that reason alone: one entry, not the position and the outline.
     moved = {gid for gid, prop in gone if prop == "pos_frac"}
@@ -387,6 +552,22 @@ def report(page, dropped, differences, *, patches=(), reasons=None, changed=None
                 "kind": "style",
                 "reason": reasons.get(("style", gid, prop), "unsupported"),
             }
+        )
+    for path in settings:
+        why = reasons.get(("setting", path), "unsupported")
+        if path[0] == "column_metadata" and len(path) > 1:
+            column = path[1]
+            if not any(e["kind"] == "data" and e["gid"] == column for e in entries):
+                entries.append(
+                    {"gid": column, "prop": "label", "wanted": None, "actual": None}
+                    | {"kind": "data", "reason": why}
+                )
+            continue
+        # ``("series", id, "pie", field)`` names its series and field.
+        gid = path[1] if path[0] in ("axes", "series", "texts") and len(path) > 1 else None
+        entries.append(
+            {"gid": gid, "prop": str(path[-1]), "wanted": None, "actual": None}
+            | {"kind": "setting", "reason": why}
         )
     for target in lost:
         gid = target[1] if target else None

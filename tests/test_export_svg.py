@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import errno
+import hashlib
 import json
 import os
+import shutil
 import sys
+import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from types import SimpleNamespace
@@ -12,7 +16,16 @@ from types import SimpleNamespace
 import pytest
 
 from tavotto import app as m
-from tavotto.engine import exportjob, figcapture, patchspec, pool, project_watch, svgstore
+from tavotto.engine import (
+    exportjob,
+    figcapture,
+    patchspec,
+    pool,
+    project_watch,
+    runtimeasset,
+    svgstore,
+    svgtextstore,
+)
 
 SCRIPT = """import matplotlib.pyplot as plt
 
@@ -389,7 +402,8 @@ def test_ordinary_disk_edit_autosaves_the_exact_pair_for_cold_export(project, mo
             "F.pdf", scope="original", formats=("pdf", "svg"), patches=patches, reference=reference
         ),
     )
-    svg = assert_svg(body, outputs["svg"])
+    # 文字版是保存时同一次绘制旁存的那一份（ADR 0144 修订），仍不跑脚本
+    svg = assert_svg(body, outputs["svg"], text=True)
     pdf = (Path(body["export_dir"]) / outputs["pdf"]["name"]).read_bytes()
     assert pdf != original
     assert (root / "F.pdf").read_bytes() == original
@@ -426,7 +440,45 @@ def test_ordinary_disk_edit_autosaves_the_exact_pair_for_cold_export(project, mo
     edited = page_content(pdf)
     assert edited == page_content(archived["pdf"])
     assert edited[2:] != page_content(original)[2:]
-    assert svg == archived["svg"]
+    kept = root / "kept.svg"
+    kept.write_bytes(svgtextstore.get(lambda: m._svg_storage_root(root), archived["svg"]))
+    m._finish_text_svg(kept)  # 取用时与现画的文字版同一道处理
+    assert svg == kept.read_bytes()
+
+
+@pytest.mark.parametrize("kind", ["disk", "runtime"])
+def test_edited_figures_exported_from_their_saved_pairs_have_no_type3(project, kind):
+    """自动保存给改过的图存了配对，导出直接交付它：字体要和现画的一样（期刊常拒收 Type 3）。"""
+    from test_export_pdf_fonttype_cjk_math import pdf_font_types
+
+    client, root = project
+    _make_disk_pdf(root)
+    assert "Type3" in pdf_font_types(root / "F.pdf")  # 脚本没设 pdf.fonttype，原件就是 Type 3
+    source = "F.pdf" if kind == "disk" else run_script(client)
+    panels = []
+    for size in (13.5, 15.5):  # 同一页两张，各带各的修改与配对
+        patches = [{"gid": "axes_0.title", "prop": "fontsize", "value": size}]
+        draw = client.post("/api/engine/render", json={"id": source, "patches": patches})
+        assert draw.status_code == 200, draw.get_json()
+        saved = client.put(f"/api/autosave/d_{size}", json=document(source, patches)).get_json()
+        panels.append((patches, saved["figure_snapshots"]["panel"]))
+
+    def font_types(request):
+        body, outputs = output(client, request)
+        return pdf_font_types(Path(body["export_dir"]) / outputs["pdf"]["name"])
+
+    for patches, reference in panels:
+        single = font_types(
+            spec(source, scope="original", formats=("pdf",), patches=patches, reference=reference)
+        )
+        assert single and "Type3" not in single, single
+    page, other = (
+        spec(source, formats=("pdf",), patches=patches, reference=reference)
+        for patches, reference in panels
+    )
+    page["canvas"]["objects"].append({**other["canvas"]["objects"][0], "x_mm": 40, "y_mm": 30})
+    whole = font_types(page)
+    assert whole and "Type3" not in whole, whole
 
 
 def test_ordinary_disk_save_cannot_rebind_a_late_pair_or_advance_current(project, monkeypatch):
@@ -757,19 +809,18 @@ def test_svg_with_eps_does_not_start_a_cold_worker(project, monkeypatch):
     assert outputs["eps"]["status"] == "failed"
 
 
-def test_pdf_rasters_with_eps_keep_disk_outputs_without_running_a_cold_script(project, monkeypatch):
+def test_cold_eps_is_replayed_outside_the_pool_and_shares_the_disk_basis(project, monkeypatch):
     client, root = project
     _run_script_on_disk(root)
     run_script(client)
     source = "F.pdf"
     pool.shutdown_all(figures_dir=str(root), wait=True)
+    # EPS 走一次性 worker（不进池）：核对与磁盘原件是同一幅画才交付，其他格式照旧出自原件
     monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("PDF+EPS reran script"))
     body, outputs = output(
         client, spec(source, scope="original", formats=("pdf", "png", "tiff", "eps"))
     )
-    assert body["status"] == "partial", body
-    assert all(outputs[fmt]["status"] == "done" for fmt in ("pdf", "png", "tiff"))
-    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure"
+    assert body["status"] == "done", body
 
 
 @pytest.mark.parametrize("scope", ["original", "canvas"])
@@ -927,7 +978,7 @@ def test_svg_asset_saved_by_the_live_figure_gets_svg_and_eps_from_one_basis(proj
     assert body["status"] == "done", body
     assert outputs["eps"]["status"] == "done"
     assert hashlib.sha256(disk).hexdigest()
-    sha, receipt_id = m._svg_asset_binding(type("S", (), {"figure_id": "F.svg"})(), root)
+    sha, receipt_id, _archived = m._svg_asset_binding(type("S", (), {"figure_id": "F.svg"})(), root)
     assert sha == hashlib.sha256(disk).hexdigest()
     assert receipt_id
 
@@ -960,11 +1011,12 @@ def test_svg_asset_with_user_callbacks_is_never_bound(project, monkeypatch):
     assert outputs["eps"]["error"]["code"] == "eps_source_unverified"
 
 
+@pytest.mark.parametrize("edit", ["same_script", "changed_script"])
 def test_a_rerun_between_the_binding_check_and_the_worker_never_keeps_the_old_basis(
-    project, monkeypatch
+    project, monkeypatch, edit
 ):
-    """Codex P1（#1230）：绑定校验通过后、拿到 worker 之前跑完一次显式重跑——EPS 会从**新的**活 Figure 画出，
-    不能再挂旧绑定的基准。"""
+    """Codex P1（#1230）：绑定校验通过后、拿到 worker 之前跑完一次显式重跑——新的活 Figure 不能挂旧绑定
+    的基准；作业开头锁定的那一次被换掉了，也不另跑一遍脚本顶上（脚本改没改都一样）。"""
     client, root = project
     _disk_svg_from_script(root, (3, 2))
     run_script(client)
@@ -973,7 +1025,11 @@ def test_a_rerun_between_the_binding_check_and_the_worker_never_keeps_the_old_ba
     def binding_then_rerun(src, tmp_dir):
         bound = real(src, tmp_dir)
         assert bound is not None
-        run_script(client)  # 显式重跑：同一个脚本，新的一次 build
+        if edit == "changed_script":
+            changed = _script_saving_svg((3, 2)).replace("[0, 1, 0]", "[1, 0, 1]")
+            (root / "plot.py").write_text(changed, encoding="utf-8")
+        run_script(client)  # 显式重跑：新的一次 build
+        monkeypatch.setattr(pool, "one_shot", lambda *a, **k: pytest.fail("replayed mid-job"))
         return bound
 
     monkeypatch.setattr(m, "_svg_asset_binding", binding_then_rerun)
@@ -1374,13 +1430,18 @@ def test_original_export_pair_serves_text_but_saved_snapshot_baseline_stays_path
     body, outputs = output(client, spec(source, scope="original", formats=("pdf", "svg")))
     assert body["status"] == "done", body
     assert_svg(body, outputs["svg"], text=True)
-    # 存下快照：#1185 等价证人那份基准字节仍是 path，没有被文字版替换
+    # 存下快照：#1185 等价证人那份基准字节仍是 path，没有被文字版替换；旁存件没了、图也关了，交的就是它
     saved = client.post("/api/layouts/first?target=project", json=document(source, []))
     assert saved.status_code == 200, saved.get_json()
     reference = saved.get_json()["figure_snapshots"]["panel"]
-    body, outputs = output(
-        client, spec(source, scope="original", formats=("svg", "pdf"), reference=reference)
-    )
+    value = spec(source, scope="original", formats=("svg", "pdf"), reference=reference)
+    body, outputs = output(client, value)
+    assert_svg(body, outputs["svg"], text=True)  # 图还开着：由它补文字版
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    body, outputs = output(client, value)
+    assert_svg(body, outputs["svg"], text=True)  # 图关掉：取旁存的文字版
+    _drop_kept_text(root)
+    body, outputs = output(client, value)
     assert_svg(body, outputs["svg"], text=False)
 
 
@@ -1865,7 +1926,7 @@ def test_full_project_snapshot_store_reclaims_unreferenced_edits_on_save(project
     # The overwritten edit is referenced by nothing any more.
     assert first_ref["snapshotId"] not in archives
     body, outputs = output(client, spec(source, scope="original", reference=kept_ref))
-    assert_svg(body, outputs["svg"])
+    assert_svg(body, outputs["svg"], text=True)
     # A reference whose variant was reclaimed asks for a rerun in one line, like any
     # missing snapshot; it is never an unexplained failure.
     stale = client.post(
@@ -2121,13 +2182,8 @@ def test_cold_static_fallback_cannot_acquire_a_later_figure(project, monkeypatch
     run_script(client)
     pool.shutdown_all(figures_dir=str(root), wait=True)
     monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("export ran a cold script"))
-    # Once the PDF source falls back to disk, even a newly available worker
-    # must not be queried for EPS: it has no receipt matching that frozen PDF.
-    monkeypatch.setattr(
-        m,
-        "_produce_original_eps",
-        lambda *a, **k: pytest.fail("EPS acquired a different execution after PDF freeze"),
-    )
+    # PDF 冻结自磁盘原件之后，EPS 只认「重放出来与这份字节是同一幅画」：脚本改过就拒绝，PDF 照常
+    (root / "plot.py").write_text(SCRIPT.replace("[0, 1, 0]", "[1, 0, 1]"), encoding="utf-8")
     value = spec("F.pdf", scope="original", formats=("pdf", "eps"))
     if annotated:
         value["original"].update(w_mm=76.2, h_mm=50.8)
@@ -2147,7 +2203,7 @@ def test_cold_static_fallback_cannot_acquire_a_later_figure(project, monkeypatch
     body, outputs = output(client, value)
     assert body["status"] == "partial", body
     assert outputs["pdf"]["status"] == "done"
-    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure"
+    assert outputs["eps"]["error"]["code"] == "eps_source_unverified"
 
 
 def test_unrun_scripted_pdf_original_svg_says_run_the_script_not_use_pdf(project):
@@ -2201,3 +2257,919 @@ def test_svg_outline_text_option_writes_no_text_elements(project, scope, formats
         assert outputs["svg"]["manifest"]["text_outlined"] is True
     if "pdf" in formats:
         assert outputs["pdf"]["status"] == "done"
+
+
+def _drop_kept_text(root):
+    """旁存的文字版没了（换过电脑的项目包、旧版本存下的排版）。"""
+    kept = m._svg_storage_root(root).parent / svgtextstore.DIRNAME
+    assert list(kept.glob("*.svg"))
+    shutil.rmtree(kept)
+
+
+def _edited_and_saved(client, source):
+    """改一处标题、保存排版：编辑过的图也会存档，之后的导出带着这份存档的引用。"""
+    manifest = client.post("/api/engine/render", json={"id": source, "patches": []}).get_json()[
+        "manifest"
+    ]
+    gid = next(e["gid"] for e in manifest["elements"] if e.get("role") == "line")
+    patches = [{"gid": gid, "prop": "color", "value": "#005585"}]
+    assert (
+        client.post("/api/engine/render", json={"id": source, "patches": patches}).status_code
+        == 200
+    )
+    saved = client.post("/api/layouts/first?target=project", json=document(source, patches))
+    assert saved.status_code == 200, saved.get_json()
+    return patches, saved.get_json()["figure_snapshots"]["panel"]
+
+
+def _source_title_kept(body, item):
+    assert item["status"] == "done", body
+    root = ET.fromstring((Path(body["export_dir"]) / item["name"]).read_bytes())
+    return any(
+        "Source title" in "".join(t.itertext())
+        for t in root.iter("{http://www.w3.org/2000/svg}text")
+    )
+
+
+@pytest.mark.parametrize("formats", [("svg",), ("svg", "pdf")], ids=["svg", "svg-pdf"])
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_an_edited_and_saved_figure_still_exports_editable_svg_text(project, scope, formats):
+    """存档里只有轮廓版 SVG；图还开着时文字版照样要交，线色也是改后的。"""
+    client, _ = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    value = spec(source, scope=scope, formats=formats, patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert _source_title_kept(body, outputs["svg"])
+    data = (Path(body["export_dir"]) / outputs["svg"]["name"]).read_text(encoding="utf-8")
+    assert "#005585" in data.lower()
+    assert outputs["svg"].get("text_outlined") is not True
+    # 用户选了「转为轮廓」就照旧
+    body, outputs = output(client, {**value, "svg_outline_text": True})
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_the_text_variant_follows_the_archive_not_later_edits(project, monkeypatch, scope):
+    """存档后又改了颜色、却用旧存档导出：文字版画的是存档那一版，图关掉后也一样，不为此重跑脚本。"""
+    client, root = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    later = [{**patches[0], "value": "#AA3377"}]
+    assert (
+        client.post("/api/engine/render", json={"id": source, "patches": later}).status_code == 200
+    )
+    value = spec(source, scope=scope, patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    data = (Path(body["export_dir"]) / outputs["svg"]["name"]).read_text(encoding="utf-8").lower()
+    assert _source_title_kept(body, outputs["svg"])
+    assert "#005585" in data and "#aa3377" not in data
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("SVG export reran the script"))
+    body, outputs = output(client, value)
+    data = (Path(body["export_dir"]) / outputs["svg"]["name"]).read_text(encoding="utf-8").lower()
+    assert _source_title_kept(body, outputs["svg"])
+    assert "#005585" in data and "#aa3377" not in data
+    _drop_kept_text(root)
+    body, outputs = output(client, value)
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+@pytest.mark.parametrize("formats", [("svg",), ("svg", "pdf")], ids=["svg", "svg-pdf"])
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_a_reopened_figure_exports_editable_svg_text_without_running_the_script(
+    project, monkeypatch, scope, formats
+):
+    """重开软件、不点开图就导出（常驻进程被挤掉同理）：没有活图，文字版取保存时旁存的那一份。"""
+    client, root = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    root = root.rename(root.with_name("moved"))  # 项目整个搬走，旁存件跟着走
+    m.open_project(str(root))
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("SVG export reran the script"))
+    value = spec(source, scope=scope, formats=formats, patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert _source_title_kept(body, outputs["svg"])
+    data = (Path(body["export_dir"]) / outputs["svg"]["name"]).read_text(encoding="utf-8")
+    assert "#005585" in data.lower()
+    assert outputs["svg"].get("text_outlined") is not True
+
+    def pdf_bytes():
+        body, outputs = output(client, {**value, "formats": ["pdf", "svg"]})
+        return (Path(body["export_dir"]) / outputs["pdf"]["name"]).read_bytes()
+
+    if scope == "original":  # 旁存件只换 SVG 的文字版，PDF 字节不变
+        with_kept = pdf_bytes()
+    body, outputs = output(client, {**value, "svg_outline_text": True})
+    assert not _source_title_kept(body, outputs["svg"])
+    if scope == "original":
+        _drop_kept_text(root)
+        assert pdf_bytes() == with_kept
+
+
+#: 常见画法各来一样：补写那一遍必须与存档判成同一幅画，否则「保存后仍可编辑」等于没修
+BUSY_SCRIPT = """import numpy as np
+import matplotlib.pyplot as plt
+
+def main():
+    fig, axs = plt.subplots(2, 2, figsize=(5, 4), LAYOUT)
+    x = np.linspace(0, 6, 30)
+    axs[0, 0].plot(x, np.sin(x), "o-", label="a"); axs[0, 0].plot(x, np.cos(x), "s--", label="b")
+    axs[0, 0].legend(); axs[0, 0].set_title("Source title")
+    im = axs[0, 1].imshow(np.arange(16).reshape(4, 4)); fig.colorbar(im, ax=axs[0, 1])
+    axs[1, 0].bar(["x", "y"], [1, 2], yerr=.2, hatch="//"); axs[1, 0].set_ylabel(r"$\\alpha^2$")
+    axs[1, 1].scatter(x, x**2, c=x); axs[1, 1].fill_between(x, x**2, alpha=.3)
+    fig.savefig("F.pdf")
+"""
+
+
+@pytest.mark.parametrize("layout", ["layout='constrained'", "layout='tight'", "dpi=100"])
+def test_ordinary_drawings_are_recognised_as_the_archived_picture(project, layout):
+    client, root = project
+    (root / "plot.py").write_text(BUSY_SCRIPT.replace("LAYOUT", layout), encoding="utf-8")
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    for _ in range(2):  # 再导一次也一样
+        body, outputs = output(client, value)
+        assert _source_title_kept(body, outputs["svg"])
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_a_formatter_that_changes_every_draw_keeps_the_archived_outlines(project, scope):
+    """回执相同不等于画面相同：计数器刻度每画一遍都变，补画的文字版会与存档对不上，就只交存档。"""
+    client, root = project
+    (root / "plot.py").write_text(FORMATTER_SCRIPT, encoding="utf-8")
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    value = spec(source, scope=scope, formats=("svg", "pdf"), patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert body["status"] == "done", body
+    # 旁存件与存档出自同一次 draw：刻度标签与存档 PDF 是同一串
+    import re
+
+    import pymupdf
+
+    export = Path(body["export_dir"])
+    with pymupdf.open(export / outputs["pdf"]["name"]) as pdf:
+        pdf_ticks = re.findall(r"tick\d+", pdf[0].get_text())
+    svg_ticks = re.findall(
+        r"tick\d+",
+        " ".join(
+            "".join(t.itertext())
+            for t in ET.fromstring((export / outputs["svg"]["name"]).read_bytes()).iter(
+                "{http://www.w3.org/2000/svg}text"
+            )
+        ),
+    )
+    assert pdf_ticks and sorted(pdf_ticks) == sorted(svg_ticks), (pdf_ticks, svg_ticks)
+    # 没有旁存件：宁可交存档的轮廓版，也不拿再画一遍的刻度
+    _drop_kept_text(root)
+    body, outputs = output(client, value)
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+def test_an_unreadable_text_variant_falls_back_to_the_archive(project, monkeypatch):
+    client, root = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    _drop_kept_text(root)
+    read, denied = Path.read_bytes, []
+
+    def guarded(path):
+        if path.name.endswith(".text.svg"):
+            denied.append(path)
+            raise PermissionError(13, "in use")
+        return read(path)
+
+    monkeypatch.setattr(Path, "read_bytes", guarded)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert denied and not _source_title_kept(body, outputs["svg"])
+
+
+def test_an_archive_that_already_has_text_is_not_drawn_again(tmp_path, monkeypatch):
+    """R 图存档的 SVG 本来就是 `<text>`：不为补文字版再画一遍。"""
+    from types import SimpleNamespace
+
+    from tavotto import app as tavotto_app
+    from tavotto.rendercore import sources
+
+    drawn = []
+    monkeypatch.setattr(
+        tavotto_app, "_serialize_figure_with_worker", lambda *a, **k: drawn.append(a)
+    )
+    archive = {"data": b"<svg><text>Dose</text></svg>"}
+    monkeypatch.setattr(sources, "read_frozen", lambda _source: archive["data"])
+    saved = SimpleNamespace(svg_representation=lambda: object())
+    call = (saved, "plot.pdf", [], 300, tmp_path, {"receiptId": "r"}, None)
+    assert tavotto_app._archive_with_live_text(*call) is saved and not drawn
+    archive["data"] = b"<svg><path/></svg>"
+    assert tavotto_app._archive_with_live_text(*call) is saved and len(drawn) == 1
+
+
+GRID_SCRIPT = """import numpy as np
+import matplotlib.pyplot as plt
+
+def main():
+    x = np.linspace(0, 10, 100)
+    fig, axs = plt.subplots(2, 2, figsize=(5, 4), layout='constrained')
+    for i, a in enumerate(axs.flat):
+        a.plot(x, np.sin(x*(i+1)/2)); a.set_title(f'panel {i+1}'); a.set_xlabel('x')
+    fig.savefig("F.pdf")
+"""
+
+
+def _title_edit_saved(client, root, source):
+    manifest = client.post("/api/engine/render", json={"id": source, "patches": []}).get_json()[
+        "manifest"
+    ]
+    gid = next(
+        el["gid"]
+        for el in manifest["elements"]
+        for prop in el.get("editable", [])
+        if prop["prop"] == "text" and prop.get("value") == "panel 1"
+    )
+    patches = [{"gid": gid, "prop": "fontsize", "value": 14}]
+    assert (
+        client.post("/api/engine/render", json={"id": source, "patches": patches}).status_code
+        == 200
+    )
+    saved = client.post("/api/layouts/first?target=project", json=document(source, patches))
+    return patches, saved.get_json()["figure_snapshots"]["panel"]
+
+
+def _text_count(body, item):
+    assert item["status"] == "done", body
+    data = (Path(body["export_dir"]) / item["name"]).read_bytes()
+    return len(list(ET.fromstring(data).iter("{http://www.w3.org/2000/svg}text")))
+
+
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_a_constrained_grid_stays_editable_in_the_session_and_after_a_restart(project, scope):
+    """2x2 约束布局：同一张活图重画与存档差一处末位舍入（比对判不同），旁存件不靠重画。"""
+    client, root = project
+    (root / "plot.py").write_text(GRID_SCRIPT, encoding="utf-8")
+    source = run_script(client)
+    patches, reference = _title_edit_saved(client, root, source)
+    value = spec(source, scope=scope, patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert _text_count(body, outputs["svg"]) >= 20
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    body, outputs = output(client, value)
+    assert _text_count(body, outputs["svg"]) >= 20
+    # 重启后进图、再保存、再导出：新一次执行的重画与存档常差末位舍入，新存档带自己的旁存件
+    assert (
+        client.post("/api/engine/render", json={"id": source, "patches": patches}).status_code
+        == 200
+    )
+    saved = client.post("/api/layouts/first?target=project", json=document(source, patches))
+    reference = saved.get_json()["figure_snapshots"]["panel"]
+    value = spec(source, scope=scope, patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert _text_count(body, outputs["svg"]) >= 20
+
+
+def test_kept_text_is_dropped_with_its_archived_outlines(tmp_path, monkeypatch):
+    store = tmp_path / "figure_snapshots"
+    (store / "blobs").mkdir(parents=True)
+    directory = tmp_path / svgtextstore.DIRNAME
+
+    def archive(data):
+        (store / "blobs" / (hashlib.sha256(data).hexdigest() + ".svg")).write_bytes(data)
+
+    def get(outline):
+        return svgtextstore.get(lambda: store, outline)
+
+    archive(b"one")
+    svgtextstore.put(store, b"one", b"<svg>1</svg>")
+    svgtextstore.put(store, b"one", b"<svg>again</svg>")
+    assert get(b"one") == b"<svg>again</svg>" and len(list(directory.iterdir())) == 1
+    assert get(b"other") is None
+    # 内容与文件名里的摘要对不上 = 当没有
+    next(directory.iterdir()).write_bytes(b"<svg>tampered</svg>")
+    assert get(b"one") is None
+    # 全目录超上限就不再写
+    archive(b"two")
+    monkeypatch.setattr(svgtextstore, "MAX_TOTAL_BYTES", 8)
+    svgtextstore.put(store, b"two", b"<svg>2</svg>")
+    assert get(b"two") is None
+    # 轮廓版从存档回收：旁存件跟着走
+    for blob in (store / "blobs").iterdir():
+        blob.unlink()
+    svgtextstore.prune(store)
+    assert not list(directory.iterdir())
+
+
+def _text_store(tmp_path, *outlines):
+    store = tmp_path / "figure_snapshots"
+    (store / "blobs").mkdir(parents=True)
+    for data in outlines:
+        (store / "blobs" / (hashlib.sha256(data).hexdigest() + ".svg")).write_bytes(data)
+    return store
+
+
+@pytest.mark.parametrize("reason", ["disk-full", "over-budget"])
+def test_a_failed_rewrite_keeps_the_previous_kept_text(tmp_path, monkeypatch, reason):
+    store = _text_store(tmp_path, b"one")
+    svgtextstore.put(store, b"one", b"<svg>1</svg>")
+    if reason == "disk-full":
+
+        def refuse(*args, **kwargs):
+            raise OSError(errno.ENOSPC, "full")
+
+        monkeypatch.setattr(svgtextstore.atomicio, "write_bytes", refuse)
+        with pytest.raises(OSError):
+            svgtextstore.put(store, b"one", b"<svg>new</svg>")
+    else:
+        monkeypatch.setattr(svgtextstore, "MAX_TOTAL_BYTES", 4)
+        svgtextstore.put(store, b"one", b"<svg>new</svg>")
+    assert svgtextstore.get(lambda: store, b"one") == b"<svg>1</svg>"
+
+
+def test_a_kept_text_path_is_never_longer_than_its_archived_outline(tmp_path):
+    """Windows 默认路径上限 260：存档的轮廓版写得下的项目文件夹，旁存件也必须写得下。"""
+    store = _text_store(tmp_path, b"one")
+    svgtextstore.put(store, b"one", b"<svg>1</svg>")
+    (kept,) = (tmp_path / svgtextstore.DIRNAME).iterdir()
+    (blob,) = (store / "blobs").iterdir()
+    assert len(str(kept)) <= len(str(blob))
+
+
+def test_two_writers_share_one_budget(tmp_path, monkeypatch):
+    """清点与写入在同一把锁里：第二个写入方等第一个写完才清点，总量不会一起超。"""
+    import threading
+
+    store = _text_store(tmp_path, b"one", b"two")
+    monkeypatch.setattr(svgtextstore, "MAX_TOTAL_BYTES", 20)
+    write, inside, release = svgtextstore.atomicio.write_bytes, threading.Event(), threading.Event()
+
+    def slow(path, *args, **kwargs):
+        inside.set()
+        release.wait(5)
+        return write(path, *args, **kwargs)
+
+    monkeypatch.setattr(svgtextstore.atomicio, "write_bytes", slow)
+    writers = [
+        threading.Thread(target=svgstore.keep_text, args=(store, name, b"<svg>text</svg>"))
+        for name in (b"one", b"two")
+    ]
+    writers[0].start()
+    assert inside.wait(5)
+    writers[1].start()
+    writers[1].join(0.2)
+    assert writers[1].is_alive()
+    release.set()
+    for writer in writers:
+        writer.join(10)
+    assert len(list((tmp_path / svgtextstore.DIRNAME).glob("*.svg"))) == 1
+
+
+@pytest.mark.parametrize("code", [errno.ENOSPC, errno.EACCES], ids=["disk-full", "read-only"])
+def test_a_text_variant_that_cannot_be_written_leaves_save_and_export_working(
+    project, monkeypatch, code
+):
+    client, root = project
+    source = run_script(client)
+
+    def refuse(*args, **kwargs):
+        raise OSError(code, os.strerror(code))
+
+    monkeypatch.setattr(svgtextstore.atomicio, "write_bytes", _only_text(refuse))
+    patches, reference = _edited_and_saved(client, source)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert not _source_title_kept(body, outputs["svg"])
+    assert outputs["svg"]["manifest"]["text_outlined"] is True  # 界面的提示照旧
+
+
+def _only_text(refuse, write=svgtextstore.atomicio.write_bytes):
+    def guarded(path, *args, **kwargs):
+        if Path(path).parent.name == svgtextstore.DIRNAME:
+            return refuse()
+        return write(path, *args, **kwargs)
+
+    return guarded
+
+
+def test_an_unsafe_kept_text_is_ignored_even_when_its_name_matches(project):
+    client, root = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    (kept,) = (m._svg_storage_root(root).parent / svgtextstore.DIRNAME).glob("*.svg")
+    hostile = (
+        b'<svg xmlns="http://www.w3.org/2000/svg"><script>x</script><text>Source title</text></svg>'
+    )
+    name = kept.name.split(".")[0] + "." + hashlib.sha256(hostile).hexdigest()[:16] + ".svg"
+    kept.unlink()
+    (kept.parent / name).write_bytes(hostile)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+def test_svg_picture_comparison_ignores_only_the_date_and_random_ids():
+    from tavotto.engine.artifactinspect import same_worker_svg
+
+    one = (
+        b'<svg><dc:date>2026-01-01</dc:date><path id="m0123456789" d="M 0 3"/><path id="pabcdef0123"/>'
+        b'<use xlink:href="#m0123456789" x="1"/><g clip-path="url(#pabcdef0123)"/><!-- 0123456789 --></svg>'
+    )
+    again = one.replace(b"2026-01-01", b"2027-02-02").replace(b"pabcdef0123", b"p9999999999")
+    assert same_worker_svg(one, again)
+    assert not same_worker_svg(one, again.replace(b'x="1"', b'x="2"'))
+    # 正文里长得像编号的数字也算内容；引用指到别的对象也不同
+    assert not same_worker_svg(one, one.replace(b"<!-- 0123456789", b"<!-- 0123456780"))
+    assert not same_worker_svg(one, one.replace(b'href="#m0123456789"', b'href="#mabcdef0123"'))
+
+
+def test_a_live_figure_of_another_run_lends_no_text(project, monkeypatch):
+    """活 Figure 换过一次执行：文字版对不上存档，原样交存档的轮廓版。"""
+    client, root = project
+    source = run_script(client)
+    patches, reference = _edited_and_saved(client, source)
+    _drop_kept_text(root)
+    seen = []
+
+    def other_run(*args, expect_receipt_id=None, **kwargs):
+        seen.append(expect_receipt_id)
+        raise m.FigureIdentityChanged(source)
+
+    monkeypatch.setattr(m, "_serialize_figure_with_worker", other_run)
+    value = spec(source, scope="original", patches=patches, reference=reference)
+    body, outputs = output(client, value)
+    assert seen == [reference["receiptId"]]
+    assert not _source_title_kept(body, outputs["svg"])
+
+
+def _save_edited(client, root, title="Edited title"):
+    """改标题并保存排版，再做「重启软件」的等价动作：清掉活 worker、重开项目。"""
+    source = run_script(client)
+    patches = [{"gid": "axes_0.title", "prop": "text", "value": title}]
+    saved = client.post("/api/layouts/eps?target=project", json=document(source, patches))
+    assert saved.status_code == 200, saved.get_json()
+    reference = saved.get_json()["figure_snapshots"]["panel"]
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    return source, patches, reference
+
+
+def _eps_text(body, item):
+    assert item["status"] == "done", body
+    return (Path(body["export_dir"]) / item["name"]).read_bytes()
+
+
+def _one_shot_spy(monkeypatch):
+    started = []
+    real = pool.one_shot
+
+    def spy(*args, **kwargs):
+        worker = real(*args, **kwargs)
+        started.append(worker)
+        return worker
+
+    monkeypatch.setattr(pool, "one_shot", spy)
+    return started
+
+
+@pytest.mark.parametrize("annotated", [False, True])
+@pytest.mark.parametrize("formats", [("eps",), ("pdf", "svg", "eps")])
+def test_reopened_saved_figure_exports_eps_with_its_edits(project, monkeypatch, annotated, formats):
+    """重启后不进图直接导 EPS：一次性 worker 重放、核对、导出；存档的修改在里面，会话池与执行账本不动。"""
+    client, root = project
+    source, patches, reference = _save_edited(client, root)
+    value = spec(source, scope="original", formats=formats, patches=patches, reference=reference)
+    if annotated:
+        value["original"].update(
+            w_mm=76.2,
+            h_mm=50.8,
+            objects=[
+                {
+                    "type": "text",
+                    "id": "note",
+                    "text": "note",
+                    "x_mm": 2,
+                    "y_mm": 2,
+                    "w_mm": 20,
+                    "h_mm": 8,
+                    "font_size_pt": 8,
+                    "color": "#000000",
+                }
+            ],
+        )
+    started = _one_shot_spy(monkeypatch)
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("EPS opened a pooled session"))
+    body, outputs = output(client, value)
+    assert body["status"] == "done", body
+    eps = _eps_text(body, outputs["eps"])
+    assert eps.startswith(b"%!PS-Adobe")
+    assert len(started) == 1 and not Path(started[0].base).exists()
+    # 同一次打开里再导一次照样成（没有留下半截状态）
+    body, outputs = output(client, value)
+    assert body["status"] == "done", body
+
+
+def test_replayed_eps_contains_the_title_edit(project, monkeypatch):
+    client, root = project
+    source, patches, reference = _save_edited(client, root, title="Tavotto EPS title")
+    body, outputs = output(
+        client,
+        spec(source, scope="original", formats=("eps",), patches=patches, reference=reference),
+    )
+    replayed = _eps_text(body, outputs["eps"])
+    # matplotlib 的 ps 后端把每段文字的原文写在注释 / 字形调用前：以「进图后导出」那一份为准逐行比
+    run_script(client)
+    live, live_outputs = output(
+        client, spec(source, scope="original", formats=("eps",), patches=patches)
+    )
+    hot = _eps_text(live, live_outputs["eps"])
+
+    def body_lines(data):
+        return [line for line in data.splitlines() if not line.startswith(b"%%")]
+
+    assert body_lines(replayed) == body_lines(hot)
+
+
+@pytest.mark.parametrize("change", ["script", "data"])
+def test_reopened_eps_is_refused_when_the_replay_differs_from_the_saved_figure(project, change):
+    client, root = project
+    (root / "values.txt").write_text("0 1 0", encoding="utf-8")
+    script = SCRIPT.replace(
+        "ax.plot([0, 1, 2], [0, 1, 0])",
+        'ax.plot([0, 1, 2], [float(v) for v in open("values.txt").read().split()])',
+    )
+    (root / "plot.py").write_text(script, encoding="utf-8")
+    source, patches, reference = _save_edited(client, root)
+    if change == "data":
+        (root / "values.txt").write_text("1 0 1", encoding="utf-8")
+    else:
+        (root / "plot.py").write_text(
+            script.replace("figsize=(3, 2))\n", "figsize=(3, 2))\n    ax.grid(True)\n"),
+            encoding="utf-8",
+        )
+    body, outputs = output(
+        client,
+        spec(
+            source,
+            scope="original",
+            formats=("pdf", "png", "eps"),
+            patches=patches,
+            reference=reference,
+        ),
+    )
+    assert body["status"] == "partial", body
+    assert outputs["pdf"]["status"] == outputs["png"]["status"] == "done", body
+    assert outputs["eps"]["error"]["code"] == "eps_source_unverified"
+
+
+@pytest.mark.parametrize("restart", [True, False])
+def test_more_figures_than_the_live_limit_all_export_eps(project, monkeypatch, restart):
+    """常驻上限 2、5 张图：重启后或同一次打开里被挤掉的，都逐张起逐张导，一张不少。"""
+    client, root = project
+    monkeypatch.setenv("TAVOTTO_MAX_ALIVE", "2")
+    names = [f"p{i}" for i in range(5)]
+    for i, name in enumerate(names):
+        (root / f"{name}.py").write_text(
+            SCRIPT.replace('savefig("F.pdf")', f'savefig("{name}.pdf")').replace(
+                "[0, 1, 0]", f"[0, {i + 1}, 0]"
+            ),
+            encoding="utf-8",
+        )
+    (root / "tavotto_registry.json").write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "scripts": {
+                    f"{name}.py": {"entry": "main", "cost": "light", "notes": "", "stems": [name]}
+                    for name in names
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    m.reset_projects()
+    m.open_project(str(root))
+    references = {}
+    for name in names:
+        response = client.post("/api/registry/probe", json={"script": f"{name}.py"})
+        assert response.status_code == 200, response.get_json()
+        source = figcapture.runtime_asset_id(f"{name}.py", name)
+        saved = client.post(f"/api/layouts/{name}?target=project", json=document(source, []))
+        assert saved.status_code == 200, saved.get_json()
+        references[source] = saved.get_json()["figure_snapshots"]["panel"]
+    if restart:
+        pool.shutdown_all(figures_dir=str(root), wait=True)
+        m.reset_projects()
+        m.open_project(str(root))
+    for source, reference in references.items():
+        body, outputs = output(
+            client,
+            spec(source, scope="original", formats=("pdf", "eps"), reference=reference),
+        )
+        assert body["status"] == "done", body
+
+
+def test_eps_replay_never_runs_a_native_figure(project, monkeypatch):
+    """native 图是用户自己终端里的进程（ADR 0021）：没有活会话就不出 EPS，绝不替用户执行脚本。"""
+    client, root = project
+    source, patches, reference = _save_edited(client, root)
+    monkeypatch.setattr(m.engine_enginesession, "profile_of", lambda *a, **k: "native")
+    monkeypatch.setattr(pool, "one_shot", lambda *a, **k: pytest.fail("ran without permission"))
+    monkeypatch.setattr(pool, "get", lambda *a, **k: pytest.fail("ran without permission"))
+    body, outputs = output(
+        client,
+        spec(
+            source,
+            scope="original",
+            formats=("pdf", "eps"),
+            patches=patches,
+            reference=reference,
+        ),
+    )
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+
+
+def test_cancelling_an_export_kills_the_eps_replay(project, monkeypatch):
+    client, root = project
+    source, patches, reference = _save_edited(client, root)
+    (root / "plot.py").write_text(
+        SCRIPT.replace("def main():\n", "def main():\n    import time\n\n    time.sleep(60)\n"),
+        encoding="utf-8",
+    )
+    job = SimpleNamespace(cancelled=False, warnings=[])
+
+    def check_cancelled():
+        if job.cancelled:
+            raise exportjob.Cancelled()
+
+    job.check_cancelled = check_cancelled
+    real, built = pool.one_shot, []
+
+    def one_shot(*args, **kwargs):
+        worker = real(*args, **kwargs)
+        build = worker.ensure_built
+
+        def cancel_during_build():
+            job.cancelled = True
+            built.append(build())  # 没被杀掉的话脚本跑完，这里会记下一条
+            return built[-1]
+
+        worker.ensure_built = cancel_during_build
+        return worker
+
+    monkeypatch.setattr(pool, "one_shot", one_shot)
+    src = SimpleNamespace(figure_id=source, overrides=patches, figure_snapshot=reference)
+    with m.app.test_request_context(), pytest.raises(exportjob.Cancelled):
+        m._replay_original_eps(
+            job,
+            src,
+            300,
+            root.parent,
+            artifact_source=None,
+            disk_figure=None,
+            svg_witness=None,
+        )
+    assert built == []
+
+
+FORMAT_DEPENDENT_SCRIPT = """import matplotlib.pyplot as plt
+from matplotlib.ticker import FuncFormatter
+
+def main():
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1, 2], [0, 1, 0])
+    ax.set_title("Source title")
+
+    def label(value, position):
+        if type(fig.canvas).__name__ == "FigureCanvasPS":
+            return "OTHER"
+        return f"{value:g}"
+
+    ax.xaxis.set_major_formatter(FuncFormatter(label))
+    fig.savefig("F.pdf")
+"""
+
+
+@pytest.mark.parametrize("witness", ["snapshot", "disk"])
+def test_reopened_eps_is_refused_for_a_formatter_that_may_draw_differently(project, witness):
+    """核对那次绘制通过，不代表写进 EPS 的那次一样：用户的刻度回调一律不重放出 EPS。"""
+    client, root = project
+    (root / "plot.py").write_text(FORMAT_DEPENDENT_SCRIPT, encoding="utf-8")
+    source, patches, reference = _save_edited(client, root)
+    _run_script_on_disk(root)
+    value = (
+        spec(source, scope="original", formats=("pdf", "eps"), patches=patches, reference=reference)
+        if witness == "snapshot"
+        else spec("F.pdf", scope="original", formats=("pdf", "eps"))
+    )
+    body, outputs = output(client, value)
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+    assert outputs["eps"]["error"]["code"] == "eps_source_unverified", body
+
+
+STOCK_TICKS_SCRIPT = """import datetime
+
+import matplotlib.pyplot as plt
+import numpy as np
+from matplotlib.ticker import MaxNLocator, PercentFormatter
+
+def main():
+    fig, axes = plt.subplots(2, 3, figsize=(8, 5))
+    days = [datetime.date(2024, 1, 1) + datetime.timedelta(days=30 * i) for i in range(6)]
+    axes[0, 0].plot(days, range(6))
+    axes[0, 1].bar(["a", "b", "c"], [1, 2, 3])
+    axes[0, 2].loglog([1, 10, 100], [1, 100, 10000])
+    axes[1, 0].plot([0, 1], [0, 1])
+    axes[1, 0].yaxis.set_major_formatter(PercentFormatter(1.0))
+    axes[1, 0].xaxis.set_major_formatter("{x:.1f}")
+    axes[1, 0].xaxis.set_major_locator(MaxNLocator(3))
+    axes[1, 1].plot([0, 1, 2], [0, 1, 0])
+    axes[1, 1].set_xticks([0, 1, 2], ["x", "y", "z"])
+    axes[1, 1].twinx().plot([0, 1, 2], [3, 2, 1])
+    image = axes[1, 2].pcolormesh(
+        np.arange(16).reshape(4, 4), cmap=plt.get_cmap("viridis", 8)
+    )
+    fig.colorbar(image, ax=axes[1, 2])
+    axes[1, 2].set_title("Source title")
+    fig.savefig("F.pdf")
+"""
+
+
+@pytest.mark.parametrize("witness", ["snapshot", "disk"])
+def test_reopened_eps_still_exports_with_matplotlibs_own_ticks(project, witness):
+    client, root = project
+    (root / "plot.py").write_text(STOCK_TICKS_SCRIPT, encoding="utf-8")
+    source = run_script(client)
+    _run_script_on_disk(root)
+    value = spec("F.pdf", scope="original", formats=("eps",))
+    if witness == "snapshot":
+        saved = client.post("/api/layouts/stock?target=project", json=document(source, []))
+        assert saved.status_code == 200, saved.get_json()
+        value = spec(
+            source,
+            scope="original",
+            formats=("eps",),
+            reference=saved.get_json()["figure_snapshots"]["panel"],
+        )
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    body, outputs = output(client, value)
+    assert body["status"] == "done", body
+    assert _eps_text(body, outputs["eps"]).startswith(b"%!PS-Adobe")
+
+
+def _mark_descriptor_native(root, source):
+    """把物化描述符改记成 native（`tavotto run` 在用户自己终端里画出的那一档）。"""
+    path = runtimeasset.cache_dir(root, source) / "metadata.json"
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    meta["descriptor"]["execution_profile"] = "native"
+    path.write_text(json.dumps(meta), encoding="utf-8")
+    assert m.engine_enginesession.profile_of(str(root), source) == "native"
+
+
+@pytest.mark.parametrize("language", ["native", "r"])
+def test_eps_replay_from_a_disk_original_never_runs_native_or_r(project, monkeypatch, language):
+    """磁盘原件那条分支同一道资格检查：native 图与 R 脚本不替用户执行，也不拿 Python worker 去跑 `.r`。"""
+    client, root = project
+    source = run_script(client)
+    _run_script_on_disk(root)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    if language == "native":
+        _mark_descriptor_native(root, source)
+    else:
+        (root / "plot.r").write_text('pdf("F.pdf")\nplot(1)\ndev.off()\n', encoding="utf-8")
+        registry = json.loads((root / "tavotto_registry.json").read_text(encoding="utf-8"))
+        registry["scripts"] = {"plot.r": registry["scripts"]["plot.py"]}
+        (root / "tavotto_registry.json").write_text(json.dumps(registry), encoding="utf-8")
+    m.reset_projects()
+    m.open_project(str(root))
+    started = []
+
+    def record(script, *args, **kwargs):
+        started.append(script)
+        raise AssertionError("ran without permission")
+
+    monkeypatch.setattr(pool, "one_shot", record)
+    monkeypatch.setattr(pool, "get", record)
+    body, outputs = output(client, spec("F.pdf", scope="original", formats=("pdf", "eps")))
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+    assert started == []
+
+
+def test_cancelling_keeps_killing_the_eps_replay_until_it_is_gone(project, monkeypatch):
+    """一次强杀未必收得掉（workerd 正在重开会话时只杀得到旧的）：直到重放结束前持续补杀。"""
+    client, root = project
+    source, patches, reference = _save_edited(client, root)
+    kills = []
+    gone = threading.Event()
+
+    def ensure_built():
+        assert gone.wait(10), "only one kill attempt was made"
+        raise pool.WorkerError("killed", code="session_dead")
+
+    def force_kill():
+        kills.append(1)
+        if len(kills) >= 2:
+            gone.set()
+        return True
+
+    worker = SimpleNamespace(ensure_built=ensure_built, force_kill=force_kill)
+    monkeypatch.setattr(pool, "one_shot", lambda *a, **k: worker)
+    monkeypatch.setattr(pool, "discard", lambda w: None)
+    job = SimpleNamespace(cancelled=True, warnings=[])
+    job.check_cancelled = lambda: None
+    with m.app.test_request_context(), pytest.raises(pool.WorkerError):
+        with m._eps_replay_session(job, source):
+            pytest.fail("the replay should not have been built")
+
+
+def _disk_original_after_restart(client, root, script):
+    (root / "plot.py").write_text(script, encoding="utf-8")
+    run_script(client)
+    _run_script_on_disk(root)
+    pool.shutdown_all(figures_dir=str(root), wait=True)
+    m.reset_projects()
+    m.open_project(str(root))
+    return spec("F.pdf", scope="original", formats=("pdf", "eps"))
+
+
+CUSTOM_ARTIST_SCRIPT = """import matplotlib.pyplot as plt
+from matplotlib.artist import Artist
+from matplotlib.lines import Line2D
+
+
+class Mark(Artist):
+    def draw(self, renderer):
+        if type(self.figure.canvas).__name__ == "FigureCanvasPS":
+            line = Line2D([0, 1], [0, 1], transform=self.figure.transFigure)
+            line.draw(renderer)
+
+
+def main():
+    fig, ax = plt.subplots(figsize=(3, 2))
+    ax.plot([0, 1, 2], [0, 1, 0])
+    fig.add_artist(Mark())
+    fig.savefig("F.pdf")
+"""
+
+DRAW_EVENT_SCRIPT = SCRIPT.replace(
+    '    fig.savefig("F.pdf")',
+    '    fig.canvas.mpl_connect("draw_event", lambda event: None)\n    fig.savefig("F.pdf")',
+)
+
+
+@pytest.mark.parametrize(
+    "script", [CUSTOM_ARTIST_SCRIPT, DRAW_EVENT_SCRIPT], ids=["artist", "event"]
+)
+def test_disk_original_eps_is_not_replayed_past_the_single_draw_blockers(project, script):
+    """单次绘制那道就挡下的图（打开图后照样能导）：不重放，仍报要先打开。"""
+    client, root = project
+    body, outputs = output(client, _disk_original_after_restart(client, root, script))
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure", body
+
+
+@pytest.mark.parametrize("reply", ["no_svg_fields", "svg_error", "unnamed_pairing"])
+def test_disk_original_eps_needs_a_confirmed_pairing(project, monkeypatch, reply):
+    """没查成不等于查过没问题：回应里没有明确确认配对（旧 worker、SVG 那一路失败）就不写 EPS。"""
+    client, root = project
+    value = _disk_original_after_restart(client, root, SCRIPT)
+    real = pool.one_shot
+
+    def one_shot(*args, **kwargs):
+        worker = real(*args, **kwargs)
+        export = worker.export
+
+        def answer(*a, **k):
+            resp = dict(export(*a, **k))
+            if k.get("svg_path") is None:
+                return resp
+            if reply == "unnamed_pairing":
+                del resp["svg_pairing"]
+                return resp
+            for key in ("svg", "svg_pairing", "svg_error", "svg_strict_blocker"):
+                resp.pop(key, None)
+            if reply == "svg_error":
+                resp["svg_error"] = {"message": "single-draw SVG failed: boom"}
+            return resp
+
+        worker.export = answer
+        return worker
+
+    monkeypatch.setattr(pool, "one_shot", one_shot)
+    body, outputs = output(client, value)
+    assert outputs["pdf"]["status"] == "done", body
+    assert outputs["eps"]["status"] == "failed", body
+    assert outputs["eps"]["error"]["code"] == "eps_needs_live_figure", body

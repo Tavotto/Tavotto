@@ -12,6 +12,7 @@ from itertools import chain
 
 from . import (
     chartfields,
+    chartlooks,
     chartmodel,
     chartsectors,
     chartstacks,
@@ -208,8 +209,14 @@ def _radial_spacing(height, fontsize, rows):
     return (height / fontsize - 2 * _SECTOR_BORDER_PAD - rows * _SECTOR_KEY_HEIGHT) / (rows - 1)
 
 
+def radial_height_units(font, spacing, rows, unit_pt):
+    """The saved box of a radial legend: the swatches and gaps alone, in whole units."""
+    height = 2 * _SECTOR_BORDER_PAD + rows * _SECTOR_KEY_HEIGHT + (rows - 1) * spacing
+    return round(height * font / unit_pt)
+
+
 def radial_legend_preview(boxes, fields, manifest, defaults, displayed):
-    """Round the measured height exactly as the native legend writer will."""
+    """The row spacing the box written for this size and spacing reads back as."""
     updates = []
     for gid, box in boxes.values():
         field = fields.get((gid, "labelspacing"))
@@ -221,8 +228,8 @@ def radial_legend_preview(boxes, fields, manifest, defaults, displayed):
             continue
         element = next(e for e in manifest["elements"] if e["gid"] == gid)
         font = next(f["value"] for f in element["editable"] if f["prop"] == "fontsize")
-        height = box.height_units(element) * box.unit_pt
-        spacing = _radial_spacing(height, font, field[1])
+        units = radial_height_units(font, current["labelspacing"], field[1], box.unit_pt)
+        spacing = _radial_spacing(units * box.unit_pt, font, field[1])
         if not 0 <= spacing <= 10:
             raise OriginFormatError("Invalid radial legend row spacing")
         if not math.isclose(spacing, current.get("labelspacing", -1), abs_tol=1e-12, rel_tol=0):
@@ -1756,9 +1763,6 @@ def _read_layer(
     dpi_x, dpi_y = struct.unpack_from("<HH", header, 87)
     if not w or not h or not dpi_x or dpi_x != dpi_y:
         raise OriginFormatError("Unresolved physical page size")
-    if layout is not None and fields is not None and name in page_properties:
-        if edit := opju.fixed_page_edit(raw, header, page_properties[name]):
-            layout["fixed_page_edit"] = edit
     unit = 72 / dpi_x
     w *= unit
     h *= unit
@@ -7669,7 +7673,7 @@ def _read_layer(
             and 0 <= originrowgroups.bubble_key_spacing(legrect[3], size, len(items)) <= 10
         )
         if bubble_keys:
-            padding = originrowgroups.BUBBLE_KEY_PADDING
+            padding = chartlooks.BUBBLE_KEY_PADDING
             placement = dict(
                 anchor="upper left",
                 handle_height=(originrowgroups.BUBBLE_KEY_HEIGHT - 0.35 * 0.7) / 0.65,
@@ -7938,6 +7942,9 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+            # Drawn unscaled, the text is the record's own size.
+            if fields is not None and ("axes_0.legend", "fontsize") not in fields:
+                remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
         if bubble_keys:
             spacing.update(originrowgroups.BUBBLE_KEY_STYLE)
             spacing["labelspacing"] = originrowgroups.bubble_key_spacing(
@@ -8029,6 +8036,9 @@ def _read_layer(
             caption_parts = None
             vertex_title = ternary and key in ("XB", "XT", "YL", "YR", "ZF", "ZB")
             depth_title = waterfall and key in ("ZB", "ZF")
+            if depth_title:
+                # Its box has no saved position, so it can take more lines as it is.
+                remember(owner, "floor_title", text_locations[key][0], True, "floor_title")
             if depth_title and projection_scale != 1:
                 remember(owner, "fontsize", text_locations[key][0], projection_scale, "text_format")
                 size *= projection_scale
@@ -8162,6 +8172,8 @@ def _read_layer(
                     x=0.0, y=frame_rect[1] + frame_rect[3] - y, data_anchor=percentile_notes[key]
                 )
                 patch(gid, "ha", "center")
+                # The offset below the plot is read from the cached box.
+                remember("text:" + sid, "layer_follow", header_span, sid, "layer_follow")
             elif anchor and anchor[0] == 14:
                 # Origin's layer title is centred on a bottom anchor measured from
                 # the top of the layer. Its cached bounding box may contain a formula.

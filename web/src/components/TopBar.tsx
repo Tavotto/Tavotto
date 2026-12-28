@@ -266,7 +266,7 @@ function SaveOriginCopyItem() {
         : result.preview === 'updated_with_secondary' ? msg('topbar.originDarkPreviewRetained', undefined, 'workspace') : undefined
       if (retained.length) {
         if (subline && first.panel.originProject?.page) retained.unshift(first.panel.originProject.page)
-        subline = msg('topbar.originSiblingPreviewsRetained', { pages: retained.join(', ') }, 'workspace')
+        subline = msg('topbar.originSiblingPreviewsRetained', { pages: retained.join(t('topbar.originListJoin')) }, 'workspace')
       }
       const notSaved = result.not_saved?.length ? result.not_saved : undefined
       let list: string[] | undefined
@@ -277,7 +277,7 @@ function SaveOriginCopyItem() {
         said = originNotSavedMessage(notSaved, page => {
           const owner = panels.find(p => p.originProject?.page === page) ?? panel
           return exactPanelRender(useRenderStore.getState(), owner)?.manifest ?? undefined
-        }, panels.length, result.nothing_written)
+        }, panels.length, result.nothing_written, result.unwritten_pages)
         list = said.list
         if (result.nothing_written) unwrittenTotal = said.total
       }
@@ -291,7 +291,7 @@ function SaveOriginCopyItem() {
               ? msg('topbar.originPagesNotUpdatedCount', { count: missing.length }, 'workspace')
               : msg('topbar.originPagesNotUpdated', { count: missing.length, pages: missing.join(t('topbar.originListJoin')) }, 'workspace'),
           result.unwritten_pages?.length
-            ? msg('topbar.originPagesUnwritten', { pages: result.unwritten_pages.join(', ') }, 'workspace') : undefined,
+            ? msg('topbar.originPagesUnwritten', { pages: result.unwritten_pages.join(t('topbar.originListJoin')) }, 'workspace') : undefined,
           said?.message,
           result.nothing_written ? undefined : subline,
         ].filter(line => line !== undefined)

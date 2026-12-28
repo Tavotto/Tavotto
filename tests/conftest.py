@@ -69,6 +69,8 @@ os.environ["TAVOTTO_NO_TELEMETRY"] = "1"
 # 远程期刊目录（ADR 0155 §10）同样硬关：测试进程绝不连 tavotto.cn / tavotto.com、也不签发设备令牌。
 # `TAVOTTO_NO_TELEMETRY` 不代管它（与 updater 同一先例），所以单独钉；期刊远程用例（tests/test_journal_remote.py）自己摘掉并注入假服务器。
 os.environ["TAVOTTO_NO_JOURNAL_SYNC"] = "1"
+# 线上内容（`engine/onlinecontent`）同理；它自己的用例摘掉并注入假服务器
+os.environ["TAVOTTO_NO_ONLINE_CONTENT"] = "1"
 
 # 「发送问题反馈」（ADR 0118）发行版默认开启入口、内置生产端点 `https://tavotto.cn`（G-DIAG 开放，2026-10-13）。
 # 测试进程同样**硬关**：没设任何开关的 pytest 进程里 `diagsend.enabled()` 为 False，不可能误连生产。
@@ -199,6 +201,15 @@ def _journal_facts_index_always_stale(monkeypatch):
     from tavotto.engine import journalfacts_remote as _facts
 
     monkeypatch.setattr(_facts, "INDEX_FRESH_S", 0)
+
+
+@pytest.fixture(autouse=True)
+def _origin_isolation_never_times_out(monkeypatch):
+    """Origin 软保存的逐项排查有 90 秒上限；慢机器上用满后原因会变成 time_limit。
+    测试一律放宽，测时限的用例自己给短值。"""
+    from tavotto.engine import originsoftsave
+
+    monkeypatch.setattr(originsoftsave, "TIME_LIMIT_S", 3600.0)
 
 
 @pytest.fixture(autouse=True)

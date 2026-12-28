@@ -2983,13 +2983,14 @@ def test_origin_copy_snapping_a_line_width_does_not_excuse_another_wrong_value(
     edits = [
         *page["overrides"],
         *(dict(gid=f"axes_0.collections_{n}", prop="linewidth", value=2.0) for n in (1, 3, 5)),
-        dict(gid="axes_0", prop="spine_color", value="#336699"),
+        dict(gid="axes_0.xlabel", prop="color", value="#336699"),
     ]
     hot = _render(client, page["chart"], edits, file=file)
-    encode = originwrite._encode
+    encode, spoilt = originwrite._encode, []
 
     def wrong_color(encoding, value, original):
         if encoding == "color":
+            spoilt.append(value)
             value = "#993366"
         return encode(encoding, value, original)
 
@@ -2997,6 +2998,7 @@ def test_origin_copy_snapping_a_line_width_does_not_excuse_another_wrong_value(
     response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
     assert response.status_code == 201, response.get_json()
     result = response.get_json()
+    assert spoilt, "the writer never stored the colour through the spoilt encoder"
     monkeypatch.setattr(originwrite, "_encode", encode)
     copy, reopened = import_origin_page(client, "copy.opju", read_origin_copy(result))
     cold = _render(client, reopened["chart"], reopened["overrides"], file=copy)
@@ -3004,15 +3006,15 @@ def test_origin_copy_snapping_a_line_width_does_not_excuse_another_wrong_value(
     # The wrong colour is listed, with the three curves whose stored width is one
     # thousandth off the preview's; every other value is the previewed one.
     assert assert_saved_or_listed(hot, before, cold, result["not_saved"]) == [
-        ("axes_0", "spine_color", "unsupported"),
         ("axes_0.collections_1", "geometry", "follows"),
         ("axes_0.collections_3", "geometry", "follows"),
         ("axes_0.collections_5", "geometry", "follows"),
+        ("axes_0.xlabel", "color", "unsupported"),
     ]
     for n in (1, 3, 5):
         assert _values(_element(cold, f"axes_0.collections_{n}"))["linewidth"] == 2.0
-    spine = _values(_element(cold, "axes_0"))["spine_color"]
-    assert spine == _values(_element(before, "axes_0"))["spine_color"] != "#993366"
+    title = _values(_element(cold, "axes_0.xlabel"))["color"]
+    assert title == _values(_element(before, "axes_0.xlabel"))["color"] != "#993366"
 
 
 @pytest.mark.parametrize(
