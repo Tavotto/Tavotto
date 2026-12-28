@@ -66,3 +66,17 @@ def test_a_correct_order_is_sent_as_it_is(licensed):  # noqa: F811
 )
 def test_unclear_arrangements_are_left_to_the_component(boxes):
     assert quicklayout._canvas_order(boxes) is None
+
+
+def test_a_failed_second_ask_keeps_the_first_result(licensed):  # noqa: F811
+    solve, calls = _old_component([]), []
+
+    def crash_on_second(payload):
+        calls.append(1)
+        if len(calls) == 2:
+            raise quicklayout.prohost.ProUnavailable("timeout")
+        return solve(payload)
+
+    boxes = ([3, 6, 70, 50], [76, 3, 70, 50])
+    out = _plan(_panels(*boxes), solver=crash_on_second, pro_caps=frozenset())
+    assert len(calls) >= 2 and len(out["panels"]) == 2

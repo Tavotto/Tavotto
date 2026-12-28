@@ -2672,7 +2672,10 @@ def plan(
             return said
         if _placed_order(said) in (None, reading[0]):
             return said
-        again = ask(_with_boxes(body, reading[1]))
+        try:
+            again = ask(_with_boxes(body, reading[1]))
+        except prohost.ProUnavailable:
+            return said  # 重问没问成，不能把已有的结果也丢掉
         if "error" in again or _placed_order(again) != reading[0]:
             return said
         reorder = True
