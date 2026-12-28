@@ -201,6 +201,8 @@ def licensed() -> bool:
 BASELINE_CAPS = frozenset({layoutintent.CAP_PLACEMENT})
 #: 主绘图区的最小短边或最小面积比旧结果小到这个比例以下，算变差
 GATE_KEEP = 0.9
+#: 新结果少了重叠时放宽到这个比例
+GATE_HALF = 0.5
 #: 旧结果本身看得清时，新结果的页高最多多出这么多
 GATE_TALLER = 1.25
 #: 旧结果「看得清」：没有新增重叠，且最小绘图区短边不小于它（mm）
@@ -289,7 +291,8 @@ def worse(new: Shape, old: Shape) -> bool:
     if new.clashes > old.clashes:
         return True
     if new.clashes < old.clashes:
-        return False
+        # 少了重叠可以稍小，不能小到看不清
+        return new.side < GATE_HALF * old.side or new.area < GATE_HALF * old.area
     # 原稿等大、旧结果保住了，新结果不许拉出大小
     if new.unequal > old.unequal:
         return True

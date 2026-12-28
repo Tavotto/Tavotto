@@ -129,3 +129,10 @@ def test_plots_authored_equal_must_stay_equal():
     p = q.Panel(key="k", rel_id="a.pdf", base=[], box=[0.0, 0.0, 100.0, 100.0], render=render)
     out = q.guarded([p], solver(answer((0.45, 0.35)), answer((0.3, 0.3))), NEW_CAPS)
     assert out["panels"][0]["patches"][0]["value"] == (0.3, 0.3)
+
+
+@pytest.mark.parametrize("side, area, bad", [(25, 700, False), (14, 700, True), (25, 400, True)])
+def test_fewer_overlaps_do_not_excuse_a_plot_too_small_to_read(side, area, bad):
+    """少一处重叠可以换来稍小的图，但主绘图区不许缩到原来的一半以下。"""
+    old = q.Shape(30, 900, 100, 1)
+    assert q.worse(q.Shape(side, area, 100, 0), old) is bad
