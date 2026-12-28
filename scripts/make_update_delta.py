@@ -57,7 +57,7 @@ def _sha(path: Path) -> str:
 
 
 def scan(root: Path) -> dict[str, dict]:
-    """整棵树：文件（摘要、大小、权限）、链接、空目录。"""
+    """整棵树：文件（摘要、大小、权限、修改时间）、链接、空目录。"""
     out: dict[str, dict] = {}
     for d, dirs, files in os.walk(root):
         here = Path(d)
@@ -77,6 +77,8 @@ def scan(root: Path) -> dict[str, dict]:
                     "sha256": _sha(p),
                     "size": st.st_size,
                     "mode": stat.S_IMODE(st.st_mode),
+                    # 包里有按源文件时间判断新旧的 .pyc：时间变了 Python 会往 .app 里重写，签名就坏了
+                    "mtime": int(st.st_mtime),
                 }
     return dict(sorted(out.items()))
 
@@ -193,6 +195,7 @@ def restore(old: Path, delta: Path, out: Path, jobs: int = 4) -> dict:
             if _sha(target) != e["sha256"]:
                 raise ValueError(f"还原出来的内容不对：{k}")
             os.chmod(target, e["mode"])
+            os.utime(target, (e["mtime"], e["mtime"]))
 
         with ThreadPoolExecutor(jobs) as ex:
             list(ex.map(one, files.items()))

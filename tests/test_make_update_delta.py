@@ -142,3 +142,14 @@ def test_windows_carries_its_installer_and_others_never_do(trees, tmp_path):
 def test_paths_that_leave_the_tree_are_refused(bad):
     with pytest.raises(ValueError):
         mud._safe(bad)
+
+
+def test_the_committed_sample_still_restores(tmp_path):
+    """客户端（`update_delta.rs`）的用例读同一份样本：格式一改，两边至少有一边会红。"""
+    data = Path(__file__).resolve().parents[1] / "src-tauri" / "testdata" / "delta"
+    head = mud.restore(data / "old", data / "sample.delta", tmp_path / "back")
+    assert (head["from"], head["to"], head["platform"]) == ("1.0.0", "9.9.9", "test-x86_64")
+    main = (data / "old/bin/main.bin").read_bytes()
+    assert (tmp_path / "back/bin/main.bin").read_bytes() == main[:1000] + b"changed" + main[1000:]
+    assert (tmp_path / "back/fresh.txt").read_text(encoding="utf-8") == "全新\n"
+    assert sorted(mud.scan(tmp_path / "back")) == ["bin/main.bin", "fresh.txt", "moved/same.txt"]

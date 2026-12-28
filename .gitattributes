@@ -159,3 +159,6 @@ tests/fixtures/data_figure_cases/public/*.txt -text
 
 # v1.0.3 真实导出的图表 SVG：打开时逐字节核对，不做换行转换。看护：ci.yml 的 invariants 任务跑 tests/test_chart_bundle_first_release.py
 tests/fixtures/chart_bundle_1_0_3/*.svg -text
+
+# 差异包样本（ADR 0258）：旧文件参与逐字节还原，换行符一变就对不上清单里的 sha256
+src-tauri/testdata/delta/** -text
