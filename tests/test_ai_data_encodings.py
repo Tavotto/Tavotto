@@ -299,13 +299,18 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 两边合起来（通道记录重读与上面两条同在公共模块里）→ 下列。
 #: 分箱、独立刻度及带限定项的测量共用读取校验，tavotto_plot_a5661e14.py → 下列。
 #: 斜排的单图组名缩字前复查样本量分行，tavotto_plot_354bab64.py → 下列。
+#: 重读带标题的分组、样本汇总、文献来源和独立时钟，保留 Excel 上下标，tavotto_plot_df45089c.py → 下列。
 #: 与下层定稿合起来 → 下列。
+#: 加上工作表观测几层的运行时函数 → 下列。
+#: 与相邻说明、独立时钟几类读法合起来 → 下列。
 #: 问卷回答对改成公共模块里的 `ANSWER_PAIRS`，读表与外发遮盖共用。
 #: 区域记号的正则给长度上限（与 `_REGION_RE` 同一上限）。
 #: 两边合起来 → 下列。
 #: 两边合起来 → 下列。
+#: 两边合起来 → 下列。
+#: 两边合起来 → 下列。
 #: 分格图的图例挪到上方时，停在格名之上（`build_legend`）。
-PINNED_RUNTIME_NAME = "tavotto_plot_19fe14e5.py"
+PINNED_RUNTIME_NAME = "tavotto_plot_2d12690d.py"
 
 
 # =========================================================================== 接口

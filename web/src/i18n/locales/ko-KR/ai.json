@@ -703,6 +703,7 @@
     "reading": {
       "groups": "열마다 하나의 그룹",
       "first_result": "“{{column}}”을(를) 세로축으로",
+      "sem_error": "SEM을 표준오차로",
       "columns": "처음 열로 되돌리기"
     },
     "variant": {

@@ -733,6 +733,7 @@
     "reading": {
       "groups": "Chaque colonne est un groupe",
       "first_result": "« {{column}} » en ordonnée",
+      "sem_error": "SEM = erreur type",
       "columns": "Colonnes initiales"
     },
     "variant": {

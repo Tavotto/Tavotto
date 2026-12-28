@@ -8578,7 +8578,7 @@ export interface AiDataMixedColumn {
 }
 
 /** 备选是按哪一种理解画的（后端 `Reading`）：每列是一组 / 第一列是结果 / 换回规则默认 */
-export type AiDataReading = { code: 'groups'; answers: { wide: 'groups' } } | { code: 'first_result'; answers: { y: string } } | { code: 'columns'; answers: Record<string, never> }
+export type AiDataReading = { code: 'groups'; answers: { wide: 'groups' } } | { code: 'first_result'; answers: { y: string } } | { code: 'columns'; answers: { sem?: 'measure' } } | { code: 'sem_error'; answers: { sem: 'error' } }
 
 export interface AiDataProposeItem {
   id: string

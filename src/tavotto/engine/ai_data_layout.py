@@ -205,6 +205,8 @@ def _block_readings(
             }
             if pick:
                 b["labels"] = _labels_above(book, sheet, b["range"], got["header_row"])
+                if not titled and b.get("title"):
+                    b["labels"].append(b["title"])
                 b["conditions"] = _conditions_above(book, sheet, b["range"], got["header_row"])
 
 
@@ -217,7 +219,13 @@ def _labels_above(book, sheet: str, region: str, header_row: int) -> list[str]:
             break
         cells = [c.strip() for c in row[c0 : c1 + 1] if c.strip()]
         if n >= r0 and len(cells) == 1:
-            out.append(_cell(cells[0]))
+            # 多组同一个量，条件常写在单位前面。保留末尾的条件，完整量名仍供坐标轴使用。
+            label = cells[0]
+            if len(label) > LAYOUT_CELL_CHARS and label.endswith((")", "）")):
+                if unit := re.search(r"\s+[（(][^()（）]{1,24}[)）]$", label):
+                    end = min(12 + len(unit[0]), LAYOUT_CELL_CHARS - 11)
+                    label = label[: LAYOUT_CELL_CHARS - end - 1] + "…" + label[-end:]
+            out.append(_cell(label))
     return out
 
 
@@ -241,6 +249,332 @@ def _telling(found: list[dict], block: dict) -> list[str]:
         return []
     shared = set.intersection(*sets)
     return [c for c in block.get("conditions", ()) if c not in shared][:BLOCK_CONDITIONS]
+
+
+def _titled_panels(rows, numbers, merges, blocks):
+    """一整块里的几个并排面板。标题跨过各自的列或各有可验证的测量布局，列名相同，分隔列从头空到尾。"""
+    data = [b for b in blocks if b["data"]]
+    if len(data) != 1:
+        return None
+    parent = data[0]
+    left, top, right, end = adf.region_bounds(parent["range"])
+    # 标题之上可以有图号。只有两个位置需要检查，不在数据中间找切口。
+    if merges:
+        for title in (top, top + 1):
+            spans = sorted((a, b) for n, a, b in merges if n == title and a <= right and b >= left)
+            if spans:
+                break
+    else:
+        # 没有合并标题时，只有空列还不够。每一组都要独立满足量名、单位和错开采样的证据。
+        if not numbers or (top, end) != (numbers[0], numbers[-1]):
+            return None
+        title = top
+        spans = [(a, b - 1) for a, b in adf.same_spans(rows) or ()]
+        if not all(
+            b - a == 2 and adf.sparse_series([r[a : b + 1] for r in rows], numbers)
+            for a, b in spans
+        ):
+            return None
+    if (
+        not 2 <= len(spans) <= BLOCK_READINGS
+        or spans[0][0] != left
+        or spans[-1][1] != right
+        or not 2 <= spans[0][1] - left + 1 <= READING_COLUMNS
+        or len({b - a for a, b in spans}) != 1
+        or any(b + 1 >= c for (_, b), (c, _) in zip(spans, spans[1:]))
+        or end - title < SIDE_MIN_ROWS + 1
+    ):
+        return None
+    table = {n: row for n, row in zip(numbers, rows) if top <= n <= end}
+    if len(table) != end - top + 1 or any(len(row) <= right for row in table.values()):
+        return None
+    for n, a, b in merges:
+        if top <= n <= end and a <= right and b >= left:
+            if not any(x <= a <= b <= y for x, y in spans):
+                return None
+    for (_, b), (c, _) in zip(spans, spans[1:]):
+        if any(v.strip() for row in table.values() for v in row[b + 1 : c]):
+            return None
+    parts = []
+    titles = set()
+    for a, b in spans:
+        name = table[title][a].strip()
+        if (
+            adf.parse_cell(name)[0] != "text"
+            or name in titles
+            or any(adf.parse_cell(c)[0] != "text" for c in table[title + 1][a : b + 1] if c.strip())
+            or any(c.strip() for c in table[title][a + 1 : b + 1])
+            or (
+                top != title
+                and (
+                    not _FIGURE_LABEL.match(table[top][a].strip())
+                    or any(c.strip() for c in table[top][a + 1 : b + 1])
+                )
+            )
+        ):
+            return None
+        titles.add(name)
+        parts.append(
+            {
+                "range": _span(top, a, end, b),
+                "data": True,
+                "first_row": [_cell(table[top][a])],
+            }
+        )
+    return parent, parts, title + 1, spans[0][1] - left + 1
+
+
+def _read_panels(book, sheet, path, blocks, module, pick, split):
+    """每一块都要能单独重读，列名、宽度、行数互相印证。任何一块不合，保留原来的矩形。"""
+    if split:
+        parent, parts, header, width = split
+        _block_readings(book, sheet, path, parts, module, pick)
+        first = parts[0].get("reading")
+        if (
+            first
+            and first["header_row"] == header
+            and first["rows"] >= SIDE_MIN_ROWS
+            and len(first["columns"]) == width
+            and not _numbers_as_names(first["columns"])
+            and all(
+                "reading" in part
+                and all(part["reading"][k] == first[k] for k in ("columns", "rows", "header_row"))
+                for part in parts[1:]
+            )
+        ):
+            i = blocks.index(parent)
+            blocks[i : i + 1] = parts
+            return
+    _block_readings(book, sheet, path, blocks, module, pick)
+
+
+def _interleaved_ranges(rows, numbers, merges, blocks):
+    """只有上方合并标题的宽度与交错的两组原值完全一致时，才把零散的短行合读为一个可选区。"""
+    if not 10 <= len(rows) <= 5004 or not 1 <= len(merges) <= PICK_BLOCKS:
+        return
+    cells = dict(zip(numbers, rows))
+    if len(cells) != len(rows) or len(set(merges)) != len(merges):
+        return
+    labels = {}
+    added = []
+    for n, left, right in merges:
+        if (
+            n not in cells
+            or not 0 <= left < right < len(cells[n])
+            or right - left >= READING_COLUMNS
+        ):
+            continue
+        heading = cells[n][left].strip()
+        if (
+            not heading
+            or len(heading) > 500
+            or adf.parse_cell(heading)[0] != "text"
+            or any(c.strip() for c in cells[n][left + 1 : right + 1])
+        ):
+            continue
+        data = [
+            (i, row[left : right + 1])
+            for i, row in cells.items()
+            if i > n and any(c.strip() for c in row[left : right + 1])
+        ]
+        if not data or data[0][0] - n not in (1, 2):
+            continue
+        start, end = data[0][0], data[-1][0]
+        if any(
+            n <= m <= end and j <= right and k >= left and (m, j, k) != (n, left, right)
+            for m, j, k in merges
+        ):
+            continue
+        area = _span(start, left, end, right)
+        short = re.match(r"(?i)(?:Source data of )?(Figure\s+\d+[A-Za-z]?)(?:[. :]|$)", heading)
+        title = _cell(short[1] if short else heading)
+        if any(b["range"] == area for b in blocks):
+            labels[area] = title
+            continue
+        if not adf.interleaved_series([row for _, row in data], [i for i, _ in data], left):
+            continue
+        if any(
+            (left and row[left - 1].strip()) or any(c.strip() for c in row[right + 1 : right + 2])
+            for i, row in cells.items()
+            if start <= i <= end
+        ):
+            continue
+        added.append(
+            {
+                "range": area,
+                "title": title,
+                "first_row": [_cell(c) for c in data[0][1][:BLOCK_NAMES]],
+                "data": True,
+            }
+        )
+    if added and len(added) + sum(b["data"] for b in blocks) <= PICK_BLOCKS:
+        for b in blocks:
+            if b["range"] in labels:
+                b["title"] = labels[b["range"]]
+        blocks.extend(added)
+
+
+def _captioned_ranges(rows, numbers, blocks, *, pick):
+    """同一行起、同一行落款的平行参照组。扩展短块时保留原来的精确范围。"""
+    if not 4 <= len(rows) <= 2000 or not 2 <= len(blocks) <= PICK_BLOCKS:
+        return
+    by_line = {}
+    cells = dict(zip(numbers, rows))
+    for block in blocks:
+        left, top, right, end = adf.region_bounds(block["range"])
+        if right - left not in (1, 2) or not 2 <= end - top <= 101:
+            continue
+        for last in (end, end + 2, end + 3):
+            if last not in cells:
+                continue
+            area = _span(top, left, last, right)
+            cut, ns, _ = adf.picked_cells(numbers, rows, (), area)
+            if len(ns) < 4 or ns[-1] != last or ns[0] != top or (last != end and ns[-2] != end):
+                continue
+            found = adf.captioned_groups(cut, ns, selected=True)
+            if not found:
+                continue
+            names, _, source, (caption,) = found
+            header = source[0] - 1
+            panel = cells[header][left].strip() if right - left == 2 else ""
+            by_line.setdefault((header, last, *names), []).append(
+                (left, right, area, block, panel, caption)
+            )
+            break
+
+    for (header, last, *_), matches in by_line.items():
+        anchors = {caption for _, _, area, b, _, caption in matches if area == b["range"]}
+        if len(matches) < 2 or not anchors:
+            continue
+        # 图号只写在每排第一块时，必须至少两排的指标名和顺序完全一致，且列间没有第三组内容。
+        order = sorted(matches, key=lambda m: m[0])
+        groups = []
+        for *_, panel, caption in order:
+            if panel:
+                groups.append([])
+            if groups:
+                groups[-1].append((panel, caption))
+        labels = [g[0][0] for g in groups]
+        repeated = (
+            bool(order[0][4])
+            and len(set(labels)) == len(labels) >= 2
+            and len(groups[0]) >= 2
+            and len({tuple(v for _, v in g) for g in groups}) == 1
+            and len({v for _, v in groups[0]}) == len(groups[0])
+            and all(
+                left > right + 1
+                and all(
+                    not any(c.strip() for c in row[right + 1 : left])
+                    for n, row in cells.items()
+                    if header <= n <= last
+                )
+                for (_, right, *_), (left, *_) in zip(order, order[1:])
+            )
+        )
+        current = ""
+        for _, _, area, block, panel, caption in order:
+            if panel:
+                current = panel
+            if area != block["range"]:
+                # 不能仅凭两个短块靠得近就认尾注。另一块须有同一指标紧跟在数据后面。
+                if caption not in anchors or sum(bool(b["data"]) for b in blocks) >= PICK_BLOCKS:
+                    continue
+                index = blocks.index(block) if pick else len(blocks)
+                block = {"range": area, "data": True, "first_row": block["first_row"]}
+                blocks.insert(index, block)
+            prefix = current if repeated else panel
+            block["title"] = f"{prefix} · {caption}" if prefix else caption
+
+
+def _cited_ranges(rows, numbers, blocks):
+    """沿完全空白的列找并排的引用表。只用本段的量名、单位和两处以上的来源，不借邻表列名。"""
+    if not 12 <= len(rows) <= 5000:
+        return {}
+    width = max(map(len, rows))
+    if width > 64:
+        return {}
+    parts = []
+    start = None
+    used = {j for row in rows for j, v in enumerate(row) if v.strip()}
+    for j in range(width + 1):
+        if j in used:
+            if start is None:
+                start = j
+        elif start is not None:
+            if 3 <= j - start <= 4:
+                parts.append((start, j - 1))
+            start = None
+    spans = []
+    for left, right in parts:
+        cut = [
+            (n, row[left : right + 1])
+            for n, row in zip(numbers, rows)
+            if any(c.strip() for c in row[left : right + 1])
+        ]
+        for i in range(min(len(cut) - 11, 3)):
+            ids = [n for n, _ in cut[i:]]
+            found = adf.cited_pairs([r for _, r in cut[i:]], ids)
+            if found:
+                spans.append((left, ids[0], right, ids[-1], ids[2], found[-1][0]))
+                break
+    if not spans:
+        return {}
+    additions = {}
+    for b in blocks:
+        if not b["data"]:
+            continue
+        left, first, right, last = adf.region_bounds(b["range"])
+        hits = [
+            (j, k, h)
+            for j, x, k, y, h, _ in spans
+            if x <= first <= last <= y and j <= right and left <= k
+        ]
+        # 保留自带列名的一段。横跨几个面板时，不能遮住中间没有认出来的另一张表。
+        if not hits or hits[0][0] != left or hits[-1][1] != right:
+            continue
+        covered = {c for j, k, _ in hits for c in range(j, k + 1)}
+        if any(c in used and c not in covered for c in range(left, right + 1)):
+            continue
+        if len(hits) > 1 or first > hits[0][2]:
+            b["data"] = False
+    panels = []
+    for j, a, k, z, _, title in spans:
+        name = _span(a, j, z, k)
+        if any(b["range"] == name for b in blocks):
+            continue
+        panels.append({"range": name, "first_row": [_cell(title)], "data": True})
+        additions[name] = _cell(title)
+    blocks[:0] = panels
+    return additions
+
+
+def _treatment_range(rows, numbers, blocks):
+    """同列的多个条件表另给合读入口。保留原来的逐段选择，不包括上方的仪器参数。"""
+    spans = [adf.region_bounds(b["range"]) for b in blocks if b["data"]]
+    if not 2 <= len(spans) <= BLOCK_READINGS - 1:
+        return None
+    left, top, right, _ = spans[0]
+    end = spans[-1][3]
+    if (
+        not 6 <= right - left + 1 <= READING_COLUMNS
+        or end - top > 5000
+        or any(j != left or k != right for j, _, k, _ in spans)
+        or any(not 2 <= y[1] - x[3] <= 3 for x, y in zip(spans, spans[1:]))
+    ):
+        return None
+    ns = [n for n in numbers if top <= n <= end]
+    if len(ns) != sum(b - a + 1 for _, a, _, b in spans):
+        return None
+    table = [r[left : right + 1] for n, r in zip(numbers, rows) if top <= n <= end]
+    result = adf.treatment_rows(table, ns, selected=True)
+    if not result or len(result[2]) != len(ns) - len(spans):
+        return None
+    return {
+        "range": _span(top, left, end, right),
+        "first_row": [_cell(c) for c in table[0][:BLOCK_NAMES]],
+        "data": True,
+        "title": _cell(result[-1][0]),
+    }
 
 
 def _summary_ranges(rows, numbers):
@@ -350,6 +684,9 @@ def _grid(
             for a0, a1, a2, a3, _d in found
         ):
             continue  # 整块落在另一块里面：是那张表里被空格子隔开的一段，不是另一张表
+        if is_data and sheet_info and b2 - b0 == 2 and 2 <= b3 - b1 <= 12:
+            if adf.sample_totals([by_row.get(n, [])[b1 : b3 + 1] for n in range(b0, b2 + 1)]):
+                is_data = False
         first = by_row.get(b0, [])
         names = [
             _cell(first[j]) for j in range(b1, min(b3, len(first) - 1) + 1) if first[j].strip()
@@ -409,7 +746,23 @@ def table_layout(
                     # 每列不到 `BLOCK_MIN_NUMBERS` 个数的小表：整张都读得成，就不能同时说这一块不是数据
                     out["blocks"][0]["data"] = True
                 if out["reading"].get("code") == "data_header_invalid":
-                    _block_readings(one, info.name, p, out["blocks"], module, pick)
+                    cited = _cited_ranges(rows, numbers, out["blocks"]) if not merges else {}
+                    if (
+                        not merges
+                        and not cited
+                        and (joined := _treatment_range(rows, numbers, out["blocks"]))
+                    ):
+                        out["blocks"].append(joined)
+                    if merges:
+                        _interleaved_ranges(rows, numbers, merges, out["blocks"])
+                    if not merges and not cited:
+                        _captioned_ranges(rows, numbers, out["blocks"], pick=pick)
+                    split = _titled_panels(rows, numbers, merges, out["blocks"])
+                    _read_panels(one, info.name, p, out["blocks"], module, pick, split)
+                    if pick and cited:
+                        for block in out["blocks"]:
+                            if block["range"] in cited and "reading" in block:
+                                block["labels"] = [cited[block["range"]]]
         except xlsxread.XlsxError as exc:
             return {"ok": False, "code": exc.code}
         return out

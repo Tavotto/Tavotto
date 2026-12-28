@@ -718,6 +718,7 @@
     "reading": {
       "groups": "Jede Spalte ist eine Gruppe",
       "first_result": "„{{column}}“ als y-Achse",
+      "sem_error": "SEM als Standardfehler",
       "columns": "Ursprüngliche Spalten"
     },
     "variant": {

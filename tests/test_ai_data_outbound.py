@@ -22,6 +22,7 @@ from tavotto.engine import (
     ai_data_service as svc,
 )
 from tavotto.engine.agent_runner import data_figure_tools as dft, loop, tools
+from tests import test_ai_data_station_profiles as station_profiles
 from tests.test_ai_data_notebook_runs import run
 from tests.test_ai_data_survey import codes, pad, survey
 from tests.test_ai_data_xlsx_layers import book, read
@@ -340,6 +341,13 @@ def test_the_builtin_ai_is_told_no_data_cell(tmp_path):
     assert "response" in sent
     for cell in ("Cohort-Alpha", "Cohort-Bravo", "28.125"):
         assert cell not in sent, cell
+
+
+def test_the_builtin_ai_is_told_no_station_from_a_profile_sheet(tmp_path):
+    """整页读法下，站位名是正文数据行的值。"""
+    path = book(tmp_path, station_profiles.stations())
+    sent = told_the_builtin_ai(tmp_path, path.name)
+    assert "Latitude" in sent and "site " not in sent
 
 
 def _qualified() -> str:
