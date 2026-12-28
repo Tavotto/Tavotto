@@ -467,7 +467,7 @@ def test_an_unmatched_older_panel_only_reports_what_the_user_changed(project, mo
         RenderChildError("render_child_timeout", "no response"),
         MemoryError(),
         pool.WorkerError("the worker stopped", code="session_dead"),
-        pool.WorkerError("no response", code="svg_scaffold_timeout"),
+        pool.WorkerError("no response", code="worker_timeout"),
     ],
     ids=["fonts", "child-died", "child-timeout", "memory", "worker-lost", "worker-timeout"],
 )

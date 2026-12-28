@@ -3,12 +3,13 @@
 import copy
 import gc
 import weakref
+from pathlib import Path
 
 import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
 from tavotto import app as m
-from tavotto.engine import originchart, originsave, originsoftsave, pool, saveflow
+from tavotto.engine import chartprocess, originchart, originsave, originsoftsave, pool, saveflow
 from tavotto.rendercore.fonts import FontsUnavailable
 from tavotto.rendercore.renderhost import RenderChildError
 from test_chart_native_api import project as _native_project
@@ -238,3 +239,71 @@ def test_a_lost_chart_worker_during_a_trial_does_not_list_the_change(project, mo
     monkeypatch.setattr(originsave, "_plan_origin_page", flaky)
     assert save() == expected
     assert broken
+
+
+def _recoloured_body(client):
+    page = _page(client, IRIS, "iris.opju")
+    edits = [
+        _patch("axes_0.lines_1", "color", "#985691"),
+        _patch("axes_0.fill_0", "hatch", "//"),
+    ]
+    return _shown(client, page, edits)[0]
+
+
+def _is_trial_of_the_recolouring(request) -> bool:
+    """A drawing that keeps the recolouring without the edit that cannot be written."""
+    patches = {(p["gid"], p["prop"]): p["value"] for p in request.get("patches", [])}
+    recoloured = patches.get(("axes_0.lines_1", "color")) == "#985691"
+    return recoloured and patches.get(("axes_0.fill_0", "hatch")) != "//"
+
+
+def _timed_out():
+    """What the chart channel raises when the drawing process does not answer in time."""
+    error = pool.WorkerError("no response", code="svg_scaffold_timeout")
+    error.__cause__ = pool.WorkerError("no response", code="worker_timeout")
+    return error
+
+
+@pytest.mark.parametrize("every", [True, False], ids=["every-drawing", "only-a-trial"])
+def test_a_drawing_that_keeps_timing_out_names_the_page_and_is_not_tried_again(
+    project, monkeypatch, every
+):
+    client, root = project
+    body = _recoloured_body(client)
+    run, waits = chartprocess.run_request, []
+
+    def slow(figures_dir, request, *, timeout):
+        if "model" in request and (every or _is_trial_of_the_recolouring(request)):
+            waits.append(timeout)
+            raise _timed_out()
+        return run(figures_dir, request, timeout=timeout)
+
+    saveflow.PROMPTS.clear()
+    monkeypatch.setattr(chartprocess, "run_request", slow)
+    response = client.post("/api/assets/origin-copy", json=body)
+    said = response.get_json()
+    assert response.status_code == 409 and said["code"] == "origin_copy_page_failed_render", said
+    assert said["params"]["page"]
+    # One wait for the save as asked (only when that drawing times out), one for the search.
+    assert len(waits) == (2 if every else 1)
+    assert not list(Path(root).rglob("*-edited*.opju"))
+
+
+def test_a_drawing_the_chart_itself_refuses_is_listed_as_before(project, monkeypatch):
+    client, _ = project
+    body = _recoloured_body(client)
+    run, asked = chartprocess.run_request, []
+
+    def refusing(figures_dir, request, *, timeout):
+        if "model" in request and _is_trial_of_the_recolouring(request):
+            asked.append(True)
+            return {"ok": False, "code": "svg_scaffold_invalid", "error": "cannot be drawn"}
+        return run(figures_dir, request, timeout=timeout)
+
+    saveflow.PROMPTS.clear()
+    monkeypatch.setattr(chartprocess, "run_request", refusing)
+    result = _saved(client.post("/api/assets/origin-copy", json=body))[1]
+    assert asked
+    listed = {(e["gid"], e["prop"]) for e in result["not_saved"]}
+    assert ("axes_0.lines_1", "color") in listed
+    assert not result["pages_not_updated"]

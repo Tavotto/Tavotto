@@ -5031,6 +5031,31 @@ _FATAL_CODES = frozenset(
     }
 )
 
+#: 图表画图遇到超时类：同一张图再画一次多半还要等满一遍。
+_CHART_TIMEOUTS = frozenset({"worker_timeout", "handshake_timeout"})
+#: 图表画图遇到这些是执行环境坏了（进程或 supervisor 没了、起不来、协议错乱），换个会话可能就好。
+#: 取 `_FATAL_CODES` 加 `unknown_session`，去掉两个图表请求走不到的：build 超时只来自脚本 build，
+#: 预览失效只来自写预览产物的会话。
+_CHART_LOST = (
+    (_FATAL_CODES | {"unknown_session"})
+    - _CHART_TIMEOUTS
+    - {BUILD_TIMEOUT_CODE, figcapture.PREVIEW_POISONED_CODE}
+)
+
+
+def chart_execution_fault(error: WorkerError) -> str:
+    """``"timeout"`` / ``"lost"``：图表请求因执行环境失败；``""``：这份请求本身画不出来。
+
+    图表通道会把超时改写成自己的码、把恢复失败另起一个错（`chartprocess.run_request`），
+    原因链上的那个 `WorkerError` 才是执行环境的码。
+    """
+    cause = error.__cause__ if isinstance(error.__cause__, WorkerError) else error
+    if error.extra.get("chart_error") or cause.extra.get("chart_error"):
+        return ""
+    if cause.code in _CHART_TIMEOUTS:
+        return "timeout"
+    return "lost" if cause.code in _CHART_LOST else ""
+
 
 # A first launch can spend several seconds loading the UI and inspecting
 # environments. The blank interpreter may wait for that work, never for user input.

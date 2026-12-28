@@ -38,11 +38,6 @@ from . import assetimport as engine_assetimport
 
 LOG = logging.getLogger("tavotto")
 
-#: A chart draw ends with these when the drawing process was lost or did not answer in time.
-_WORKER_LOST = frozenset(
-    {"session_dead", "unknown_session", "worker_timeout", "svg_scaffold_timeout"}
-)
-
 
 @dataclasses.dataclass(frozen=True)
 class Host:
@@ -167,7 +162,7 @@ def redraw_failed(exc) -> bool:
     from . import pool
 
     if isinstance(exc, pool.WorkerError):
-        return exc.code in _WORKER_LOST
+        return bool(pool.chart_execution_fault(exc))
     if isinstance(exc, RenderChildError):
         return exc.code in {
             "render_child_died",
@@ -176,6 +171,13 @@ def redraw_failed(exc) -> bool:
             "render_child_protocol",
         }
     return isinstance(exc, (FontsUnavailable, OSError, MemoryError))
+
+
+def timed_out(exc) -> bool:
+    """A chart draw that used its whole time: asking again would wait as long once more."""
+    from . import pool
+
+    return isinstance(exc, pool.WorkerError) and pool.chart_execution_fault(exc) == "timeout"
 
 
 def raise_redraw_failure(exc, page) -> None:
@@ -229,19 +231,22 @@ def save_pages(writer, host, pages, original, left_out):
         )
 
     def twice(index, body, run):
-        """Run a step that redraws; try once more, then say which page broke down."""
-        try:
-            return run()
-        except (*failures, MemoryError) as exc:
-            if not redraw_failed(exc):
-                raise
-        try:
-            return run()
-        except (*failures, MemoryError) as exc:
-            if redraw_failed(exc):
+        """Run a step that redraws; try once more, then say which page broke down.
+
+        A chart draw that timed out is not tried again: the save already tried once
+        before this search, and each wait is the drawing's whole time budget.
+        """
+        for again in (True, False):
+            try:
+                return run()
+            except (*failures, MemoryError) as exc:
+                if not redraw_failed(exc):
+                    raise
+                if again and not timed_out(exc):
+                    continue
                 exc.origin_index = index
                 exc.origin_page = writer.page_of(body)
-            raise
+                raise
 
     def described(snap):
         return originowners.owners(snap.manifest, snap.gid_roles, snap.chart)
