@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from tavotto import app, chartbundle
+from tavotto import app, chartbundle, chartdoc
 from tavotto.engine import chartprofile
 from test_chart_native_api import _render, project as _native_project
 
@@ -26,8 +26,10 @@ def _words(svg: str) -> list[str]:
     sys.platform != "darwin", reason="存档的文字排版随系统字体，这份在 macOS 上导出"
 )
 def test_a_panel_saved_by_the_old_code_opens_again(project):
-    client = project[0]
-    asset = client.post("/api/assets/import?name=saved.svg", data=SAVED.read_bytes()).get_json()
+    client, data = project[0], SAVED.read_bytes()
+    if chartbundle.extract_chart(data).model["engine"] != chartdoc.engine_identity():
+        pytest.skip("装着的 matplotlib / numpy 与导出这份存档时不同，按设计不能逐字节重放")
+    asset = client.post("/api/assets/import?name=saved.svg", data=data).get_json()
     assert asset.get("imported_chart"), asset
     opened = asset["imported_chart"]
     again = _render(client, opened["chart"], opened["overrides"], file=asset["id"])["svg"]
