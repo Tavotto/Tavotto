@@ -7500,6 +7500,17 @@ def _read_layer(
             anchor = None
         upright_keys = bool(stacks and not scale_owners and anchor and anchor[0] == 2)
         column_symbol_key = any("when_hidden" in item for item in items)
+        # 边框只决定画不画框：无框图例里柱的色块仍是 Origin 的标准矩形样本。
+        plain_columns = bool(
+            border == 0
+            and 203 in plot_types
+            and items
+            and all(
+                "member" not in item
+                and any(s["kind"] == "bar" and s["id"] == item.get("series") for s in series)
+                for item in items
+            )
+        )
         bar_sample = (
             (
                 horizontal_bars
@@ -7508,10 +7519,11 @@ def _read_layer(
                 or spatial_intervals
                 or volume_stack
                 or (boxed_keys and not connected_keys)
+                or plain_columns
             )
             and anchor is not None
             and single_space
-            and border == 128
+            and (border == 128 or plain_columns)
         )
         paired_sample = bool(
             (scale_owners or grouped_xyz or radar_rulers or (boxed_keys and connected_keys))
@@ -7768,14 +7780,15 @@ def _read_layer(
                 edgecolor="#000000",
                 framealpha=1.0,
             )
-            if upright_keys or volume_stack or boxed_keys:
+            if upright_keys or volume_stack or boxed_keys or plain_columns:
                 spacing["labelspacing"] = 0.145
             if volume_stack:
                 spacing["borderpad"] = 0
             if style_104 and column_keys:
                 # Keeps the 1.23 em row pitch with the shorter key.
                 spacing["labelspacing"] = 0.205
-            if boxed_keys and plane_rows:
+            # 无框时没有框线要让开，色块贴着保存框的左边。
+            if boxed_keys and plane_rows or plain_columns:
                 spacing.update(borderpad=0, handletextpad=0.278)
             remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
         elif inline:
