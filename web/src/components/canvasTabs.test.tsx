@@ -86,7 +86,7 @@ describe('画布标签条', () => {
   })
 
   it('从数据页的预览切回画布：说一声还没放到画布上，「查看」回到那一页', () => {
-    useDataFigureStore.setState({ draftOpen: true, draftActive: true, group: null, selected: { path: 'data/a.csv', sheet: null }, candidates: [{ id: 'x' }] as never, drawingId: null })
+    useDataFigureStore.setState({ draftOpen: true, draftActive: true, group: null, selected: { path: 'data/a.csv', sheet: null }, phase: 'ready', candidates: [{ id: 'x' }] as never, thumbs: { x: 'ready' }, drawingId: null })
     try {
       mount()
       act(() => tabs()[0].click())
@@ -110,6 +110,22 @@ describe('画布标签条', () => {
       expect(useUiStore.getState().status).toBeNull()
     } finally {
       useDataFigureStore.setState({ draftOpen: false, draftActive: false, selected: null })
+    }
+  })
+
+  it.each([
+    { name: '缩略图全部没画出来', phase: 'failed', thumb: 'failed' },
+    { name: '缩略图还没出来', phase: 'ready', thumb: 'pending' },
+  ] as const)('候选在、但页面上没有可用预览时不提示：$name', ({ phase, thumb }) => {
+    useUiStore.getState().dismissStatus('main')
+    useDataFigureStore.setState({ draftOpen: true, draftActive: true, group: null, selected: { path: 'data/a.csv', sheet: null }, phase, candidates: [{ id: 'x' }] as never, thumbs: { x: thumb }, drawingId: null })
+    try {
+      mount()
+      act(() => tabs()[0].click())
+      expect(useUiStore.getState().status).toBeNull()
+    } finally {
+      useDataFigureStore.setState({ draftOpen: false, draftActive: false, selected: null, phase: 'idle', candidates: [], thumbs: {} })
+      useUiStore.getState().dismissStatus('main')
     }
   })
 

@@ -488,11 +488,12 @@ function AllCanvasesMenu({ activate }: { activate: (id: string) => void }) {
 
 /**
  * 从数据页的预览切回画布时说一声：这张图还没有放到画布上（用户常以为「合并作图」没生效）。
- * 只在预览已经出来、又没有正在创建时说；胶囊提示，带「查看」回到那一页，画布上不加任何东西。
+ * 只在页面上确实有可用预览、又没有正在创建时说；胶囊提示，带「查看」回到那一页，画布上不加任何东西。
  */
 function hintParkedDraft(): void {
   const draft = useDataFigureStore.getState()
-  if (!draft.draftActive || draft.drawingId || draft.candidates.length === 0) return
+  const shown = draft.phase === 'ready' && draft.candidates.some((c) => draft.thumbs[c.id] === 'ready')
+  if (!draft.draftActive || draft.drawingId || !shown) return
   useUiStore.getState().setStatus(msg('tabs.draftNotPlaced', undefined, 'workspace'), 'info', {
     owner: 'dataDraftParked',
     dismissMs: 10_000,

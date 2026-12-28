@@ -19,6 +19,7 @@ import { BATCH_CONCURRENCY, BATCH_STATUS_OWNER, isBatchOwnedKey, useBatchPrepare
 import { activateCanvas, createCanvasAndActivate, deleteCanvasWithSession } from './canvasSession'
 import { useDocumentStore } from './documentStore'
 import { registerGesture, resetGestureCoordinator } from './gestureCoordinator'
+import { formatMessage } from '@/i18n'
 import { msg } from '@/i18n/message'
 import { useProjectPreparationStore, type PrepEntry } from './projectPreparationStore'
 import { useSelectionStore } from './selectionStore'
@@ -261,6 +262,20 @@ describe('队列：并发上限 2，一个一个出队', () => {
     expect(status().status).toMatchObject({ key, values: { done: added } })
     if (second) expect(status().statusSubline).toMatchObject({ key: `prep.line.${state}`, ns: 'workspace' })
     else expect(status().statusSubline).toBeNull()
+  })
+
+  it('第二行那句存在别处的文案里（图片格式不符 / TeX 出错）：显示成话，不露出翻译键', async () => {
+    for (const code of ['image_format_mismatch', 'tex_failed']) {
+      useBatchPrepareStore.getState().clear()
+      useProjectPreparationStore.setState({ entries: {} })
+      onOpen['a.py'] = (s) =>
+        setEntry(s, { ...entryOf(s, 'failed'), report: { ...report(s, 'failed'), phase: 'action_required', target: { kind: 'script', script: s, stem: 'fit' }, outcome: { kind: 'failed', code }, result: { error: { code, message: 'boom', params: {} } }, requirements: [], checks: [] } } as unknown as PrepEntry)
+      start(['a.py'])
+      await ready()
+      const line = formatMessage(status().statusSubline)
+      expect(line, code).not.toBe('')
+      expect(line, code).not.toMatch(/\b(prep|line|backend|engine)\.\w/)
+    }
   })
 
   it('不止一张没生成：不挑其中一张的原因来说', async () => {

@@ -47,7 +47,7 @@ import {
 import { useUiStore } from '@/store/uiStore'
 import { addRuntimePanelToCanvas, settleModeAndFit, useWorkspaceStore } from '@/store/workspace'
 import { setModeSettleHold } from '@/store/workspaceStore'
-import { prepView } from '@/lib/preparationText'
+import { prepSentenceMessage, prepView } from '@/lib/preparationText'
 import type { CapturedFigureDescriptor, PreparationReport } from '@/lib/api'
 import type { HistoryEntry } from '@/store/documentStore'
 
@@ -265,7 +265,7 @@ function missedSubline(it: BatchItem): UiMessage | null {
     const v = prepView(e, { argsChanged: false, editReady: false, missingArgs })
     if (v.scriptError) return msg(v.scriptError.reason.key, v.scriptError.reason.values, v.scriptError.reason.ns)
     if (v.sentence.key === 'feedback') return null
-    return msg(`prep.line.${v.sentence.key}`, v.sentence.values, 'workspace')
+    return prepSentenceMessage(v, e.report)
   } catch {
     return null
   }
