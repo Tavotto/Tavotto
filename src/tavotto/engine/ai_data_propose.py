@@ -1058,14 +1058,15 @@ NAMES_UNRESOLVED = "names_unresolved"
 
 def _check_neutral(values, ans: dict) -> None:
     """读到的表里有拼出来的列名时，点名的列必须是它的列（原名或占位名）；占位名无论哪张表都一样。对不上不落回默认列。"""
+    if not (values.neutral_columns or values.neutral_cells):
+        return  # 普通表没有占位名：对不上的列照原来的处理
     local = adf.local_names([values])
     for key in ("x", "y", "group"):
         got = ans.get(key)
         for ref in [got] if isinstance(got, str) else list(got or ()):
             if ref in ("none", "unsure") or ref in values.columns or ref in local:
                 continue
-            if values.neutral_columns or adf.NEUTRAL_NAME.search(ref):
-                raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
+            raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
 
 
 def _check_stale(values, said) -> None:
@@ -2673,7 +2674,8 @@ def _propose(
             x_named, y_named = ans.get("x", x_named), ans.get("y", y_named)
             x_named, y_named = adf.rename_text([x_named, y_named], back)
             hint = adf.rename_text(hint, back)
-            _check_stale(values, [asked, hint])
+            if values.neutral_columns or values.neutral_cells:
+                _check_stale(values, [asked, hint])
             # `answers.cells` 按列名记规则（值是规则对象，上面的换名进不去）
             rules = {
                 back.get(name, name): replace(rule, column=back.get(name, name))

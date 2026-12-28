@@ -3917,10 +3917,6 @@ def names_of(summary) -> set:
     }
 
 
-#: AI 回来的列名 / 组名长得像占位名
-NEUTRAL_NAME = re.compile(r"(?:^| · )(?:row|level) \d+$")
-
-
 def neutral_maps(names) -> tuple[dict[str, str], dict[str, str]]:
     """记下的那份 → `(列名映射, 单元格映射)`，方向是本机原文 → 中性名。"""
     return (

@@ -482,3 +482,12 @@ def test_numbers_survive_a_data_folder_that_cannot_be_written(tmp_path, monkeypa
     adf.reset_neutral_numbers()
     cells = adf.derived_neutral("treatment_rows", ["g"], [["a = 2"], ["a = 4"]])[1]
     assert len(set(cells.values())) == 2 and "level 1" not in cells.values()
+
+
+def test_an_ordinary_table_treats_an_unknown_name_as_before(tmp_path):
+    (tmp_path / "t.csv").write_text("g,v\na,1\nb,2\nc,3\n", encoding="utf-8")
+    for args in ({"answers": {"y": ["row 7"]}}, {"hint": "plot Readings 1 · row 7"}):
+        reply = svc.propose(
+            tmp_path, folder=None, table="t.csv", render="lazy", understand=False, **args
+        )
+        assert reply["kind"] == "candidates", reply
