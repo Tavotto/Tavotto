@@ -80,13 +80,14 @@ def test_a_placeholder_named_by_the_agent_means_the_local_column(tmp_path, monke
     path, summary, _entry = table(tmp_path, survey)
     neutral = list(adf.option_aliases(summary).values())
     seen = {}
-    real = svc.ai_data_propose.propose
+    recipes = svc.ai_data_propose.recipe_mod
+    real = recipes.default_candidates
 
-    def spy(root, **kw):
+    def spy(profile, **kw):
         seen.update(kw)
-        return real(root, **kw)
+        return real(profile, **kw)
 
-    monkeypatch.setattr(svc.ai_data_propose, "propose", spy)
+    monkeypatch.setattr(recipes, "default_candidates", spy)
     out = svc.propose(
         tmp_path,
         folder=None,
@@ -95,7 +96,7 @@ def test_a_placeholder_named_by_the_agent_means_the_local_column(tmp_path, monke
         understand=False,
         answers={"y": neutral, "axes": "user"},
     )
-    assert seen["answers"]["y"] == summary.columns[1:]
+    assert seen["picks"]["y"] == summary.columns[1:]
     assert out["kind"] == "candidates" and out["roles"]["y"] == neutral, out
     svc.propose(
         tmp_path,
@@ -351,7 +352,9 @@ def _qualified() -> str:
     return "\n".join(segments)
 
 
-def test_a_measured_condition_never_leaves_in_a_column_name(tmp_path):
+def test_a_measured_condition_never_leaves_in_a_column_name(tmp_path, monkeypatch):
+    adf.reset_neutral_numbers()
+    monkeypatch.setattr(adf.secrets, "randbelow", lambda _n: 0)  # 编号从 1 起
     path = tmp_path / "records.csv"
     path.write_text(_qualified(), encoding="utf-8")
     summary = adf.inspect_data_source(path, v2=True)
@@ -364,11 +367,17 @@ def test_a_measured_condition_never_leaves_in_a_column_name(tmp_path):
     replies = outbound(tmp_path, path, summary, entry)
     assert "T = 731.5" not in request + told + "".join(replies.values())
     sent = json.loads(request.split("<data>\n")[1].split("\n</data>")[0])
-    assert sent["columns"][0]["name"] == "条件 1"
+    assert sent["columns"][0]["name"] == "condition 1"
     # 通道名是文字列的样本，在批准的范围内
     assert "Kestrel channel" in sent["columns"][0]["text_samples"]
     assert all(len(c.get("text_samples", ())) <= adf.TEXT_SAMPLES for c in sent["columns"])
-    assert adf.local_names([summary])["条件 1"] == summary.columns[0]
+    assert adf.local_names([summary])["condition 1"] == summary.columns[0]
+    # 别处或重启前发的占位名不当没说过
+    for args in ({"answers": {"x": "condition 9001"}}, {"hint": "plot against condition 9001"}):
+        with pytest.raises(svc.ai_data_propose.ProposeError):
+            svc.propose(
+                tmp_path, folder=None, table=path.name, render="lazy", understand=False, **args
+            )
 
 
 @pytest.mark.parametrize("kind", ["kinetic", "reported", "treatment_rows"])

@@ -81,6 +81,7 @@ def _independent_facts(python: str) -> dict:
     return json.loads(out.stdout.strip().splitlines()[-1])
 
 
+@pytest.mark.no_project_copy
 def test_the_worker_reports_the_prefix_of_the_process_that_actually_ran(figs):
     worker, resp = pool.build("rt.py", str(figs), "__main__")
     rt = resp["runtime"]
