@@ -1,0 +1,238 @@
+id	source	sheet	region	check	plot	x	y	counts	panels
+R001	47323	Fig.7	A107:D113	model	ranking_points	Response	Marginal|Conditional	6	-
+R002	47323	Fig.7	A4:G14	test	ranking_points	Independ.Claim	P.Value	10	-
+R003	47323	Fig.7	A43:D49	model	ranking_points	Response	Marginal|Conditional	6	-
+R004	47323	Fig. S2	A102:C106	labels	ranking_points	col1	BFdiversity	4	-
+R005	47323	Fig. S2	A129:C133	labels	ranking_points	col1	FFdiversity	4	-
+R006	47323	Fig. S2	A156:C160	labels	ranking_points	col1	PFdiversity	4	-
+R007	47323	Fig. S2	A183:C187	labels	ranking_points	col1	OMdiversity	4	-
+R008	47323	Fig. S2	A21:C25	labels	ranking_points	col1	Bacterialdiversity	4	-
+R009	47323	Fig. S2	A210:C214	labels	ranking_points	col1	PRdiversity	4	-
+R010	47323	Fig. S2	A48:C52	labels	ranking_points	col1	Fungaldiversity	4	-
+R011	47323	Fig. S2	A75:C79	labels	ranking_points	col1	Nematodediversity	4	-
+R012	47323	Fig. S4	A102:C106	labels	ranking_points	col1	Chitindegradation	4	-
+R013	47323	Fig. S4	A129:C133	labels	ranking_points	col1	Lignindegradation	4	-
+R014	47323	Fig. S4	A156:C160	labels	ranking_points	col1	Polymerdegradation	4	-
+R015	47323	Fig. S4	A183:C187	labels	ranking_points	col1	Pmineralization	4	-
+R016	47323	Fig. S4	A21:C25	labels	ranking_points	col1	SOCStorage	4	-
+R017	47323	Fig. S4	A210:C214	labels	ranking_points	col1	SOCdecompositionpotential	4	-
+R018	47323	Fig. S4	A237:C241	labels	ranking_points	col1	Microbialactivity	4	-
+R019	47323	Fig. S4	A264:C268	labels	ranking_points	col1	MBC	4	-
+R020	47323	Fig. S4	A291:C295	labels	ranking_points	col1	MBN	4	-
+R021	47323	Fig. S4	A318:C322	labels	ranking_points	col1	MBP	4	-
+R022	47323	Fig. S4	A345:C349	labels	ranking_points	col1	Aggregatestability	4	-
+R023	47323	Fig. S4	A372:C376	labels	ranking_points	col1	Parasiteresistance	4	-
+R024	47323	Fig. S4	A48:C52	labels	ranking_points	col1	Nstorage	4	-
+R025	47323	Fig. S4	A75:C79	labels	ranking_points	col1	Sugardegradation	4	-
+R026	47323	Fig.S5	A106:C110	labels	ranking_points	col1	EMF7	4	-
+R027	47323	Fig.S5	A22:C26	labels	ranking_points	col1	Multifunction	4	-
+R028	47323	Fig.S5	A50:C54	labels	ranking_points	col1	EMF3	4	-
+R029	47323	Fig.S5	A78:C82	labels	ranking_points	col1	EMF5	4	-
+R030	47323	Fig.S15	A102:C106	labels	ranking_points	col1	GP	4	-
+R031	47323	Fig.S15	A129:C133	labels	ranking_points	col1	GN	4	-
+R032	47323	Fig.S15	A156:C160	labels	ranking_points	col1	GPGN	4	-
+R033	47323	Fig.S15	A21:C25	labels	ranking_points	col1	Bacterialbiomass	4	-
+R034	47323	Fig.S15	A48:C52	labels	ranking_points	col1	Fungalbiomass	4	-
+R035	47323	Fig.S15	A75:C79	labels	ranking_points	col1	BaFu	4	-
+R036	36305	Supplementary Fig. 6c	A1:B77	conditions	points_mean		16 hAPF|24 hAPF	75,75	-
+R037	36305	Supplementary Fig. 6c	D1:E77	conditions	points_mean		16 hAPF|24 hAPF	75,75	-
+R038	36305	Supplementary Fig. 6c	G1:H77	conditions	points_mean		16 hAPF|24 hAPF	75,75	-
+R039	36305	Supplementary Fig. 6d	A1:B77	conditions	points_mean		16 hAPF|24 hAPF	75,75	-
+R040	36305	Supplementary Fig. 6d	D1:E77	conditions	points_mean		16 hAPF|24 hAPF	75,75	-
+R041	36305	Supplementary Fig. 6d	G1:H77	conditions	points_mean		16 hAPF|24 hAPF	75,75	-
+R042	62284	Figure 3c,d	B1:E6054	time	line_points	Time (s)	ΔI (pA) · Transition C|ΔI (pA) · Transition B|ΔI (pA) · Transition A	6050,6050,6050	-
+R043	62284	Figure 3c,d	H1:K6054	time	line_points	Time (s)	ΔI (pA) · Transition C|ΔI (pA) · Transition B|ΔI (pA) · Transition A	6050,6050,6050	-
+R044	76409	Surface tension	B4:J15	measured_groups	box_points_single		Gamma (mN/m)	11	-
+R045	76409	Surface tension	B18:J30	measured_groups	points_mean	[Latrunculin A] (µM)	Gamma (mN/m)	6,6	-
+R046	76409	Surface tension	B33:J39	measured_groups	box_points_single		Gamma (mN/m)	6	-
+R047	76409	Surface tension	B4:J39	measured_groups	points_mean	Condition	Gamma (mN/m)	11,6,6,6	-
+R048	47405	fig 1e	A1:C45	profile	scatter	Etching depth (μm)	Elastic energy (nJ) · verti|Elastic energy (nJ) · hori	22,21	-
+R049	47405	fig 1e	E1:G44	profile	scatter	Etching depth (μm)	Elastic energy (nJ) · verti|Elastic energy (nJ) · hori	22,21	-
+R050	47405	fig 1e	J1:L59	profile	scatter	Etching depth (μm)	Elastic energy (nJ) · verti|Elastic energy (nJ) · hori	22,21	-
+R051	47405	Supplementary fig 33	A1:C45	profile	scatter	Etching depth (μm)	Elastic energy (nJ) · verti|Elastic energy (nJ) · hori	22,21	-
+R052	47405	Supplementary fig 33	E1:G44	profile	scatter	Etching depth (μm)	Elastic energy (nJ) · verti|Elastic energy (nJ) · hori	22,21	-
+R053	47405	Supplementary fig 33	J1:L59	profile	scatter	Etching depth (μm)	Elastic energy (nJ) · verti|Elastic energy (nJ) · hori	22,21	-
+R054	62446	Figure 2	A13:B27	reference	line_points	Sediment depth (cm)	δ13C	10,4	-
+R055	62446	Figure 2	A33:B47	reference	line_points	Sediment depth (cm)	δ13C	10,4	-
+R056	62446	Figure 2	A55:B68	reference	line_points	Sediment depth (cm)	δ13C	12,1	-
+R057	62446	Figure 2	A74:B87	reference	line_points	Sediment depth (cm)	δ13C	12,1	-
+R058	62446	Figure 2	A93:B110	reference	line_points	Sediment depth (cm)	δ13C	16,1	-
+R059	62446	Figure 2	A116:B134	reference	line_points	Sediment depth (cm)	δ13C	17,1	-
+R060	62446	Figure 2	A140:B157	reference	line_points	Sediment depth (cm)	δ13C	16,1	-
+R061	62446	Figure 2	A165:B178	reference	line_points	Sediment depth (cm)	δ13C	7,6	-
+R062	62446	Figure 2	A184:B197	reference	line_points	Sediment depth (cm)	δ13C	9,4	-
+R063	62446	Figure 2	A203:B215	reference	scatter	Sediment depth (cm)	δ13C	3,9	-
+R064	62446	Figure 2	A217:B227	reference	line_points	Sediment depth (cm)	δ13C	6,1	-
+R065	62446	Figure 2	A235:B247	reference	line_points	Sediment depth (cm)	δ13C	10,2	-
+R066	62446	Figure 2	A253:B265	reference	line_points	Sediment depth (cm)	δ13C	10,2	-
+R067	62446	Figure 2	A271:B279	reference	line_points	Sediment depth (cm)	δ13C	7,1	-
+R068	62446	Figure 2	A285:B296	reference	line_points	Sediment depth (cm)	δ13C	10,1	-
+R069	62446	Figure 2	A302:B315	reference	line_points	Sediment depth (cm)	δ13C	11,2	-
+R070	62446	Figure 2	A321:B330	reference	line_points	Sediment depth (cm)	δ13C	7,2	-
+R071	62446	Figure 2	A336:B341	reference	line_points	Sediment depth (cm)	δ13C	5,0	-
+R072	62446	Figure 2	A347:B357	reference	line_points	Sediment depth (cm)	δ13C	6,4	-
+R073	62446	Figure 2	A363:B371	reference	line_points	Sediment depth (cm)	δ13C	8,0	-
+R074	62446	Figure 2	A377:B386	reference	line_points	Sediment depth (cm)	δ13C	8,1	-
+R075	62446	Figure 2	A392:B401	reference	line_points	Sediment depth (cm)	δ13C	9,0	-
+R076	62446	Figure 2	A407:B417	reference	line_points	Sediment depth (cm)	δ13C	9,1	-
+R077	62446	Figure 2	A419:B432	reference	line_points	Sediment depth (cm)	δ13C	7,2	-
+R078	62446	Figure 2	F9:G22	reference	line_points	Sediment depth (cm)	δ13C	10,1	-
+R079	62446	Figure 2	I10:J22	reference	line_points	Sediment depth (cm)	δ13C	10,1	-
+R080	62446	Figure 2	L10:M19	reference	line_points	Sediment depth (cm)	δ13C	7,1	-
+R081	62446	Figure 2	O8:T639	cores	scatter	sediment depth (cm)	DCO23 porewater (0-10 cm sediment depth)|water depth (m)	629,1	-
+R082	36305	Fig. 5f	A2:U18	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,10,10,10,10,11,11,8,8,13,13,14,14,12,12,13,13	-
+R083	36305	Fig. 5f	A21:U38	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,11,11,10,10,11,11,9,9,14,14,14,14,12,12,14,14	-
+R084	36305	Fig. 5f	A41:U56	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,12,12,11,11,11,11,12,12,10,10,13,13,12,12,13,13,14,14	-
+R085	36305	Fig. 5f	A59:U74	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,10,10,8,8,11,11,9,9,14,14,13,13,12,12,13,13	-
+R086	36305	Fig. 5f	A77:U88	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,7,7,9,9,5,5,5,5,4,4,10,10,8,8,9,9,10,10	-
+R087	36305	Fig. 5f	A101:AE117	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,9,9,12,12,0,0,11,11,11,11,7,7,0,0,0,0,13,13,0,0,12,12,12,12,0,0,0,0	-
+R088	36305	Fig. 5f	A120:AE134	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,8,8,11,11,0,0,11,11,11,11,8,8,0,0,10,10,13,13,11,11,11,11,11,11,0,0,11,11	-
+R089	36305	Fig. 5f	A137:AE151	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,8,8,12,12,9,9,10,10,10,10,7,7,10,10,8,8,13,13,12,12,11,11,10,10,12,12,12,12	-
+R090	36305	Fig. 5f	A154:AE167	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,8,8,10,10,9,9,10,10,8,8,7,7,9,9,8,8,11,11,11,11,9,9,11,11,10,10,11,11	-
+R091	36305	Fig. 5f	A170:AE182	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	6,6,3,3,9,9,5,5,9,9,6,6,5,5,7,7,6,6,10,10,9,9,9,9,8,8,8,8,9,9	-
+R092	36305	Fig. 5f	A194:O207	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,10,10,11,11,8,8,0,0,10,10,12,12	-
+R093	36305	Fig. 5f	A210:O223	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,10,10,9,9,8,8,10,10,10,10,12,12	-
+R094	36305	Fig. 5f	A226:O241	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,11,11,10,10,6,6,10,10,9,9,14,14	-
+R095	36305	Fig. 5f	A244:O260	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,12,12,10,10,6,6,8,8,8,8,12,12	-
+R096	36305	Fig. 5f	A263:O276	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	3,3,10,10,8,8,5,5,5,5,8,8,10,10	-
+R097	36305	Fig. 5f	A288:AA304	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,9,9,10,10,0,0,13,13,11,11,0,0,9,9,10,10,11,11,11,11,11,11,13,13	-
+R098	36305	Fig. 5f	A307:AA323	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,9,9,9,9,11,11,13,13,11,11,10,10,9,9,10,10,10,10,11,11,11,11,13,13	-
+R099	36305	Fig. 5f	A326:AA341	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,5,5,5,5,8,8,11,11,7,7,7,7,6,6,5,5,7,7,10,10,11,11,11,11	-
+R100	36305	Fig. 5f	A344:AA356	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,0,0,0,0,6,6,5,5,2,0,0,0,0,0,0,0,6,6,7,7,4,4,8,8	-
+R101	36305	Fig. 5f	A367:Q381	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,0,0,8,8,10,10,11,11,10,10,11,11,11,11	-
+R102	36305	Fig. 5f	A384:Q398	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,9,9,7,7,9,9,11,11,10,10,11,11,11,11	-
+R103	36305	Fig. 5f	A401:Q414	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,11,11,7,7,9,9,10,10,11,11,10,10,11,11	-
+R104	36305	Fig. 5f	A417:Q430	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,8,8,9,9,9,9,10,10,11,11,9,9,11,11	-
+R105	36305	Fig. 5f	A433:Q446	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,8,8,8,8,6,6,11,11,10,10,9,9,11,11	-
+R106	36305	Fig. 5f	A458:W469	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,9,9,0,0,0,0,0,0,9,9,0,0,0,0,9,9,9,9,10,10	-
+R107	36305	Fig. 5f	A472:W484	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,9,9,10,10,11,11,9,9,9,9,10,10,11,11,9,9,10,10,10,10	-
+R108	36305	Fig. 5f	A487:W499	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,9,9,10,10,10,10,9,9,9,9,10,10,11,11,9,9,10,10,10,10	-
+R109	36305	Fig. 5f	A502:W514	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,9,9,8,8,10,10,10,10,8,8,11,11,10,10,10,10,11,11,10,10	-
+R110	36305	Fig. 5f	A517:W529	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,7,7,6,6,8,8,7,7,7,7,9,9,8,8,11,11,9,9,9,9	-
+R111	36305	Fig. 5f	A541:U554	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,0,0,11,11,10,10,9,9,9,9,8,8,9,9,11,11,9,9	-
+R112	36305	Fig. 5f	A557:U569	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,10,10,11,11,9,9,9,9,9,9,8,8,9,9,10,10,9,9	-
+R113	36305	Fig. 5f	A572:U585	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,10,10,11,11,10,10,9,9,9,9,8,8,9,9,11,11,9,9	-
+R114	36305	Fig. 5f	A588:U602	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,11,11,11,11,10,10,10,10,9,9,9,9,10,10,12,12,10,10	-
+R115	36305	Fig. 5f	A605:U618	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	11,11,10,10,10,10,9,9,8,8,9,9,0,0,8,8,0,0,9,9	-
+R116	36305	Supplementary Fig. 8b	A2:O15	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,10,10,11,11,8,8,0,0,10,10,12,12	-
+R117	36305	Supplementary Fig. 8b	A18:O31	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,10,10,9,9,8,8,10,10,10,10,12,12	-
+R118	36305	Supplementary Fig. 8b	A34:O49	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,11,11,10,10,6,6,10,10,9,9,14,14	-
+R119	36305	Supplementary Fig. 8b	A52:O68	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,12,12,10,10,6,6,8,8,8,8,12,12	-
+R120	36305	Supplementary Fig. 8b	A71:O84	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	3,3,10,10,8,8,5,5,5,5,8,8,10,10	-
+R121	36305	Supplementary Fig. 8b	A96:Q110	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,0,0,8,8,10,10,11,11,10,10,11,11,11,11	-
+R122	36305	Supplementary Fig. 8b	A113:Q127	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,9,9,7,7,9,9,11,11,10,10,11,11,11,11	-
+R123	36305	Supplementary Fig. 8b	A130:Q143	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,11,11,7,7,9,9,10,10,11,11,10,10,11,11	-
+R124	36305	Supplementary Fig. 8b	A146:Q159	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,8,8,9,9,9,9,10,10,11,11,9,9,11,11	-
+R125	36305	Supplementary Fig. 8b	A162:Q175	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,8,8,8,8,6,6,11,11,10,10,9,9,11,11	-
+R126	36305	Supplementary Fig. 8b	A187:Y199	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,10,10,9,9,10,10,9,9,8,8,8,8,10,10,9,9,10,10,9,9,0,0	-
+R127	36305	Supplementary Fig. 8b	A202:Y214	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,10,10,9,9,10,10,9,9,8,8,8,8,9,9,9,9,10,10,9,9,9,9	-
+R128	36305	Supplementary Fig. 8b	A217:Y230	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,10,10,9,9,10,10,9,9,9,9,8,8,10,10,8,8,11,11,9,9,9,9	-
+R129	36305	Supplementary Fig. 8b	A233:Y247	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,9,9,10,10,9,9,9,9,9,9,9,9,9,9,9,9,12,12,8,8,11,11	-
+R130	36305	Supplementary Fig. 8b	A250:Y261	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,7,7,8,8,8,8,6,6,7,7,7,7,6,6,8,8,10,10,7,7,9,9	-
+R131	36305	Supplementary Fig. 8c	A2:U18	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,10,10,10,10,11,11,8,8,13,13,14,14,12,12,13,13	-
+R132	36305	Supplementary Fig. 8c	A21:U38	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,11,11,10,10,11,11,9,9,14,14,14,14,12,12,14,14	-
+R133	36305	Supplementary Fig. 8c	A41:U56	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,12,12,11,11,11,11,12,12,10,10,13,13,12,12,13,13,14,14	-
+R134	36305	Supplementary Fig. 8c	A59:U74	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,10,10,8,8,11,11,9,9,14,14,13,13,12,12,13,13	-
+R135	36305	Supplementary Fig. 8c	A77:U88	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,7,7,9,9,5,5,5,5,4,4,10,10,8,8,9,9,10,10	-
+R136	36305	Supplementary Fig. 8c	A101:AE117	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,9,9,12,12,0,0,11,11,11,11,7,7,0,0,0,0,13,13,0,0,12,12,12,12,0,0,0,0	-
+R137	36305	Supplementary Fig. 8c	A120:AE134	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,8,8,11,11,0,0,11,11,11,11,8,8,0,0,10,10,13,13,11,11,11,11,11,11,0,0,11,11	-
+R138	36305	Supplementary Fig. 8c	A137:AE151	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,8,8,12,12,9,9,10,10,10,10,7,7,10,10,8,8,13,13,12,12,11,11,10,10,12,12,12,12	-
+R139	36305	Supplementary Fig. 8c	A154:AE167	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,8,8,10,10,9,9,10,10,8,8,7,7,9,9,8,8,11,11,11,11,9,9,11,11,10,10,11,11	-
+R140	36305	Supplementary Fig. 8c	A170:AE182	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	6,6,3,3,9,9,5,5,9,9,6,6,5,5,7,7,6,6,10,10,9,9,9,9,8,8,8,8,9,9	-
+R141	36305	Supplementary Fig. 8c	A194:O207	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,10,10,11,11,8,8,0,0,10,10,12,12	-
+R142	36305	Supplementary Fig. 8c	A210:O223	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,10,10,9,9,8,8,10,10,10,10,12,12	-
+R143	36305	Supplementary Fig. 8c	A226:O241	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,11,11,10,10,6,6,10,10,9,9,14,14	-
+R144	36305	Supplementary Fig. 8c	A244:O260	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,12,12,10,10,6,6,8,8,8,8,12,12	-
+R145	36305	Supplementary Fig. 8c	A263:O276	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	3,3,10,10,8,8,5,5,5,5,8,8,10,10	-
+R146	36305	Supplementary Fig. 8c	A288:AA304	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,9,9,10,10,0,0,13,13,11,11,0,0,9,9,10,10,11,11,11,11,11,11,13,13	-
+R147	36305	Supplementary Fig. 8c	A307:AA323	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,9,9,9,9,11,11,13,13,11,11,10,10,9,9,10,10,10,10,11,11,11,11,13,13	-
+R148	36305	Supplementary Fig. 8c	A326:AA341	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,5,5,5,5,8,8,11,11,7,7,7,7,6,6,5,5,7,7,10,10,11,11,11,11	-
+R149	36305	Supplementary Fig. 8c	A344:AA356	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,0,0,0,0,6,6,5,5,2,0,0,0,0,0,0,0,6,6,7,7,4,4,8,8	-
+R150	36305	Supplementary Fig. 8c	A367:Q381	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,0,0,8,8,10,10,11,11,10,10,11,11,11,11	-
+R151	36305	Supplementary Fig. 8c	A384:Q398	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,9,9,7,7,9,9,11,11,10,10,11,11,11,11	-
+R152	36305	Supplementary Fig. 8c	A401:Q414	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,11,11,7,7,9,9,10,10,11,11,10,10,11,11	-
+R153	36305	Supplementary Fig. 8c	A417:Q430	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,8,8,9,9,9,9,10,10,11,11,9,9,11,11	-
+R154	36305	Supplementary Fig. 8c	A433:Q446	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,8,8,8,8,6,6,11,11,10,10,9,9,11,11	-
+R155	36305	Supplementary Fig. 8c	A458:W469	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,9,9,0,0,0,0,0,0,9,9,0,0,0,0,9,9,9,9,10,10	-
+R156	36305	Supplementary Fig. 8c	A472:W484	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,9,9,10,10,11,11,9,9,9,9,10,10,11,11,9,9,10,10,10,10	-
+R157	36305	Supplementary Fig. 8c	A487:W499	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,9,9,10,10,10,10,9,9,9,9,10,10,11,11,9,9,10,10,10,10	-
+R158	36305	Supplementary Fig. 8c	A502:W514	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,9,9,8,8,10,10,10,10,8,8,11,11,10,10,10,10,11,11,10,10	-
+R159	36305	Supplementary Fig. 8c	A517:W529	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,7,7,6,6,8,8,7,7,7,7,9,9,8,8,11,11,9,9,9,9	-
+R160	36305	Supplementary Fig. 8c	A541:U554	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,0,0,11,11,10,10,9,9,9,9,8,8,9,9,11,11,9,9	-
+R161	36305	Supplementary Fig. 8c	A557:U569	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,10,10,11,11,9,9,9,9,9,9,8,8,9,9,10,10,9,9	-
+R162	36305	Supplementary Fig. 8c	A572:U585	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,10,10,11,11,10,10,9,9,9,9,8,8,9,9,11,11,9,9	-
+R163	36305	Supplementary Fig. 8c	A588:U602	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,11,11,11,11,10,10,10,10,9,9,9,9,10,10,12,12,10,10	-
+R164	36305	Supplementary Fig. 8c	A605:U618	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	11,11,10,10,10,10,9,9,8,8,9,9,0,0,8,8,0,0,9,9	-
+R165	36305	Supplementary Fig.10 b	A2:U19	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,11,11,10,10,12,12,8,8,12,12,14,14,12,12,14,14	-
+R166	36305	Supplementary Fig.10 b	A22:U37	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,10,10,9,9,12,12,9,9,13,13,13,13,12,12,13,13	-
+R167	36305	Supplementary Fig.10 b	A40:U54	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	11,11,10,10,10,10,9,9,11,11,9,9,12,12,12,12,11,11,12,12	-
+R168	36305	Supplementary Fig.10 b	A57:U69	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,8,8,8,8,8,8,8,8,6,6,10,10,10,10,9,9,11,11	-
+R169	36305	Supplementary Fig.10 b	A72:U80	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	2,2,4,4,5,5,4,4,2,2,3,3,6,6,2,2,6,6,6,6	-
+R170	36305	Supplementary Fig.10 b	A92:AE106	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,6,6,12,12,0,0,11,11,9,9,7,7,0,0,0,0,12,12,0,0,11,11,10,10,0,0,0,0	-
+R171	36305	Supplementary Fig.10 b	A109:AE123	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,6,6,11,11,0,0,11,11,9,9,6,6,0,0,6,6,12,12,12,12,11,11,10,10,0,0,11,11	-
+R172	36305	Supplementary Fig.10 b	A126:AE140	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,7,7,11,11,8,8,10,10,9,9,6,6,9,9,6,6,12,12,11,11,9,9,10,10,10,10,10,10	-
+R173	36305	Supplementary Fig.10 b	A143:AE155	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	6,6,5,5,10,10,8,8,9,9,6,6,3,3,7,7,6,6,11,11,9,9,9,9,8,8,9,9,9,9	-
+R174	36305	Supplementary Fig.10 b	A158:AE168	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	3,3,0,0,8,8,5,5,7,7,4,4,2,2,5,5,3,3,9,9,7,7,7,7,6,6,7,7,6,6	-
+R175	36305	Supplementary Fig.10 b	A180:O194	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,11,11,10,10,7,7,0,0,10,10,12,12	-
+R176	36305	Supplementary Fig.10 b	A197:O212	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,11,11,10,10,6,6,10,10,9,9,13,13	-
+R177	36305	Supplementary Fig.10 b	A215:O229	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,10,10,10,10,6,6,9,9,9,9,13,13	-
+R178	36305	Supplementary Fig.10 b	A232:O246	subjects	scatter	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	5,5,10,10,9,9,5,5,6,6,9,9,11,11	-
+R179	36305	Supplementary Fig.10 b	A249:O260	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,9,9,6,6,3,3,1,1,6,6,8,8	-
+R180	36305	Supplementary Fig.10 b	A272:AA288	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	11,11,7,7,7,7,0,0,13,13,9,9,0,0,7,7,8,8,9,9,10,10,10,10,13,13	-
+R181	36305	Supplementary Fig.10 b	A291:AA305	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	11,11,7,7,7,7,8,8,11,11,9,9,7,7,7,7,7,7,9,9,10,10,10,10,11,11	-
+R182	36305	Supplementary Fig.10 b	A308:AA321	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,2,0,0,0,6,6,9,9,5,5,3,3,1,0,0,0,5,5,8,8,8,8,9,9	-
+R183	36305	Supplementary Fig.10 b	A324:AA332	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	4,4,0,0,0,0,1,1,4,4,0,0,0,0,0,0,0,0,1,0,4,4,0,0,5,5	-
+R184	36305	Supplementary Fig.10 b	A343:S355	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	0,0,0,0,8,8,8,8,11,11,10,10,10,10,10,10,0,0	-
+R185	36305	Supplementary Fig.10 b	A358:S370	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,8,8,7,7,7,7,11,11,10,10,10,10,10,10,0,0	-
+R186	36305	Supplementary Fig.10 b	A373:S386	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,8,8,7,7,7,7,10,10,10,10,10,10,11,11,9,9	-
+R187	36305	Supplementary Fig.10 b	A389:S400	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,7,7,7,7,6,6,10,10,9,9,9,9,9,9,7,7	-
+R188	36305	Supplementary Fig.10 b	A403:S414	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,4,4,5,5,3,3,8,8,7,7,7,7,8,8,7,7	-
+R189	36305	Supplementary Fig.10 b	A426:W438	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,9,9,0,0,0,0,0,0,7,7,0,0,0,0,9,9,10,10,8,8	-
+R190	36305	Supplementary Fig.10 b	A441:W453	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,8,8,8,8,8,8,9,9,7,7,10,10,10,10,9,9,10,10,9,9	-
+R191	36305	Supplementary Fig.10 b	A456:W468	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,8,8,8,8,8,8,9,9,7,7,10,10,10,10,9,9,10,10,8,8	-
+R192	36305	Supplementary Fig.10 b	A471:W483	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,7,7,7,7,8,8,8,8,7,7,10,10,9,9,9,9,10,10,8,8	-
+R193	36305	Supplementary Fig.10 b	A486:W496	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,4,4,4,4,6,6,5,5,6,6,6,6,7,7,9,9,5,5,7,7	-
+R194	36305	Supplementary Fig.10 b	A508:U520	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,0,0,10,10,10,10,9,9,9,9,8,8,6,6,10,10,9,9	-
+R195	36305	Supplementary Fig.10 b	A523:U536	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,10,10,11,11,10,10,9,9,9,9,8,8,9,9,10,10,9,9	-
+R196	36305	Supplementary Fig.10 b	A539:U552	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,10,10,10,10,10,10,9,9,8,8,8,8,8,8,10,10,9,9	-
+R197	36305	Supplementary Fig.10 b	A555:U568	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	10,10,10,10,8,8,8,8,8,8,8,8,8,8,7,7,10,10,8,8	-
+R198	36305	Supplementary Fig.10 b	A571:U580	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,7,7,7,7,7,7,5,5,5,5,0,0,6,6,0,0,7,7	-
+R199	36305	Supplementary Fig. 11c	A2:U18	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,10,10,10,10,11,11,8,8,13,13,14,14,12,12,13,13	-
+R200	36305	Supplementary Fig. 11c	A21:U38	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,11,11,10,10,11,11,9,9,14,14,14,14,12,12,14,14	-
+R201	36305	Supplementary Fig. 11c	A41:U56	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,12,12,11,11,11,11,12,12,10,10,13,13,12,12,13,13,14,14	-
+R202	36305	Supplementary Fig. 11c	A59:U74	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	12,12,11,11,10,10,8,8,11,11,9,9,14,14,13,13,12,12,13,13	-
+R203	36305	Supplementary Fig. 11c	A77:U88	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,7,7,9,9,5,5,5,5,4,4,10,10,8,8,9,9,10,10	-
+R204	36305	Supplementary Fig. 11c	A101:W117	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	11,11,11,11,11,11,0,0,12,12,11,11,10,10,11,11,11,11,11,11,13,13	-
+R205	36305	Supplementary Fig. 11c	A120:W136	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,10,10,11,11,12,12,10,10,10,10,9,9,11,11,10,10,10,10,11,11	-
+R206	36305	Supplementary Fig. 11c	A139:W155	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	9,9,10,10,11,11,12,12,9,9,9,9,9,9,10,10,11,11,10,10,11,11	-
+R207	36305	Supplementary Fig. 11c	A158:W173	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	8,8,10,10,11,11,13,13,6,6,9,9,8,8,9,9,10,10,10,10,10,10	-
+R208	36305	Supplementary Fig. 11c	A176:W188	subjects	line_units	Position (%)	CurvXRecoil (h-1)|Deepening speed (µm/h)	7,7,7,7,8,8,9,9,4,4,7,7,4,4,8,8,10,10,9,9,8,8	-
+R209	36305	Supplementary Fig. 11c	A200:W215	subjects	line_units	Position (%)	Curvature(µm-1)|Deepening speed (µm/h)	9,9,11,11,0,0,12,12,14,14,0,0,0,0,0,0,0,0,0,0,0,0	-
+R210	36305	Supplementary Fig. 11c	A218:W233	subjects	line_units	Position (%)	Curvature(µm-1)|Deepening speed (µm/h)	9,9,12,12,11,11,12,12,14,14,11,11,11,11,11,11,12,12,11,11,12,12	-
+R211	36305	Supplementary Fig. 11c	A236:W251	subjects	line_units	Position (%)	Curvature(µm-1)|Deepening speed (µm/h)	10,10,11,11,12,12,10,10,14,14,11,11,10,10,12,12,10,10,11,11,11,11	-
+R212	36305	Supplementary Fig. 11c	A254:W268	subjects	line_units	Position (%)	Curvature(µm-1)|Deepening speed (µm/h)	9,9,10,10,11,11,9,9,12,12,9,9,9,9,9,9,8,8,8,8,9,9	-
+R213	36305	Supplementary Fig. 11c	A271:W283	subjects	line_units	Position (%)	Curvature(µm-1)|Deepening speed (µm/h)	7,7,7,7,5,5,8,8,11,11,5,5,6,6,3,2,2,2,1,1,1,1	-
+R214	36305	Fig. 5f	A91:C97	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R215	36305	Fig. 5f	A184:C190	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R216	36305	Fig. 5f	A278:C284	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R217	36305	Fig. 5f	A358:C363	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	4	-
+R218	36305	Fig. 5f	A448:C454	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R219	36305	Fig. 5f	A531:C537	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R220	36305	Supplementary Fig. 8b	A86:C92	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R221	36305	Supplementary Fig. 8b	A177:C183	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R222	36305	Supplementary Fig. 8b	A263:C269	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R223	36305	Supplementary Fig. 8c	A91:C97	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R224	36305	Supplementary Fig. 8c	A184:C190	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R225	36305	Supplementary Fig. 8c	A278:C284	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R226	36305	Supplementary Fig. 8c	A358:C363	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	4	-
+R227	36305	Supplementary Fig. 8c	A448:C454	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R228	36305	Supplementary Fig. 8c	A531:C537	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R229	36305	Supplementary Fig.10 b	A82:C88	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R230	36305	Supplementary Fig.10 b	A170:C176	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R231	36305	Supplementary Fig.10 b	A262:C268	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R232	36305	Supplementary Fig.10 b	A334:C339	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	4	-
+R233	36305	Supplementary Fig.10 b	A416:C422	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R234	36305	Supplementary Fig.10 b	A498:C504	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R235	36305	Supplementary Fig. 11c	A91:C97	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R236	36305	Supplementary Fig. 11c	A190:C196	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5	-
+R237	36305	Supplementary Fig. 11c	A289:I295	reports	line_err	Time (hAPF)	Average recoil velocity (µm/sec)|Standard error to the mean (µm/sec)	5,5	Recoil velocity values used for initially flattened regions (Initial curvature < Curvature threshold)|Recoil velocity values used for initially non flattened regions (Initial curvature > Curvature threshold)

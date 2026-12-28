@@ -460,6 +460,8 @@ class DataSummary:
     #: 单位行里每一列写的单位（列名 → 显示写法：`min`、`a.u.`、`°C`；那一格空着的列没有）。轴标题补单位、「几列能不能同轴」都看它；
     #: 列名自己带单位时以列名为准（`column_unit`）。只是事实，不进 `to_dict`；没有单位行 = 空
     col_units: dict[str, str] = field(default_factory=dict)
+    #: Excel 原表头的格式位置，只供画图排版。不进对外摘要，配方、脚本查列仍用原来的名字。
+    label_scripts: dict[str, tuple[tuple[int, int, str], ...]] = field(default_factory=dict)
     #: 读法的一部分：这张表没有表头行，列名是 `col1`…、第一行是数据（嗅探认出来的；`header_line` 是第一条数据行的物理行号）。脚本照抄；False = 读法不变
     no_header: bool = False
     #: 读表时拼出来、带着数据行 / 注释行原文的字样（本机原文 → 外发用的中性名）：`derived_neutral` 给。本机画图、数据页与脚本照用原名，
@@ -477,6 +479,10 @@ class DataSummary:
     unread_rows: tuple[int, ...] = ()
     #: 表头上方的标题 / 说明行（原文，只看文字；点名了一块时只取这一块那几列上方的）：判断这张表在记什么时与列名、工作表名一起看。不进 `to_dict`、不外发
     titles: tuple[str, ...] = ()
+    #: 文本原表给编号坐标对声明的两个量名。只用于轴标题，不改变列名或数值。
+    coordinate_labels: tuple[str, ...] = ()
+    #: 工作表首列表头原本空白。内部仍用补出的列名读取，排序图不把占位符画成量名。
+    blank_first_header: bool = False
     #: 组名只写在每组第一行、下面空着（合并单元格也是这样）时要往下补的列下标（`_groups_once`）；读法的一部分，脚本多包一层 `fill_groups(…)`。空 = 读法不变
     fill_down: tuple[int, ...] = ()
     #: 组名那一列有合并单元格时，落在合并范围之外的空行（数据行下标，0 起）：归哪一组不知道，不补（ADR 0247 修订 2026-12-26）
@@ -838,6 +844,205 @@ def layered_table(rows, depth, names, drop, heads=None):
         for name, j in zip(names, keep)
     ]
     return list(names), settle_percent_scale(body, said)
+
+
+def invalid_log_axis(header, rows, xs, ys, scales):
+    """逐对检查实际用对数刻度的列。存下的脚本换过数据也不能悄悄裁掉非正值。"""
+    for x, y, scale in zip(xs, ys, scales, strict=True):
+        for axis, name in (("x", x), ("y", y)):
+            if scale not in ("log_" + axis, "log_xy"):
+                continue
+            index = header.index(name)
+            for row in rows:
+                kind, v = parse_cell(row[index])
+                if kind == "numeric" and v <= 0:
+                    return axis
+    return None
+
+
+def bin_error_names(x, upper):
+    """正偏差列以空格及加号结尾。按同一规则核对并向界面返回原始列名。"""
+    return (x + " LOW", x + " HIGH"), upper.removesuffix(" +") + " -"
+
+
+def bin_error_columns(header):
+    """中心、同名上下边界、一个测量和成对的偏差。只认明示的绝对误差，正负号属于同一来源。"""
+    if len(header) < 6 or len(header) % 2 or len(set(header)) != len(header):
+        return ()
+    x, low, high, y = header[:4]
+    if not x or not y or (low, high) != bin_error_names(x, header[4])[0]:
+        return ()
+    return signed_error_sources(header[4:])
+
+
+def signed_error_sources(columns):
+    """各来源只准出现一次，正负列相邻同名，不能把百分数当绝对值。"""
+    if not columns or len(columns) % 2:
+        return ()
+    sources = []
+    seen = set()
+    for upper, lower in zip(columns[::2], columns[1::2]):
+        stem = upper.removesuffix(" +")
+        if (
+            upper != stem + " +"
+            or lower != stem + " -"
+            or not re.fullmatch(
+                r"(?:stat(?:istical)?|sys(?:t(?:ematic)?)?)(?:,\s*[^,%％\r\n]+)?", stem, re.I
+            )
+            or stem.casefold() in seen
+            or re.search(r"\b(?:relative|percent|fractional)\b", stem, re.I)
+        ):
+            return ()
+        seen.add(stem.casefold())
+        sources.append(stem)
+    return tuple(sources)
+
+
+def qualified_sources(header):
+    """同一实验条件下各带一行读数，类别名中带有共同的条件、数值及单位。"""
+    if len(header) < 5 or len(set(header)) != len(header):
+        return ()
+    name, sep, level = header[0].partition(f" ({header[1]} = ")
+    if not sep or not level.endswith(")") or parse_cell(level[:-1])[0] != "numeric":
+        return ()
+    if name.casefold() not in ("re", "reaction", "channel", "condition", "series"):
+        return ()
+    return signed_error_sources(header[3:])
+
+
+def qualified_error_geometry(header, rows, x, y, upper, categories=None):
+    """每个类别只有一个测量，中心、两个方向的绝对偏差与文件中的类别同序。"""
+    if (
+        not rows
+        or len(rows[0]) != len(header)
+        or not qualified_sources(header)
+        or upper not in header[3::2]
+        or (x, y) != (header[0], header[2])
+    ):
+        raise ValueError("invalid qualified measurements")
+    fixed = rows[0][1]
+    if not x.endswith(f" ({header[1]} = {fixed})"):
+        raise ValueError("measurement condition changed")
+    column = header.index(upper)
+    names, centers, down, up = [], [], [], []
+    for row in rows:
+        if len(row) != len(header) or not row[0] or row[1] != fixed:
+            raise ValueError("inconsistent measurement conditions")
+        values = []
+        for j in (2, column, column + 1):
+            kind, v = parse_cell(row[j])
+            if kind != "numeric" or not math.isfinite(v):
+                raise ValueError("missing measurement or uncertainty")
+            values.append(v)
+        center, plus, minus = values
+        if not (
+            minus <= 0 <= plus and math.isfinite(center + plus) and math.isfinite(center + minus)
+        ):
+            raise ValueError("invalid signed uncertainties")
+        names.append(row[0])
+        centers.append(center)
+        down.append(-minus)
+        up.append(plus)
+    if len(set(names)) != len(names) or (categories is not None and names != list(categories)):
+        raise ValueError("measurement categories changed")
+    return list(range(len(rows))), centers, [down, up]
+
+
+def qualified_records(text, header_row, header, pairs):
+    """逐段读取「#: 条件,名称」+ 相同列名 + 一行观测。限定项各自属于紧随其后的表段。"""
+    if (
+        not header_row
+        or header_row < 2
+        or len(pairs) % 2 != 1
+        or not 4 <= len(header) < MAX_COLUMNS
+        or not signed_error_sources(header[2:])
+        or any(h != header for _, h in pairs[1::2])
+    ):
+        return None
+    lines = list(
+        io.StringIO(text, newline="")
+    )  # 同 iter_records 的物理行，单元格里的 Unicode 行分隔符不计
+    rows, numbers = [], []
+    names = None
+    previous = None
+    for i in range(0, len(pairs), 2):
+        line, values = pairs[i]
+        start = header_row if not i else pairs[i - 1][0]
+        if line != start + 1 or line > len(lines) or len(values) != len(header):
+            return None
+        if previous is not None and (
+            start <= previous + 1 or any(s.strip() for s in lines[previous : start - 2])
+        ):
+            return None
+        comment = lines[start - 2].strip()
+        if not comment.startswith("#:"):
+            return None
+        try:
+            qualifier = next(csv.reader([comment[2:]], strict=True))
+        except csv.Error:
+            return None
+        if len(qualifier) != 2:
+            return None
+        key, label = (v.strip() for v in qualifier)
+        if (
+            not label
+            or len(label) > 180
+            or not label.isprintable()
+            or parse_cell(label)[0] in ("numeric", "nan")
+        ):
+            return None
+        columns = [f"{key} ({header[0]} = {values[0]})", *header]
+        if names is not None and columns != names:
+            return None
+        names = columns
+        rows.append([label, *values])
+        numbers.append(line)
+        previous = line
+    try:
+        for upper in names[3::2]:
+            qualified_error_geometry(names, rows, names[0], names[2], upper)
+    except ValueError:
+        return None
+    return names, rows, numbers
+
+
+def bin_error_geometry(header, rows, x, y, upper):
+    """父进程与脚本共用。两端是横轴位置，两个偏差都是带符号的纵向距离，均不可再取绝对值或相加。"""
+    sources = bin_error_columns(header)
+    if not sources or (x, y) != (header[0], header[3]) or upper not in header[4::2]:
+        raise ValueError("bin columns changed")
+    if not rows:
+        raise ValueError("empty bins")
+    j = header.index(upper)
+    xs, ys, left, right, down, up = [], [], [], [], [], []
+    previous = None
+    for row in rows:
+        if len(row) != len(header):
+            raise ValueError("incomplete bin")
+        cells = []
+        for i in (0, 1, 2, 3, j, j + 1):
+            kind, value = parse_cell(row[i])
+            if kind != "numeric" or not math.isfinite(value):
+                raise ValueError("missing bin value")
+            cells.append(value)
+        center, low, high, level, plus, minus = cells
+        if not (
+            low < center < high
+            and (previous is None or low >= previous)
+            and minus <= 0 <= plus
+            and all(
+                math.isfinite(v) for v in (center - low, high - center, level + plus, level + minus)
+            )
+        ):
+            raise ValueError("invalid bin limits or error signs")
+        previous = high
+        xs.append(center)
+        ys.append(level)
+        left.append(center - low)
+        right.append(high - center)
+        down.append(-minus)
+        up.append(plus)
+    return xs, ys, (left, right), (down, up)
 
 
 def interval_cell_patterns():
@@ -1212,6 +1417,9 @@ def table_from_text(text, delimiter, header_row=None, units_row=False, no_header
         io.StringIO(text, newline=""), delimiter, header_row, units_row, no_header
     )
     pairs = list(body)
+    if delimiter == "," and header_row and not units_row and not no_header:
+        if measured := qualified_records(text, header_row, header, pairs):
+            return measured
     return header, tag_columns(header, [c for _, c in pairs], delimiter), [n for n, _ in pairs]
 
 
@@ -2617,6 +2825,51 @@ def _lead(lines: list[str], header_line: int) -> tuple[tuple[int, str], ...]:
     return tuple(out)
 
 
+def _declared_axes(lead, delimiter):
+    """编号的 x/y 本身没有量名。只读明确的两轴标签或一条 Y against X 标题，不采用其余说明。"""
+    if delimiter not in (",", ";", "\t"):
+        return ()
+    fields = {}
+    for _, text in lead:
+        if not text.startswith("#") or text.endswith("…"):
+            continue
+        try:
+            parts = next(csv.reader([text[1:]], delimiter=delimiter, strict=True))
+        except csv.Error:
+            continue
+        if len(parts) < 2:
+            continue
+        field = parts[0].strip().lower().replace(" ", "")
+        if field not in ("xlabel", "ylabel", "name", "title"):
+            continue
+        if field in fields or any(s.strip() for s in parts[2:]):
+            return ()
+        fields[field] = parts[1].strip()
+    if "xlabel" in fields or "ylabel" in fields:
+        x, y = fields.get("xlabel", ""), fields.get("ylabel", "")
+    else:
+        if len(fields) != 1:
+            return ()
+        title = next(iter(fields.values()))
+        pair = re.split(r"\s+(?:against|vs\.?|versus)\s+", title, flags=re.I)
+        if len(pair) != 2:
+            return ()
+        y = pair[0].rpartition(":")[2].strip()
+        x = pair[1].partition(":")[0].strip()
+        x = re.sub(r"\s+\((?:plotted|source) data\)$", "", x, flags=re.I)
+        x = re.sub(r",\s*\w+\s*=\s*[-+.\d ]+$", "", x)
+    for name in (x, y):
+        if (
+            not re.fullmatch(r"[\w ().^+\-*/,%°µ\[\]]{1,48}", name)
+            or not any(c.isalpha() for c in name)
+            or re.search(r"\b(?:and|or|vs|versus|against)\b", name, flags=re.I)
+            or any(name.count(a) != name.count(b) for a, b in ("()", "[]"))
+            or "," in re.sub(r"\([^()]*\)", "", name)
+        ):
+            return ()
+    return x, y
+
+
 def _titles(book, sheet, s: DataSummary) -> tuple[str, ...]:
     """工作簿里表头上方的文字（标题、说明）；点名了一块时只看这一块那几列，免得把旁边那张表的标题算进来。"""
     if s.header_line is None:
@@ -2902,6 +3155,17 @@ def _read_small_text_table(
                 preview=_preview(text, line),
             )  # fmt: skip
         return _unreadable(exc.code)
+    if delim == "," and qualified_sources(summ.columns):
+        columns, cells = derived_neutral("qualified", header, rows)
+        summ = replace(summ, neutral_columns=columns, neutral_cells=cells)
+    lead = _lead(lines, line)
+    if (
+        lead
+        and len(summ.columns) >= 4
+        and summ.columns[0].lower().startswith("x[")
+        and not any(column_unit(c, summ) for c in summ.columns)
+    ):
+        summ = replace(summ, coordinate_labels=_declared_axes(lead, delim))
     return _tt(
         "unsure" if guessed else "ok",
         delimiter=delim,
@@ -2910,7 +3174,7 @@ def _read_small_text_table(
         rows=summ.row_count if summ.row_count is not None else len(summ.rows),
         preview=_preview(text, line) if guessed else (),
         summary=summ,
-        lead=_lead(lines, line),
+        lead=lead,
     )
 
 
@@ -4018,7 +4282,7 @@ def _placeholder(template: str, real: str, taken: str) -> str:
 
 def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, str]]:
     """拼出来的列名 / 文字格里带着数据行或注释行原文时的中性名 → `(列名映射, 单元格映射)`。只认本模块自己拼的这几种读法；
-    表头行、列名之上的标题行拼出的名字是列名，不在此列。`mode` 是 `measured_sections` 的读法名。"""
+    表头行、列名之上的标题行拼出的名字是列名，不在此列。`mode` 是 `measured_sections` 的读法名，或文本表的 `qualified`。"""
     columns: dict[str, str] = {}
     cells: dict[str, str] = {}
     #: 表里已有的字样：中性名不许出现在任何一处里（本来就有「level 1」这一组时从 2 起），换回时才不会认错
@@ -4029,7 +4293,11 @@ def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, 
             if value and value not in cells and (keep is None or keep(value)):
                 cells[value] = _placeholder(name + " {}", value, taken)
 
-    if mode == "intervals":  # `interval_profiles`：「段标题 · 数据行名」
+    if (
+        mode == "qualified"
+    ):  # `qualified_records`：首列名里带着实测条件值；列里的通道名是文字值，照普通文字列处理
+        columns[header[0]] = _placeholder("condition {}", header[0], taken)
+    elif mode == "intervals":  # `interval_profiles`：「段标题 · 数据行名」
         for name in header[2:]:
             title = name.partition(" · ")[0].replace("{", "{{").replace("}", "}}")
             columns[name] = _placeholder(title + " · row {}", name, taken)
@@ -4532,13 +4800,41 @@ def repeated_panels(table, numbers, merges):
     return ["Panel", *groups], body, origins, (f"{stem} ({unit})",)
 
 
-def treatment_rows(table, numbers):
+def treatment_headings(names):
+    """原量、均值和标准差。单位逐字相同；希腊字母可以写全名，不能拿相近的字母或单位凑。"""
+    import unicodedata
+
+    raw, avg, sd = (c.strip() for c in names)
+    if max(len(raw), len(avg), len(sd)) > 120:
+        return False
+    m = re.fullmatch(r"(.+?)\s+(\([^()]+\))", raw)
+    a = re.fullmatch(r"(.+?)\s+avg(?:\s+(\([^()]+\)))?", avg)
+    b = re.fullmatch(r"(.+?)\s+std(?:\s+(\([^()]+\)))?", sd)
+    if not m or not a or not b or a.groups() != b.groups() or (a[2] and a[2] != m[2]):
+        return False
+    if m[1] == a[1]:
+        return True
+    if len(a[1]) != 1 or not a[2]:
+        return False
+    name = unicodedata.name(a[1], "")
+    return name.startswith(("GREEK SMALL LETTER ", "GREEK CAPITAL LETTER ")) and (
+        name.partition(" LETTER ")[2].casefold() == m[1].casefold()
+    )
+
+
+def treatment_rows(table, numbers, *, selected=False):
     """只有条件列换名的多段原值，末尾有对应量的均值、标准差和 n。每段内先核对，再补全该段条件。"""
     if len(table) < 6 or len(table) > 5000 or len(table[0]) < 6:
         return None
     j = next((i for i, c in enumerate(table[0]) if c.strip()), 0)
     head = table[0][j:]
     axis_name = "Condition"
+    if selected and (
+        len(head) > 40
+        or len(table) != len(numbers)
+        or any(len(row) != len(table[0]) for row in table)
+    ):
+        return None
     if (
         any(any(r[:j]) for r in table)
         or len(head) < 6
@@ -4549,7 +4845,10 @@ def treatment_rows(table, numbers):
     ):
         return None
     stem = head[-2].strip().removesuffix(" std")
-    if (
+    if selected:
+        if not treatment_headings(head[-4:-1]):
+            return None
+    elif (
         head[-2] != f"{stem} std"
         or head[-3] != f"{stem} avg"
         or not head[-4].startswith(stem + " (")
@@ -4557,13 +4856,29 @@ def treatment_rows(table, numbers):
         return None
     sections = [i for i, r in enumerate(table) if r[j + 1 :] == head[1:]]
     headings = [table[i][j].strip() for i in sections]
-    if not 2 <= len(sections) <= 8 or not all(headings) or len(set(headings)) != len(headings):
+    if (
+        not (1 if selected else 2) <= len(sections) <= 8
+        or not all(headings)
+        or len(set(headings)) != len(headings)
+    ):
         return None
     body = []
     origins = []
     labels = set()
     generic = (axis_name.lower(), "treatment")
+    if selected and any(
+        len(h) > 100 or (h.lower() not in generic and not re.fullmatch(r".+\s+\([^()]+\)", h))
+        for h in headings
+    ):
+        return None
+    single = len(sections) == 1
+    numeric_levels = set()
+    if single:
+        # 同一列的剂量保留原列名与数值。不同单位的多段合读时，才把剂量和单位一起移到类别上。
+        axis_name = headings[0]
     for i, stop in zip(sections, [*sections[1:], len(table)]):
+        if selected and numbers[stop - 1] - numbers[i] != stop - 1 - i:
+            return None
         starts = [n for n in range(i + 1, stop) if table[n][j].strip()]
         if not starts or starts[0] != i + 1:
             return None
@@ -4579,11 +4894,33 @@ def treatment_rows(table, numbers):
             label = level if key.lower() in generic else f"{key} = {level}"
             if label in labels:
                 return None
+            if selected:
+                kind, value = parse_cell(level)
+                if len(label) > 150 or kind in ("empty", "nan") or len(labels) >= 8:
+                    return None
+                if kind == "numeric":
+                    if (key, value) in numeric_levels:
+                        return None
+                    numeric_levels.add((key, value))
             labels.add(label)
             for k in range(a, b):
-                body.append([label, *table[k][j + 1 : -4], measured[k - a], *table[k][-3:]])
+                body.append(
+                    [
+                        level if single else label,
+                        *table[k][j + 1 : -4],
+                        measured[k - a],
+                        *table[k][-3:],
+                    ]
+                )
                 origins.append(numbers[k])
-    return [axis_name, *head[1:]], body, origins, (head[-4],)
+    details = (head[-4].strip() if selected else head[-4],)
+    if selected:
+        # 单一条件没有分组轴，导出时需再次核对图下的标签。
+        details += (next(iter(labels)),) if len(labels) == 1 else tuple(headings)
+        head = [h.strip() for h in head]
+        if single and numeric_levels and len(numeric_levels) != len(labels):
+            return None
+    return [axis_name, *head[1:]], body, origins, details
 
 
 def same_spans(table):
@@ -5369,11 +5706,98 @@ def validation_runs(table, numbers, merges):
     return [x, y, error, "Series"], body, [*numbers[2:], *numbers[2:]], (observed, model)
 
 
-def captioned_groups(table, numbers):
+def timed_samples(table, numbers, merges, source_merges, region):
+    """选中一项指标及其两个时间点的观测列。标题的合并范围必须和选择完全重合，不能由行号推断配对。"""
+    if len(table) < 5 or len(table[0]) != 2 or len(merges) != 1:
+        return None
+    first, head, *body = table
+    name = first[0].strip()
+    col = _region_column(re.match("[A-Z]+", region)[0])
+    if (
+        merges[0] != (numbers[0], 0, 1)
+        or (numbers[0], col, col + 1) not in source_merges
+        or numbers[-1] - numbers[0] + 1 != len(numbers)
+        or parse_cell(name)[0] != "text"
+        or first[1].strip()
+        or len(name) > 100
+        or any(parse_cell(c)[0] != "numeric" for r in body for c in r)
+    ):
+        return None
+    header = [v.strip() for v in head]
+    return "visits", header, body, numbers[2:], (name, *header)
+
+
+def sample_totals(rows):
+    """只有均值、样本标准差和标准误的三行，各列没有表头。均值那一行不是列名。"""
+    if len(rows) != 3 or not 3 <= len(rows[0]) <= 13:
+        return False
+    names = [re.sub(r"[.\s]", "", row[0]).casefold() for row in rows if row]
+    return (
+        len(names) == 3
+        and names[0] in ("mean", "average")
+        and names[1] in ("sd", "stddeviation", "standarddeviation")
+        and names[2] in ("sem", "stderrorofmean", "standarderrorofthemean")
+        and all(
+            len(row) == len(rows[0]) and all(parse_cell(v)[0] == "numeric" for v in row[1:])
+            for row in rows
+        )
+    )
+
+
+def sample_columns(table, numbers, merges):
+    """跨栏量名、空出的行名栏和各组原值。范围若包含后面的三行统计量，就按列复算。"""
+    if not 5 <= len(table) <= 1000 or not 3 <= len(table[0]) <= 14:
+        return None
+    width = len(table[0])
+    if (
+        any(len(r) != width for r in table)
+        or list(merges) != [(numbers[0], 0, width - 1)]
+        or any(v.strip() for v in table[0][1:])
+    ):
+        return None
+    title = table[0][0].strip()
+    if len(title) > 128 or not re.fullmatch(r".+\s+[（(][^()（）]{1,40}[)）]", title):
+        return None
+    j = next((i for i, v in enumerate(table[1]) if v.strip()), 0)
+    if j not in (1, 2) or not 2 <= width - j <= 12:
+        return None
+    cols = [v.strip() for v in table[1][j:]]
+    if len(set(cols)) != len(cols) or any(
+        not v or len(v) > 60 or parse_cell(v)[0] != "text" for v in cols
+    ):
+        return None
+    footer = [row[j - 1 :] for row in table[-3:]]
+    reported = sample_totals(footer)
+    end = len(table) - 3 if reported else len(table)
+    if (
+        end < 5
+        or numbers[end - 1] - numbers[0] != end - 1
+        or any(v.strip() for row in table[2:end] for v in row[:j])
+        or reported
+        and (
+            numbers[end] - numbers[end - 1] not in (1, 2)
+            or numbers[-1] - numbers[end] != 2
+            or any(v.strip() for row in table[end:] for v in row[: j - 1])
+        )
+    ):
+        return None
+    body = [row[j:] for row in table[2:end]]
+    for i in range(len(cols)):
+        cells = [row[i] for row in body]
+        n = sum(bool(c.strip()) for c in cells)
+        if n < 2 or any(parse_cell(c)[0] != "numeric" for c in cells[:n]):
+            return None
+        if reported and not checked_stats(cells, [r[i + 1] for r in footer], ("mean", "sd", "sem")):
+            return None
+    # 列名也写进读法，重读时再核对；不能用一列新变量替代原先的一组样本。
+    return cols, body, numbers[2:end], (title, "summary" if reported else "raw", *cols)
+
+
+def captioned_groups(table, numbers, *, selected=False):
     """两列平行样本，下方仅有一个指标代号。左列为逐项归一到 1 的参照；不能把常数列当自变量，或用尾注凑一项观测。"""
     if not 4 <= len(table) <= 102 or len(table[0]) not in (2, 3):
         return None
-    if any(len(row) != len(table[0]) for row in table):
+    if len(table) != len(numbers) or any(len(row) != len(table[0]) for row in table):
         return None
     start = 0
     heading = [v.strip() for v in table[0] if v.strip()]
@@ -5396,9 +5820,24 @@ def captioned_groups(table, numbers):
         or not all(re.fullmatch(r"[A-Za-z][\w+-]{0,24}", v) for v in names)
     ):
         return None
-    if any(a + 1 != b for a, b in zip(numbers, numbers[1:])):
+    if any(a + 1 != b for a, b in zip(numbers, numbers[1:-1])):
         return None
     body = [r[-2:] for r in table[start + 1 : -1]]
+    # 并排面板的尾注常在同一行。短的那块允许只在指标前空一两行，且只对明确框进来的完整两组生效。
+    gap = numbers[-1] - numbers[-2]
+    if gap != 1 and (
+        not selected
+        or gap not in (2, 3)
+        or any(not left.strip() for left, _ in body)
+        or not re.fullmatch(r"[A-Za-z][A-Za-z_-]{1,20}\d{1,4}[A-Za-z]?", caption)
+        or re.fullmatch(
+            r"(?:note|fig|figure|table|page|group|panel|sample|test|set|row|col|run|rep|data|block)[_-]?\d+[a-z]?",
+            caption,
+            re.I,
+        )
+        or any(re.fullmatch(r"time|date|year|id|index|dose|x|y", v, re.I) for v in names)
+    ):
+        return None
     n = sum(bool(left.strip()) for left, _ in body)
     if n < 2 or any(parse_cell(left) != ("numeric", 1) for left, _ in body[:n]):
         return None
@@ -5525,11 +5964,391 @@ def sample_profiles(table, numbers):
     return head, body, numbers[2:], tuple(units)
 
 
-def panel_reading(table, numbers, merges, *, selected=False):
+def cited_pairs(table, numbers):
+    """同一标题和单位行下、多篇文献各给一批站点观测。换文献清空地区，纯说明行和缺测行分开。"""
+    if not 12 <= len(table) <= 5000 or len(table[0]) not in (3, 4) or len(numbers) != len(table):
+        return None
+    width = len(table[0])
+    if (
+        any(len(r) != width for r in table)
+        or numbers[1] - numbers[0] > 2
+        or numbers[3] - numbers[1] != 2
+        or any(not 1 <= b - a <= 4 for a, b in zip(numbers, numbers[1:]))
+    ):
+        return None
+    title = table[0][0].strip()
+    header = [c.strip() for c in table[2]]
+    units = [v.strip() for v in table[3][-2:]]
+    if (
+        not title
+        or len(title) > 100
+        or parse_cell(title)[0] != "text"
+        or any(table[0][1:])
+        or not re.fullmatch(r"(?:core|site|station|sample)(?:[ _](?:id|name))?", header[-3], re.I)
+        or width == 4
+        and header[0].casefold() not in ("species", "taxon", "type", "material")
+        or len({v.casefold() for v in [*header, "Source", "Area"]}) != width + 2
+        or any(not v or len(v) > 80 or parse_cell(v)[0] != "text" for v in header)
+        or any(
+            re.search(
+                r"(?i)(?:^|[\W_])(?:se|sd|sem|std|error|id|ci|p|n|time|date|uncertainty)(?:[\W_]|$)|[()（）]|\s\[",
+                v,
+            )
+            for v in header[-2:]
+        )
+        or any("[" in v and not re.fullmatch(r"[Δ∆]?\[[^\[\]]+\]", v) for v in header[-2:])
+        or any(not re.fullmatch(r"[a-zA-Zµμ]{1,9}/[a-zA-Zµμ]{1,9}", v) for v in units)
+        or any(table[3][:-3])
+    ):
+        return None
+
+    def citation(row):
+        text = row[0].strip()
+        if len(text) > 250 or any(row[1:]):
+            return None
+        m = re.fullmatch(
+            r"([^()]{2,64}\s+(?:19|20)\d\d[a-z]?)\s*\((?:https?://(?:dx\.)?doi\.org/|doi:\s*)10\.\d{4,9}/[^\s]+\)",
+            text,
+            re.I,
+        )
+        return m[1] if m else None
+
+    def area(text):
+        return len(text) <= 65 and re.fullmatch(
+            r"[^\d]+ (?:Ocean|Sea|Gulf|Bay|Lake|Basin)", text, re.I
+        )
+
+    label = citation(table[1])
+    location = table[3][-3].strip()
+    if not label or location and not area(location):
+        return None
+    sources = [table[1][0].strip()]
+    counts = {label: 0}
+    observed_codes = set()
+    empty_codes = set()
+    origin = []
+    body = []
+    for n, row in zip(numbers[4:], table[4:]):
+        if source := citation(row):
+            if not body or not counts[label] or source in counts or len(counts) >= 8:
+                return None
+            sources.append(row[0].strip())
+            counts[source] = 0
+            label, location = source, ""
+            continue
+        station, x, y = [v.strip() for v in row[-3:]]
+        if not station or len(station) > 100 or station.startswith("#"):
+            return None
+        if not x and not y and not any(row[:-3]) and area(station):
+            location = station
+            continue
+        if width == 4 and (
+            not row[0].strip() or len(row[0]) > 120 or parse_cell(row[0])[0] != "text"
+        ):
+            return None
+        if any(value and parse_cell(value)[0] != "numeric" for value in (x, y)):
+            return None
+        # 只有站点号的行可能也是下一张表的标题。只有同一篇来源确有同类站号时才留作缺测行。
+        code = re.fullmatch(r"([A-Za-z]+)[-_ ]?\d[\w.-]*", station)
+        if not x and not y:
+            if not code:
+                return None
+            empty_codes.add((label, code[1]))
+        elif code:
+            observed_codes.add((label, code[1]))
+        body.append([*row, label, location])
+        origin.append(n)
+        counts[label] += int(bool(x and y))
+    if len(counts) < 2 or min(counts.values()) < 3 or not empty_codes <= observed_codes:
+        return None
+    return [*header, "Source", "Area"], body, origin, (title, *units, *header, *sources)
+
+
+def station_profiles(table, numbers):
+    """同一站位有固定经纬度和水深，另一列才是各次测量的深度。只处理各列角色和观测次序都能确证的选区。"""
+    if not 13 <= len(table) <= 10000 or any(len(row) != 6 for row in table):
+        return None
+    start = int(sum(bool(c.strip()) for c in table[0]) == 1)
+    header = [c.strip() for c in table[start]]
+    if (
+        len(set(header)) != 6
+        or any(len(c) > 100 or parse_cell(c)[0] != "text" for c in header)
+        or numbers[-1] - numbers[start] != len(table) - 1 - start
+    ):
+        return None
+    positions = []
+    for pattern in (
+        r"(?:core|station|site|borehole)(?:[ _](?:id|name))?",
+        r"lat(?:itude)?(?:,?\s+decimal|\s*\(°\))?",
+        r"lon(?:gitude)?(?:,?\s+decimal|\s*\(°\))?",
+        r"water depth\s*\((?-i:m|cm|mm)\)",
+        r"(?:sediment|sample|sampling|core) depth\s*\((?-i:m|cm|mm)\)",
+    ):
+        hits = [j for j, c in enumerate(header) if re.fullmatch(pattern, c, re.I)]
+        if len(hits) != 1:
+            return None
+        positions.append(hits[0])
+    key, lat, lon, water, depth = positions
+    (y,) = set(range(6)) - set(positions)
+    if re.search(
+        r"(?i)(?:^|[\W_])(?:se|sd|sem|stdev|std|error|ci|uncertainty|id|date|time|timestamp)(?:$|[\W_])",
+        header[y],
+    ):
+        return None
+    stations = {}
+    rows = []
+    count = 0
+    for row in table[start + 1 :]:
+        name = row[key].strip()
+        coords = [parse_cell(row[j]) for j in (lat, lon, water, depth)]
+        if (
+            parse_cell(name)[0] != "text"
+            or len(name) > 100
+            or any(k != "numeric" for k, v in coords)
+        ):
+            return None
+        a, b, h, d = (v for k, v in coords)
+        if abs(a) > 90 or abs(b) > 180 or h <= 0 or d < 0:
+            return None
+        # 经纬度按百分之一度核对，画图仍保留原始精度。站内深度必须递增。
+        site = (round(a, 2), round(b, 2), h)
+        previous, last, n = stations.get(name, (site, -1, 0))
+        if site != previous or d <= last:
+            return None
+        stations[name] = (site, d, n + 1)
+        point = list(row)
+        if row[y].strip() == "#REF!":
+            point[y] = ""
+        elif parse_cell(row[y])[0] == "numeric":
+            count += 1
+        else:
+            return None
+        rows.append(point)
+    if (
+        not 3 <= len(stations) <= 200
+        or sum(n >= 3 for _, _, n in stations.values()) * 5 < len(stations) * 4
+        or count < 12
+        or count * 10 < len(rows) * 9
+    ):
+        return None
+    return (
+        header,
+        rows,
+        numbers[start + 1 :],
+        tuple(header[j] for j in (key, water, depth, y, lat, lon)),
+    )
+
+
+def depth_profile(table, numbers):
+    """深度剖面。站点说明与列名分开，水样参照没有数值深度，ND 处保留原行和断点。"""
+    if not 4 <= len(table) <= 5000 or len(table[0]) != 2 or any(len(r) != 2 for r in table):
+        return None
+    start = 0
+    site = ""
+    if not table[0][1].strip() and len(table) >= 7:
+        # 一行站名、两对「说明项：值」。导出时重核站点，不把具体位置写进画图脚本。
+        if (
+            parse_cell(table[0][0])[0] != "text"
+            or not all(a.strip().endswith((":", "：")) and b.strip() for a, b in table[1:3])
+            or numbers[3] - numbers[0] != 3
+        ):
+            return None
+        import hashlib
+
+        start = 3
+        site = hashlib.sha256(repr(table[:start]).encode("utf8")).hexdigest()
+    x, y = [c.strip() for c in table[start]]
+    ns = numbers[start + 1 :]
+    if (
+        len(x) > 80
+        or len(y) > 80
+        or not re.fullmatch(r"(?i:(?:[a-z -]+ )?depth)\s*\((?:m|cm|mm|[µμu]m)\)", x)
+        or parse_cell(y)[0] != "text"
+        or y.casefold() == x.casefold()
+        or re.fullmatch(r"(?i:se|sem|sd|std|error|uncertainty|id|n|p[- ]?value)", y)
+        or ns[0] - numbers[start] not in (1, 2)
+        or ns[-1] - ns[0] + 1 != len(ns)
+    ):
+        return None
+    body = []
+    reference = ""
+    quantified = 0
+    last = None
+    missing = False
+    for position, reading in table[start + 1 :]:
+        kind, value = parse_cell(position)
+        if kind != "numeric":
+            label = position.strip()
+            if (
+                last is not None
+                or len(body) >= 2
+                or (reference and reference != label)
+                or not re.fullmatch(r"(?i)(?:bottom|surface|overlying) water", label)
+                or parse_cell(reading)[0] != "numeric"
+            ):
+                return None
+            reference = label
+            body.append(["", reading])
+            continue
+        if value < 0 or (last is not None and value <= last):
+            return None
+        last = value
+        if reading.strip() == "ND":
+            missing = True
+            body.append([position, ""])
+        elif parse_cell(reading)[0] == "numeric":
+            quantified += 1
+            body.append([position, reading])
+        else:
+            return None
+    if quantified < 3 or not (site or reference or missing):
+        return None
+    return [x, y], body, ns, (x, y, site, reference, "ND" if missing else "")
+
+
+def interleaved_series(table, numbers, col0):
+    """同一时间列，两个量各占连续两三列，观测时刻严格交错。空标题只标原列号，不解释为重复或误差。"""
+    if (
+        not 9 <= len(table) <= 5001
+        or len(table) != len(numbers)
+        or not 5 <= len(table[0]) <= 7
+        or col0 < 0
+        or any(b != a + 1 for a, b in zip(numbers, numbers[1:]))
+        or any(len(row) != len(table[0]) for row in table)
+    ):
+        return None
+    names = [v.strip() for v in table[0]]
+    time = names[0]
+    if not re.fullmatch(
+        r"time(?:\s+(?:ms|s|sec|min|h|hr|hours?|days?)|\s*\((?:ms|s|sec|min|h|hr|hours?|days?)\))",
+        time,
+        re.I,
+    ):
+        return None
+    starts = [j for j in range(1, len(names)) if names[j]]
+    if len(starts) != 2 or starts[0] != 1:
+        return None
+    mid = starts[1]
+    if mid - 1 not in (2, 3) or len(names) - mid not in (2, 3):
+        return None
+    first, second = labels = [names[j] for j in starts]
+    if first.casefold() == second.casefold() or any(
+        len(c) > 60
+        or not c.isprintable()
+        or " · " in c
+        or parse_cell(c)[0] != "text"
+        or not re.search(r"[A-Za-z\u4e00-\u9fff]", c)
+        or re.search(
+            r"(?i)(?:^|[\W_])(?:time|date|id|index|n|p|mean|median|avg|std|stdev|sd|se|sem|ci|cv|error|err|fit|fitted|model|lower|upper|min|max)(?:$|[\W_])|[±%]|均值|误差|拟合|置信",
+            c,
+        )
+        for c in labels
+    ):
+        return None
+    values = [set() for _ in names]
+    counts = [0, 0]
+    switches = 0
+    previous = last = None
+    for row in table[1:]:
+        cells = [c.strip() for c in row]
+        if any(isinstance(c, NumberCell) or "%" in c for c in cells):
+            return None
+        kind, t = parse_cell(cells[0])
+        if kind != "numeric" or (last is not None and t <= last):
+            return None
+        last = t
+        group = 0 if cells[1] else 1
+        counts[group] += 1
+        if previous is not None and previous != group:
+            switches += 1
+        previous = group
+        for j, c in enumerate(cells[1:], 1):
+            if (j < mid) == (group == 0):
+                mode, v = parse_cell(c)
+                if mode != "numeric":
+                    return None
+                values[j].add(v)
+            elif c:
+                return None
+    if min(counts) < 4 or switches < 4 or any(len(v) < 2 for v in values[1:]):
+        return None
+    columns = [time] + [
+        f"{first if j < mid else second} · {col_letter(col0 + j)}" for j in range(1, len(names))
+    ]
+    return columns, table[1:], numbers[1:], (first, second, *columns)
+
+
+def sparse_series(table, numbers):
+    """一项测量的两列各有采样点，共用位置和单位。只在这样的选区把双短横线视为空位。"""
+    if (
+        not 10 <= len(table) <= 5000
+        or len(table[0]) != 3
+        or numbers[-1] - numbers[0] + 1 != len(table)
+        or any(len(row) != 3 for row in table)
+    ):
+        return None
+    title, names, units, keys = ([c.strip() for c in row] for row in table[:4])
+    if any((*title[1:], names[2], units[2], keys[0])):
+        return None
+    labels = [title[0], *names[:2], *keys[1:]]
+    if (
+        any(
+            not c.isprintable() or len(c) > 64 or " · " in c or parse_cell(c)[0] != "text"
+            for c in labels
+        )
+        or names[0].casefold() == names[1].casefold()
+        or keys[1].casefold() == keys[2].casefold()
+        or any(
+            not re.fullmatch(r"[pnuµμmkMG]?(?:m|s|A|V|J|N|W|Pa|Hz|F|Ω|K|g|mol|T|C|H|L)", u)
+            for u in units[:2]
+        )
+    ):
+        return None
+    # 统计量、界限和拟合列不能被当作另一条原始测量。
+    special = r"(?i)(?:^|[\W_])(?:mean|median|avg|std|stdev|sd|se|sem|ci|cv|error|err|fit|fitted|model|lower|upper|min|max)(?:$|[\W_])"
+    if any(re.search(special, k) or re.search(r"[±]|均值|误差|拟合|置信", k) for k in keys[1:]):
+        return None
+    body = []
+    seen = [set(), set()]
+    padding = False
+    last = None
+    for row in table[4:]:
+        x, a, b = (c.strip() for c in row)
+        if x == "--" and a in ("", "--") and b in ("", "--"):
+            padding = True
+            continue
+        kind, v = parse_cell(x)
+        if padding or kind != "numeric" or (last is not None and v <= last):
+            return None
+        last = v
+        for j, c in enumerate((a, b)):
+            if parse_cell(c)[0] == "numeric":
+                seen[j].add(v)
+            elif c not in ("", "--"):
+                return None
+        body.append([x, "" if a == "--" else a, "" if b == "--" else b])
+    # 两列都有充足的自身观测、共同位置和独有位置。不能因一列零星缺失拆开普通误差表。
+    first, second = seen
+    if (
+        min(len(first), len(second)) < 5
+        or len(first & second) < 2
+        or not first - second
+        or not second - first
+        or not all(any(row[j].strip() == "--" for row in table[4 : 4 + len(body)]) for j in (1, 2))
+    ):
+        return None
+    xname, yname = (f"{n} ({u})" for n, u in zip(names[:2], units[:2]))
+    header = [xname, *(yname + " · " + k for k in keys[1:])]
+    return header, body, numbers[4 : 4 + len(body)], (title[0], xname, yname, *keys[1:])
+
+
+def panel_reading(table, numbers, merges, *, selected=False, region=None):
     """已由用户确定的一个面板或一整页，共用同一套结构与数值检查。"""
     if not table or len(numbers) != len(table):
         return None
     if merges:
+        if selected and (found := sample_columns(table, numbers, merges)):
+            return ("sample_columns", *found)
         if (
             selected
             and len(table) >= 5
@@ -5548,7 +6367,7 @@ def panel_reading(table, numbers, merges, *, selected=False):
             return ("bin_counts", *found)
         if found := interval_profiles(table, numbers, merges):
             return ("intervals", *found)
-    elif found := captioned_groups(table, numbers):
+    elif found := captioned_groups(table, numbers, selected=selected):
         return ("captioned", *found)
     elif found := kinetic_sections(table, numbers):
         return ("kinetic", *found)
@@ -5558,6 +6377,27 @@ def panel_reading(table, numbers, merges, *, selected=False):
         return ("treatments", *found)
     elif found := reported_means(table, numbers):
         return ("reported", *found)
+    elif selected and (found := cited_pairs(table, numbers)):
+        return ("cited_pairs", *found)
+    elif selected and (found := station_profiles(table, numbers)):
+        return ("station_profiles", *found)
+    elif selected and (found := depth_profile(table, numbers)):
+        return ("depth_profile", *found)
+    elif (
+        selected
+        and region
+        and (
+            found := interleaved_series(
+                table, numbers, _region_column(re.match("[A-Z]+", region)[0])
+            )
+        )
+    ):
+        return ("interleaved", *found)
+    elif selected and (found := sparse_series(table, numbers)):
+        return ("sparse_series", *found)
+    elif selected and (found := treatment_rows(table, numbers, selected=True)):
+        mode = "one_treatment" if len({r[0] for r in found[1]}) == 1 else "treatment_rows"
+        return (mode, *found)
     return None
 
 
@@ -5763,6 +6603,39 @@ def _frequency_summary(book, info, keep_rows, header, rows, spec, source_region=
     )
 
 
+def _header_scripts(columns, rows, drop=()):
+    """只记同一源列、能逐字对齐的一层。空列、跨列补过的标题和重名词片不借用别处的格式。"""
+    result = {}
+    if not rows:
+        return result
+    excluded = set(drop)
+    indices = (j for j in range(len(rows[0])) if j not in excluded)
+    for name, j in zip(columns, indices):
+        parts = []
+        for row in rows:
+            if j >= len(row) or not (spans := getattr(row[j], "scripts", ())):
+                continue
+            raw = row[j]
+            text = raw.strip()
+            base = re.sub(r" \([A-Z]{1,3}\)$", "", name)
+            if (
+                not text
+                or name.count(text) != 1
+                or (text != name and text not in base.split(LAYER_SEP))
+            ):
+                continue
+            lead = len(raw) - len(raw.lstrip())
+            if any(a < lead or b > lead + len(text) for a, b, _ in spans):
+                continue
+            shift = name.index(text) - lead
+            parts.extend((a + shift, b + shift, kind) for a, b, kind in spans)
+        if parts:
+            parts.sort()
+            if all(b <= c for (_, b, _), (c, _, _) in zip(parts, parts[1:])):
+                result[name] = tuple(parts)
+    return result
+
+
 def _summarize_book(
     book: xlsxread.XlsxBook,
     sheet: str | int | None,
@@ -5836,6 +6709,7 @@ def _summarize_book(
             ),
             kind=kind,
             header_layers=(depth, tuple(names), tuple(drop)),
+            label_scripts=_header_scripts(header, rows[:depth], drop),
             header_cells=header_cells(rows, depth),
             region=region,
         )
@@ -5876,6 +6750,7 @@ def _summarize_book(
             ),
             kind=kind,
             region=region,
+            blank_first_header=bool(v2 and rows and rows[0] and not rows[0][0].strip()),
         )
 
     def skip(tbl, nums_all, first: int):
@@ -6048,14 +6923,18 @@ def _summarize_book(
         summary = read(*cut(area), area, region_bounds(area)[0])
         return replace(summary, group_report=report)
 
-    def section_summary(sections, region, nums):
+    def section_summary(sections, region, nums, source_rows):
         mode, header, body, origins, details = sections
         # 区域清单要取表头上方的标题。转置后首行的来源正是区间标签行。
         line = (
-            origins[0]
+            nums[3 if details[2] else 0]
+            if mode == "depth_profile"
+            else origins[0]
             if mode == "intervals"
+            else nums[2]
+            if mode == "cited_pairs"
             else nums[1]
-            if mode == "bin_counts"
+            if mode in ("bin_counts", "sparse_series")
             else nums[0]
             if mode in ("normalized", "profiles")
             else origins[0] - 1
@@ -6078,6 +6957,15 @@ def _summarize_book(
             got = replace(
                 got, stated_errors=tuple((header[header.index(y) + 1], y) for y in details)
             )
+        if mode == "treatment_rows" and region and got.per_column[header[0]].kind == "numeric":
+            # 原表逐档列出统计量，只有逐项验算通过的浓度才同时具有组别含义。保留原数字供用户点作定量轴。
+            groups = len({row[0] for row in body})
+            got = replace(got, groups={**got.groups, header[0]: groups})
+        if mode in ("cited_pairs", "depth_profile", "profiles"):
+            raw = source_rows[nums.index(line)]
+            got = replace(got, label_scripts=_header_scripts(header, [raw]))
+        if mode == "cited_pairs":
+            got = replace(got, col_units=dict(zip(header[-4:-2], details[1:3])))
         if mode == "profiles":
             got = replace(
                 got,
@@ -6109,9 +6997,29 @@ def _summarize_book(
         rows, nums, mg = picked_cells(numbers, table, merges, region)
         if not rows:
             raise DataSourceError("data_header_invalid")
-        if kind == "xlsx" and (sections := panel_reading(rows, nums, mg, selected=True)):
+        sections = (
+            panel_reading(rows, nums, mg, selected=True, region=region) if kind == "xlsx" else None
+        )
+        if (
+            sections
+            and sections[0] == "sample_columns"
+            and not (
+                conventions.compared_pair(sections[1]) or conventions.all_conditions(sections[1])
+            )
+        ):
+            # 同一标题下也可能是两列仪器读数。只有明确的组名才作独立样本。
+            sections = None
+        if (
+            kind == "xlsx"
+            and not sections
+            and mg
+            and len(rows) > 1
+            and conventions.visit_times(rows[1])
+        ):
+            sections = timed_samples(rows, nums, mg, merges, region)
+        if sections:
             # 候选计算会带上预览中识别的表头行重读。仍是同一行时保留块内读法，用户另点一行时遵循指定。
-            panel = section_summary(sections, region, nums)
+            panel = section_summary(sections, region, nums, rows)
             if header_row is None or header_row == panel.header_line:
                 return panel
         got = read(rows, nums, mg, region, bounds[0], header_row)
@@ -6126,11 +7034,20 @@ def _summarize_book(
         if header_row is None and len(table) > 1:
             sections = measured_sections(table, numbers, merges)
             if sections and (sections[0] != "runs" or conventions.time_axis(sections[1][0])):
-                got = section_summary(sections, None, numbers)
+                got = section_summary(sections, None, numbers, table)
                 if sections[0] == "runs":
                     got = replace(got, unread_rows=unread_rows(table, numbers, sections[3]))
                 return got
         if header_row is None and len(table) > 1 and not merges:
+            # 孤立的标定行不属于分段表头。各段的原值和汇总都吻合时，让用户选范围，不静默跳过参数。
+            if (
+                7 <= len(table) <= 5001
+                and 2 <= numbers[1] - numbers[0] <= 3
+                and any(parse_cell(c)[0] == "numeric" for c in table[0])
+                and (parts := treatment_rows(table[1:], numbers[1:], selected=True))
+                and len(parts[2]) <= len(table) - 3
+            ):
+                raise DataSourceError("data_header_invalid")
             header = [h.strip() for h in table[0]]
             if category := _register_column(header, table[1:]):
                 area = f"A{numbers[0]}:{col_letter(len(header) - 1)}{numbers[-1]}"
@@ -6558,6 +7475,7 @@ def _summarize(
         encoding=encoding,
         units_row=units_row,
         col_units=unit_row_map(header, unit_cells),
+        label_scripts=_header_scripts(header, table[:1]) if v2 and sheet is not None else {},
         no_header=no_header,
         fill_down=fill,
         fill_blank=blank,
@@ -6763,7 +7681,7 @@ _ERROR_PM = re.compile(r"(?<![A-Za-z])err?(?:or)?\s*(?:±|\+\s*/?\s*[-−])", re
 #: 写全了的英文：`Standard deviation`、`Std. Deviation`、`Std_Dev`；`Standard error`、`Std. Error of Mean`（GraphPad Prism 导出的就是这两种）
 _SPELLED_SD = re.compile(r"(?<![A-Za-z])st(?:andar)?d[\s._\-]*dev(?:iation)?s?(?![A-Za-z])", re.I)
 _SPELLED_SEM = re.compile(
-    r"(?<![A-Za-z])st(?:andar)?d[\s._\-]*err(?:or)?s?(?![A-Za-z])(?:[\s._\-]*of[\s._\-]*(?:the[\s._\-]*)?mean(?![A-Za-z]))?",
+    r"(?<![A-Za-z])st(?:andar)?d[\s._\-]*err(?:or)?s?(?![A-Za-z])(?:[\s._\-]*(?:of|to)[\s._\-]*(?:the[\s._\-]*)?mean(?![A-Za-z]))?",
     re.I,
 )
 
@@ -6775,11 +7693,181 @@ def _name_tokens(name: str) -> list[str]:
     return [t for t in re.split(r"[^a-z0-9]+", _CAMEL.sub(" ", name).lower()) if t]
 
 
+def _measurement_unit(leaf: str) -> str | None:
+    if m := _BRACKET_TAIL.search(leaf):
+        unit = m["annotation"].strip().replace("μ", "µ")
+        return re.sub(r"\s*/\s*", "/", unit) or None
+    return None
+
+
+def mean_error_unit(name: str) -> str | None:
+    """列名明确说是均值的标准误，且给出了单位。保留单位的大小写与前缀。"""
+    leaf = name.rpartition(LAYER_SEP)[2]
+    if leaf[:2].lower() != "st":
+        return None
+    core = _drop_unit_suffix(leaf).strip()
+    if core.lower().endswith("mean") and _SPELLED_SEM.fullmatch(core):
+        return _measurement_unit(leaf)
+    return None
+
+
+def stated_mean_error(name: str, others: list[str]) -> str | None:
+    """`mean_error_unit` 加上前提：表里有写明是均值的列，才按严的配法（同层、同单位、唯一）。一个都没有时照通用名字规则走，不能把原来画得出的误差棒丢掉。"""
+    if unit := mean_error_unit(name):
+        for c in others:
+            words = set(_name_tokens(_drop_unit_suffix(c.rpartition(LAYER_SEP)[2])))
+            if words & _MEAN_WORDS and not words.intersection(_ERROR_WORDS):
+                return unit
+    return None
+
+
+def _measure_words(name: str) -> list[str]:
+    """`_name_tokens` 加上汉字：它只切英文，`SEM 膜厚 (nm)` 会只剩 `sem` 与单位，拿单位就能配上任何一列。汉字里的均值词换成 `mean`。"""
+    for w in _MEAN_CJK:
+        name = name.replace(w, " mean ")
+    spaced = re.sub(r"[\u4e00-\u9fff]+", lambda m: f" {m[0]} ", name)
+    return [
+        t
+        for part in re.split(r"([\u4e00-\u9fff]+)", spaced)
+        for t in ([part] if re.match(r"[\u4e00-\u9fff]", part) else _name_tokens(part))
+    ]
+
+
+def _sem_before_measure(name: str) -> bool:
+    """名字里的 `SEM` 后面还跟着测量名（`SEM depth (nm)`、`Film SEM thickness`）。`depth SEM (nm)`、`depth_sem_mg_L`、`depth_sem_1` 后面只有单位或编号，不算。"""
+    tokens = _measure_words(_drop_unit_suffix(name))
+    if "sem" not in tokens:
+        return False
+    at = tokens.index("sem")
+    units = {u.lower() for u in (*UNITS, *_UNIT_TOKENS_EXTRA)}
+    tail = tokens[at + 1 :]
+    return bool(tail) and (
+        at == 0 or any(not (t in units or t.isdigit() or _UNIT_POWER.fullmatch(t)) for t in tail)
+    )
+
+
+def _without_mean(words: list[str]) -> list[str]:
+    """去掉均值词再比名字，两侧都走这里。去掉后什么都不剩时原样保留。"""
+    return [w for w in words if w not in _MEAN_WORDS] or words
+
+
+#: 样本量列的写法。只给 `_summary_evidence` 用：别处认样本量仍按 `ai_data_recipe.sample_size_columns`
+_EVIDENCE_SIZE = re.compile(
+    r"n|count|(?:number|no\.?|#)\s+of\s+(?:values|samples|cells|animals)|sample\s*size|样本量|样本数|动物数|例数",
+    re.I,
+)
+
+
+def _sample_size_evidence(name: str) -> bool:
+    """这一列能否当「表里有样本量」的证据：`n` / `N` / `样本量` / `例数` / `number of cells`，可带 `=…` 或括注。
+    括注是单位的不算（`N (%)`、`N (wt%)`、`Sample size (nm)` 是测量值）；`count` 带括注的也不算。"""
+    m = re.fullmatch(r"([^(（\[【]*)(?:[(（\[【](.*)[)）\]】])?", name.split("=")[0].strip())
+    if not m or not _EVIDENCE_SIZE.fullmatch(stem := m[1].strip()):
+        return False
+    note = (m[2] or "").strip()
+    if not note:
+        return True
+    unit = (
+        "%" in note
+        or "/" in note
+        or note in _UNIT_TOKENS_EXTRA
+        or _declared_error_unit(f"x ({note})")
+    )
+    return not unit and stem.lower() != "count"
+
+
+def _summary_evidence(name: str, rest: list[str], others: list[str]) -> bool:
+    """另一列 `name` 能否说明「这是统计汇总表，所以 `rest` 那个量旁边的 SEM 是标准误」。`rest` = 那一列去掉 `sem` 与均值词后的词
+    （不含单位括注），`others` = 表里除 SEM 那一列之外的列。
+
+    证据只有三种：样本量列；误差列**没写是谁的**（`SD`、`标准差`、`95% CI`）或写的就是同一个量（`SD depth`、`膜厚标准差`）；
+    别的量的误差列、且那个量在表里有自己的测量列（`width SD` 有 `width`、`宽度标准差` 有 `宽度`）。
+    孤零零的 `Temperature SD` 不算。`depth SEM` 只在它是别的量的标准误时算（同一个量的 `depth SEM` 说明 `SEM depth` 更像
+    扫描电镜），单写的 `SEM` 与 `SEM width` 这类前置写法不算。写成 `Se` 的是硒。"""
+    if _sample_size_evidence(name):
+        return True
+    quantity = _error_quantity(name)
+    if quantity is None:
+        return False
+    if (not quantity or quantity == rest) and "sem" not in _measure_words(name):
+        return True
+    return quantity != rest and any(_is_measurement_of(other, quantity) for other in others)
+
+
+def _error_quantity(name: str) -> list[str] | None:
+    """误差列写的是哪个量：去掉误差词、均值词与单位括注后剩下的词（中文留着），`[]` = 没写是谁的；
+    不是误差列、或 `SEM` 写在测量名前面（它自己就分不清）= None。"""
+    text = _drop_unit_suffix(name).strip()
+    if text == "Se" or _sem_before_measure(name):
+        return None
+    said = False
+    for word, _kind in _ERROR_CJK:
+        if word in text:
+            text, said = text.replace(word, " "), True
+    words = _measure_words(text.replace("的", " "))
+    if not (said or any(w in _ERROR_WORDS for w in words)):
+        return None
+    skip = {*_ERROR_WORDS, *_MEAN_WORDS, "of", "the"}
+    if "ci" in words or "ci95" in words or "置信区间" in name:
+        skip |= {"lower", "upper", "low", "high"}
+    return [w for w in words if w not in skip and not w.isdigit()]
+
+
+def _is_measurement_of(name: str, quantity: list[str]) -> bool:
+    """`name` 是不是 `quantity` 这个量的测量列：样本量、误差列、带 `sem` 的列都不算。"""
+    if not quantity or _sample_size_evidence(name):
+        return False
+    if any(word in name for word, _kind in _ERROR_CJK):
+        return False
+    words = _measure_words(_drop_unit_suffix(name))
+    if any(w in _ERROR_WORDS for w in words):
+        return False
+    return [w for w in words if w not in _MEAN_WORDS] == quantity
+
+
+def ambiguous_sem(name: str, others: list[str]) -> str | None:
+    """`SEM depth` 与 `depth` 并列：SEM 可能是扫描电镜（另一组测量值），也可能是标准误，名字分不出来 → 它旁边的那一列；分得出来 = None。
+
+    写明是统计量的不算歧义：SEM 写在测量名后面（`depth SEM`）、搭档写明是均值（`mean_response`、`sem_response`）、表里另有汇总表的证据（`_summary_evidence`）。
+    数值大小不作依据。歧义时按测量值读，误差线要用户说明了才画（`ai_data_recipe.with_sem_errors`）。"""
+    if not _sem_before_measure(name):
+        return None
+    rest = [t for t in _measure_words(name) if t != "sem"]
+    if _MEAN_WORDS & set(rest):
+        return None
+    plain = [t for t in _measure_words(_drop_unit_suffix(name)) if t != "sem"]
+    mates = []
+    for other in others:
+        if _summary_evidence(other, plain, others):
+            return None
+        tokens = _measure_words(other)
+        core = _without_mean(tokens)
+        if core == rest:
+            if core != tokens:
+                return None
+            mates.append(other)
+    return mates[0] if len(mates) == 1 else None
+
+
 def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
     """`error_kind` 的判法本体，另外带回「它修饰的是哪几列」：`(种类 | None, 搭档列)`。搭档列 = `others` 里让名字里的误差词成立的那些列
     （去掉误差词后剩下的词与某一列去掉 `mean` / `avg` / `average` 之后的词相同；去掉后什么都不剩时是名字里带 `mean` / `avg` / `average` 的列），
     可能为空（整个名字就是 `sd` / 中文词、而表里没有 `mean` 列）或多个（歧义）。**判「是不是误差列」的口径只有这一处**——误差列配对
     （`ai_data_recipe.paired_error`）读同一个结果，不另写一份名字规则。"""
+    if unit := stated_mean_error(name, others):
+        # 明写了标准误和单位，只能配同一层级下量纲一致的均值。上层即使含统计词也不参与判定。
+        head = name.rpartition(LAYER_SEP)[0]
+        reported = []
+        for c in others:
+            h, _, leaf = c.rpartition(LAYER_SEP)
+            if h != head or _measurement_unit(leaf) != unit:
+                continue
+            words = set(_name_tokens(_drop_unit_suffix(leaf)))
+            if words & _MEAN_WORDS and not words.intersection(_ERROR_WORDS):
+                reported.append(c)
+        return "sem", reported
+    if ambiguous_sem(name, others) is not None:
+        return None, []
     kind: str | None = None
     for word, k in _ERROR_CJK:
         if word in name:
@@ -6818,7 +7906,22 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
         word_kind, partners = _stem_error(name, tokens, others)
     if kind is None and not partners:
         kind, partners = _layer_error(name, others)
+    if len(partners) == 1 and _other_chinese_quantity(name, partners[0]):
+        return None, []
     return (kind or word_kind), partners
+
+
+def _other_chinese_quantity(name: str, partner: str) -> bool:
+    """`SEM 膜厚 (nm)` 只剩 `sem` 与单位记号可比，会凭单位相同配给 `宽度 (nm)`。SEM 写在中文量名前面、唯一的搭档却是另一个量时为真。"""
+    if not re.search(r"(?<![A-Za-z])SEM[\s_\-]*[\u4e00-\u9fff]", name) or any(
+        w in name for w, _k in _ERROR_CJK
+    ):
+        return False
+    if any(w in partner for w, _k in _ERROR_CJK):
+        return False
+    mine = _without_mean([t for t in _measure_words(_drop_unit_suffix(name)) if t != "sem"])
+    theirs = _without_mean(_measure_words(_drop_unit_suffix(partner)))
+    return mine != theirs
 
 
 def _paired_errors(stem: str, word: str, others: list[str]) -> tuple[str | None, list[str]]:
@@ -8156,7 +9259,17 @@ _NAME_BRACKET = re.compile(r"[(（\[【]([^()（）\[\]【】]+)[)）\]】]\s*$"
 def row_unit(column: str, summary: DataSummary | None) -> str | None:
     """**给轴标题补**的单位：这一列在单位行里的单位；列名自己已经写了单位（`voltage_mV`、`Time (min)`、`Load [N]`）时以列名为准、不再补 = None。
     「是不是同一个单位」别用它判（列名写了单位的列会变成「没有单位」），用 `column_unit`。"""
-    if summary is None or unit_key(column) or _NAME_BRACKET.search(column):
+    # Δ[离子] 中的方括号属于量名。分段站点表另有逐列核验过的单位行。
+    if getattr(summary, "sections", None) == "cited_pairs" and re.fullmatch(
+        r"[Δ∆]?\[[^\[\]]+\]", column
+    ):
+        return summary.col_units.get(column)
+    if (
+        summary is None
+        or unit_key(column)
+        or _NAME_BRACKET.search(column)
+        or conventions.signal_of(column)
+    ):
         return None
     return summary.col_units.get(column)
 
@@ -8267,6 +9380,8 @@ def column_unit(column: str, summary: DataSummary | None = None) -> str | None:
     key = unit_key(column)
     if key:
         return key
+    if signal := conventions.signal_of(column):
+        return _unit_id(signal[1])
     named = _bracket_unit(column, summary)
     if named or summary is None or not summary.col_units:
         return named
@@ -8282,6 +9397,8 @@ def unit_shown(columns, summary: DataSummary | None) -> str:
     ((unit, col),) = found.items()
     if unit_key(col):
         return unit
+    if signal := conventions.signal_of(col):
+        return signal[1]
     m = _NAME_BRACKET.search(col)
     if m and _bracket_unit(col, summary):
         inner = m.group(1).strip()

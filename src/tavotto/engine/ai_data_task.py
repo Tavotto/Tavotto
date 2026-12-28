@@ -599,6 +599,8 @@ class Selection:
     style: dict | None = None
     #: 读的是「让 AI 整理数据」整理好的表：提交时准备脚本、整理好的表、画图脚本三样一起新建（`table` 是占位路径，真名在提交时选）
     prepared: ai_data_propose.PreparedRef | None = None
+    #: 备选按线上内容的哪一版顺序排的（ADR 0257）；内置顺序 = None
+    order_rev: int | None = None
 
 
 @dataclass
@@ -689,7 +691,7 @@ def prepare_v2(root: Path, sel: Selection) -> PreparedV2:
         script=rendered.script,
         module=module_bytes,
         expected=expected,
-        coverage=ai_data_template.fingerprint_coverage(sel.recipe),
+        coverage=ai_data_template.fingerprint_coverage(sel.recipe, expected=expected),
         not_plotted=unplotted_rows(values, sel.recipe),
         cell_stats=ai_data_propose.cell_stats(values, sel.recipe),
     )
@@ -757,6 +759,7 @@ def _prepare_merged(root: Path, sel: Selection) -> PreparedV2:
         style=sel.style,
         fits=ai_data_template.fit_report(values, sel.recipe),
     )
+    expected = ai_data_template.expected_fingerprints(values, sel.recipe)
     return PreparedV2(
         selection=sel,
         values=values,
@@ -764,8 +767,8 @@ def _prepare_merged(root: Path, sel: Selection) -> PreparedV2:
         placement=pl,
         script=rendered.script,
         module=module_bytes,
-        expected=ai_data_template.expected_fingerprints(values, sel.recipe),
-        coverage=ai_data_template.fingerprint_coverage(sel.recipe),
+        expected=expected,
+        coverage=ai_data_template.fingerprint_coverage(sel.recipe, expected=expected),
         not_plotted=unplotted_rows(values, sel.recipe),
         cell_stats=ai_data_propose.cell_stats(values, sel.recipe),
         source_refs=refs,
@@ -958,6 +961,11 @@ class DataFigureV2Adapter:
                     "script": pl.script_rel,
                     "stem": pl.stem,
                     "family": prep.selection.recipe.family,
+                    **(
+                        {}
+                        if prep.selection.order_rev is None
+                        else {"order_rev": prep.selection.order_rev}
+                    ),
                 },
             )
         )
@@ -977,7 +985,7 @@ class DataFigureV2Adapter:
             return out + [_render(st, FAILED, "stem_not_rendered", stems=sorted(mans))]
         out.append(_render(st, VERIFIED, None, stem=pl.stem))
         if not prep.coverage.any_checked or not prep.expected:
-            # 没有任何一层能逐字节核对（只有误差线 / 箱 / 小提琴这类）：如实写「数据没法核」，绝不写成 verified
+            # 没有任何一层能逐字节核对（只有误差带 / 箱 / 小提琴这类）：如实写「数据没法核」，绝不写成 verified
             return out + [_data_check(st, "none", layers=prep.coverage.to_dict()["layers"])]
         return (
             out

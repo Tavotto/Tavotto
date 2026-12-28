@@ -23,4 +23,15 @@ Pro 页「包含什么」那张表的名称、说明与顺序写死在应用里�
 - 新功能仍要应用里先有入口。
 - 期刊目录的私钥多了一个用途；两边都核 `kind`，一种内容不能冒充另一种。
 
-看护：`tests/test_online_content.py`、`web/src/components/pro/proFeaturesOnline.test.tsx`。
+## 修订 2026-12-28：数据出图的推荐顺序与理由文字
+
+1. 同一份文件加一节 `recommend`（可缺）：`order` = 看图目的 → 从前到后的几档画法；`why_not` = 原因码 → 各语言文字。
+2. **没选目的时的顺序不放线上。** 它由规则按这份数据算出来（样本量、误差来源、生存表、已汇总的表……），一张固定的表会盖掉这些判断。
+   线上的顺序只在用户选了目的、或话里明说「看分布」时生效，仍是对规则已给出的备选做稳定重排：不新增、不复活。
+3. 哪些画法能排前面由应用把关（`ai_data_purpose.usable_order`）：要回答得了这个目的，汇总柱永远不行；不认识的码略过。
+   什么情况给哪条理由、引用哪条准则，仍在代码里。
+4. 待上线的内容与内置顺序不同时，推荐考卷（`tests/test_ai_data_purpose.py`）按它再考一遍，不过就不能合入，也就不能签名上线。
+5. 按线上顺序选出来的图，提交结论（`goal.figure_created`）里记 `order_rev`。图本身由配方完整决定，不依赖它也能复现。
+6. 看到备选时也会取这份文件，与 Pro 页同一个节流；不要求 Pro 入口已开。新取的顺序从下一次出备选起用，不会让眼前的图换位置。
+
+看护：`tests/test_ai_data_purpose.py`、`web/src/components/datastudio/whyNotOnline.test.tsx`、`tests/test_online_content.py`、`web/src/components/pro/proFeaturesOnline.test.tsx`。

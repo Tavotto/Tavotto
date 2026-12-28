@@ -18,6 +18,7 @@ QUESTIONS = {
     "pick_design": "同一个样本（个体）是不是被测了多次（重复测量 / 配对）？",
     "pick_pairing": "两个条件下测的是不是同一批对象（配对）？",
     "pick_unit": "哪一列是样本（个体）编号？",
+    "pick_sem": "列名里的 SEM 指什么：扫描电镜等另一组测量值，还是标准误？",
     "mixed_cells": "有数值列里夹着文字，这几行怎么处理？",
 }
 
@@ -30,6 +31,8 @@ OPTIONS = {
     "design_independent": "不是，每行是不同的样本",
     "design_repeated": "是，同一个样本测了多次",
     "design_paired": "是，同一批对象在两个条件下各测一次（按 {column} 配对）",
+    "sem_measure": "「{column}」是另一组测量值，单独画出",
+    "sem_error": "「{column}」是「{measure}」的标准误，画成误差线",
     "skip": "不画这几行",
     "extract": "只用里面的数字",
     "describe": "我来说明怎么处理",

@@ -1005,6 +1005,21 @@ def expected(values, recipe, *, tpl) -> list[dict]:
     return out
 
 
+def _split_sample(name: str) -> str:
+    """受期刊限宽、样品名过长时的备选。只在空格或连字符处折行，不拆数学式。"""
+    if "\n" in name:
+        return name
+    cuts = [
+        m.start()
+        for m in re.finditer(r"(?<=\S)[ -](?=\S)", name)
+        if name[: m.start()].count("$") % 2 == 0
+    ]
+    if not cuts:
+        return name
+    split = min(cuts, key=lambda i: abs(len(name) - 2 * i))
+    return name[: split + 1].rstrip() + "\n" + name[split + 1 :]
+
+
 def render(entry, recipe, data_rel, stem, style, *, tpl) -> str:
     """`tpl` 同 `expected`。"""
     kind, cols = recipe.special, recipe.special_cols
@@ -1155,12 +1170,17 @@ def render(entry, recipe, data_rel, stem, style, *, tpl) -> str:
         from . import ai_data_conventions as conventions  # noqa: PLC0415
 
         title, short = conventions.shared_quantity(cols[1:])
+        short = [
+            tpl.series_label(c, n, entry.summary) for c, n in zip(cols[1:], short, strict=True)
+        ]
         written = re.search(r"\(([^()]+)\)\s*$", title)  # 比例尺旁边写幅值的单位
         unit = (
             written[1] if written else adf.column_unit(cols[1], entry.summary) or ""
         )  # 单位可能写在单位行里
         order = conventions.ordered_series(cols[1:])  # 同一个条件的几个水平：由深到浅
         shades = [conventions.ramp(len(order))[k] for k in order] if order else None
+        wide = min(style["width_double_mm"], style.get("max_width_mm", style["width_double_mm"]))
+        wrapped = [_split_sample(name) for name in short]
         L += [
             f"    w, h = {size}",
             "    fig, ax = plt.subplots(figsize=(w, max(h, 0.6 + 0.42 * len(d['names']))))",
@@ -1178,12 +1198,21 @@ def render(entry, recipe, data_rel, stem, style, *, tpl) -> str:
             "    ax.set_yticks([s['at'] for s in d['shapes']])",
             f"    ax.set_yticklabels({short!r})",
             "    ax.tick_params(axis='y', length=0)",
-            f"    ax.set_xlabel({axis(cols[0])!r})",
+            f"    ax.set_xlabel({tpl.typeset_units(axis(cols[0]), entry.summary)!r})",
             f"    ax.set_ylabel({re.sub(r' *[(][^()]*[)]$', '', title)!r})",
             "    end = ax.get_yaxis_transform()",
             f"    ax.plot([1.03, 1.03], [0, d['bar']], transform=end, color='black', linewidth={lw[-1]!r}, clip_on=False, label='_scale')",
-            f"    ax.text(1.05, d['bar'] / 2, (f'{{d[\"bar\"]:g}} ' + {unit!r}).strip(), transform=end,",
-            f"            va='center', fontsize={small!r})",
+            f"    ax.annotate((f'{{d[\"bar\"]:g}} ' + {unit!r}).strip(), (1.03, d['bar'] / 2), xycoords=end,",
+            "                xytext=(3, 0), textcoords='offset points', annotation_clip=False,",
+            f"                va='center', fontsize={small!r})",
+            "    # 按实测的样品名宽度留出绘图区；超过栏宽才折行，不删字",
+            "    fig.draw_without_rendering()",
+            "    widths = [t.get_window_extent().width for t in ax.get_yticklabels()]",
+            f"    if max(widths) > 0.32 * fig.bbox.width and w < {wide / tpl._MM!r}:",
+            f"        fig.set_figwidth({wide / tpl._MM!r})",
+            "    if max(widths) > 0.32 * fig.bbox.width:",
+            "        ax.set_yticklabels([b if width > 0.32 * fig.bbox.width else a",
+            f"                            for a, b, width in zip({short!r}, {wrapped!r}, widths)])",
         ]
     elif kind == "volcano":
         p = cols[2]

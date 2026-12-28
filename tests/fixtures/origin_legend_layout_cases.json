@@ -1,0 +1,248 @@
+{
+ "leg": {
+  "id": "main",
+  "rect": [
+   14,
+   23,
+   50,
+   18
+  ],
+  "anchor": "upper left",
+  "handle_height": 0.96,
+  "row_padding": {
+   "clear": [
+    0.125,
+    0,
+    0.125,
+    0
+   ],
+   "painted": [
+    0.25,
+    0.125,
+    0,
+    0
+   ]
+  },
+  "frame_outset": 0,
+  "frame_over_keys": true,
+  "column_layout": "tabs",
+  "sample_ink": 0.864,
+  "row_offset": [
+   0.08,
+   0.092
+  ],
+  "sample_box": [
+   0.045,
+   1.1,
+   0.94
+  ]
+ },
+ "previous_rect": [
+  13,
+  23,
+  50,
+  18
+ ],
+ "cases": [
+  {
+   "name": "first read of the sample column",
+   "saved": {
+    "rect": [
+     13,
+     23,
+     50,
+     18
+    ]
+   },
+   "layout": {
+    "anchor": "upper left",
+    "handle_height": 0.96,
+    "row_padding": {
+     "clear": [
+      0.125,
+      0,
+      0.125,
+      0
+     ],
+     "painted": [
+      0.25,
+      0.125,
+      0,
+      0
+     ]
+    },
+    "frame_over_keys": true,
+    "frame_outset": 0,
+    "column_layout": "tabs",
+    "rect": [
+     14,
+     23,
+     50,
+     18
+    ],
+    "sample_ink": 0.864,
+    "row_offset": [
+     0.08,
+     0.092
+    ],
+    "sample_box": [
+     0.045,
+     1.1,
+     0.94
+    ]
+   }
+  },
+  {
+   "name": "frame already saved outside the anchor",
+   "saved": {
+    "rect": [
+     13,
+     23,
+     50,
+     18
+    ],
+    "frame_outset": 0.125,
+    "handle_height": 0.96,
+    "row_padding": {
+     "clear": [
+      0.125,
+      0,
+      0.125,
+      0
+     ],
+     "painted": [
+      0.125,
+      0,
+      0.125,
+      0
+     ]
+    }
+   },
+   "layout": {
+    "column_layout": "tabs",
+    "frame_outset": 0,
+    "row_padding": {
+     "clear": [
+      0.125,
+      0,
+      0.125,
+      0
+     ],
+     "painted": [
+      0.25,
+      0.125,
+      0,
+      0
+     ]
+    },
+    "sample_ink": 0.864,
+    "row_offset": [
+     0.08,
+     0.092
+    ],
+    "sample_box": [
+     0.045,
+     1.1,
+     0.94
+    ]
+   }
+  },
+  {
+   "name": "height of an older reader, key paint added",
+   "saved": {
+    "rect": [
+     13,
+     23,
+     50,
+     18
+    ],
+    "frame_outset": 0,
+    "handle_height": 1.3,
+    "row_padding": {
+     "clear": [
+      0.125,
+      0,
+      0.125,
+      0
+     ],
+     "painted": [
+      0.25,
+      0.125,
+      0,
+      0
+     ]
+    }
+   },
+   "layout": {
+    "column_layout": "tabs",
+    "handle_height": 0.96,
+    "sample_ink": 0.864,
+    "row_offset": [
+     0.08,
+     0.092
+    ],
+    "sample_box": [
+     0.045,
+     1.1,
+     0.94
+    ]
+   }
+  },
+  {
+   "name": "older frame and older height together",
+   "saved": {
+    "rect": [
+     13,
+     23,
+     50,
+     18
+    ],
+    "frame_outset": 0.125,
+    "handle_height": 1.3,
+    "row_padding": {
+     "clear": [
+      0.125,
+      0,
+      0.125,
+      0
+     ],
+     "painted": [
+      0.125,
+      0,
+      0.125,
+      0
+     ]
+    }
+   },
+   "layout": {
+    "column_layout": "tabs",
+    "frame_outset": 0,
+    "row_padding": {
+     "clear": [
+      0.125,
+      0,
+      0.125,
+      0
+     ],
+     "painted": [
+      0.25,
+      0.125,
+      0,
+      0
+     ]
+    },
+    "handle_height": 0.96,
+    "sample_ink": 0.864,
+    "row_offset": [
+     0.08,
+     0.092
+    ],
+    "sample_box": [
+     0.045,
+     1.1,
+     0.94
+    ]
+   }
+  }
+ ]
+}

@@ -80,6 +80,8 @@ describe('有数据文件、画布上还没有图', () => {
     await mount(<CanvasStage />)
     const link = [...document.querySelectorAll('button')].find((b) => b.textContent?.trim() === sg('emptyDataFigures', { count: 2 }))
     expect(link).toBeTruthy()
+    // 链接自己说清去哪里（数据页只列数据文件，新手找不到脚本）
+    expect(link!.textContent).toContain('「素材」')
     await act(async () => link!.click())
     expect(useUiStore.getState().leftTab).toBe('assets')
     expect(document.querySelector('[data-empty-pick]')).not.toBeNull()

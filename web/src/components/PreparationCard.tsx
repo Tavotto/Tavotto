@@ -54,7 +54,7 @@ import { useOriginNames } from '@/hooks/useOriginNames'
 import type { RemedyEnv } from '@/lib/fixRemedy'
 import { buildFixPrompt } from '@/lib/fixPrompt'
 import { fixCopyKey, useFixPromptStore } from '@/store/fixPromptStore'
-import { copyOverrideKey, dialogKinds, finishedWithFigures, nativeFallbackNote, prepRowKey, prepView, runAttempts, targetName, withAiUnavailable, type PrepPrimary, type PrepTone, type PrepView, type ScriptErrorCard } from '@/lib/preparationText'
+import { copyOverrideKey, dialogKinds, finishedWithFigures, nativeFallbackNote, prepRowKey, prepSentenceMessage, prepView, runAttempts, targetName, withAiUnavailable, type PrepPrimary, type PrepTone, type PrepView, type ScriptErrorCard } from '@/lib/preparationText'
 import { dependenciesLine, issueLine, roleLabel, scanCard, scanLine, type ScanCardKind } from '@/lib/projectScanText'
 import { missingRequirements, readTokens, type ScriptArgsSchema } from '@/lib/scriptArgsForm'
 import { cn } from '@/lib/utils'
@@ -1728,19 +1728,7 @@ function SessionCard({ entry, view: baseView }: { entry: PrepEntry; view: PrepVi
     // 脚本出错卡（UX 3.1）：标题是「{{script}} 未能生成」，原因句在标题下面（slot 里）
     (scriptError
       ? pt('scriptError.title', { script: scriptBaseName(entry, false) })
-      : // 跑完没出 Matplotlib 图、但脚本自己用位图库写了图片：这句话独立成一组键（`prep.rasterHint.*`）
-    (view.state === 'no_figure_raster'
-      ? // 没有落盘文件（动态路径 / 只 show / 文件还没出现）：不说「画成图片」，说「画的、不能直接编辑」（ADR 0143 修订 2026-10-23）
-        pt(report?.no_figure_hint?.path ? 'rasterHint.line' : 'rasterHint.lineNoFile', view.sentence.values)
-      : view.sentence.key === 'errorText'
-        ? // 失败码 / 阻塞原因自己在 errors.json 里那一句人话（原始报错留在下面的详情里）
-          translate(String(view.sentence.values.textKey), { ns: 'errors', ...view.sentence.values })
-        : view.sentence.key === 'tex'
-        ? // TeX 编译错误 / 原因不明：说 errors:backend.<code> 那句针对性说明（缺命令 / 缺宏包用 prep.line.texCommand / texPackage 短句）
-          translate(`backend.${String(view.sentence.values.code)}`, { ns: 'errors', ...view.sentence.values })
-        : view.sentence.key === 'copyProtected' && typeof view.sentence.values.folderKind === 'string'
-          ? pt('line.copyProtected', { ...view.sentence.values, dir: pt(`folder.${view.sentence.values.folderKind}`) })
-          : pt(`line.${view.sentence.key}`, view.sentence.values)))
+      : formatMessage(prepSentenceMessage(view, report)))
   const originView = localError ? null : originViewOfCard(view.state)
   const attrs = {
     'data-prep-state': localError ? 'action_failed' : view.state,

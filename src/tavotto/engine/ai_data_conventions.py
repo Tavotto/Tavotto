@@ -25,6 +25,8 @@ CONVENTIONS = (
     "subjects",
     "survival",
     "kaplan_meier",
+    "binned_errors",
+    "qualified_errors",
 )
 
 _BINDING = re.compile(r"binding[\s_]*energ|结合能", re.I)
@@ -542,6 +544,29 @@ def count_or_p(col: str) -> bool:
     return _COUNT_OR_P.match(col.strip()) is not None
 
 
+def report_header(columns: Sequence[str]) -> str | None:
+    """检验报告的完整列序。单有 groups、P 值或方法名，不足以区分原始实验和统计输出。"""
+    if not 3 <= len(columns) <= 5:
+        return None
+    names = [re.sub(r"[ ._-]+", "", c.casefold()) for c in columns]
+    if (
+        len(names) == 3
+        and names[0] in ("col1", "treatment", "treatments")
+        and names[2] == "groups"
+        and not count_or_p(columns[1])
+    ):
+        return "letters"
+    if names == ["response", "method", "marginal", "conditional"]:
+        return "model"
+    if (
+        len(names) == 5
+        and names[0] in ("independclaim", "independenceclaim")
+        and names[1:] == ["testtype", "df", "critvalue", "pvalue"]
+    ):
+        return "claims"
+    return None
+
+
 def common_leaf(cols: Sequence[str]) -> str | None:
     """各列两层表头的下层全都相同 → 那个下层（上层重名也行）；否则 None。"""
     parts = [c.rpartition(" · ") for c in unmarked(cols)]
@@ -829,6 +854,21 @@ def told_units(names: Sequence[str]) -> set[str]:
     return {m[1].strip() for m in found if m}
 
 
+def visit_times(names: Sequence[str]) -> bool:
+    """同一量名下标出了两个递增的取样时间，单位和计时起点也要相同。"""
+    if len(names) != 2:
+        return False
+    # S / mS 是电导，H 是电感。只放宽时间起点缩写、完整英语单词的大小写。
+    pattern = r"(\d{1,6}(?:\.\d{1,6})?)\s*(ms|s|min|h|hr|(?i:hours?|days?)|[hd]\s*(?i:apf|pf|pi))"
+    a, b = (re.fullmatch(pattern, v.strip()) for v in names)
+    return bool(
+        a
+        and b
+        and a[2].casefold().replace(" ", "") == b[2].casefold().replace(" ", "")
+        and float(a[1]) < float(b[1])
+    )
+
+
 def numbered_visits(a: str, b: str) -> bool:
     """前后两个时点都写着数字，不能只凭编号或同为 PRE 就猜前后。"""
     visits = [re.fullmatch(r"(pre|post)\d{1,5}", v, re.I) for v in (a, b)]
@@ -922,6 +962,37 @@ def subjects(cols: Sequence[str]) -> bool:
     return len({m["who"].lower() for m in found}) == 1 and len({int(m["n"]) for m in found}) == len(
         found
     )
+
+
+_PROFILE_AXIS = re.compile(
+    r"^(?:(?:relative\s+)?(?:position|distance|time|depth)(?![a-z])|(?:相对)?(?:位置|距离|时间|深度))",
+    re.I,
+)
+
+
+def subject_measures(cols: Sequence[str]) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """共享位置列。表头的上层按个体排列，每个个体下面都以相同顺序列出同一套带单位的量。"""
+    if len(cols) < 9 or not _PROFILE_AXIS.match(cols[0]) or not _NAME_UNIT.search(cols[0]):
+        return ()
+    parts = [c.partition(" · ") for c in cols[1:]]
+    names = list(dict.fromkeys(h for h, _, _ in parts))
+    if not subjects(names):
+        return ()
+    labels = [leaf for h, _, leaf in parts if h == names[0]]
+    if not 2 <= len(labels) <= 3 or len(set(labels)) != len(labels):
+        return ()
+    if any(
+        not _NAME_UNIT.search(c)
+        or _STAT_LEAF.search(c)
+        or _PROFILE_AXIS.match(c)
+        or " · " in c
+        or re.search(r"\b(?:standard|error|sd|sem|ci)\b|标准差|标准误|误差", c, re.I)
+        for c in labels
+    ):
+        return ()
+    if list(cols[1:]) != [f"{h} · {y}" for h in names for y in labels]:
+        return ()
+    return tuple((y, tuple(cols[i :: len(labels)])) for i, y in enumerate(labels, 1))
 
 
 _TOTAL_ERROR = re.compile(
@@ -1413,6 +1484,20 @@ def _parameter_series(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     return title, [first[0], *ys[1:]]
 
 
+_SIGNAL_OF = re.compile(
+    r"((?i:intensity|absorbance|transmittance|reflectance|counts?)\s*"
+    r"\(((?i:a\.?u\.?|counts?|cps)|[mµμu]?V|%)\))\s+(?i:of)\s+(\S(?:.*\S)?)"
+)
+
+
+def signal_of(column: str) -> tuple[str, str, str] | None:
+    """量名和单位在样品名前，如 Intensity (a.u.) of sample A。保留原列名供查列。"""
+    m = _SIGNAL_OF.fullmatch(column)
+    if not m or _BRACKET_TAIL.search(m[3]) or _FIT_TAIL.search(m[3]):
+        return None
+    return m[1], m[2], m[3]
+
+
 def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     """几条曲线的共同量名 → `(纵轴标题, 每条在图例里的短名)`；没有 = None。
 
@@ -1423,6 +1508,13 @@ def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
         return None
     if series := _parameter_series(ys):
         return series
+    if signals := [sig for y in ys if (sig := signal_of(y))]:
+        if len(signals) != len(ys) or len({title for title, _, _ in signals}) != 1:
+            return None
+        names = [name for _, _, name in signals]
+        if len({name.casefold() for name in names}) != len(ys):
+            return None
+        return signals[0][0], names
     tails = [_BRACKET_TAIL.search(y) for y in ys]
     units = {m[1].strip() if m else None for m in tails}
     if len(units) != 1:
@@ -1453,6 +1545,18 @@ def shared_quantity(ys: Sequence[str]) -> tuple[str, list[str]] | None:
     return (f"{title} ({unit})" if unit else title), short
 
 
+def different_quantity(title: str, other: str) -> bool:
+    """另一个指标必须写明量名。编号、不同单位、不同分隔符都不能单独证明是另一种量。"""
+
+    def quantity(name):
+        words = re.findall(r"[^\W_]+", _folded(_BRACKET_TAIL.sub("", name)))
+        return words[-1] if words else ""
+
+    a, b = quantity(title), quantity(other)
+    known = _QUANTITY | {"selectivity", "conversion", "efficiency", "选择性", "转化率", "效率"}
+    return a in known and b in known and a != b
+
+
 __all__ = [
     "CONVENTIONS",
     "calibration",
@@ -1466,5 +1570,6 @@ __all__ = [
     "ramp",
     "reversed_x",
     "shared_quantity",
+    "different_quantity",
     "unit_diagonal",
 ]
