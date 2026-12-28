@@ -755,6 +755,9 @@ def test_older_origin_panel_can_preview_native_axes_then_save_all_its_edits(
         assert fields["log_ticks"]["x"]["label_subs"] == [2, 5]
         reset = error["params"]["reset_guide_rotations"]
         assert len(reset) == 14
+        assert {(gid, "rotation") for gid in reset} <= {
+            (p["gid"], p["prop"]) for p in error["params"]["original"]
+        }
         edits = [p for p in edits if p["prop"] != "rotation" or reset.get(p["gid"]) != p["value"]]
     preview = _render(client, chart, edits, file=asset["id"])
     if feature == "left_ylabel_layout":
