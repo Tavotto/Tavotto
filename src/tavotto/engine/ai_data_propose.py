@@ -2672,8 +2672,9 @@ def _propose(
             x_named, y_named = ans.get("x", x_named), ans.get("y", y_named)
             x_named, y_named = adf.rename_text([x_named, y_named], back)
             hint = adf.rename_text(hint, back)
-            if values.neutral_columns or values.neutral_cells:
-                _check_stale(values, [asked, hint])
+            # 点的列是占位名而读到的是普通表（那个名字是别的表的、或重启前发的）同样报错；普通表的那句话不拦
+            plain = not (values.neutral_columns or values.neutral_cells)
+            _check_stale(values, asked if plain else [asked, hint])
             # `answers.cells` 按列名记规则（值是规则对象，上面的换名进不去）
             rules = {
                 back.get(name, name): replace(rule, column=back.get(name, name))
