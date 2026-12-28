@@ -1,3 +1,4 @@
+import { isEdited } from '@/lib/overrideCounts'
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { RowLabelWidth } from '../ui/Field'
@@ -26,7 +27,6 @@ import { TypographyControls } from './controls/TypographyControls'
 import { FIGURE_TEXT_BATCH_PROPS, useFigureTypography } from './typographyAdapter'
 import { useElementWriter } from './elementWrite'
 import { withLegendFontSize } from './legendTypography'
-import { effectiveOverride } from '@/lib/effectiveOverride'
 
 /**
  * 图例卡（ADR 0034）：选中图例时常驻在属性区首屏的两块——
@@ -68,7 +68,7 @@ export function LegendCard({
   const legendWriter = useElementWriter(panel, legend)
   // 字号 = 图例整体的 `fontsize`（原生语义、与浮动栏同一个属性），其余排版批量作用于各项
   const typography = withLegendFontSize(entryTypography, legendWriter, {
-    legendOverridden: !!effectiveOverride(panel.overrides, legend.gid, 'fontsize'),
+    legendOverridden: isEdited(panel, legend.gid, 'fontsize'),
     reset: () => clearLegendFontSize(panel.id, legend.gid, entryElements.map((e) => e.gid)),
   })
   const hasTypography = FIGURE_TEXT_BATCH_PROPS.some((p) => typography.fieldOf(p))

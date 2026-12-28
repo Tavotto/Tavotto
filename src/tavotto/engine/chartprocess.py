@@ -2,6 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
+import copy
+import dataclasses
+import hashlib
 import json
 import logging
 import math
@@ -11,6 +16,33 @@ from pathlib import Path
 from . import chartwire, pool
 
 LOG = logging.getLogger("tavotto.engine")
+
+# Drawings of the current request only: every thread and request starts with none.
+_DRAWINGS: contextvars.ContextVar[dict | None] = contextvars.ContextVar("drawings", default=None)
+
+
+@contextlib.contextmanager
+def reuse_drawings():
+    """Draw each distinct chart once inside this block, then hand out copies.
+
+    Only the drawing is reused. Callers still read, parse and check their bytes.
+    """
+    token = _DRAWINGS.set({})
+    try:
+        yield
+    finally:
+        _DRAWINGS.reset(token)
+
+
+def _drawing_key(figures_dir, worker, request: bytes) -> bytes:
+    """Everything a drawing depends on: what is sent, and which environment draws it."""
+    environment = [
+        str(figures_dir),
+        dataclasses.asdict(pool.pin_of_worker(worker)),
+        getattr(worker, "env_overlay_key", ""),
+    ]
+    head = json.dumps(environment, sort_keys=True, default=str).encode()
+    return hashlib.sha256(head + b"\0" + request).digest()
 
 
 @pool.chart_recovery_budget()
@@ -33,6 +65,12 @@ def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> di
         if frozen.get("action") == "pack_eps" and not isinstance(prepared, dict):
             prepared = {}
         worker = pool.acquire_chart(figures_dir)
+        drawings, key = _DRAWINGS.get(), None
+        # Actions package existing output; only a plain request draws.
+        if drawings is not None and "action" not in frozen and not frozen.get("probe"):
+            key = _drawing_key(figures_dir, worker, request)
+            if key in drawings:
+                return copy.deepcopy(drawings[key])
         deadline = time.monotonic() + timeout
         try:
             result = worker.chart_request(frozen, timeout)
@@ -84,6 +122,9 @@ def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> di
         if time.monotonic() > deadline:
             worker.force_kill()
             raise pool.WorkerError("Chart response exceeded the deadline", code="worker_timeout")
+        if key is not None and result.get("ok"):
+            # Keyed by the environment that drew it, which recovery may have reopened.
+            drawings[_drawing_key(figures_dir, worker, request)] = copy.deepcopy(result)
         return result
     except chartwire.ChartWireError as exc:
         if worker is not None:

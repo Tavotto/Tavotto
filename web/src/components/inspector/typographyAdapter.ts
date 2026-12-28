@@ -1,3 +1,4 @@
+import { isFontPartEdited } from '@/lib/overrideCounts'
 import { useCallback, useEffect, useMemo, useRef } from 'react'
 import type { EditableField, ManifestElement } from '@/lib/api'
 import { msg, t as translate, type UiMessage } from '@/i18n'
@@ -201,9 +202,9 @@ export function useFigureTypography(
   const primarySafe = (name: unknown) => typeof name === 'string' && latinOnly.has(name)
   const writeFont = (part: 'primary' | 'fallback', value: unknown) => {
     if (part === 'fallback' && !elements.every((e) => e.editable.find((f) => f.prop === 'fontfamily')?.font_fallback_selection)) return
-    if (value !== null && (typeof value !== 'string' || !mergedFamily?.options?.includes(value))) return
-    if (part === 'primary' && fallbackSelected && value !== null && !primarySafe(value)) return
-    setFigureFontChoice(panel.id, elements.map((e) => e.gid), part, value as string | null,
+    if (value != null && (typeof value !== 'string' || !mergedFamily?.options?.includes(value))) return
+    if (part === 'primary' && fallbackSelected && value != null && !primarySafe(value)) return
+    setFigureFontChoice(panel.id, elements.map((e) => e.gid), part, value as string | null | undefined,
       msg('element.editProp', { label: translate(part === 'primary' ? 'textBar.latinFont' : 'textBar.cjkFallback', { ns: 'inspector' }) }, 'inspector'))
   }
 
@@ -261,11 +262,8 @@ export function useFigureTypography(
     overrideStateOf: (prop) => {
       const m = mp(prop)
       if (m && (prop === 'fontFamily' || prop === 'fontFallback')) {
-        const count = elements.filter((e) => {
-          const raw = effectiveOverride(panel.overrides, e.gid, 'fontfamily')?.value
-          const choice = figureFontChoice(raw)
-          return prop === 'fontFallback' ? !!choice : choice ? choice.primary !== null : raw !== undefined
-        }).length
+        const part = prop === 'fontFallback' ? 'fallback' : 'primary'
+        const count = elements.filter((e) => isFontPartEdited(panel, e.gid, part)).length
         return count === 0 ? 'none' : count === elements.length ? 'all' : 'some'
       }
       return m ? inner.overrideStateOf(m) : 'none'
@@ -274,7 +272,7 @@ export function useFigureTypography(
       const m = mp(prop)
       // 字体与中文字体共用一条 override（`fontfamily`），但各自可恢复：只清自己那一项，另一项保留
       if (prop === 'fontFamily' || prop === 'fontFallback') {
-        writeFont(prop === 'fontFamily' ? 'primary' : 'fallback', null)
+        writeFont(prop === 'fontFamily' ? 'primary' : 'fallback', undefined)
         return
       }
       if (m) inner.reset(m)

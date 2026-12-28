@@ -1,3 +1,4 @@
+import { isEdited } from '@/lib/overrideCounts'
 import type { EditableField, ManifestElement } from '@/lib/api'
 import type { PanelObject } from '@/types/document'
 import { effectiveOverride } from '@/lib/effectiveOverride'
@@ -173,9 +174,7 @@ export function overrideStateOf(
   elements: ManifestElement[],
   prop: string,
 ): OverrideState {
-  const hit = elements.filter((e) =>
-    panel.overrides.some((o) => o.gid === e.gid && o.prop === prop),
-  )
+  const hit = elements.filter((e) => isEdited(panel, e.gid, prop))
   if (!hit.length) return 'none'
   return hit.length === elements.length ? 'all' : 'some'
 }

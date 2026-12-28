@@ -1,7 +1,7 @@
 import type { Manifest } from '@/lib/api'
 import { COPY_PROP, isCopyGid } from '@/lib/figureElementCopy'
 import { isEffectiveOverrideAt } from '@/lib/effectiveOverride'
-import { userEditCount } from '@/lib/overrideCounts'
+import { sourceOverridesOf, userEditCount, userEdits } from '@/lib/overrideCounts'
 import { isStaleIdentityOverride } from '@/lib/overrideIdentity'
 import { pagePtLens, PAGE_PT_PROPS } from '@/lib/stylePresets'
 import type { ChangeValue } from '@/lib/vectorChanges'
@@ -63,8 +63,13 @@ export function editGroups(panel: PanelObject, manifest: Manifest | null): EditG
   const seriesOf = (gid: string) => byGid.get(/^(.+)\.bar_\d+$/.exec(gid)?.[1] ?? '')
   const unlisted = new Set(manifest?.unlisted_override_gids ?? [])
   const groups = new Map<string, EditGroup>()
-  panel.overrides.forEach((o, i) => {
-    if (!userEditCount([o]) || !isEffectiveOverrideAt(panel.overrides, i)) return
+  const source = sourceOverridesOf(panel)
+  const list = source ? userEdits(panel.overrides, source) : panel.overrides
+  list.forEach((o) => {
+    const i = panel.overrides.indexOf(o)
+    // 不在列表里的是「原图有、这里去掉了」的那一条
+    if (i >= 0 && (!userEditCount([o]) || !isEffectiveOverrideAt(panel.overrides, i))) return
+    const from = source?.findLast((x) => x.gid === o.gid && x.prop === o.prop)
     const el = byGid.get(o.gid)
     const gone = !!manifest && ((!el && !unlisted.has(o.gid)) || isStaleIdentityOverride(o, manifest))
     // 同一个 gid 可能既有有效的修改、又有认错主人的旧修改：分开列
@@ -80,8 +85,9 @@ export function editGroups(panel: PanelObject, manifest: Manifest | null): EditG
       const targets = panel.overrides.filter((x) => x.gid === o.gid).map((x) => ({ gid: x.gid, prop: x.prop }))
       g.rows.unshift({ ...at, prop: o.prop, copy: true, targets })
     } else {
-      const original = gone ? undefined : el?.editable.find((f) => f.prop === o.prop)?.value_original
-      const after = editValue(o.prop, lens.toPage(o.prop, o.value))
+      const original = gone ? undefined : (from?.value ?? el?.editable.find((f) => f.prop === o.prop)?.value_original)
+      const now = i < 0 ? el?.editable.find((f) => f.prop === o.prop)?.value_original : o.value
+      const after = now === undefined ? undefined : editValue(o.prop, lens.toPage(o.prop, now))
       g.rows.push({
         ...at,
         prop: o.prop,

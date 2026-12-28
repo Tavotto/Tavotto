@@ -212,8 +212,8 @@ def test_no_title_hint_without_complete_differences_in_reading_needs(monkeypatch
 def require_padding(monkeypatch):
     real = layouttitles.measure
 
-    def close(*args):
-        info = real(*args)
+    def close(*args, **kwargs):
+        info = real(*args, **kwargs)
         assert info
         return layouttitles.Titles(info.bounds, 160.9, 159.9)
 
