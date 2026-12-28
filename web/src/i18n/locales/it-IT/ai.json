@@ -733,6 +733,7 @@
     "reading": {
       "groups": "Ogni colonna è un gruppo",
       "first_result": "“{{column}}” come asse y",
+      "sem_error": "SEM come errore standard",
       "columns": "Colonne iniziali"
     },
     "variant": {

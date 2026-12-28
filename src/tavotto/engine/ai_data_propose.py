@@ -61,6 +61,7 @@ from . import (
     datalink,
     figcapture,
     figureverify,
+    onlinecontent,
     pool,
     probe,
 )
@@ -144,7 +145,9 @@ _ANSWER_KEYS = (
     "replicates",
     "wide",
     "look",
+    "sem",
 )
+#: `answers.sem`（`ai_data_recipe.SEM_ANSWERS`，别的值当没给）：`SEM depth` 与 `depth` 并列时 SEM 是测量值还是标准误。**不算**接管列角色，进幂等键
 #: `answers.look`（照着论文图来画，ADR 0178 修订 2026-12-25 六）：`/api/ai/data-figure/look` 读出来的画法原样带回（`ai_data_look.parse` 再校验一遍，不合格当没给）。
 #: 只换画法与配色、不定列角色：**不算**接管列角色（不进 `_user_took_over`），进幂等键
 #: `answers.axes`（只认 `user`，别的值当没给）：用户在右栏**亲手**选了横轴 / 纵轴。模型的建议（`merge_suggested`、前端自动套用的 `autoPicks`）永远不带这个键。
@@ -348,6 +351,8 @@ class Session:
     prepared: PreparedRef | None = None
     #: 出备选实际读到的那份表拼出来的字样（`adf.names_of`）：Agent 入口的提交回包照它换名
     names: frozenset = frozenset()
+    #: 备选按线上内容的哪一版顺序排的（`ai_data_purpose.Resolved.order_rev`）；提交时记进任务结论
+    order_rev: int | None = None
 
     def item(self, item_id: str) -> Item | None:
         return self.items.get(item_id)
@@ -1137,6 +1142,8 @@ def parse_answers(answers) -> dict:
                 continue
             if key == "wide" and val not in recipe_mod.WIDE_ANSWERS:
                 continue
+            if key == "sem" and val not in recipe_mod.SEM_ANSWERS:
+                continue
             if val is not None:
                 out[key] = val
     if "cells" in answers:
@@ -1177,6 +1184,8 @@ def confirmed_from(answers: dict[str, str]) -> tuple[recipe_mod.Confirmed, dict]
         picks["replicates"] = answers["replicates"]
     if answers.get("wide") in recipe_mod.WIDE_ANSWERS:
         picks["wide"] = answers["wide"]
+    if answers.get("sem") in recipe_mod.SEM_ANSWERS:
+        picks["sem"] = answers["sem"]
     if design == "repeated":
         return recipe_mod.Confirmed(
             "repeated", answers.get("unit") if "unit" in answers else None
@@ -1397,11 +1406,26 @@ def _unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         if empty is not None:
             out.append(_unplotted(values, n, *empty))
             continue
+        if (
+            values.sections == "sparse_series"
+            and recipe.family == "trend"
+            and recipe.why == "scatter"
+        ):
+            # 一条曲线在这一行缺点，另一条仍有数，不算整行漏画。两条都没数时按来源行报一次。
+            if not any(adf.parse_cell(row[idx[c]])[0] == "numeric" for c in recipe.y):
+                out.append(_unplotted(values, n, recipe.y[0], "y_missing"))
+            continue
         for yi, y in enumerate((*recipe.y, *((recipe.color,) if recipe.color else ()))):
             if y in covered:
                 continue
             kind = adf.parse_cell(row[idx[y]])[0]
-            if kind == "text":
+            if kind == "text" or (
+                kind == "empty"
+                and (
+                    (values.sections == "depth_profile" and y == values.columns[1])
+                    or (values.sections == "station_profiles" and y == values.section_details[3])
+                )
+            ):
                 out.append(_unplotted(values, n, y, "not_a_number"))
                 break  # 每行只记一条：同一行多个 y 都是文字时记第一个，条数 = 行数（不是文字格数）
             elif kind != "numeric" and point_needs_y:
@@ -1889,7 +1913,14 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
     res = _with_asked_error(res, ans)
     # 看图目的：只重排（纯排列，不新增 / 不复活备选）；没点 `answers.purpose` 时是恒等，只多响应里的 `purpose` 一项
     # 没点时看那句话里有没有明说（目前只认「看分布」，`said_purpose`）；明说的与点选同一档
-    purpose = purpose_mod.resolve(res.items, ans.get("purpose") or purpose_mod.said_purpose(hint))
+    # 排前面的是哪几种画法可以来自线上内容（ADR 0257）；能动什么由 `usable_order` 把关
+    online = onlinecontent.recommend_order()
+    order = purpose_mod.usable_order(online[1]) if online else purpose_mod.BUILTIN_ORDER
+    purpose = purpose_mod.resolve(
+        res.items, ans.get("purpose") or purpose_mod.said_purpose(hint), order
+    )
+    if online and purpose.source == "user":
+        purpose = replace(purpose, order_rev=online[0])
     res = replace(res, items=purpose.items)
     # 话里明说热图 / 矩阵：热图排第一（ADR 0178 修订 2026-12-15），由那句话推出的看图目的不再把它挤下去（Codex #2963）；
     # 用户在界面上点选的目的更晚、更明确，仍按点选的排
@@ -1914,13 +1945,91 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
         if purpose.source == "user" and looked["matched"]:
             # 给了参考图之后又点了看图目的（前端加图时会去掉旧的目的）：目的更晚，按它排；第一张因此换了就不再说「按参考图画」
             first = res.items[0]
-            res = replace(res, items=purpose_mod.reorder(res.items, purpose.code))
+            res = replace(res, items=purpose_mod.reorder(res.items, purpose.code, order))
             if res.items[0] is not first:
                 looked = {**looked, "matched": False, "unmet": ["chart"]}
     return res, purpose, looked
 
 
-def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
+def _sem_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans, plain):
+    """名字有歧义的 SEM 列按另一种含义画的那一张：默认按测量值画时给「是标准误」；按标准误画着时（点出来的或话里说的）给「按测量值画」。
+    没有歧义 / 这种理解画不出来 = None。"""
+    picks = {k: v for k, v in picks.items() if k != "sem"}
+    if plain is not None:
+        profile, values = plain
+        # 话里说了要误差线时，「换回」必须带上 `sem=measure`，不然那句话又把它认回去
+        said = recipe_mod.said_sem_error(hint)
+        code, answers = "columns", {"sem": "measure"} if said else {}
+        # 主循环替这张图自动填的角色（按「SEM 是误差」填的）不带过来：点它时发出的只有用户自己给过的回答，
+        # 预览要和点完的结果同一套列
+        picks = {k: v for k, v in picks.items() if k not in _ROLE_KEYS or k in asked}
+        picks = picks | {"sem": "measure"}
+    else:
+        found = recipe_mod.ambiguous_sem_columns(values)
+        said = adf._mentioned(hint or "", values.columns)
+        if not found or any(c in said and mate in said for c, mate in found):
+            return None  # 话里点名了要画这两列
+        profile = recipe_mod.profile_with_sem_errors(profile, chosen)
+        values = recipe_mod.with_sem_errors(values)
+        code, answers = "sem_error", {"sem": "error"}
+        drop = ("y", "wide", "axes", "color")
+        picks = {k: v for k, v in picks.items() if k not in drop} | answers
+    alt = _settled(profile, chosen, values, confirmed, hint, picks, rules)
+    if alt is None:
+        return None
+    first = _as_asked(alt, ans, hint, profile, values)[0].items[0]
+    if (code == "sem_error" and first.recipe.err is None) or _recipe_key(first.recipe) in {
+        _recipe_key(c.recipe) for c in res.items if code == "columns"
+    }:
+        return None
+    return replace(first, reading=recipe_mod.Reading(code, answers))
+
+
+def _settled(profile, chosen, values, confirmed, hint, picks, rules):
+    """与出备选的主循环同一条路：问到哪个角色就取「不确定」，直到出备选；出不了 = None。"""
+    for _ in range(len(_ROLE_KEYS) + 1):
+        alt = recipe_mod.default_candidates(
+            profile,
+            table=chosen.path,
+            sheet=chosen.sheet,
+            confirmed=confirmed,
+            hint=hint,
+            values=values,
+            picks=picks,
+            cells=rules,
+        )
+        if not isinstance(alt, recipe_mod.NeedsChoice) or alt.unsure is None:
+            break
+        picks = {**picks, **confirmed_from(dict(alt.unsure.answer))[1]}
+    return alt if isinstance(alt, recipe_mod.Candidates) and alt.items else None
+
+
+def _with_other_reading(
+    res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans, plain=None
+):
+    """SEM 的含义（`_sem_reading`）排第二，其余的理解（`_with_role_readings`）照旧。"""
+    out = _with_role_readings(
+        res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans
+    )
+    if values.large is not None or not values.rows or rules:
+        return out
+    sem = _sem_reading(
+        res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans, plain
+    )
+    if sem is None:
+        return out
+    # 两张「换回默认」画的是同一件事，只留 SEM 的那张；同一张图已在备选里时以带说明的为准
+    key = _recipe_key(sem.recipe)
+    rest = [
+        c
+        for c in out.items[1:]
+        if _recipe_key(c.recipe) != key
+        and not (c.reading is not None and c.reading.code == sem.reading.code)
+    ]
+    return replace(out, items=(out.items[0], sem, *rest))
+
+
+def _with_role_readings(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
     """横轴 / 纵轴是规则猜的（`asked` = 调用方原本给的回答里没有 x / y / 分组 / 排布）时，把别的说得通的理解各画一张首选图，紧跟在推荐后面，
     `reading` 标明是哪一种（`READINGS`）与点它时该换成的回答。已经换成其中一种时反过来给一张规则默认的，好换回去。推荐的那一张不变。"""
     if values.sections:
@@ -1963,22 +2072,8 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
     seen = {_recipe_key(c.recipe) for c in res.items}
     extra = []
     for code, answers, other in found:
-        alt = None
-        for _ in range(len(_ROLE_KEYS) + 1):  # 与出备选的主循环同一条路：问到哪个角色就取「不确定」
-            alt = recipe_mod.default_candidates(
-                profile,
-                table=chosen.path,
-                sheet=chosen.sheet,
-                confirmed=confirmed,
-                hint=hint,
-                values=values,
-                picks={**keep, **other},
-                cells=rules,
-            )
-            if not isinstance(alt, recipe_mod.NeedsChoice) or alt.unsure is None:
-                break
-            other = {**other, **confirmed_from(dict(alt.unsure.answer))[1]}
-        if not isinstance(alt, recipe_mod.Candidates) or not alt.items:
+        alt = _settled(profile, chosen, values, confirmed, hint, {**keep, **other}, rules)
+        if alt is None:
             continue
         first_item = _as_asked(alt, ans, hint, profile, values)[0].items[0]
         key = _recipe_key(first_item.recipe)
@@ -2695,6 +2790,7 @@ def _propose(
             else [{"reason_code": "x_not_usable", "params": {"column": why[1], "why": why[0]}}]
         )
 
+    plain_reading = None  # 用户说明 SEM 是标准误之前的 `(概览, 数据)`：给「恢复初始选列」那一张用
     for _round in range(MAX_AUTO_ROUNDS if auto else 1):
         chosen = recipe_mod.pick_table(profile, table, sheet, hint)
         if isinstance(chosen, recipe_mod.NeedsChoice):
@@ -2745,6 +2841,22 @@ def _propose(
             picks["group"] = file_group
         if "group_keep" in ans:
             _check_group_keep(ans, values)
+        # 话里说的只在给得出「按测量值画」那一张时照办（不是懒模式、合画、大表、带处理规则的给不出）；不是懒模式照旧问 `pick_sem`
+        said = (
+            "sem" not in ans
+            and auto
+            and merged is None
+            and not rules
+            and values.large is None
+            and recipe_mod.said_sem_error(hint)
+        )
+        if (said or ans.get("sem") == "error") and recipe_mod.ambiguous_sem_columns(values):
+            picks["sem"] = "error"
+            plain_reading = (profile, values)
+            profile = recipe_mod.profile_with_sem_errors(profile, chosen)
+            values = recipe_mod.with_sem_errors(values)
+            chosen = recipe_mod.pick_table(profile, chosen.path, chosen.sheet, hint)
+            seen["chosen"], seen["values"] = chosen, values
         if rules:
             bad = recipe_mod.check_cell_rules(list(rules.values()), chosen.summary, values)
             if bad:
@@ -2821,7 +2933,7 @@ def _propose(
     if auto and merged is None and res.items:
         # 放在按目的重排之后：另一种理解固定在第二张，不参与「为什么不是这张」
         res = _with_other_reading(
-            res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans
+            res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans, plain_reading
         )
     if ans.get("signif") and res.items:
         # 对不上这张图的那几处不放（换过列、换过排布）；排在选图与排序之后，标不标不影响推荐哪一张
@@ -3067,6 +3179,7 @@ def _propose(
         root=Path(root),
         lazy=auto,
         large=values.large is not None,
+        order_rev=purpose.order_rev if purpose is not None else None,
         style=style,
         prepared=(
             PreparedRef(

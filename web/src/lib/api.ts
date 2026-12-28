@@ -8578,7 +8578,7 @@ export interface AiDataMixedColumn {
 }
 
 /** 备选是按哪一种理解画的（后端 `Reading`）：每列是一组 / 第一列是结果 / 换回规则默认 */
-export type AiDataReading = { code: 'groups'; answers: { wide: 'groups' } } | { code: 'first_result'; answers: { y: string } } | { code: 'columns'; answers: Record<string, never> }
+export type AiDataReading = { code: 'groups'; answers: { wide: 'groups' } } | { code: 'first_result'; answers: { y: string } } | { code: 'columns'; answers: { sem?: 'measure' } } | { code: 'sem_error'; answers: { sem: 'error' } }
 
 export interface AiDataProposeItem {
   id: string
@@ -13391,6 +13391,14 @@ export interface OnlineProItem {
 /** `items: null` = 没有可用的线上内容，用内置列表。`refresh` 才联网（后端一天最多一次） */
 export const fetchOnlineProList = (locale: string, refresh: boolean) =>
   jsonFetch<{ items: OnlineProItem[] | null }>('/api/online-content/pro-list', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ locale, refresh }),
+  })
+
+/** 数据出图「为什么不是这张」的线上文字：只有这种语言有的原因码；空 = 全用应用里的译文。`refresh` 才联网（与 Pro 列表同一份文件、同一个节流） */
+export const fetchOnlineWhyNot = (locale: string, refresh: boolean) =>
+  jsonFetch<{ why_not: Partial<Record<AiDataWhyNotCode, string>> }>('/api/online-content/recommend', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ locale, refresh }),

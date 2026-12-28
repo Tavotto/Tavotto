@@ -1,12 +1,14 @@
 """线上内容：不随应用更新的界面内容，签名后放在官网，应用验签、缓存，取不到就用内置的那一份。
 
-现在只有一节：`pro_list`（Pro 页「包含什么」那张表的名称、一句说明与顺序）。
+两节：`pro_list`（Pro 页「包含什么」那张表的名称、一句说明与顺序）；`recommend`（数据出图：用户选了看图目的后哪几种画法排前面、
+以及「为什么不是这张」的文字，可缺）。
 
 * **只是内容，不是代码，也不是权限**：某项功能有没有只问 `license.has`；图标与演示从前端内置的里选。
 * 信封、验签、公钥与 HTTPS 出口都是 `journalremote` 的那一套，靠 `kind` 区分用途。
 * 一份内容整份采信或整份作废；作废时缓存原样不动。`rev` 不得低于接受过的最高值。
 * 这一版应用不认识的功能键、要求更高版本的项**不显示**：旧版里没有入口，列出来用户也找不到。
-* 请求只在打开 Pro 页时发，成功后一天内不再发；是一次不带任何参数与标识的 GET。
+* 推荐顺序能动什么由 `ai_data_purpose.usable_order` 把关：能不能画、没选目的时的顺序、统计核对都不受线上内容影响。
+* 请求只在打开 Pro 页或看到数据出图的备选时发，成功后一天内不再发；是一次不带任何参数与标识的 GET。
 
 看护：`tests/test_online_content.py`。
 """
@@ -39,11 +41,16 @@ MAX_BYTES = 256 << 10
 MAX_ITEMS = 24
 MAX_NAME = 60
 MAX_LINE = 120
+MAX_REASON = 160
+MAX_TIERS = 8
+MAX_CODES = 32
 #: 每一项至少要有的语言；其余语言缺了，内置项用应用里的译文，新项用英文
 REQUIRED_LOCALES = ("zh-CN", "en-US")
 
 _ID_RE = re.compile(r"[a-zA-Z][a-zA-Z0-9]{0,31}")
 _KEY_RE = re.compile(r"[a-z][a-z0-9-]{0,47}")
+_CODE_RE = re.compile(r"[a-z][a-z0-9_]{0,47}")
+_PLACEHOLDER_RE = re.compile(r"\{\{(.*?)\}\}")
 _LOCALE_RE = re.compile(r"[a-z]{2,3}-[A-Z]{2}")
 _VERSION_RE = re.compile(r"\d+\.\d+\.\d+")
 _ITEM_KEYS = frozenset({"id", "feature", "icon", "demo", "min_app", "text"})
@@ -99,6 +106,38 @@ def _check_item(it: object) -> None:
             raise _bad("文字不合法")
 
 
+def _is_code(v: object) -> bool:
+    return isinstance(v, str) and _CODE_RE.fullmatch(v) is not None
+
+
+def _check_recommend(rec: object) -> None:
+    if not isinstance(rec, dict) or set(rec) != {"order", "why_not"}:
+        raise _bad("recommend 的字段不对")
+    order, why = rec["order"], rec["why_not"]
+    if not isinstance(order, dict) or not isinstance(why, dict):
+        raise _bad("recommend 的字段不对")
+    for purpose, tiers in order.items():
+        if not _is_code(purpose) or not isinstance(tiers, list) or not 0 < len(tiers) <= MAX_TIERS:
+            raise _bad("推荐顺序不合法")
+        if not all(isinstance(t, list) and t and all(map(_is_code, t)) for t in tiers):
+            raise _bad("推荐顺序不合法")
+        codes = [c for t in tiers for c in t]
+        if len(codes) > MAX_CODES or len(set(codes)) != len(codes):
+            raise _bad("推荐顺序里有重复的画法")
+    for reason, text in why.items():
+        if (
+            not _is_code(reason)
+            or not isinstance(text, dict)
+            or any(loc not in text for loc in REQUIRED_LOCALES)
+        ):
+            raise _bad("推荐理由缺必需的语言")
+        for loc, t in text.items():
+            if not _LOCALE_RE.fullmatch(loc) or not _is_text(t, MAX_REASON):
+                raise _bad("推荐理由的文字不合法")
+            if set(_PLACEHOLDER_RE.findall(t)) - {"purpose"}:
+                raise _bad("推荐理由里有不认识的占位")
+
+
 def parse(raw: bytes) -> dict:
     """验签 + 整份校验。"""
     return check(journalremote.open_envelope(raw))
@@ -118,6 +157,8 @@ def check(doc: object) -> dict:
         _check_item(it)
     if len({it["id"] for it in items}) != len(items):
         raise _bad("条目 id 重复")
+    if "recommend" in doc:
+        _check_recommend(doc["recommend"])
     return doc
 
 
@@ -140,10 +181,10 @@ def _due(now: float) -> bool:
     return now - last >= (SYNC_INTERVAL_S if st.get("ok") is True else RETRY_AFTER_FAILURE_S)
 
 
-def refresh(ui_locale: str | None = None, now: float | None = None) -> None:
-    """到点才取一次。**永不抛**；失败时缓存原样不动。"""
+def refresh(ui_locale: str | None = None, now: float | None = None, *, pro: bool = True) -> None:
+    """到点才取一次。**永不抛**；失败时缓存原样不动。`pro` = 为 Pro 页取，Pro 入口没开就不取。"""
     now = time.time() if now is None else now
-    if disabled() or not engine_license.enabled():
+    if disabled() or (pro and not engine_license.enabled()):
         return
     with _LOCK:
         if not _due(now):
@@ -201,3 +242,21 @@ def pro_list(ui_locale: str | None = None) -> list[dict] | None:
         and updater.parse_version(it.get("min_app", "0.0.0")) <= here
     ]
     return out or None
+
+
+def _recommend() -> tuple[int, dict] | None:
+    doc = None if disabled() else _cached()
+    rec = doc.get("recommend") if doc else None
+    return (doc["rev"], rec) if doc and rec else None
+
+
+def recommend_order() -> tuple[int, dict[str, list[list[str]]]] | None:
+    """`(rev, 目的 → 从前到后的几档画法)`；没有 = None（用内置的）。只读本地；能不能用由 `ai_data_purpose.usable_order` 定。"""
+    got = _recommend()
+    return (got[0], got[1]["order"]) if got and got[1]["order"] else None
+
+
+def why_not_texts(ui_locale: str | None = None) -> dict[str, str]:
+    """原因码 → 这种语言的文字；没有这种语言的不给（前端用应用里的译文）。只读本地。"""
+    got = _recommend()
+    return {k: t[ui_locale] for k, t in got[1]["why_not"].items() if ui_locale in t} if got else {}
