@@ -350,6 +350,9 @@ def build(
     values = replace(
         values,
         row_sources=[s.label for s, v in zip(filled, summaries) for _ in v.rows],
+        # 各份拼出来的名字跟着拼好的表走：不带的话回给 AI 时换不掉
+        neutral_columns={k: n for v in summaries for k, n in v.neutral_columns.items()},
+        neutral_cells={k: n for v in summaries for k, n in v.neutral_cells.items()},
         # 单位行里的单位：每一份都写了、而且写的一样才算（有一份不同就不在轴标题上断言）
         col_units={
             c: u

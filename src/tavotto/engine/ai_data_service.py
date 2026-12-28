@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
 
 from . import (
@@ -134,10 +134,12 @@ def commit(
     *,
     project_id: str,
     hooks: CommitHooks,
+    for_agent: bool = False,
 ) -> dict:
     """选中一个备选，只**新建**脚本落盘（语义见 `app.api_ai_data_figure_commit` 的说明）。
 
     ``root`` = 项目根；``project_id`` = 整理会话登记时用的项目 id（数据页的 `ctx.id`）。返回值就是 HTTP 响应体。
+    ``for_agent``：回包是给 AI 的，拼出来的字样按这次出备选读到的那份换名（数据页的回包照用原名）。
     同一请求号的首次提交还在进行中 → ``{"task": {..., "final": False, "deduped": True}}``，调用方保留请求号继续查。"""
     project = str(root.resolve())
     if rid and not _claim(project, rid):
@@ -146,7 +148,16 @@ def commit(
         with ai_data_progress.track(project, rid, "commit"):
             held: dict = {}
             try:
-                return _run(root, project, session_id, item_id, rid, held, project_id, hooks)
+                names: set = set()
+                try:
+                    out = _run(
+                        root, project, session_id, item_id, rid, held, project_id, hooks, names
+                    )
+                except errors() as exc:
+                    if for_agent and getattr(exc, "params", None):
+                        exc.params = outbound(exc.params, names)
+                    raise
+                return outbound(out, names) if for_agent else out
             finally:
                 _release_prepared_hold(held)
     finally:
@@ -178,6 +189,7 @@ def _run(
     held: dict,
     project_id: str,
     hooks: CommitHooks,
+    names: set,
 ) -> dict:
     from . import ai_bridge  # 重模块：只在提交时才要
 
@@ -264,6 +276,7 @@ def _run(
         out["data_check"] = verdict
         out["can_delete_script"] = verdict == "mismatch"
         # 候选会话留到 TTL：用户可以接着把同一批里的另一个备选也出成图
+        names.update(sess.names | ai_data_figure.names_of(prepared.values))
         out["cells"] = prepared.cell_stats  # 处理规则实际作用的计数（与图下方说明同一份）
         if prepared.values.large is not None:  # 大表：画出的是缩减后的点（小表的响应没有这一项）
             out["reduced"] = ai_data_propose.reduced_of(prepared.values, prepared.selection.recipe)
@@ -433,45 +446,29 @@ def layout(
 
 
 def propose(root: Path, **kwargs) -> dict:
-    """给 Agent 的出备选：`_propose_local` 的结果（与带参数的报错）过一遍 `mask_options`。"""
+    """给 Agent 的出备选：`_propose_local` 的结果（与带参数的报错）过一遍 `outbound`。"""
+    names: set = set()
     try:
-        out = _propose_local(root, **kwargs)
+        out = _propose_local(root, agent_names=names, **kwargs)
     except ai_data_propose.ProposeError as exc:
         if exc.params:
-            exc.params = ai_data_figure.mask_options(exc.params)
+            exc.params = outbound(exc.params, names)
         raise
-    return ai_data_figure.mask_options(out)
+    return outbound(out, names)
+
+
+def outbound(value, names: set):
+    """回给 AI 之前的唯一一道：读到的那张表拼出来的字样换中性名，再遮回答选项（`mask_options`）。"""
+    adf = ai_data_figure
+    return adf.mask_options(adf.neutralize(value, *adf.neutral_maps(names)))
 
 
 def _propose_local(root: Path, **kwargs) -> dict:
     """出备选：交给 `ai_data_propose.propose`（唯一实现），回包是本机列名、不许直接给 AI。Agent 入口统一用 `render="eager"`：
-    缩略图在这一次里画完、画不出的备选不进列表，提交时不再有「懒渲染补画」的等待。"""
+    缩略图在这一次里画完、画不出的备选不进列表，提交时不再有「懒渲染补画」的等待。占位名在那里照读到的表换回。"""
     kwargs.setdefault("render", "eager")
-    if "option " in str([kwargs.get("answers"), kwargs.get("hint")]):  # AI 按占位名点列
-        local = _local_names(root, kwargs.get("folder"), kwargs.get("table"), kwargs.get("sheet"))
-        for key in ("answers", "hint"):
-            if kwargs.get(key) is not None:
-                kwargs[key] = ai_data_figure.rename_text(kwargs[key], local)
+    kwargs.setdefault("agent_names", set())  # 有它 = 调用方是 AI
     return ai_data_propose.propose(root, project=str(Path(root).resolve()), **kwargs)
-
-
-def _local_names(root: Path, folder: str | None, table: str | None, sheet: str | None) -> dict:
-    """占位名 → 本机列名，只取点名范围里唯一对得上的。读不了 = 空（占位名原样进引擎、当没给），不影响外发遮盖。"""
-    from . import datalink
-
-    adf = ai_data_figure
-    try:
-        base = datalink.resolve(root, ai_data_propose.normalize_rel(folder) if folder else "")
-        if base is None:
-            return {}
-        tables = adf.profile_folder(Path(base)).tables
-    except (ValueError, OSError, adf.DataSourceError):
-        return {}
-    return adf.local_names(
-        t.summary
-        for t in tables
-        if (table is None or t.path == table) and (sheet is None or t.sheet == sheet)
-    )
 
 
 #: 给 Agent 看的备选只留这些键（缩略图另取；`thumbnail_url` 是数据页的 HTTP 路径，对 Agent 没用）
@@ -548,6 +545,8 @@ class AgentState:
 
     folder: str | None = None
     handoff: Handoff | None = None
+    #: 本会话读表时记下的拼名（`recording_names`）：界面显示时换回原名，用户带回来的原名再换成中性名
+    names: set = field(default_factory=set)
 
 
 def _clip_text(text: str) -> str:
@@ -570,11 +569,12 @@ def _picks_of(roles: object) -> dict:
     return picks
 
 
-def listing_text(root: Path, folder: str | None) -> str:
+def listing_text(root: Path, folder: str | None, names: set | None = None) -> str:
     """数据清单（给模型的第一条消息用）：表、工作表、行数、列名与类型。**没有单元格的值**（`inspect` 的预览行不给模型）。"""
     import json
 
-    out = inspect(root, folder)
+    with ai_data_figure.recording_names(set() if names is None else names):
+        out = inspect(root, folder)
     files = [
         {
             k: f.get(k)
@@ -616,14 +616,14 @@ def agent_hooks(root: Path, *, state: AgentState):
 
     def inspect_cb(folder):
         try:
-            return dft.HookReply(
-                True, listing_text(root, folder if folder is not None else state.folder)
-            )
+            where = folder if folder is not None else state.folder
+            return dft.HookReply(True, listing_text(root, where, state.names))
         except errors() as exc:
             return dft.HookReply(False, "The data could not be listed.", exc.code)
 
     def propose_cb(args: dict):
         kwargs = {k: args[k] for k in ("table", "sheet", "hint") if k in args}
+        names: set = set()  # 这一次读到的表拼出来的字样
         # 模型给的列角色（P1 改法 6）：与右栏下拉选列同一种 `answers`，引擎按列角色规则核、不合格当没给；
         # 不带 `axes: user`（那是用户亲手选的标记，模型给的与自动套用的都不带）。确认题的答案这里永远没有（ADR 0236 §四）
         asked = {k: args[k] for k in ("x", "y", "group") if k in args}
@@ -637,7 +637,13 @@ def agent_hooks(root: Path, *, state: AgentState):
 
         def run(answers: dict | None) -> dict:
             return _propose_local(
-                root, folder=None, render="lazy", understand=False, answers=answers, **kwargs
+                root,
+                folder=None,
+                render="lazy",
+                understand=False,
+                answers=answers,
+                agent_names=names,
+                **kwargs,
             )
 
         try:
@@ -647,21 +653,29 @@ def agent_hooks(root: Path, *, state: AgentState):
                     out = run(asked)
                     # 引擎不收的那几项（不是列名 / 角色不合）只是「当没给」，却仍占着键：`y` 在场时那句话里点名的多列就不再推断（Codex #2844 P1）。
                     # 核对响应里实际用上的列角色，没被采纳的剔掉再出一次；一项都没采纳就只按那句话出
+                    # 模型照抄的原名与占位名都先换成本机列名，和响应里的列角色同一个口径比
+                    local = ai_data_figure.rename_text(asked, ai_data_figure.shown_names(names))
                     kept = (
-                        _honored(asked, ai_data_figure.mask_options(out.get("roles")))
-                        if out.get("kind") == "candidates"
-                        else {}
+                        _honored(local, out.get("roles")) if out.get("kind") == "candidates" else {}
                     )
-                    if kept != asked:
+                    if kept != local:
                         out = run(kept) if kept else None
-                except errors():
+                except errors() as exc:
+                    if getattr(exc, "detail", None) == ai_data_propose.NAMES_UNRESOLVED:
+                        raise  # 占位名对不上：让模型点明表、重选，不静默换成按那句话出
                     out = None
             # 没给列角色，或照它出不了画法（报错 / 问题 / 一个都没有）：只按那句话出（与没给这三个参数逐字相同），
             # 不让多给的参数把能画的表变成画不出
             if out is None or out.get("kind") != "candidates" or not out.get("items"):
                 out = run(None)
         except errors() as exc:
-            return dft.ProposeReply(False, text="Tavotto could not read this table.", code=exc.code)
+            why = "Tavotto could not read this table."
+            if getattr(exc, "detail", None) == ai_data_propose.NAMES_UNRESOLVED:
+                why = (
+                    "Some of those column names are not in that table. Call again with `table`, "
+                    "using the column names listed for it."
+                )
+            return dft.ProposeReply(False, text=why, code=exc.code)
         if out.get("kind") != "candidates" or not out.get("items"):
             reasons = ", ".join(map(str, out.get("reasons") or [])) or "no usable columns"
             return dft.ProposeReply(True, "nothing", f"This table cannot be drawn: {reasons}.")
@@ -675,7 +689,8 @@ def agent_hooks(root: Path, *, state: AgentState):
             candidates=len(items),
             recommended=top.get("title_code") if isinstance(top.get("title_code"), str) else None,
         )
-        shown = ai_data_figure.mask_options(state.handoff.picks)  # 交给数据页的仍是本机列名
+        state.names |= names
+        shown = outbound(state.handoff.picks, names)  # 交给数据页的仍是本机列名
         if isinstance(session, str):
             try:
                 ai_data_propose.discard(project, session)
