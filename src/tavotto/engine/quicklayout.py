@@ -20,7 +20,7 @@ from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field, fields, replace
 from itertools import combinations
 
 from . import (
@@ -207,6 +207,8 @@ GATE_TALLER = 1.25
 GATE_READABLE_MM = 18.0
 #: 新解法已经用掉这么久（秒）就不再求第二遍
 GATE_BUDGET_S = 30.0
+#: 组件回执的字段缺了、类型不对时，宿主解析会抛的异常。渲染进程的错误不在其中，照旧上抛
+BAD_REPLY = (AttributeError, IndexError, KeyError, TypeError, ValueError)
 
 
 @dataclass(frozen=True)
@@ -339,8 +341,11 @@ def guarded(
         return solve(panels, pro_caps)
 
     def copies() -> list[Panel]:
+        # 排版途中往图例记忆这些集合里添东西；第二遍不许接着第一遍的记
         return [
-            replace(p, base=deepcopy(p.base), box=list(p.box), patches=deepcopy(p.patches))
+            replace(
+                p, **{f.name: deepcopy(getattr(p, f.name)) for f in fields(p) if f.name != "render"}
+            )
             for p in panels
         ]
 
@@ -351,13 +356,17 @@ def guarded(
         new = solve(panels, pro_caps)
     except QuickLayoutError as exc:
         error = exc
+    except BAD_REPLY:
+        LOG.warning("一键排版：现行解法的回执处理出错，改用旧路径", exc_info=True)
+        error = QuickLayoutError("invalid_plan", "bad reply")
     if new is not None and time.perf_counter() - started > GATE_BUDGET_S:
         return new
     try:
         old = solve(spare, BASELINE_CAPS)
         equal = {p.key: _equal_pairs(p) for p in spare_inputs}
         old_shape = _shape(spare, old, equal)
-    except QuickLayoutError:
+    except (QuickLayoutError, *BAD_REPLY):
+        LOG.warning("一键排版：旧路径这一遍没有结果", exc_info=True)
         if new is None:
             raise error from None
         old = None
@@ -367,8 +376,8 @@ def guarded(
     if old is not None and new is not None:
         try:
             new_shape = _shape(panels, new, equal)
-        except QuickLayoutError as exc:
-            reason = f"现行解法量取失败 {exc.code}"
+        except (QuickLayoutError, *BAD_REPLY) as exc:
+            reason = f"现行解法量取失败 {type(exc).__name__}"
     if new_shape is not None:
         rest_new, rest_old = _at_rest(spare_inputs, new), _at_rest(spare_inputs, old)
         # 连点两次不能挪动版面：上次用的是哪一版，没有多出重叠就还用它
