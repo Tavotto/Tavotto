@@ -1890,32 +1890,30 @@ def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, ru
     if top.family == "matrix" and res.items[0].quantity is not None:
         # 各指标已分别成图。按第一列另猜一张会把同一组的两个指标挑出来做回归。
         return res
+    # 用户切换读法时保留换回默认的入口。只有自动猜测时，才按推荐本身的结构证据限制改派。
+    automatic = not any(k in asked for k in ("x", "y", "group", "wide", "x_measure"))
+    if automatic and (
+        recipe_mod.reading_axes_fixed(values, res.items[0])
+        or any(c.code == "scatter_identity" for c in res.items)
+    ):
+        return res
     keep = {k: v for k, v in picks.items() if k not in _ROLE_KEYS}
     found: list[tuple[str, dict, dict]] = []  # (哪一种, 点它时的回答, 出图用的 picks)
     first = recipe_mod.first_as_result(values, ())
     if asked.get("wide") == "groups" and recipe_mod.wide_groups(values):
         found.append(("columns", {}, {}))
-    elif (
-        recipe_mod.named_groups(values)
-        and not any(k in asked for k in ("x", "y", "group"))
-        and top.stack
-    ):  # 列名说自己是一个组，推荐就是「每列是一组」：反过来给一张按列选的，要明写横轴与纵轴（空回答会回到推荐）
-        cols = list(recipe_mod.named_groups(values) or ())  # 只在编号的列（`Mouse #`）不当横轴
-        by_col = {"x": cols[0], "y": cols[1:4]}
-        found.append(("columns", by_col, by_col))
-        if first is not None and recipe_mod.named_groups(values, unnamed=False) is None:
-            # 只是看不出横轴、名字没说自己是组：第一列仍可能是结果，这种理解照旧给一张
-            found.append(("first_result", {"y": first}, {"y": first}))
     elif first is not None and asked.get("y") == first:
         if not any(k in asked for k in ("x", "group", "wide")):
             # 换回规则默认的那一张：列名说自己是组的表，默认就是「每列是一组」
             found.append(("groups" if recipe_mod.named_groups(values) else "columns", {}, {}))
-    elif not any(k in asked for k in ("x", "y", "group", "wide", "x_measure")) and not (
-        # 规则其实有把握的两种：两列是同一个量的两次测量（已画 y = x 参照线）、纵轴配着现成的误差列
-        top.err is not None
-        or top.stack_factors  # 列名已经说清两列是同一个量的两个条件
-        or any(c.code == "scatter_identity" for c in res.items)
-    ):
+    elif automatic and top.stack and (cols := recipe_mod.named_groups(values)):
+        # 每列一组的表仍可按列选时，列出实际用的那几列；编号列不当横轴。
+        by_col = {"x": cols[0], "y": list(cols[1:4])}
+        found.append(("columns", by_col, by_col))
+        if first is not None and recipe_mod.named_groups(values, unnamed=False) is None:
+            # 只是看不出横轴、名字没说自己是组：第一列仍可能是结果，这种理解照旧给一张
+            found.append(("first_result", {"y": first}, {"y": first}))
+    elif automatic:
         if recipe_mod.groups_reading(values):
             found.append(("groups", {"wide": "groups"}, {"wide": "groups"}))
         if first is not None and first not in top.y:
@@ -2674,8 +2672,9 @@ def _propose(
             x_named, y_named = ans.get("x", x_named), ans.get("y", y_named)
             x_named, y_named = adf.rename_text([x_named, y_named], back)
             hint = adf.rename_text(hint, back)
-            if values.neutral_columns or values.neutral_cells:
-                _check_stale(values, [asked, hint])
+            # 点的列是占位名而读到的是普通表（那个名字是别的表的、或重启前发的）同样报错；普通表的那句话不拦
+            plain = not (values.neutral_columns or values.neutral_cells)
+            _check_stale(values, asked if plain else [asked, hint])
             # `answers.cells` 按列名记规则（值是规则对象，上面的换名进不去）
             rules = {
                 back.get(name, name): replace(rule, column=back.get(name, name))

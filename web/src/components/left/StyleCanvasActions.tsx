@@ -2,13 +2,14 @@ import { useEffect, useMemo } from 'react'
 import { useTranslation } from 'react-i18next'
 import { RotateCcw } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { styleOverrideTargets, styleRoleLabel } from '@/lib/stylePresets'
+import { styleRoleLabel } from '@/lib/stylePresets'
 import { adjustStyleToJournal, journalStylePlan } from '@/store/journalStyle'
 import type { JournalStyleEdit } from '@/lib/journalStyle'
 import {
   alignCanvasToStyle,
   restoreCanvasStyle,
   restoreReady,
+  restorableTargets,
   styleMismatchCount,
 } from '@/store/styleBinding'
 import { useDocumentStore } from '@/store/documentStore'
@@ -61,7 +62,7 @@ export function StyleCanvasActions() {
     for (const o of objects) {
       if (o.type !== 'panel') continue
       const m = panelRender({ byKey, latest }, o)?.manifest
-      if (m) n += styleOverrideTargets(o, m).length
+      if (m) n += restorableTargets(o, m).length
     }
     return n
   }, [objects, byKey, latest])

@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from tavotto.engine import ai_data_figure as adf, ai_data_layout as layout
+from tests.test_ai_data_first_choice import _proposed_items
 from tests.test_ai_data_profile import make_xlsx
 
 RAW = [["North", "South", "West"], [7, 12, 9], [9, 10, 11], [8, 11, 10]]
@@ -78,3 +79,42 @@ def test_explicit_region_wins(tmp_path):
     p = make_xlsx(tmp_path / "pairs.xlsx", {"run": RAW + PAIRS})
     for s in (adf.inspect_data_source(p, v2=True, region="A1:C6"), adf.inspect_data_source(p)):
         assert len(s.rows) == 5
+
+
+@pytest.mark.parametrize(
+    "rows,region", [(below(STATS), "B2:D5"), (RAW + PAIRS, "A1:C4"), (beside(REPORT), "A1:C4")]
+)
+def test_a_group_report_precludes_a_fit_between_the_columns(tmp_path, rows, region):
+    path = make_xlsx(tmp_path / "raw.xlsx", {"run": rows})
+    items = _proposed_items(tmp_path)
+    assert items[0]["values"]["stack"] == RAW[0]
+    assert not any("reading" in i for i in items)
+    assert all(i["values"]["stack"] == RAW[0] for i in items)
+    s = adf.inspect_data_source(path, v2=True)
+    assert s.group_report
+    assert adf.inspect_data_source(path, v2=True, header_row=s.header_line).group_report
+    assert "group_report" not in s.to_dict()
+    # 只框选原始观测时，不用框外的附表推断组名。点名两列作图也照办。
+    assert not adf.inspect_data_source(path, region=region, v2=True).group_report
+    manual = _proposed_items(tmp_path, answers={"x": "West", "y": "North"})
+    assert manual[0]["values"]["x"] == "West" and manual[0]["values"]["y"] == ["North"]
+
+
+def test_a_region_or_a_caption_alone_is_not_a_statistical_report(tmp_path):
+    path = make_xlsx(tmp_path / "raw.xlsx", {"run": below([["Group comparison"]])})
+    s = adf.inspect_data_source(path, v2=True, region="B2:D5")
+    assert not s.group_report
+    items = _proposed_items(tmp_path, table=path.name, sheet=s.sheet, region=s.region)
+    assert items[0]["values"]["stack"] == RAW[0]
+    assert {i["reading"]["code"] for i in items if "reading" in i} == {"columns", "first_result"}
+
+
+def test_summary_in_the_same_table_does_not_turn_into_a_predictor(tmp_path):
+    path = tmp_path / "raw.csv"
+    rows = [["Statistic", *RAW[0]], *[["", *r] for r in RAW[1:]], *STATS]
+    path.write_text("\n".join(",".join(map(str, r)) for r in rows), encoding="utf-8")
+    s = adf.inspect_data_source(path, v2=True)
+    assert s.stat_rows and not s.group_report
+    items = _proposed_items(tmp_path)
+    assert items[0]["values"]["stack"] == RAW[0]
+    assert not any("reading" in i for i in items)

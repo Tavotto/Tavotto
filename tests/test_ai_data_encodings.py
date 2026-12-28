@@ -292,12 +292,16 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 旋转后的类别标签和横轴标题按实际边界留位，达到字号下限后按需加高单图。
 #: 按实际行高和行距摆放斜排多行类别名与样本量，tavotto_plot_d4207286.py → 下列。
 #: 按处理区段重读原始值，统一条件轴名称与分组读法标记。
+#: 通道原值与合计逐行核对后重建观测序号，tavotto_plot_0ba2eb70.py → 下列。
+#: 横轴标题越界时按实际字框换行，tavotto_plot_32b7690e.py → 下列。
 #: clock_table 遇到条件列不再另编轮次号，判据 clock_columns 随脚本走。
 #: 生成脚本重读时再核一遍表头、区域外占位与按记录计数的字段；认不准就停下。
+#: 两边合起来（通道记录重读与上面两条同在公共模块里）→ 下列。
 #: 问卷回答对改成公共模块里的 `ANSWER_PAIRS`，读表与外发遮盖共用。
 #: 区域记号的正则给长度上限（与 `_REGION_RE` 同一上限）。
+#: 两边合起来 → 下列。
 #: 分格图的图例挪到上方时，停在格名之上（`build_legend`）。
-PINNED_RUNTIME_NAME = "tavotto_plot_feedc4ca.py"
+PINNED_RUNTIME_NAME = "tavotto_plot_fd01031e.py"
 
 
 # =========================================================================== 接口

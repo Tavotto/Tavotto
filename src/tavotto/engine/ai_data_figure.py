@@ -440,6 +440,8 @@ class DataSummary:
     #: 行号列（`row_index_columns` / `_row_index_name`）：名字在小闭集里、且非空取值恰是从 0 或 1 起逐行 +1 的整数。**不是 `id_like`**（个体编号可以重复、
     #: 会触发「同一对象重复测量吗」；行号每行一个，不可能是个体）。规则默认不拿它当横轴 / 纵轴，用户仍可在下拉里自己选；不进 `to_dict`（对外响应逐字不变）。
     row_index: list[str] = field(default_factory=list)
+    #: 记录的属性列（`attribute_columns`）：无序重复的取值，且列名说它是摆放位置、或取值像每条记录各自的计数。默认不当横轴，下拉里照旧可选；不进 `to_dict`。
+    attributes: list[str] = field(default_factory=list)
     #: 取值全相同的列（`constant_columns`）：纯数值列所有有限数值格都是同一个数（夹着文字格的列不记：它的实际取值取决于处理规则，见 `ai_data_recipe.constant_with_cells`），或日期列所有日期格是同一个日期。**没有有限取值的列不算**。
     #: 规则不拿它当横轴（一条竖线）；大表由扫描时的精确最小 / 最大判。只是事实，不进 `to_dict`（对外响应逐字不变）；`stack_view` 转换后清空。
     constant: list[str] = field(default_factory=list)
@@ -518,6 +520,12 @@ class DataSummary:
     #: 精确的整表统计与前几行预览在这里。**`large is not None` 的摘要上凡是要「逐行取值」的规则都得有流式的答案或拒绝**
     #: （`ai_data_recipe` 的大表资格：只放行有流式答案的画法）；绝不把「没有行」当成「规则判过了」。
     large: LargeInfo | None = None
+    #: 自动读整表时，原始样本旁有已确认的统计附表。只用于判断是否提供另一种读法，不进 to_dict、脚本或模型。
+    group_report: bool = False
+    #: 逐行核实了各通道及合计后增加的观测顺序。第一列是从 1 开始的序号，不对应原文件列。
+    indexed_traces: bool = False
+    #: 经原值核对，首列的文字是一个对照水平。只允许比较图作为标签用，不改原表类型和数值读法。
+    reference_axis: str | None = None
 
     def preview(self, limit: int) -> tuple[list[tuple[int, list[str]]], bool]:
         """前 `limit` 行（文件行号, 单元格）与「后面还有」：小表取 `rows`，大表取扫描时留下的前几行。"""
@@ -2042,6 +2050,43 @@ def _mirrored_tables(table, numbers, merges):
     return f"{col_letter(left)}{top}:{col_letter(right)}{end}", header
 
 
+def _scan_footer(table, numbers, merges):
+    """RAS 导出的扫描曲线。每对列都有完整的结束记录，不能把它们算成缺测或让它们阻止识别数值列。
+    仅取原表中连续、完整的扫描区。各组角度的起点、步长甚至方向可以不同。
+    """
+    if len(table) < 7 or not any(c.strip() == "*RAS_DATA_END" for c in table[-1]):
+        return None
+    found = xlsx_layers(table, numbers, merges, start=numbers[0])
+    if not found:
+        return None
+    _, depth, names, drop = found
+    if depth != 2 or not conventions.named_pairs(names):
+        return None
+    if any(b != a + 1 for a, b in zip(numbers[depth - 1 :], numbers[depth:])):
+        return None
+    width = len(names) + len(drop)
+    keep = [j for j in range(width) if j not in drop]
+    for row, end in zip(table[-2:], ("*RAS_INT_END", "*RAS_DATA_END")):
+        if [c.strip() for j, c in enumerate(row) if j not in drop] != [end, "--"] * (
+            len(names) // 2
+        ):
+            return None
+    for x, y in zip(keep[::2], keep[1::2]):
+        prev = ascending = None
+        for row in table[depth:-2]:
+            if len(row) <= y or parse_cell(row[y])[0] != "numeric":
+                return None
+            kind, value = parse_cell(row[x])
+            if kind != "numeric":
+                return None
+            if prev is not None:
+                if value == prev or ascending not in (None, value > prev):
+                    return None
+                ascending = value > prev
+            prev = value
+    return f"A{numbers[0]}:{col_letter(width - 1)}{numbers[-3]}"
+
+
 def _comparison_footer(table, numbers):
     """数值矩形末尾另附的列间比较，如 A vs B、A vs C。列字母必须有效，只能在同一列各写一个概率。"""
     if (
@@ -2100,6 +2145,12 @@ def outside_region(numbers, table, region):
 def xlsx_region(table, numbers, merges=()) -> str | None:
     """整张工作表读不成时，是不是「只有一块是数据、旁边是标题 / 统计结论」：是 → 那一块的范围（`"B5:F11"`）；有几块数据（该问用户读哪块）、
     别的块里数不比字少（可能是表的一部分）、或那一块就是整张表 = None。"""
+    found = _data_region(table, numbers, merges)
+    return found[0] if found else None
+
+
+def _data_region(table, numbers, merges) -> tuple[str, bool] | None:
+    """唯一数据块的区域、是否同时确认了针对这些列的汇总或比较报告。只为整表自动识别保留这项证据。"""
     blocks = xlsx_blocks(table, numbers, merges)
     data = [b for b in blocks if b[4]]
     rows = dict(zip(numbers, table))
@@ -2122,7 +2173,7 @@ def xlsx_region(table, numbers, merges=()) -> str | None:
         if nums >= len(cells) - nums:
             return None  # 不是以字为主的标题 / 说明（空一行之后的几条观测、零散的数）：可能是表的一部分，不丢它、不猜（Codex #3096）
     r0, c0, r1, c1, _d = data[0]
-    return f"{col_letter(c0)}{r0}:{col_letter(c1)}{r1}"
+    return f"{col_letter(c0)}{r0}:{col_letter(c1)}{r1}", appendix is not None
 
 
 def clip_merges(merges, region: str):
@@ -5981,7 +6032,7 @@ def _summarize_book(
         # 整张表（不指定表头行）读不成、且只有一块是数据：那一块的范围；否则 None。第一次读与拿记下的行号重读都按它定，所以两次读的是同一块（Codex #3096）
         if not v2 or len(numbers) != len(table):
             return None
-        region = xlsx_region(table, numbers, merges)
+        region = _data_region(table, numbers, merges)
         if region is None:
             return None
         try:
@@ -5991,6 +6042,11 @@ def _summarize_book(
         except DataSourceError as exc:
             return region if exc.code == "data_header_invalid" else None
         return None
+
+    def read_observations(area, report):
+        # 与自动识别时完全相同的裁剪范围。用户显式框选走独立分支，不参考框外的统计结论。
+        summary = read(*cut(area), area, region_bounds(area)[0])
+        return replace(summary, group_report=report)
 
     def section_summary(sections, region, nums):
         mode, header, body, origins, details = sections
@@ -6094,30 +6150,17 @@ def _summarize_book(
         and numbers
         and header_row in (None, numbers[0])
     ):
+        if area := _scan_footer(table, numbers, merges):
+            return guarded(read(*cut(area), area), area)
         raw = _comparison_footer(table, numbers)
         if raw:
-            return guarded(read(*cut(raw), raw), raw)
+            return guarded(read_observations(raw, True), raw)
     if v2 and header_row is not None:
-        region = region_of_failing_sheet()
-        if region is not None:
-            r0, r1 = (int(x) for x in re.findall(r"\d+", region))
+        found = region_of_failing_sheet()
+        if found is not None:
+            _, r0, _, r1 = region_bounds(found[0])
             if r0 <= header_row <= r1:
-                kept = [
-                    (n, r)
-                    for n, r in zip(*region_cells(numbers, table, region))
-                    if any(c.strip() for c in r)
-                ]
-                c0 = _region_column(re.match(r"[A-Z]+", region)[0])
-                return guarded(
-                    read(
-                        [r for _, r in kept],
-                        [n for n, _ in kept],
-                        clip_merges(merges, region),
-                        region,
-                        c0,
-                    ),
-                    region,
-                )
+                return guarded(read_observations(*found), found[0])
     try:
         return read(table, numbers, merges)
     except LevelRowUnsure:
@@ -6126,22 +6169,46 @@ def _summarize_book(
         # 整张表读不成：是不是「只有一块是数据、旁边是标题 / 统计结论」（ADR 0247 P1）。是就读那一块——读法是范围定的，重读时照样认出同一块
         if not v2 or exc.code != "data_header_invalid" or len(numbers) != len(table):
             raise
-        region = xlsx_region(table, numbers, merges)
-        if region is None:
+        found = _data_region(table, numbers, merges)
+        if found is None:
             raise
-        kept = [
-            (n, r)
-            for n, r in zip(*region_cells(numbers, table, region))
-            if any(c.strip() for c in r)
-        ]
-        nums_r, cells_r = [n for n, _ in kept], [r for _, r in kept]
-        c0 = _region_column(re.match(r"[A-Z]+", region)[0])
         try:
-            return guarded(read(cells_r, nums_r, clip_merges(merges, region), region, c0), region)
+            return guarded(read_observations(*found), found[0])
         except LevelRowUnsure:
             raise
         except DataSourceError:
             raise exc from None
+
+
+def channel_table(table, columns):
+    """按原行序给通道记录编号，不推断采样频率。预览和脚本重读时都须确认完整性、合计与连续性。"""
+    header, rows = table
+    if (
+        not 32 <= len(rows) <= 100000
+        or list(columns[1:]) != list(header)
+        or not 3 <= len(header) <= 6
+    ):
+        raise ValueError("channel layout changed")
+    series = [[] for _ in header]
+    for row in rows:
+        if len(row) != len(header):
+            raise ValueError("incomplete channel record")
+        for data, cell in zip(series, row):
+            kind, value = parse_cell(cell)
+            if kind != "numeric" or not 0 <= value <= 1e140:
+                raise ValueError("invalid channel value")
+            data.append(value)
+        total = math.fsum(data[-1] for data in series[:-1])
+        if not math.isclose(total, series[-1][-1], rel_tol=1e-9):
+            raise ValueError("channel total differs")
+    for data in series:
+        # 变化要逐行连续。至少一半不同、相邻差的均值不超过全距的 5%。拒绝常数合计、分档数据及乱序。
+        span = max(data) - min(data)
+        distance = math.fsum(abs(a - b) for a, b in zip(data, data[1:]))
+        if len(set(data)) * 2 < len(data) or distance > 0.05 * span * (len(data) - 1):
+            raise ValueError("no evidence of recording order")
+    # 合计只用来核对；图上的数仍取自原表，保留原来的精度。
+    return list(columns), [[str(i), *row] for i, row in enumerate(rows, 1)]
 
 
 def clock_columns(rows, cycles):
@@ -6247,6 +6314,39 @@ def bin_center(c: str) -> bool:
     """明确指分箱坐标的列名，不把测量值的 center / mean 单独当成横轴。"""
     leaf = (layer_of(c) or ("", c))[1]
     return bool(re.fullmatch(r"bin[\s_-]+cent(?:er|re)|组中值|分箱中心", leaf, re.I))
+
+
+def _reference_axis(header, rows, per):
+    """首尾的文字与其余数值水平并列。其余行须严格有序，不能把检测限、缺测码或重复观测当成新水平。"""
+    if not 4 <= len(rows) <= 24 or len(header) < 5:
+        return None
+    x, *cols = header
+    axis = per[x]
+    if axis.numeric != len(rows) - 1 or axis.text_count != 1 or axis.unscaled:
+        return None
+    level = axis.text[0]
+    if level not in (rows[0][0].strip(), rows[-1][0].strip()):
+        return None
+    if any(per[c].numeric != len(rows) for c in cols):
+        return None
+    coords = [parse_cell(row[0])[1] for row in rows if row[0].strip() != level]
+    if not (
+        all(a < b for a, b in zip(coords, coords[1:]))
+        or all(a > b for a, b in zip(coords, coords[1:]))
+    ):
+        return None
+    if conventions.temperature_reference(x, level):
+        return "temperature"
+    if not conventions.prediction_pairs(cols, level):
+        return None
+    for row in rows:
+        vals = [parse_cell(v)[1] for v in row[1:]]
+        if any(v < 0 or v > 2**52 or not v.is_integer() for v in vals):
+            return None
+        totals = [a + b for a, b in zip(vals[::2], vals[1::2])]
+        if totals[0] <= 0 or len(set(totals)) != 1:
+            return None
+    return "partitions"
 
 
 def _binned_uncertainty(header, rows, per):
@@ -6374,6 +6474,7 @@ def _summarize(
             row_numbers = [row_numbers[0], *(n for i, n in enumerate(numbers) if i not in at)]
         header, rows = drop_stat_rows((header, rows), stat_column)
     clock = None
+    indexed = False
     if v2 and fill_once and not fill and stat_column is None and not unit_cells:
         clock = _clock_mode(header, workbook=sheet is not None)
         if clock is not None:
@@ -6386,6 +6487,15 @@ def _summarize(
                     clock = None
                 else:
                     header, rows = read
+        elif (axis := conventions.channel_index_name(header)) and len(header) < (
+            max_columns or MAX_COLUMNS
+        ):
+            try:
+                header, rows = channel_table((header, rows), [axis, *header])
+            except ValueError:
+                pass  # 只凭表头不够，保留原表
+            else:
+                indexed = True
     per = {h: ColumnSummary(h) for h in header}
     # 取值集合只为「分组列」判定：超过 `MAX_GROUP_LEVELS` 个就不再收（长度 > 上限即「太多」）
     levels: dict[str, set[str]] = {h: set() for h in header}
@@ -6414,6 +6524,7 @@ def _summarize(
     layout, groups, id_like, repeats = _structure(header, rows, per, levels, parse)
     row_index = row_index_columns(header, rows, parse, id_like)
     numcat = numcat_levels(header, rows, per, id_like) if parse is parse_cell else {}
+    design = design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {}
     # 轮次表的钟点改写成整数后，仍要像原来的文字时间一样能作分组（用户另选横轴时按时间分开）
     if clock == "cycles" and (hours := len({r[0] for r in rows})) <= RECIPE_GROUP_LIMIT:
         numcat = {**numcat, header[0]: hours}
@@ -6435,7 +6546,8 @@ def _summarize(
         id_axis=id_axis_columns(header, rows, groups, id_like),
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
-        design=design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {},
+        design=design,
+        attributes=attribute_columns(header, rows, design, groups, layout),
         grid=grid_columns(header, rows, per, id_like, row_index) if parse is parse_cell else [],
         repeats=repeats,
         row_count=None if keep_rows else len(rows),
@@ -6451,6 +6563,8 @@ def _summarize(
         fill_blank=blank,
         stat_column=stat_column,
         clock_mode=clock,
+        indexed_traces=indexed,
+        reference_axis=_reference_axis(header, rows, per) if v2 and parse is parse_cell else None,
         stat_rows=stat_rows,
     )
 
@@ -7669,6 +7783,62 @@ def design_kinds(header, rows, per, id_like, row_index) -> dict[str, str]:
     return out
 
 
+#: 整个列名都在说「摆在哪里」（`pos_y`、`Well row`、`Plot no`、`孔位`）；`column temperature` 这类只是带到这个词的不算。
+#: 光一个 `position` / `row` / `位置` 不算（按随机顺序测几个位置时它就是横轴）——宁可漏判
+_PLACE_WORDS = frozenset(("pos", "position", "row", "col", "column", "well", "lane", "plot"))
+_PLACE_AXES = frozenset(("x", "y", "no", "num", "number", "index"))
+_PLACE_ALONE = frozenset(("well", "lane"))
+_PLACE_COORD = re.compile(
+    r"(?:pos|position)[\W_\d]*[xy]|[xy][\W_\d]*(?:pos|position)|位置[ _]*[xy]", re.I
+)
+_PLACE_CJK = re.compile(r"(?:孔位|排号|列号|行号)[ _]*[XYxy]?|位置[ _]*[XYxy]")
+#: 计数列要列名里有这些**每条记录自己的次数 / 个数**才认：只看分布会认进剂量、时间，光凭 `count` / `number of …` 会认进层数、脉冲数、接种细胞数
+_COUNT_WORDS = frozenset(
+    "gravidity parity pregnancies births abortions miscarriages children siblings "
+    "admissions hospitalizations relapses episodes comorbidities falls".split()
+)
+#: 名字里带这些词的是时间、剂量或安排好的处理次数，即使像计数也不认
+_TREATMENT_WORDS = frozenset(
+    "time times day days week weeks month months year years hour hours dose doses cycle cycles "
+    "passage passages injection injections treatment treatments wash washes round rounds "
+    "visit visits session sessions trial trials exposure exposures generation generations".split()
+)
+_COUNT_CJK = re.compile(r"孕次|产次|胎次|流产次数|住院次数|子女数|孩子数|兄弟姐妹数")
+#: 像计数：至少这么多条记录、这么多个取值，最多的取值至少是最少的这么多倍（安排好的处理水平大体均衡）
+TALLY_MIN_ROWS = 20
+TALLY_MIN_LEVELS = 3
+TALLY_SKEW = 4
+
+
+def attribute_columns(header, rows, design, groups, layout) -> list[str]:
+    """`levels`（无序的重复取值）里不是实验条件的列：摆放位置（看列名），或每条记录各自的计数（列名像计数，且从 0 / 1 起的整数、各取值条数很不均衡）。
+    带轴的位置（`pos_x`、`位置X`）分不清是孔板位置还是扫描坐标：表里另有文字分组可比时才算摆放位置，否则它可能就是自变量。
+    宽表的第一列不判：它按约定是横轴、其余是系列，去掉它只会剩下系列互画。"""
+    out = []
+    for j, h in enumerate(header):
+        if design.get(h) != "levels" or (layout == "wide" and j == 0):
+            continue
+        words = {w for w in re.split(r"[\W_\d]+", h.lower()) if w}
+        place = words & _PLACE_WORDS and words <= _PLACE_WORDS | _PLACE_AXES
+        if (place and (len(words) > 1 or words <= _PLACE_ALONE)) or _PLACE_CJK.fullmatch(h):
+            if groups or not _PLACE_COORD.fullmatch(h):
+                out.append(h)
+            continue
+        named = words & _COUNT_WORDS or _COUNT_CJK.search(h)
+        if not named or words & _TREATMENT_WORDS:
+            continue
+        seen = Counter(v for kind, v in (parse_cell(r[j]) for r in rows) if kind == "numeric")
+        if (
+            sum(seen.values()) >= TALLY_MIN_ROWS
+            and len(seen) >= TALLY_MIN_LEVELS
+            and min(seen) in (0, 1)
+            and all(v == int(v) for v in seen)
+            and max(seen.values()) >= TALLY_SKEW * min(seen.values())
+        ):
+            out.append(h)
+    return out
+
+
 #: 等距网格：至少这么多行（与趋势至少要有的不同 x 个数 `ai_data_recipe.MIN_X_TREND` 同一个数）；相邻差值与首个差值的相对误差上限
 GRID_MIN_ROWS = 3
 GRID_REL_TOL = 1e-9
@@ -8028,9 +8198,32 @@ def _sheet_letters(summary: DataSummary) -> dict[str, str]:
     for ch in start.group() if start else "":
         col0 = col0 * 26 + ord(ch) - 64
     col0 = max(col0 - 1, 0)
-    names, drop = summary.header_layers[1:] if summary.header_layers else (summary.columns, ())
+    source = summary.columns[1:] if summary.indexed_traces else summary.columns
+    names, drop = summary.header_layers[1:] if summary.header_layers else (source, ())
     kept = (k for k in itertools.count() if k not in drop)
     return {name: col_letter(col0 + k) for name, k in zip(names, kept)}
+
+
+#: 列名末尾整对括号中写全的单位。只作为同轴比较的凭据，不会把数据行里的「米」「升」认成单位行。
+_WRITTEN_UNIT = {
+    "微米": "um",
+    "毫米": "mm",
+    "厘米": "cm",
+    "米": "m",
+    "千米": "km",
+    "公里": "km",
+    "平方米": "m2",
+    "平方千米": "km2",
+    "立方米": "m3",
+    "毫升": "mL",
+    "升": "L",
+    "毫克": "mg",
+    "克": "g",
+    "千克": "kg",
+    "公斤": "kg",
+    "摄氏度": "°C",
+    "华氏度": "°F",
+}
 
 
 def _bracket_unit(column: str, summary: DataSummary | None = None) -> str | None:
@@ -8039,6 +8232,14 @@ def _bracket_unit(column: str, summary: DataSummary | None = None) -> str | None
     其余照单位算（`Duration (s)` 与 `Duration (h)`）。"""
     m = _NAME_BRACKET.search(column)
     inner = m.group(1).strip() if m else ""
+    # 升有 L、l 两种符号。只在质量或物质的量浓度的分母里认小写，单独的列号不算单位。
+    if re.fullmatch(r"(?:[kmunµμ]?g|[munµμ]?mol)/l", inner):
+        inner = inner[:-1] + "L"
+    if inner in _WRITTEN_UNIT:
+        return _unit_id(_WRITTEN_UNIT[inner])
+    if inner.startswith(("万", "亿")) and inner[1:] in _WRITTEN_UNIT:
+        # 只认原量级。万、亿、无倍率是三种刻度，不能直接共用一根轴。
+        return inner[0] + _unit_id(_WRITTEN_UNIT[inner[1:]])
     if not inner or not _unit_cell(inner):
         return None
     if summary is not None and len(inner) == 1:

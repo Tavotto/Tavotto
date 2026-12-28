@@ -484,3 +484,17 @@ def test_an_ordinary_table_treats_an_unknown_name_as_before(tmp_path):
             tmp_path, folder=None, table="t.csv", render="lazy", understand=False, **args
         )
         assert reply["kind"] == "candidates", reply
+
+
+def test_a_stale_placeholder_on_an_ordinary_table_is_not_replaced_by_the_default(tmp_path):
+    (tmp_path / "a.csv").write_text("g,v\na,1\nb,2\nc,3\n", encoding="utf-8")
+    book(tmp_path, profiles(), ["B1:D1", "B9:G9"], name="b.xlsx")
+    y = ["Readings 1 · row 845699003"]
+    for args in ({"table": "a.csv"}, {}):
+        with pytest.raises(prop.ProposeError) as hit:
+            svc.propose(
+                tmp_path, folder=None, render="lazy", understand=False, answers={"y": y}, **args
+            )
+        assert hit.value.detail == prop.NAMES_UNRESOLVED
+        said = svc.agent_hooks(tmp_path, state=svc.AgentState()).propose({"y": y, **args})
+        assert not said.ok and "Call again with `table`" in said.text, said.text

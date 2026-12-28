@@ -3266,6 +3266,8 @@ export interface ImportedChart {
   presentation?: ChartPresentation
   chart_source?: ChartSourceRef
   origin_source?: PanelObject['originProject']
+  /** `overrides` 是原图自带的样式（Origin 导入），不是用户改的 */
+  from_origin?: boolean
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
@@ -3410,6 +3412,12 @@ function originAxisLegends({ model, binding }: PanelChartState) {
     if (owner && !result.has(owner)) result.set(owner, key)
   }
   return result
+}
+
+/** 预览补丁里哪些地址给的是原图自己读出来的值（其余是按用户修改算出来的） */
+export function originPreviewOriginals(err: unknown): { gid: string; prop: string }[] {
+  const list = err instanceof ApiError ? (err.body.params as { original?: unknown } | null)?.original : null
+  return Array.isArray(list) ? list.filter((p) => typeof p?.gid === 'string' && typeof p.prop === 'string') : []
 }
 
 export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: PanelChartState): {
@@ -8724,6 +8732,8 @@ export interface AiDataRoles {
   /** 纵轴刻度（`answers.y_scale`；模型在 `finish(plot.y_scale)` 里建议对数、或用户在依据行上改过）：趋势图此刻用的刻度；画出来的纵轴含 0 / 负数时回 `linear` 并带 `y_scale_note: 'nonpositive'` */
   y_scale?: 'log' | 'linear'
   y_scale_note?: 'nonpositive'
+  /** 备选一张画一列、排不下时：已画几列、共几个数值列 */
+  columns_left?: { shown: number; total: number }
   /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
   color?: string | null
   /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */

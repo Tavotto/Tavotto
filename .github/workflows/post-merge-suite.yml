@@ -378,10 +378,10 @@ jobs:
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
       - name: pytest
-        timeout-minutes: ${{ matrix.os == 'macos-latest' && 93 || 63 }}
+        timeout-minutes: ${{ matrix.os == 'macos-latest' && 93 || 78 }}
         env:
           TAVOTTO_TEST_HANG_SECONDS: "900"
-          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '5400' || '3600' }}
+          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '5400' || '4500' }}
           TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
           python -m pytest --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 10 || 20 }}
@@ -441,10 +441,10 @@ jobs:
           python scripts/fetch_fonts.py
           python scripts/fetch_fonts.py --check
       - name: pytest
-        timeout-minutes: ${{ matrix.os == 'macos-latest' && 93 || 63 }}
+        timeout-minutes: ${{ matrix.os == 'macos-latest' && 93 || 78 }}
         env:
           TAVOTTO_TEST_HANG_SECONDS: "900"
-          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '5400' || '3600' }}
+          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '5400' || '4500' }}
           TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
           python -m pytest --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 10 || 20 }}

@@ -1,3 +1,4 @@
+import { isEdited } from '@/lib/overrideCounts'
 import { useState } from 'react'
 import { Row } from '../../ui/Field'
 import { SummaryRow } from '../../ui/SummaryRow'
@@ -47,7 +48,7 @@ const lg = (key: string, values?: Record<string, unknown>) =>
 export function LegendSpacingCard({ panel, element }: { panel: PanelObject; element: ManifestElement }) {
   const w = useElementWriter(panel, element)
   const overridden = (prop: string) =>
-    panel.overrides.some((o) => o.gid === element.gid && o.prop === prop)
+    isEdited(panel, element.gid, prop)
   const props = LEGEND_SPACING_PROPS.filter((p) => w.has(p))
   const shown = props.filter((p) =>
     fieldVisible(element.role, p, { isOverridden: overridden, read: w.read }),

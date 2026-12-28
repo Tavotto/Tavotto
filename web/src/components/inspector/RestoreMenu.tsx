@@ -4,7 +4,7 @@ import { RotateCcw } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { t as translate } from '@/i18n'
 import { cn } from '@/lib/utils'
-import { overrideCounts } from '@/lib/overrideCounts'
+import { overrideCounts, sourceOverridesOf } from '@/lib/overrideCounts'
 import { resetOverrides, restoreElementEdits } from '@/store/actions'
 import type { PanelObject } from '@/types/document'
 import { Menu, MenuItem } from '../ui/Menu'
@@ -39,7 +39,7 @@ export function RestoreMenu({
 }) {
   useTranslation('inspector')
   if (count <= 0 && !isAdoptedPanel(panel)) return null
-  const counts = overrideCounts(panel.overrides, gid)
+  const counts = overrideCounts(panel.overrides, gid, sourceOverridesOf(panel))
 
   return (
     <Menu width={196} align="end" trigger={<ModifiedBadge count={count} />}>

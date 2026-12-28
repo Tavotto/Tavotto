@@ -154,7 +154,9 @@ def test_vocabularies_equal_the_source_constants():
     assert set(dft.PREPARE_REASONS) == set(ps.REASONS) and len(dft.PREPARE_REASONS) == len(
         ps.REASONS
     )
-    assert set(recipe_mod.NOTHING_REASONS) <= set(dft.REASONS)
+    assert set(recipe_mod.NOTHING_REASONS) - set(dft.WIRE_ALIASES) <= set(dft.REASONS)
+    assert set(dft.WIRE_ALIASES) <= set(recipe_mod.NOTHING_REASONS)
+    assert set(dft.WIRE_ALIASES.values()) <= set(dft.REASONS)
     assert set(ps.REASONS) <= set(dft.REASONS)
     assert set(ai_tasks.UNMET_REASON_CODES) <= set(dft.REASONS)
     assert len(set(dft.REASONS)) == len(dft.REASONS), "词表不许有重复项"

@@ -84,6 +84,10 @@ def test_archive_upgrades_literal_samples_without_retargeting_other_notes(projec
     assert reply.status_code == 409 and reply.get_json()["code"] == "origin_copy_annotation_layout"
     upgrade = reply.get_json()["params"]
     assert upgrade["chart"]["binding"]["legend"]
+    released = {
+        (p["gid"], p["prop"]) for p in old["patches"] if p["gid"] in upgrade["reset_annotations"]
+    }
+    assert released <= {(p["gid"], p["prop"]) for p in upgrade["original"]}
     preview = {
         **old,
         "chart": upgrade["chart"],
