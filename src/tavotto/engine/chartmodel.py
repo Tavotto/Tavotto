@@ -112,6 +112,7 @@ ERROR_CODES = (
     "chart_node_missing",  # 绑定的场景节点在当前场景里不存在
     "chart_data_invalid",  # 数据形状/缺失值不合法
     "chart_engine_mismatch",  # 计算环境身份与重放合同不一致
+    "chart_page_bands_too_tall",  # 页面文字的条带加起来没给绘图区留下高度
 )
 
 _ID_RE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
@@ -3511,6 +3512,94 @@ def _validate_text_runs(runs):
             raise ChartModelError("chart_model_invalid", "invalid page text run scale")
 
 
+# 这些页面文字的位置由别处决定，不能同时占页边条带。
+_PLACED_BY_OTHERS = frozenset(
+    (
+        "series_end",
+        "bar_value",
+        "cell_value",
+        "data_anchor",
+        "font_cell_edge",
+        "base_tick_clearance",
+    )
+)
+
+
+def reflow_page_bands(model, patches, legends=()):
+    """带 ``band`` 的页面文字改了字号或行数时，按新高度让出绘图区。
+
+    返回画图用的 ``(model, legends)``；没有条带或高度没变时两样都原样返回。上边的文字由页面上沿往下排，
+    下边的由下沿往上排；绘图区（所有坐标轴）的那一边随总高移动，图例跟着绘图区中心走。
+    用户自己摆过位置的覆盖项在画图时照常套用，压在这里算出的位置之上。
+    """
+    texts = model.get("texts", [])
+    banded = [i for i, item in enumerate(texts) if "band" in item]
+    if not banded:
+        return model, legends
+    edits = {(p["gid"], p["prop"]): p["value"] for p in patches}
+
+    def now(i):
+        item = texts[i]
+        size = edits.get((f"fig.texts_{i}", "fontsize"), item["fontsize"])
+        if type(size) not in (int, float) or not 0 < size < math.inf:
+            size = item["fontsize"]
+        words = edits.get((f"fig.texts_{i}", "text"), item["text"])
+        if not isinstance(words, str):
+            words = item["text"]
+        return size, words.count("\n")
+
+    placed, taken, moved = list(texts), {"top": 0.0, "bottom": 0.0}, False
+    # 离各自页边近的先排。
+    order = sorted(
+        banded, key=lambda i: texts[i]["y"] * (1 if texts[i]["band"]["edge"] == "top" else -1)
+    )
+    for i in order:
+        item, (size, breaks) = texts[i], now(i)
+        band, old_size = item["band"], item["fontsize"]
+        step = item.get("line_step", model.get("line_step", 1.2))
+        lines = (breaks * size - item["text"].count("\n") * old_size) * step
+        grown = band["em"] * (size - old_size) + lines
+        if band["edge"] == "top":
+            shift = taken["top"] + band["baseline_em"] * (size - old_size) + lines
+        else:  # 末行基线贴着条带下沿
+            shift = -taken["bottom"] + (band["baseline_em"] - band["em"]) * (size - old_size)
+        taken[band["edge"]] += grown
+        if shift:
+            placed[i] = {**item, "y": item["y"] + shift}
+        moved = moved or bool(shift or grown)
+    if not moved:
+        return model, legends
+    result = {**model, "texts": placed}
+    axes = model["axes"]
+    top = min(ax["rect"][1] for ax in axes)
+    bottom = max(ax["rect"][1] + ax["rect"][3] for ax in axes)
+    height = bottom - top - taken["top"] - taken["bottom"]
+    if height <= 0:
+        raise ChartModelError("chart_page_bands_too_tall", "no height left for the plot")
+    scale = height / (bottom - top)
+    new_top = top + taken["top"]
+    result["axes"] = [
+        {
+            **ax,
+            "rect": [
+                ax["rect"][0],
+                new_top + (ax["rect"][1] - top) * scale,
+                ax["rect"][2],
+                ax["rect"][3] * scale,
+            ],
+        }
+        for ax in axes
+    ]
+    shift = (taken["top"] - taken["bottom"]) / 2
+    legends = [
+        {**key, "rect": [key["rect"][0], key["rect"][1] + shift, *key["rect"][2:]]}
+        if "rect" in key
+        else key
+        for key in legends
+    ]
+    return result, legends
+
+
 def _validate_texts(model, axes_by_id):
     texts = model.get("texts", [])
     if not isinstance(texts, list):
@@ -3672,6 +3761,16 @@ def _validate_texts(model, axes_by_id):
             raise ChartModelError("chart_model_invalid", "invalid page text line step")
         if "runs" in item:
             _validate_text_runs(item["runs"])
+        if "band" in item:
+            band = item["band"]
+            _keys(band, chartfields.PAGE_BAND_KEYS, "page band")
+            if (
+                band.get("edge") not in chartfields.PAGE_BAND_EDGE_VALUES
+                or _finite(band.get("em"), "page band em") <= 0
+                or _finite(band.get("baseline_em"), "page band baseline") <= 0
+                or _PLACED_BY_OTHERS.intersection(item)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid page band")
 
     available_titles = {
         t["id"]

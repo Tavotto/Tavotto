@@ -234,6 +234,10 @@ def test_half_an_outline_cannot_be_written(tmp_path, gid, half):
     [
         (" + facet_wrap(~group)", "r_facet"),
         (" + coord_flip()", "r_coordinates"),
+        # a fixed aspect would move the plot sideways too when a title grows
+        (" + coord_fixed()", "r_fixed_aspect"),
+        (" + theme(aspect.ratio = 1)", "r_fixed_aspect"),
+        (' + theme(legend.key.size = unit(3, "cm"))', "r_legend_key_size"),
         (' + scale_fill_manual(values = c("red", "red"))', "r_shared_group_colour"),
         (' + scale_fill_discrete(breaks = c("treat", "ctrl"))', "r_legend_subset"),
         (" + theme_void()", "r_hidden_ticks"),
@@ -841,15 +845,108 @@ def test_a_rewritten_title_is_redrawn_by_r_and_opens_again(tmp_path, value):
     _ok(chartdoc.open_source(tmp_path / "copy.R", tmp_path / "again.json"))
 
 
+_TITLE_EDITS = {
+    "title larger": [(0, "fontsize", 24.0)],
+    "title smaller": [(0, "fontsize", 8.0)],
+    "title two lines": [(0, "text", "one\ntwo")],
+    "title emptied": [(0, "text", "")],
+    "title emptied and larger": [(0, "text", ""), (0, "fontsize", 24.0)],
+    "subtitle larger": [(1, "fontsize", 20.0)],
+    "subtitle smaller": [(1, "fontsize", 7.0)],
+    "subtitle three lines": [(1, "text", "a\nb\nc")],
+    "subtitle emptied": [(1, "text", "")],
+    "caption larger": [(2, "fontsize", 18.0)],
+    "caption smaller": [(2, "fontsize", 6.0)],
+    "caption two lines": [(2, "text", "a\nb")],
+    "caption emptied": [(2, "text", "")],
+    "title and subtitle": [(0, "fontsize", 22.0), (1, "text", "a\nb")],
+    "all three": [(0, "text", "x\ny"), (1, "fontsize", 16.0), (2, "text", "m\nn")],
+    "very large": [(0, "fontsize", 72.0), (2, "fontsize", 48.0)],
+}
+
+
+def _preview_copy_and_reopened_agree(folder, edits):
+    changes = [_title(*edit) for edit in edits]
+    _ok(chartdoc.edit(folder / "d.json", changes, folder / "e.json"))
+    preview = _previewed(folder, folder / "e.json")
+    written = _ok(chartdoc.write_copy(folder / "e.json", folder / "copy.R"))
+    assert written["notices"] == []
+    theirs = _redrawn(folder, folder / "copy.R")
+    assert chartdoc_r._compare(theirs, preview) == []
+    _ok(chartdoc.open_source(folder / "copy.R", folder / "again.json"))
+    assert chartdoc_r._compare(theirs, _previewed(folder, folder / "again.json")) == []
+
+
+@pytest.mark.parametrize("case", _TITLE_EDITS)
+def test_page_texts_make_room_in_the_preview_as_r_does(tmp_path, case):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
+    _preview_copy_and_reopened_agree(tmp_path, _TITLE_EDITS[case])
+
+
 @pytest.mark.parametrize(
-    ("prop", "value", "moved"),
-    [("fontsize", 20.0, True), ("text", "one\ntwo", True), ("color", "#CC2200", False)],
+    "edits",
+    [
+        [(0, "fontsize", 20.0)],
+        [(1, "fontsize", 8.0)],
+        [(0, "text", "one"), (1, "text", "s1\ns2\ns3")],
+    ],
 )
-def test_a_title_that_takes_more_room_is_written_and_said(tmp_path, prop, value, moved):
-    chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json")
-    _ok(chartdoc.edit(tmp_path / "d.json", [_title(0, prop, value)], tmp_path / "e.json"))
-    written = _ok(chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R"))
-    assert [n["code"] for n in written["notices"]] == (["r_layout_reflowed"] if moved else [])
+def test_texts_that_already_had_two_lines_make_room_too(tmp_path, edits):
+    extra = ' + labs(title = "one\\ntwo", subtitle = "s1\\ns2") + theme(plot.title = element_text('
+    extra += "margin = margin(8, 0, 12, 0), lineheight = 1.4, hjust = 0.5))"
+    _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+    _preview_copy_and_reopened_agree(tmp_path, edits)
+
+
+def test_a_title_put_back_leaves_the_picture_byte_for_byte(tmp_path):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
+    _ok(chartdoc.render(tmp_path / "d.json", tmp_path / "opened.svg"))
+    opened = (tmp_path / "opened.svg").read_bytes()
+    size = json.loads((tmp_path / "d.json").read_text("utf-8"))["chart"]["model"]["texts"][0]
+    for value, name in ((24.0, "e.json"), (size["fontsize"], "back.json")):
+        _ok(chartdoc.edit(tmp_path / "d.json", [_title(0, "fontsize", value)], tmp_path / name))
+    _ok(chartdoc.reset(tmp_path / "e.json", "fig.texts_0", tmp_path / "reset.json"))
+    for name in ("back.json", "reset.json"):
+        _ok(chartdoc.render(tmp_path / name, tmp_path / "now.svg"))
+        assert (tmp_path / "now.svg").read_bytes() == opened, name
+
+
+@pytest.mark.parametrize(
+    ("gid", "prop", "value"),
+    [
+        ("axes_0", "position", [0.15, 0.3, 0.6, 0.5]),
+        ("axes_0.legend", "loc_anchor", [0.5, 0.5]),
+    ],
+)
+def test_a_placement_by_the_user_stays_on_top_of_the_room_made(tmp_path, gid, prop, value):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
+    move = [dict(object=gid, prop=prop, value=value)]
+    _ok(chartdoc.edit(tmp_path / "d.json", move, tmp_path / "moved.json"))
+    moved = _previewed(tmp_path, tmp_path / "moved.json")
+    bigger = [_title(0, "fontsize", 24.0)]
+    _ok(chartdoc.edit(tmp_path / "moved.json", bigger, tmp_path / "both.json"))
+    both = _previewed(tmp_path, tmp_path / "both.json")
+    assert both == _previewed(tmp_path, tmp_path / "both.json") != moved
+    _ok(chartdoc.reset(tmp_path / "both.json", "fig.texts_0", tmp_path / "undone.json"))
+    assert _previewed(tmp_path, tmp_path / "undone.json") == moved
+
+
+def test_a_legend_taller_than_the_plot_is_said_while_editing(tmp_path):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
+    tall = [_title(0, "text", "\n".join("abcdefgh")), _title(1, "text", "\n".join("abcdefg"))]
+    edited = _ok(chartdoc.edit(tmp_path / "d.json", tall, tmp_path / "e.json"))
+    assert [n["code"] for n in edited["notices"]] == ["chart_legend_taller_than_plot"]
+    saved = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
+    assert (saved["ok"], saved["code"]) == (False, "r_copy_not_reopenable"), _said(saved)
+    assert not (tmp_path / "copy.R").exists()
+
+
+def test_texts_that_leave_no_room_for_the_plot_are_refused_by_name(tmp_path):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
+    edit = [_title(0, "fontsize", 400.0)]
+    refused = chartdoc.edit(tmp_path / "d.json", edit, tmp_path / "e.json")
+    assert (refused["ok"], refused["code"]) == (False, "chart_page_bands_too_tall"), refused
+    assert not (tmp_path / "e.json").exists()
 
 
 @pytest.mark.parametrize(
@@ -868,14 +965,14 @@ def test_a_copy_that_is_not_what_the_preview_shows_is_not_saved(tmp_path, monkey
     _ok(chartdoc.edit(tmp_path / "d.json", edit, tmp_path / "e.json"))
     real = chartdoc._check_copy
 
-    def spoiled(document, records, adapter, copied, home):
+    def spoiled(document, adapter, copied, home):
         lines = copied.read_text("utf-8").rstrip("\n").split("\n")
         if code == "r_copy_differs":
             lines = [wrong(line) for line in lines]
         else:
             lines[-1] = wrong("p <- p") + "\n" + lines[-1]
         copied.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return real(document, records, adapter, copied, home)
+        return real(document, adapter, copied, home)
 
     monkeypatch.setattr(chartdoc, "_check_copy", spoiled)
     got = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
@@ -946,11 +1043,11 @@ def test_a_change_the_fields_do_not_name_is_not_saved(tmp_path, monkeypatch, ext
     _ok(chartdoc.edit(tmp_path / "d.json", edit, tmp_path / "e.json"))
     real = chartdoc._check_copy
 
-    def spoiled(document, records, adapter, copied, home):
+    def spoiled(document, adapter, copied, home):
         lines = copied.read_text("utf-8").rstrip("\\n").split("\\n")
         lines.insert(-1, f"p <- p + {extra}")
         copied.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
-        return real(document, records, adapter, copied, home)
+        return real(document, adapter, copied, home)
 
     monkeypatch.setattr(chartdoc, "_check_copy", spoiled)
     got = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")

@@ -1905,6 +1905,22 @@ def _ternary_cases(binding):
         mutate(invalid)
         yield case("invalid-base-tick-" + name, invalid, "chart_model_invalid")
 
+    band = dict(edge="top", em=0.917, baseline_em=0.716)
+    for name, change, verdict in (
+        ("top", {}, "ok"),
+        ("bottom", dict(edge="bottom"), "ok"),
+        ("side", dict(edge="left"), "chart_model_invalid"),
+        ("flat", dict(em=0), "chart_model_invalid"),
+        ("endless", dict(baseline_em="1"), "chart_model_invalid"),
+        ("extra", dict(pad_pt=1), "chart_model_invalid"),
+    ):
+        banded = copy.deepcopy(base_ticks)
+        banded["texts"][1]["band"] = {**band, **change}
+        yield case("page-band-" + name, banded, verdict, cell_binding)
+    anchored = copy.deepcopy(base_ticks)
+    anchored["texts"][0]["band"] = band
+    yield case("page-band-on-placed-text", anchored, "chart_model_invalid")
+
     unlocated = copy.deepcopy(simplex)
     unlocated["dataset"]["columns"]["y1"] = [0, 0, 4]
     unlocated["data_digest"] = cm.digest_of(unlocated["dataset"])

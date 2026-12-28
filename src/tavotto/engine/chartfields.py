@@ -890,7 +890,13 @@ PAGE_TEXT_KEYS = (
     "cell_value",
     "bar_value",
     "data_anchor",
+    "band",
 )
+# 页面文字独占上 / 下页边的一条高度，绘图区随它让位。条带高 = em×字号 + (行数-1)×line_step×字号
+# （清空的文字仍占一行），首行基线在条带上沿下 baseline_em×字号；页边的固定留白不随文字改，故不记。
+# 两个常数按打开时的字体和字重量得：改字体或字重后不再适用（来源脚本目前只写得回文字、字号和颜色）。
+PAGE_BAND_KEYS = ("edge", "em", "baseline_em")
+PAGE_BAND_EDGE_VALUES = ("top", "bottom")
 FONT_CELL_ANCHOR_KEYS = ("axes", "x", "y")
 BASE_TICK_CLEARANCE_KEYS = ("axes", "unit_pt")
 WORKSHEET_VALUE_LABEL_KEYS = ("column", "row", "number_format")

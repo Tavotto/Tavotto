@@ -682,7 +682,7 @@ def _overlap(one: dict, other: dict, depth: float = 0.25) -> bool:
     return True
 
 
-def _apart(want: dict, got: dict, within: float = TOLERANCE_PT):
+def _apart(want: dict, got: dict):
     """How far two marks of one look are from each other; None when they are not one."""
     if want["kind"] != got["kind"]:
         return None
@@ -694,7 +694,7 @@ def _apart(want: dict, got: dict, within: float = TOLERANCE_PT):
         same = same and abs(want["size"] - got["size"]) <= 0.05
         same = same and abs((got["angle"] - want["angle"] + 180) % 360 - 180) <= 0.1
         off = max(abs(got["x"] - want["x"]), abs(got["y"] - want["y"]))
-        return off if same and off <= within else None
+        return off if same and off <= TOLERANCE_PT else None
     if want["paint"] != got["paint"]:
         return None
     off = max(abs(x - y) for x, y in zip(want["box"], got["box"]))
@@ -704,20 +704,17 @@ def _apart(want: dict, got: dict, within: float = TOLERANCE_PT):
         ends = not (want["corner"] or got["corner"]) and want["cap"] != got["cap"]
         if abs(across[0] - across[1]) > 0.1 or ends:
             return None
-    return off if off <= within else None
+    return off if off <= TOLERANCE_PT else None
 
 
-def _compare(theirs: list, mine: list, within: float = TOLERANCE_PT) -> list[dict]:
-    """Every mark against its counterpart, then the order of those that overlap.
-
-    With ``within`` unbounded only the looks are compared, wherever the marks are.
-    """
+def _compare(theirs: list, mine: list) -> list[dict]:
+    """Every mark against its counterpart, then the order of those that overlap."""
     taken, pairs, lost = set(), [], []
     for i, want in enumerate(theirs):
         near = [
             (off, j)
             for j, got in enumerate(mine)
-            if j not in taken and (off := _apart(want, got, within)) is not None
+            if j not in taken and (off := _apart(want, got)) is not None
         ]
         if not near:
             lost.append(want)
@@ -732,8 +729,6 @@ def _compare(theirs: list, mine: list, within: float = TOLERANCE_PT) -> list[dic
             what = sorted({f"{m['kind']} {m.get('text') or m['paint']}" for m in marks})
             wrong.append(_diff(name, count=len(marks), what=what[:5]))
     swapped = []
-    if within == math.inf:  # what overlaps depends on where things are
-        return wrong
     for n, (i, j) in enumerate(pairs):
         for k, m in pairs[n + 1 :]:
             one, other = theirs[i], theirs[k]
@@ -1054,7 +1049,7 @@ def build(facts: dict, source: str) -> dict:
             )
         )
 
-    targets, steps = {}, []
+    targets, steps, own_steps = {}, [], []
     texts, titled = [], []
     for title in facts["titles"]:
         cell = cells[title["name"]]
@@ -1071,7 +1066,10 @@ def build(facts: dict, source: str) -> dict:
         )
         titled += drawn_lines
         if len(drawn_lines) > 1:
-            steps.append(_line_step(drawn_lines))
+            own_steps.append(_line_step(drawn_lines))
+        # R's device spaces lines 1.2 font sizes apart, times the theme's line height
+        step = title["lineheight"] * 1.2
+        head = drawn_lines[0]["y"] - cell["y0"] - title["margin_top"]
         # A page text is placed by the baseline of its last line and reads no math.
         texts.append(
             dict(
@@ -1082,6 +1080,17 @@ def build(facts: dict, source: str) -> dict:
                 text=_plain(title["text"]),
                 fontsize=title["size"],
                 color=title["color"],
+                line_step=round(step, 4),
+                band=dict(
+                    edge="bottom" if title["name"] == "caption" else "top",
+                    # doubling a text of n lines also adds its n - 1 line steps
+                    em=round(
+                        (title["doubled"] - cell["y1"] + cell["y0"]) / title["size"]
+                        - (len(drawn_lines) - 1) * step,
+                        5,
+                    ),
+                    baseline_em=round(head / title["size"], 5),
+                ),
             )
         )
         if title["hjust"]:
@@ -1146,6 +1155,11 @@ def build(facts: dict, source: str) -> dict:
             )
         ]
         spacing = (pitch - cell_h) / size
+        # matplotlib: box = size * handle_height - 0.35 * size * (handle_height - 0.7)
+        handle = (cell_h / size - 0.245) / 0.65
+        # the chart model's own limits, said in terms of the legend R drew
+        _need(0 < handle <= 10, "r_legend_key_size")
+        _need(-1 <= spacing <= 10, "r_legend_spacing")
         legends.append(
             dict(
                 id="main",
@@ -1153,8 +1167,7 @@ def build(facts: dict, source: str) -> dict:
                 node="legend",
                 rect=[first["x"], first["y"], legend["x1"] - first["x"], pitch * len(rows)],
                 anchor="upper left",
-                # matplotlib: box = size * handle_height - 0.35 * size * (handle_height - 0.7)
-                handle_height=(cell_h / size - 0.245) / 0.65,
+                handle_height=handle,
                 title_align="left",
                 title_gap=spacing,
                 key_background=dict(
@@ -1200,6 +1213,10 @@ def build(facts: dict, source: str) -> dict:
     # A legend rebuild re-samples the series, so lay the legend out before any
     # single bar is painted: R's legend does not follow one painted bar.
     overrides.sort(key=lambda o: o["gid"] != "axes_0.legend")
+    # A page text carries its own line spacing; it speaks for the chart only when
+    # nothing else has two lines and the page texts agree.
+    if not steps and own_steps and max(own_steps) - min(own_steps) < 0.02:
+        steps = own_steps
     # one line spacing for the whole chart: every theme text has the same unless a script says so
     _need(not steps or max(steps) - min(steps) < 0.02, "r_line_spacing_mixed")
     return dict(
@@ -1590,13 +1607,9 @@ def _literal(value) -> str:
     return "NULL" if value is None else json.dumps(value, ensure_ascii=False)
 
 
-def picture_change(theirs: list, preview: bytes) -> str:
-    """How the preview differs from the marks R drew: "" not at all, "layout" when
-    only places and sizes differ, "look" when something else is painted."""
-    mine = display(preview.decode("utf-8"))
-    if not _compare(theirs, mine):
-        return ""
-    return "look" if _compare(theirs, mine, math.inf) else "layout"
+def picture_differs(theirs: list, preview: bytes) -> bool:
+    """Whether the preview shows something other than the marks R drew."""
+    return bool(_compare(theirs, display(preview.decode("utf-8"))))
 
 
 def write(document: dict, records: list[dict], out_path: Path) -> None:

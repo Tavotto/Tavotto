@@ -126,6 +126,16 @@ spans <- function(units, total, convert) {
 }
 xs <- spans(gt$widths, W, convertWidth)
 ys <- spans(gt$heights, H, convertHeight)
+# 字号翻倍后标题、副标题、图注那一格多高：条带高里随字号走的部分。要在出图的设备上量
+doubled <- list()
+for (name in c("title", "subtitle", "caption")) {
+  e <- el(paste0("plot.", name))
+  if (blank(e)) next
+  larger <- do.call(ggplot2::theme, setNames(list(ggplot2::element_text(size = 2 * prop(e, "size"))), paste0("plot.", name)))
+  larger <- ggplotGrob(p + larger)
+  row <- larger$layout$t[larger$layout$name == name]
+  if (length(row) == 1L) doubled[[name]] <- convertHeight(larger$heights[row], "bigpts", valueOnly = TRUE)
+}
 grid.newpage()
 grid.draw(gt)
 invisible(dev.off())
@@ -187,7 +197,9 @@ for (name in c("title", "subtitle", "caption")) {
   hjust <- prop(e, "hjust") %||% 0
   need(hjust %in% c(0, 0.5, 1), "r_title_align")
   titles[[length(titles) + 1L]] <- list(name = name, text = labels[[name]], size = prop(e, "size"),
-                                        color = hex(prop(e, "colour")), hjust = hjust)
+                                        color = hex(prop(e, "colour")), hjust = hjust,
+                                        doubled = doubled[[name]],
+                                        margin_top = bp(prop(e, "margin")[1L]), lineheight = prop(e, "lineheight"))
 }
 background <- el("panel.background")
 page <- el("plot.background")

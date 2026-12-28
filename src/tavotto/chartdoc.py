@@ -321,8 +321,10 @@ def _adapting(reason_code: str):
     try:
         yield
     except Exception as exc:
-        if getattr(exc, "reason_code", ""):
-            raise
+        from .engine import chartmodel
+
+        if getattr(exc, "reason_code", "") or isinstance(exc, chartmodel.ChartModelError):
+            raise  # already says what is wrong
         _log.exception("chart adapter failed: %s", reason_code)
         raise _Unexpected(reason_code) from exc
 
@@ -334,6 +336,10 @@ def _answer(action) -> dict:
     except Exception as exc:  # noqa: BLE001 —— 试验入口：任何失败都回原因，不许吞成成功
         if code := getattr(exc, "reason_code", ""):
             return {"ok": False, "reason": code, "code": code, "params": exc.params}
+        from .engine import chartmodel
+
+        if isinstance(exc, chartmodel.ChartModelError):
+            return {"ok": False, "reason": str(exc), "code": exc.code, "params": {}}
         return {"ok": False, "reason": f"{type(exc).__name__}: {exc}"}
     return {"ok": True, "reason": "", **extra}
 
@@ -466,12 +472,32 @@ def edit(doc_path, edits, doc_out) -> dict:
         document["overrides"] = [
             e for e in document["overrides"] if (e["gid"], e["prop"]) not in changed
         ] + [{"gid": gid, "prop": prop, "value": value} for (gid, prop), value in changed.items()]
+        notices = _layout_notices(document)
         _checked(document)
         records = _plan(document)
         _save(document, doc_out)
-        return {"records": [r for r in records if (r["object"], r["prop"]) in changed]}
+        records = [r for r in records if (r["object"], r["prop"]) in changed]
+        return {"records": records, "notices": notices}
 
-    return {"records": [], **_answer(action)}
+    return {"records": [], "notices": [], **_answer(action)}
+
+
+def _layout_notices(document: dict) -> list[dict]:
+    """页面文字让位后的版面里，编辑时就要告诉用户的事。让不出位置时直接按原因拒绝。"""
+    from .engine import chartmodel
+
+    chart = document["chart"]
+    model = chart["model"]
+    keys = chart["binding"].get("legend", ())
+    drawn, _ = chartmodel.reflow_page_bands(model, effective_overrides(document), keys)
+    if drawn is model:
+        return []
+    plot = min(axes["rect"][3] for axes in drawn["axes"])
+    # 图例的矩形只含各行，标题另占约一行。比绘图区还高时，存出的脚本再打开会对不上。
+    taller = any(
+        key["rect"][3] * (1 + 1 / len(key["entries"])) > plot for key in keys if "rect" in key
+    )
+    return [dict(code="chart_legend_taller_than_plot", params={})] if taller else []
 
 
 def reset(doc_path, object_id, doc_out) -> dict:
@@ -571,14 +597,8 @@ def _looks(document: dict) -> dict:
     return found
 
 
-def _check_copy(
-    document: dict, records: list[dict], adapter, copied: Path, home: str
-) -> list[dict]:
-    """副本要能重新打开，画出来和预览一致；返回值是写成了但要让用户知道的事。
-
-    样式逐项相同。只有改了标题类文字的内容或字号、标题区高度随之改变引起的平移和缩放
-    只说明、不拒绝；别的改动画出来位置不同，或画的东西不同，都不保存。
-    """
+def _check_copy(document: dict, adapter, copied: Path, home: str) -> None:
+    """副本要能重新打开，样式逐项相同，画出来和预览一致。"""
     try:
         parts = adapter.open_source(copied, engine_identity(), home)
     except Exception as exc:
@@ -596,15 +616,8 @@ def _check_copy(
     if differing:
         raise ChartDocError("副本和预览不一致", "r_copy_differs", fields=differing)
     preview = _draw(document, effective_overrides(document))[0]
-    change = adapter.picture_change(parts["source_marks"], preview)
-    if not change:
-        return []
-    resized = any(
-        r["object"].startswith("fig.texts_") and r["prop"] in ("text", "fontsize") for r in records
-    )
-    if change != "layout" or not resized:
+    if adapter.picture_differs(parts["source_marks"], preview):
         raise ChartDocError("副本画出来和预览不一致", "r_copy_differs", fields=[])
-    return [dict(code="r_layout_reflowed", params={})]
 
 
 def write_copy(doc_path, out_path) -> dict:
@@ -614,7 +627,6 @@ def write_copy(doc_path, out_path) -> dict:
     def action():
         document = _read(doc_path)
         _checked(document)
-        notices = []
         source, out = document["source"], Path(out_path)
         if _sha256(source["path"]) != source["sha256"]:
             raise ChartDocError("原文件在打开之后变过了")
@@ -633,12 +645,12 @@ def write_copy(doc_path, out_path) -> dict:
                     adapter.write(document, records, staged)
                     if source["kind"] == "r-script":
                         home = str(Path(source["path"]).parent)
-                        notices = _check_copy(document, records, adapter, staged, home)
+                        _check_copy(document, adapter, staged, home)
                 except ValueError as refused:
                     _say_which(records, refused)
                     raise
             os.replace(staged, out)
-        return {"notices": notices}
+        return {"notices": []}
 
     return {**_answer(action), "records": records}
 
