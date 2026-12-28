@@ -6,7 +6,7 @@
   算出的期望值逐字节相等——两边共用函数源码（`RUNTIME_FUNCTIONS` 被 `inspect.getsource` 内嵌），所以另外用 `statistics`
   这样的**独立实现**核数值本身（均值 / SD / 分位数 / t 临界值），不让「同一份错」两边一致地通过；
 * 「注入防线」量的是生成脚本的 **AST 标识符集合**（数据里的文字不许长成标识符 / 代码），不是源码子串；
-* 「不核」的层（误差线 / 误差带 / 箱 / 小提琴）单独列在 `fingerprint_coverage`，测试钉住它们没有被折算成已核。
+* 「不核」的层（误差带 / 箱 / 小提琴）单独列在 `fingerprint_coverage`，测试钉住它们没有被折算成已核。
 """
 
 from __future__ import annotations
@@ -826,7 +826,20 @@ def test_worker_draws_exactly_the_expected_data(case, worker_results):
     got = labelled(man)
     assert expected, f"{cid}：没有任何期望指纹（这张图的数据没法核）"
     for e in expected:
-        hits = got.get(e["label"])
+        if "errorbar_axes" in e:
+            # 与运行时实际写进 manifest 的容器身份、分面和两端坐标对拍。
+            import hashlib
+
+            key = "l1:" + hashlib.sha256(e["label"].encode("utf-8")).hexdigest()[:16]
+            hits = [
+                el["data_fingerprint"]
+                for el in man["elements"]
+                if el["role"] == "errorbar"
+                and el.get("identity") == key
+                and el["gid"].startswith(f"axes_{e['errorbar_axes']}.errorbar_")
+            ]
+        else:
+            hits = got.get(e["label"])
         assert hits is not None and len(hits) == 1, (cid, e["label"], sorted(got))
         assert hits[0].get("status") == "ok", (cid, e["label"])
         assert hits[0]["parts"][e["part"]] == e["digest"], (cid, e["label"])
@@ -870,11 +883,12 @@ def test_labels_in_a_figure_are_unique_among_data_artists(worker_results):
 def test_unchecked_layers_are_not_counted_as_verified():
     r = mk("x.csv", "comparison", ["box", ("errorbar", "mean_sd", Q)], ["v"], x="g")
     cov = T.fingerprint_coverage(r)
-    assert not cov.any_checked and not cov.raw_checked
+    assert cov.any_checked and not cov.raw_checked
     assert {c.mark: c.reason for c in cov.layers} == {
         "box": "matplotlib_derived",
-        "errorbar": "errorbar_has_no_label",
+        "errorbar": "",
     }
+    assert not T.fingerprint_coverage(mk("x.csv", "comparison", ["box"], ["v"], x="g")).any_checked
     assert not any(
         c.checked
         for c in T.fingerprint_coverage(

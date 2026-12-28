@@ -17,9 +17,8 @@
 
 **哪些层能核**（`engine/manifest.py::data_fingerprint` 的覆盖面 × `figureverify.data_matches_expected` 按 label 匹配）：
 manifest 给指纹的是 Line2D（`xy`）、Collection（`offsets` / `paths`）、柱组（`bars` = 底 + 高）、误差棒（`points` / `bars`），
-但验证器按**元素的 label 唯一匹配**，而 matplotlib 的 `fill_between`（PolyCollection）与误差棒容器在 manifest 里没有 label 字段。
-所以可核 = points / jitter（散点 offsets）、line / step（Line2D）、hline_summary、fit_line（Line2D）、bar（柱组）；
-不核 = errorbar、band、box、violin（见 `fingerprint_coverage`）——不折算成 verified，调用方如实报告。
+散点、线和柱组按 label 唯一匹配。模板画出的误差棒虽没有可编辑的 label，容器仍保存了初始 label 的身份摘要（ADR 0083）。
+将它与坐标区一起核对，逐条比两个端点；band、box、violin 仍不核（见 fingerprint_coverage），不折算成 verified。
 同一图元以不同 role 叠两层时 label 写成 `图元@role`（`_layer_tags`），保证整张图里每个可核层的 label 唯一。
 """
 
@@ -4537,13 +4536,18 @@ def _date_ticks(summary):
     return lines
 
 
+def _uses_endpoints(summary, recipe) -> bool:
+    """随访表的上下限给出的是坐标。生成脚本和验算误差棒采用同一判据。"""
+    return summary.sections == "followup" and recipe.err_cols == tuple(
+        y + " 95% CI" for y in recipe.y
+    )
+
+
 def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     is_xlsx = _is_xlsx(entry)
     x_is_date = entry.summary.per_column[recipe.x].kind == "date"
     lw = style["line_widths_pt"]
-    endpoints = entry.summary.sections == "followup" and recipe.err_cols == tuple(
-        y + " 95% CI" for y in recipe.y
-    )
+    endpoints = _uses_endpoints(entry.summary, recipe)
     followup = endpoints and recipe.facet == entry.summary.columns[1] and not recipe.group
     draw = _series_draw(recipe, entry.summary)
     validation = bool(draw and entry.summary.sections == "validation")
@@ -6151,7 +6155,7 @@ class Coverage:
 
 
 _UNCHECKED = {
-    "errorbar": "errorbar_has_no_label",  # 误差棒容器在 manifest 里没有 label，验证器按 label 匹配
+    "errorbar": "errorbar_has_no_label",  # 脚手架不承诺模板的容器身份，仍不可核
     "band": "fill_has_no_label",  # fill_between 的 PolyCollection 同上
     "box": "matplotlib_derived",  # 箱线由 matplotlib 的 bxp 拼成多条无 label 的线
     "violin": "fill_has_no_label",
@@ -6163,11 +6167,28 @@ _CHECKED_RAW = frozenset(
 )  # ecdf 的阶梯点就是排序后的全部原始值；构成图每一段的高就是表里的那一格
 
 
-def fingerprint_coverage(recipe: recipe_mod.FigureRecipe) -> Coverage:
+def fingerprint_coverage(
+    recipe: recipe_mod.FigureRecipe, *, expected: list[dict] | None = None
+) -> Coverage:
+    """只给配方时列出可核图层。已有作图数据时，还要确认误差棒确实有可核的端点。"""
     out = []
     raw = False
-    for i, layer in enumerate(recipe.layers):
+
+    def errors(index, tag):
+        reason = ""
+        if recipe.family not in ("comparison", "distribution", "trend"):
+            reason = _UNCHECKED["errorbar"]
+        elif expected is not None and not any(
+            "errorbar_axes" in e and e["label"].partition(" | ")[0] == tag for e in expected
+        ):
+            reason = "errorbar_no_segments"
+        return LayerCoverage(index, "errorbar", not reason, reason)
+
+    for i, (layer, tag) in enumerate(zip(recipe.layers, _layer_tags(recipe))):
         m = layer.mark
+        if m == "errorbar" and recipe.family != "interval":
+            out.append(errors(i, tag))
+            continue
         if (
             m in _UNCHECKED and recipe.family != "interval"
         ):  # 森林图的区间线是带 label 的折线，核得了
@@ -6183,8 +6204,8 @@ def fingerprint_coverage(recipe: recipe_mod.FigureRecipe) -> Coverage:
         ):
             raw = True
     if recipe.err is not None:
-        # 取自现成误差列的误差线不是配方里的一层，也没有 label、核不了：列在最后（与「均值 ± 误差」的误差线层同一个原因码），点 / 线那几层照核
-        out.append(LayerCoverage(len(recipe.layers), "errorbar", False, _UNCHECKED["errorbar"]))
+        # 取自现成误差列的误差线不是配方里的显式图层，单列在末尾。
+        out.append(errors(len(recipe.layers), "errorbar"))
     return Coverage(tuple(out), raw, any(c.checked for c in out))
 
 
@@ -6194,6 +6215,24 @@ def _entry(label: str, part: str, flat: list[float], shape: tuple[int, ...]) -> 
 
 def _interleave(xs, ys) -> list[float]:
     return [v for pair in zip(xs, ys) for v in pair]
+
+
+def _errorbar_entry(
+    label, axes, positions, centers, lower, upper, *, horizontal=False, xerr=None
+) -> dict:
+    """对齐 manifest 的 ErrorbarContainer.bars：每个点依次给出两端，每端是图上的 (x, y)。
+
+    matplotlib 接收上下两侧的宽度。要用同样的浮点加减还原端点，不能直接对原表的界限取指纹。
+    """
+    flat = []
+    # 分箱的 xerr 和 yerr 同属一个容器。manifest 按集合取线段，先取全部横段再取全部竖段。
+    if xerr is not None:
+        for x, y, left, right in zip(positions, centers, *xerr, strict=True):
+            flat.extend((x - left, y, x + right, y))
+    for x, y, low, high in zip(positions, centers, lower, upper, strict=True):
+        a, b = y - low, y + high
+        flat.extend((a, x, b, x) if horizontal else (x, a, x, b))
+    return {**_entry(label, "bars", flat, (len(flat) // 2, 2)), "errorbar_axes": axes}
 
 
 # --------------------------------------------------------------------------- 大表：缩减的参数、对账与判据（父进程）
@@ -6564,13 +6603,14 @@ def _expected_comparison(values, recipe) -> list[dict]:
         recipe.group,
         recipe.facet,
         recipe.order,
+        err=recipe.err,
         unit=recipe.unit,
         every_row=recipe.convention == "analytes",
     )
     ng = len(d["groups"])
     tags = _layer_tags(recipe)
     out = []
-    for p in d["panels"]:
+    for pi, p in enumerate(d["panels"]):
         for gi, g in enumerate(d["groups"]):
             raw = comparison_cells(d, p, g)
             means = comparison_unit_cells(d, p, g) if recipe.unit else raw
@@ -6588,6 +6628,10 @@ def _expected_comparison(values, recipe) -> list[dict]:
                     xs, ys = comparison_hlines(cells, gi, ng, s)
                     if ys:
                         out.append(_entry(lab, "xy", _interleave(xs, ys), (len(ys), 2)))
+                elif m == "errorbar":
+                    pos, centers, lower, upper = comparison_errors(cells, gi, ng, s)
+                    if pos:
+                        out.append(_errorbar_entry(lab, pi, pos, centers, lower, upper))
                 elif m == "bar":
                     _, heights = comparison_bars(cells, gi, ng, s)
                     if heights:
@@ -6599,6 +6643,26 @@ def _expected_comparison(values, recipe) -> list[dict]:
                                 (len(heights), 2),
                             )
                         )
+            if recipe.err is not None:
+                if recipe.convention == "qualified_errors":
+                    pos, centers, (lower, upper) = qualified_error_geometry(
+                        values.columns, values.rows, recipe.x, recipe.y[0], recipe.err, d["cats"]
+                    )
+                else:
+                    pos, centers, errs = comparison_error_points(d, p, g, gi, ng)
+                    lower = upper = errs
+                if pos:
+                    out.append(
+                        _errorbar_entry(
+                            make_label("errorbar", g, p),
+                            pi,
+                            pos,
+                            centers,
+                            lower,
+                            upper,
+                            horizontal=recipe.orient == "h",
+                        )
+                    )
     # 排序点图的第 2、3 个数值列（同一行多个颜色的点）：脚本里是 `rank_more_cells` 之后逐列一次 `ax.scatter`，label 是 `make_label('points', 列名)`
     if len(recipe.y) > 1:
         for k, cells_k in enumerate(
@@ -6706,6 +6770,7 @@ def _expected_distribution_x(values, recipe) -> list[dict]:
 
 def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
     x_is_date = values.per_column[recipe.x].kind == "date"
+    endpoints = _uses_endpoints(values, recipe)
     d = trend_data(
         values.columns,
         values.rows,
@@ -6715,6 +6780,8 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
         recipe.facet,
         recipe.unit,
         x_is_date,
+        err=recipe.err,
+        endpoints=endpoints,
         by_row=recipe.order == "by_row",
         negate=recipe.convention == "nyquist_negated",
         base=(recipe.y[1], 3) if recipe.peak_fit == "relative" else None,
@@ -6722,9 +6789,10 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
     draw = _series_draw(recipe, values)
     tags = _layer_tags(recipe)
     out = []
-    for p in d["panels"]:
+    for pi, p in enumerate(d["panels"]):
         for g in d["groups"]:
-            for y in recipe.y:
+            for yi, y in enumerate(recipe.y):
+                axes = recipe.panels[yi] if recipe.panels else pi
                 ytag = y if len(recipe.y) > 1 else ""
                 pool = trend_pool(d, p, g, y)
                 means = trend_unit_pool(d, p, g, y) if recipe.unit else pool
@@ -6778,10 +6846,32 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
                                         y,
                                     )
                                 )
+                    elif m == "errorbar":
+                        ex, ec, elow, ehigh = error_xy(*trend_centers(means, s))
+                        if ex:
+                            out.append(_errorbar_entry(lab, axes, ex, ec, elow, ehigh))
                     elif m == "hline_summary":
                         seg = hline_segment(means, s)
                         if seg:
                             out.append(_entry(lab, "xy", _interleave(*seg), (len(seg[0]), 2)))
+                if recipe.convention == "binned_errors":
+                    ex, ey, dx, dy = bin_error_geometry(
+                        values.columns, values.rows, recipe.x, y, recipe.err
+                    )
+                    out.append(
+                        _errorbar_entry(
+                            make_label("errorbar", g, p, ytag), axes, ex, ey, *dy, xerr=dx
+                        )
+                    )
+                elif recipe.err is not None:
+                    ex, ey, ee = trend_error_points(d, p, g, y)
+                    if ex:
+                        lo, hi = ee if endpoints else (ee, ee)
+                        out.append(
+                            _errorbar_entry(
+                                make_label("errorbar", g, p, ytag), axes, ex, ey, lo, hi
+                            )
+                        )
         if recipe.convention == "unit_diagonal":
             out.append(
                 _entry(

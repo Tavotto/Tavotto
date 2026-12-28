@@ -61,3 +61,7 @@ order: 60
   来源顺序一律用 `app_update::update_order()`，测试版只有 GitHub。**查更新 / 装 / 取说明的命令不许直接用 `detect_order()`**，
   它现在只回答「本机在不在大陆」。收包时除版本外还核应用身份（`update_package::Identity`，与
   `make_updater_manifest.py::packaged_version` 同一判据）：两版共用一把签名钥匙，互相的真包也要拒收。
+- **差异包（ADR 0258，默认关闭、分期实施）**：`scripts/make_update_delta.py` 是唯一的生成处，产出后当场还原并与新树整棵比对，
+  不一致就不产出。差异包只是省流量的捷径：客户端任何一步不对都静默改下整包，不许让它挡住更新。
+  Windows 安装目录默认同时是用户数据目录，只许换 `sidecar\Tavotto` 与主程序，不许整个换安装目录。
+  看护：`tests/test_make_update_delta.py`。

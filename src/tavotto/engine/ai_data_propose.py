@@ -1675,7 +1675,14 @@ def _render_candidates(
         if p.bad:
             return p.recipe, None, p.bad, None, False, False
         reason, png, fb, gaps = _render_planned(sdir, p.stem, p.n, p.expected, pin)
-        return p.recipe, tpl.fingerprint_coverage(p.recipe).to_dict(), reason, png, fb, gaps
+        return (
+            p.recipe,
+            tpl.fingerprint_coverage(p.recipe, expected=p.expected).to_dict(),
+            reason,
+            png,
+            fb,
+            gaps,
+        )
 
     with ThreadPoolExecutor(max_workers=MAX_PARALLEL) as ex:
         return list(ex.map(work, plan))
@@ -3114,7 +3121,11 @@ def _propose(
         if auto:
             plan = _plan_candidates(sdir, chosen, values, [c.recipe for c in res.items], style)
             for cand, p in zip(res.items, plan, strict=True):
-                cov = None if p.bad else tpl.fingerprint_coverage(p.recipe).to_dict()
+                cov = (
+                    None
+                    if p.bad
+                    else tpl.fingerprint_coverage(p.recipe, expected=p.expected).to_dict()
+                )
                 ready.append((cand, cov, p.bad, None, p, False))
         else:
             rendered = _render_candidates(

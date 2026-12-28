@@ -57,7 +57,7 @@ v1（ADR 0138 Phase 5）只读**一个 CSV**，只会折线 / 柱两种图，列
 脚本与公共模块都只新建、永不覆盖；公共模块已存在且字节相同 → 复用；存在但字节不同 → 按损坏报错、不覆盖；老脚本继续 import 它们当时的那一版，新旧版本的公共模块并存。
 脚本不改 `sys.path`：safe worker 与 native bridge 都把脚本目录放在 `sys.path[0]`。静态扫描（`discover` / `projscan`）不会把公共模块当成一张图（没有存图调用、没有 `main`），
 前缀 `tavotto_plot_` 在 `discover.SKIP_PREFIXES` 里（与 `paper_style` 同类）：脚本清单把它标成 `infrastructure`，不当成「没出图的脚本」。
-期望指纹只对父进程**能逐字节算准**、并且验证器**能按 label 匹配**的层声明：散点、Line2D、柱组可核；误差线、误差带、箱、小提琴不核（manifest 里没有 label 字段 / 由 matplotlib 拼成），
+父进程只为能逐字节算出预期值且能唯一识别的图层声明指纹。散点、Line2D、柱组按标签匹配，比较图、分布图和趋势图的误差棒按坐标区与容器身份匹配。误差带、箱、小提琴不核对。
 `fingerprint_coverage` 如实列出，没有可核层就报告「这张图的数据没法核」，绝不折算成 verified。图上的诚实：不画星号与 P 值；**图里不写任何脚注**（见下「图里不写脚注」；各格 n 不同时 n 仍写在刻度标签里，那是坐标轴文字），
 柱的轴含 0，不画星号与 P 值，抖动是确定性的。样式数字来自出版规范 profile，分类色用公开的 Okabe–Ito 色盲安全色板。
 
@@ -532,7 +532,7 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 5. **响应**：`error` 报 `sd` / `sem` / `ci95` / `unknown`；多 `error_source`（`column` 取自现成误差列 / `computed` 用重复值算的）、`error_column`、`error_stated: true`（种类是**列名自己说的**——不是 `unknown`、不是用户点的；界面据此写「取自列名」而不是「需要你确认」）。`error_confirmed` 语义不变：只有用户发了 `answers.error` 才是 true。`facts` 数的是画进去的行；误差格缺失的行是画了的、不算没画（`unplotted_rows` 不变）。
 6. **算出来的误差线 n < 2**（同一批审计里的另一条，只给事实）：均值 ± 误差的 `errorbar` / `band` 层里，只有一个值的位置没有误差线 / 带——每个这样的备选多 `error_missing_for: [标签…]`（比较类是类别 / 分组 / 分面，趋势类是横轴取值；用的是脚本画图的同一批函数；至多 50 个；空则没有这一项）。不写文案、不改界面。
 
-**核什么、不核什么**：点与线两层照旧按 label 对指纹（`expected_fingerprints` 与没有 `err` 的同一份配方逐项相同）；取自误差列的误差线与现有的误差线层一样**没有 label、核不了**——`fingerprint_coverage` 在最后多列一条 `{mark: errorbar, checked: false, reason: errorbar_has_no_label}`（序号在配方的层之后）。所以提交后 `data_check` 是 `verified` 的含义是「点与线对上了数据」，不含误差线的数；误差线的数由 `tests/test_ai_data_err_column.py` 里真执行脚本、量 `Axes.errorbar` 收到的 `yerr` 来保证。
+**核什么、不核什么**（2026-12-28 修订提案）点与线两层照旧按 label 核对。取自误差列的误差棒单列在配方图层之后，覆盖范围按实际可绘制的线段报告。关于核对端点的范围和限制，见下文。
 
 **新增的闭集**：配方 `err` / `err_kind`（`ERR_KINDS`）；备选码 `line_err` / `points_err`；拒绝码 `summarised_not_raw` / `error_values_negative` / `error_cells_not_unique`（`REJECTIONS`，前端 `errors:backend.<码>` 文案由前端那一步补）；响应键 `error_source` / `error_column` / `error_stated` / `error_missing_for`。
 
@@ -543,6 +543,18 @@ P03B 与 H01 的第一名仍不对：标准答案要 `scatter_identity`（等比
 - 类别轴那一列：没有分组列、没有有序横轴时取「每格都不同的那一个文字列」，**名字像编号的列（`sample` / `id`）也算**——已汇总的表里它就是每一行的名字；没有误差列的表不受影响（仍不把它当类别轴）。这一列在响应的列角色里如实报成 `group`（右栏「分组」一行显示它），误差列不再列为横轴的备选（右栏不出现「横轴 / 不要横轴」一行）。
 - 界面（`CandidateStage` / `DataPanel` / `lib/dataBasis.ts`）：两种画法的名字「点 + 误差线」「点 + 折线 + 误差线」；说明句不重复列名，列名只在依据句里（「依据：按表里的 N 行绘制，每行一个点；误差线取自「列」列」）；算出来的误差线缺位置时依据句末接「N 处只有 1 个数值，算不出误差线 / 误差带」，只有一处时直接点名，多处的位置在该行的 `title` 里；「误差线」一行——列名自己说明了种类的不进「需要你确认」，`unknown` 的进并显示「还不确定」。文案由用户 2026-11-25 过目同意（「这些文案都可以」）。
 - 推荐考卷（`tests/support/data_figure_recommend.py`、`recommend_cases.json`）：写考卷时这种画法还没实现，记作 `missing` 的占位码 `errorbar_from_columns`；实现后按族落成 `points_err`（比较）与 `line_err`（趋势）两个 `coded` 码，三条用例（RC-P06A / RC-P12A / RC-H05）的 `acceptable_top` 相应从占位码换成这两个码——标准答案的含义（用表里现成的误差列画误差线）没变。规则第一名落在标准答案里：25 / 41 → 28 / 41。
+
+### 修订提案（2026-12-28）核对数据图中每条误差棒的两个端点
+
+此前，数据图模板根据点和线的标签在工作进程的图元清单里找对应数据。误差棒容器没有普通的标签字段，中心值没变而误差宽度配错也能通过核验。这一修订更新上文「核什么、不核什么」中有关误差棒的部分。
+
+1. 在比较图、分布图和趋势图模板中，根据配方及当前读数逐条计算应画的误差线段。沿用图中实际坐标、图层顺序、各组位置、误差列归属和个体汇总口径。水平误差棒交换两个坐标。带限定项的测量分别取所选来源的上下偏差。分箱图将所有横向分箱边界和所有纵向偏差按图元清单中的顺序合在同一个容器中核对。缺失误差不补零，实际给出的零保留两端。没有任何可绘线段的图层标记为 `errorbar_no_segments`。
+2. 父进程在工作进程返回的清单里按坐标区和显式容器身份（ADR 0083）匹配。容器序号可以变化，每个容器只用一次。核对数据指纹里 `bars` 的形状和逐端点坐标摘要。预期有误差棒时，缺失、重复、额外容器或指纹不符都不能判作相符。没有测到指纹则记录为无法核验。新增核验项的标识不带分组原文。
+3. 不改变选型、绘图脚本、数据传输或样式。核验只能发现预期值与实图的不一致，不能证明误差列选得对或统计量定义正确。独立手算和真实图元测试仍然需要。尚不覆盖误差带、箱线、小提琴、误差帽的外观及其他图表脚手架的容器。
+
+[故障注入对照](../acceptance/data-figure-errorbars.png)据 [Organ geometry channels reproductive cell fate in the Arabidopsis ovule primordium](https://doi.org/10.7554/eLife.66031) 图 2C 源数据重绘（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）。同一份原表的 5 个均值不变，仅在临时脚本里故意反转 SD 的对应顺序。旧核验通过，新的核验拒绝这张有 8 个端点错误的图。正常脚本在两版上绘图相同。
+
+回归测试见 `tests/test_ai_data_errorbar_verification.py`、`tests/test_ai_data_err_column.py`、`tests/test_ai_data_error_oracle.py`。
 
 ## 修订（2026-11-25，用户决定）：「读懂数据」用哪个 AI，可以选、可以关（`ai_data_aichoice`、`GET|POST /api/ai/data-understanding`）
 
@@ -1578,7 +1590,7 @@ LC-09（三对应力／应变列）6 次 + 3 次一次没套上：模型把 stra
 1. 从前只画一个系列。现在恰好一列文字（每行一个类别）、其余列恰好分成 2–6 个系列与它们各自的误差列时，首选并排的点 + 误差棒，全部非负时另给并排的柱。
 2. **误差种类要写明且相同**：混着 SD 与 SEM、或只写「误差」的表照旧，不放在一张图上比。单位不同、缺格、类别重复、误差为负也照旧。
 3. 实现复用「把列当分组」：`adf.apply_stack(..., errs=)` 转长表时把各系列的误差并成一列 `error`。这个名字是内部的，响应里逐列报真实列名（`error_columns`），行数按原表报。
-4. 右栏只选一个系列时回到单系列的画法。误差棒本身仍不逐点核对（容器没有 label），值照核。
+4. 右栏只选一个系列时回到单系列的画法。每个系列各自核对中心值和可绘制的误差棒端点。
 
 ## 修订（2026-12-23）：分峰拟合的表画成分峰图（`peak_fit_columns`、`FigureRecipe.peak_fit`）
 

@@ -691,7 +691,7 @@ def prepare_v2(root: Path, sel: Selection) -> PreparedV2:
         script=rendered.script,
         module=module_bytes,
         expected=expected,
-        coverage=ai_data_template.fingerprint_coverage(sel.recipe),
+        coverage=ai_data_template.fingerprint_coverage(sel.recipe, expected=expected),
         not_plotted=unplotted_rows(values, sel.recipe),
         cell_stats=ai_data_propose.cell_stats(values, sel.recipe),
     )
@@ -759,6 +759,7 @@ def _prepare_merged(root: Path, sel: Selection) -> PreparedV2:
         style=sel.style,
         fits=ai_data_template.fit_report(values, sel.recipe),
     )
+    expected = ai_data_template.expected_fingerprints(values, sel.recipe)
     return PreparedV2(
         selection=sel,
         values=values,
@@ -766,8 +767,8 @@ def _prepare_merged(root: Path, sel: Selection) -> PreparedV2:
         placement=pl,
         script=rendered.script,
         module=module_bytes,
-        expected=ai_data_template.expected_fingerprints(values, sel.recipe),
-        coverage=ai_data_template.fingerprint_coverage(sel.recipe),
+        expected=expected,
+        coverage=ai_data_template.fingerprint_coverage(sel.recipe, expected=expected),
         not_plotted=unplotted_rows(values, sel.recipe),
         cell_stats=ai_data_propose.cell_stats(values, sel.recipe),
         source_refs=refs,
@@ -984,7 +985,7 @@ class DataFigureV2Adapter:
             return out + [_render(st, FAILED, "stem_not_rendered", stems=sorted(mans))]
         out.append(_render(st, VERIFIED, None, stem=pl.stem))
         if not prep.coverage.any_checked or not prep.expected:
-            # 没有任何一层能逐字节核对（只有误差线 / 箱 / 小提琴这类）：如实写「数据没法核」，绝不写成 verified
+            # 没有任何一层能逐字节核对（只有误差带 / 箱 / 小提琴这类）：如实写「数据没法核」，绝不写成 verified
             return out + [_data_check(st, "none", layers=prep.coverage.to_dict()["layers"])]
         return (
             out
