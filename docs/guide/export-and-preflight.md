@@ -14,6 +14,21 @@ export a single figure that has a script, at its original size; the canvas
 composition and script-less figures cannot produce EPS, and Tavotto says so instead
 of wrapping a bitmap in PostScript.
 
+**To rerun an arranged Python figure**, export that individual figure and select
+the edited Python script. Run the new `_edited.py` with the original data and
+dependencies available. If the script saves to `Path(__file__).with_suffix(".pdf")`,
+look for the matching `_edited.pdf`. The script needs to set a font that can display Chinese
+text itself; otherwise Chinese text may appear as empty boxes when run outside
+Tavotto. A script with a fixed output name still
+writes to that name. Run it in a separate folder to keep previous output files.
+
+Tavotto can write the figure size and subplot positions together. Check the
+export summary for changes that remain in the project. These can include a
+partly repositioned grid with automatic spacing, a colorbar positioned by a
+second locator or a change to the ends of a colorbar. Existing colorbar
+extensions can stay in place. Each script draws its own figure. Export the
+canvas as a PDF for the complete page containing several scripts.
+
 Before anything is written, Tavotto checks the figure against a publication profile
 and tells you what a reviewer would have told you three weeks later:
 

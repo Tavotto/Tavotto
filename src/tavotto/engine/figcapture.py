@@ -992,6 +992,8 @@ def install_agg_unhinted_glyph_fallback(backend_agg) -> None:
 #: 每次执行的观察预算，独立于旧的逐 stem 调用表。超限必须说历史不完整，
 #: 不能把「最后一条留下的记录」当成「磁盘上最后一次保存」。不保留 Figure 强引用。
 MAX_SAVEFIG_OBSERVATIONS = 128
+#: 认图用的路径记录上限；超出就当作记不全（`script_targets` 回 None）。
+MAX_SAVEFIG_TARGETS = 2000
 MAX_SAVEFIG_OBSERVATION_BYTES = 8192
 
 #: 根 Figure 上挂图幅（frame，ADR 0098）四边外伸的属性名。唯一的写入方是
@@ -2533,6 +2535,10 @@ def source_artifact_from_file(
     )
 
 
+#: 取路径名没有副作用的几种类型
+_PLAIN_PATHS = (str, bytes, pathlib.PosixPath, pathlib.WindowsPath)
+
+
 def savefig_targets_path(fname) -> bool:
     """`savefig(fname)` 写的是不是一个**路径**（而不是 BytesIO / 脚本自己打开的文件对象）。
 
@@ -2754,7 +2760,8 @@ def savefig_call(fname, kwargs: dict) -> dict:
     bbox = _pick("bbox_inches", "savefig.bbox")
     if bbox is not None and not isinstance(bbox, str):
         try:
-            bbox = [round(float(v), 6) for v in bbox.extents]
+            # 这份记录会用来还原裁切，不是显示值。反复运行导出的脚本也要保留同一个框。
+            bbox = [float(v) for v in bbox.extents]
         except (AttributeError, TypeError, ValueError):
             bbox = str(bbox)
     extra = kwargs.get("bbox_extra_artists")
@@ -4807,6 +4814,38 @@ class SavefigObservations:
         #: 记录下标 -> 保存完成那一刻的事实（时刻、字节数、mtime）。**不进 `report()`**：
         #: 观察报告的形状是既有合同，这是 P08a 给「只读原件」做核对用的内部旁证。
         self._saved_facts: dict[int, dict] = {}
+        #: 每次路径保存的 (图的弱引用, 调用方给的路径, 当时解出的绝对路径)。给「导出修改后的脚本」认图用（ADR 0171）。
+        #: 同样不进 `report()`：根外的绝对路径只进用户自己那份脚本。
+        self._targets: list[tuple] = []
+        self._targets_complete = True
+
+    def script_targets(self, fig, script_dir, cwd, project_root) -> dict | None:
+        """这张图存去了哪些文件、别的图又存去了哪些（ADR 0171）。记不全回 None，不猜。
+
+        项目内的写成相对脚本目录；沙盒 cwd 下的相对存盘原样相对；其余保留绝对路径。只要有一个目的地
+        两张图都写过，`own` 就整个留空：独立运行时分不出那个文件该是哪一张，导出时列为未写入。
+        """
+        if not self._targets_complete:
+            return None
+        base, sandbox, project = (os.path.realpath(p) for p in (script_dir, cwd, project_root))
+
+        def inside(path, root) -> bool:
+            try:
+                return os.path.commonpath((path, root)) == root
+            except ValueError:  # Windows 不同盘符
+                return False
+
+        own, others = set(), set()
+        for ref, raw, absolute in self._targets:
+            path = os.path.realpath(absolute)
+            if inside(path, base) or inside(path, project):
+                name = os.path.relpath(path, base)
+            elif not os.path.isabs(raw) or inside(path, sandbox):
+                name = os.path.relpath(path, sandbox)
+            else:
+                name = path
+            (own if ref() is fig else others).add(name.replace(os.sep, "/"))
+        return {"own": [] if own & others else sorted(own), "others": sorted(others)}
 
     def record(self, fig, fname, stem, call, *, explicit_format=False, backend=None):
         """返回待完成记录的下标。失败只标不完整，不改变原 savefig 的返回 / 异常。
@@ -4818,6 +4857,16 @@ class SavefigObservations:
             return self._record_pdf_page(fig, fname, call)
         if not savefig_targets_path(fname):
             return None
+        try:
+            # 与 `_destination` 同一条：自定义 PathLike 的 __fspath__ 可能有副作用，观察器不调用它。
+            # 不知道这次存去了哪里，就当整份记不全。
+            if len(self._targets) >= MAX_SAVEFIG_TARGETS or type(fname) not in _PLAIN_PATHS:
+                self._targets_complete = False
+            else:
+                raw = os.fsdecode(fname)
+                self._targets.append((weakref.ref(fig), raw, os.path.abspath(raw)))
+        except Exception:  # noqa: BLE001 - 认不出的路径：整份记录作废，不影响这次保存
+            self._targets_complete = False
         self._observed_count += 1
         if self._observed_count > MAX_SAVEFIG_OBSERVATIONS:
             self._complete = False
@@ -4977,7 +5026,7 @@ class SavefigObservations:
     def _destination(self, fname, call, explicit_format):
         unknown = {"scope": "unresolved", "path": None}
         # 自定义 PathLike 的 __fspath__ 可能有副作用；观察器不多调用它一次。
-        if type(fname) not in (str, bytes, pathlib.PosixPath, pathlib.WindowsPath):
+        if type(fname) not in _PLAIN_PATHS:
             if not explicit_format:
                 call["format"] = None
             return unknown
