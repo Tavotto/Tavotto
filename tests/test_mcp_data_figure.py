@@ -66,6 +66,7 @@ def _env(tmp_path, monkeypatch, gate):
     (tmp_path / "work").mkdir()
     bridge.reset_root_authority()
     ai_data_figure.reset_neutral_numbers()
+    monkeypatch.setattr(ai_data_figure.secrets, "randbelow", lambda _n: 0)
     yield
     P.reset_for_tests()
     bridge.shutdown_all()

@@ -3938,29 +3938,9 @@ def shown_names(names) -> dict[str, str]:
 #: 占位编号：`样式 → {本机原文: 编号}`。进程内一个原文一个号、不同原文不同号，几张表、几轮对话之间不撞不变
 _ORDINALS: dict[str, dict[str, int]] = {}
 _ORDINALS_LOCK = threading.Lock()
-#: 本进程手里还没发出去的号。号按段从数据目录里认领、重启也不再发第二次：外部 AI 客户端的对话比进程活得久，
-#: 它拿重启前的号点列时只会对不上（让它重新读表），不会指到别的列。号只是发放次序，与原文无关
-_numbers = iter(())
-NUMBER_BLOCK = 100
-
-
-def _claim_numbers() -> range:
-    """认领一段没发过的号：数据目录里每段一个空文件，独占创建（跨进程也不重）。写不了就取一段随机的大号。"""
-    from . import config
-
-    try:
-        folder = config.data_dir() / "data-figure-names"
-        folder.mkdir(parents=True, exist_ok=True)
-        block = max((int(p.name) for p in folder.iterdir() if p.name.isdigit()), default=-1) + 1
-        while True:
-            try:
-                (folder / str(block)).touch(exist_ok=False)
-                break
-            except FileExistsError:
-                block += 1
-    except OSError:
-        block = 10**6 + secrets.randbelow(10**6)
-    return range(block * NUMBER_BLOCK + 1, (block + 1) * NUMBER_BLOCK + 1)
+#: 本进程的下一个号。起点随机（第一次取号时定）：外部 AI 客户端的对话比进程活得久，它拿重启前的号点列时
+#: 对不上（让它重新读表），不会指到别的列。号只是发放次序，与原文无关
+_numbers: itertools.count | None = None
 
 
 def reset_neutral_numbers() -> None:
@@ -3968,7 +3948,7 @@ def reset_neutral_numbers() -> None:
     global _numbers
     with _ORDINALS_LOCK:
         _ORDINALS.clear()
-        _numbers = iter(())
+        _numbers = None
 
 
 def _placeholder(template: str, real: str, taken: str) -> str:
@@ -3978,9 +3958,9 @@ def _placeholder(template: str, real: str, taken: str) -> str:
         seen = _ORDINALS.setdefault(template, {})
         k = seen.get(real)
         while k is None or template.format(k) in taken:
-            k = next(_numbers, None)
-            if k is None:
-                _numbers = iter(_claim_numbers())
+            if _numbers is None:
+                _numbers = itertools.count(secrets.randbelow(10**6) * 1000 + 1)
+            k = next(_numbers)
         seen[real] = k
         return template.format(k)
 

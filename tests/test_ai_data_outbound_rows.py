@@ -49,6 +49,7 @@ def _isolated(tmp_path, monkeypatch):
     chat.SESSIONS.background = False
     prop.reset_for_tests()
     adf.reset_neutral_numbers()
+    monkeypatch.setattr(adf.secrets, "randbelow", lambda _n: 0)  # 编号从 1 起，用例才稳定
     yield
     chat.SESSIONS.reset_for_tests()
     prop.reset_for_tests()
@@ -453,7 +454,7 @@ def test_the_panel_names_the_column_the_user_knows_when_two_tables_look_alike(tm
     assert adf.rename_text("row 1, row 12", {"row 1": "A"}) == "A, row 12"
 
 
-def test_a_placeholder_from_before_a_restart_is_never_another_column(tmp_path):
+def test_a_placeholder_from_before_a_restart_is_never_another_column(tmp_path, monkeypatch):
     root = tmp_path / "proj"
     root.mkdir()
     _two_binned_tables(root)
@@ -465,6 +466,7 @@ def test_a_placeholder_from_before_a_restart_is_never_another_column(tmp_path):
     before = names("a.xlsx")
     assert before
     adf.reset_neutral_numbers()  # 重启：进程里的登记清空
+    monkeypatch.setattr(adf.secrets, "randbelow", lambda _n: 7)  # 新进程抽到另一个起点
     prop.reset_for_tests()
     after = names("b.xlsx") | names("a.xlsx")  # 换个读表顺序
     assert after and not before & after
@@ -473,15 +475,6 @@ def test_a_placeholder_from_before_a_restart_is_never_another_column(tmp_path):
         with pytest.raises(prop.ProposeError) as hit:
             svc.propose(root, folder=None, table="a.xlsx", render="lazy", understand=False, **args)
         assert hit.value.detail == prop.NAMES_UNRESOLVED
-
-
-def test_numbers_survive_a_data_folder_that_cannot_be_written(tmp_path, monkeypatch):
-    blocked = tmp_path / "blocked"
-    blocked.write_text("", encoding="utf-8")
-    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(blocked))
-    adf.reset_neutral_numbers()
-    cells = adf.derived_neutral("treatment_rows", ["g"], [["a = 2"], ["a = 4"]])[1]
-    assert len(set(cells.values())) == 2 and "level 1" not in cells.values()
 
 
 def test_an_ordinary_table_treats_an_unknown_name_as_before(tmp_path):
