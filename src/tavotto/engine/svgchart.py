@@ -3926,6 +3926,9 @@ def _scaffold_legends(
             if entry.get("sample") == "colormap":
                 # Beside its name the strip reaches 0.09 em under the baseline.
                 drop = 0 if item.get("column_layout") == "stacked" else 0.21
+                # 色条在上、名字在下时，Origin 的色条更贴近名字：只下移色条本身。
+                if not drop and chartlooks.applies("image_key_drop"):
+                    drop = 0.135
                 handle, ramps_for_handle = _colormap_key(ownership[f"series:{sid}"], drop)
                 ramps[handle] = ramps_for_handle
                 handles.append(handle)

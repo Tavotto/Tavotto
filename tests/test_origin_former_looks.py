@@ -44,10 +44,14 @@ def test_a_colour_scale_drawn_before_its_seams_were_closed_opens_again(project, 
     _reopens(project[0], monkeypatch, "csunburst", ["scale_seams"])
 
 
+def test_an_image_key_drawn_before_its_strip_moved_down_opens_again(project, monkeypatch):
+    _reopens(project[0], monkeypatch, "../origin104/image-key", ["image_key_drop"])
+
+
 def _reopens(client, monkeypatch, name, lacking, change=None):
     """Save a panel as a version without ``lacking`` drew it, then open it."""
     data = (SOURCES / f"{name}.opju").read_bytes()
-    response = client.post(f"/api/assets/import?name={name}.opju", data=data)
+    response = client.post(f"/api/assets/import?name={Path(name).name}.opju", data=data)
     assert response.status_code == 201, response.get_json()
     file, opened = response.get_json()["id"], response.get_json()["imported_chart"]
     chart = opened["chart"]

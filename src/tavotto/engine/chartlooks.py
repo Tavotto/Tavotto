@@ -38,6 +38,7 @@ ORDER = (
     "upright_right_title",
     "grid_on_top_alone",
     "scale_seams",
+    "image_key_drop",
 )
 
 _applied: set[str] = set()
