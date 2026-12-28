@@ -2484,11 +2484,20 @@ def _outside_merges(rows, row_numbers, merges) -> tuple[int, ...]:
 _STAT_CENTRE = re.compile(
     r"(?:geometric\s+)?(?:mean|average|avg|median)|平均值?|均值|均数|平均数|中位数", re.I
 )
+#: 名字恰好是这些（不分大小写）的列是样本量（`ai_data_recipe.SAMPLE_SIZE_NAMES` 就是这一个对象）
+SAMPLE_SIZE_NAMES = frozenset({"n", "count"})
+#: 样本量那一列的全部写法。汇总行（`_STAT_OTHER`）与样本量列（`is_sample_size`）同读这一份
+_STAT_SIZE = (
+    "|".join(sorted(SAMPLE_SIZE_NAMES))
+    + r"|(?:number|no\.?|#)\s+of\s+(?:values|samples|cells|animals)|sample\s*size|样本量|例数"
+)
+_SAMPLE_SIZE_NAME = re.compile(_STAT_SIZE, re.I)
 _STAT_OTHER = re.compile(
-    r"n|s\.?d\.?|s\.?e\.?m?\.?|std\.?(?:ev\.?)?|std\.?\s*(?:deviation|dev\.?|error(?:\s+of\s+(?:the\s+)?mean)?)"
-    r"|standard\s+(?:deviation|error(?:\s+of\s+(?:the\s+)?mean)?)|variance|(?:number|no\.?|#)\s+of\s+(?:values|samples|cells|animals)|count"
+    _STAT_SIZE
+    + r"|s\.?d\.?|s\.?e\.?m?\.?|std\.?(?:ev\.?)?|std\.?\s*(?:deviation|dev\.?|error(?:\s+of\s+(?:the\s+)?mean)?)"
+    r"|standard\s+(?:deviation|error(?:\s+of\s+(?:the\s+)?mean)?)|variance"
     r"|(?:lower|upper)\s+95%\s+ci(?:\s+of\s+(?:the\s+)?mean)?|95%\s+ci|min(?:imum)?|max(?:imum)?|range|(?:25|75)%\s+percentile"
-    r"|coefficient\s+of\s+variation|cv|标准差|标准误差?|样本量|例数|最小值|最大值",
+    r"|coefficient\s+of\s+variation|cv|标准差|标准误差?|最小值|最大值",
     re.I,
 )
 #: 汇总行最多几行；去掉之后至少还要剩几行观测
@@ -7717,10 +7726,6 @@ def stated_mean_error(name: str, others: list[str]) -> str | None:
     return None
 
 
-#: 表里另有这些词，说明这是一张统计汇总表：`SEM depth` 旁边有 `SD depth` 或 `n` 时，SEM 就是标准误
-_SUMMARY_EVIDENCE = frozenset({"sd", "stdev", "stddev", "stderr", "ci", "ci95"})
-
-
 def _measure_words(name: str) -> list[str]:
     """`_name_tokens` 加上汉字：它只切英文，`SEM 膜厚 (nm)` 会只剩 `sem` 与单位，拿单位就能配上任何一列。汉字里的均值词换成 `mean`。"""
     for w in _MEAN_CJK:
@@ -7746,22 +7751,62 @@ def _sem_before_measure(name: str) -> bool:
     )
 
 
+def _without_mean(words: list[str]) -> list[str]:
+    """去掉均值词再比名字，两侧都走这里。去掉后什么都不剩时原样保留。"""
+    return [w for w in words if w not in _MEAN_WORDS] or words
+
+
+def is_sample_size(name: str) -> bool:
+    """这一列是不是样本量：`n` / `N` / `样本量` / `例数` / `number of cells`，后面可以带括注或 `=…`（`n (mice)`、`n=6`）。
+    `count` 只认不带括注的：`Count (cells)` 多半是测到的计数。"""
+    stem = re.split(r"[=(（\[【]", name, maxsplit=1)[0].strip()
+    if not _SAMPLE_SIZE_NAME.fullmatch(stem):
+        return False
+    return stem.lower() != "count" or stem == name.split("=")[0].strip()
+
+
+def _summary_evidence(name: str, rest: list[str]) -> bool:
+    """另一列 `name` 能否说明「这是统计汇总表，所以 `rest` 那个量旁边的 SEM 是标准误」。`rest` = 那一列去掉 `sem` 与均值词后的词（不含单位括注）。
+
+    证据只有两种：样本量列；误差列，且**没写是谁的**（`SD`、`标准差`、`95% CI`）或写的就是同一个量（`SD depth`、`膜厚标准差`）。
+    别的量的误差列（`Temperature SD` 旁边的 `SEM depth` / `depth`）说明不了什么，不算。名字里带 `sem` 的列也不算
+    （`depth SEM` 已经是 depth 的标准误，`SEM depth` 反而更像扫描电镜），中文「标准误」照算。写成 `Se` 的是硒。"""
+    if is_sample_size(name):
+        return True
+    text = _drop_unit_suffix(name).strip()
+    if text == "Se":
+        return False
+    said = False
+    for word, _kind in _ERROR_CJK:
+        if word in text:
+            text, said = text.replace(word, " "), True
+    words = _measure_words(text.replace("的", " "))
+    if "sem" in words or not (said or any(w in _ERROR_WORDS for w in words)):
+        return False
+    skip = {*_ERROR_WORDS, *_MEAN_WORDS, "of", "the"}
+    if "ci" in words or "ci95" in words or "置信区间" in name:
+        skip |= {"lower", "upper", "low", "high"}
+    core = [w for w in words if w not in skip and not w.isdigit()]
+    return not core or core == rest
+
+
 def ambiguous_sem(name: str, others: list[str]) -> str | None:
     """`SEM depth` 与 `depth` 并列：SEM 可能是扫描电镜（另一组测量值），也可能是标准误，名字分不出来 → 它旁边的那一列；分得出来 = None。
 
-    写明是统计量的不算歧义：SEM 写在测量名后面（`depth SEM`）、搭档写明是均值（`mean_response`、`sem_response`）、表里另有 SD / CI / 样本量列。
+    写明是统计量的不算歧义：SEM 写在测量名后面（`depth SEM`）、搭档写明是均值（`mean_response`、`sem_response`）、表里另有汇总表的证据（`_summary_evidence`）。
     数值大小不作依据。歧义时按测量值读，误差线要用户说明了才画（`ai_data_recipe.with_sem_errors`）。"""
     if not _sem_before_measure(name):
         return None
     rest = [t for t in _measure_words(name) if t != "sem"]
     if _MEAN_WORDS & set(rest):
         return None
+    plain = [t for t in _measure_words(_drop_unit_suffix(name)) if t != "sem"]
     mates = []
     for other in others:
-        tokens = _measure_words(other)
-        if tokens == ["n"] or _SUMMARY_EVIDENCE & set(tokens):
+        if _summary_evidence(other, plain):
             return None
-        core = [t for t in tokens if t not in _MEAN_WORDS]
+        tokens = _measure_words(other)
+        core = _without_mean(tokens)
         if core == rest:
             if core != tokens:
                 return None
@@ -7792,11 +7837,16 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
         w in name for w, _k in _ERROR_CJK
     ):
         # `SEM 膜厚 (nm)`：只有写明是均值的同名列才配得上，不能凭单位相同配给别的量
-        core = [t for t in _measure_words(name) if t != "sem"]
-        mates = [
-            o for o in others if [t for t in _measure_words(o) if t not in _MEAN_WORDS] == core
+        core = _without_mean([t for t in _measure_words(name) if t != "sem"])
+        mates = [o for o in others if o != name and _without_mean(_measure_words(o)) == core]
+        # 旁边另有同一个量的「标准差」列时让给它：两个都算搭档 = 这一列认不准主，误差棒画标准差
+        rest = [t for t in _name_tokens(name) if t != "sem"]
+        sds = [
+            o
+            for o in others
+            if "标准差" in o and _name_tokens(o) == rest and (rest or _cjk_error_core(o))
         ]
-        return ("sem", mates) if mates else (None, [])
+        return ("sem", mates + sds) if mates else (None, [])
     kind: str | None = None
     for word, k in _ERROR_CJK:
         if word in name:
