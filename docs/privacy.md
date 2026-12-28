@@ -176,16 +176,15 @@ one service and recorded once: the same records, kept for 1 year.
 
 ## Pro feature list and recommendation notes
 
-Opening the Pro page, or seeing recommended charts when you create a figure from data,
-downloads a content file from the Tavotto website, at most once a day after a
-successful download. It holds the list of Pro features (names, one-line descriptions
-and their order) and the order and notes used for recommended charts. Recommendations
-are still made on your computer; your data is not sent. It is the same file for everyone. The request carries no
-account, license, device or project information; the server sees only what any HTTPS
-request reveals (IP address, time, `Tavotto/<version>` as user agent). Tavotto tries
-`tavotto.cn` first in mainland China and `www.tavotto.com` first elsewhere, and the
-other one if that fails. The file is verified with a signature; without it Tavotto
-uses the content built into the app. `TAVOTTO_NO_ONLINE_CONTENT=1` turns this off.
+When you open the Pro page or view recommended charts, Tavotto downloads the latest feature
+list and recommendation notes from its website, `tavotto.cn` or `www.tavotto.com`. After a
+successful download, it does not repeat it within a day.
+
+The request carries none of your data, and no account, license, device or project information.
+The server can see the IP address, the time and the Tavotto version.
+
+The file is verified with a signature, and built-in content is used if the download fails.
+Set `TAVOTTO_NO_ONLINE_CONTENT=1` to turn this off.
 
 ## Package lookup and environment preparation
 
