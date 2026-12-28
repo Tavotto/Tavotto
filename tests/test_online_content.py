@@ -9,7 +9,13 @@ import pytest
 from journal_catalog_signing import OTHER_SEED, TEST_SEED, b64, envelope, public_key
 from scripts import online_content
 from tavotto import app as app_module
-from tavotto.engine import contactsend, journalremote as jr, license as lic, onlinecontent as oc
+from tavotto.engine import (
+    ai_data_purpose as PU,
+    contactsend,
+    journalremote as jr,
+    license as lic,
+    onlinecontent as oc,
+)
 
 
 def _item(id_: str, feature: str, **kw) -> dict:
@@ -205,6 +211,10 @@ def test_the_published_source_is_valid():
     doc = oc.check(json.loads(online_content.SOURCE.read_text("utf-8")))
     for it in doc["pro_list"]:
         assert it["feature"] in lic.FEATURES or "min_app" in it
+    # 待上线的顺序里没有一条会被这一版应用悄悄略过
+    for purpose, tiers in doc["recommend"]["order"].items():
+        assert PU.usable_order({purpose: tiers})[purpose] == tuple(map(frozenset, tiers))
+    assert set(doc["recommend"]["why_not"]) == set(PU.WHY_NOT)
 
 
 def test_signing_tool_output_is_what_the_app_accepts(server, tmp_path):
@@ -222,3 +232,54 @@ def test_signing_tool_writes_nothing_with_the_wrong_key(server, tmp_path):
     key.write_text(OTHER_SEED.hex(), encoding="utf-8")
     assert online_content.main(["sign", "--key", str(key), "--key-id", "test-1", "--out", str(out)])
     assert not out.exists()
+
+
+RECOMMEND = {
+    "order": {"trend": [["line_points"], ["line_band"]]},
+    "why_not": {"line_needs_order": {"zh-CN": "甲", "en-US": "A"}},
+}
+
+
+def test_recommend_section_reaches_the_app(server):
+    server.replies = [envelope({**_doc(4), "recommend": RECOMMEND})]
+    c = app_module.app.test_client()
+    url = "/api/online-content/recommend"
+    assert c.post(url, json={"locale": "zh-CN"}).get_json() == {"why_not": {}}
+    assert oc.recommend_order() is None and server.calls == []
+    got = c.post(url, json={"locale": "zh-CN", "refresh": True}).get_json()
+    assert got == {"why_not": {"line_needs_order": "甲"}}
+    assert c.post(url, json={"locale": "de-DE"}).get_json() == {"why_not": {}}
+    assert oc.recommend_order() == (4, RECOMMEND["order"])
+
+
+def test_recommend_does_not_depend_on_the_pro_entry(server, monkeypatch):
+    monkeypatch.setattr(lic, "enabled", lambda: False)
+    server.replies = [envelope({**_doc(), "recommend": RECOMMEND})]
+    oc.refresh("zh-CN", pro=False)
+    assert oc.why_not_texts("en-US") == {"line_needs_order": "A"}
+
+
+def test_content_without_the_section_uses_the_built_in_one(server):
+    server.replies = [envelope(_doc())]
+    oc.refresh("zh-CN")
+    assert oc.recommend_order() is None and oc.why_not_texts("zh-CN") == {}
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        [],
+        {"order": {}},
+        {**RECOMMEND, "code": "x"},
+        {**RECOMMEND, "order": {"trend": ["line_points"]}},
+        {**RECOMMEND, "order": {"trend": []}},
+        {**RECOMMEND, "order": {"trend": [["a"], ["a"]]}},
+        {**RECOMMEND, "order": {"trend": [["<b>"]]}},
+        {**RECOMMEND, "why_not": {"line_needs_order": {"en-US": "A"}}},
+        {**RECOMMEND, "why_not": {"line_needs_order": {"zh-CN": "甲{{x}}", "en-US": "A"}}},
+        {**RECOMMEND, "why_not": {"line_needs_order": {"zh-CN": "甲" * 200, "en-US": "A"}}},
+    ],
+)
+def test_a_bad_recommend_section_voids_the_whole_file(bad):
+    with pytest.raises(jr.RemoteCatalogError):
+        oc.check({**_doc(), "recommend": bad})

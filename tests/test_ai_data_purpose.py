@@ -25,10 +25,12 @@ if str(SUPPORT) not in sys.path:
 
 import data_figure_recommend as RC  # noqa: E402
 
+from scripts import online_content  # noqa: E402
 from tavotto.engine import (  # noqa: E402
     ai_data_propose as P,
     ai_data_purpose as PU,
     ai_data_recipe as R,
+    onlinecontent,
     sciviz_guidance as G,
 )
 from tavotto.engine.agent_runner import wires  # noqa: E402
@@ -269,9 +271,54 @@ def test_merged_pairs_keep_their_variant_marks_after_the_reorder(project):
                 assert items[k + 1]["title_code"] == it["title_code"]
 
 
+# ---------------------------------------------------------------- 线上顺序（ADR 0257）
+def test_online_tiers_rank_in_order_and_keep_the_rules_order_inside_a_tier():
+    items = mk("points_mean", "bar_error", "violin_points", "box_points", "line_points")
+    order = PU.usable_order({"compare_groups": [["box_points"], ["violin_points", "points_mean"]]})
+    got = [c.code for c in PU.reorder(items, "compare_groups", order)]
+    assert got == ["box_points", "points_mean", "violin_points", "bar_error", "line_points"]
+    assert order["trend"] == PU.BUILTIN_ORDER["trend"]
+
+
+def test_online_order_can_never_lead_with_summary_bars_or_charts_of_another_question():
+    raw = {"compare_groups": [["bar_error", "line_points"], ["from_a_newer_app"]], "nope": [["x"]]}
+    assert PU.usable_order(raw) == PU.BUILTIN_ORDER
+    mixed = PU.usable_order({"compare_groups": [["bar_error", "box_points"]]})
+    assert mixed["compare_groups"] == (frozenset({"box_points"}),)
+
+
+def test_online_order_applies_only_to_a_chosen_purpose_and_is_recorded(tmp_path, monkeypatch):
+    seen = []
+    case = BY_ID["RC-N05"]
+    plain = _propose(tmp_path / "a", case)
+    base = _propose(tmp_path / "b", case, answers={"purpose": "relationship"})
+    codes = [i["title_code"] for i in base["items"]]
+    online = (7, {"relationship": [["scatter"]]})
+    monkeypatch.setattr(onlinecontent, "recommend_order", lambda: online)
+    real = P.Session
+    monkeypatch.setattr(P, "Session", lambda **kw: seen.append(kw["order_rev"]) or real(**kw))
+    again = _propose(tmp_path / "c", case)
+    assert [i["title_code"] for i in again["items"]] == [i["title_code"] for i in plain["items"]]
+    picked = _propose(tmp_path / "d", case, answers={"purpose": "relationship"})
+    assert sorted(i["title_code"] for i in picked["items"]) == sorted(codes)
+    assert seen == [None, 7]
+
+
 # ---------------------------------------------------------------- 推荐考卷
+#: 要考的顺序：内置的一份；待上线的线上内容（ADR 0257）用起来与内置不同时再考一份——它过不了考卷就不许签名上线
+PENDING = json.loads(online_content.SOURCE.read_text("utf-8"))["recommend"]["order"]
+ORDERS = [None] if PU.usable_order(PENDING) == PU.BUILTIN_ORDER else [None, (1, PENDING)]
+
+
+@pytest.fixture(scope="module", params=ORDERS, ids=["builtin", "online"][: len(ORDERS)])
+def order_under_test(request):
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(onlinecontent, "recommend_order", lambda: request.param)
+        yield
+
+
 @pytest.fixture(scope="module")
-def sweep():
+def sweep(order_under_test):
     """每条用例：不带目的 / 带四个目的各跑一遍（懒模式，不调模型）。"""
     out: dict[str, dict] = {}
     with tempfile.TemporaryDirectory(prefix="purpose-sweep-") as tmp:
@@ -302,7 +349,7 @@ def test_without_a_purpose_the_response_is_the_old_one_plus_the_new_keys(sweep, 
     monkeypatch.setattr(
         PU,
         "resolve",
-        lambda items, req: PU.Resolved(None, "data", (), tuple(items)),
+        lambda items, req, *_: PU.Resolved(None, "data", (), tuple(items)),
     )
     with tempfile.TemporaryDirectory(prefix="purpose-old-") as tmp:
         old = RC.rules_run(case, Path(tmp), raw=True)["raw_items"]
@@ -365,7 +412,7 @@ def test_forbidden_methods_never_become_the_recommendation_through_a_purpose(swe
         assert sweep[cid][p]["recommended"] not in forb
 
 
-def test_the_purpose_arm_raises_the_rules_baseline_without_losing_any_case(tmp_path):
+def test_the_purpose_arm_raises_the_rules_baseline_without_losing_any_case(order_under_test):
     """回放等于「用户点了对的目的」：用例标准答案里的 `task`（只取界面让选的四个）当 `answers.purpose`。
     `acceptable_top` / `forbidden` 一个字不改；只比 `rules_top_ok`，不碰 `expressible`。"""
     plain = RC.run_all(CASES)

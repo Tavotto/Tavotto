@@ -14382,6 +14382,16 @@ def api_online_content_pro_list():
     return jsonify({"items": engine_onlinecontent.pro_list(locale)})
 
 
+@app.post("/api/online-content/recommend")
+def api_online_content_recommend():
+    """数据出图「为什么不是这张」的线上文字：`{why_not: {原因码: 文字}}`，空 = 用内置的。`refresh` 才联网，永不报错。"""
+    body = _review_body()
+    locale = body.get("locale") if isinstance(body.get("locale"), str) else None
+    if body.get("refresh") is True:
+        engine_onlinecontent.refresh(locale, pro=False)
+    return jsonify({"why_not": engine_onlinecontent.why_not_texts(locale)})
+
+
 @app.post("/api/license/plate-name")
 def api_license_plate_name():
     """创始会员铭牌上的刻字：写本机 `license/plate.json`；只有勾选过「在官网支持页展示」才会同步给授权服务（ADR 0193）。"""
