@@ -36,8 +36,8 @@ def bar_margins(a: fig.Analysis) -> tuple[float, ...]:
     return tuple(v - edge for v, edge in zip(fig.deco_ink(a, m), m.plot, strict=True))
 
 
-def movable_grid(manifest: dict, *, for_label: bool = False) -> fig.Analysis | None:
-    """只认能一一核对的二维主轴。单轴和与其明确配对的色条只参与让序号。"""
+def _independent_axes(manifest: dict) -> fig.Analysis | None:
+    """只认能一一核对的二维主轴及至多一条明确配对的色条。"""
     elements = manifest.get("elements") or []
     axes = [e for e in elements if e.get("role") in fig.AXES_ROLES]
     bars = [e for e in elements if e.get("role") == "colorbar"]
@@ -63,14 +63,9 @@ def movable_grid(manifest: dict, *, for_label: bool = False) -> fig.Analysis | N
         or any(m.projected or m.twins for m in a.mains)
     ):
         return None
-    if for_label:
-        if a.numbering or a.shared or not any(m.equal for m in a.mains):
-            return None
-        if a.colorbars and (
-            len(a.mains) != 1 or len(a.colorbars) != 1 or a.colorbars[0].hosts != [a.mains[0].gid]
-        ):
-            return None
-    elif len(a.mains) < 2 or a.colorbars:
+    if a.colorbars and (
+        len(a.mains) != 1 or len(a.colorbars) != 1 or a.colorbars[0].hosts != [a.mains[0].gid]
+    ):
         return None
 
     # 色条有描述颜色的 colorbar 和摆放它的 axes 两个对象。任一个不明、
@@ -91,6 +86,19 @@ def movable_grid(manifest: dict, *, for_label: bool = False) -> fig.Analysis | N
     return a
 
 
+def movable_grid(manifest: dict, *, for_label: bool = False) -> fig.Analysis | None:
+    """单轴和与其明确配对的色条只参与让序号。"""
+    a = _independent_axes(manifest)
+    if a is None:
+        return None
+    if for_label:
+        if a.numbering or a.shared or not any(m.equal for m in a.mains):
+            return None
+    elif len(a.mains) < 2 or a.colorbars:
+        return None
+    return a
+
+
 def grid_view(manifest: dict, *, allow_mixed: bool = False) -> dict | None:
     """能逐轴挪动并核对数据范围，才允许重分外侧空白。
 
@@ -99,7 +107,7 @@ def grid_view(manifest: dict, *, allow_mixed: bool = False) -> dict | None:
     """
     a = movable_grid(manifest, for_label=True)
     if a and len(a.mains) >= 4 and (allow_mixed or all(m.equal for m in a.mains)):
-        return _view(manifest)
+        return data_view(manifest)
     return None
 
 
@@ -133,7 +141,7 @@ def _axis_view(values: dict) -> tuple | None:
     return tuple(view)
 
 
-def _view(manifest: dict) -> dict | None:
+def data_view(manifest: dict) -> dict | None:
     """重画有可能反向修改数据范围（如 adjustable='datalim'），不能只比轴框。"""
     result = {}
     for e in manifest.get("elements") or []:
@@ -157,6 +165,63 @@ def _view(manifest: dict) -> dict | None:
     return result
 
 
+DEFAULT_PAD_PT = 4.0
+TIGHT_PAD_PT = 1.5
+PAD_SAVING_MM = (DEFAULT_PAD_PT - TIGHT_PAD_PT) * 25.4 / 72.0
+
+
+def _label_pads(manifest: dict) -> dict:
+    return {
+        e["gid"]: e.get("auto_labelpad_pt")
+        for e in manifest.get("elements") or []
+        if e.get("role") == "axis_label" and isinstance(e.get("gid"), str)
+    }
+
+
+@dataclass(frozen=True)
+class LabelPadding:
+    """在当前排版中试用较紧的轴标题间距。重画后既要确认生效，也要核对轴限。"""
+
+    labels: tuple[str, ...]
+    view: dict
+
+    def apply(self, patches: list) -> list:
+        out = [*patches]
+        for g in self.labels:
+            out.append({"gid": g, "prop": "labelpad", "value": round(TIGHT_PAD_PT, 2)})
+        return out
+
+    def matches(self, manifest: dict) -> bool:
+        pads = _label_pads(manifest)
+        return (
+            all(pads.get(g) == TIGHT_PAD_PT for g in self.labels)
+            and data_view(manifest) == self.view
+        )
+
+
+def label_padding(
+    manifest: dict, patches: list, *, horizontal: bool, vertical: bool
+) -> LabelPadding | None:
+    """横向缺空间时只动纵轴标题。脚本手摆、定制间距、已有位置覆盖均保留。"""
+    a = _independent_axes(manifest)
+    if a is None or a.shared or a.colorbars:
+        return None
+    view = data_view(manifest)
+    if not view:
+        return None
+    pads = _label_pads(manifest)
+    manual = {p.get("gid") for p in patches if p.get("prop") in ("pos_frac", "labelpad")}
+    labels = []
+    for axis, needed in (("y", horizontal), ("x", vertical)):
+        if not needed:
+            continue
+        group = [f"{m.gid}.{axis}label" for m in a.mains]
+        present = [g for g in group if g in pads]
+        if all(g not in manual and pads[g] == DEFAULT_PAD_PT for g in present):
+            labels.extend(present)
+    return LabelPadding(tuple(labels), view) if labels else None
+
+
 def _boxes(a: fig.Analysis) -> dict[str, fig.Rect]:
     return {m.gid: m.plot for m in a.mains} | {bar.gid: bar.rect for bar in a.colorbars}
 
@@ -170,7 +235,7 @@ class Motion:
     def matched(self, manifest: dict, tolerance: float) -> bool:
         """第一根轴、最后一根轴和外框都正确，也可能有中间的轴或色条没跟上。"""
         a = movable_grid(manifest, for_label=True)
-        if a is None or a.size != self.size or _view(manifest) != self.view:
+        if a is None or a.size != self.size or data_view(manifest) != self.view:
             return False
         actual = _boxes(a)
         return actual.keys() == self.boxes.keys() and all(
@@ -194,7 +259,7 @@ def propose(
     if a is None or min(a.size) <= 0 or not fig._finite(*margins, *label, pad):
         return None
     boxes = _boxes(a)
-    view = _view(manifest)
+    view = data_view(manifest)
     if view is None or any(
         not all(math.isfinite(v) for v in rect) or rect[2] <= rect[0] or rect[3] <= rect[1]
         for rect in boxes.values()
@@ -230,6 +295,51 @@ def propose(
         followers, _ = fig.follow(a, shifted)
         shifted.update(followers)
     return Motion(a.size, shifted, view)
+
+
+def compact_motion(
+    manifest: dict,
+    patches: list,
+    margins: fig.Rect,
+    label: tuple[float, float],
+    pad: float,
+    tolerance: float,
+) -> tuple[Motion | None, LabelPadding | None]:
+    """原间距放不下时，只借用确实处于墨迹外沿的轴标题留白。
+
+    先看单个方向。只选一份方案交给工作进程，实测没能收回空间就放弃。
+    """
+    plan = label_padding(manifest, patches, horizontal=True, vertical=True)
+    if plan is None:
+        return None, None
+    a = fig.analyze(manifest)
+    w, h = a.size
+    gains: dict[str, set[int]] = {"y": set(), "x": set()}
+    for e in manifest.get("elements") or []:
+        gid = e.get("gid")
+        if gid not in plan.labels:
+            continue
+        box = fig._rect(e.get("bbox"), a.size)
+        if not box or box[2] <= box[0] or box[3] <= box[1]:
+            continue
+        axis = "y" if gid.endswith(".ylabel") else "x"
+        edges = (box[0], box[1], w - box[2], h - box[3])
+        for i in (0, 2) if axis == "y" else (1, 3):
+            if abs(edges[i] - margins[i]) <= tolerance:
+                gains[axis].add(i)
+
+    for axes in ("y", "x", "yx"):
+        if not all(gains[axis] for axis in axes):
+            continue
+        estimate = list(margins)
+        for axis in axes:
+            for edge in gains[axis]:
+                estimate[edge] += PAD_SAVING_MM
+        motion = propose(manifest, estimate, label, pad)
+        if motion:
+            chosen = tuple(g for g in plan.labels if any(g.endswith(f".{k}label") for k in axes))
+            return motion, LabelPadding(chosen, plan.view)
+    return None, None
 
 
 def near_ink(

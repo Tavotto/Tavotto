@@ -440,6 +440,8 @@ class DataSummary:
     #: 行号列（`row_index_columns` / `_row_index_name`）：名字在小闭集里、且非空取值恰是从 0 或 1 起逐行 +1 的整数。**不是 `id_like`**（个体编号可以重复、
     #: 会触发「同一对象重复测量吗」；行号每行一个，不可能是个体）。规则默认不拿它当横轴 / 纵轴，用户仍可在下拉里自己选；不进 `to_dict`（对外响应逐字不变）。
     row_index: list[str] = field(default_factory=list)
+    #: 记录的属性列（`attribute_columns`）：无序重复的取值，且列名说它是摆放位置、或取值像每条记录各自的计数。默认不当横轴，下拉里照旧可选；不进 `to_dict`。
+    attributes: list[str] = field(default_factory=list)
     #: 取值全相同的列（`constant_columns`）：纯数值列所有有限数值格都是同一个数（夹着文字格的列不记：它的实际取值取决于处理规则，见 `ai_data_recipe.constant_with_cells`），或日期列所有日期格是同一个日期。**没有有限取值的列不算**。
     #: 规则不拿它当横轴（一条竖线）；大表由扫描时的精确最小 / 最大判。只是事实，不进 `to_dict`（对外响应逐字不变）；`stack_view` 转换后清空。
     constant: list[str] = field(default_factory=list)
@@ -6786,6 +6788,7 @@ def _summarize(
     layout, groups, id_like, repeats = _structure(header, rows, per, levels, parse)
     row_index = row_index_columns(header, rows, parse, id_like)
     numcat = numcat_levels(header, rows, per, id_like) if parse is parse_cell else {}
+    design = design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {}
     # 轮次表的钟点改写成整数后，仍要像原来的文字时间一样能作分组（用户另选横轴时按时间分开）
     if clock == "cycles" and (hours := len({r[0] for r in rows})) <= RECIPE_GROUP_LIMIT:
         numcat = {**numcat, header[0]: hours}
@@ -6807,7 +6810,8 @@ def _summarize(
         id_axis=id_axis_columns(header, rows, groups, id_like),
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
-        design=design_kinds(header, rows, per, id_like, row_index) if parse is parse_cell else {},
+        design=design,
+        attributes=attribute_columns(header, rows, design, groups, layout),
         grid=grid_columns(header, rows, per, id_like, row_index) if parse is parse_cell else [],
         repeats=repeats,
         row_count=None if keep_rows else len(rows),
@@ -8040,6 +8044,62 @@ def design_kinds(header, rows, per, id_like, row_index) -> dict[str, str]:
         k = design_kind(vals)
         if k is not None:
             out[h] = k
+    return out
+
+
+#: 整个列名都在说「摆在哪里」（`pos_y`、`Well row`、`Plot no`、`孔位`）；`column temperature` 这类只是带到这个词的不算。
+#: 光一个 `position` / `row` / `位置` 不算（按随机顺序测几个位置时它就是横轴）——宁可漏判
+_PLACE_WORDS = frozenset(("pos", "position", "row", "col", "column", "well", "lane", "plot"))
+_PLACE_AXES = frozenset(("x", "y", "no", "num", "number", "index"))
+_PLACE_ALONE = frozenset(("well", "lane"))
+_PLACE_COORD = re.compile(
+    r"(?:pos|position)[\W_\d]*[xy]|[xy][\W_\d]*(?:pos|position)|位置[ _]*[xy]", re.I
+)
+_PLACE_CJK = re.compile(r"(?:孔位|排号|列号|行号)[ _]*[XYxy]?|位置[ _]*[XYxy]")
+#: 计数列要列名里有这些**每条记录自己的次数 / 个数**才认：只看分布会认进剂量、时间，光凭 `count` / `number of …` 会认进层数、脉冲数、接种细胞数
+_COUNT_WORDS = frozenset(
+    "gravidity parity pregnancies births abortions miscarriages children siblings "
+    "admissions hospitalizations relapses episodes comorbidities falls".split()
+)
+#: 名字里带这些词的是时间、剂量或安排好的处理次数，即使像计数也不认
+_TREATMENT_WORDS = frozenset(
+    "time times day days week weeks month months year years hour hours dose doses cycle cycles "
+    "passage passages injection injections treatment treatments wash washes round rounds "
+    "visit visits session sessions trial trials exposure exposures generation generations".split()
+)
+_COUNT_CJK = re.compile(r"孕次|产次|胎次|流产次数|住院次数|子女数|孩子数|兄弟姐妹数")
+#: 像计数：至少这么多条记录、这么多个取值，最多的取值至少是最少的这么多倍（安排好的处理水平大体均衡）
+TALLY_MIN_ROWS = 20
+TALLY_MIN_LEVELS = 3
+TALLY_SKEW = 4
+
+
+def attribute_columns(header, rows, design, groups, layout) -> list[str]:
+    """`levels`（无序的重复取值）里不是实验条件的列：摆放位置（看列名），或每条记录各自的计数（列名像计数，且从 0 / 1 起的整数、各取值条数很不均衡）。
+    带轴的位置（`pos_x`、`位置X`）分不清是孔板位置还是扫描坐标：表里另有文字分组可比时才算摆放位置，否则它可能就是自变量。
+    宽表的第一列不判：它按约定是横轴、其余是系列，去掉它只会剩下系列互画。"""
+    out = []
+    for j, h in enumerate(header):
+        if design.get(h) != "levels" or (layout == "wide" and j == 0):
+            continue
+        words = {w for w in re.split(r"[\W_\d]+", h.lower()) if w}
+        place = words & _PLACE_WORDS and words <= _PLACE_WORDS | _PLACE_AXES
+        if (place and (len(words) > 1 or words <= _PLACE_ALONE)) or _PLACE_CJK.fullmatch(h):
+            if groups or not _PLACE_COORD.fullmatch(h):
+                out.append(h)
+            continue
+        named = words & _COUNT_WORDS or _COUNT_CJK.search(h)
+        if not named or words & _TREATMENT_WORDS:
+            continue
+        seen = Counter(v for kind, v in (parse_cell(r[j]) for r in rows) if kind == "numeric")
+        if (
+            sum(seen.values()) >= TALLY_MIN_ROWS
+            and len(seen) >= TALLY_MIN_LEVELS
+            and min(seen) in (0, 1)
+            and all(v == int(v) for v in seen)
+            and max(seen.values()) >= TALLY_SKEW * min(seen.values())
+        ):
+            out.append(h)
     return out
 
 

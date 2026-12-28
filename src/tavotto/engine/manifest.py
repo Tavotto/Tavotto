@@ -7839,6 +7839,12 @@ def _measure_manifest(
             # 同步不出 `position` 字段，两处必须一致，否则前端会拿着一个
             # 后端根本不认的 prop 发 override。
             entry["resizable"] = not el.get("position_locked", False)
+            # 一组共享刻度的轴需要保留作者定义的同行、同列关系。
+            if el["role"] == "axes" and any(
+                len(group.get_siblings(artist)) > 1
+                for group in (artist.get_shared_x_axes(), artist.get_shared_y_axes())
+            ):
+                entry["layout_shared_scale"] = True
             if el["role"] == "axes3d" or any(
                 f.get("prop") == "aspect" and f.get("value") not in (None, "auto")
                 for f in entry["editable"]
@@ -8458,6 +8464,12 @@ def _measure_manifest(
                 pad_axis = getattr(artist, "_mm_pad_axis", None)
                 if pad_axis is not None and float(pad_axis.labelpad) > 4.0:
                     entry["labelpad_pt"] = round(float(pad_axis.labelpad), 3)
+                # 只对自动定位的二维轴标题记录实测间距。手摆的标题不能
+                # 通过改变 labelpad 取回空间。此处不取整，以免误认自定间距。
+                if pad_axis is not None and getattr(pad_axis, "_autolabelpos", None) is True:
+                    distance = float(pad_axis.labelpad)
+                    if math.isfinite(distance):
+                        entry["auto_labelpad_pt"] = distance
                 # 整张图共用的轴标题 / 总标题（`fig.supxlabel` 等）：是谁就写谁，排版不必从位置猜它管哪几个子图
                 for kind in ("suptitle", "supxlabel", "supylabel"):
                     if artist is getattr(state.fig, f"_{kind}", None):
