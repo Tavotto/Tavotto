@@ -31,13 +31,13 @@ def dead(monkeypatch):
         rp._ours.clear()
         rp._late.clear()
         rp._kept.clear()
-        holder = replica.root.parent
+        holder = replica.holder
         if holder.exists() and not holder.name.startswith("999999999"):
             left = holder.with_name("999999999-" + holder.name.partition("-")[2])
             holder.rename(left)
-            replica.root = left / replica.root.name
+            replica.root = left / replica.root.relative_to(holder)
         pr.sweep(rp.recover)
-        return replica.root.parent
+        return replica.holder
 
     return restart
 
@@ -47,7 +47,7 @@ def crashed(root, script, rows=(), *, native=False):
     replica = pr.create(root)
     rp.start(replica, relative_lands=True, native=native)
     script(replica.root)
-    (replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+    (replica.holder / writejournal.JOURNAL_FILE).write_text(
         "".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8"
     )
     return replica
@@ -298,7 +298,7 @@ def test_a_copy_whose_process_was_never_noted_is_not_removed(proj, dead):
     replica = crashed(proj, lambda c: put(c, "a.csv", "S"), [["w", "a.csv", True]])
     replica.expect_child()
     assert dead(replica).exists()
-    child = replica.root.parent / pr.CHILD_FILE
+    child = replica.holder / pr.CHILD_FILE
     os.utime(child, (1, 1))  # 过了很久
     assert not dead(replica).exists() and got(proj, "a.csv") == "S"
 
@@ -326,13 +326,13 @@ def test_the_copy_is_marked_as_used_before_the_process_starts(proj, live, monkey
     seen, real = [], pr.Replica.note_child
 
     def note(self, pid):
-        seen.append((self.root.parent / pr.CHILD_FILE).read_text(encoding="ascii"))
+        seen.append((self.holder / pr.CHILD_FILE).read_text(encoding="ascii"))
         real(self, pid)
 
     monkeypatch.setattr(pr.Replica, "note_child", note)
     w = live()
     assert seen == [pr.CHILD_UNKNOWN]
-    child = w.replica.root.parent / pr.CHILD_FILE
+    child = w.replica.holder / pr.CHILD_FILE
     assert child.read_text(encoding="ascii") == str(w.child_pid)
     assert w.shutdown() and not child.exists()  # 这个号以后会被别的程序用到
 
@@ -347,7 +347,7 @@ def test_an_old_run_recovered_late_does_not_replace_a_newer_result(proj, dead):
     put(old.root, "a.csv", "OLD")
     put(old.root, "old.csv", "OLD")
     rp._remember(  # 放到一半崩掉的
-        old.root.parent,
+        old.holder,
         {"a.csv": None, "old.csv": old.synced["old.csv"][0]},
         only=False,
         told=False,
@@ -358,7 +358,7 @@ def test_an_old_run_recovered_late_does_not_replace_a_newer_result(proj, dead):
         put(c, "old.csv", "NEW")
 
     run(proj, script)
-    assert not rp.recover(old.root.parent).keep  # 同一个进程里：我们自己放的不算「没动过」
+    assert not rp.recover(old.holder).keep  # 同一个进程里：我们自己放的不算「没动过」
     assert got(proj, "a.csv") == got(proj, "old.csv") == "NEW"
     assert got(proj, "a_script.csv") == got(proj, "old_script.csv") == "OLD"
 
@@ -395,7 +395,7 @@ def test_a_folder_that_cannot_be_listed_keeps_the_copy(proj, monkeypatch, dead):
         pool.release_replica(w)
     finally:
         out.chmod(0o700)
-    (w.replica.root.parent / writejournal.JOURNAL_FILE).write_text(
+    (w.replica.holder / writejournal.JOURNAL_FILE).write_text(
         json.dumps(["w", os.path.join("out", "deep.csv"), True]) + "\n", encoding="utf-8"
     )
     dead(w.replica)

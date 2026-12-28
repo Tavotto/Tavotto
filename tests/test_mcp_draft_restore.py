@@ -391,6 +391,7 @@ def test_batch_open_brings_the_draft_back_per_figure(tmp_path):
 
 
 # ------------------------------- native ---------------------------------------
+@pytest.mark.no_project_copy  # 要走到「安全运行被拦、回退原生」，用副本时不会被拦
 def test_a_native_session_draft_comes_back_through_the_normal_open(tmp_path, monkeypatch):
     # 默认档里这份脚本在 safe 里就读得回自己存的图（ADR 0239 D1-1）；要拿到 native 会话得关掉覆盖层
     monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "0")

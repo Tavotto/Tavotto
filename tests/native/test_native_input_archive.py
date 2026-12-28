@@ -323,6 +323,7 @@ def _verified_bytes(session, descriptor, fact):
 
 
 @nativekit.needs_user_python
+@pytest.mark.no_project_copy  # 运行中删项目里的原件，副本里那份还在，第二轮仍有输入
 def test_actual_barrier_archive_keeps_original_csv_after_source_deletion(owned_project):
     source = (owned_project / SCRIPT).read_bytes()
     session = _launch(owned_project)
@@ -397,6 +398,7 @@ def test_actual_no_declaration_does_not_create_archive_or_add_build_fields(owned
 
 
 @nativekit.needs_user_python
+@pytest.mark.no_project_copy  # 闸门文件运行中才放进项目，副本里看不到
 def test_actual_archive_failure_keeps_the_hot_native_figure_usable(owned_project):
     path = owned_project / SCRIPT
     gate = """import time

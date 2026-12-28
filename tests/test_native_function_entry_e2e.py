@@ -8,6 +8,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from support import foundation_app as fa, nativekit
 from test_execution_fallback_e2e import ENV, SESSIONS, _run, _settled
 
@@ -50,6 +52,7 @@ def _session(app, script: str) -> dict:
     return report
 
 
+@pytest.mark.no_project_copy
 def test_blocked_function_entry_falls_back_to_native_that_calls_the_same_function(tmp_path):
     proj = tmp_path / "proj"
     proj.mkdir()
@@ -65,6 +68,7 @@ def test_blocked_function_entry_falls_back_to_native_that_calls_the_same_functio
         assert (proj / "geo.png").exists() and not (proj / "cool.png").exists()
 
 
+@pytest.mark.no_project_copy
 def test_a_two_line_launcher_runs_the_library_function(tmp_path):
     """给用户的临时办法：同目录新建两行启动脚本去运行它（原脚本不改）。"""
     proj = tmp_path / "proj"

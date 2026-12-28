@@ -1220,7 +1220,11 @@ def _mid(i: int) -> str:
 
 
 def _boom_rmtree(monkeypatch, calls=None):
+    real = contactinbox.shutil.rmtree
+
     def boom(path, *a, **k):
+        if contactinbox.ASSET_DIR not in Path(path).parts:
+            return real(path, *a, **k)  # 别的线程也在删自己的目录（项目副本的后台清理）
         if calls is not None:
             calls.append(Path(path).name)
         raise PermissionError("locked by antivirus")
