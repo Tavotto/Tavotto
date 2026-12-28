@@ -107,8 +107,18 @@ export function pruneScheduledRenders(live: Set<string>) {
   }
 }
 
+type SizeFollower = (panelId: string, before: FigureDocument, after: FigureDocument) => void
+const sizeFollowers = new Set<SizeFollower>()
+
+/** 首图补正实际尺寸会静默换一份文档。凭文档身份判断「用户改没改过」的等待方在这里跟着换。返回取消函数。 */
+export function followPreviewSizes(follower: SizeFollower): () => void {
+  sizeFollowers.add(follower)
+  return () => { sizeFollowers.delete(follower) }
+}
+
 // 等字体、等首图期间均可续接。已经发出的试画仍按出发时的文档判定。
 export function notePreviewSize(panelId: string, before: FigureDocument, after: FigureDocument) {
+  for (const follower of sizeFollowers) follower(panelId, before, after)
   for (const entry of unqueuedTrials) {
     if (entry.panelId === panelId && entry.owner.still()) entry.resized?.(before, after)
   }
