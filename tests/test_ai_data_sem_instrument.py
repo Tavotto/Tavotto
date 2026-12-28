@@ -281,9 +281,9 @@ def test_said_sem_error(hint, want):
 )
 def test_said_sem_error_stays_fast_on_long_input(unit):
     for lead in ("不要", "不是", "no ", "误差棒"):
-        started = time.perf_counter()
+        started = time.process_time()
         R.said_sem_error(lead + unit * 4000 + "x 误差棒")
-        assert time.perf_counter() - started < 2, (lead, unit)
+        assert time.process_time() - started < 2, (lead, unit)
 
 
 def test_error_bars_from_words_can_be_switched_back(project):
