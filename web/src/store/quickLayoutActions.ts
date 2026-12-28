@@ -35,6 +35,7 @@ import { makeSubLabel, movableTargets, pendingPdfRedraw } from './actions'
 import { useDocumentStore } from './documentStore'
 import { finishActiveGesture } from './gestureCoordinator'
 import { licenseHas, useLicenseStore } from './licenseStore'
+import { followPreviewSizes } from './previewQueue'
 import { currentSpec } from './issueFixActions'
 import { exactPanelManifest, useRenderStore } from './renderStore'
 import { requestRender } from './renderScheduler'
@@ -406,8 +407,12 @@ async function settleNewFigures(ctx: OpContext, scope = involvedPanels): Promise
   const initial = participating()
   const original = pendingPdfRedraw(initial)
   if (original) {
-    const clicked = useDocumentStore.getState().doc
-    const adopted = await waitForOriginal(ctx, original)
+    // 首图补正实际尺寸不是用户的改动，跟着换到补正后的文档。
+    let clicked = useDocumentStore.getState().doc
+    const unfollow = followPreviewSizes((id, before, after) => {
+      if (before === clicked && initial.some(p => p.id === id)) clicked = after
+    })
+    const adopted = await waitForOriginal(ctx, original).finally(unfollow)
     if (!sameContext(ctx)) return false
     // null = 没等到。试画没写入时，只有点击之后文档原样才接着排（等的时候改过图就放弃）。
     const fresh = adopted !== null && (adopted || useDocumentStore.getState().doc === clicked)

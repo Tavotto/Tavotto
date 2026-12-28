@@ -351,6 +351,17 @@ describe('首图与静默字体试画共用一个脚本会话', () => {
       expect(plan).toHaveBeenCalledOnce()
     })
 
+    it.each([false, true])('等待期间首图补正了实际尺寸，不算用户改过图。补正之后又移了图 %s', async (moved) => {
+      const { release, result } = await start()
+      s().silent((d) => { (d.objects[0] as PanelObject).nativeW! += 2 },
+        (before, after) => notePreviewSize('lp', before, after))
+      if (moved) s().commit(msg('移动'), (d) => { (d.objects[0] as PanelObject).x = 37 })
+      release(boxed)
+      await tick()
+      expect(await result).toBe(moved ? 'stale' : 'applied')
+      expect(plan).toHaveBeenCalledTimes(moved ? 0 : 1)
+    })
+
     it('等待期间用户移了图，不能在新位置上继续旧操作', async () => {
       const { release, result } = await start()
       s().commit(msg('移动'), (d) => { (d.objects[0] as PanelObject).x = 37 })
