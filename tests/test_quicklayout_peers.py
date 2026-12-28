@@ -184,7 +184,7 @@ def test_author_labels_cannot_be_reassigned_for_a_new_block():
         assert source.measure(reordered(order, m), m, matched=True) is None
 
 
-def invoke(monkeypatch, requests, *, enabled=True, wrong=False, swap=False):
+def invoke(monkeypatch, requests, *, enabled=True, wrong=False, swap=False, paired=False):
     monkeypatch.setattr(q, "licensed", lambda: True)
 
     def demand(*args, **kw):
@@ -230,7 +230,9 @@ def invoke(monkeypatch, requests, *, enabled=True, wrong=False, swap=False):
             if wrong and active and j < 2:
                 x = ORIGINAL[1 - j][0]
             ops.append(dict(op="label.place", ref="f", x=x, y=y - 6))
-        return dict(ops=ops, flow_layout=active, matched_flow=active, col_class=True)
+        return dict(
+            ops=ops, flow_layout=active, matched_flow=active, col_class=True, paired_flow=paired
+        )
 
     caps = {q.CAP_SOLO}
     if enabled:
@@ -258,7 +260,7 @@ def test_feature_negotiation_and_anonymous_protocol(monkeypatch):
                 for t in ("time (s)", "private", "axes_", "sample.py", "script", "xlim")
             )
             assert ("compare_groups" in req) == enabled
-            assert req["keep_order"] is True
+            assert req["keep_order"] is True and "paired_flow" not in req
             assert "neighbor_groups" not in req and "related_groups" not in req
             assert all(("comparison_profile" in a) == enabled for a in req["axes"])
             if enabled:
@@ -271,6 +273,11 @@ def test_a_solver_that_trades_places_is_not_accepted(monkeypatch):
     invoke(monkeypatch, requests, swap=True)
     assert "compare_groups" in requests[0]
     assert "flow_rows" not in requests[-1]
+
+
+def test_a_paired_reply_is_never_accepted(monkeypatch):
+    with pytest.raises(q.QuickLayoutError, match="unexpected paired flow"):
+        invoke(monkeypatch, [], paired=True)
 
 
 def test_wrong_new_numbering_retries_the_baseline(monkeypatch):

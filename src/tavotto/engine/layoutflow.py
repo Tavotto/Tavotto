@@ -28,70 +28,6 @@ def _spread(values, tolerance=TOL_MM):
     return max(values) - min(values) > tolerance
 
 
-def _split(mains):
-    """按实测的上沿和下沿还原两层。两张图不必在全页同一高度分隔。"""
-    if not mains:
-        return None
-    top = min(m.plot[1] for m in mains)
-    bottom = max(m.plot[3] for m in mains)
-    rows = [[], []]
-    for m in mains:
-        first = abs(m.plot[1] - top) <= TOL_MM
-        last = abs(m.plot[3] - bottom) <= TOL_MM
-        if first == last:
-            return None
-        rows[int(last)].append(m)
-    upper, lower = rows
-    if len(upper) != len(lower) or not 2 <= len(upper) <= 5:
-        return None
-    for row in rows:
-        row.sort(key=lambda m: m.plot[0])
-        if any(a.plot[2] >= b.plot[0] for a, b in zip(row, row[1:])):
-            return None
-    if _spread(r[0].plot[0] for r in rows) or _spread(r[-1].plot[2] for r in rows):
-        return None
-    for i, (a, b) in enumerate(zip(upper, lower, strict=True)):
-        if a.plot[3] >= b.plot[1]:
-            return None
-        if i:
-            c, d = upper[i - 1], lower[i - 1]
-            # 相邻两列之间必须有完整的竖分隔，或两排在同一高度分隔。
-            vertical = abs(a.plot[0] - b.plot[0]) <= TOL_MM and abs(c.plot[2] - d.plot[2]) <= TOL_MM
-            horizontal = (
-                abs(a.plot[3] - c.plot[3]) <= TOL_MM and abs(b.plot[1] - d.plot[1]) <= TOL_MM
-            )
-            if not (vertical or horizontal):
-                return None
-    return rows
-
-
-def _position(rows, actual, canvas):
-    """允许按列续读。只有现加的画布序号才允许一对相邻图交换。"""
-    source = [gid for row in rows for gid in row]
-    order = [m.gid for row in actual for m in row]
-    if len(rows) != 2 or len(rows[0]) != len(actual[0]) or sorted(order) != sorted(source):
-        return False
-    if source == order:
-        return True
-    if not _spread(m.plot[3] for m in actual[0]) and not _spread(m.plot[1] for m in actual[1]):
-        return False
-    if source[::2] + source[1::2] == order:
-        # 列读必须确有上下对应的栏，不能把普通行读随意解释为列读。
-        return all(
-            abs(a.plot[d] - b.plot[d]) <= TOL_MM
-            for a, b in zip(*actual, strict=True)
-            for d in (0, 2)
-        )
-    if not canvas:
-        return False
-    diff = [i for i, (a, b) in enumerate(zip(source, order, strict=True)) if a != b]
-    if len(diff) != 2:
-        return False
-    i, j = diff
-    n = len(rows[0])
-    return j - i == n or (j - i == 1 and i // n == j // n)
-
-
 def labels_match(tiers, canvas):
     """画布序号按新位置逐行分配，每个必须跟着对应轴的左上角。"""
     axes = [m for row in tiers for m in row]
@@ -127,23 +63,7 @@ class Source:
     def request(self, refs):
         return [[refs[gid] for gid in row] for row in self.rows]
 
-    def permits_pairs(self, a):
-        if len(self.rows) != 2 or not 2 <= len(self.rows[0]) <= 5:
-            return False
-        if self.labels == "canvas":
-            return True
-        letters = sorted(a.attached, key=lambda lab: lab.letter)
-        return [lab.group for lab in letters] == [g for row in self.rows for g in row]
-
-    def tiers(self, a):
-        if self.labels != a.label_mode:
-            return None
-        rows = _split(a.mains)
-        if rows and self.permits_pairs(a) and _position(self.rows, rows, self.labels == "canvas"):
-            return rows
-        return None
-
-    def measure(self, a, manifest, *, paired=False, matched=False, columns=False):
+    def measure(self, a, manifest, *, matched=False, columns=False):
         """不采用求解器自报的网格。实测首尾齐边，每列内共用宽度，保持原来的阅读顺序。"""
         if (
             not _simple(a)
@@ -151,30 +71,24 @@ class Source:
             or layoutframe.data_view(manifest) != self.view
         ):
             return None
-        if paired:
-            tiers = self.tiers(a)
-            if not tiers:
+        if columns:
+            tiers = layoutpeers.columns(a.mains, TOL_MM)
+            if not matched or not tiers:
                 return None
-            rows = [[[m] for m in row] for row in tiers]
+            rows = [[[m] for m in line] for line in tiers]
         else:
-            if columns:
-                tiers = layoutpeers.columns(a.mains, TOL_MM)
-                if not matched or not tiers:
-                    return None
-                rows = [[[m] for m in line] for line in tiers]
-            else:
-                rows = fig.layout_of(a.mains)
-            if matched and not layoutpeers.same_size(a.mains, self.peers, TOL_MM):
-                return None
-            if _order(rows) != [g for line in self.rows for g in line]:
-                return None
+            rows = fig.layout_of(a.mains)
+        if matched and not layoutpeers.same_size(a.mains, self.peers, TOL_MM):
+            return None
+        if _order(rows) != [g for line in self.rows for g in line]:
+            return None
         if any(e.get("layout_shared_scale") for e in manifest.get("elements") or []):
             return None
         if _spread(r[0][0].plot[0] for r in rows) or _spread(r[-1][0].plot[2] for r in rows):
             return None
         classes = {}
         for index, row in enumerate(rows):
-            if not (paired or columns) and (
+            if not columns and (
                 _spread(c[0].plot[1] for c in row) or _spread(c[-1].plot[3] for c in row)
             ):
                 if not (
@@ -325,7 +239,5 @@ def source(a, manifest, boxes, sizes, needs, *, flexible=False, peers=()):
         now = iter(_order(fig.layout_of(a.mains)))
         return replace(result, rows=[[next(now) for _ in row] for row in result.rows], peers=peers)
     if [g for row in result.rows for g in row] != _order(fig.layout_of(a.mains)):
-        # 已有的手工顺序不能当成新原稿。只有可复核的两层分栏才可以继续。
-        if not boxes or not result.measure(a, manifest, paired=True):
-            return None
+        return None  # 已有的手工顺序不能当成新原稿
     return result

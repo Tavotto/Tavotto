@@ -4746,12 +4746,7 @@ def _arrange_figure(
                 gap_mm,
                 padding,
                 flow.rows if flow else None,
-                paired=bool(
-                    flow
-                    and (
-                        flow.tiers(a) or (peers and layoutpeers.columns(a.mains, layoutflow.TOL_MM))
-                    )
-                ),
+                paired=bool(flow and (peers and layoutpeers.columns(a.mains, layoutflow.TOL_MM))),
                 flexible=bool(flow and (demand.spacing or peers)),
             )
             if title_view
@@ -4763,8 +4758,6 @@ def _arrange_figure(
             if peers:
                 payload["compare_groups"] = [[refs[g] for g in group] for group in peers]
                 # 组件只在明确收到 false 时换位
-            if flow.permits_pairs(a):
-                payload["paired_flow"] = True
         spans = (
             layoutflow.centered_spans(a, panel.manifest or {})
             if "flow_rows" in payload and (demand.spacing or peers)
@@ -4798,14 +4791,13 @@ def _arrange_figure(
                 ax["projection_max_mm"] = projections[m.gid]
         result = _ask_figure(solver, payload)
         flowing = result.get("flow_layout") is True
-        paired = result.get("paired_flow") is True
         matched = result.get("matched_flow") is True
         column_flow = result.get("column_flow") is True
         if column_flow and not matched:
             raise QuickLayoutError("invalid_plan", "unexpected column flow")
-        if matched and (not flowing or paired or not payload.get("compare_groups")):
+        if matched and (not flowing or not payload.get("compare_groups")):
             raise QuickLayoutError("invalid_plan", "unexpected comparison groups")
-        if paired and not (flowing and payload.get("paired_flow")):
+        if result.get("paired_flow") is True:  # 邻图换位：任何情况都不接受
             raise QuickLayoutError("invalid_plan", "unexpected paired flow")
         if flowing:
             if not flow_trial or not flow or "flow_rows" not in payload:
@@ -4972,7 +4964,7 @@ def _arrange_figure(
         checked_classes = classes if result.get("col_class") is True else None
         if flowing:
             checked_classes = flow.measure(
-                a, panel.manifest or {}, paired=paired, matched=matched, columns=column_flow
+                a, panel.manifest or {}, matched=matched, columns=column_flow
             )
             if checked_classes is None or (
                 height_limit and a.size[1] > height_limit + WIDTH_TOL_MM
@@ -4990,11 +4982,7 @@ def _arrange_figure(
             )
         ):
             raise QuickLayoutError("not_converged", "flow_order")
-        tiers = (
-            layoutpeers.columns(a.mains, layoutflow.TOL_MM)
-            if column_flow
-            else (flow.tiers(a) if paired else None)
-        )
+        tiers = layoutpeers.columns(a.mains, layoutflow.TOL_MM) if column_flow else None
         if tiers and sent_mode == "canvas" and not layoutflow.labels_match(tiers, canvas_xy):
             if accepted is not None:
                 break
