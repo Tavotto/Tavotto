@@ -3879,6 +3879,12 @@ def _read_layer(
                         policy["fontfamily"] = origintext.INHERITED_FAMILY
                     if waterfall and axis == "x":
                         policy["lift_em"] = _WATERFALL_TITLE_LIFT_EM
+                        # A waterfall title is redrawn from its stored share of the
+                        # layer width, not from the counts (see title_fraction).
+                        if len(style) >= 78 and any(stored := struct.unpack_from("<2d", style, 62)):
+                            policy["offset_pt"][0] = (
+                                stored[0] * (layer_box[2] - layer_box[0]) * unit
+                            )
                     ax["xlabel_tick_clearance" if axis == "x" else "left_ylabel_layout"] = policy
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
                     title_fraction(gid, payload, style, box, counts)

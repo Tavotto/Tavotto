@@ -117,3 +117,14 @@ def test_a_listed_position_takes_the_outline_with_it_only_when_nothing_else_chan
     assert listed({moved[1:]}) == ["pos_frac"]
     # A new size redraws the outline too, and that is something else not saved.
     assert sorted(listed({moved[1:], ("axes_0.xlabel", "fontsize")})) == ["geometry", "pos_frac"]
+
+
+def test_a_waterfall_title_is_drawn_where_its_stored_share_puts_it():
+    result = originchart.import_page(FIXTURE.read_bytes(), ENGINE, page="Graph2")
+    chart = next(part for part in result if isinstance(part, dict) and "model" in part)
+    axis = next(a for a in chart["model"]["axes"] if "xlabel_tick_clearance" in a)
+    share = struct.unpack("<d", STORED[:8])[0]
+    # 图层宽的 1.2%，即标题中心在 Origin 2027 里偏右的 6.24 pt。
+    shift = axis["xlabel_tick_clearance"]["offset_pt"][0]
+    assert shift == pytest.approx(share * axis["rect"][2], abs=0.01)
+    assert shift == pytest.approx(6.24, abs=0.01)
