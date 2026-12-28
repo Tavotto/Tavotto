@@ -5,6 +5,7 @@ import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { FileCodeCorner } from '@/components/ui/icons'
+import { Spinner } from '@/components/ui/Spinner'
 import { CardMeta, CardPreview } from '@/components/left/assetCardParts'
 import { WelcomePickDialog } from '@/components/WelcomePickDialog'
 import { formatOf } from '@/lib/assetCardText'
@@ -142,12 +143,14 @@ function PendingCard({
   script,
   index,
   meta,
+  busy,
   onAdd,
   width = CARD_W,
 }: {
   script: string
   index: number
   meta?: string
+  busy?: boolean
   onAdd?: () => void
   width?: number
 }) {
@@ -155,7 +158,11 @@ function PendingCard({
   const body = (
     <>
       <CardPreview empty>
-        <FileCodeCorner size={ICON_SIZE.lg} className="text-ink-3" aria-hidden />
+        {busy ? (
+          <Spinner size={ICON_SIZE.lg} className="text-ink-2" />
+        ) : (
+          <FileCodeCorner size={ICON_SIZE.lg} className="text-ink-3" aria-hidden />
+        )}
       </CardPreview>
       {/* 批量生成里的卡：状态直接落在名字右侧（卡片尺寸不变；元数据平时只进 title） */}
       <CardMeta
@@ -208,7 +215,7 @@ export function BatchProgressCards({ items, paperW }: { items: readonly BatchIte
       <div className="flex flex-wrap justify-center" style={{ width: cols * BATCH_CARD_W + (cols - 1) * GAP, gap: GAP }}>
         {shown.map((it, i) => (
           <div key={it.key} data-batch-progress-item={it.script} data-batch-state={it.state}>
-            <PendingCard script={it.script} index={i} meta={pk(`batchItem.${it.state}`)} width={BATCH_CARD_W} />
+            <PendingCard script={it.script} index={i} meta={pk(`batchItem.${it.state}`)} busy={it.state === 'running'} width={BATCH_CARD_W} />
           </div>
         ))}
       </div>

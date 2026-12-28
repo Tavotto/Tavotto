@@ -1013,8 +1013,8 @@
     "pendingFigure": "Noch nicht erzeugt",
     "welcomePendingAdd": "Zur Leinwand hinzufügen (führt {{script}} aus)",
     "welcomePendingNote": "Ausgewählte Abbildungen werden beim Hinzufügen erzeugt und auf der Zeichenfläche platziert.",
-    "batchProgress_one": "{{count}} Abbildung wird erzeugt …",
-    "batchProgress_other": "{{count}} Abbildungen werden erzeugt …",
+    "batchProgress_one": "{{count}} Abbildung wird erzeugt und dann auf die Leinwand gelegt…",
+    "batchProgress_other": "{{count}} Abbildungen werden erzeugt und dann auf die Leinwand gelegt…",
     "batchProgressDone_one": "{{done}} platziert; {{count}} weitere wird erzeugt …",
     "batchProgressDone_other": "{{done}} platziert; {{count}} weitere werden erzeugt …",
     "batchItem": {

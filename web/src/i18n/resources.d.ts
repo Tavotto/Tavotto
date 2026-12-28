@@ -10983,7 +10983,7 @@ export default interface Resources {
       "batchPartialAttentionWhy_other": "已添加 {{done}} 张图；{{failed}} 张未能生成；{{count}} 张$t(stage.batchWhy.{{reason}})",
       "batchPartialAttention_other": "已添加 {{done}} 张图；{{failed}} 张未能生成；{{count}} 张需要处理",
       "batchProgressDone_other": "已放入 {{done}} 张，还有 {{count}} 张正在生成…",
-      "batchProgress_other": "正在生成 {{count}} 张图…",
+      "batchProgress_other": "正在生成 {{count}} 张图，完成后自动添加到画布…",
       "batchView": "查看",
       "batchWhy": {
         "args": "需要先填写运行参数",

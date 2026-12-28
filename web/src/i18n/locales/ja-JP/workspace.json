@@ -973,7 +973,7 @@
     "pendingFigure": "未生成",
     "welcomePendingAdd": "キャンバスに追加（{{script}} を実行します）",
     "welcomePendingNote": "選択した図は、追加すると生成されてキャンバスに配置されます。",
-    "batchProgress_other": "{{count}} 枚の図を生成中…",
+    "batchProgress_other": "{{count}} 件の図を生成中です。完了するとキャンバスに配置されます…",
     "batchProgressDone_other": "{{done}} 枚を配置しました。あと {{count}} 枚を生成中…",
     "batchItem": {
       "queued": "生成待ち",

@@ -4,7 +4,7 @@
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { EmptyPickCards } from '@/canvas/EmptyPickCards'
+import { BatchProgressCards, EmptyPickCards } from '@/canvas/EmptyPickCards'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import type { WelcomeItem } from '@/lib/welcomeItems'
 import { useBatchPrepareStore } from '@/store/batchPrepareStore'
@@ -55,5 +55,18 @@ describe('欢迎状态上的待生成脚本', () => {
     })
     expect(addWelcomeItems).toHaveBeenCalledTimes(1)
     useBatchPrepareStore.setState({ active: false })
+  })
+})
+
+describe('生成中的脚本卡', () => {
+  it('正在跑的那张有转圈，排队中的没有', async () => {
+    const el = document.createElement('div')
+    document.body.appendChild(el)
+    root = createRoot(el)
+    const item = (script: string, state: 'running' | 'queued') => ({ key: script, script, state }) as never
+    await act(async () => root.render(<BatchProgressCards items={[item('a.py', 'running'), item('b.py', 'queued')]} paperW={1000} />))
+    const card = (script: string) => document.querySelector(`[data-batch-progress-item="${script}"]`)!
+    expect(card('a.py').querySelector('.animate-spin')).not.toBeNull()
+    expect(card('b.py').querySelector('.animate-spin')).toBeNull()
   })
 })

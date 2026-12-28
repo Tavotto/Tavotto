@@ -973,7 +973,7 @@
     "pendingFigure": "아직 생성되지 않음",
     "welcomePendingAdd": "캔버스에 추가({{script}} 실행)",
     "welcomePendingNote": "선택한 그림은 추가하면 생성되어 캔버스에 배치됩니다.",
-    "batchProgress_other": "그림 {{count}}개 생성 중…",
+    "batchProgress_other": "그림 {{count}}개를 생성하는 중입니다. 완료되면 캔버스에 배치됩니다…",
     "batchProgressDone_other": "{{done}}개 배치됨, {{count}}개 더 생성 중…",
     "batchItem": {
       "queued": "생성 대기 중",
