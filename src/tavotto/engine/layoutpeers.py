@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unicodedata import normalize
 
-from . import interference, layoutdemand, layoutframe
+from . import interference, layoutdemand, layoutframe, quicklayoutfig as fig
 
 
 def _label(el):
@@ -31,6 +31,27 @@ def _unit(value):
         if value.endswith(right) and left in value:
             return value.rsplit(left, 1)[-1][:-1].strip()
     return None if value else ""
+
+
+def captioned(a, manifest):
+    """子图上的文字是否把它们各自标定了身份；是的话比较组只对齐尺寸，不换位。
+
+    时间、浓度、对照组的次序写在标题、图内文字、图例或轴名里，写法认不全，拿不准一律不换：
+    任一子图有标题或图内文字；或轴名、图例文字在子图之间不完全一致。
+    """
+    said = {m.gid: [] for m in a.mains}
+    for el in manifest.get("elements") or ():
+        role, gid = el.get("role"), str(el.get("gid") or "")
+        owner = interference.owner_axes(gid)
+        if owner not in said or role not in ("title", "text", "axis_label", "legend_text"):
+            continue
+        if not (value := _label(el)):
+            continue
+        if role in ("title", "text"):
+            return True
+        kind = gid.rsplit(".", 1)[-1] if role == "axis_label" else role
+        said[owner].append((kind, value))
+    return len({tuple(sorted(v)) for v in said.values()}) > 1
 
 
 def identify(a, manifest, sizes, demand):
@@ -203,8 +224,6 @@ def row_edges(row, *, last, tol):
 
 def columns(mains, tol):
     """分列时允许各栏的内分隔不同，仍须有横贯全页的共同读行。"""
-    from . import quicklayoutfig as fig
-
     cells = fig._cluster(mains, 0, 2)
     if not 2 <= len(cells) <= 5 or len(cells[0]) < 2:
         return None

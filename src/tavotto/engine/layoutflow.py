@@ -123,6 +123,8 @@ class Source:
     needs: dict
     labels: str
     peers: tuple = ()
+    #: 文字标定了各子图身份，或画布上已有序号：比较组只对齐尺寸，不许换位
+    keep_order: bool = False
 
     def request(self, refs):
         return [[refs[gid] for gid in row] for row in self.rows]
@@ -170,6 +172,7 @@ class Source:
                 if not (
                     matched
                     and self.labels == "canvas"
+                    and not self.keep_order
                     and layoutpeers.gathered(self.rows, rows, self.peers)
                 ):
                     return None
@@ -321,12 +324,17 @@ def original(a, manifest, boxes, sizes, needs, *, flexible=False, comparing=Fals
     return Source([[c[0].gid for c in row] for row in rows], view, sizes, needs, a.label_mode)
 
 
-def source(a, manifest, boxes, sizes, needs, *, flexible=False, peers=()):
+def source(a, manifest, boxes, sizes, needs, *, flexible=False, peers=(), numbered=False):
     result = original(a, manifest, boxes, sizes, needs, flexible=flexible, comparing=bool(peers))
     if not result:
         return None
     if peers:
-        result = replace(result, peers=peers)
+        keep = numbered or layoutpeers.captioned(a, manifest)
+        result = replace(result, peers=peers, keep_order=keep)
+        if keep:
+            # 不换位以眼前的阅读顺序为准：早先换过位、序号已经写上画布的，不能再换回脚本顺序
+            now = iter(_order(fig.layout_of(a.mains)))
+            result = replace(result, rows=[[next(now) for _ in row] for row in result.rows])
     if [g for row in result.rows for g in row] != _order(fig.layout_of(a.mains)):
         # 已有的手工顺序不能当成新原稿。只有可复核的两层分栏才可以继续。
         if not boxes or not (

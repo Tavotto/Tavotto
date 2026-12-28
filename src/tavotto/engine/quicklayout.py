@@ -3939,6 +3939,19 @@ def used_letters(boxes: list[list[float]], fixed: list[dict], marks: list[dict] 
     return out
 
 
+def numbered_beside(boxes: list[list[float]], marks: list[dict] | None) -> bool:
+    """画布上这几张图旁边已经有「(a)」形序号：同一个字母不能改指另一张子图。"""
+    return any(
+        quicklayoutfig.LABEL_RE.match(str(m.get("text") or "").strip())
+        and any(
+            b[0] - LABEL_NEAR_MM <= m["x"] <= b[0] + b[2] + LABEL_NEAR_MM
+            and b[1] - LABEL_NEAR_MM <= m["y"] <= b[1] + b[3] + LABEL_NEAR_MM
+            for b in boxes
+        )
+        for m in marks or []
+    )
+
+
 def _free_block(start: int, size: int, used: set[int]) -> int:
     """从 `start` 起第一段连着 `size` 个都没被占用的字母。一张图自带的序号必须连着，否则下次排版认不出。"""
     while any(n in used for n in range(start, start + size)):
@@ -4108,6 +4121,7 @@ def plan_figure(
     pro_caps: frozenset[str] | None = None,
     inside: dict | None = None,
     taken: set[int] | None = None,
+    numbered: bool = False,
 ) -> dict:
     """图内排版事务本体（ADR 0199 §十二）。**只算不写**，结果形状与 `plan()` 相同（`panels` 只有这一张）。
 
@@ -4171,6 +4185,7 @@ def plan_figure(
             solver=solver, inside=inside, started=t_all, taken=taken, flow_trial=trial,
             match_axis_text=match_axis_text,
             flow_compare=bool(pro_caps and layoutflow.CAP_COMPARE in pro_caps),
+            numbered=numbered,
         )  # fmt: skip
 
     def at_width(width):
@@ -4316,6 +4331,7 @@ def _arrange_figure(
     flow_trial: layoutflow.Trial | None,
     match_axis_text: bool = False,
     flow_compare: bool = False,
+    numbered: bool = False,
 ) -> dict:
     """从已经渲好的原图尝试指定宽度。首轮改图幅，后续轮按渲染验收。"""
     solo = len(a.mains) == 1
@@ -4351,6 +4367,7 @@ def _arrange_figure(
             demand.comparison if peers else needs,
             flexible=bool(demand.spacing or peers),
             peers=peers,
+            numbered=numbered,
         )
         if may_flow and (needs or peers)
         else None
@@ -4540,11 +4557,12 @@ def _arrange_figure(
             payload["flow_rows"] = flow.request(refs)
             if peers:
                 payload["compare_groups"] = [[refs[g] for g in group] for group in peers]
-                if flow.labels == "canvas" and (near := layoutpeers.neighbors(peers, demand)):
+                # 组件只在明确收到 false 时换位
+                payload["keep_order"] = flow.keep_order
+                free = flow.labels == "canvas" and not flow.keep_order
+                if free and (near := layoutpeers.neighbors(peers, demand)):
                     payload["neighbor_groups"] = [[refs[g] for g in family] for family in near]
-                if flow.labels == "canvas" and (
-                    related := layoutpeers.related(peers, original, demand)
-                ):
+                if free and (related := layoutpeers.related(peers, original, demand)):
                     payload["related_groups"] = [[refs[g] for g in family] for family in related]
             if flow.permits_pairs(a):
                 payload["paired_flow"] = True

@@ -15,6 +15,7 @@ from tavotto.engine import (
     quicklayoutfig as fig,
 )
 from test_quicklayout_flow import ORIGINAL, H, W, paper
+from test_quicklayout_fonts import _el
 from test_quicklayout_frame import field
 from test_quicklayout_script_labels import _panel
 from test_quicklayout_trace_spacing import chart
@@ -215,20 +216,31 @@ def test_author_labels_cannot_be_reassigned_for_a_new_block():
         assert bool(source.measure(reordered(order, m), m, matched=True)) is not titles
 
 
-def invoke(monkeypatch, requests, *, enabled=True, wrong=False):
+def invoke(monkeypatch, requests, *, enabled=True, wrong=False, titled=False, numbered=False):
     monkeypatch.setattr(q, "licensed", lambda: True)
 
     def demand(*args, **kw):
         return facts() if kw.get("comparing") else layoutdemand.Demand(5)
 
     monkeypatch.setattr(layoutdemand, "measure", demand)
-    p = _panel(
-        "script", measured([("time (s)", "private (V)")] * 3 + [("f (Hz)", "private (V)")] * 3)
-    )
+    # 六张轴名相同（没有能标定身份的文字）；后三张是对数横轴，另成一组
+    drawn = measured([("time (s)", "private (V)")] * 6)
+    for el in drawn["elements"][4:7]:
+        field(el, "xscale")["value"] = "log"
+    p = _panel("script", drawn)
     draw = p.render
 
     def render(patches):
         result = draw(patches)
+        if titled:
+            for i, gid in enumerate(GIDS):
+                result["manifest"]["elements"].append(
+                    dict(
+                        role="title",
+                        gid=gid + ".title",
+                        editable=[dict(prop="text", value=f"{i} h")],
+                    )
+                )
         for op in patches:
             if op["prop"] == "position":
                 x, y, w, h = op["value"]
@@ -273,6 +285,7 @@ def invoke(monkeypatch, requests, *, enabled=True, wrong=False):
         solver=solver,
         pro_caps=frozenset(caps),
         fix_spec=False,
+        numbered=numbered,
     )
 
 
@@ -293,6 +306,17 @@ def test_feature_negotiation_and_anonymous_protocol(monkeypatch):
                 assert req["compare_groups"] == [["e1", "e2", "e3"], ["e4", "e5", "e6"]]
                 assert req["related_groups"] == [["e1", "e2", "e3", "e4", "e5", "e6"]]
                 assert all(a["comparison_profile"] == list(PROFILE) for a in req["axes"])
+
+
+@pytest.mark.parametrize("why", ["titled", "numbered"])
+def test_plots_that_must_stay_align_but_never_trade_places(monkeypatch, why):
+    requests = []
+    invoke(monkeypatch, requests, **{why: True})
+    first = requests[0]
+    assert first["keep_order"] is True and first["compare_groups"]
+    assert "neighbor_groups" not in first and "related_groups" not in first
+    # 求解器仍给出换位结果时，宿主不接受，退回基线排法
+    assert "flow_rows" not in requests[-1]
 
 
 def test_wrong_new_numbering_retries_the_baseline(monkeypatch):
@@ -365,3 +389,48 @@ def test_composite_marks_keep_their_own_family_without_impersonating_pure_lines(
         assert layoutpeers.neighbors(groups, d) == pairs
     else:
         assert groups == pairs
+
+
+def noted(role, values, suffix):
+    m = measured([("Time (s)", "Signal (mV)")] * len(GIDS))
+    for i, value in enumerate(values):
+        if value:
+            m["elements"].append(_el(f"{GIDS[i]}.{suffix}", role, text=value, fontsize=8))
+    return m
+
+
+@pytest.mark.parametrize(
+    "role, suffix, values",
+    [
+        ("title", "title", ("0 h", "2 h", "4 h", "8 h", "12 h", "24 h")),
+        ("title", "title", ("1 µM", "3 µM", "10 µM", "30 µM", "100 µM", "300 µM")),
+        ("title", "title", ("(i)", "(ii)", "(iii)", "(iv)", "(v)", "(vi)")),
+        ("text", "texts_0", ("0 h", "2 h", "4 h", "8 h", "12 h", "24 h")),
+        ("legend_text", "legend.texts_0", ("0 h", "2 h", "4 h", "8 h", "12 h", "24 h")),
+        ("legend_text", "legend.title", ("Set 1",)),
+    ],
+)
+def test_text_that_identifies_a_plot_keeps_the_authored_order(role, suffix, values):
+    m = noted(role, values, suffix)
+    assert layoutpeers.captioned(fig.analyze(m), m)
+    # 仍然成组：尺寸照样对齐，只是不换位
+    assert identify(m)
+
+
+def test_different_value_axis_names_without_titles_keep_the_order():
+    m = measured([("Time (s)", f"Day {d} (mV)") for d in (1, 3, 7, 14, 21, 28)])
+    assert layoutpeers.captioned(fig.analyze(m), m)
+
+
+@pytest.mark.parametrize("labelled", [False, True])
+def test_plots_with_no_distinguishing_text_may_trade_places(labelled):
+    m = measured([("Time (s)", "Signal (mV)")] * len(GIDS)) if labelled else paper()
+    assert not layoutpeers.captioned(fig.analyze(m), m)
+
+
+def test_numbering_already_on_the_canvas_is_noticed():
+    box = [10.0, 10.0, 160.0, 100.0]
+    assert q.numbered_beside([box], [{"text": "(a)", "x": 11.0, "y": 11.0}])
+    assert not q.numbered_beside([box], [{"text": "Dose", "x": 11.0, "y": 11.0}])
+    assert not q.numbered_beside([box], [{"text": "a", "x": 400.0, "y": 11.0}])
+    assert not q.numbered_beside([box], None)
