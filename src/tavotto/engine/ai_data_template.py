@@ -73,6 +73,9 @@ from .ai_data_figure import (
     apply_stack,
     apply_tags,
     bin_counts,
+    bin_error_columns,
+    bin_error_geometry,
+    bin_error_names,
     captioned_groups,
     channel_table,
     checked_described,
@@ -92,6 +95,7 @@ from .ai_data_figure import (
     header_cells,
     interval_cell_patterns,
     interval_profiles,
+    invalid_log_axis,
     iter_records,
     iter_table,
     jsonl_text,
@@ -114,6 +118,9 @@ from .ai_data_figure import (
     percent_named,
     percent_scale_mismatch,
     picked_cells,
+    qualified_error_geometry,
+    qualified_records,
+    qualified_sources,
     recorded_runs,
     referenced_percentages,
     region_cells,
@@ -125,6 +132,7 @@ from .ai_data_figure import (
     same_spans,
     sample_profiles,
     settle_percent_scale,
+    signed_error_sources,
     split_interval_cells,
     summary_label,
     table_from_text,
@@ -1978,7 +1986,7 @@ def fit_category_ticks(fig, floor=None):
     「一个类别的宽度放得下一行字」；② 斜放的长名字先只并入末行样本量，仍相碰再并成一行。并行后相邻名字的净空不足半个字高再退至多 1 pt；
     ③ 还相碰就一次 0.5 pt 往下退字号，不低于 `floor`（没给 = 5 pt；给了期刊的字号下限就不低于它）；④ 斜放退到下限仍相碰才改竖放。
     转过之后：斜放的名字顶端离轴线至少 2.5 pt（调 `pad`，按量到的包围盒定）并向右挪 0.25 个字号让末端对准刻度线；坐标区高度不足图高 45%
-    或旋转后文字出界时再退字号（不低于下限）。单图到了下限仍放不下，按量到的底部留白加高，保持图宽和标签全文。返回动没动过。"""
+    或旋转后文字出界时再退字号（不低于下限）。单图并入样本量后仍太矮，缩字时复查分行能否放下。到了下限仍放不下，按量到的底部留白加高，保持图宽和标签全文。返回动没动过。"""
     lowest = 5.0 if floor is None else max(5.0, floor)
     axes = []
     for ax in fig.axes:
@@ -2047,6 +2055,7 @@ def fit_category_ticks(fig, floor=None):
     if many:
         room = min(ax.get_window_extent().width / len(labels) for ax, labels in zip(axes, shown()))
         size(min(size(), max(lowest, 0.8 * room * 72 / fig.dpi)))
+    separate_counts = None
     if touching() and any("\n" in t.get_text() for labels in shown() for t in labels):
         deg = shown()[0][0].get_rotation()
 
@@ -2067,6 +2076,11 @@ def fit_category_ticks(fig, floor=None):
             for labels in shown()
             for t in labels
         )
+        if not many and len(fig.axes) == 1:
+            # 记住原本独占一行的样本量。并入组名后有时会把绘图区挤得很矮。
+            names = [t.get_text() for t in axes[0].get_xticklabels()]
+            if all(name.count("\n") == 1 and "\n(n = " in name for name in names):
+                separate_counts = names
         if wrapped:
             join_lines(True)
         if not wrapped or touching():
@@ -2097,6 +2111,16 @@ def fit_category_ticks(fig, floor=None):
         bottom < 0 or sideways or min(ax.bbox.height for ax in axes) < 0.45 * fig.bbox.height
     ):
         size(size() - 0.5)
+        if separate_counts and axes[0].bbox.height < 0.45 * fig.bbox.height:
+            # 同行还要继续缩字时，再量一次这个字号下的两行。文字和数据都不变。
+            joined = [t.get_text() for t in axes[0].get_xticklabels()]
+            axes[0].set_xticklabels(separate_counts)
+            turn(45)
+            if touching() or axes[0].bbox.height < 0.45 * fig.bbox.height:
+                axes[0].set_xticklabels(joined)
+                turn(45)
+            else:
+                separate_counts = None
         bottom, sideways = measure()
     if len(fig.axes) == 1:
         # 单图到了字号下限，按实测底边留位，不改栏宽或截去文字。
@@ -2524,6 +2548,14 @@ RUNTIME_FUNCTIONS = (
     _register_column,
     _survey_columns,
     fill_groups,
+    bin_error_columns,
+    bin_error_geometry,
+    bin_error_names,
+    qualified_sources,
+    qualified_records,
+    qualified_error_geometry,
+    signed_error_sources,
+    invalid_log_axis,
     channel_table,
     clock_columns,
     clock_table,
@@ -2869,6 +2901,8 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
             "template_option_unsupported", "large"
         )  # 大表只有趋势的缩减实现（见 `recipe_mod.LARGE_MARKS`）
     cols = entry.summary.per_column
+    if not recipe_mod.valid_panel_scales(recipe):
+        raise TemplateError("template_option_unsupported", "panel_scales")
     if recipe.stack:  # 把列当分组：被转的列在原表里，作图用的列在转换后的长表里（`stack_view`）
         if (
             (
@@ -2881,7 +2915,7 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
             or recipe.unit is not None
             or entry.summary.large is not None
             or _merge_of(entry) is not None
-            or any(c not in cols for c in recipe.stack)
+            or any(c not in cols for c in (*recipe.stack, *recipe.stack_xs))
         ):
             raise TemplateError("template_option_unsupported", "stack")
         cols = recipe_mod.stack_view(
@@ -3064,7 +3098,7 @@ def _check(entry: adf.TableEntry, recipe: recipe_mod.FigureRecipe) -> None:
     if (
         recipe.family == "trend"
         and recipe.scale in ("log_x", "log_xy")
-        and entry.summary.per_column[recipe.x].kind == "date"
+        and cols[recipe.x].kind == "date"  # 成对坐标的横轴在转换后的长表里
     ):
         raise TemplateError("template_option_unsupported", "scale")
 
@@ -3257,6 +3291,7 @@ def _runtime_source() -> str:
         "import re",
         "",
         f"_LABEL_HEIGHT_INCHES = {_LABEL_HEIGHT_INCHES!r}",
+        f"MAX_COLUMNS = {adf.MAX_COLUMNS!r}",
         f"ANSWER_PAIRS = {adf.ANSWER_PAIRS!r}",
         _ISO_DATE_PREAMBLE.rstrip("\n"),
         "",
@@ -3300,6 +3335,11 @@ def _read_lines(recipe, reader: str, *, sections=None) -> list[str]:
             more += ", errs=STACK_ERRS"
         if recipe.stack_factors:
             more += ", factors=STACK_FACTORS, x_name=X"
+        if recipe.indexed_pairs and (recipe.panel_scales or recipe.scale != "linear"):
+            out += [
+                "    if invalid_log_axis(header, rows, STACK_XS, STACK, STACK_SCALES):",
+                '        raise ValueError("nonpositive value on logarithmic axis")',
+            ]
         out.append(f"    header, rows = apply_stack(header, rows, STACK, *STACK_NAMES{more})")
     return out
 
@@ -3352,6 +3392,9 @@ def _header(entry, recipe, data_rel, title, is_xlsx):
             cells.append(f"STACK_XS = {list(recipe.stack_xs)!r}")
             cells.append(f"STACK_LABELS = {list(recipe.stack_labels)!r}")
             cells.append(f"STACK_X_NAME = {recipe.x!r}")
+            if recipe.indexed_pairs and (recipe.panel_scales or recipe.scale != "linear"):
+                scales = recipe.panel_scales or (recipe.scale,) * len(recipe.stack)
+                cells.append(f"STACK_SCALES = {list(scales)!r}")
         elif recipe.stack_labels:  # 几列是重复测量：每列属于哪个条件，以及一起带过去的横轴列
             cells.append(f"STACK_X = {recipe.stack_x!r}")
             cells.append(f"STACK_LABELS = {list(recipe.stack_labels)!r}")
@@ -3703,7 +3746,9 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         mid = lw[min(1, len(lw) - 1)]
         ecolor = repr(_INK) if on_bar or by_x else "color"
         L += [
-            "            pos, centers, errs = comparison_error_points(d, p, g, gi, ng)",
+            "            pos, centers, errs = qualified_error_geometry(header, rows, X, Y, ERR, cats)"
+            if recipe.convention == "qualified_errors"
+            else "            pos, centers, errs = comparison_error_points(d, p, g, gi, ng)",
             "            if pos:",
             "                ax.errorbar(",
             f"                    {'centers, pos, xerr' if horizontal else 'pos, centers, yerr'}=errs, fmt='none', ecolor={ecolor}, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p)",
@@ -3726,6 +3771,8 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             "        ax.set_xlabel(YLABEL)",
             "        ax.set_ylabel(XLABEL)",
         ]
+        if recipe.convention == "qualified_errors":
+            L.append("        ax.set_title(ERR[:-2])")
         if recipe.scale == "log_y":
             L.append('        ax.set_xscale("log")')
     elif recipe.x is None:
@@ -4128,6 +4175,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
     styles = LINESTYLES if extended_styles else LINESTYLES[:3]
     binned = entry.summary.sections == "intervals" and recipe.x == entry.summary.columns[0]
     xlabel = _trend_xlabel(recipe, entry.summary)
+    if recipe.indexed_pairs and entry.summary.coordinate_labels:
+        xlabel, ylabel = entry.summary.coordinate_labels
     if binned:
         xlabel = entry.summary.columns[1].replace("[um]", "[µm]")
         quantities = {y.partition(adf.LAYER_SEP)[0] for y in recipe.y}
@@ -4203,6 +4252,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         and not recipe.group
         and len(recipe.y) == 1
     )
+    individual = bool(recipe.channel_panels and recipe.indexed_pairs)
     channels = recipe.channel_panels or runs
     if followup:
         width = style["width_double_mm"] / _MM
@@ -4224,7 +4274,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         count = entry.summary.groups[recipe.facet] if runs else len(recipe.stack_xs)
         height = width * style["ratio_single"] * (1 + PANEL_EXTRA_HEIGHT * (count - 1))
         L += [
-            f"    fig, axes = plt.subplots(len(panels), 1, sharex=True, sharey=True, figsize=({width!r}, {height!r}), squeeze=False)",
+            f"    fig, axes = plt.subplots(len(panels), 1, sharex={not individual}, sharey={not individual}, figsize=({width!r}, {height!r}), squeeze=False)",
             "    pools = []",
             "    for pi, p in enumerate(panels):",
             "        ax = axes[pi][0]",
@@ -4309,7 +4359,16 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "                    bx, bv = trend_pool(d, p, g, YS[1])",
             "                    ax.fill_between(bx, bv, pool[1], color=color, alpha=0.25, linewidth=0, zorder=0, label='_peak')",
         ]
-    if recipe.err is not None:  # 误差线取自现成的误差列（`FigureRecipe.err`，只配单个 y）
+    if recipe.convention == "binned_errors":
+        mid = lw[min(1, len(lw) - 1)]
+        L += [
+            "                ex, ey, dx, dy = bin_error_geometry(header, rows, X, y, ERR)",
+            "                ax.errorbar(",
+            f"                    ex, ey, xerr=dx, yerr=dy, fmt='none', ecolor=color, elinewidth={mid!r}, capsize=2, capthick={mid!r}, label=make_label('errorbar', g, p, ytag)",
+            "                )",
+            "                ax.set_title(ERR[:-2])",
+        ]
+    elif recipe.err is not None:  # 误差线取自现成的误差列（`FigureRecipe.err`，只配单个 y）
         mid = lw[min(1, len(lw) - 1)]
         L += [
             "                ex, ey, ee = trend_error_points(d, p, g, y)",
@@ -4375,6 +4434,12 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        if pi%2==0:",
             f"            ax.set_ylabel({(title + ' (95% CI)')!r})",
         ]
+    elif individual:
+        L += [
+            "        ax.set_title(p)",
+            "        ax.set_xlabel(XLABEL)",
+            "        ax.set_ylabel(YLABEL)",
+        ]
     elif channels:
         L += [
             "        ax.set_title(p)",
@@ -4400,6 +4465,14 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         ]
     if x_is_date:
         L += _date_ticks(entry.summary)
+    if recipe.panel_scales:
+        L += [
+            "        scale = STACK_SCALES[STACK_LABELS.index(p)]",
+            '        if scale in ("log_y", "log_xy"):',
+            '            ax.set_yscale("log")',
+            '        if scale in ("log_x", "log_xy"):',
+            '            ax.set_xscale("log")',
+        ]
     if recipe.scale in ("log_y", "log_xy"):
         L.append('        ax.set_yscale("log")')
     if recipe.scale in ("log_x", "log_xy"):
@@ -4425,7 +4498,13 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         and recipe.scale in ("linear", "log_y")
     ):
         L.append("        ax.set_xticks(range(0, 24, 4))")
-    elif not binned and not x_is_date and not large and recipe.scale in ("linear", "log_y"):
+    elif (
+        not binned
+        and not x_is_date
+        and not large
+        and not recipe.panel_scales
+        and recipe.scale in ("linear", "log_y")
+    ):
         L += [
             "        if all(float(x).is_integer() for xs, _vs in pools for x in xs):",
             "            ax.locator_params(axis='x', integer=True)  # 整数步（第几步、第几次）：不标半步",
@@ -4747,13 +4826,17 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
     large = entry.summary.large is not None
     if large:
         L.append(f"REDUCE = {large_spec(entry.summary, recipe)!r}")
+    xlabel = adf.axis_label(recipe.x, entry.summary)
+    ylabel = _value_label(recipe, entry.summary)
+    if recipe.indexed_pairs and entry.summary.coordinate_labels:
+        xlabel, ylabel = entry.summary.coordinate_labels
     L += [
         f"X = {recipe.x!r}",
         f"Y = {recipe.y[0]!r}",
         f"GROUP = {recipe.group!r}",
         f"FACET = {recipe.facet!r}",
-        f"XLABEL = {typeset_units(adf.axis_label(recipe.x, entry.summary))!r}",
-        f"YLABEL = {typeset_units(_value_label(recipe, entry.summary))!r}",
+        f"XLABEL = {typeset_units(xlabel)!r}",
+        f"YLABEL = {typeset_units(ylabel)!r}",
         f"PALETTE = {palette_of(recipe)!r}",
     ]
     reader = _large_reader_expr(entry) if large else _reader_expr(entry, is_xlsx)
@@ -5000,7 +5083,8 @@ def _value_label(recipe, summary) -> str:
         stem = recipe_mod.stack_x_name(recipe.stack, summary)
         if stem == "x":
             return _shared_label(recipe.stack, summary)
-        unit = adf.shared_row_unit(recipe.stack, summary) if adf.unit_key(stem) is None else None
+        named = adf.unit_key(stem) is not None or adf._NAME_BRACKET.search(stem)
+        unit = None if named else adf.shared_row_unit(recipe.stack, summary)
         return f"{stem} ({unit})" if unit else adf.axis_label(stem)
     if recipe.stack_err:  # 几个系列各带误差列：共同的量名写成轴标题；没有就留空，不写合成的 `value`
         return _shared_label(recipe.stack, summary)
