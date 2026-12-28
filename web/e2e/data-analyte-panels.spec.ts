@@ -23,7 +23,16 @@ test(
     const workbook = page.locator('[data-studio-file][data-kind="workbook"]')
     await expect(workbook).toHaveAttribute('aria-expanded', /true|false/, { timeout: 60_000 })
     if ((await workbook.getAttribute('aria-expanded')) === 'false') await workbook.click()
-    await page.locator('[data-studio-sheet]').filter({ has: page.getByText('Figure_1A', { exact: true }) }).click()
+    // 候选图的 id 每次会话随机：从出图回应里按 title_code 取，切换时只认 data-value
+    const proposed = page.waitForResponse(
+      async (r) =>
+        r.url().includes('/api/ai/data-figure/propose') &&
+        ((await r.json().catch(() => null))?.items ?? []).some((it: { title_code: string }) => it.title_code === 'scatter'),
+      { timeout: 120_000 },
+    )
+    await page.locator('[data-studio-sheet][data-sheet="Figure_1A"]').click()
+    const items: { id: string; title_code: string }[] = (await (await proposed).json()).items
+    const idOf = (code: string) => items.find((it) => it.title_code === code)!.id
     const draft = page.locator('[data-data-draft]')
     const create = draft.locator('[data-candidate-create]')
     await expect(create).toBeEnabled({ timeout: 90_000 })
@@ -33,12 +42,14 @@ test(
       await expect(basis).toContainText(label)
     }
     const options = draft.locator('[data-candidate-switch]')
-    const box = options.getByRole('radio', { name: '箱线 + 原始点', exact: true })
+    const box = options.locator(`[data-value="${idOf('box_points')}"]`)
+    await expect(box).toContainText('箱线 + 原始点')
     await expect(box).toBeEnabled({ timeout: 60_000 })
     await box.click()
     await expect(basis).toContainText('各面板共用纵轴刻度')
     await expect(basis).toContainText('未按「pos_y」分组或校正')
-    const scatter = options.getByRole('radio', { name: '散点', exact: true })
+    const scatter = options.locator(`[data-value="${idOf('scatter')}"]`)
+    await expect(scatter).toContainText('散点')
     await expect(scatter).toBeEnabled({ timeout: 60_000 })
     await scatter.click()
     await expect(draft.locator('[data-candidate-title]')).toHaveText('散点')
