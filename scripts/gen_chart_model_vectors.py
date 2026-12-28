@@ -5015,6 +5015,7 @@ def _plane_bar_cases(binding, bars):
         ("invalid-direction", {"axes": "yz"}, "chart_model_invalid"),
         ("unbound-width", {"width_source": "s3"}, "chart_model_invalid"),
         ("competing-widths", {"width_fraction": 0.3}, "chart_model_invalid"),
+        ("flat-key-edge", {"key_edge": "#808080"}, "chart_model_invalid"),
     ):
         candidate = copy.deepcopy(bars)
         candidate["series"][1]["bar_plane"].update(changes)
@@ -5039,6 +5040,9 @@ def _plane_bar_cases(binding, bars):
         )
     )
     yield case("solid-row-column-tops", connected, "ok", binding)
+    keyed = copy.deepcopy(connected)
+    keyed["series"][1]["bar_plane"]["key_edge"] = "#808080"
+    yield case("solid-row-columns-key-edge", keyed, "ok", binding)
     inherited = copy.deepcopy(connected)
     inherited["series"][-1]["x"] = "constructor"
     yield case("akima-missing-column", inherited, "chart_data_invalid")
@@ -5055,6 +5059,7 @@ def _plane_bar_cases(binding, bars):
         ("missing-shape-owner", {"shape_source": "s3"}),
         ("projected-solid", {"axes": "xz"}),
         ("negative-depth", {"depth_width": -1}),
+        ("bad-key-edge", {"key_edge": "gray"}),
     ):
         invalid = copy.deepcopy(connected)
         invalid["series"][1]["bar_plane"].update(changes)

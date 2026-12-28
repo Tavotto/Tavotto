@@ -4620,9 +4620,11 @@ class _BarSources:
                 raise ChartModelError("chart_model_invalid", "invalid solid bar plane")
             if "depth_width" in plane and _finite(plane["depth_width"], "bar footprint depth") < 0:
                 raise ChartModelError("chart_model_invalid", "negative bar footprint depth")
+            if "key_edge" in plane and not _RGB.fullmatch(str(plane["key_edge"])):
+                raise ChartModelError("chart_model_invalid", "invalid legend key edge")
             self.solid_planes.add(sr["id"])
             self.indexed_bars[sr["id"]] = (sr["axes"], sr["x"], sr["y"])
-        elif any(key in plane for key in ("depth_width", "face_inset", "face_shading")):
+        elif any(key in plane for key in ("depth_width", "face_inset", "face_shading", "key_edge")):
             raise ChartModelError("chart_model_invalid", "face geometry requires solid bars")
         xs, ys = columns.get(sr["x"], []), columns.get(sr.get("y"), [])
         if (

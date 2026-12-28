@@ -2823,6 +2823,11 @@ def _scaffold_fragment(
                     if (part := sr.get("quartile_box", {}).get("part"))
                     in ("upper", "lower", "body", "median")
                 },
+                key_edges={
+                    sr["id"]: color
+                    for sr in model["series"]
+                    if (color := sr.get("bar_plane", {}).get("key_edge"))
+                },
                 marker_gaps={
                     line: None if symbols.get("legend_marker_only") else symbols["legend_gap"]
                     for sr in model["series"]
@@ -3876,6 +3881,7 @@ def _scaffold_legends(
     region_handles,
     box_handles,
     marker_gaps,
+    key_edges,
     u2pt,
     w_pt,
     h_pt,
@@ -4009,6 +4015,11 @@ def _scaffold_legends(
                 artist: chartregions.legend_handler(center)
                 for artist, center in region_handles.items()
             }
+        for handle, entry in zip(handles, entries, strict=True):
+            if color := key_edges.get(entry.get("series")):
+                from . import chartregions
+
+                kwargs.setdefault("handler_map", {})[handle] = chartregions.edged_key_handler(color)
         if box_handles:
             from . import chartregions
 
