@@ -5,13 +5,15 @@ import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, ChevronRight, Sparkles } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 import { basisOf, groupBasisOf, joinBasisSentences, isTrendCode, xScaleOf, yScaleOf, type BasisSentence } from '@/lib/dataBasis'
-import type { AiDataGroupLevels, AiDataPreparedInfo, AiDataWide } from '@/lib/api'
+import type { AiDataGroupLevels, AiDataPreparedInfo, AiDataWhyNotCode, AiDataWide } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
 import { reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { DataFeedbackLink } from './DataFeedbackLink'
 import { FigureThumb } from './FigureThumb'
+import { useWhyNotTexts } from './useWhyNotTexts'
+import { currentLocale } from '@/i18n'
 
 const KNOWN_CANDIDATES = [
   'field_map', 'heatmap', 'heatmap_corr', 'heatmap_square', 'forest', 'bubble', 'event_raster', 'beeswarm', 'signal_stack', 'ridgeline', 'radar', 'sankey', 'network', 'pie', 'curves_3d', 'ridges_3d', 'shap_dashboard', 'tauc', 'offset_lines', 'volcano', 'peak_fit', 'peak_fit_raised', 'ranking_dots', 'ranking_points', 'ranking_bar',
@@ -172,6 +174,12 @@ export function CandidateStage({
   const { t, i18n } = useTranslation('ai')
   // 「依据」一行默认收起，点说明末尾的「依据 ›」展开（内容不变，只是默认不占位）
   const [basisOpen, setBasisOpen] = useState(false)
+  // 「为什么不是这张」：有线上文字用线上的（ADR 0257），没有就用应用里的译文
+  const online = useWhyNotTexts(currentLocale())
+  const whyNot = (code: AiDataWhyNotCode) => {
+    const purpose = purposeCode ? t(`dataFigureV2.purpose.${purposeCode}`) : ''
+    return online[code]?.replaceAll('{{purpose}}', () => purpose) ?? t(`dataFigureV2.whyNot.${code}`, { purpose })
+  }
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
   // 依据里的一句：多个误差列各加引号（写法随语言，在 `basis.colQuote`），两列用「和」（`basis.colAnd`）、更多用顿号（`basis.colJoin`）相连；多个系列的数量用 `basis.countJoin` 相连
   const sentenceText = (b: BasisSentence) =>
@@ -384,7 +392,7 @@ export function CandidateStage({
         {/* 为什么不是这张：只有当前预览的这张带 `why_not` 才出现，独立一行、不带开头、同样的小灰字；没有就不占位 */}
         {sel.why_not && (
           <p data-candidate-whynot={sel.why_not.code} className="mt-1 text-xs text-ink-3">
-            {t(`dataFigureV2.whyNot.${sel.why_not.code}`, { purpose: purposeCode ? t(`dataFigureV2.purpose.${purposeCode}`) : '' })}
+            {whyNot(sel.why_not.code)}
           </p>
         )}
       </div>
