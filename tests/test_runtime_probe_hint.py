@@ -353,6 +353,7 @@ def figs(tmp_path):
     workdir.forget(root)
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_helper_glob_that_is_empty_in_the_sandbox_points_at_the_script_dir(figs):
     (figs / "fig.py").write_text(HELPER_SCRIPT, encoding="utf-8")
@@ -393,6 +394,7 @@ def test_a_glob_that_finds_nothing_anywhere_gets_no_hint(figs):
     assert err.value.workdir_hint is None
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_an_empty_glob_that_ends_in_no_figures_carries_the_same_hint(figs):
     (figs / "fig.py").write_text(EMPTY_SCRIPT, encoding="utf-8")
@@ -407,6 +409,7 @@ def test_an_empty_glob_that_ends_in_no_figures_carries_the_same_hint(figs):
     assert err.value.workdir_hint["reason"] == workdir.REASON_SCRIPT_DIR_EVIDENCE
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_the_probe_reports_the_hint_for_a_failing_script(figs):
     (figs / "fig.py").write_text(HELPER_SCRIPT, encoding="utf-8")
@@ -416,6 +419,7 @@ def test_the_probe_reports_the_hint_for_a_failing_script(figs):
     assert result["error"]["workdir_hint"]["reason"] == workdir.REASON_SCRIPT_DIR_EVIDENCE
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_the_probe_reports_the_hint_when_it_ran_through_without_a_figure(figs):
     (figs / "fig.py").write_text(EMPTY_SCRIPT, encoding="utf-8")
@@ -599,6 +603,7 @@ fig.savefig("p.png")
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_successful_build_with_an_empty_glob_carries_the_hint_and_the_same_figure(figs):
     (figs / "fig.py").write_text(EMPTY_PLOT_SCRIPT, encoding="utf-8")
@@ -620,6 +625,7 @@ def test_a_successful_build_with_an_empty_glob_carries_the_hint_and_the_same_fig
     assert engine_pool.workdir_hint_of_build(worker) is None
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_successful_probe_carries_the_hint_too(figs):
     (figs / "fig.py").write_text(EMPTY_PLOT_SCRIPT, encoding="utf-8")
@@ -717,6 +723,7 @@ def test_missing_stem_error_keeps_the_probe_misses_so_the_hint_survives_the_rebu
 
 
 # --------------------------------------------------------------- 没决定过：静默改在脚本目录里重跑（ADR 0047 修订）
+@pytest.mark.no_project_copy
 @needs_worker
 def test_an_undecided_project_reruns_in_the_script_dir_and_draws(figs):
     """Guardian cl-0c29eca81d 的形状：用户什么都不用点，第一次就出图；证据记成派生默认，不是用户的决定。"""
@@ -736,6 +743,7 @@ def test_an_undecided_project_reruns_in_the_script_dir_and_draws(figs):
     assert sorted(resp.get("stems") or {}) == ["p"] and "probe_misses" not in resp
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_successful_build_whose_glob_came_back_empty_is_redone_in_the_script_dir(figs):
     (figs / "fig.py").write_text(EMPTY_SCRIPT, encoding="utf-8")
@@ -760,6 +768,7 @@ if _has("data"):
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_successful_build_that_skipped_plotting_on_an_exists_check_is_redone(figs):
     """成功跑完、一张图都没出，证据只有 `isdir` 落空：同样静默改在脚本目录里重跑（Codex #1846 P2）。"""
@@ -787,6 +796,7 @@ def test_no_evidence_no_switch_and_the_error_stays_the_scripts_own(figs):
     assert workdir.implied_by(figs) is None
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_choosing_the_sandbox_is_a_decision_the_evidence_never_overrides(figs):
     (figs / "fig.py").write_text(HELPER_SCRIPT, encoding="utf-8")
