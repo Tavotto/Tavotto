@@ -3637,15 +3637,14 @@ export function originLegendMetricEdit(err: unknown, chart: PanelChartState | un
     const current = legends.find(leg => leg.id === id)
     if (!current || !layout || typeof layout !== 'object' || Array.isArray(layout)) return null
     const keys = Object.keys(layout)
-    const frameKeys = keys.filter(k => k !== 'column_layout' || k in current)
-    const replacesFrame = frameKeys.length === 2 && frameKeys.includes('row_padding') && frameKeys.includes('frame_outset')
-      && current.row_padding !== undefined && (current.frame_outset ?? 0) > 0
+    const replacesFrame = 'row_padding' in layout && current.row_padding !== undefined && (current.frame_outset ?? 0) > 0
       && 'frame_outset' in layout && layout.frame_outset === 0
-    // 旧版读法给的色块高度换成工程里的实际高度
-    const replacesHeight = keys.length === 1 && 'handle_height' in layout && current.handle_height !== undefined
-    if (!keys.length || !replacesFrame && !replacesHeight && !keys.every(k => k === 'rect'
+    // 只许补旧面板没有的字段；例外是上面的外框换法，和把旧版读法给的色块高度换成工程里的实际高度
+    if (!keys.length || !keys.every(k => k === 'rect'
       ? 'frame_outset' in layout && !('frame_outset' in current)
-      : ['anchor', 'handle_height', 'row_padding', 'frame_over_keys', 'frame_outset', 'column_layout'].includes(k) && !(k in current))) return null
+      : replacesFrame && (k === 'row_padding' || k === 'frame_outset') ||
+        k === 'handle_height' && current.handle_height !== undefined ||
+        ['anchor', 'handle_height', 'row_padding', 'frame_over_keys', 'frame_outset', 'column_layout', 'sample_ink', 'row_offset', 'sample_box'].includes(k) && !(k in current))) return null
     samples.set(id, layout)
   }
   if ((!ids.length && !samples.size) || !Array.isArray(params?.patches) || (params.patches.length && !originLegendLayoutEdits(err))) return null

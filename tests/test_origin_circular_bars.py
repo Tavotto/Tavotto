@@ -385,3 +385,24 @@ def test_angular_axis_can_cross_the_centre_and_outer_edge(
     (_, _, [layer], stop), *_ = originchart.select_page(copied, "Graph1")
     actual = opju.layer_axis_object(copied, layer, stop, b"\x19_polar_object\x05\x01")[-1]
     assert actual == obj[-1].replace(source, struct.pack("<Bd", mode or 1, moved))
+
+
+def test_moved_circular_layer_is_saved_with_its_ring_labels(project):
+    # 环形轴上两角同高的标签，锚点有无曾随末位舍入变化，存回核对因此丢掉位置。
+    client, _ = project
+    file, page = import_origin_page(
+        client, "gcirbar.opju", (FIXTURES / "gcirbar.opju").read_bytes()
+    )
+    hot = _render(client, page["chart"], page["overrides"], file=file)
+    axes = next(e for e in hot["manifest"]["elements"] if e["gid"] == "axes_0")
+    x, y, w, h = next(f["value"] for f in axes["editable"] if f["prop"] == "position")
+    edits = [
+        *page["overrides"],
+        dict(gid="axes_0", prop="position", value=[x - 0.03, y, w * 0.9, h * 0.9]),
+    ]
+    hot = _render(client, page["chart"], edits, file=file)
+    labels = [e for e in hot["manifest"]["elements"] if e["gid"].startswith("fig.texts_")]
+    assert len({e["draggable"] for e in labels if e["label"].startswith("文字 “item")}) == 1
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    assert not response.get_json().get("not_saved"), response.get_json()["not_saved"]

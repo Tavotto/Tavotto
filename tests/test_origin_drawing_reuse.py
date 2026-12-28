@@ -1,6 +1,7 @@
 """One save request draws each distinct chart once; reading and checking still run."""
 
 import inspect
+import json
 import threading
 
 import pytest
@@ -88,6 +89,17 @@ def test_a_drawing_is_reused_only_for_the_same_request_and_environment(worker):
         assert _draw(action="pack")["drawing"] == [10]
         assert _draw(action="pack")["drawing"] == [11]
     assert _draw()["drawing"] == [12]
+
+
+def test_reused_drawings_stay_within_a_byte_limit(worker, monkeypatch):
+    size = len(json.dumps({"ok": True, "drawing": [1]}))
+    monkeypatch.setattr(chartprocess, "MAX_REUSED_BYTES", 2 * size, raising=False)
+    with chartprocess.reuse_drawings():
+        assert [_draw(m)["drawing"] for m in "abc"] == [[1], [2], [3]]
+        assert _draw("c")["drawing"] == [3] and _draw("b")["drawing"] == [2]
+        assert _draw("a")["drawing"] == [4]  # the oldest was given up
+        monkeypatch.setattr(chartprocess, "MAX_REUSED_BYTES", size - 1, raising=False)
+        assert [_draw("d")["drawing"], _draw("d")["drawing"]] == [[5], [6]]  # too big to keep
 
 
 def test_two_requests_at_once_do_not_see_each_other(worker):

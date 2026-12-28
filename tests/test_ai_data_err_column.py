@@ -658,20 +658,27 @@ def test_the_generated_comparison_script_calls_errorbar_with_the_columns_values(
 
 
 # =========================================================================== 5b. 指纹：核什么、不核什么
-def test_coverage_says_the_column_error_bars_are_not_verified(tmp_path):
+def test_column_errors_add_an_independent_fingerprint_for_the_two_endpoints(tmp_path):
     rec = first(candidates(tmp_path, DOSE, picks={"y": "unsure"})).recipe
     cov = tpl.fingerprint_coverage(rec)
     by_mark = {(c.mark, c.checked, c.reason) for c in cov.layers}
     assert ("points", True, "") in by_mark and ("line", True, "") in by_mark
-    assert ("errorbar", False, "errorbar_has_no_label") in by_mark
+    assert ("errorbar", True, "") in by_mark
     assert cov.raw_checked and cov.any_checked
-    # 期望指纹只有点与线（误差线没有 label，不核）；与没有 err 的同一份配方逐项相同
+    # 误差棒单列。其余期望值与没有 err 的同一份配方逐项相同。
     _, values, _ = read(tmp_path, DOSE)
     got = tpl.expected_fingerprints(values, rec)
     from dataclasses import replace
 
-    assert got == tpl.expected_fingerprints(values, replace(rec, err=None, err_kind=None))
-    assert {e["label"].split(" |")[0] for e in got} == {"points", "line"}
+    assert got[:-1] == tpl.expected_fingerprints(values, replace(rec, err=None, err_kind=None))
+    assert {e["label"].split(" |")[0] for e in got} == {"points", "line", "errorbar"}
+    coords = [v for x, y, s in DOSE[1:] for v in (x, y - s, x, y + s)]
+    assert got[-1] == {
+        "label": "errorbar",
+        "part": "bars",
+        "errorbar_axes": 0,
+        "digest": adf.digest(coords, (12, 2)),
+    }
 
 
 def test_template_refuses_what_it_cannot_align(tmp_path):
@@ -702,14 +709,40 @@ def test_line_err_end_to_end_renders_commits_and_verifies_the_points(project):
     assert c.status_code == 200, c.get_json()
     done = c.get_json()
     assert done["task"]["outcome"] == "completed", done
-    # 点与线是可核的层 → verified；误差线本身核不了（没有 label），不折算成「误差线已核」
+    # 最终回执也要有误差棒自己的检查结果，不能只看整张图的通过状态。
     assert done["data_check"] == "verified", done
     layers = {(layer["mark"], layer["checked"]) for layer in top["coverage"]["layers"]}
-    assert ("errorbar", False) in layers and ("points", True) in layers
+    assert ("errorbar", True) in layers and ("points", True) in layers
+    checks = checks_of(done["task"]["task_id"])
+    assert [v for k, v in checks.items() if k.startswith("data.errorbar.")] == [("verified", None)]
     script = (figs / done["script"]).read_text(encoding="utf-8")
     assert "ERR = 'sd'" in script and "yerr=ee" in script
     assert checks_of(done["task"]["task_id"])["render.figure"] == ("verified", None)
     assert done["unplotted"]["count"] == 0
+
+
+@needs_worker
+def test_reversed_sd_cannot_reach_the_candidate_thumbnail(project, monkeypatch):
+    """只在绘制时反转 SD，真脚本、真 worker 和候选校验都跑到。"""
+    from dataclasses import replace
+
+    _, client, figs, _ = project
+    path = put(figs, "data/dr.csv", DOSE)
+    before = path.read_bytes()
+    render = tpl.render_recipe_script
+
+    def wrong(*args, **kwargs):
+        result = render(*args, **kwargs)
+        return replace(result, script=result.script.replace("yerr=ee,", "yerr=ee[::-1],"))
+
+    monkeypatch.setattr(tpl, "render_recipe_script", wrong)
+    body = propose(client, render="lazy").get_json()
+    top = body["items"][0]
+    assert top["title_code"] == "line_err"
+    thumb = client.get(top["thumbnail_url"])
+    assert thumb.status_code == 422
+    assert thumb.get_json()["params"] == {"reason": "candidate_fingerprint_mismatch"}
+    assert path.read_bytes() == before
 
 
 @needs_worker

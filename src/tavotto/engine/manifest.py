@@ -7492,7 +7492,8 @@ def _text_data_coordinates(text, axes, width, height):
         lo, hi, start, end = result[dim]
         if (
             not all(math.isfinite(v) for v in (lo, hi, start, end))
-            or start == end
+            # 环形轴上两角落在同一高度时只差末位舍入：按相等算，否则同一画面时有时无
+            or math.isclose(start, end, rel_tol=0, abs_tol=1e-9)
             or lo == hi
             or not all(_in_scale_domain(name, v) for v in (lo, hi, value))
         ):
