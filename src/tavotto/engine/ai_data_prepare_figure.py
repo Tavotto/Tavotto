@@ -450,7 +450,7 @@ def _build(
         script=rendered.script,
         module=module_bytes,
         expected=expected,
-        coverage=tpl.fingerprint_coverage(recipe),
+        coverage=tpl.fingerprint_coverage(recipe, expected=expected),
         not_plotted=task.unplotted_rows(values, recipe),
         cell_stats=P.cell_stats(values, recipe),
         source_refs=[src_ref],

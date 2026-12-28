@@ -532,7 +532,7 @@ def test_no_verifiable_layer_is_reported_as_unverifiable_never_verified(project)
     body = propose(client).get_json()
     sess = P.get_session(str(figs.resolve()), body["session"])
     iid = body["items"][0]["id"]
-    # 换成只有箱线的配方（箱线 / 误差线不核：manifest 里没有 label 可对）
+    # 换成只有箱线的配方（箱线不核）
     sess.items[iid].recipe = R.FigureRecipe.from_dict(
         {
             "table": "g.csv",
