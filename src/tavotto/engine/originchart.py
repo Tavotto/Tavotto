@@ -191,6 +191,9 @@ def _key_margins(raw, record):
 # on Viewer exports, which fit a 1.33 em line (Segoe UI, inferred from the ratio);
 # the sample itself is drawn for Arial (1.149 em).
 _SAMPLE_INK = 1.149 / 1.33
+# A font's whole line (Arial .905 up, .212 down) less the "lp" extent that the
+# plot library makes a one-line row (.716, .207).
+_ROW_LINE_PAD_EM = round(0.905 + 0.212 - 0.716 - 0.207, 3)
 # Origin centres a row on the font's whole line (Arial .905 up, .212 down). The plot
 # library centres it on the extent of "lp" (.716, .207): this far higher, in em.
 # Names also start a little further from their keys than the fitted gap puts them.
@@ -390,6 +393,11 @@ def _title_offsets(
     ):
         return None
     return _title_offset_units(raw, header, box, unit)
+
+
+def _title_share(value):
+    """Whether a stored horizontal share can place a title on its layer."""
+    return math.isfinite(value) and abs(value) <= 1
 
 
 def _title_offset_units(raw, header, box, unit):
@@ -2548,7 +2556,8 @@ def _read_layer(
         The vertical fraction has an unknown unit, so only x can be saved.
         """
         stored = struct.unpack_from("<2d", style, 62) if len(style) >= 78 else None
-        if stored is None or not (waterfall or any(stored)):
+        # A share no title could stand at is neither drawn nor written back.
+        if stored is None or not (waterfall or any(stored)) or not _title_share(stored[0]):
             return
         per_count = (box[2] - box[0]) / 20 / (layer_box[2] - layer_box[0])
         remember(
@@ -3877,6 +3886,15 @@ def _read_layer(
                         policy["fontfamily"] = origintext.INHERITED_FAMILY
                     if waterfall and axis == "x":
                         policy["lift_em"] = _WATERFALL_TITLE_LIFT_EM
+                        # A waterfall title is redrawn from its stored share of the
+                        # layer width, not from the counts (see title_fraction).
+                        if (
+                            len(style) >= 78
+                            and any(stored := struct.unpack_from("<2d", style, 62))
+                            and _title_share(stored[0])
+                        ):
+                            policy["offset_pt"][0] = 0.0
+                            policy["offset_share"] = stored[0]
                     ax["xlabel_tick_clearance" if axis == "x" else "left_ylabel_layout"] = policy
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
                     title_fraction(gid, payload, style, box, counts)
@@ -7919,11 +7937,25 @@ def _read_layer(
                 remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
             kinds = {s["id"]: s["kind"] for s in series}
             keys = {kinds.get(item.get("series")) for item in items}
-            # Columns sharing a layer with another plot type draw a smaller key,
-            # by a rule not read from the record: leave their rows as they were.
-            if "bar" not in keys or len(plot_types) == 1:
-                legends[-1]["row_offset"] = list(_ROW_BOX_OFFSET)
-                if keys <= {"line", "scatter"} or keys == {"bar"}:
+            # Where a row's name stands follows from the font alone. Columns
+            # sharing a layer with another plot type draw a smaller key, by a
+            # rule not read from the record: leave their samples as they were.
+            mixed = "bar" in keys and len(plot_types) > 1
+            # One painted row in a box far above its text is read like the box of
+            # an unapplied layer scale below: Origin re-saves such a layer as scale
+            # 1 and keeps the box. A box that fits its row keeps the row rules.
+            if (
+                frame_on
+                and reader.native_unscaled_box
+                and len(items) == 1
+                and legrect[3] > OUTGROWN_BOX * size
+            ):
+                edges = [0, _ROW_LINE_PAD_EM, 0, 0]
+                legends[-1]["row_padding"] = dict(clear=edges, painted=list(edges))
+            else:
+                if not mixed or reader.native_mixed_rows:
+                    legends[-1]["row_offset"] = list(_ROW_BOX_OFFSET)
+                if not mixed and (keys <= {"line", "scatter"} or keys == {"bar"}):
                     legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
             if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
                 legends[-1]["frame_outset"] = 0.125
@@ -7944,6 +7976,12 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+            # The box is the saved rectangle over the scale it never took: one
+            # row is the font's whole line high, above what a Matplotlib row takes.
+            # In ems, so a new font size keeps the box its saved copy reads as.
+            if reader.native_unscaled_box and len(legends[-1]["entries"]) == 1:
+                edges = [0, _ROW_LINE_PAD_EM, 0, 0]
+                legends[-1]["row_padding"] = dict(clear=edges, painted=list(edges))
             # Drawn unscaled, the text is the record's own size.
             if fields is not None and ("axes_0.legend", "fontsize") not in fields:
                 remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
@@ -7972,6 +8010,17 @@ def _read_layer(
                 frame_on = False
                 spacing.update(origintext.LEGEND_FRAME_DEFAULTS)
             patch("axes_0.legend", "frameon", frame_on)
+            # A row box draws its rows inside the painted margin. With no box
+            # there is no margin: the rows stay where the saved rectangle puts them.
+            if (
+                not frame_on
+                and reader.native_bare_keys
+                and spacing.get("handlelength") == ROW_BOX_SAMPLE
+                and legends[-1].get("frame_outset")
+            ):
+                del legends[-1]["frame_outset"]
+                if layout is not None and "legend" in layout:
+                    layout["legend"] = replace(layout["legend"], margin_em=0.0)
         patch("axes_0.legend", "fontsize", size)
         for prop, value in spacing.items():
             patch("axes_0.legend", prop, value)

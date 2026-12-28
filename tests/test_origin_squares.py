@@ -14,6 +14,7 @@ from support.origin_http import (
     read_origin_copy,
     worksheet_tsv,
 )
+from tavotto.engine import originchart
 from tavotto.rendercore.svgfonts import REAL_FIRST_FAMILY, css_family
 from test_chart_native_api import NS, NUMBER, _element, _render, _values, project as native_project
 from test_origin_network import FIXTURES, UNIT, _style
@@ -82,9 +83,12 @@ def _compare_page(rendered, expected):
             -height * UNIT, abs=UNIT
         )
         anchor = x + (advance / 2 if style["text-anchor"] == "middle" else 0)
-        assert [float(node.get(k)) for k in ("x", "y")] == pytest.approx(
-            [anchor * UNIT, y * UNIT], abs=0.25
-        )
+        at = [anchor * UNIT, y * UNIT]
+        if -height == 25:
+            # The Viewer sets a 3 pt label at 25 device units, Origin 2027 at 26:
+            # its line box grows from 32 to 36, moving the atomic numbers.
+            at = [at[0] - 18 * UNIT, at[1] - 7 * UNIT]
+        assert [float(node.get(k)) for k in ("x", "y")] == pytest.approx(at, abs=0.25)
 
 
 @pytest.mark.parametrize("case", ["edited", "labels", "palette", "outline", "narrow", "short"])
@@ -159,3 +163,15 @@ def test_periodic_table_shared_edit_save_and_reopen(project, case):
             _render(client, final["chart"], final["overrides"], file=final_id),
             reference["source"],
         )
+
+
+def test_label_offsets_follow_the_face_origin_prints():
+    """3 pt prints at 26 device units, so its line box is 36, not the 32 of 25 units."""
+    raw = (FIXTURES / "PeriodicTable.opju").read_bytes()
+    result = originchart.import_page(
+        raw, dict(tavotto="t", matplotlib="t", numpy="t"), page="Graph1"
+    )
+    chart = next(part for part in result if isinstance(part, dict) and "model" in part)
+    number = chart["model"]["series"][1]["square_cells"]["label"]
+    assert (number["anchor"], number["fontsize"]) == ("right", 3)
+    assert number["offset_pt"] == pytest.approx([-19.32, 6.48])

@@ -113,6 +113,9 @@ class _Standalone:
     native_symbols: bool = True
     native_pen_floor: bool = True
     native_key_margins: bool = True
+    native_bare_keys: bool = True
+    native_mixed_rows: bool = True
+    native_unscaled_box: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -567,6 +570,21 @@ def archive_options(embedded, displayed):
         native_key_margins=any(
             leg.get("frame_outset") and "label_metrics" not in leg
             for leg in embedded["binding"].get("legend", ())
+        ),
+        # A saved margin may sit on a legend with no box, which newer reads leave
+        # out; reread such panels the way they were saved.
+        native_bare_keys=not any(
+            leg.get("frame_outset") and "label_metrics" not in leg
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # Boxes mixing columns with other plots gained the row offset later.
+        native_mixed_rows=any(
+            "row_offset" in leg and "sample_box" not in leg
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # Unscaled one-row boxes took their saved size later.
+        native_unscaled_box=any(
+            "row_padding" in leg for leg in embedded["binding"].get("legend", ())
         ),
         # 更早导入的分类极坐标层没有套用层缩放，重读时照旧。
         native_polar_scale=any(
