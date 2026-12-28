@@ -79,6 +79,9 @@ def _widen(field):
 
 
 _STRUCTURED: dict[str, object] = {
+    # 整套布局要与热态 manifest 配对，不能从原图逐键采。专用实测在 _DEDICATED。
+    "size_mm": None,
+    "position": None,
     "xlim": _widen,
     "ylim": _widen,
     "zlim": _widen,  # 只有 3D 轴发（AdjGrid3D）
