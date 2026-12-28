@@ -7,7 +7,7 @@ import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy
 from tavotto import app as m
-from tavotto.engine import chartprocess, chartwire, pool
+from tavotto.engine import chartprocess, chartwire, originsoftsave, pool
 from test_chart_native_api import project as _native_project
 from test_origin_soft_save import FIXTURES, _render
 
@@ -145,3 +145,38 @@ def test_a_soft_save_draws_each_distinct_chart_once(project, monkeypatch):
     assert response.status_code == 201, response.get_json()
     # The search asks for 24 drawings of only 6 different charts.
     assert (len(asked), len(drawn), len(set(asked))) == (24, 6, 6)
+
+
+def test_a_worker_that_breaks_down_before_the_search_loses_no_change(project, monkeypatch):
+    """The strict save and the first try can both fail for a passing reason; the search asks again."""
+    client, _ = project
+    file, page = import_origin_page(client, "iris.opju", (FIXTURES / "iris.opju").read_bytes())
+    edits = [*page["overrides"], dict(gid="axes_0.lines_1", prop="color", value="#985691")]
+    hot = _render(client, page["chart"], edits, file=file)
+    run, tries, searching = chartprocess.run_request, [], []
+
+    class Isolation(originsoftsave.Isolation):
+        def __init__(self, *args, **kwargs):
+            searching.append(True)
+            super().__init__(*args, **kwargs)
+
+    def plan(*args, _plan=m._plan_origin_page):
+        tries.append(True)
+        return _plan(*args)
+
+    broken = []
+
+    def unsteady(root, request, *, timeout):
+        # Once per try to save, and never again after the search has begun.
+        if "model" in request and not searching and len(broken) < len(tries):
+            broken.append(True)
+            raise pool.WorkerError("the worker stopped", code="worker_died")
+        return run(root, request, timeout=timeout)
+
+    monkeypatch.setattr(originsoftsave, "Isolation", Isolation)
+    monkeypatch.setattr(m, "_plan_origin_page", plan)
+    monkeypatch.setattr(chartprocess, "run_request", unsteady)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    assert searching and len(broken) >= 2
+    assert not response.get_json().get("not_saved"), response.get_json()["not_saved"]
