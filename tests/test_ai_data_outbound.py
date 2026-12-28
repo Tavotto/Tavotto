@@ -80,13 +80,14 @@ def test_a_placeholder_named_by_the_agent_means_the_local_column(tmp_path, monke
     path, summary, _entry = table(tmp_path, survey)
     neutral = list(adf.option_aliases(summary).values())
     seen = {}
-    real = svc.ai_data_propose.propose
+    recipes = svc.ai_data_propose.recipe_mod
+    real = recipes.default_candidates
 
-    def spy(root, **kw):
+    def spy(profile, **kw):
         seen.update(kw)
-        return real(root, **kw)
+        return real(profile, **kw)
 
-    monkeypatch.setattr(svc.ai_data_propose, "propose", spy)
+    monkeypatch.setattr(recipes, "default_candidates", spy)
     out = svc.propose(
         tmp_path,
         folder=None,
@@ -95,7 +96,7 @@ def test_a_placeholder_named_by_the_agent_means_the_local_column(tmp_path, monke
         understand=False,
         answers={"y": neutral, "axes": "user"},
     )
-    assert seen["answers"]["y"] == summary.columns[1:]
+    assert seen["picks"]["y"] == summary.columns[1:]
     assert out["kind"] == "candidates" and out["roles"]["y"] == neutral, out
     svc.propose(
         tmp_path,
