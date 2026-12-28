@@ -304,7 +304,10 @@ def _lift(groups, chosen, targets, profile):
     by_axis = _by_axis(groups)
     for minor, major in _LEVELS:
         for current in by_axis.values():
-            if minor not in chosen or major not in current or current[major] < current[minor]:
+            # 选中的是整张图的各级文字，某一条轴上不一定都有。
+            if minor not in chosen or minor not in current or major not in current:
+                continue
+            if current[major] < current[minor]:
                 continue
             strict = current[major] > current[minor]
             x, y = chosen[minor], chosen.get(major, current[major])

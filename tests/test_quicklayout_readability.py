@@ -897,3 +897,27 @@ def test_a_flat_figure_follows_the_page_step_for_axis_names():
     got = choices(flat, chart(8))
     assert got[0]["axes_0.xlabel"] == 9
     assert got[0]["axes_0.title"] >= 9
+
+
+@pytest.mark.parametrize("missing", ["label", "axis_title_under_suptitle"])
+def test_an_axis_without_one_text_level_does_not_abort_the_page(missing):
+    """同页各轴的文字不必齐全：缺轴标签、或只有总标题没有轴标题时，照常协调其余文字。"""
+    m = _chart(8, 12, n=2)
+    if missing == "label":
+        gone = {"axes_1.xlabel", "axes_1.ylabel"}
+    else:
+        gone = {"axes_1.title"}
+        m["elements"].append(
+            dict(_el("fig.suptitle", "text", text="All", fontsize=19), figure_label="suptitle")
+        )
+    m["elements"] = [e for e in m["elements"] if e["gid"] not in gone]
+    other = _chart(13, 19, n=1)
+    source = {
+        "a": (m, [element(m, f"axes_{i}") for i in range(2)]),
+        "b": (other, [element(other, "axes_0")]),
+    }
+    # 正反两种先后都要算完，不能因为某一轴少一级文字就整页报错。
+    for order in (("a", "b"), ("b", "a")):
+        result = layoutfonts.match_roles({k: source[k] for k in order}, {}, set())
+        assert result["b"]["axes_0.xticks"] == 8
+        assert not any(gid in gone for changes in result.values() for gid in changes)
