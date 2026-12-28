@@ -29,6 +29,9 @@ p <- shown[[1L]]
 # ---- 能表达的范围 ------------------------------------------------------------
 need(length(p$layers) == 1L, "r_layer_count")
 layer <- p$layers[[1L]]
+fixed <- layer$aes_params$fill # a gradient arrives alone or wrapped in a list
+need(!inherits(fixed, "GridPattern") && !(is.list(fixed) && any(vapply(fixed, inherits, TRUE, "GridPattern"))),
+     "r_gradient_fill")
 need(inherits(layer$geom, "GeomCol") || inherits(layer$geom, "GeomBar"), "r_not_bar")
 need(class(layer$position)[1L] %in% c("PositionDodge", "PositionDodge2", "PositionIdentity", "PositionStack"), "r_bar_position")
 need(inherits(p$facet, "FacetNull"), "r_facet")
@@ -97,6 +100,7 @@ if (length(levels_shown)) {
 }
 
 hex <- function(colour) {
+  need(!inherits(colour, "GridPattern"), "r_gradient_fill")
   if (is.null(colour) || is.na(colour)) return("none")
   rgb <- col2rgb(colour, alpha = TRUE)
   need(rgb[4L] %in% c(0L, 255L), "r_translucent_colour")

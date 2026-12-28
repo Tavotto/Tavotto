@@ -84,6 +84,21 @@ def _edge(node, default):
     return _style(node, "stroke") or default
 
 
+def _look(node, part: str) -> str:
+    """What a colour alone does not say about one side of a shape or about a text:
+    whether its line is broken and how opaque it is; empty for solid and opaque."""
+    mark = ""
+    if part == "stroke" and (_word(node, "stroke-dasharray") or "none") != "none":
+        mark += "~broken"
+    opacity = float(_style(node, "opacity") or 1) * float(_style(node, f"{part}-opacity") or 1)
+    return mark if opacity > 0.999 else f"{mark}@{opacity:.2f}"
+
+
+def _word(node, name):
+    found = re.search(rf"(?<![\w-]){name}: *([^;]+)", node.get("style", ""))
+    return found and found[1].strip().lower()
+
+
 def _default_fill(root):
     """svglite's style sheet fills nothing; plain SVG fills black."""
     return "NONE" if any(n.get("class") == "svglite" for n in root) else "#000000"
@@ -246,6 +261,8 @@ def painted(svg: str, legend_left: float) -> list:
         cap = cap[1].upper() if cap else cap_default
         join = join[1].upper() if join else "ROUND"
         stroked = stroke not in (None, "NONE") and width > 0
+        if stroked:
+            stroke += _look(node, "stroke")
         if shape.tag == _SVG + "line":
             points = [float(shape.get(k)) for k in ("x1", "y1", "x2", "y2")]
         else:
@@ -259,7 +276,7 @@ def painted(svg: str, legend_left: float) -> list:
             continue
         box = tuple(v + shift[i % 2] for i, v in enumerate(box))
         if (color := _fill(node, fill_default)) != "NONE":
-            add(node, color, box)
+            add(node, color + _look(node, "fill"), box)
         if stroked:
             x0, y0, x1, y1 = box
             for side in ((x0, y0, x1, y0), (x0, y1, x1, y1), (x0, y0, x0, y1), (x1, y0, x1, y1)):
@@ -350,16 +367,109 @@ def _plain(text):
     return text and text.replace("$", r"\$")
 
 
-def _dashed(svg: str) -> bool:
-    """Whether any drawn line is broken: the model and the picture check know only solid ones."""
+# What may stand in R's drawing: every element, attribute and style value here is either
+# read into the model or compared by ``verify``, or is one of svglite's fixed wrappers.
+# Anything else would be dropped without a word, so a figure that has it is not opened.
+_ATTRIBUTES = {
+    "svg": {"class", "width", "height", "viewBox"},
+    "style": {"type"},
+    "defs": set(),
+    "clipPath": {"id"},
+    "g": {"class", "clip-path"},
+    "rect": {"x", "y", "width", "height", "style"},
+    "polyline": {"points", "style"},
+    "text": {"x", "y", "transform", "text-anchor", "textLength", "lengthAdjust", "style"},
+}
+_HEX = r"#[0-9a-fA-F]{6}"
+_NUMBER = r"\d+(\.\d+)?"
+_SHAPE_STYLE = {
+    "stroke": rf"{_HEX}|none",
+    "stroke-width": _NUMBER,
+    "stroke-linecap": "butt|square|round",
+    "stroke-linejoin": "miter|round",
+}
+_STYLE = {
+    "rect": {"fill": rf"{_HEX}|none", **_SHAPE_STYLE},
+    "polyline": {"fill": "none", **_SHAPE_STYLE},
+    "text": {
+        "fill": _HEX,
+        "font-family": ".+",
+        "font-size": rf"{_NUMBER}px",
+        "font-weight": "normal|0|400",
+        "font-style": "normal",
+    },
+}
+_REFUSED_ELEMENTS = {
+    "linearGradient": "r_gradient_fill",
+    "radialGradient": "r_gradient_fill",
+    "pattern": "r_gradient_fill",
+    "image": "r_image",
+}
+_REFUSED_STYLES = {
+    "stroke-dasharray": "r_dashed_line",
+    "opacity": "r_translucent_colour",
+    "fill-opacity": "r_translucent_colour",
+    "stroke-opacity": "r_translucent_colour",
+    "font-weight": "r_styled_text",
+    "font-style": "r_styled_text",
+    "text-decoration": "r_styled_text",
+    "letter-spacing": "r_styled_text",
+    "word-spacing": "r_styled_text",
+    "stroke-linecap": "r_line_style",
+    "stroke-linejoin": "r_line_style",
+    "stroke-miterlimit": "r_line_style",
+}
+_TURNED_TEXT = r"translate\([-\d.]+[ ,]+[-\d.]+\)( rotate\(-?[\d.]+\))?"
+
+
+def _unread(svg: str):
+    """The first thing in R's drawing that is neither read nor compared, as
+    (reason code, what it is); None when there is none."""
     root = ET.fromstring(svg.encode("utf-8"))
-    hidden, unsaid = _defined(root), _default_stroke(root)
-    return any(
-        (_style(node, "stroke-dasharray") or "none").lower() != "none"
-        and (_style(node, "stroke") or unsaid) not in (None, "NONE")
-        for node in root.iter()
-        if node not in hidden
+    areas = {node.get("id") for node in root.iter(_SVG + "clipPath")}
+    for node in root.iter():
+        tag = node.tag.removeprefix(_SVG)
+        if tag not in _ATTRIBUTES:
+            return _REFUSED_ELEMENTS.get(tag, "r_shape_unrecognised"), tag
+        for name, value in node.attrib.items():
+            if name not in _ATTRIBUTES[tag]:
+                return "r_style_unrecognised", f"{tag}.{name}"
+            used = re.fullmatch(r"url\(#(.+)\)", value) if name == "clip-path" else None
+            if name == "clip-path" and not (used and used[1] in areas):
+                return "r_style_unrecognised", f"{tag}.{name}={value}"
+            if name == "transform" and not re.fullmatch(_TURNED_TEXT, value):
+                return "r_transform", value
+        if tag == "polyline":  # only level and upright strokes are read
+            ends = _numbers(node.get("points", ""))
+            if len(ends) != 4 or min(abs(ends[0] - ends[2]), abs(ends[1] - ends[3])) > 1e-3:
+                return "r_shape_unrecognised", "polyline that is not level or upright"
+        if tag in _STYLE and (found := _unread_style(node, tag)):
+            return found
+    return None
+
+
+def _unread_style(node, tag: str):
+    pairs = dict(
+        (part.split(":", 1)[0].strip(), part.split(":", 1)[1].strip())
+        for part in node.get("style", "").split(";")
+        if part.strip()
     )
+    # svglite strokes in black what does not say otherwise; how an absent stroke looks is moot
+    stroked = tag != "text" and pairs.get("stroke") != "none"
+    for name, value in pairs.items():
+        if not stroked and name.startswith("stroke-"):
+            continue
+        if value.lower() == "none" and name == "stroke-dasharray":
+            continue
+        pattern = _STYLE[tag].get(name)
+        if pattern and re.fullmatch(pattern, value):
+            continue
+        if name == "fill" and value.startswith("url("):
+            return "r_gradient_fill", value
+        if name == "fill" and tag == "text" and value == "none":
+            return "r_hidden_text", "".join(node.itertext()).strip()
+        return _REFUSED_STYLES.get(name, "r_style_unrecognised"), f"{tag}.{name}={value}"
+    return None
 
 
 def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
@@ -388,7 +498,7 @@ def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
                     y=float(y),
                     family=family[1] if family else None,
                     size=float(size[1]) if size else None,
-                    color=fill[1].upper() if fill else "#000000",
+                    color=(fill[1].upper() if fill else "#000000") + _look(node, "fill"),
                     angle=-float(turned[1]) % 360 if turned else 0.0,
                     align={"middle": "center", "end": "right"}.get(anchor, "left"),
                     width=float(width[0]) if width else None,
@@ -513,6 +623,8 @@ def _paint(svg: str, left: float) -> list:
         fill, stroke = _fill(node, unsaid), _edge(node, default)
         fill = "" if fill in (None, "NONE", "#FFFFFF") else fill
         stroke = "" if stroke in (None, "NONE") else stroke
+        fill = fill and fill + _look(node, "fill")
+        stroke = stroke and stroke + _look(node, "stroke")
         if fill or stroke:
             found.append((fill, stroke, *box))
     return sorted(found)
@@ -529,7 +641,8 @@ def draft(script: Path) -> tuple[dict, dict]:
 
 def build(facts: dict, source: str) -> dict:
     cells, panel = facts["cells"], facts["cells"]["panel"]
-    _need(not _dashed(source), "r_dashed_line")
+    if found := _unread(source):
+        raise Refusal(found[0], what=found[1])
     legend = cells.get("legend")
     levels = facts["levels"]
     # The cell edge and a legend's own box share a coordinate up to rounding.
@@ -751,7 +864,8 @@ def build(facts: dict, source: str) -> dict:
                 title_align="left",
                 title_gap=spacing,
                 key_background=dict(
-                    color=backing[0][0] if backing else "none",
+                    # the colour alone; verify still compares how opaque it is
+                    color=re.split("[~@]", backing[0][0])[0] if backing else "none",
                     rise=0.0,
                     inset=max(0.0, (cell_w - (x1 - x0)) / 2 / size),
                 ),

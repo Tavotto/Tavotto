@@ -1,6 +1,7 @@
 """R 来源经统一图表文档打开、改色、写副本、重开；以及打开时对 R 原图的逐项核对。"""
 
 import copy
+import functools
 import json
 import subprocess
 import xml.etree.ElementTree as ET
@@ -188,6 +189,15 @@ def _outline(gid, colour=None, width=None):
             _outline(_SERIES, "#FF0000", 2)
             + [dict(object=_SERIES, prop="facecolor", value="#228833")],
         ),
+        # one group: fill and outline changed together on bars that had no outline
+        (
+            "",
+            [dict(object=_SERIES, prop="facecolor", value="#228833")]
+            + _outline(_SERIES, "#FF0000", 2),
+        ),
+        # the whole group outlined, then one of its bars outlined differently
+        ("", _outline(_SERIES, "#000000", 1) + _outline(_BAR, "#FF0000", 3)),
+        ('colour = "black"', _outline(_SERIES, "#FF0000", 2) + _outline(_BAR, "#0000FF", 1)),
     ],
 )
 def test_written_outlines_look_like_the_preview(tmp_path, args, edits):
@@ -572,3 +582,84 @@ def test_an_unforeseen_failure_gives_a_stable_code_and_logs_the_error(
         "params": {},
     }
     assert "internal detail" in caplog.text
+
+
+# Each kind of thing in R's drawing that the chart would drop, made by R itself.
+_DROPPED = [
+    ("r_dashed_grid", 'panel.grid.major.y = element_line(linetype = "dashed")'),
+    ("r_dashed_line", "plot.background = element_rect(colour = 'black', linetype = 2)"),
+    ("r_dashed_line", "legend.background = element_rect(colour = 'black', linetype = 3)"),
+    ("r_translucent_colour", 'legend.key = element_rect(fill = alpha("red", 0.3))'),
+    ("r_translucent_colour", 'legend.background = element_rect(fill = alpha("red", 0.3))'),
+    ("r_line_style", 'panel.border = element_rect(fill = NA, linewidth = 4, linejoin = "bevel")'),
+    ("r_gradient_fill", "legend.background = element_rect(fill = grid::linearGradient())"),
+    ("r_gradient_fill", "plot.background = element_rect(fill = grid::radialGradient())"),
+    (
+        "r_gradient_fill",
+        "panel.background = element_rect(fill = grid::pattern(grid::circleGrob(r = 0.2),"
+        ' width = 0.1, height = 0.1, extend = "repeat"))',
+    ),
+    ("r_styled_text", 'axis.title = element_text(face = "bold")'),
+    ("r_styled_text", 'axis.title.x = element_text(face = "italic")'),
+    ("r_styled_text", 'legend.text = element_text(face = "italic")'),
+    ("r_styled_text", 'legend.title = element_text(face = "bold.italic")'),
+]
+
+
+@pytest.mark.parametrize(("code", "theme"), _DROPPED)
+def test_a_style_the_chart_would_drop_is_not_opened(tmp_path, code, theme):
+    got = chartdoc.open_source(_script(tmp_path, f" + theme({theme})"), tmp_path / "d.json")
+    assert (got["ok"], got["code"]) == (False, code), _said(got)
+
+
+@pytest.mark.parametrize(
+    ("code", "extra"),
+    [
+        ("r_gradient_fill", ", fill = grid::linearGradient()"),
+        ("r_shape_unrecognised", ', key_glyph = "point"'),
+        ("r_shape_unrecognised", ', key_glyph = "path"'),
+        ("r_hidden_text", ', key_glyph = "text"'),
+    ],
+)
+def test_a_drawing_the_chart_cannot_hold_is_not_opened(tmp_path, code, extra):
+    source = _script(tmp_path)
+    source.write_text(source.read_text("utf-8").replace(_LINE, _LINE[:-2] + extra + ")\n"), "utf-8")
+    got = chartdoc.open_source(source, tmp_path / "d.json")
+    assert (got["ok"], got["code"]) == (False, code), _said(got)
+
+
+def test_a_bold_text_that_is_not_drawn_does_not_stop_opening(tmp_path):
+    extra = ' + labs(x = NULL) + theme(axis.title.x = element_text(face = "bold"))'
+    _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
+
+
+@pytest.mark.parametrize(
+    "theme",
+    [
+        'plot.background = element_rect(colour = "black", linewidth = 4, linetype = 2)',
+        'legend.key = element_rect(fill = alpha("red", 0.3))',
+        'legend.background = element_rect(colour = "black", linetype = 3)',
+    ],
+)
+def test_the_picture_check_alone_sees_broken_lines_and_opacity(tmp_path, monkeypatch, theme):
+    # The list of what may stand in the drawing is switched off: the comparison must still refuse.
+    monkeypatch.setattr(chartdoc_r, "_unread", lambda svg: None)
+    got = chartdoc.open_source(_script(tmp_path, f" + theme({theme})"), tmp_path / "d.json")
+    assert (got["ok"], got["code"]) == (False, "r_picture_mismatch"), _said(got)
+
+
+def test_a_faded_text_or_line_in_the_preview_is_seen(tmp_path):
+    engine = chartdoc.engine_identity()
+    _, found = chartdoc_r.draft(_script(tmp_path))
+    render = functools.partial(lambda d: chartdoc_r._render(tmp_path, chartdoc_r._parts(d, engine)))
+    fitted = chartdoc_r.calibrate(found, render)
+    drawn = render(fitted)
+    assert chartdoc_r.verify(fitted, drawn) == []
+    for old, new, said in (
+        ('<text style="', '<text style="opacity: 0.5; ', "text_color"),
+        ("stroke: #ffffff", "stroke-dasharray: 4,4; stroke: #ffffff", "paint"),
+        ("stroke: #ffffff", "stroke-opacity: 0.4; stroke: #ffffff", "paint"),
+    ):
+        assert old in drawn, old
+        wrong = chartdoc_r.verify(fitted, drawn.replace(old, new))
+        assert said in [d["code"] for d in wrong], (new, wrong)
