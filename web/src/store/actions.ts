@@ -26,7 +26,9 @@ import { newId } from '@/lib/id'
 import { flipCapture } from '@/lib/motion'
 import { emitActivity } from '@/lib/activity'
 import { effectiveOverride, effectiveOverrideIndex } from '@/lib/effectiveOverride'
-import { changeFigureFont, figureFontChoice } from '@/lib/figureFontChoice'
+import { followedSource, isEdited, restoredOverrides, setSourceOverrides, sourceOverridesOf, userEditCount } from '@/lib/overrideCounts'
+import { current } from 'immer'
+import { changeFigureFont, figureFontChoice, figureFontPart } from '@/lib/figureFontChoice'
 import { applyAlign, boundsOf, readingOrder, type AlignMode } from '@/lib/geometry'
 import { clamp, DUPLICATE_OFFSET_MM } from '@/lib/units'
 import { isSubLabel } from '@/lib/stylePresets'
@@ -309,6 +311,7 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     figureFrame: FIGURE_FRAME_VERSION,
     ...plan.box,
   }
+  if (imported?.from_origin) setSourceOverrides(obj, structuredClone(imported.overrides))
   const statusBefore = useUiStore.getState().status
   commit(hist('addPanel', { name: info.name }), (d) => {
     markPageView(d, opts?.page)
@@ -838,7 +841,7 @@ export function restoreElementEdits(panelId: string, gid: string): void {
   clearOverrides(
     panelId,
     msg('element.resetElement', undefined, 'inspector'),
-    panel.overrides
+    [...panel.overrides, ...(sourceOverridesOf(panel) ?? [])]
       .filter((o) => o.gid === gid && !(copy && o.prop === COPY_PROP))
       .map((o) => ({ gid: o.gid, prop: o.prop })),
   )
@@ -2020,7 +2023,11 @@ export function unhideElement(panelId: string, gid: string) {
   const manifest = exactPanelManifest(useRenderStore.getState(), panel)
   const visibility = manifest?.elements.find(el => el.gid === (override?.gid ?? gid))
     ?.editable.find(field => field.prop === target.prop)
-  if ((override ? visibility?.value_original : visibility?.value) === false) {
+  // 原图本来就隐藏着：「取消隐藏」要写 true，恢复来源值等于没动
+  if (
+    sourceOverridesOf(panel)?.findLast((o) => o.gid === (override?.gid ?? gid) && o.prop === target.prop)?.value === false ||
+    (override ? visibility?.value_original : visibility?.value) === false
+  ) {
     setOverride(panelId, gid, target.prop, true, true)
     return
   }
@@ -2038,11 +2045,15 @@ export function clearOverride(panelId: string, gid: string, prop: string) {
 /**
  * 批量移除 override：多选同类元素时「回到脚本值」要一次撤销、一次渲染，
  * 逐个调 clearOverride 会留下一串撤销记录。
+ *
+ * 带来源样式的面板默认是「恢复」：回到来源值而不是删掉。`mode: 'remove'` 是写入的一部分
+ * （联动写法先腾掉逐边的值），照旧删掉；`mode: 'discard'` 清理认不出主人的修改，来源里一并删。
  */
 export function clearOverrides(
   panelId: string,
   label: UiMessage,
   targets: { gid: string; prop: string }[],
+  mode: 'restore' | 'remove' | 'discard' = 'restore',
 ) {
   // 「清理孤儿 override」「批量回到脚本值」都是点一下完成的结构性操作：
   // 不先收掉开着的手势，它们会被并进上一条历史（issue #131）
@@ -2050,13 +2061,15 @@ export function clearOverrides(
   const panel = findObject(panelId)
   if (panel?.type !== 'panel') return
   const manifest = structuralPanelManifest(useRenderStore.getState(), panel)
+  const source = mode === 'restore' ? sourceOverridesOf(panel) : undefined
+  const at = (t: { gid: string; prop: string }) => (p: PanelOverride) => p.gid === t.gid && p.prop === t.prop
   const hit = sharedOverrideAddresses(manifest, targets).filter((t) =>
     !(isAdoptedPanel(panel) && t.gid === 'figure' && t.prop === 'frame') &&
-    panel.overrides.some((p) => p.gid === t.gid && p.prop === t.prop),
+    (source ? isEdited(panel, t.gid, t.prop) : panel.overrides.some(at(t))),
   )
   if (!hit.length) return
-  const remaining = panel.overrides.filter(p => !hit.some(t => t.gid === p.gid && t.prop === p.prop))
-  const original = hit.some(t => t.gid === 'figure' && t.prop === 'transparent')
+  const remaining = restoredOverrides(panel.overrides, source, hit)
+  const original = !source && hit.some(t => t.gid === 'figure' && t.prop === 'transparent')
     ? artifactBackgroundOriginal({ ...panel, overrides: remaining }, exactPanelManifest(useRenderStore.getState(), panel)) : undefined
   if (original !== undefined) {
     const i = effectiveOverrideIndex(panel.overrides, 'figure', 'transparent')
@@ -2066,10 +2079,12 @@ export function clearOverrides(
   if (JSON.stringify(remaining) === JSON.stringify(panel.overrides)) return
   updateObject<PanelObject>(panelId, label, (o) => {
     // Keep the draft identities of independent edits for style ownership release.
-    o.overrides = o.overrides.filter(p => !hit.some(t => t.gid === p.gid && t.prop === p.prop))
+    o.overrides = restoredOverrides(o.overrides, source, hit)
     if (original !== undefined) o.overrides.splice(
       Math.min(effectiveOverrideIndex(panel.overrides, 'figure', 'transparent'), o.overrides.length),
       0, { gid: 'figure', prop: 'transparent', value: original })
+    const styles = mode === 'discard' ? sourceOverridesOf(o) : undefined
+    if (styles) setSourceOverrides(o, restoredOverrides(current(styles), undefined, hit))
   })
   const next = findObject(panelId)
   if (next?.type === 'panel') requestRender(next, true)
@@ -2205,12 +2220,20 @@ export function resolveArtifactBackground(panelId: string, key: string, transpar
   setOverride(panelId, 'figure', 'transparent', transparent, true)
 }
 
+/** 「恢复整张图」有没有事可做：有用户修改（带来源样式的面板只看与来源的差别），或清得掉采用状态 */
+const canReset = (panel: PanelObject) => {
+  const source = sourceOverridesOf(panel)
+  return isAdoptedPanel(panel) ||
+    (source ? userEditCount(panel.overrides, source) > 0 : panel.overrides.length > 0)
+}
+
 export function resetOverrides(panelId: string) {
   finishActiveGesture()
   const panel = findObject(panelId)
-  if (panel?.type !== 'panel' || (!panel.overrides.length && !isAdoptedPanel(panel))) return
+  if (panel?.type !== 'panel' || !canReset(panel)) return
   updateObject<PanelObject>(panelId, hist('resetOverrides'), (o) => {
-    o.overrides = []
+    const source = sourceOverridesOf(o)
+    o.overrides = source ? structuredClone(current(source)) : []
     clearAdoption(o)
   })
   const at = useDocumentStore.getState()
@@ -2262,7 +2285,7 @@ function announceReset(panel: PanelObject, entry: HistoryEntry | undefined, sour
  */
 export async function resetOverridesConfirmed(panelId: string): Promise<boolean> {
   const panel = findObject(panelId)
-  if (panel?.type !== 'panel' || (!panel.overrides.length && !isAdoptedPanel(panel))) return false
+  if (panel?.type !== 'panel' || !canReset(panel)) return false
   // 文件里有写回的修改（写回后又改了几笔也算）就先确认：只看文件事实，不要求 overrides 与基线逐字相等
   if (hasCurrentBakedBaseline(useAssetStore.getState().byId[panel.fileId])) {
     const ok = await askConfirm({
@@ -2460,6 +2483,13 @@ export function readPanelOverride(panel: PanelObject, gid: string, prop: string)
   )
 }
 
+/** 这个量是不是用户改过，连同与它共用一个值的地址（共享坐标轴只在其中一格留记录） */
+export function isSharedValueEdited(panel: PanelObject, gid: string, prop: string): boolean {
+  if (!sourceOverridesOf(panel)) return !!readPanelOverride(panel, gid, prop)
+  const manifest = structuralPanelManifest(useRenderStore.getState(), panel)
+  return sharedOverrideAddresses(manifest, [{ gid, prop }]).some((at) => isEdited(panel, at.gid, at.prop))
+}
+
 export function upsertOverrides(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],
@@ -2530,6 +2560,8 @@ export function setOverrides(
   label: UiMessage,
   patches: { gid: string; prop: string; value: unknown }[],
   render: boolean | RenderPolicy = true,
+  /** 这批值来自存工程副本前的预览时给：其中哪些地址是原图读出来的值（`followedSource`） */
+  original?: readonly { gid: string; prop: string }[],
 ): boolean {
   if (!patches.length) return true
   // /2 写入侧适配（同 setOverride：先换算再落盘；缺配对帧整批拒绝）
@@ -2541,7 +2573,10 @@ export function setOverrides(
     write = adapted
   }
   updateObject<PanelObject>(panelId, label, (o) => {
+    const source = original && sourceOverridesOf(o)
+    const before = source ? [...current(o.overrides)] : null
     upsertOverrides(o, write)
+    if (before) setSourceOverrides(o, followedSource(current(source!), before, o.overrides, original!))
   })
   const panel = findObject(panelId)
   if (panel?.type === 'panel') requestRender(panel, render)
@@ -2582,7 +2617,8 @@ export function setFigureFontChoice(
   panelId: string,
   gids: string[],
   part: 'primary' | 'fallback',
-  next: string | null,
+  /** `undefined` = 恢复这一半：有来源样式回到来源那一半，没有就等于 null */
+  next: string | null | undefined,
   label: UiMessage,
 ) {
   if (!gids.length) return
@@ -2590,7 +2626,13 @@ export function setFigureFontChoice(
     const patches: { gid: string; prop: string; value: unknown }[] = []
     for (const gid of gids) {
       const existing = effectiveOverride(panel.overrides, gid, 'fontfamily')?.value
-      const value = changeFigureFont(existing, part, next)
+      const from = next === undefined ? effectiveOverride(sourceOverridesOf(panel) ?? [], gid, 'fontfamily')?.value : undefined
+      let value = changeFigureFont(existing, part, next === undefined ? figureFontPart(from, part) as string | null : next)
+      // 另一半也和来源一样：整条用来源那一条（写法不同、含义相同时不留下差异）
+      const other = part === 'primary' ? 'fallback' : 'primary'
+      if (from !== undefined &&
+        JSON.stringify(figureFontPart(value, other)) === JSON.stringify(figureFontPart(from, other)))
+        value = JSON.parse(JSON.stringify(from)) as unknown
       if (value === null) {
         panel.overrides = panel.overrides.filter((o) => !(o.gid === gid && o.prop === 'fontfamily'))
       } else patches.push({ gid, prop: 'fontfamily', value })
@@ -4891,11 +4933,15 @@ export async function replacePanelAsset(panelId: string, info: PanelInfo): Promi
   const panel = findObject(panelId)
   if (panel?.type !== 'panel') return false
   if (panel.fileId === info.id) return false
+  const source = sourceOverridesOf(panel)
+  const edits = source
+    ? userEditCount(panel.overrides, source)
+    : panel.overrides.length
   if (
-    panel.overrides.length &&
+    edits &&
     !(await askConfirm({
       title: msg('confirm.replaceAssetTitle', { name: info.name }, 'workspace'),
-      body: msg('confirm.replaceAssetBody', { count: panel.overrides.length }, 'workspace'),
+      body: msg('confirm.replaceAssetBody', { count: edits }, 'workspace'),
       confirmLabel: msg('confirm.replaceAssetConfirm', undefined, 'workspace'),
       danger: true,
     }))
@@ -4918,6 +4964,7 @@ export async function replacePanelAsset(panelId: string, info: PanelInfo): Promi
     o.cost = info.cost
     o.name = info.name
     o.overrides = info.baked_overrides ? structuredClone(info.baked_overrides) : []
+    delete o.sourceStyles
     // 新素材的写回基线原样放进来：身份是那份基线存下的；此刻能拿到的 manifest 还是
     // **旧素材**的，按它抄会抄到另一张图的对象上（ADR 0083）
   }, { overrides: 'restored' })

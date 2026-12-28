@@ -1,9 +1,9 @@
+import { isEdited } from '@/lib/overrideCounts'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import type { ManifestElement } from '@/lib/api'
 import type { Rect4 } from '@/lib/axesLayout'
 import { panelFullRect } from '@/lib/elementGeom'
-import { effectiveOverride } from '@/lib/effectiveOverride'
 import { patchBoundsOf, patchMinSize } from '@/lib/patchResize'
 import type { PanelObject } from '@/types/document'
 import { beginElementPreview, cancelElementPreview, commitElementPreview } from '@/canvas/elementPreview'
@@ -79,7 +79,7 @@ function ExactPatchSizeControls({ panel, element }: { panel: PanelObject; elemen
       useInteractionStore.getState().setElementPreview({ boxes: { [element.gid]: next }, resizingGid: element.gid })
     } else resizePatch(panel, element, next)
   }
-  const modified = !!effectiveOverride(panel.overrides, element.gid, 'size_frac')
+  const modified = isEdited(panel, element.gid, 'size_frac')
 
   return (
     <div data-patch-size-block title={t('element.patchSizeHint')} className="flex flex-col gap-1.5">

@@ -3266,6 +3266,8 @@ export interface ImportedChart {
   presentation?: ChartPresentation
   chart_source?: ChartSourceRef
   origin_source?: PanelObject['originProject']
+  /** `overrides` 是原图自带的样式（Origin 导入），不是用户改的 */
+  from_origin?: boolean
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
@@ -3410,6 +3412,12 @@ function originAxisLegends({ model, binding }: PanelChartState) {
     if (owner && !result.has(owner)) result.set(owner, key)
   }
   return result
+}
+
+/** 预览补丁里哪些地址给的是原图自己读出来的值（其余是按用户修改算出来的） */
+export function originPreviewOriginals(err: unknown): { gid: string; prop: string }[] {
+  const list = err instanceof ApiError ? (err.body.params as { original?: unknown } | null)?.original : null
+  return Array.isArray(list) ? list.filter((p) => typeof p?.gid === 'string' && typeof p.prop === 'string') : []
 }
 
 export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: PanelChartState): {

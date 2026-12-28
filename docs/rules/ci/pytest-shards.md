@@ -128,8 +128,8 @@ order: 50
   的结论评论）：所以 900 秒只管真挂死，慢的那类由 `[slow-test]` 时间线和权重重算处理。
 - **整片会话上限与落盘证据（#3057，2026-12-17）**：用例级看门狗管不到「整片慢」——2026-12-17 Windows 第 7 片
   没有一条用例超过 102 秒、整片却慢到 2.4 倍，跑满 90 分钟被取消，日志里看不出停在哪。三条腿的 pytest 步骤另设
-  `TAVOTTO_TEST_SESSION_SECONDS`（backend-fast 80 / Windows 60 / macOS 75 分钟，约为近 40 个合并组成功分片最大值的
-  +19%～+30%）：到点由同一套机制点名在跑的用例、已开始 / 已结束条数、线程栈与子进程树后退出 1。证据同时写进
+  `TAVOTTO_TEST_SESSION_SECONDS`（backend-fast 80 / Windows 60 / macOS 90 分钟，约为近期合并组成功分片最大值的
+  +19%～+30%；macOS 2026-12-28 由 75 抬到 90：成功分片已到 74 分钟，两组只因超时被踢出）：到点由同一套机制点名在跑的用例、已开始 / 已结束条数、线程栈与子进程树后退出 1。证据同时写进
   `TAVOTTO_TEST_EVIDENCE_DIR` 下的 `pytest-progress.txt`（每条用例开始时覆写）与 `hang-report.txt`，由
   `if: always()` 的「分片证据」artifact 带走——取消 / 超时后这一步实测照跑，日志流取不回时证据仍在。step 超时 =
   会话上限 + 3 分钟，只兜计时线程失灵；backend-fast job 超时 = 准备 12 分钟 + step 超时。**runner 失联**

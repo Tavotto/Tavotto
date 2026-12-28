@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { editsToCarry } from '@/lib/overrideCounts'
 import '@/lib/aiDraftLedger'
 import {
   AI_DRAFT_CHANGED_EVENT,
@@ -176,7 +177,7 @@ export function useAiDraft(panel: PanelObject | null) {
         prompt: item.text,
         target: item.sent,
         canvas: useDocumentStore.getState().activeCanvasId,
-        overrides: sameFile ? p.overrides : (sourcePanel?.overrides ?? []),
+        overrides: sameFile ? editsToCarry(p) : sourcePanel ? editsToCarry(sourcePanel) : [],
       })
     }
   }, [])
