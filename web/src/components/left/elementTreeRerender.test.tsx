@@ -527,3 +527,16 @@ describe('background choice recovery uses existing controls',()=>{
   await act(async()=>useDocumentStore.getState().undo());expect(cur()).toEqual(before);render.mockRestore()
  })
 })
+
+describe('刻度文字行的名字', () => {
+  it('源码里的 \\$ 只显示成美元号，不露出反斜杠', async () => {
+    await act(async () => useUiStore.getState().setSelectedGid('axes_0.yticks.label_3'))
+    const next = manifest()
+    const tick = next.elements.find((e) => e.gid === 'axes_0.yticks.label_3')!
+    tick.editable = [...tick.editable, { prop: 'text', type: 'text', value: 'B \\$5' } as never]
+    seedExactRender(cur(), next)
+    await mount(<ElementTree />)
+    expect(row('axes_0.yticks.label_3').textContent).toContain('B $5')
+    expect(row('axes_0.yticks.label_3').textContent).not.toContain('\\')
+  })
+})

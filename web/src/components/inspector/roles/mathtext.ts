@@ -25,7 +25,7 @@ const GREEK: Record<string, string> = {
   geq: '≥', neq: '≠', approx: '≈', sim: '∼', rightarrow: '→', leftarrow: '←', 'to': '→', prime: '′',
   percent: '%',
 }
-const FONT_CMD = /\\(?:mathrm|mathit|mathbf|mathsf|mathtt|text|textrm|textit|textbf|mathcal)\{([^{}]*)\}/
+const FONT_CMD = /\\(?:mathrm|mathdefault|mathit|mathbf|mathsf|mathtt|text|textrm|textit|textbf|mathcal)\{([^{}]*)\}/
 
 /** 一段上 / 下标能不能整段换成 Unicode 字符（换不了就原样留着，绝不丢字） */
 const scripted = (body: string, table: Record<string, string>): string | null => {

@@ -49,6 +49,7 @@ import { rebuildEditableFromScript } from '@/store/pngRebuild'
 import { useUiStore } from '@/store/uiStore'
 import type { PanelObject } from '@/types/document'
 import { untruncatedLabel } from '../inspector/identityCrumbs'
+import { displayLabel } from '../inspector/roles/mathtext'
 import { engineLabel, groupName, roleName, unsupportedOf } from '../inspector/roles/registry'
 import { IconButton } from '../ui/Button'
 import { EmptyLine } from '../ui/EmptyLine'
@@ -252,7 +253,7 @@ const canHide = (el: ManifestElement) =>
 function rowLabel(el: ManifestElement): string {
   if (el.role === 'ticklabel') {
     const text = el.editable.find((f) => f.prop === 'text')?.value
-    if (typeof text === 'string' && text.trim()) return text
+    if (typeof text === 'string' && text.trim()) return displayLabel(text)
   }
   // 引擎把引号里的文字截到 18 个字符（`Reaction time (mi…”`）；树行按可用宽度用 CSS 截断
   // （`truncate` + title 全文），不再按字数截（2026-09-14 审计 S15：380px 的抽屉里只用了一半宽）
