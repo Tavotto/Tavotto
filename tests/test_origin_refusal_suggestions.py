@@ -2,7 +2,7 @@
 
 import pytest
 
-from tavotto.engine import originsave
+from tavotto.engine import originsave, saveflow
 from test_origin_refusal_codes import (
     CONFIRM,
     EDITS,
@@ -24,7 +24,7 @@ def _ask_first(monkeypatch, code, params):
         return plan(host, body, pages)
 
     monkeypatch.setattr(originsave, "_plan_origin_page", asking)
-    monkeypatch.setattr(originsave, "_ORIGIN_PROMPTS", {})
+    monkeypatch.setattr(saveflow, "PROMPTS", {})
 
 
 @pytest.mark.parametrize("code", sorted(CONFIRM))

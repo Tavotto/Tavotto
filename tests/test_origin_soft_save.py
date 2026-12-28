@@ -13,7 +13,7 @@ from support.origin_http import (
     worksheet_tsv,
 )
 from tavotto import app as m
-from tavotto.engine import originsave, originsoftsave, originwrite
+from tavotto.engine import originsave, originsoftsave, originwrite, saveflow
 from tavotto.engine.opju import not_written
 from tavotto.rendercore.fonts import FontsUnavailable
 from tavotto.rendercore.renderhost import RenderChildError
@@ -93,7 +93,7 @@ def test_writable_save_does_not_enter_the_noted_path(project, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("a writable copy took the noted path")
 
-    monkeypatch.setattr(originsave, "_save_origin_with_notes", forbidden)
+    monkeypatch.setattr(saveflow, "save_with_notes", forbidden)
     body, _ = _shown(client, page, [_patch("axes_0.lines_1", "color", "#985691")])
     assert "not_saved" not in _save(client, body)
 
@@ -342,7 +342,7 @@ def test_an_accepted_suggestion_that_is_asked_again_falls_to_the_noted_save(proj
         return plan(host, body, pages)
 
     monkeypatch.setattr(originsave, "_plan_origin_page", insisting)
-    monkeypatch.setattr(originsave, "_ORIGIN_PROMPTS", {})
+    monkeypatch.setattr(saveflow, "PROMPTS", {})
     color = _patch("axes_0.lines_1", "color", "#985691")
     body, _ = _shown(client, page, [color, _patch("axes_0", "xlim", [4, 9])])
     first = client.post("/api/assets/origin-copy", json=body)
@@ -437,9 +437,9 @@ def test_an_unmatched_older_panel_only_reports_what_the_user_changed(project, mo
     page = _page(client, IRIS, "iris.opju")
     real = originsoftsave.object_differences
 
-    def differing(wanted, actual):
+    def differing(wanted, actual, compared):
         stray = dict(gid="axes_0.lines_3", prop="color", wanted=1, actual=2, kind="style")
-        return [*real(wanted, actual), stray]
+        return [*real(wanted, actual, compared), stray]
 
     def refuse(*args, **kwargs):
         raise originwrite.OriginFormatError("unmatched panel")

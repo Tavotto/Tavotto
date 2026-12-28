@@ -19,7 +19,7 @@ __all__ = ["project"]
 
 SOURCE = Path(m.__file__)
 # The save flow moved out of app.py: its codes are classified with the route's.
-SOURCES = (SOURCE, SOURCE.parent / "engine/originsave.py")
+SOURCES = (SOURCE, SOURCE.parent / "engine/originsave.py", SOURCE.parent / "engine/saveflow.py")
 
 
 # The panel is updated first and saved next; asked again, the copy is noted.
