@@ -81,17 +81,52 @@ def draw_sectors(ax, values, extent, cmap, norm, style, render_scale):
     for path in cells.get_paths():
         # PolarTransform turns constant-radius segments into true circular arcs.
         path._interpolation_steps = 2
-    # 扇形格之间同样会透出浅缝。斜边与弧边关抗锯齿会起锯齿，只盖同色细线；
-    # 半透明的格子叠了细线会变深，保持原样。
-    if chartlooks.applies("strip_seams") and style.get("alpha", 1) in (None, 1):
-        cells.set_edgecolor("face")
-        cells.set_linewidth(SEAL_PT / render_scale)
+    # 扇形格之间同样会透出浅缝。斜边与弧边关抗锯齿会起锯齿，只盖同色细线。
+    seal_on_draw(cells, SEAL_PT / render_scale, look="strip_seams", hard_edges=False)
     ax.add_collection(cells, autolim=False)
     return cells
 
 
 #: Final width of the hairline that closes the seam between touching cells.
 SEAL_PT = 0.25
+
+
+def opaque(artist):
+    """按此刻要画的填充色判断，用户改过透明度也算数。"""
+    artist.update_scalarmappable()
+    colours = artist.get_facecolor().reshape(-1, 4)
+    return len(colours) > 0 and bool((colours[:, 3] == 1).all())
+
+
+def seal_on_draw(artist, width, *, look, hard_edges):
+    """贴着画的色块在落笔那一刻补缝，属性与存回里仍是工程原来的笔。
+
+    建图时的线宽或线色被改过，就照用户的画。半透明时一笔不描：相邻色块叠了细线
+    会印出深色条纹。``hard_edges`` 让 SVG 查看器别对色块抗锯齿，PDF 没有这个开关。
+    """
+    draw = artist.draw
+    built = list(artist.get_linewidth()), str(artist._original_edgecolor)
+
+    def sealed(renderer):
+        if not chartlooks.applies(look):
+            return draw(renderer)
+        if hard_edges:
+            artist.touching = True
+        pen = artist._linewidths, artist._original_edgecolor, artist._edgecolors
+        if (list(pen[0]), str(pen[1])) == built:
+            if opaque(artist):
+                # 没有线色时线宽不起作用（色条色段记着 1.0），只用补缝的宽度。
+                stated = [0] if str(pen[1]) == "none" else pen[0]
+                artist._linewidths = [max(w, width) for w in stated]
+                artist._original_edgecolor = artist._edgecolors = "face"
+            else:
+                artist._linewidths = [0]
+        try:
+            return draw(renderer)
+        finally:
+            artist._linewidths, artist._original_edgecolor, artist._edgecolors = pen
+
+    artist.draw = sealed
 
 
 def seal_scale(cbar, render_scale):
@@ -102,16 +137,8 @@ def seal_scale(cbar, render_scale):
     build = cbar._add_solids
 
     def seal():
-        mesh = cbar.solids
-        if mesh is None or not chartlooks.applies("scale_seams"):
-            return
-        # SVG 端让查看器别对色段抗锯齿；PDF 没有这个开关，靠同色细线盖住缝。
-        mesh.touching = True
-        alpha = mesh.get_alpha()
-        # 半透明的色段叠了细线会印得更深，只关抗锯齿。
-        if (alpha is None or alpha == 1) and (mesh.to_rgba(mesh.get_array())[..., 3] == 1).all():
-            mesh.set_edgecolor("face")
-            mesh.set_linewidth(SEAL_PT / render_scale)
+        if cbar.solids is not None:
+            seal_on_draw(cbar.solids, SEAL_PT / render_scale, look="scale_seams", hard_edges=True)
 
     def add(*args, **kwargs):
         build(*args, **kwargs)
@@ -224,8 +251,7 @@ def draw(
                 return False
             if self._original_edgecolor is not None or np.any(super().get_linewidth()):
                 return False
-            self.update_scalarmappable()
-            return bool(np.all(self.get_facecolor()[:, 3] == 1))
+            return opaque(self)
 
         def _draw_sides(self, renderer):
             colors, widths = self.get_edgecolor(), self.get_linewidth()

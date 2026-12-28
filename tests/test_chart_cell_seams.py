@@ -11,7 +11,7 @@ from matplotlib.patches import Rectangle
 
 from tavotto import app
 from tavotto.engine import chartcells, chartlooks
-from test_chart_native_api import project as _native_project
+from test_chart_native_api import _render, project as _native_project
 from test_origin_plot_visibility import _open, _view
 
 project = _native_project
@@ -79,7 +79,6 @@ def test_colour_scale_blocks_meet_without_a_seam(alpha, orientation):
     cbar.n_rasterize = 1000
     cbar.solids.set_rasterized(False)
     chartcells.seal_scale(cbar, 1)
-    assert cbar.solids.touching
     # 改色表、重建色段之后仍要补；半透明叠细线会变深，只关抗锯齿。
     image.set_clim(0, 5)
     out = io.BytesIO()
@@ -263,3 +262,71 @@ def test_polar_heatmap_sectors_are_sealed_with_their_own_colour(project):
     first = group[group.index("<path") : group.index("/>", group.index("<path"))]
     fill = re.search(r"fill: (#[0-9a-f]{6})", first).group(1)
     assert f"stroke: {fill}" in first and "stroke-width: 0.25" in first
+
+
+@pytest.mark.parametrize("hard_edges", [False, True])
+def test_the_hairline_follows_the_opacity_and_the_pen_in_force(hard_edges):
+    figure = Figure()
+    ax = figure.add_axes((0, 0, 1, 1))
+    tiles = ax.fill_between([0, 1], [1, 1], 0, color="#336699", linewidth=0)
+    chartcells.seal_on_draw(tiles, 0.25, look="strip_seams", hard_edges=hard_edges)
+
+    def painted():
+        out = io.BytesIO()
+        figure.savefig(out, format="svg")
+        svg = out.getvalue().decode()
+        return svg[svg.index('id="FillBetweenPolyCollection') :].split("</g>")[0]
+
+    assert "stroke-width: 0.25" in painted()
+    # 只在落笔时补：属性面板与存回读到的仍是原来的线宽。
+    assert list(tiles.get_linewidth()) == [0]
+    tiles.set_alpha(0.5)
+    assert "stroke" not in painted()
+    tiles.set_alpha(1)
+    assert "stroke-width: 0.25" in painted()
+    tiles.set_linewidth(2)
+    tiles.set_edgecolor("red")
+    assert "stroke: #ff0000" in painted() and "stroke-width: 2" in painted()
+
+
+@pytest.mark.parametrize(
+    ("name", "page", "target", "linewidth"),
+    [
+        ("originlab/waterfallcolorfill", "Graph1", r"axes_0\.fill_\d+", 0.12),
+        ("originlab/PolarHeatmap", "Graph1", r"axes_0\.fill_0", 0),
+        ("origin104/default-matrix", "Heatmap", r"axes_0\.(fill|image|heatmap)_0", None),
+    ],
+    ids=["strips", "sectors", "colour-scale"],
+)
+def test_editing_opacity_reseals_and_saving_adds_nothing(project, name, page, target, linewidth):
+    client, _ = project
+    raw = (Path(__file__).parent / f"fixtures/origin/{name}.opju").read_bytes()
+    panel = _open(client, raw, "edited", page)
+    view = _view(client, panel)
+    fields = {
+        element["gid"]: {f["prop"]: f.get("value") for f in element["editable"]}
+        for element in view["manifest"]["elements"]
+        if re.fullmatch(target, element["gid"])
+    }
+    assert fields
+    if linewidth is not None:
+        assert all(f["linewidth"] == linewidth for f in fields.values())
+
+    def seals(alpha):
+        patches = panel["patches"] + [
+            {"gid": gid, "prop": "alpha", "value": alpha} for gid in fields
+        ]
+        svg = _render(client, panel["chart"], patches, file=panel["id"])["svg"]
+        # 格子、色带、扇区与色条的补缝线都是 0.25pt 的同色描边。
+        return len(re.findall(r"stroke: (#\w+); stroke-width: 0\.25\b", svg))
+
+    opaque = seals(1.0)
+    assert opaque > seals(0.5)
+    assert seals(1.0) == opaque
+    response = client.post(
+        "/api/assets/origin-copy", json={**panel, "chart_revision": view["chart_revision"]}
+    )
+    assert response.status_code == 201, response.get_json()
+    saved = response.get_json()
+    assert saved["preview"] == "unchanged" and not saved["widened_columns"]
+    assert set(saved) == {"export_dir", "file", "preview", "sibling_previews", "widened_columns"}

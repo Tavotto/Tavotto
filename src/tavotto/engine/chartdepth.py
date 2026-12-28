@@ -22,7 +22,7 @@ from matplotlib.transforms import (
     offset_copy,
 )
 
-from . import chartlooks, chartmodel, chartplanetext, mixedtext, pathgeom
+from . import chartcells, chartlooks, chartmodel, chartplanetext, mixedtext, pathgeom
 
 
 def place(artist, ax, projection, level, *, ordinate=None):
@@ -80,12 +80,7 @@ def mapped_intervals(ax, xs, ys, *, fill, palette, norm, linewidth, alpha, seal)
             closed=True,
         )
         artist.set_array(y[:-1])
-        if chartlooks.applies("strip_seams"):
-            # 相邻色带贴着画：SVG 查看器别对它们抗锯齿；PDF 靠同色细线盖缝，
-            # 半透明时叠线会变深，保持原线宽。
-            artist.touching = True
-            if alpha == 1:
-                artist.set_linewidth(max(linewidth, seal))
+        chartcells.seal_on_draw(artist, seal, look="strip_seams", hard_edges=True)
     else:
         artist = LineCollection(
             [],
