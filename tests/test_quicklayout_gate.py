@@ -129,3 +129,11 @@ def test_plots_authored_equal_must_stay_equal():
     p = q.Panel(key="k", rel_id="a.pdf", base=[], box=[0.0, 0.0, 100.0, 100.0], render=render)
     out = q.guarded([p], solver(answer((0.45, 0.35)), answer((0.3, 0.3))), NEW_CAPS)
     assert out["panels"][0]["patches"][0]["value"] == (0.3, 0.3)
+
+
+@pytest.mark.parametrize("side, noted", [(0.1, True), (0.4, False)])
+def test_a_small_result_where_the_old_path_fails_says_so(side, noted):
+    p, _ = panel()
+    out = q.guarded([p], solver(answer(side), q.QuickLayoutError("not_converged")), NEW_CAPS)
+    assert out.get("small_plot_mm") == (10.0 if noted else None)
+    assert out.get("small_plot_ref") == ("k" if noted else None)

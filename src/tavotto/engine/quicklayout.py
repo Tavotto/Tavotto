@@ -205,6 +205,8 @@ GATE_KEEP = 0.9
 GATE_TALLER = 1.25
 #: 旧结果「看得清」：没有新增重叠，且最小绘图区短边不小于它（mm）
 GATE_READABLE_MM = 18.0
+#: 现行解法的结果里最小绘图区短边小于它（mm）就带上“绘图区偏小”提示
+GATE_SMALL_MM = 12.0
 #: 新解法已经用掉这么久（秒）就不再求第二遍
 GATE_BUDGET_S = 30.0
 
@@ -391,6 +393,10 @@ def guarded(
     for p in panels:
         if p.key in by_key:
             _render(p, list(by_key[p.key]["patches"]))
+    if keep_new:
+        # 现行解法排出来但偏小（旧路径常常根本排不出）：照样给结果，点名最小的那张请用户加宽版面。
+        # 只看这一版本身，连点两次提示不消失
+        out = {**out, **_small_plot_advice(panels, GATE_SMALL_MM)}
     return out
 
 
@@ -2961,7 +2967,7 @@ def _height_advice(page: dict, profile: dict, canvas: str) -> dict:
     return {"height_advice_mm": min(MAX_PAGE_H_MM, found[1]) if found else MAX_PAGE_H_MM}
 
 
-def _small_plot_advice(panels: list[Panel]) -> dict:
+def _small_plot_advice(panels: list[Panel], limit: float = SMALL_PLOT_MM) -> dict:
     """在最终图框里量主绘图区。8 mm 只作可读性提示，不改变栏宽或期刊验收。点名最小的那张。"""
     shortest, key = min(
         (
@@ -2972,7 +2978,7 @@ def _small_plot_advice(panels: list[Panel]) -> dict:
         default=(0.0, ""),
     )
     mm = round(shortest, 1)
-    return {"small_plot_mm": mm, "small_plot_ref": key} if 0 < mm < SMALL_PLOT_MM else {}
+    return {"small_plot_mm": mm, "small_plot_ref": key} if 0 < mm < limit else {}
 
 
 def _assembly_sizes(p: Panel, a, boxes: dict, first: dict, target: float):
