@@ -5939,8 +5939,8 @@ def _resolve_roles_raw(
         return "value_column_mixed" if mixed else "no_numeric_column"
     named = adf._mentioned(hint, cols) if hint else []
     # 宽表的第一列：约定是横轴，其余数值列是系列（y 的挑法照旧只看它）；它整列同一个取值时当不了横轴（`wide_x`），但仍不是系列
-    # 有属性列的是一行一条记录的表，不按「第一列是横轴、其余是系列」读
-    wide = s.layout == "wide" and not s.attributes
+    # 第一列本身是记录属性（摆放位置、计数）时不按这个约定读
+    wide = s.layout == "wide" and cols[0] not in s.attributes
     wide_first = cols[0] if wide and cols[0] in (nums + dates) else None
     wide_x = None if wide_first is not None and single_valued(s, wide_first) else wide_first
     # 默认纵轴只从「像测量」的列里挑（`DataSummary.design` 里没有、也不是整数编码的类别列）；一个都没有就保持现有行为。只影响**默认**：用户 / 模型点名、下拉选项都不变
@@ -6106,8 +6106,7 @@ def _resolve_roles_raw(
             x_ord = wide_x
         elif not cats:
             if px == "unsure":
-                # 有属性列 = 一行一条记录的调查 / 病例表：没有像条件的列时，不拿最左那个数值列硬当横轴，看分布
-                x_ord = None if s.attributes and not dates else (dates or xs)[0]
+                x_ord = (dates or xs)[0]
             else:
                 return NeedsChoice("pick_x", _col_options("x", xs, s), _unsure("x"))
         if x_ord is not None:

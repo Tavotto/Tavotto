@@ -54,12 +54,12 @@ def test_a_place_on_the_bench_is_not_the_default_x(tmp_path, name):
     assert picked.x_ord == name
 
 
-@pytest.mark.parametrize("name", ["Siblings", "Prior admissions", "吸烟包年档"])
+@pytest.mark.parametrize("name", ["Siblings", "Prior admissions", "Number of falls", "孕次"])
 def test_a_per_record_tally_is_not_the_default_x(tmp_path, name):
     header, rows = records(name)
     s, got = roles(tmp_path, header, rows)
     assert s.attributes == [name]
-    assert got.x_ord is None and name in got.options["x"]
+    assert got.x_ord != name and name in got.options["x"]
     _s, picked = roles(tmp_path, header, rows, x=name)
     assert picked.x_ord == name
 
@@ -83,3 +83,54 @@ def test_a_scan_along_position_stays_on_x(tmp_path):
     rows = [[i * 0.5, rnd(i)] for i in range(40)]
     s, got = roles(tmp_path, ["position", "intensity"], rows)
     assert s.attributes == [] and got.x_ord == "position"
+
+
+def condition(name):
+    """实验条件：对照组条数多、行序打乱，分布像计数，但列名不是。"""
+    levels = [0] * 24 + [1] * 6 + [5] * 6 + [10] * 6
+    random.Random(3).shuffle(levels)
+    return [name, "Activity"], [[v, rnd(i)] for i, v in enumerate(levels)]
+
+
+@pytest.mark.parametrize(
+    "name", ["dose_mg", "Concentration (uM)", "freeze_thaw_cycles", "number of doses"]
+)
+def test_a_skewed_condition_stays_on_x(tmp_path, name):
+    header, rows = condition(name)
+    s, got = roles(tmp_path, header, rows)
+    assert s.attributes == [] and got.x_ord == name
+
+
+def test_a_control_group_listed_last_stays_on_x(tmp_path):
+    values = [1] * 6 + [5] * 6 + [10] * 6 + [0] * 24
+    rows = [[v, rnd(i)] for i, v in enumerate(values)]
+    s, got = roles(tmp_path, ["Concentration (uM)", "Activity"], rows)
+    assert s.attributes == [] and got.x_ord == "Concentration (uM)"
+
+
+def test_days_with_dropout_by_subject_stay_on_x(tmp_path):
+    """按受试者排列、后期脱落：靠后的天数条数少。"""
+    rows = [[day, rnd(n * 10 + day)] for n in range(12) for day in range(1, 7 if n < 2 else 4)]
+    s, got = roles(tmp_path, ["day", "weight"], rows)
+    assert s.attributes == [] and got.x_ord == "day"
+
+
+@pytest.mark.parametrize("name", ["spikes", "spike count"])
+def test_a_count_column_does_not_change_how_the_rest_is_read(tmp_path, name):
+    times = [0, 1, 2, 4, 8, 12, 16, 24, 36, 48, 60, 72] * 2
+    tallies = [0] * 12 + [1] * 8 + [2] * 3 + [3]
+    random.Random(5).shuffle(tallies)
+    times.sort()
+    rows = [
+        [t, rnd(i), rnd(i + 100), rnd(i + 200), n] for i, (t, n) in enumerate(zip(times, tallies))
+    ]
+    s, got = roles(tmp_path, ["time_h", "sampleA", "sampleB", "sampleC", name], rows)
+    assert got.x_ord == "time_h" and {"sampleA", "sampleB", "sampleC"} <= set(got.ys)
+
+
+@pytest.mark.parametrize("name", ["position", "row", "位置"])
+def test_a_bare_position_tested_in_random_order_stays_on_x(tmp_path, name):
+    spots = [1, 2, 3, 4, 5, 6] * 6
+    random.Random(11).shuffle(spots)
+    s, got = roles(tmp_path, [name, "signal"], [[p, rnd(i)] for i, p in enumerate(spots)])
+    assert s.attributes == [] and got.x_ord == name

@@ -7504,10 +7504,25 @@ def design_kinds(header, rows, per, id_like, row_index) -> dict[str, str]:
     return out
 
 
-#: 整个列名都在说「摆在哪里」（`pos_y`、`Well row`、`Plot no`、`孔位`）；`column temperature` 这类只是带到这个词的不算
+#: 整个列名都在说「摆在哪里」（`pos_y`、`Well row`、`Plot no`、`孔位`）；`column temperature` 这类只是带到这个词的不算。
+#: 光一个 `position` / `row` / `位置` 不算（按随机顺序测几个位置时它就是横轴）——宁可漏判
 _PLACE_WORDS = frozenset(("pos", "position", "row", "col", "column", "well", "lane", "plot"))
 _PLACE_AXES = frozenset(("x", "y", "no", "num", "number", "index"))
-_PLACE_CJK = re.compile(r"(?:孔位|位置|排号|列号|行号)[ _]*[XYxy]?")
+_PLACE_ALONE = frozenset(("well", "lane"))
+_PLACE_CJK = re.compile(r"(?:孔位|排号|列号|行号)[ _]*[XYxy]?|位置[ _]*[XYxy]")
+#: 计数列要**列名像计数**（每条记录自己的次数 / 个数）才认，只看分布会把剂量、时间这类实验条件认进来
+_COUNT_WORDS = frozenset(
+    "gravidity parity pregnancies births abortions miscarriages children siblings "
+    "admissions hospitalizations relapses episodes comorbidities count counts".split()
+)
+_COUNT_OF = re.compile(r"(?:number|num|no|n)[ _.]+of[ _]", re.I)
+#: 名字里带这些词的是时间、剂量或安排好的处理次数，即使像计数也不认
+_TREATMENT_WORDS = frozenset(
+    "time times day days week weeks month months year years hour hours dose doses cycle cycles "
+    "passage passages injection injections treatment treatments wash washes round rounds "
+    "visit visits session sessions trial trials exposure exposures generation generations".split()
+)
+_COUNT_CJK = re.compile(r"孕次|产次|胎次|流产次数|住院次数|子女数|孩子数|兄弟姐妹数")
 #: 像计数：至少这么多条记录、这么多个取值，最多的取值至少是最少的这么多倍（安排好的处理水平大体均衡）
 TALLY_MIN_ROWS = 20
 TALLY_MIN_LEVELS = 3
@@ -7515,16 +7530,18 @@ TALLY_SKEW = 4
 
 
 def attribute_columns(header, rows, design) -> list[str]:
-    """`levels`（无序的重复取值）里不是实验条件的列：摆放位置（看列名），或每条记录各自的计数（从 0 / 1 起的整数、各取值条数很不均衡）。"""
+    """`levels`（无序的重复取值）里不是实验条件的列：摆放位置（看列名），或每条记录各自的计数（列名像计数，且从 0 / 1 起的整数、各取值条数很不均衡）。"""
     out = []
     for j, h in enumerate(header):
         if design.get(h) != "levels":
             continue
         words = {w for w in re.split(r"[\W_\d]+", h.lower()) if w}
-        if (words & _PLACE_WORDS and words <= _PLACE_WORDS | _PLACE_AXES) or _PLACE_CJK.fullmatch(
-            h
-        ):
+        place = words & _PLACE_WORDS and words <= _PLACE_WORDS | _PLACE_AXES
+        if (place and (len(words) > 1 or words <= _PLACE_ALONE)) or _PLACE_CJK.fullmatch(h):
             out.append(h)
+            continue
+        named = words & _COUNT_WORDS or _COUNT_OF.match(h) or _COUNT_CJK.search(h)
+        if not named or words & _TREATMENT_WORDS:
             continue
         seen = Counter(v for kind, v in (parse_cell(r[j]) for r in rows) if kind == "numeric")
         if (
