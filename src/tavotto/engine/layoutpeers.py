@@ -33,19 +33,18 @@ def _unit(value):
     return None if value else ""
 
 
-def identify(a, manifest, sizes, demand):
-    if not demand.comparison or not demand.readouts or not 2 <= len(a.mains) <= 12:
-        return ()
+def facts(a, manifest, sizes, demand):
+    """识别依据留在宿主。轴的短号在不同脚本之间会重复，由调用者指定作用域。"""
+    if not demand.comparison or not demand.readouts:
+        return
     view = layoutframe.data_view(manifest)
     if not view:
-        return ()
+        return
     text = {
         e["gid"]: _label(e)
         for e in manifest.get("elements") or ()
         if e.get("role") == "axis_label" and "gid" in e
     }
-    groups = {}
-    comparable = {}
     for m in a.mains:
         gid = m.gid
         if gid not in view or gid not in sizes:
@@ -58,7 +57,15 @@ def identify(a, manifest, sizes, demand):
         if min(width, height) <= 0:
             continue
         _, x0, x1, xscale, dx, y0, y1, yscale, dy = view[gid]
-        frame = (xscale, dx, yscale, dy)
+        # 两幅主轴同名的双轴图也要比较副轴，不能把压强与温度的曲线混成一对。
+        twins = tuple(
+            (text.get(k + ".xlabel", ""), text.get(k + ".ylabel", ""), *view[k][3:5], *view[k][-2:])
+            for k in m.twins
+            if k in view
+        )
+        if len(twins) != len(m.twins):
+            continue
+        frame = (xscale, dx, yscale, dy, twins)
         x, y = text.get(gid + ".xlabel", ""), text.get(gid + ".ylabel", "")
         kind = marks or tuple(bool(v) for v in plot)
         images = "image" in marks if marks else plot[-1]
@@ -67,16 +74,45 @@ def identify(a, manifest, sizes, demand):
         else:
             key = (frame, x, y, kind, demand.comparison[gid] <= 2)
         fixed = round(width / height, 3) if m.equal else None
-        groups.setdefault(key, []).append((gid, fixed))
         # 首选完整的横纵含义。没有直接同伴的同类图，还可按相同的坐标范围、
         # 量纲与读数档合组。不能跨轴方向、变换或密图和简单参照合组。
         level = demand.comparison[gid]
         family = kind, frame, _unit(x), _unit(y), x0, x1, y0, y1, (level <= 2, level >= 4)
+        yield gid, key, family, fixed
+
+
+def signal_groups(groups, records, readouts):
+    """跨稿比较不同横轴上的同一纵轴量。只传关系，不传轴名、单位或坐标值。"""
+    if len(groups) < 2 or not any(len(group) > 2 for group in groups):
+        return ()
+    owner = {g: i for i, group in enumerate(groups) for g in group}
+    shared = {}
+    for gid, key, _, _ in records:
+        if gid not in owner or not readouts[gid][0]:
+            continue
+        frame, _, y, *_ = key
+        if y:
+            # 保留纵轴变换、方向和双轴语义。两组不能因此被算成等宽高的一组。
+            shared.setdefault((y, *frame[2:]), []).append(gid)
+    return tuple(tuple(g) for g in shared.values() if len({owner[i] for i in g}) > 1)
+
+
+def identify(a, manifest, sizes, demand):
+    if not 2 <= len(a.mains) <= 12:
+        return ()
+    return matching(facts(a, manifest, sizes, demand), demand.readouts)
+
+
+def matching(records, readouts):
+    groups = {}
+    comparable = {}
+    for gid, key, family, fixed in records:
+        groups.setdefault(key, []).append((gid, fixed))
         comparable.setdefault(family, []).append((gid, fixed))
-    order = {g: i for i, g in enumerate(demand.readouts)}
+    order = {g: i for i, g in enumerate(readouts)}
 
     def sequence(g):
-        kind = next((i for i, v in enumerate(demand.readouts[g]) if v), 4)
+        kind = next((i for i, v in enumerate(readouts[g]) if v), 4)
         return kind, order[g]
 
     result = [
@@ -125,14 +161,15 @@ def gathered(rows, actual, groups):
     return all(_connected(rects, g) for g in groups)
 
 
-def _connected(rects, group):
+def _connected(rects, group, *, limit=None):
     def adjacent(a, b):
         for axis in (0, 1):
             d = 1 - axis
             if max(abs(a[k] - b[k]) for k in (d, d + 2)) > 0.05:
                 continue
             left, right = (a, b) if a[axis] < b[axis] else (b, a)
-            if left[axis + 2] >= right[axis]:
+            separation = right[axis] - left[axis + 2]
+            if separation <= 0 or (limit and separation > limit[axis]):
                 continue
             if not any(
                 left[axis + 2] < (p[axis] + p[axis + 2]) / 2 < right[axis]

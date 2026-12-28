@@ -189,6 +189,30 @@ def test_title_overhang_limits_the_axis_once_even_after_shrink():
     assert measure(40) == measure(21) == (2, 28)
 
 
+def test_project_only_planned_centered_text_and_check_real_lengths_after_paint():
+    m = drawn()
+    targets = {"axes_0.xlabel": 7, "axes_0.ylabel": 7, "axes_1.xlabel": 7}
+    for name, box in zip(targets, [(18, 53, 24, 3), (4, 22, 3, 16), (73, 53, 24, 3)], strict=True):
+        x, y, w, h = box
+        m["elements"].append(
+            dict(
+                gid=name,
+                role="axis_label",
+                bbox=[x / W, y / H, w / W, h / H],
+                editable=[dict(prop="fontsize", value=8, mixed=name.startswith("axes_1"))],
+            )
+        )
+    s = source(m)
+    before = s.request(m, REFS)
+    proposed = s.request(m, REFS, targets=targets)
+    assert before["axes"][0]["minimum_mm"] == [24, 16]
+    assert proposed["axes"][0]["minimum_mm"] == [21, 14]
+    assert proposed["axes"][0]["margin_mm"] == before["axes"][0]["margin_mm"]
+    assert proposed["axes"][1:] == before["axes"][1:]
+    assert s.request(m, REFS) == before
+    assert s.request(m, REFS, targets={"axes_0.ylabel": 7})["axes"][0]["minimum_mm"] == [24, 14]
+
+
 def test_last_frame_has_to_preserve_the_original_view_and_all_fingerprints():
     m = drawn(titles=True)
     s = source(m)
@@ -449,6 +473,7 @@ def test_only_one_small_external_corner_can_end_at_a_panel_divider():
     grid["row_ratios"] = [0.75, 0.25]
     refs["b"].box[3] = 57.75
     assert joint.grid_ok(grid, refs, labels[:1], 3, 0.5, 8)
+    assert not joint.grid_ok(grid, refs, labels[:1], 3, 0.5, 8, filled_only=True)
     refs["b"].gid_of["e2"] = "axes_1"
     assert not joint.grid_ok(grid, refs, labels[:1], 3, 0.5, 8)
 
@@ -588,3 +613,28 @@ def test_a_guide_below_the_page_must_follow_the_edge_of_the_adjacent_chart(monke
     small.mains = [axis("c", 0.5, 32, 12)]
     small.size = (33, 13)
     assert not check()
+
+
+@pytest.mark.parametrize(("width", "locked"), [(0.6, False), (0.4, False), (0.7, True)])
+def test_only_the_oversize_unpinned_legend_moves_on_first_measurement(monkeypatch, width, locked):
+    gid = "axes_0.legend"
+    leg = dict(
+        gid=gid,
+        role="legend",
+        bbox=[0, 0.2, width, 0.08],
+        editable=[dict(prop="loc", value="upper right"), dict(prop="loc_anchor", value=None)],
+    )
+    ax = dict(gid="axes_0", role="axes", bbox=[0.1, 0.2, 0.5, 0.6])
+    base = [dict(gid=gid, prop="loc", value="upper right")] if locked else []
+    p = SimpleNamespace(base=base, patches=list(base), manifest=dict(elements=[ax, leg]))
+    calls = []
+    monkeypatch.setattr(q, "legend_issues", lambda m: [{"legend": gid}])
+    monkeypatch.setattr(q, "_render", lambda panel, changes: calls.append(changes))
+    q._move_oversize_legends(p)
+    if locked or width < 0.5:
+        assert not calls and p.patches == base
+    else:
+        assert calls == [p.patches]
+        assert {x["prop"]: x["value"] for x in p.patches} == dict(
+            loc="lower center", loc_anchor=[0.5, 1.02]
+        )

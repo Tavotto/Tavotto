@@ -493,12 +493,12 @@ class TraceSpacing:
         self.groups.clear()
         if not complete:
             return
-        comparing = sum(len(g) > 1 for g in complete.values()) > 1
         for entry in entries:
             if entry["role"] != "axes" or not (group := complete.get(entry["gid"])):
                 continue
             try:
-                profile = [] if comparing else None
+                # 同页另一份脚本也可能提供对照，不要求本稿先有两张多通道图。
+                profile = [] if len(group) > 1 else None
                 spacing = self._measure(group, profile)
             except Exception:
                 # 可选的排版依据不能阻断清单。

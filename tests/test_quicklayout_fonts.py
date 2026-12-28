@@ -398,3 +398,136 @@ def test_clip_to_the_profile_without_inverting_the_hierarchy():
     unlabelled["elements"] = [e for e in unlabelled["elements"] if e["role"] != "axis_label"]
     unlabelled["elements"].append(_el("axes_0.legend", "legend", fontsize=12))
     assert not _match(ordinary, unlabelled)
+
+
+def _two_axes():
+    m = _chart(8, n=2)
+    for e in m["elements"]:
+        if e["role"] == "axes":
+            e["resizable"] = True
+    return m
+
+
+def test_only_recognized_neighbors_can_retry_after_the_outer_frame_is_known():
+    m = _two_axes()
+    conflict = ("text-over-axes", ("axes_0", "axes_1.ylabel"))
+    pair = ("text-overlap", ("axes_0.xlabel", "axes_1.title"))
+    assert layoutfonts.between_axes([pair, conflict], m)
+    assert not layoutfonts.between_axes([], m)
+    for bad in [
+        ("text-overlap", ("axes_0.xlabel", "axes_0.ylabel")),
+        ("text-overlap", ("axes_0.xlabel", "axes_1.texts_0")),
+        ("text-overlap", ("axes_0.xticklabels_0", "figure.title")),
+        ("text-overlap", ("axes_0.ylabel",)),
+        ("legend-over-data", ("axes_0", "axes_1.ylabel")),
+    ]:
+        assert not layoutfonts.between_axes([pair, bad], m)
+    m["elements"][0]["position_locked"] = True
+    assert not layoutfonts.between_axes([conflict], m)
+
+
+def test_transient_cross_axis_clash_still_rolls_back_before_trying_the_combined_fit(monkeypatch):
+    panel = quicklayout.Panel("k", "sample", [], [2, 2, 140, 90], None)
+    panel.manifest = _two_axes()
+    panel.patches = [dict(gid="axes_1.yticks", prop="fontsize", value=8.5)]
+    previous = deepcopy(panel.patches)
+    targets = {"axes_1.ylabel": 9}
+
+    def fix(p, profile):
+        p.specfix_ok = True
+        p.manifest = _two_axes()
+        if targets["axes_1.ylabel"] in (patch["value"] for patch in p.patches):
+            el = next(e for e in p.manifest["elements"] if e["gid"] == "axes_1.ylabel")
+            el["editable"] = [dict(prop="fontsize", value=9)]
+
+    monkeypatch.setattr(quicklayout, "_spec_fix", fix)
+    monkeypatch.setattr(
+        quicklayout, "_clashes", lambda _: {("text-over-axes", ("axes_0", "axes_1.ylabel")): 2}
+    )
+    quicklayout._spec_with_fonts(panel, {}, targets, {})
+    assert panel.deferred_fonts == targets
+    assert panel.patches == previous
+    assert not layoutfonts.applied(panel.manifest, targets)
+
+
+@pytest.mark.parametrize("problem", ["none", "inside", "frame", "missing", "overlap"])
+def test_retry_fonts_and_inner_geometry_are_one_transaction(monkeypatch, problem):
+    from test_quicklayout_page import paper
+
+    q = quicklayout
+    live = []
+    manifest = paper(["Pressure (Pa)", "Power (mW)"])
+    targets = {"axes_1.ylabel": 7.0}
+    font = dict(gid="axes_1.ylabel", prop="fontsize", value=6.0)
+    keep = dict(gid="axes_0.data", prop="linewidth", value=1)
+    previous = [keep, font]
+    wanted = [keep, dict(font, value=7.0)]
+
+    def render(patches):
+        live.append(deepcopy(patches))
+        m = deepcopy(manifest)
+        label = next(e for e in m["elements"] if e["gid"] == "axes_1.ylabel")
+        label["editable"].append(dict(prop="fontsize", value=patches[-1]["value"]))
+        return {"manifest": m}
+
+    width, height = manifest["size_mm"]
+    p = q.Panel("k", "sample", [], [2, 2, width, height], render, patches=deepcopy(previous))
+    q._render(p, p.patches)
+    seen = []
+
+    def inner(t, *args, **kwargs):
+        assert t.patches == live[-1]
+        seen.append(deepcopy(t.patches))
+        if len(seen) == 1:
+            assert t.patches == wanted
+            if problem == "inside":
+                raise q.QuickLayoutError("page_too_small")
+            if problem == "missing":
+                t.manifest["elements"] = [
+                    e for e in t.manifest["elements"] if e["gid"] != "axes_1.ylabel"
+                ]
+        else:
+            assert t.patches == previous
+
+    def verify(*args, **kw):
+        return (
+            [{"metric": "align_x", "error": 8}]
+            if problem == "frame" and p.patches == wanted
+            else []
+        )
+
+    monkeypatch.setattr(q, "_layout_inside", inner)
+    monkeypatch.setattr(q, "check", verify)
+    monkeypatch.setattr(
+        q,
+        "_clashes",
+        lambda _: (
+            {("text-overlap", ("axes_0.xlabel", "axes_1.ylabel")): 3}
+            if problem == "overlap" and p.patches == wanted
+            else {}
+        ),
+    )
+    pending = {"k": targets}
+    clearance = {}
+    assert q._tidy_insides(
+        [p],
+        [],
+        {"k": {}},
+        tw=100,
+        gap_mm=3,
+        padding=2,
+        profile={},
+        label_pt=8,
+        page_h=None,
+        solver=None,
+        bind=None,
+        clearance=clearance,
+        automatic=True,
+        retry_fonts=pending,
+    )
+    assert not pending and not clearance
+    success = problem == "none"
+    assert seen == ([wanted] if success else [wanted, previous])
+    assert live == [previous, *seen]
+    assert live[-1] == p.patches
+    assert layoutfonts.applied(p.manifest, targets) == success

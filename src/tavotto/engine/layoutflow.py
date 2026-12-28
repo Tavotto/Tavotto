@@ -6,7 +6,7 @@ from dataclasses import dataclass, replace
 from itertools import pairwise
 from math import hypot
 
-from . import layoutframe, layoutpeers, quicklayoutfig as fig
+from . import layoutframe, layoutlinks, layoutpeers, quicklayoutfig as fig
 
 CAP_COMPARE = "layout_flow_comparisons"
 TOL_MM = 0.05
@@ -105,12 +105,13 @@ def labels_match(tiers, canvas):
     return True
 
 
-def _simple(a):
+def _simple(a, links=None):
     return (
         2 <= len(a.mains) <= 12
         and a.label_mode in ("canvas", "attached")
-        and not (a.locked or a.shared or a.edge_legends or a.obstacles or a.colorbars or a.insets)
-        and not any(m.projected or m.twins or m.row_peers or m.col_peers for m in a.mains)
+        and not (a.locked or a.shared or a.edge_legends or a.obstacles)
+        and (links is not None or not (a.colorbars or a.insets or any(m.twins for m in a.mains)))
+        and not any(m.projected or m.row_peers or m.col_peers for m in a.mains)
         and all(a.group_of.get(m.gid) == m.gid for m in a.mains)
     )
 
@@ -123,6 +124,8 @@ class Source:
     needs: dict
     labels: str
     peers: tuple = ()
+    links: layoutlinks.Links | None = None
+    slots: dict | None = None
 
     def request(self, refs):
         return [[refs[gid] for gid in row] for row in self.rows]
@@ -146,7 +149,8 @@ class Source:
     def measure(self, a, manifest, *, paired=False, matched=False, columns=False):
         """不采用求解器自报的网格。实测首尾齐边，每列内共用宽度，保持原来的阅读顺序。"""
         if (
-            not _simple(a)
+            not _simple(a, self.links)
+            or (self.links is not None and not self.links.validate(a, manifest))
             or a.label_mode != self.labels
             or layoutframe.data_view(manifest) != self.view
         ):
@@ -173,7 +177,9 @@ class Source:
                     and layoutpeers.gathered(self.rows, rows, self.peers)
                 ):
                     return None
-        if any(e.get("layout_shared_scale") for e in manifest.get("elements") or []):
+        if not self.links and any(
+            e.get("layout_shared_scale") for e in manifest.get("elements") or []
+        ):
             return None
         if _spread(r[0][0].plot[0] for r in rows) or _spread(r[-1][0].plot[2] for r in rows):
             return None
@@ -269,10 +275,10 @@ def centered_spans(a, manifest):
     return {g: v for g, v in spans.items() if max(v) > 8.0}
 
 
-def original(a, manifest, boxes, sizes, needs, *, flexible=False, comparing=False):
+def original(a, manifest, boxes, sizes, needs, *, flexible=False, comparing=False, links=None):
     """原脚本必须是等格的、彼此独立的组图。自定宽窄列、共享轴和手排顺序均保留。"""
     locked = any(m.equal for m in a.mains)
-    if not _simple(a) or not (locked or flexible):
+    if not _simple(a, links) or not (locked or flexible):
         return None
     names = {m.gid for m in a.mains}
     if (
@@ -281,7 +287,7 @@ def original(a, manifest, boxes, sizes, needs, *, flexible=False, comparing=Fals
         or (not comparing and (min(needs.values()) > 2 or max(needs.values()) < 4))
     ):
         return None
-    if any(e.get("layout_shared_scale") for e in manifest.get("elements") or []):
+    if not links and any(e.get("layout_shared_scale") for e in manifest.get("elements") or []):
         return None
     original = a.mains
     if boxes:
@@ -292,6 +298,9 @@ def original(a, manifest, boxes, sizes, needs, *, flexible=False, comparing=Fals
         for m in a.mains:
             x, y, w, v = boxes[m.gid]
             original.append(replace(m, plot=[x, h - y - v, x + w, h - y]))
+    slots = {}
+    if links and links.slots:
+        original, slots = links.grid(original)
     rows = fig.layout_of(original)
     if (
         not rows
@@ -308,7 +317,7 @@ def original(a, manifest, boxes, sizes, needs, *, flexible=False, comparing=Fals
         # 只有可复核的等宽、等高、等间距原稿才允许改变普通轴的分栏。
         # 手排的宽主图和分组之间特意留出的较大间隔均不改动。
         for d, line in ((0, rows[0]), (1, [r[0] for r in rows])):
-            if _spread((size[d] for size in sizes.values()), 0.25):
+            if _spread((slots.get(g, size)[d] for g, size in sizes.items()), 0.25):
                 return None
             starts = [col[0].plot[d] for col in line]
             if len(starts) > 1 and _spread(
@@ -318,11 +327,21 @@ def original(a, manifest, boxes, sizes, needs, *, flexible=False, comparing=Fals
     view = layoutframe.data_view(manifest)
     if not view:
         return None
-    return Source([[c[0].gid for c in row] for row in rows], view, sizes, needs, a.label_mode)
+    return Source(
+        [[c[0].gid for c in row] for row in rows],
+        view,
+        sizes,
+        needs,
+        a.label_mode,
+        links=links,
+        slots=slots or None,
+    )
 
 
-def source(a, manifest, boxes, sizes, needs, *, flexible=False, peers=()):
-    result = original(a, manifest, boxes, sizes, needs, flexible=flexible, comparing=bool(peers))
+def source(a, manifest, boxes, sizes, needs, *, flexible=False, peers=(), links=None):
+    result = original(
+        a, manifest, boxes, sizes, needs, flexible=flexible, comparing=bool(peers), links=links
+    )
     if not result:
         return None
     if peers:

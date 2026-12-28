@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { isProjectCenteringOverride } from '@/lib/projectCenteringMarker'
-import type { PanelInfo } from '@/lib/api'
+import type { PanelInfo, QuickLayoutRequest } from '@/lib/api'
 
+const plan = vi.hoisted(() => vi.fn())
 const fetchFacts = vi.hoisted(() => vi.fn())
 const render = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/api', async (orig) => ({
   ...(await orig<typeof import('@/lib/api')>()),
+  quickLayoutPlan: plan,
   fetchPanelFontFacts: fetchFacts,
   engineRender: render,
   engineStop: vi.fn(async () => {}),
@@ -28,8 +30,9 @@ import { useUiStore } from './uiStore'
 import '@/hooks/useKeyboard' // 状态行「撤销」的入口（runUndoRedo）在它加载时交进来
 import { beginElementPress, useInteractionStore } from './interactionStore'
 import { openFastEdit, startWorkspaceModeSync, useWorkspaceStore } from './workspace'
-import { enterElementEdit, setOverride } from './actions'
+import { enterElementEdit, pendingPdfRedraw, setOverride } from './actions'
 import { setWindowHold } from './documentStore'
+import { runQuickLayout, useQuickLayoutStore } from './quickLayoutActions'
 import { useViewportStore } from './viewportStore'
 import { oldProject } from '@/test/oldProject'
 
@@ -278,6 +281,92 @@ describe('首图与静默字体试画共用一个脚本会话', () => {
     expect(lp().overrides).toEqual([REDRAW_FRAME_OVERRIDE])
     act_undo()
     expect(lp().overrides).toEqual([])
+  })
+
+  describe('刚进图内编辑就点一键排版', () => {
+    beforeEach(() => {
+      plan.mockReset().mockImplementation(async ({ panels }: QuickLayoutRequest) => {
+        const p = panels[0]
+        return {
+          ok: true, mode: 'figure', labels: [], notes: [], spec_changes: [], replay_required: false,
+          panels: [{ key: p.key, patches: p.patches, box: [0, 0, 80, 60] }],
+          page: { w: 80, h: 60 },
+        }
+      })
+    })
+
+    const start = async () => {
+      requestRender(lp(), true)
+      await tick()
+      const release = blockOne()
+      enterElementEdit('lp')
+      await tick()
+      expect(render.mock.calls.map(c => c[1])).toEqual([[], [REDRAW_FRAME_OVERRIDE]])
+      const result = runQuickLayout('auto', 3)
+      await tick()
+      return { result, release }
+    }
+
+    it.each([false, true])('等已经启动的试画落定再取原稿，试画缺字 %s', async (missing) => {
+      const { release, result } = await start()
+      const before = plan.mock.calls.length
+      release(missing ? boxed : good)
+      await tick()
+      expect(before).toBe(0)
+      expect(await result).toBe('applied')
+      expect(plan).toHaveBeenCalledOnce()
+      const input = plan.mock.calls[0][0].panels[0]
+      const patches = missing ? [] : [REDRAW_FRAME_OVERRIDE]
+      expect(input.patches).toEqual(patches)
+      expect(lp()).toMatchObject({ x: 0, y: 0, overrides: patches })
+      s().undo()
+      expect(lp()).toMatchObject({ x: 10, y: 10, overrides: patches })
+    })
+
+    it('等待期间用户移了图，不能在新位置上继续旧操作', async () => {
+      const { release, result } = await start()
+      s().commit(msg('移动'), (d) => { (d.objects[0] as PanelObject).x = 37 })
+      release()
+      await tick()
+      expect(await result).toBe('stale')
+      expect(plan).not.toHaveBeenCalled()
+      expect(lp().x).toBe(37)
+    })
+
+    it('切换画布后立刻退出，不等旧试画超时，也不排新画布', async () => {
+      const { release, result } = await start()
+      await s().switchDocument(oldProject(), 'd_layout_new')
+      await tick()
+      expect(await result).toBe('stale')
+      release()
+      await tick()
+      expect(plan).not.toHaveBeenCalled()
+      expect(panel()).toBeUndefined()
+    })
+
+    it('只等这一轮。用户再次点击不并发，试画一直未返回也会释放按钮', async () => {
+      const { release, result } = await start()
+      expect(await runQuickLayout('auto', 3)).toBe('busy')
+      await vi.advanceTimersByTimeAsync(30_001)
+      expect(await result).toBe('stale')
+      expect(plan).not.toHaveBeenCalled()
+      expect(useQuickLayoutStore.getState().busy).toBe(false)
+      release()
+      await tick()
+      expect(plan).not.toHaveBeenCalled()
+    })
+
+    it('同文件另一个面板不等试画，也不借它的覆盖', async () => {
+      s().commit(msg('另一张图'), (d) => { d.objects.push({ ...layoutPanel(), id: 'other' }) })
+      const release = blockOne()
+      enterElementEdit('lp')
+      await tick()
+      expect(pendingPdfRedraw([lp()])).toBeDefined()
+      expect(pendingPdfRedraw([s().doc.objects.find(o => o.id === 'other') as PanelObject])).toBeUndefined()
+      release()
+      await tick()
+      expect(pendingPdfRedraw([lp()])).toBeUndefined()
+    })
   })
 
   const proof = {

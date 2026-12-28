@@ -31,6 +31,8 @@ from . import (
     layoutframe,
     layoutink,
     layoutintent,
+    layoutlinks,
+    layoutpage,
     layoutpeers,
     layouttitles,
     license as engine_license,
@@ -168,6 +170,8 @@ class Panel:
     legacy: bool = False
     # 仅记录本轮确实收紧了间距的图例。退出横排时手动设定仍须保留。
     compact_legends: set = field(default_factory=set)
+    # 新字号在压缩稿上只碰到相邻子图。等有固定外框时允许连同轴位置再试一次。
+    deferred_fonts: dict[str, float] | None = None
 
 
 def _modern(pro_caps: frozenset[str] | None, solver: Callable | None) -> bool:
@@ -356,7 +360,7 @@ def _carry_texts(p: Panel, size: list[float], pos: dict[str, list[float]]) -> No
 
 
 def _apply_ops(
-    ops: object, refs: dict[str, Panel], page: dict, *, digits: int = 4
+    ops: object, refs: dict[str, Panel], page: dict, *, digits: int = 4, sources=None
 ) -> dict[str, list]:
     """校验并落成各图候选覆盖与新摆放；任何一条不合规整份作废（ADR 0199 §五）。返回 `{"labels": [...]}`。"""
     if not isinstance(ops, list):
@@ -417,6 +421,8 @@ def _apply_ops(
         if s["box"] is not None:
             p.box = s["box"]
         if s["size"] is not None:
+            if sources and sources[ref].links:
+                s["pos"].update(sources[ref].links.attached(s["size"], s["pos"]))
             _carry_texts(p, s["size"], s["pos"])
             p.patches = _upsert(p.patches, "figure", "size_mm", s["size"])
         for gid, pos in s["pos"].items():
@@ -1765,22 +1771,27 @@ def _match_axis_fonts(
     return method(inputs, profile, protected)
 
 
-def _spec_with_fonts(p: Panel, profile: dict, targets: dict, had: dict) -> None:
+def _spec_with_fonts(
+    p: Panel, profile: dict, targets: dict, had: dict, *, remeasure=None
+) -> bool | None:
     """和第一轮规范修正共用一次重画。热态没有落实、引入新冲突时恢复原来的修正。"""
     if not targets:
         _spec_fix(p, profile)
+        if remeasure:
+            _move_oversize_legends(p)
         return
     previous = p.patches
-    p.patches = [
-        patch
-        for patch in previous
-        if patch.get("prop") != "fontsize" or patch.get("gid") not in targets
-    ] + [{"gid": k, "prop": "fontsize", "value": v} for k, v in targets.items()]
+    p.patches = layoutfonts.overrides(previous, targets)
     _spec_fix(p, profile)
     if p.specfix_ok and layoutfonts.applied(p.manifest or {}, targets):
+        if remeasure:
+            _move_oversize_legends(p)
         fresh = _fresh(_clashes(p.manifest), had)
         if not fresh:
             return
+        if layoutpage.across_axes(fresh, remeasure):
+            # 这个字号只给下一轮测量用。最终实绘不能带着新的重叠通过。
+            return True
         # 换了字号，原先挡住两条线的图例可能还压住其中一条。先在同一份
         # 试排中挪开图例，不能丢掉字号、靠用户再点一次才补齐。
         if (
@@ -1791,6 +1802,8 @@ def _spec_with_fonts(p: Panel, profile: dict, targets: dict, had: dict) -> None:
             and not _fresh(_clashes(p.manifest), had)
         ):
             return
+        if not p.legacy and not remeasure and layoutfonts.between_axes(fresh, p.manifest):
+            p.deferred_fonts = targets
     p.patches = previous
     _spec_fix(p, profile)
 
@@ -2545,6 +2558,7 @@ def _tidy_insides(
     clearance: dict[str, list[float]],
     misses: dict[str, bytes] | None = None,
     automatic: bool = False,
+    retry_fonts: dict[str, dict] | None = None,
 ) -> bool:
     """外层排好之后，把本身含多个子图的图各自在**自己的框里**整理一遍（外层只把里面整体平移缩放）。
 
@@ -2582,8 +2596,19 @@ def _tidy_insides(
                 return False
             del misses[p.key]
         arranged = False
+        targets = retry_fonts.pop(p.key, None) if retry_fonts else None
+        if targets and layoutfonts.applied(p.manifest, targets):
+            targets = None
         try:
+            if targets:
+                p.patches = layoutfonts.overrides(before, targets)
+                _render(p, p.patches)
             _layout_inside(p, had[p.key], profile, label_pt, solver, frame=frame)
+            if targets and (
+                not layoutfonts.applied(p.manifest, targets)
+                or _fresh(_clashes(p.manifest), had[p.key])
+            ):
+                raise QuickLayoutError("not_converged", "axis_text")
             arranged = True
             if numbered is not None and layoutassembly.numbered_view(p.manifest or {}) != numbered:
                 raise QuickLayoutError("not_converged", "numbered_axes")
@@ -2596,7 +2621,11 @@ def _tidy_insides(
             if bad and not _negligible(bad):
                 # 刻度换了精度、外侧的共享标题多占了空间。内部可放下，外面却失去了
                 # 对齐时，仅把新增的物理边距带到下一轮。失败的候选仍原样撤回。
-                if not p.legacy and any(b["metric"].startswith("align_") for b in bad):
+                if (
+                    not targets
+                    and not p.legacy
+                    and any(b["metric"].startswith("align_") for b in bad)
+                ):
                     previous = clearance.get(p.key, [0.0] * 4)
                     current = [
                         max(limit, new) if new > old + BOX_STABLE_MM else limit
@@ -2609,6 +2638,11 @@ def _tidy_insides(
                     "not_converged", ",".join(sorted({b["metric"] for b in bad}))
                 )
         except QuickLayoutError as exc:
+            if targets:
+                # 本次字号机会已消耗。实际恢复工作进程，再用原字号整理同一份稿。
+                p.patches = before
+                _render(p, before)
+                return tidy(p)
             LOG.info("一键排版：%s 的内部没有整理成（%s），保留整体摆放", p.key, exc)
             # _layout_inside 在独立 Panel 上试，成功才接回。只记图内几何未通过的输入。
             # 整页验收失败可能由邻图造成，组件与渲染出错也不能在这里判定重试无效。
@@ -2750,7 +2784,15 @@ def _assembly_sizes(p: Panel, a, boxes: dict, first: dict, target: float):
     return sizes
 
 
-def _reserve_assembly_legends(p: Panel) -> None:
+def _move_oversize_legends(p):
+    """轴缩到放不下原图例时，直接试上方。不逐角重画，下一轮重新量边距。"""
+    original = p.patches
+    _reserve_assembly_legends(p, overflow=True)
+    if original != p.patches:
+        _render(p, p.patches)
+
+
+def _reserve_assembly_legends(p: Panel, *, overflow=False) -> None:
     """只给已经遮挡的轴内图例留位置。与首次重绘一起应用，下一轮按实测外沿排。"""
     man = p.manifest or {}
     if not any(e.get("role") == "legend" for e in man.get("elements") or []):
@@ -2764,6 +2806,18 @@ def _reserve_assembly_legends(p: Panel) -> None:
         # 有轴标题时优先用上方的第二条锚点。列数、条目、字号均沿用原稿。
         for candidate in reversed(_legend_candidates(man, gid)):
             if any(x["prop"] == "loc_anchor" and x["value"] for x in candidate):
+                if overflow:
+                    leg = _legend_el(man, gid)
+                    axis = _legend_el(man, gid.split(".")[0])
+                    box = (leg or {}).get("bbox") or []
+                    plot = (axis or {}).get("bbox") or []
+                    if len(box) != 4 or len(plot) != 4 or (box[2] < plot[2] and box[3] < plot[3]):
+                        break
+                    anchor = next(x["value"] for x in candidate if x["prop"] == "loc_anchor")
+                    candidate = [
+                        {"gid": gid, "prop": "loc", "value": "lower center"},
+                        {"gid": gid, "prop": "loc_anchor", "value": [0.5, anchor[1]]},
+                    ]
                 p.patches = _with_pos(p.patches, gid, candidate)
                 break
 
@@ -2788,26 +2842,54 @@ def _try_assembly(
     *,
     spacing=False,
     corner=False,
+    comparing=False,
 ):
     """先在独立面板试联合方案。失败时恢复热态，再让原有外框排版从原稿起步。"""
     sources, trials = {}, {}
+    records = {}
+    moved_inner = False
     for ref, p in refs.items():
         manifest = p.manifest or {}
-        a = layoutframe.independent_axes(manifest)
+        a, links = (
+            layoutlinks.page(manifest)
+            if comparing
+            else (layoutframe.independent_axes(manifest), None)
+        )
         if not a or not _measured_ink(manifest):
             return None
         boxes = _script_boxes(p, tw)
         moved = {x.get("gid") for x in p.base if x.get("prop") == "position"}
-        if moved and (not boxes or moved != {m.gid for m in a.mains}):
+        placed = {m.gid for m in a.mains}
+        if links:
+            placed.update(links.placed)
+        if moved and (not boxes or moved != placed):
             return None
         sizes = _assembly_sizes(p, a, boxes, original[p.key], tw)
+        mains = _main_axes(manifest)
+        demand = None
+        if comparing:
+            demand = layoutdemand.measure(
+                manifest, mains, readouts=True, spacing=spacing, comparing=True, links=links
+            )
+            records[ref] = a, manifest, sizes, demand
         source = layoutassembly.source(
-            a, manifest, boxes, sizes, _main_axes(manifest), INNER_GAP_MM, spacing=spacing
+            a,
+            manifest,
+            boxes,
+            sizes,
+            mains,
+            INNER_GAP_MM,
+            spacing=spacing,
+            comparison=demand,
+            links=links,
         )
         if not source:
             return None
+        if comparing and moved and source.flow:
+            moved_inner = True
         if (
-            moved
+            not comparing
+            and moved
             and source.flow
             and not (
                 source.flow.readable(a, locked_pair=True)
@@ -2828,7 +2910,15 @@ def _try_assembly(
             size_mm=list(p.size_mm),
             equal_aspect=p.equal_aspect,
         )
-    if not any(s.flow for s in sources.values()):
+    comparison = layoutpage.identify(records) if comparing else None
+    if comparing:
+        if not comparison:
+            return None
+        if moved_inner and not comparison.verified(
+            refs, sources, gap, INNER_GAP_MM, FRAME_PAD_MM, layoutframe.label_size(label_pt)[1]
+        ):
+            return None
+    elif not any(s.flow for s in sources.values()):
         return None
     by_ref = {ref: p.key for ref, p in trials.items()}
     trial_panels = list(trials.values())
@@ -2842,32 +2932,64 @@ def _try_assembly(
     }
     changed = set()
     drew = False
+    extra = {}
+    tried = []
+    history = layoutpage.TickHistory() if comparison else None
+    remeasure = {p.key: sources[ref] for ref, p in trials.items()} if comparison else {}
+    deferred = set()
 
-    def inputs():
+    def inputs(planned=None):
         panels = []
         for ref, p in trials.items():
             item = _panel_input(ref, p, per_axis=True)
+            if sources[ref].links:
+                # 附属轴的几何只由宿主控制，不给组件挪动它们的入口。
+                p.gid_of = {r: g for r, g in p.gid_of.items() if g in sources[ref].sizes}
+                item["elements"] = [e for e in item["elements"] if e["ref"] in p.gid_of]
             # 每轮都按参与排版前的面板位置认读序。
             item["box"] = list(map(float, refs[ref].box))
             item["assembly"] = sources[ref].request(
-                p.manifest or {}, {g: r for r, g in p.gid_of.items()}
+                p.manifest or {},
+                {g: r for r, g in p.gid_of.items()},
+                targets=planned.get(p.key) if planned else None,
             )
             if not item["assembly"]:
                 return None
             panels.append(item)
+        if comparison:
+            extra.update(comparison.fields(trials, panels))
         return panels
 
     measured = inputs()
+    # 原稿的尺寸不一定来自求解。只有当前布局整页通过复核，才把它作为
+    # 复点时的第一帧。否则从第一次联合试排开始记录刻度往返。
+    if moved_inner and history and measured:
+        history.update(measured)
     compact = {}
     pending = set()
-    for rnd in range(1, 5):
-        if rnd == 4 and not compact:
+
+    def tighten(items):
+        nonlocal compact
+        reduced, compact = layoutassembly.compact(items, trials)
+        pending.update(compact)
+        for p in trial_panels:
+            if p.key in compact:
+                p.patches = compact[p.key].apply(p.patches)
+        return reduced
+
+    # 不同稿件的自动刻度会依次换档。尺寸和实测外沿稳定再提交，旧组合保持原预算。
+    for rnd in range(1, 8 if comparison else 5):
+        # 仅为已发生刻度跳档或收紧过默认轴题间距的页多测一轮。
+        if rnd == 7 and not (history.limits or compact):
+            break
+        if not comparison and rnd == 4 and not compact:
             break
         if not measured:
             break
         payload = {
             "round": rnd,
             "assembly": True,
+            **extra,
             "target": target,
             "page": {k: float(page[k]) for k in ("w", "h", "margin") if k in page},
             "arrange": {
@@ -2888,22 +3010,25 @@ def _try_assembly(
         if result.get("error") == "page_too_small" and not result.get("ops"):
             if compact or rnd >= 3:
                 break
-            measured, compact = layoutassembly.compact(measured, trials)
-            pending.update(compact)
-            for p in trial_panels:
-                if p.key in compact:
-                    p.patches = compact[p.key].apply(p.patches)
+            # 窄画布可能只有在落实统一字号之后才装得下。仅在首轮无解时
+            # 预估居中轴题的长度，后续每轮和最终验收仍读实际画出的文字。
+            estimate = inputs(font_targets) if comparison and rnd == 1 and font_targets else None
+            reduced = tighten(estimate or measured)
+            measured = reduced or (estimate if estimate != measured else None)
             continue
         ops = result.get("ops")
         if result.get("error") or not layoutassembly.complete(ops, trials, sources):
             raise QuickLayoutError("invalid_plan", "incomplete assembly")
         before = {p.key: list(p.patches) for p in trial_panels}
-        labels = _apply_ops(ops, trials, page, digits=6)["labels"]
+        labels = _apply_ops(ops, trials, page, digits=6, sources=sources)["labels"]
         grid = result.get("grid")
         if not layoutassembly.grid_ok(
-            grid, trials, labels, gap, FRAME_PAD_MM, label_pt, corner=corner
+            grid, trials, labels, gap, FRAME_PAD_MM, label_pt, corner=corner, filled_only=comparing
         ):
             raise QuickLayoutError("invalid_plan", "assembly grid")
+        if comparison and any(s.titles for s in sources.values()):
+            if sorted(trials, key=grid["cells"].__getitem__) != list(trials):
+                raise QuickLayoutError("invalid_plan", "numbered figure order")
         delivered = _grid_out(grid, by_ref)
         if not delivered or set(delivered["cells"]) != set(by_ref.values()):
             raise QuickLayoutError("invalid_plan", "assembly grid")
@@ -2913,22 +3038,36 @@ def _try_assembly(
                 _reserve_assembly_legends(p)
             if initial and fix_spec:
                 was = {(x.get("gid"), x.get("prop")): x.get("value") for x in p.patches}
-                _spec_with_fonts(p, profile, font_targets.get(p.key, {}), had[p.key])
+                late = _spec_with_fonts(
+                    p,
+                    profile,
+                    font_targets.get(p.key, {}),
+                    had[p.key],
+                    remeasure=remeasure.get(p.key),
+                )
+                source = remeasure.get(p.key)
+                if source and source.links:
+                    current = source.links.keep_locators(p.patches, p.base)
+                    if current != p.patches:
+                        p.patches = current
+                        _render(p, current)
                 # 大幅预缩与规范字号可能把同一个原稿拐角先缩开再放大。
                 # 必须在量第二轮边沿之前处理，否则复点时才会多出一截。
                 _untangle_ticks(p, had[p.key])
-                return {
+                return p.key if late else None, {
                     SPEC_CATEGORY.get(x.get("prop")) or "other"
                     for x in p.patches
                     if was.get((x.get("gid"), x.get("prop"))) != x.get("value")
                 }
             if p.patches != previous[p.key] or p.key in pending:
                 _render(p, p.patches)
-            return set()
+            return None, set()
 
         drew = True
-        for kinds in _each(trial_panels, paint, bind):
+        for late, kinds in _each(trial_panels, paint, bind):
             changed.update(kinds)
+            if late is not None:
+                deferred.add(late)
         pending.clear()
         if any(p.key in compact and not compact[p.key].matches(p.manifest) for p in trial_panels):
             break
@@ -2938,17 +3077,59 @@ def _try_assembly(
         latest = inputs()
         if not latest:
             break
-        if [p["assembly"] for p in measured] != [p["assembly"] for p in latest]:
-            measured = latest
-            continue
+        if history:
+            history.update(latest)
+        state = [p["assembly"] for p in measured]
+        update = [p["assembly"] for p in latest]
+        if state != update:
+            if comparison:
+                if update in tried:
+                    if not layoutpage.same_measurement(state, update):
+                        # 换行会让刻度从稀转密，新的外沿又可能把整页推回上一种分栏。
+                        # 仅在实测到往返时，试一次更紧的默认轴题间距。手调间距不动。
+                        if compact or rnd > 4 or history.limits:
+                            break
+                        measured = tighten(latest)
+                        if not measured:
+                            break
+                        tried.clear()
+                        history = layoutpage.TickHistory()
+                        continue
+                else:
+                    tried.append(update)
+                    measured = latest
+                    continue
+            else:
+                measured = latest
+                continue
         bad = check(trial_panels, tw, gap, padding, labels, label_pt, page_h=page_h or max_h)
         if bad or any(
             not _measured_ink(p.manifest or {}) or _new_overlaps(p, had[p.key])
             for p in trials.values()
         ):
             break
+        if any(
+            p.key in deferred
+            and (
+                _fresh(_clashes(p.manifest), had[p.key])
+                or not layoutfonts.applied(p.manifest or {}, font_targets[p.key])
+            )
+            for p in trial_panels
+        ):
+            break
         if not layoutassembly.filled(
-            latest, trials, sources, grid, INNER_GAP_MM, FRAME_PAD_MM, target["label_h_mm"]
+            latest,
+            trials,
+            sources,
+            grid,
+            INNER_GAP_MM,
+            FRAME_PAD_MM,
+            target["label_h_mm"],
+            page=comparison,
+        ):
+            break
+        if comparison and not comparison.verified(
+            trials, sources, gap, INNER_GAP_MM, FRAME_PAD_MM, target["label_h_mm"]
         ):
             break
         for ref, p in refs.items():
@@ -3101,6 +3282,7 @@ def plan(
         p.patches = list(p.base)
         p.pending_margin = None
         p.frame_miss = None
+        p.deferred_fonts = None
         _render(p, p.patches)
         had[p.key] = _clashes(p.manifest)
         original[p.key] = p.manifest
@@ -3530,14 +3712,14 @@ def plan(
         return got
 
     joined = None
-    if (
-        source_plots
-        and not fixed
-        and 2 <= len(panels) <= 6
-        and sum(len(base_inner[p.key]) for p in panels) <= 36
-        and padding >= FRAME_PAD_MM
+    total_axes = sum(len(base_inner[p.key]) for p in panels)
+    assembly = (
+        2 <= len(panels) <= 6
+        and total_axes <= 36
         and any(p.equal_aspect and len(base_inner[p.key]) >= 4 for p in panels)
-    ):
+    )
+    compare = 2 <= len(panels) <= total_axes <= layoutpage.MAX_AXES
+    if source_plots and not fixed and padding >= FRAME_PAD_MM and (assembly or compare):
         try:
             caps = (
                 pro_caps
@@ -3546,7 +3728,10 @@ def plan(
             )
         except prohost.ProUnavailable as exc:
             raise QuickLayoutError("unavailable", exc.code) from None
-        if layoutassembly.CAP in caps:
+        # 旧组件和没有跨稿同类图的页沿用原路径。联合试排不写回，失败可再试原方案。
+        for comparing, ready in ((True, compare and layoutpage.CAP in caps), (False, assembly)):
+            if not ready or layoutassembly.CAP not in caps:
+                continue
             joined = _try_assembly(
                 refs,
                 ask,
@@ -3565,8 +3750,11 @@ def plan(
                 taken,
                 bind,
                 spacing=layoutassembly.CAP_SPACING in caps,
-                corner=len(refs) == 3 and layoutassembly.CAP_CORNER in caps,
+                corner=not comparing and len(refs) == 3 and layoutassembly.CAP_CORNER in caps,
+                comparing=comparing,
             )
+            if joined:
+                break
 
     first_error: QuickLayoutError | None = None
     best = None
@@ -3717,6 +3905,13 @@ def plan(
         # 每张图的框定好了，再把本身就是多子图的那几张在自己框里整理一遍（ADR 0199 2026-12-25 修订）
         if solver is None or figure_solver is not None:
             misses: dict[str, bytes] = {}
+            deferred = {
+                p.key: p.deferred_fonts for p in panels if source_plots and p.deferred_fonts
+            }
+            retry_fonts = dict(deferred)
+            # 替换字号后，图内留白会再次影响外框。到图幅取整精度再停，
+            # 防止不足 0.05 mm 的偏移在一串很短的子图上反复累积。
+            precision = 0.002 if deferred else BOX_STABLE_MM
 
             def tidy_all() -> bool:
                 # 图内的最小间距也要按整页字母核对。比如 (a) 改成 (m)，
@@ -3726,11 +3921,11 @@ def plan(
                 return _tidy_insides(
                     panels, labels, had, tw=tw, gap_mm=float(gap_mm), padding=padding, profile=profile,
                     label_pt=label_pt, page_h=float(page["h"]) if canvas == "keep" else None, solver=figure_solver, bind=bind, clearance=clearance, misses=misses,
-                    automatic=bool(source_plots),
+                    automatic=bool(source_plots), retry_fonts=retry_fonts,
                 )  # fmt: skip
 
             # 图内动过，占位就变了：外层再核一遍，直到框不再动——否则用户再点一次，版面会变
-            for _ in range(TIDY_ROUNDS):
+            for _ in range(TIDY_ROUNDS + (2 if deferred else 0)):
                 if not tidy_all():
                     break
                 kept_state = {p.key: (list(p.patches), list(p.box)) for p in panels}
@@ -3751,7 +3946,7 @@ def plan(
                 if (
                     got is None
                     or (got[1] and not _negligible(got[1]))
-                    or moved <= BOX_STABLE_MM
+                    or moved <= precision
                     or (modern and was_clear and any(clashes(p) for p in panels))
                 ):
                     # 内部已经排清楚，外层再对齐却挤到了序号或共享标题，也保留上一份合格的结果。
@@ -3767,6 +3962,11 @@ def plan(
                 _rank, _bad, labels, grid, _state = got
             else:
                 tidy_all()
+            if any(
+                p.key in deferred and layoutfonts.applied(p.manifest, deferred[p.key])
+                for p in panels
+            ):
+                spec_changed.add("font_size")
         # 图框都定了再抬柱顶数字：只在子图里面挪，不影响外层的占位
         _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
         # 编号也在验收之前：(a) 换成更宽的 (m) 可能撞上别的文字、伸出图外，页高也要按换过的量
@@ -4334,10 +4534,11 @@ def _arrange_figure(
     source_plots = _source_axes(panel, a, script_boxes) if modern else {}
     may_flow = bool(flow_trial and not (inside or fixed or solo))
     demand = layoutdemand.Demand()
+    links = layoutlinks.capture(a, original) if flow_compare and may_flow else None
     if modern and not solo:
         mains = _main_axes(original)
         demand = (
-            layoutdemand.measure(original, mains, spacing=True, comparing=True)
+            layoutdemand.measure(original, mains, spacing=True, comparing=True, links=links)
             if flow_compare and may_flow
             else layoutdemand.measure(original, mains)
         )
@@ -4354,6 +4555,7 @@ def _arrange_figure(
             demand.comparison if peers else needs,
             flexible=bool(demand.spacing or peers),
             peers=peers,
+            links=links if peers else None,
         )
         if may_flow and (needs or peers)
         else None
@@ -4555,6 +4757,8 @@ def _arrange_figure(
                 ax["left_title_mm"] = titles.bounds[m.gid]
             if m.gid in source_plots:
                 ax["source_plot_mm"] = source_plots[m.gid]
+                if "compare_groups" in payload and flow.slots and m.gid in flow.slots:
+                    ax["source_slot_mm"] = flow.slots[m.gid]
             if m.gid in needs:
                 ax["detail_level"] = needs[m.gid]
             if (

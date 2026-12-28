@@ -391,27 +391,37 @@ def _trace_spacing(main, series, level, *, comparing=False):
     return None
 
 
-def measure(manifest, mains, *, readouts=False, spacing=False, comparing=False):
+def measure(manifest, mains, *, readouts=False, spacing=False, comparing=False, links=None):
     """同框的双轴和插图不重复计面积。共享坐标轴通常是比较组，保留图内的分栏。"""
     if not mains:
         return Demand()
     axes = {}
     shared = False
+    followers = links.children if links else {}
     for main in mains:
+        if main["gid"] in followers:
+            continue
         box = main["bbox"]
         if len(box) != 4 or min(box[2:]) <= 0 or not interference.is_visible(main):
             return Demand()
         peers = (main.get("autoscale") or {}).get("peers") or {}
-        if any(peers.values()) or main.get("position_locked"):
+        if (any(peers.values()) and main["gid"] not in followers.values()) or main.get(
+            "position_locked"
+        ):
             shared = True
         axes[main["gid"]] = _Axis(box)
     elements = manifest.get("elements") or []
     hidden = interference.hidden_legends(elements)
     for el in elements:
         parent = interference.owner_axes(el.get("gid") or "")
+        parent = followers.get(parent, parent)
         if parent in axes:
             axes[parent].add(el, hidden)
     levels = {gid: ax.level() for gid, ax in axes.items()}
+    for owner in followers.values():
+        if levels.get(owner):
+            # 副轴刻度或局部放大图仍需足够短边，不能按单线参照图处理。
+            levels[owner] = max(3, levels[owner])
     if readouts and not shared:
         for gid, ax in axes.items():
             if levels[gid] and levels[gid] < 4 and _fine_structure(ax.series.values(), ax.box):
@@ -444,6 +454,8 @@ def measure(manifest, mains, *, readouts=False, spacing=False, comparing=False):
         if spacing:
             for main in mains:
                 g = main["gid"]
+                if g not in axes or g in followers.values():
+                    continue
                 if hint := _trace_spacing(
                     main, axes[g].series.values(), levels[g], comparing=comparing
                 ):

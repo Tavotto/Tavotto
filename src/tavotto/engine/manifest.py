@@ -7075,6 +7075,52 @@ def _owner_axis_drawn(el: dict) -> bool:
     return True
 
 
+def _layout_offsets(ax, renderer, width, height):
+    """倍率和偏移量由刻度定位器绘制。只取当前帧外框，不注册为新的可编辑元素。"""
+    if not ax.axison or not ax.get_visible():
+        return []
+    boxes = []
+    for axis in (ax.xaxis, ax.yaxis):
+        if not axis.get_visible():
+            continue
+        try:
+            text = axis.get_offset_text()
+            if not text.get_visible() or not text.get_text() or text.get_alpha() == 0:
+                continue
+            bb = text.get_window_extent(renderer)
+            if bb.width <= 0 or bb.height <= 0:
+                continue
+            rect = [bb.x0 / width, 1 - bb.y1 / height, bb.width / width, bb.height / height]
+            if all(math.isfinite(v) for v in rect):
+                boxes.append([round(float(v), 6) for v in rect])
+        except (ValueError, TypeError, ArithmeticError, RuntimeError, AttributeError):
+            continue
+    return boxes
+
+
+def _colorbar_slot(parent, bar):
+    """自动色条和宿主常在同一原格内二次分栏。只对已声明的单宿主读取原网格。"""
+    try:
+        first = parent.get_subplotspec().get_topmost_subplotspec()
+        other = bar.get_subplotspec().get_topmost_subplotspec()
+        if (
+            first != other
+            or len(first.colspan) != 1
+            or len(first.rowspan) != 1
+            or parent.get_subplotspec() == first
+        ):
+            return None
+        x, y, w, h = map(float, first.get_position(parent.figure).bounds)
+        u, v, a, b = map(float, parent.get_subplotspec().get_position(parent.figure).bounds)
+        if 0 < a <= w + 1e-8 and 0 < b <= h + 1e-8:
+            # tight_layout 会随图幅重算最外格。保存内格相对原格的分数，
+            # 复点时仍需与该脚本 position 原值一起还原绝对尺寸。
+            return [round(k, 8) for k in ((u - x) / w, (y + h - v - b) / h, a / w, b / h)]
+    except Exception:  # noqa: BLE001 — 分格只是附加事实，兼容手动轴和第三方网格。
+        return None
+    return None
+
+
 def _colorbar_structure(state: FigState, elements: list[dict]) -> list[dict]:
     """色条的**结构归属**：写进元素表的 `parent_gid` / `owner_gids`，返回真实的组。
 
@@ -7125,6 +7171,8 @@ def _colorbar_structure(state: FigState, elements: list[dict]) -> list[dict]:
             continue
         if len(owners) == 1:
             cax_entry["parent_gid"] = owners[0]
+            if slot := _colorbar_slot(parents[0], proxy.cb.ax):
+                cax_entry["layout_parent_in_slot"] = slot
             continue
         shared.append((proxy, cb_entry, owners))
 
@@ -7737,6 +7785,8 @@ def _measure_manifest(
             # 同步不出 `position` 字段，两处必须一致，否则前端会拿着一个
             # 后端根本不认的 prop 发 override。
             entry["resizable"] = not el.get("position_locked", False)
+            if el["role"] == "axes" and (offsets := _layout_offsets(artist, renderer, W, H)):
+                entry["layout_offsets"] = offsets
             # 一组共享刻度的轴需要保留作者定义的同行、同列关系。
             if el["role"] == "axes" and any(
                 len(group.get_siblings(artist)) > 1

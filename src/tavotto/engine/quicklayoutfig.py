@@ -71,6 +71,16 @@ def _rect(bbox: list, size: tuple[float, float]) -> Rect | None:
     return [x * w, y * h, (x + bw) * w, (y + bh) * h]
 
 
+def offsets(axis, size):
+    """科学计数法的倍率没有独立图元，但与轴题、刻度共用页边空间。"""
+    raw = axis.get("layout_offsets")
+    if axis.get("role") == "axes" and isinstance(raw, list) and len(raw) <= 2:
+        for box in raw:
+            r = _rect(box, size)
+            if r and r[2] > r[0] and r[3] > r[1]:
+                yield r
+
+
 def _union(rects: list[Rect]) -> Rect:
     return [
         min(r[0] for r in rects),
@@ -485,6 +495,12 @@ def analyze(manifest: dict) -> Analysis:
         role = e.get("role")
         r = _rect(e.get("bbox"), size)
         if r is None or gid in label_gids:
+            continue
+        if role == "axes":
+            if gid in cbar_inks:
+                cbar_inks[gid].extend(offsets(e, size))
+            elif gid in main_of:
+                inks[main_of[gid]].extend(offsets(e, size))
             continue
         own = _owner(gid)
         if own is None:
@@ -1161,14 +1177,14 @@ def anchor_for(
     ]
 
 
-def position_value(r: Rect, size) -> list[float]:
-    """mm 外框（y 向下）→ matplotlib `position` `[左, 下, 宽, 高]`（比例，y 向上），4 位小数（与手动拖轴同）。"""
+def position_value(r: Rect, size, *, digits: int = 4) -> list[float]:
+    """mm 外框（y 向下）→ matplotlib `position` `[左, 下, 宽, 高]`（比例，y 向上），默认 4 位小数（与手动拖轴同）。"""
     w, h = size
     return [
-        round(r[0] / w, 4),
-        round(1.0 - r[3] / h, 4),
-        round((r[2] - r[0]) / w, 4),
-        round((r[3] - r[1]) / h, 4),
+        round(r[0] / w, digits),
+        round(1.0 - r[3] / h, digits),
+        round((r[2] - r[0]) / w, digits),
+        round((r[3] - r[1]) / h, digits),
     ]
 
 

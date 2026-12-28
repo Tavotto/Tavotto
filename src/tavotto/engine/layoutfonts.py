@@ -29,6 +29,13 @@ def _size(el):
     return size
 
 
+def planned_length(el, targets, measured):
+    """仅用于试排居中的坐标题。未纳入统一字号的对象保留实测长度。"""
+    if targets and (target := targets.get(el.get("gid"))) and (current := _size(el)):
+        return measured * target / current
+    return measured
+
+
 @dataclass(frozen=True)
 class _Style:
     ticks: dict[str, float]
@@ -133,6 +140,42 @@ def match(figures, profile, protected):
         for k, style in styles.items()
         if k not in protected and (target := style.reduce(common, upper))
     }
+
+
+def overrides(previous, targets):
+    """只替换本次匹配的项目。保留预缩产生的其它样式。"""
+    return [
+        patch
+        for patch in previous
+        if patch.get("prop") != "fontsize" or patch.get("gid") not in targets
+    ] + [{"gid": k, "prop": "fontsize", "value": v} for k, v in targets.items()]
+
+
+def between_axes(issues, manifest):
+    """重新整理内框只可能消除不同主轴间的碰字。轴内文字、图例或数据问题不能延期。"""
+    items = (manifest or {}).get("elements") or ()
+    known = {
+        e["gid"]
+        for e in items
+        if e.get("role") in ("axes", "axis_label", "ticklabel", "title") and e.get("gid")
+    }
+    mains = {
+        e["gid"]
+        for e in items
+        if e.get("role") == "axes"
+        and e.get("gid")
+        and e.get("resizable")
+        and not any(e.get(k) for k in ("inset_of", "is_colorbar", "position_locked"))
+    }
+    for kind, gids in issues:
+        if kind not in (interference.CHECK_TEXT_OVERLAP, interference.CHECK_TEXT_OVER_AXES):
+            return False
+        if len(gids) != 2 or not known.issuperset(gids):
+            return False
+        a, b = (interference.owner_axes(g) for g in gids)
+        if a == b or a not in mains or b not in mains:
+            return False
+    return bool(issues)
 
 
 def applied(manifest, targets):

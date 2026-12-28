@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from functools import cache
 from itertools import pairwise
 
-from . import layoutdemand, layoutflow, layoutframe, quicklayoutfig as fig
+from . import layoutdemand, layoutflow, layoutfonts, layoutframe, layoutlinks, quicklayoutfig as fig
 
 CAP = "layout_assembly"
 CAP_SPACING = "layout_trace_spacing"
@@ -19,7 +19,7 @@ def _length(v):
     return round(math.ceil((v - 0.001) * 50) / 50, 2)
 
 
-def _limits(a, manifest):
+def _limits(a, manifest, targets=None):
     """用相邻刻度估计最小轴长。字宽来自当前渲染，随轴居中、靠左的文字单独计。"""
     ticks = {(m.gid, d): [] for m in a.mains for d in (0, 1)}
     centers = {m.gid: [0.0, 0.0] for m in a.mains}
@@ -30,6 +30,9 @@ def _limits(a, manifest):
     fixed = {g: list(m.plot) for g, m in mains.items()}
     for e in manifest.get("elements") or ():
         name = e.get("gid") or ""
+        if name in mains:
+            for box in fig.offsets(e, a.size):
+                fixed[name] = fig._union([fixed[name], box])
         g = fig._owner(name)
         if g not in mains or e.get("role") not in fig.INK_ROLES:
             continue
@@ -47,12 +50,15 @@ def _limits(a, manifest):
                 ticks[g, d].append(r)
             elif name in (f"{g}.{axis}label", g + ".title" if not d else ""):
                 if abs(r[d] + r[d + 2] - p[d] - p[d + 2]) < 0.05:
-                    centers[g][d] = max(centers[g][d], r[d + 2] - r[d])
+                    size = layoutfonts.planned_length(e, targets, r[d + 2] - r[d])
+                    centers[g][d] = max(centers[g][d], size)
                     continue
             fixed[g][d] = min(fixed[g][d], r[d])
             fixed[g][d + 2] = max(fixed[g][d + 2], r[d + 2])
     for m in a.mains:
         g = m.gid
+        if m.twins or any(g in bar.hosts for bar in a.colorbars):
+            fixed[g] = fig._union([fixed[g], m.ink])
         margin = [abs(x - y) for x, y in zip(m.plot, fixed[g], strict=True)]
         minimum = [max(0.0, starts[g] - margin[2]), 0.0]
         for d in (0, 1):
@@ -117,14 +123,20 @@ class Source:
     fixed: dict
     readouts: dict
     spacing: dict = field(default_factory=dict)
+    links: layoutlinks.Links | None = None
 
-    def request(self, manifest, refs):
-        """坐标与文字都以当前帧为准，原稿分组、数据视图和主次用首次测量。"""
-        a = (
+    def analyze(self, manifest):
+        if self.links:
+            return layoutlinks.measured(manifest)[0]
+        return (
             layoutframe.movable_grid(manifest)
             if self.flow
             else layoutframe.independent_axes(manifest)
         )
+
+    def request(self, manifest, refs, *, targets=None):
+        """坐标与文字都以当前帧为准，原稿分组、数据视图和主次用首次测量。"""
+        a = self.analyze(manifest)
         if not a or not self.matches(a, manifest) or set(refs) != self.sizes.keys():
             return None
         return {
@@ -134,6 +146,11 @@ class Source:
                 {
                     "ref": refs[g],
                     "source_plot_mm": self.sizes[g],
+                    **(
+                        {"source_slot_mm": self.flow.slots[g]}
+                        if self.flow and self.flow.slots and g in self.flow.slots
+                        else {}
+                    ),
                     "equal_aspect": self.fixed[g],
                     "detail_level": self.needs[g],
                     "readouts": self.readouts[g],
@@ -141,16 +158,24 @@ class Source:
                     "margin_mm": margin,
                     "minimum_mm": minimum,
                 }
-                for g, margin, minimum in _limits(a, manifest)
+                for g, margin, minimum in _limits(a, manifest, targets)
             ],
         }
 
     def matches(self, a, manifest):
         return (
-            not a.colorbars
-            and not a.shared
+            not a.shared
             and not a.labels
-            and not any(e.get("layout_shared_scale") for e in manifest.get("elements") or ())
+            and (
+                self.links.validate(a, manifest)
+                if self.links
+                else (
+                    not a.colorbars
+                    and not any(
+                        e.get("layout_shared_scale") for e in manifest.get("elements") or ()
+                    )
+                )
+            )
             and self.view == layoutframe.data_view(manifest)
             and self.titles == _titles(a, manifest)
             and self.data == _data(manifest)
@@ -158,19 +183,27 @@ class Source:
         )
 
 
-def source(a, manifest, boxes, sizes, mains, gap, *, spacing=False):
+def source(a, manifest, boxes, sizes, mains, gap, *, spacing=False, comparison=None, links=None):
     """只接收能从原稿恢复的独立网格和单幅。共享比例、插图、手排宽窄等保留原途径。"""
-    demand = layoutdemand.measure(manifest, mains, readouts=True, spacing=spacing)
+    demand = comparison or layoutdemand.measure(manifest, mains, readouts=True, spacing=spacing)
     if not demand.panel or not a.mains or demand.readouts.keys() != sizes.keys():
         return None
     view = layoutframe.data_view(manifest)
-    if not view or view.keys() != sizes.keys():
+    extras = set(links.children) | {g + ".colorbar" for g, _, _ in links.bars} if links else set()
+    if not view or view.keys() != sizes.keys() | extras:
         return None
     axes = a.mains
     fixed = {m.gid: m.equal for m in axes}
     flow = None
     if len(axes) == 1:
         rows, needs = [[axes[0].gid]], {axes[0].gid: demand.panel}
+    elif comparison:
+        flow = layoutflow.original(
+            a, manifest, boxes, sizes, demand.comparison, flexible=True, comparing=True, links=links
+        )
+        if not flow:
+            return None
+        rows, needs = flow.rows, flow.needs
     else:
         flow = layoutflow.source(a, manifest, boxes, sizes, demand.axes)
         if not flow and boxes:
@@ -190,11 +223,12 @@ def source(a, manifest, boxes, sizes, mains, gap, *, spacing=False):
     if not all(len(v) == 2 and all(math.isfinite(x) and x > 0 for x in v) for v in sizes.values()):
         return None
     # 普通轴撑满原格，等比图可以只贴住一对边。明确的宽窄列不拆。
-    dx = max(w for w, h in sizes.values())
-    dy = max(h for w, h in sizes.values())
+    slots = flow.slots if flow and flow.slots else {}
+    dx, dy = map(max, zip(*(slots.get(g, s) for g, s in sizes.items()), strict=True))
     for m in axes:
         w, h = sizes[m.gid]
-        if not 0.28 <= w / h <= 3.55 or (max if m.equal else min)(w / dx, h / dy) < 0.98:
+        u, v = slots.get(m.gid, (w, h))
+        if not 0.28 <= w / h <= 3.55 or (max if m.equal else min)(u / dx, v / dy) < 0.98:
             return None
         if m.equal:
             ratio = (m.plot[2] - m.plot[0]) / (m.plot[3] - m.plot[1])
@@ -211,6 +245,7 @@ def source(a, manifest, boxes, sizes, mains, gap, *, spacing=False):
         fixed,
         demand.readouts,
         demand.spacing,
+        links,
     )
     return result if result.matches(a, manifest) else None
 
@@ -271,9 +306,9 @@ def _fits(axes, gap):
     return fits(0, len(axes))
 
 
-def checked(source, manifest, gap, pad, *, analysis=None):
+def checked(source, manifest, gap, pad, *, analysis=None, page=None, ref=None):
     """复核的是改完字号和序号后真正显示出来的那一帧。"""
-    a = analysis or layoutframe.independent_axes(manifest)
+    a = analysis or source.analyze(manifest)
     if not a or not source.matches(a, manifest):
         return False
     w, h = a.size
@@ -288,6 +323,8 @@ def checked(source, manifest, gap, pad, *, analysis=None):
                 1.002 if m.equal else 1.755
             ):
                 return False
+    if page and source.flow:
+        return page.checked(ref, source, a)
     if source.flow and (
         not source.flow.readable(a, locked_pair=True) or a.label_mode != source.flow.labels
     ):
@@ -295,7 +332,7 @@ def checked(source, manifest, gap, pad, *, analysis=None):
     return sliced(a, source.rows, gap)
 
 
-def filled(request, trials, sources, grid, gap, frame, label_h):
+def filled(request, trials, sources, grid, gap, frame, label_h, *, page=None):
     """外框内只给对齐所需的最长刻度、标题与整图序号留出空间。"""
     bounds = [
         max(t["margin_mm"][d] for p in request for t in p["assembly"]["axes"]) + frame + 0.05
@@ -311,8 +348,10 @@ def filled(request, trials, sources, grid, gap, frame, label_h):
     for p in request:
         ref = p["ref"]
         t = trials[ref]
-        a = layoutframe.independent_axes(t.manifest)
-        if not a or not checked(sources[ref], t.manifest, gap, frame, analysis=a):
+        a = sources[ref].analyze(t.manifest) if page else layoutframe.independent_axes(t.manifest)
+        if not a or not checked(
+            sources[ref], t.manifest, gap, frame, analysis=a, page=page, ref=ref
+        ):
             return False
         plots[ref] = [
             (
@@ -404,7 +443,7 @@ def _end_corner(grid):
     return keys
 
 
-def grid_ok(grid, refs, labels, gap, frame, label_pt, *, corner=False):
+def grid_ok(grid, refs, labels, gap, frame, label_pt, *, corner=False, filled_only=False):
     """从真实图框核对跨格与编号。仅紧邻组图的孤立散图可以留一个外角。"""
     if not isinstance(grid, dict):
         return False
@@ -492,6 +531,8 @@ def grid_ok(grid, refs, labels, gap, frame, label_pt, *, corner=False):
             return False
     if len(taken) == grid["rows"] * grid["cols"]:
         return True
+    if filled_only:
+        return False
     if groups := _end_corner(grid):
         first, above, below = groups
         fraction = grid["row_ratios"][-1] * grid["col_ratios"][-1]
