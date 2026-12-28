@@ -138,6 +138,35 @@ def test_windows_carries_its_installer_and_others_never_do(trees, tmp_path):
         assert t.extractfile(mud.SETUP).read() == b"MZ"
 
 
+@pytest.mark.parametrize("side", [0, 1], ids=["old", "new"])
+@pytest.mark.parametrize("kind", ["missing", "file", "empty"])
+def test_a_tree_that_cannot_be_read_is_not_an_empty_tree(trees, tmp_path, side, kind):
+    bad = tmp_path / "bad"
+    if kind == "file":
+        bad.write_bytes(b"x")
+    elif kind == "empty":
+        bad.mkdir()
+    roots = list(trees)
+    roots[side] = bad
+    with pytest.raises((OSError, ValueError)):
+        _run(*roots, tmp_path / "out")
+    assert not list((tmp_path / "out").glob("*"))
+
+
+def test_a_subtree_that_cannot_be_listed_stops_the_build(trees, tmp_path, monkeypatch):
+    real = os.scandir
+
+    def denied(path):
+        if Path(path).name == "web":
+            raise PermissionError(13, "denied", str(path))
+        return real(path)
+
+    monkeypatch.setattr(os, "scandir", denied)
+    with pytest.raises(PermissionError):
+        _run(*trees, tmp_path / "out")
+    assert not list((tmp_path / "out").glob("*"))
+
+
 @pytest.mark.parametrize("bad", ["../x", "/x", "a/../../x", "C:/x", "a\\b", ""])
 def test_paths_that_leave_the_tree_are_refused(bad):
     with pytest.raises(ValueError):

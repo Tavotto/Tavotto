@@ -57,9 +57,17 @@ def _sha(path: Path) -> str:
 
 
 def scan(root: Path) -> dict[str, dict]:
-    """整棵树：文件（摘要、大小、权限）、链接、空目录。"""
+    """整棵树：文件（摘要、大小、权限）、链接、空目录。
+
+    读不到不等于没有：根不是目录、任何一层列不出来、整棵树是空的，都直接抛错。否则生成和
+    核对用的是同一份缺漏的清单，残缺的包也能核对通过。
+    """
+
+    def fail(error: OSError) -> None:
+        raise error
+
     out: dict[str, dict] = {}
-    for d, dirs, files in os.walk(root):
+    for d, dirs, files in os.walk(root, onerror=fail):
         here = Path(d)
         links = [n for n in dirs if (here / n).is_symlink()]
         dirs[:] = [n for n in dirs if n not in links]
@@ -78,6 +86,8 @@ def scan(root: Path) -> dict[str, dict]:
                     "size": st.st_size,
                     "mode": stat.S_IMODE(st.st_mode),
                 }
+    if not out:
+        raise ValueError(f"安装树是空的：{root}")
     return dict(sorted(out.items()))
 
 
