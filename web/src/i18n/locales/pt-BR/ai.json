@@ -824,6 +824,7 @@
         "why": "As medidas de cada indivíduo nas duas condições são ligadas por uma linha, mostrando como cada um mudou."
       },
       "trend_facets": {
+        "why_pairs": "Cada painel combina as colunas x e y com o mesmo índice. As escalas podem variar entre os painéis.",
         "title": "Linhas em subgráficos empilhados",
         "why": "Os painéis são separados por grupo ou variável e usam a mesma escala horizontal para facilitar a comparação das tendências."
       },

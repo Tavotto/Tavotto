@@ -924,7 +924,7 @@ def _multi_y_trend(recipe: recipe_mod.FigureRecipe) -> bool:
 
 def _without_split(values: adf.DataSummary, facts: dict) -> dict:
     """有读表时就没进图的行时不分「缺值 / 不是数」两个原因（两样都不是）：界面只说总共几行未计入。"""
-    if values.unread_rows:
+    if values.unread_rows or recipe_mod.indexed_unread(values):
         facts.pop("skipped_missing", None)
         facts.pop("skipped_other", None)
     return facts
@@ -1072,7 +1072,7 @@ def _check_neutral(values, ans: dict) -> None:
 def _check_stale(values, said) -> None:
     """换名之后还剩占位列名（别的表的、重启前发的）：同样让它重选，不当没说过。"""
     if isinstance(said, str):
-        if said not in values.columns and re.search(r"· row \d", said):
+        if said not in values.columns and re.search(r"· row \d|\bcondition \d", said):
             raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
     elif isinstance(said, (dict, list, tuple)):
         for part in [*said, *said.values()] if isinstance(said, dict) else said:
@@ -1222,12 +1222,50 @@ def unplotted_total(rows: list[dict]) -> int:
 
 def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
     """`_unplotted_rows` 加上读表时就没进图的数字行（`outside_sections`，见 `DataSummary.unread_rows`）。"""
-    out = _unplotted_rows(values, recipe)
+    out = _short_pair_rows(values, recipe, _unplotted_rows(values, recipe))
+    if extra := _unread_pair_rows(values, recipe):  # 大表的 `out` 带着总数，没有要加的就原样交回
+        seen = {item["row"] for item in out}
+        out = out + [item for item in extra if item["row"] not in seen]
     if values.unread_rows:
         out = out + [
             {"row": n, "column": "", "reason": OUTSIDE_SECTIONS} for n in values.unread_rows
         ]
     return out
+
+
+def _unread_pair_rows(values: adf.DataSummary, recipe) -> list[dict]:
+    """编号坐标表里配不成对、没画的纵轴列：有数的行照实报未计入。用户自己点了别的列时不报。"""
+    # 转成长表后 `y` 是合成的值列：点的是哪几列看 `stack`
+    used = set(recipe.stack or recipe.y)
+    if not used <= {y for _, y in recipe_mod.indexed_readable(values)}:
+        return []
+    at = [values.columns.index(c) for c in recipe_mod.indexed_unread(values)]
+    return [
+        {"row": values.row_number(n), "column": "", "reason": OUTSIDE_SECTIONS}
+        for n, row in enumerate(values.rows)
+        if any(recipe_mod.indexed_has_value(row[i]) for i in at)
+    ]
+
+
+def _short_pair_rows(values: adf.DataSummary, recipe, out: list[dict]) -> list[dict]:
+    """单独一对编号坐标：两格都空是这一对比别的对短，不是没画；只缺一格（空着或占位）的点照实计入。"""
+    x, ys = recipe.x, recipe.y
+    if recipe.stack_xs or len(ys) != 1 or not recipe_mod.indexed_named(values.columns):
+        return out
+    if (x, ys[0]) not in recipe_mod.indexed_readable(values):
+        return out
+    at = [values.columns.index(c) for c in (x, ys[0])]
+    have = {
+        values.row_number(n): sum(recipe_mod.indexed_has_value(row[i]) for i in at)
+        for n, row in enumerate(values.rows)
+    }
+    out = [item for item in out if have.get(item["row"]) != 0]
+    seen = {item["row"] for item in out}
+    return out + [
+        _unplotted(values, n, ys[0], "y_missing")
+        for n in range(len(values.rows))
+        if have[values.row_number(n)] == 1 and values.row_number(n) not in seen
+    ]
 
 
 def _unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
@@ -1265,7 +1303,11 @@ def _unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
                 if y_ok and not x_ok:
                     out.append(_unplotted(values, n, xc, "x_not_a_value"))
                     break
-                if x_ok and not y_ok and recipe.family == "relationship":
+                # 编号坐标对只画点时看不出断口：缺纵坐标的也要数进去
+                hidden = recipe.family == "relationship" or (
+                    recipe.indexed_pairs and not any(t.mark == "line" for t in recipe.layers)
+                )
+                if x_ok and not y_ok and hidden:
                     why = "not_a_number" if y_kind == "text" else "y_missing"
                     out.append(_unplotted(values, n, yc, why))
                     break
@@ -2020,8 +2062,14 @@ def _read_merged(
 
 def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     r = item.recipe
+    bounds, lower = (
+        adf.bin_error_names(r.x, r.err) if r.convention == "binned_errors" else (None, None)
+    )
+    if r.convention == "qualified_errors":
+        lower = r.err.removesuffix(" +") + " -"
     # 逐通道分格时，group 是转长表的内部列，界面只显示原始测量列及对应的格号。
     panels = list(range(len(r.stack))) if r.channel_panels else list(r.panels)
+    pairs = r.indexed_pairs
     by = r.stack_x if r.stack_factors else None  # 两个条件 × 表里的分组列：那一列是组别，不是横轴
     return {
         "id": item.id,
@@ -2038,16 +2086,23 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "facet": None if r.channel_panels else r.facet,
             "unit": r.unit,
             "layers": [layer.to_dict() for layer in r.layers],
+            **({"bin_bounds": list(bounds)} if bounds else {}),
+            **({"pairs": [list(pair) for pair in pairs]} if pairs else {}),
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
             **(
                 {"replicates": True}
-                if r.stack_labels and not r.stack_err and not by and not r.channel_panels
+                if r.stack_labels
+                and not r.stack_err
+                and not by
+                and not r.channel_panels
+                and not pairs
                 else {}
             ),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
+            **({"panel_scales": list(r.panel_scales)} if r.panel_scales else {}),
             # 横过来画（名字在左、数值在横轴）：界面把数值列那一行写成「数值」
             **({"orient": r.orient} if r.orient == "h" else {}),
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
@@ -2077,6 +2132,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
         **({"error": error_of(r)} if error_of(r) is not None else {}),
         # 误差线从哪来（`column` 现成的误差列 / `computed` 用重复值算的）；取自列的另带列名与「列名自己说明了是哪一种」
         **({"error_source": error_source(r)} if error_source(r) is not None else {}),
+        **({"error_lower_column": lower} if lower else {}),
         **({"error_column": r.err} if isinstance(r.err, str) and not r.stack_err else {}),
         **({"error_columns": item.error_columns} if item.error_columns else {}),
         **({"error_stated": True} if item.error_stated else {}),
