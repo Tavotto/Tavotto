@@ -30,10 +30,10 @@ import { addRuntimePanelToCanvas, startWorkspaceModeSync, useWorkspaceStore } fr
 
 vi.mock('./figureSnapshotInvalidation', () => ({}))
 // 「需要处理」的原因读准备卡的状态（`prepView().state`）：用例里可强制一个状态，不强制时走真实实现
-const forced = vi.hoisted(() => ({ state: null as string | null }))
+const forced = vi.hoisted(() => ({ state: null as string | null, sentence: false }))
 vi.mock('@/lib/preparationText', async (importOriginal) => {
   const orig = await importOriginal<typeof import('@/lib/preparationText')>()
-  return { ...orig, prepView: (e: never, c: never) => (forced.state ? ({ state: forced.state } as never) : orig.prepView(e, c)) }
+  return { ...orig, prepView: (e: never, c: never) => (forced.state ? ({ state: forced.state, ...(forced.sentence ? { sentence: { key: forced.state } } : {}) } as never) : orig.prepView(e, c)) }
 })
 // 删除画布会先存「删除画布前」节点（canvasSession.deleteCanvasWithSession），存下才删：那一条回一个节点，其余照旧
 globalThis.fetch = (async (url: unknown, init?: RequestInit) =>
@@ -99,6 +99,7 @@ const finish = (script: string, mode: Mode) => setEntry(script, entryOf(script, 
 let opened: string[] = []
 beforeEach(() => {
   forced.state = null
+  forced.sentence = false
   figuresOf = {}
 })
 /** 脚本 → 一次 open 之后条目落在什么状态（默认：运行中，等测试用 finish 收尾） */
@@ -244,6 +245,22 @@ describe('队列：并发上限 2，一个一个出队', () => {
     status().statusAction!.run()
     await ready()
     expect(status().statusSubline).toBeNull()
+  })
+
+  it.each([
+    { name: '已添加、一张需要处理且归得出原因：一行，原因在主句', added: 1, mode: 'waiting', state: 'deps', key: 'stage.batchAttentionWhy', second: false },
+    { name: '一张都没添加、一张需要处理：原因在第二行', added: 0, mode: 'waiting', state: 'deps', key: 'stage.batchNone', second: true },
+    { name: '已添加、一张运行出错：原因在第二行', added: 1, mode: 'failed', state: 'deps', key: 'stage.batchPartial', second: true },
+    { name: '已添加、一张需要处理但归不出原因：一行，只给张数', added: 1, mode: 'waiting', state: 'something_new', key: 'stage.batchAttention', second: false },
+  ] as const)('只有一张没加上时第二行写不写原因 —— $name', async ({ added, mode, state, key, second }) => {
+    forced.state = state
+    forced.sentence = true // 卡上有一句可带：第二行带不带只看条件
+    onOpen['a.py'] = (s) => setEntry(s, entryOf(s, mode))
+    start(['a.py'], added)
+    await ready()
+    expect(status().status).toMatchObject({ key, values: { done: added } })
+    if (second) expect(status().statusSubline).toMatchObject({ key: `prep.line.${state}`, ns: 'workspace' })
+    else expect(status().statusSubline).toBeNull()
   })
 
   it('不止一张没生成：不挑其中一张的原因来说', async () => {

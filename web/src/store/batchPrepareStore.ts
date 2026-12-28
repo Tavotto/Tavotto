@@ -295,7 +295,9 @@ function report(run: BatchRun): void {
   if (missed) {
     // 「未能生成」（运行出错）与「需要处理」（要用户先回答 / 装组件 / 补参数，本批不代办）分开计，不混成一个数
     // 用户已经点「去处理」打开过它的卡：卡上就是同一句话，第二行不再重复（否则还会被卡挤成好几行）
-    const subline = missedCount === 1 && openedCard !== missed.script ? missedSubline(missed) : null
+    // 已添加了图、剩下那张是「需要处理」时也不带第二行：主句的归类原因已经说清（归不出就只给张数），卡上的问句单放在提示里读不懂
+    const alreadySaid = added > 0 && missed.state === 'attention'
+    const subline = missedCount === 1 && !alreadySaid && openedCard !== missed.script ? missedSubline(missed) : null
     // 第二行已经说了原因时，主句不再带归类原因
     const reason = !subline && attention > 0 ? sharedAttentionReason(run.items.filter((it) => it.state === 'attention')) : null
     const base =
