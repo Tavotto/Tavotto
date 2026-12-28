@@ -950,3 +950,63 @@ def test_installer_publisher_and_copyright_name_the_product():
         'UNINSTKEY "Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\${PRODUCTNAME}"'
         in TEXT
     )
+
+
+# ---------------------------------------------------------------------------
+# 差异更新的小安装程序（ADR 0258）：同一份模板带 TAVOTTO_SWAP 再编译一次
+# ---------------------------------------------------------------------------
+def _swap_branch() -> tuple[str, str]:
+    """Section Install 里的（小安装程序那一支，完整安装那一支）。"""
+    section = CODE.split("Section Install\n", 1)[1].split("\nSectionEnd", 1)[0]
+    swap, rest = section.split("  !ifdef TAVOTTO_SWAP\n", 1)[1].split("\n  !else\n", 1)
+    return swap, rest.split("\n  !endif\n", 1)[0]
+
+
+def test_the_small_installer_carries_no_files_and_the_full_one_never_swaps():
+    swap, full = _swap_branch()
+    assert not re.search(r"^\s*File ", swap, re.M)
+    assert len(re.findall(r"^\s*File ", full, re.M)) >= 2
+    assert "SwapMove" not in full
+
+
+def test_a_full_install_or_uninstall_drops_an_unfinished_delta_update():
+    """留着暂存，壳下次启动会接着装那一版：刚装好的新版被换回旧的。"""
+    _, full = _swap_branch()
+    drop = 'RMDir /r "$INSTDIR\\.tu"'
+    assert full.index(drop) < full.index("File ")
+    assert drop in _uninstall_code()
+
+
+def test_the_swap_never_touches_anything_but_the_engine_and_the_shell():
+    """安装目录默认同时是用户数据目录：只许动这几样，绝不整个换。"""
+    swap, _ = _swap_branch()
+    moves = re.findall(r'SwapMove "([^"]+)" "([^"]+)"', swap)
+    touched = {p for m in moves for p in m if p.startswith("$INSTDIR")}
+    assert touched == {
+        r"$INSTDIR\sidecar\Tavotto",
+        r"$INSTDIR\${MAINBINARYNAME}.exe",
+        r"$INSTDIR\LICENSE.txt",
+        r"$INSTDIR\THIRD_PARTY_NOTICES.txt",
+    }
+    assert "RMDir" not in swap and "Delete" not in swap
+
+
+def test_the_swap_marker_is_set_first_and_cleared_last():
+    swap, _ = _swap_branch()
+    assert swap.index(r"$SwapDir\swapping") < swap.index(r'SwapMove "$INSTDIR')
+    done = CODE.split('RMDir /r "$SwapDir\\new"', 1)[1]
+    assert done.split("\n")[1].strip() == r'Delete "$SwapDir\swapping"'
+    assert CODE.index("Call CreateOrUpdateDesktopShortcut") < CODE.index(
+        'RMDir /r "$SwapDir\\old"'
+    ), "登记做完之前不许清记号"
+
+
+def test_the_shell_and_the_installer_agree_on_the_names():
+    rust = (ROOT / "src-tauri/src/update_delta.rs").read_text(encoding="utf-8")
+    swap_rs = (ROOT / "src-tauri/src/update_swap.rs").read_text(encoding="utf-8")
+    (work,) = re.findall(r'WORK_DIR: &str = "([^"]+)"', rust)
+    assert rf'StrCpy $SwapDir "$INSTDIR\{work}"' in CODE
+    assert 'work.join("ready")' in rust
+    for marker in ("swapping", "failed"):
+        assert f'work.join("{marker}")' in swap_rs
+        assert rf"$SwapDir\{marker}" in CODE

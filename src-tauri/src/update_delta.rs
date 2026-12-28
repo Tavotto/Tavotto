@@ -20,7 +20,9 @@ pub const ENABLED: bool = option_env!("TAVOTTO_DELTA_UPDATE").is_some();
 
 const FORMAT: u32 = 1;
 const MANIFEST: &str = "delta.json";
-const SETUP: &str = "setup.exe";
+pub const SETUP: &str = "setup.exe";
+/// Windows 的工作目录名（在安装目录里）；`windows/installer.nsi` 用同一个名字
+pub const WORK_DIR: &str = ".tu";
 /// 只防一个离谱的清单；真实的约 1.5 MB
 const MANIFEST_MAX: u64 = 32 * 1024 * 1024;
 const THREADS: usize = 4;
@@ -100,6 +102,8 @@ pub struct Place {
     pub installed: PathBuf,
     /// 工作目录，整个归这里管：开工前清空，失败时删掉
     pub work: PathBuf,
+    /// 上次用差异包换不上的那一版（`update_swap`）：它改走整包
+    pub skip: Option<String>,
 }
 
 impl Place {
@@ -109,7 +113,8 @@ impl Place {
         if cfg!(windows) {
             let installed = exe.parent()?.to_path_buf();
             Some(Self {
-                work: installed.join(".tu"),
+                work: installed.join(WORK_DIR),
+                skip: None,
                 installed,
             })
         } else {
@@ -118,6 +123,7 @@ impl Place {
             Some(Self {
                 installed,
                 work: cache?.join("update-delta"),
+                skip: None,
             })
         }
     }
@@ -403,6 +409,7 @@ pub mod tests {
         Place {
             installed,
             work: tmp.0.join("work"),
+            skip: None,
         }
     }
 

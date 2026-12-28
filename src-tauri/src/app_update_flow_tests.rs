@@ -2718,3 +2718,31 @@ async fn in_the_mainland_a_missing_delta_changes_nothing_about_sources() {
         );
     }
 }
+
+/// 上次用差异包换不上的那一版不再试差异包，直接整包
+#[tokio::test]
+async fn a_version_that_failed_to_swap_in_goes_straight_to_the_full_package() {
+    let good = delta::sample().1;
+    let rig = Rig::new(
+        Keys::new(),
+        |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
+        |b, k| {
+            let route = Route::Ok(good.clone());
+            with_delta(b, k, "1.0.0", &delta_file("1.0.0"), &good, route)
+        },
+    )
+    .await;
+    let tmp = delta::Tmp::new();
+    let mut place = delta::place(&tmp);
+    place.skip = Some("9.9.9".into());
+    let state = UpdateState::default();
+    state.delta.set(place).unwrap();
+    run_check(&rig.make(), &rig.endpoints(), &state, &WORLD, &limits())
+        .await
+        .unwrap();
+    run_download(&rig.make(), &rig.endpoints(), &state, &limits(), &|_| {})
+        .await
+        .unwrap();
+    assert_eq!(rig.github.hits(&delta_path()), 0);
+    assert_eq!(ready_bytes(&state), PKG);
+}

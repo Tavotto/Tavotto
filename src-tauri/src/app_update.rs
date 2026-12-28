@@ -1574,6 +1574,9 @@ where
     F: Fn() -> UpdaterBuilder,
 {
     let place = state.delta.get()?.clone();
+    if place.skip.as_deref() == Some(pending.update.version.as_str()) {
+        return None;
+    }
     // 查到的清单里就没有：不为它再去问别的来源
     as_delta(&pending.update)?;
     let plan = Plan {
