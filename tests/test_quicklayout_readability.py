@@ -885,3 +885,15 @@ def test_equal_sizes_are_allowed_only_when_the_ceiling_leaves_no_room():
         legend_policy={"max_font_size_pt": 7},
     )
     assert got[1]["axes_0.xticks"] == got[1]["axes_0.xlabel"] == 7
+
+
+def test_a_flat_figure_follows_the_page_step_for_axis_names():
+    # 一张原稿刻度、轴名、标题同号，另一张分级：轴名那一档整页一致，不能只有平号那张停在原处。
+    flat = chart(8)
+    for item in flat["elements"]:
+        for prop in item.get("editable") or []:
+            if prop["prop"] == "fontsize":
+                prop["value"] = 8
+    got = choices(flat, chart(8))
+    assert got[0]["axes_0.xlabel"] == 9
+    assert got[0]["axes_0.title"] >= 9

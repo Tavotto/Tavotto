@@ -293,18 +293,24 @@ def _keep_apart(by_panel, votes, targets, profile):
 
 
 def _lift(groups, chosen, targets, profile):
-    """下面一级抬高后顶到了上面一级时抬上面一级，不能为此把整张图的字号都撤回。"""
+    """下面一级抬高后顶到或越过上面一级时抬上面一级，不能为此把整张图的字号都撤回。
+
+    原稿严格大于的仍要严格大于；原稿同号的跟到同号即可。
+    """
     by_axis = _by_axis(groups)
     for minor, major in _LEVELS:
         for current in by_axis.values():
-            if minor not in chosen or major not in current or current[major] <= current[minor]:
+            if minor not in chosen or major not in current or current[major] < current[minor]:
                 continue
+            strict = current[major] > current[minor]
             x, y = chosen[minor], chosen.get(major, current[major])
-            if y > x:
+            if y > x or (not strict and y == x):
                 continue
-            # 同页其它图的那一档够高就用它，否则只高一磅。
-            goal = targets.get(major, 0)
-            goal = goal if goal > x else x + 1
+            goal = x
+            if strict:
+                # 同页其它图的那一档够高就用它，否则只高一磅。
+                goal = targets.get(major, 0)
+                goal = goal if goal > x else x + 1
             if (ceiling := _ceiling(major, profile)) is not None:
                 goal = min(goal, ceiling)
             if goal >= x:
