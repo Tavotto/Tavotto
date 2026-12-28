@@ -162,6 +162,16 @@ async function cleanup(a: RunningApp | undefined, root: string) {
   }
 }
 
+/** 脚本在这个项目的副本里、从项目根起跑（ADR 0255：工作目录指向副本，不是用户的项目文件夹，也不是 `scripts/`）。
+ *  副本在 `<数据目录>/project_replicas/<副本>/=/…/<项目名>`，`=` 的层数随项目的真实上级而定。 */
+function expectRanAtProjectRoot(a: RunningApp, w: World, cwd: string) {
+  const [copy, ...rest] = path.relative(path.join(real(a.dataDir), 'project_replicas'), real(cwd)).split(path.sep)
+  expect(copy, cwd).toMatch(/^\d+-[0-9a-f]+$/)
+  expect(rest.pop(), cwd).toBe(path.basename(w.project))
+  expect(rest.length, cwd).toBeGreaterThan(0)
+  expect(new Set(rest), cwd).toEqual(new Set(['=']))
+}
+
 /** 受管环境里装进了哪些发行包（读磁盘上的 `.dist-info`，不问后端） */
 function managedDistInfos(a: RunningApp): string[] {
   const out: string[] = []
@@ -237,13 +247,13 @@ test(
       await expect(page.locator('[data-element-svg] svg').first()).toBeVisible({ timeout: LONG })
       await expect(card(page)).toHaveCount(0)
 
-      // —— 真值：恰好执行一次，用的是项目 .venv（不是宿主）、cwd 是项目根、数据是 data/results.csv、docx 来自 .venv 自己的 site-packages
+      // —— 真值：恰好执行一次，用的是项目 .venv（不是宿主）、cwd 是项目根（副本里的）、数据是 data/results.csv、docx 来自 .venv 自己的 site-packages
       const venvRoot = path.join(w.project, '.venv')
       const runs = execs(w)
       expect(runs).toHaveLength(1)
       expect(real(runs[0].prefix)).toBe(real(venvRoot))
       expect(inside(runs[0].docx!, venvRoot)).toBe(true)
-      expect(real(runs[0].cwd)).toBe(real(w.project))
+      expectRanAtProjectRoot(a, w, runs[0].cwd)
       expect(runs[0].y).toEqual([2, 3.5, 1.25, 4])
       // 后端记下的环境来源：项目 venv；没有建任何受管环境、没有装任何东西
       const final = await environment(page, a)
@@ -301,7 +311,7 @@ test(
       const envRoot = path.join(a.dataDir, 'environments')
       expect(inside(runs[0].executable, envRoot) || inside(runs[0].prefix, envRoot)).toBe(true)
       expect(inside(runs[0].docx!, runs[0].prefix)).toBe(true)
-      expect(real(runs[0].cwd)).toBe(real(w.project))
+      expectRanAtProjectRoot(a, w, runs[0].cwd)
       expect(runs[0].y).toEqual([2, 3.5, 1.25, 4])
       expect(managedDistInfos(a).some((n) => n.toLowerCase().startsWith('python_docx-1.1.2'))).toBe(true)
       expect(hostCanImport('docx')).toBe(false)

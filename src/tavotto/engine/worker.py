@@ -983,7 +983,7 @@ def _set_replica_root(root) -> None:
     global _REPLICA_ROOT
     _REPLICA_ROOT = os.path.realpath(root) if root else None
     _PKG.deferredsave.begin(_REPLICA_ROOT)
-    _PKG.writejournal.begin(_REPLICA_ROOT)
+    _PKG.writejournal.begin(_REPLICA_ROOT, _REPLICA_ROOT and figcapture.copy_holder(_REPLICA_ROOT))
 
 
 def _saves_into_replica(fig, fname, kwargs) -> bool:
@@ -2727,7 +2727,9 @@ class Worker(wireproto.V1Handler):
         if retry and self.guard_root != self.figures_dir:
             # 副本已被上一次失败的运行改动过（ADR 0255）：排在它后面的请求也不许在这份上重跑，除非父进程刚把它恢复原样
             try:
-                (self.figures_dir.parent / figcapture.COPY_RESTORED_FILE).unlink()
+                Path(
+                    figcapture.copy_holder(self.figures_dir), figcapture.COPY_RESTORED_FILE
+                ).unlink()
             except OSError:
                 raise ProtocolError(
                     "session_dead", "The project copy was already used; start a new run"
@@ -3252,9 +3254,10 @@ class Worker(wireproto.V1Handler):
         # 回执的 `inputs` 在**这一刻**定格：脚本已经跑完，之后进程里再读什么（导出时的字体缓存）都不是它的输入
         self._replay_inputs = self._input_observer.replay_inputs()
         self._inputs_report = self._input_observer.report(
+            rewritten=_PKG.writejournal.touched,
             local_modules=figcapture.observed_local_modules(
                 str(self.figures_dir), sys.modules, exclude_dir=str(Path(__file__).resolve().parent)
-            )
+            ),
         )
         if self._input_capture is not None:
             with self._input_observer.paused():
@@ -3672,7 +3675,7 @@ class Worker(wireproto.V1Handler):
                 str(self.figures_dir),
                 sys.modules,
                 getattr(self, "_path_baseline", ()),
-                (str(Path(__file__).resolve().parent),),
+                (str(Path(__file__).resolve().parent), str(self.guard_root)),
                 extra_files=frames,
             )
         except Exception:  # noqa: BLE001
@@ -3720,6 +3723,10 @@ class Worker(wireproto.V1Handler):
         """协议层（`wireproto`）的钩子：`unknown_stem` 之类「没出图」的错误也带上同一份事实。"""
         return self._probe_miss_facts()
 
+    def _own_roots(self) -> tuple[str, ...]:
+        """项目根与脚本目录；在项目副本里跑时连同原来的那两处——脚本可能写死了原项目的路径（ADR 0255）。"""
+        return figcapture.own_roots(self.figures_dir, self.script.parent, self.guard_root)
+
     def _unreadable_folder_fact(self, exc: BaseException) -> dict:
         """跳过之后仍失败、而失败是「脚本加进 `sys.path` 的项目外目录读不了」：`{"unreadable_folder": {"folder": 目录名}}`。
         判据与目录名清洗在 `bridgeboot.unreadable_folder_facts`（native 同一份）；公开事实只给目录名，不带路径；
@@ -3727,7 +3734,7 @@ class Worker(wireproto.V1Handler):
         fact, private = bridgeboot.unreadable_folder_facts(
             exc,
             getattr(self, "_path_baseline", ()),
-            (self.figures_dir, self.script.parent),
+            self._own_roots(),
             (sys.prefix, sys.base_prefix, sys.exec_prefix, *_INTERPRETER_PACKAGE_DIRS),
         )
         return {"unreadable_folder": fact, "unreadable_folder_private": private} if fact else {}
@@ -3740,8 +3747,8 @@ class Worker(wireproto.V1Handler):
             fact, private = bridgeboot.foreign_abi_facts(
                 exc,
                 (sys.prefix, sys.base_prefix, sys.exec_prefix, *_INTERPRETER_PACKAGE_DIRS),
-                (str(self.figures_dir), str(self.script.parent)),
-                (str(self.figures_dir),),
+                self._own_roots(),
+                (str(self.figures_dir), str(self.guard_root)),
             )
         except Exception:  # noqa: BLE001 — 绝不盖掉原来的脚本错误
             return {}
@@ -3766,7 +3773,7 @@ class Worker(wireproto.V1Handler):
         try:
             fact = bridgeboot.image_format_facts(
                 exc,
-                (str(self.figures_dir), str(self.script.parent)),
+                self._own_roots(),
                 self.script_argv if self.sensitive_argv else (),
                 # 只有沙盒 cwd 才有只读回退可镜像；「在脚本目录里运行」时相对路径本来就指向项目
                 sandbox_dir=str(self.sandbox) if self.workdir is None else None,
@@ -3845,6 +3852,17 @@ class Worker(wireproto.V1Handler):
             print(f"[fidelity] {json.dumps(summary, ensure_ascii=False)}", file=sys.stderr)
         return summary
 
+    def _script_targets(self) -> dict:
+        """每张 savefig 图的存盘目的地（`SavefigObservations.script_targets`，ADR 0171）。"""
+        found = {}
+        for stem, fig in self.session.capture.items():
+            targets = self.session.savefig_observations.script_targets(
+                fig, self.script.parent, self.workdir or self.sandbox, self.figures_dir
+            )
+            if targets is not None:
+                found[stem] = targets
+        return found
+
     def build_result(self, timings: dict) -> dict:
         """v1 build 响应的 body（分派逻辑在 `wireproto.V1Handler`）。
 
@@ -3858,6 +3876,7 @@ class Worker(wireproto.V1Handler):
             "descriptors": self._descriptor_cache,
             "replay_inputs": self._replay_inputs,
             "savefig_observations": self.session.savefig_observations.report(),
+            "script_targets": self._script_targets(),
             **(
                 {"artifact_probe": self.session.artifact_probe}
                 if self.session.artifact_source is not None

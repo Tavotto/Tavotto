@@ -14,6 +14,8 @@ import { engineTransport } from '@/lib/engineTransport'
 import { msg, t, type UiMessage } from '@/i18n'
 import { classifyArtifactFailure, classifyArtifactReason, isDefiniteRefusal, sourceBackedEligible, type ArtifactFailure } from '@/lib/artifactReason'
 import { registerReconstructionNotifier, registerSourceBackedReviewRunner, runSourceBackedReview, sourceReviewOwner, useSourceBackedReview } from '@/store/sourceBackedReview'
+import { useDialogLayerStore } from '@/store/dialogLayerStore'
+import { useScriptInputStore } from '@/store/scriptInputStore'
 import { pngAdmitOwner, pngIdentityOf, pngRefusalOf, runPngRebuild, usePngAdmissionMemory } from '@/store/pngAdmissionMemory'
 import { ENSURE_TIMEOUT_MS, pdfFontFactsOf, pdfRedrawHeld, pdfRedrawSettled, pdfFactsKey, usePdfFontFacts } from '@/store/pdfFontFacts'
 import { watchUnqueuedTrial } from '@/store/previewQueue'
@@ -2836,6 +2838,51 @@ function admitPngEntrySingleFlight(panel: PanelObject, leftTab: 'elements' | 'ke
   return promise
 }
 
+/** 这块面板重画时跑的脚本（与 `script.input_requested` 的 `script` 同一口径） */
+const renderedScript = (panel: PanelObject) => panel.script ?? useAssetStore.getState().byId[panel.fileId]?.script
+
+/**
+ * 后台 PNG 准入 / 重画核对等待期间监听新打开的模态对话框（如导出、设置、样式）。
+ * 一旦用户在异步渲染完成前打开了新模态，本次尝试按上下文失效静默让位：
+ * 不把对照确认框压到当前对话框之上，也不因为让位而弹出误导性的拒绝提示。
+ * 自身即将打开对照框或环境确认框前调用 `enterOwnDialog()` 豁免。
+ * 本次渲染的脚本 `input()` / `getpass()` 弹出的输入框（ADR 0099，经 SSE 打开）也是自己的框；
+ * 别的脚本（或 native 会话）的问照样让位，包括同一个框里队首换成了它。
+ */
+function watchDialogInterruption(script: string | null | undefined, onInterrupt?: () => void) {
+  let prevOpen = useDialogLayerStore.getState().open
+  let ownDialog = false
+  let interrupted = false
+  const askedBefore = new Set(useScriptInputStore.getState().queue.map((q) => q.id))
+  const ownQuestion = () => {
+    const head = useScriptInputStore.getState().queue[0]
+    return !!head && !head.native && head.script === script
+  }
+  const interrupt = () => {
+    if (ownDialog || interrupted) return
+    interrupted = true
+    onInterrupt?.()
+  }
+  const check = () => {
+    const { open, tag } = useDialogLayerStore.getState()
+    if (open > prevOpen && !(tag === 'script-input' && ownQuestion())) interrupt()
+    prevOpen = open
+  }
+  const unsubscribeDialogs = useDialogLayerStore.subscribe(check)
+  // 输入框开着时队首换人不会重新登记模态，另看队列
+  const unsubscribeQuestions = useScriptInputStore.subscribe(({ queue, presenters }) => {
+    if (queue[0] && !presenters.length && !askedBefore.has(queue[0].id) && !ownQuestion()) interrupt()
+  })
+  return {
+    ok: () => {
+      check()
+      return !interrupted
+    },
+    enterOwnDialog: () => { ownDialog = true },
+    dispose: () => { unsubscribeDialogs(); unsubscribeQuestions() },
+  }
+}
+
 async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', redraw = false): Promise<boolean> {
   finishActiveGesture()
   const initial = useDocumentStore.getState()
@@ -2845,10 +2892,13 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
   const selection = useSelectionStore.getState().ids
   const attempt = beginArtifactEntry(panel)
   let awaitingEnvironment = false
+  const dialogGuard = watchDialogInterruption(renderedScript(panel), () => {
+    if (artifactEntryCurrent(attempt)) cancelArtifactEntry()
+  })
   const ownsRenderContext = () => renderEpoch() === epoch && currentProjectId() === pj
   const current = () => {
     const now = useDocumentStore.getState()
-    return artifactEntryCurrent(attempt) && ownsRenderContext() && useSelectionStore.getState().ids === selection &&
+    return artifactEntryCurrent(attempt) && dialogGuard.ok() && ownsRenderContext() && useSelectionStore.getState().ids === selection &&
       now.documentId === initial.documentId && now.loadSeq === initial.loadSeq &&
       now.activeCanvasId === initial.activeCanvasId && now.doc === initial.doc &&
       now.past === initial.past && now.future === initial.future && !now.txn &&
@@ -2906,7 +2956,10 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
         let shownVerdict = verdict
         if (verdict.status === 'needs_confirmation') {
           // 差异要用户亲眼对照过才算数；取消 = 什么都不写，回到 PR1 的失败出路
-          const review = await reviewReconstruction({ mode: 'adopt', panel, fileId: panel.fileId, source, verdict, still: current })
+          const review = await reviewReconstruction({
+            mode: 'adopt', panel, fileId: panel.fileId, source, verdict, still: current,
+            onBeforeAsk: dialogGuard.enterOwnDialog,
+          })
           if (!current() || !eligible()) return false
           if (!review.confirmed) {
             reportAdmissionFailure(panel, strictRefusal)
@@ -2926,7 +2979,7 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
         })
       } else {
         // 重开 / 再次进入：重画摘要若与确认过的不同，确认作废——不自动换基，重新对照
-        const settled = await settleReconstruction(panel, source, verdict, current)
+        const settled = await settleReconstruction(panel, source, verdict, current, dialogGuard.enterOwnDialog)
         if (settled === 'cancelled') {
           if (current()) notifyReconstructionPanel(panel.fileId, guardNow as SourceBackedFigure, 'reconstruction_changed')
           return false
@@ -2966,6 +3019,7 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
       // PNG admission runs before there is a render-store error entry. Hand its gates to the
       // same dialogs, then revalidate the source after the answer without tracking a legacy render.
       awaitingEnvironment = true
+      dialogGuard.enterOwnDialog()
       deferArtifactEntry(attempt, (renderEpochChange) => {
         // Remapping data invalidates existing renders before retrying. Accept only that exact
         // transition; a prior project/render change must still discard this edit intent.
@@ -3003,6 +3057,7 @@ async function admitPngEntry(panel: PanelObject, leftTab: 'elements' | 'keep', r
     }
     return false
   } finally {
+    dialogGuard.dispose()
     if (artifactEntryCurrent(attempt) && !awaitingEnvironment) cancelArtifactEntry()
   }
 }
@@ -3019,6 +3074,8 @@ interface ReviewArgs {
   verdict: SourceBackedVerdict
   /** 取到图之后、打开对话框之前再核一次：发起时的上下文还在不在 */
   still: () => boolean
+  /** 即将打开对照确认框前的回调（通知模态让位守卫豁免自身弹窗） */
+  onBeforeAsk?: () => void
 }
 
 /**
@@ -3058,6 +3115,7 @@ async function reviewReconstruction(a: ReviewArgs): Promise<{ confirmed: boolean
   if (!a.still()) return no
   const originalSrc = panelSrc(a.fileId, 'raster', REVIEW_BUCKET, useAssetStore.getState().byId[a.fileId]?.mtime)
   if (!originalSrc) return no
+  a.onBeforeAsk?.()
   const confirmed = await useSourceBackedReview.getState().ask({
     mode: a.mode, panelId: a.panel.id, fileId: a.fileId, verdict: shown, originalSrc, reconstructionSrc,
   })
@@ -3077,13 +3135,14 @@ async function settleReconstruction(
   source: { sourceId: string; bytesSha256: string; sizeBytes: number },
   verdict: SourceBackedVerdict,
   still: () => boolean,
+  onBeforeAsk?: () => void,
 ): Promise<Settled> {
   const old = panel.sourceBackedFigure
   if (!old) return 'stale'
   if (old.reconstructionSha256 === verdict.reconstructionSha256) return 'unchanged'
   let confirmedAt: string | undefined
   if (!(old.status === 'exact' && verdict.status === 'exact')) {
-    const review = await reviewReconstruction({ mode: 'changed', panel, fileId: panel.fileId, source, verdict, still })
+    const review = await reviewReconstruction({ mode: 'changed', panel, fileId: panel.fileId, source, verdict, still, onBeforeAsk })
     if (!review.confirmed) return still() ? 'cancelled' : 'stale'
     confirmedAt = new Date().toISOString()
     verdict = review.verdict // 确认绑定显示给用户的那一份
@@ -3110,9 +3169,10 @@ export async function reviewSourceBackedPanel(panelId: string): Promise<boolean>
   const epoch = renderEpoch()
   const pj = currentProjectId()
   const snapshot = JSON.stringify(panel)
+  const dialogGuard = watchDialogInterruption(renderedScript(panel))
   const still = () => {
     const now = useDocumentStore.getState()
-    return renderEpoch() === epoch && currentProjectId() === pj && now.documentId === initial.documentId &&
+    return dialogGuard.ok() && renderEpoch() === epoch && currentProjectId() === pj && now.documentId === initial.documentId &&
       now.loadSeq === initial.loadSeq && now.activeCanvasId === initial.activeCanvasId && !now.txn &&
       JSON.stringify(findObject(panelId)) === snapshot
   }
@@ -3137,7 +3197,7 @@ export async function reviewSourceBackedPanel(panelId: string): Promise<boolean>
         if (stale) { target = stale; break }
       }
     }
-    const settled = await settleReconstruction(target, source, verdict, still)
+    const settled = await settleReconstruction(target, source, verdict, still, dialogGuard.enterOwnDialog)
     if (settled === 'updated') {
       const fresh = findObject(target.id)
       if (fresh?.type === 'panel') requestRender(fresh, true)
@@ -3146,6 +3206,8 @@ export async function reviewSourceBackedPanel(panelId: string): Promise<boolean>
   } catch (error) {
     if (still()) reportAdmissionFailure(panel, error)
     return false
+  } finally {
+    dialogGuard.dispose()
   }
 }
 registerSourceBackedReviewRunner(reviewSourceBackedPanel)

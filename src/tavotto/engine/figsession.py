@@ -252,6 +252,7 @@ _LAYOUT_LOG_TICK_SNAPSHOTS = _snapshot_all_methods(
 )
 _LAYOUT_LOG_SCALE_SNAPSHOTS = _snapshot_all_methods((LogScale,))
 _LAYOUT_LOG_TRANSFORM_SNAPSHOTS = _snapshot_all_methods((LogTransform, InvertedLogTransform))
+_MATPLOTLIB_PACKAGE_PREFIX = os.path.dirname(os.path.abspath(matplotlib.__file__)) + os.sep
 _STANDARD_LOG_UFUNCS = (np.log, np.log2, np.log10)
 _STALE_CALLBACKS = (None, martist._stale_axes_callback, mfigure._stale_figure_callback)
 _COLORBAR_LOCATOR_CLS = getattr(mcolorbar, "_ColorbarAxesLocator", None)
@@ -284,11 +285,14 @@ _FIGURE_DELAXES = getattr(Figure, "delaxes", None)
 
 def _standard_methods(value, known, names):
     cls = type(value)
-    return (
-        cls in known
-        and not any(name in vars(value) for name in names)
-        and all(method is getattr(cls, name, None) for method, name in zip(known[cls], names))
-    )
+    expected = known.get(cls)
+    if expected is None:
+        return False
+    inst_vars = vars(value)
+    for method, name in zip(expected, names):
+        if name in inst_vars or getattr(cls, name, None) is not method:
+            return False
+    return True
 
 
 def _standard_all_methods(value, snapshots, *, allowed_callable_vars=()):
@@ -626,31 +630,46 @@ def _matplotlib_source_file(function):
     """方法的真实定义文件是否在 matplotlib 包内（`__module__` 可以伪造，`co_filename` 不行）。"""
     function = inspect.unwrap(function) if callable(function) else function
     code = getattr(function, "__code__", None)
-    package = os.path.dirname(os.path.abspath(matplotlib.__file__))
-    return code is not None and os.path.abspath(code.co_filename).startswith(package + os.sep)
+    return code is not None and os.path.abspath(code.co_filename).startswith(
+        _MATPLOTLIB_PACKAGE_PREFIX
+    )
 
 
-def _edit_artist_profile(art, *, layout_only=False) -> bool:
+def _edit_artist_profile(
+    art, *, layout_only=False, verified_classes=None, transform_roots=None
+) -> bool:
     """编辑档（来源驱动策略）：去掉「类型必须在白名单」，判据改为「类型来自 matplotlib 本体，
     实例与类（含被 monkeypatch 的）都没有覆写绘制方法」。其余安全条件由调用方统一保留。"""
     cls = type(art)
     if not cls.__module__.startswith("matplotlib."):
         raise ArtifactSourceUnavailable("unsupported_render_state")
-    for name in _ARTIST_METHODS:
-        if name in vars(art):
-            raise ArtifactSourceUnavailable("unsupported_render_state")
-        defined = next((c for c in cls.__mro__ if name in vars(c)), None)
-        if (
-            defined is None
-            or not defined.__module__.startswith("matplotlib.")
-            or not _matplotlib_source_file(vars(defined)[name])
-        ):
-            raise ArtifactSourceUnavailable("unsupported_render_state")
+    inst_vars = vars(art)
+    if verified_classes is not None and cls in verified_classes:
+        for name in _ARTIST_METHODS:
+            if name in inst_vars:
+                raise ArtifactSourceUnavailable("unsupported_render_state")
+    else:
+        for name in _ARTIST_METHODS:
+            if name in inst_vars:
+                raise ArtifactSourceUnavailable("unsupported_render_state")
+            defined = next((c for c in cls.__mro__ if name in vars(c)), None)
+            if (
+                defined is None
+                or not defined.__module__.startswith("matplotlib.")
+                or not _matplotlib_source_file(vars(defined)[name])
+            ):
+                raise ArtifactSourceUnavailable("unsupported_render_state")
+        if verified_classes is not None:
+            verified_classes.add(cls)
     # 白名单类型没有、而放开类型后才出现的用户代码入口（集合的偏移变换、标注的坐标回调、
     # 色阶映射的 norm / cmap）：与白名单档对 transform / formatter 的要求同一口径。
     offset = getattr(art, "get_offset_transform", None)
-    if offset is not None and not _static_transform(offset(), layout_only=layout_only):
-        raise ArtifactSourceUnavailable("unsupported_render_state")
+    if offset is not None:
+        off_tr = offset()
+        if transform_roots is not None:
+            transform_roots.append(off_tr)
+        elif not _static_transform(off_tr, layout_only=layout_only):
+            raise ArtifactSourceUnavailable("unsupported_render_state")
     if isinstance(art, Annotation):
         pending = [art.xycoords, art.get_anncoords()]
         while pending:
@@ -658,7 +677,9 @@ def _edit_artist_profile(art, *, layout_only=False) -> bool:
             if isinstance(coord, tuple):
                 pending.extend(coord)
             elif isinstance(coord, transforms.Transform):
-                if not _static_transform(coord, layout_only=layout_only):
+                if transform_roots is not None:
+                    transform_roots.append(coord)
+                elif not _static_transform(coord, layout_only=layout_only):
                     raise ArtifactSourceUnavailable("unsupported_render_state")
             elif not isinstance(coord, str):
                 raise ArtifactSourceUnavailable("unsupported_render_state")
@@ -728,6 +749,7 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
     # labels share transform subgraphs. Hold ephemeral roots alive and inspect
     # their final contents once, discarding all identities before the draw.
     roots = []
+    verified_classes: set[type] = set()
     pending, seen = [fig], set()
     while pending:
         art = pending.pop()
@@ -735,7 +757,14 @@ def _require_artifact_figure(fig, artist_profile, *, layout_only=False):
             continue
         seen.add(id(art))
         if layout_only and artist_profile is _edit_artist_profile:
-            outside_profile |= _edit_artist_profile(art, layout_only=True)
+            outside_profile |= _edit_artist_profile(
+                art,
+                layout_only=True,
+                verified_classes=verified_classes,
+                transform_roots=roots,
+            )
+        elif artist_profile is _edit_artist_profile:
+            outside_profile |= _edit_artist_profile(art, verified_classes=verified_classes)
         else:
             outside_profile |= artist_profile(art)
         if art.get_agg_filter() is not None or art.get_path_effects():

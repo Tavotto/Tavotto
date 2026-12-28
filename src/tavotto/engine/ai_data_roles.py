@@ -38,7 +38,7 @@ import secrets
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import (
@@ -231,7 +231,13 @@ class Preview:
 def _table_payload(
     entry: adf.TableEntry, values: adf.DataSummary, hint: str | None, sample_cap: int
 ) -> dict:
-    s = entry.summary
+    # 拼出来的列名 / 文字格换成中性名再出门；两份摘要（清单里的与带行数据的）各记各的，合在一起换
+    columns = {**entry.summary.neutral_columns, **values.neutral_columns}
+    cells = {**entry.summary.neutral_cells, **values.neutral_cells}
+    s, values = (
+        adf.outbound_summary(replace(x, neutral_columns=columns, neutral_cells=cells))
+        for x in (entry.summary, values)
+    )
     cols = []
     for n in s.columns:
         if n not in s.per_column:
