@@ -48,6 +48,7 @@ def _isolated(tmp_path, monkeypatch):
     chat.SESSIONS.reset_for_tests()
     chat.SESSIONS.background = False
     prop.reset_for_tests()
+    adf.reset_neutral_numbers()
     yield
     chat.SESSIONS.reset_for_tests()
     prop.reset_for_tests()
@@ -98,6 +99,7 @@ def test_the_builtin_ai_never_receives_a_body_row_name(binned):
         _call("propose_figures", table="missing.xlsx"),
         _call("propose_figures", table=path.name, sheet="Nope"),
         _call("propose_figures", table=path.name, x="Nope", hint="compare"),
+        _call("propose_figures", table=path.name),
     ]
     chat.SESSIONS.reply(job.sid, "s", path.name, model=_Recorder(errors, sent))
     assert chat.SESSIONS.public(job)["state"] == "handoff", chat.SESSIONS.public(job)
@@ -262,7 +264,7 @@ def _beyond_the_scan(root):
     book(root, profiles(), ["B1:D1", "B9:G9"], name="zz.xlsx")
 
 
-@pytest.mark.parametrize("case", ["second-sheet", "beyond-the-scan"])
+@pytest.mark.parametrize("case", ["second-sheet", "linked-folder", "beyond-the-scan"])
 def test_neutral_answers_pick_the_columns_of_the_table_that_was_read(tmp_path, case):
     root = tmp_path / "proj"
     root.mkdir()
@@ -271,6 +273,12 @@ def test_neutral_answers_pick_the_columns_of_the_table_that_was_read(tmp_path, c
     if case == "second-sheet":
         _second_sheet(root)
         args = {"table": "t.xlsx", "answers": answers}
+    elif case == "linked-folder":
+        outside = tmp_path / "outside"
+        outside.mkdir()
+        book(outside, profiles(), ["B1:D1", "B9:G9"])
+        datalink.link(root, str(outside))
+        args = {"table": "@data/t.xlsx", "answers": answers}
     else:
         _beyond_the_scan(root)
         args = {"answers": {"table": "zz.xlsx", **answers}}
@@ -332,20 +340,64 @@ def test_a_placeholder_never_repeats_words_the_table_already_has():
     assert cells == {"a = 2": "level 2"}
 
 
-def test_a_placeholder_that_fits_two_tables_has_to_be_picked_again(tmp_path):
-    root = tmp_path / "proj"
-    root.mkdir()
+def _two_binned_tables(root):
+    """同一文件夹两张分箱表，A 那两列换成 C：「第几行」相同、原名不同。"""
     other = [[c.replace("A ", "C ") if isinstance(c, str) else c for c in r] for r in profiles()]
     book(root, profiles(), ["B1:D1", "B9:G9"], name="a.xlsx")
     book(root, other, ["B1:D1", "B9:G9"], name="b.xlsx")
-    y = ["Readings 1 · row 1"]
-    with pytest.raises(prop.ProposeError) as hit:
-        svc.propose(root, folder=None, render="lazy", understand=False, answers={"y": y})
+
+
+def test_a_placeholder_means_one_column_across_tables(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    _two_binned_tables(root)
+    state = svc.AgentState()
+    listed = svc.agent_hooks(root, state=state).inspect(None).text
+    assert not _leaked(listed) and "C before" not in listed
+    shown = adf.shown_names(state.names)
+    a, c = (
+        next(k for k, v in shown.items() if v == f"Readings 1 · {real}")
+        for real in ("A before", "C before")
+    )
+    assert a != c  # 两张表里不同的原文不同号，界面上换得回用户认识的名字
+    reply = svc.propose(root, folder=None, table="a.xlsx", render="lazy", understand=False)
+    assert a in json.dumps(reply, ensure_ascii=False)  # 编号跨轮不变
+    with pytest.raises(prop.ProposeError) as hit:  # 另一张表的占位名：让它重选，不落回默认
+        svc.propose(
+            root, folder=None, table="a.xlsx", render="lazy", understand=False, answers={"y": [c]}
+        )
     assert hit.value.detail == prop.NAMES_UNRESOLVED
-    said = svc.agent_hooks(root, state=svc.AgentState()).propose({"y": y})
+    said = svc.agent_hooks(root, state=svc.AgentState()).propose({"table": "a.xlsx", "y": [c]})
     assert not said.ok and "Call again with `table`" in said.text
-    reply = svc.propose(
-        root, folder=None, table="b.xlsx", render="lazy", understand=False,
-        answers={"x": "Diameter (nm)", "y": y},
-    )  # fmt: skip
-    assert reply["kind"] == "candidates" and reply["roles"]["y"] == y
+
+
+@pytest.mark.parametrize("copied", [True, False])
+def test_the_column_the_agent_named_is_the_one_drawn(binned, copied):
+    root, path, summary = binned
+    want = summary.columns[4:6]  # B before / B after
+    y = want if copied else [summary.neutral_columns[n] for n in want]
+    state = svc.AgentState()
+    reply = svc.agent_hooks(root, state=state).propose({"table": path.name, "y": y})
+    assert reply.kind == "handoff" and state.handoff.picks["y"] == want, state.handoff
+    assert not _leaked(reply.text)
+
+
+def test_a_column_the_table_does_not_have_is_not_replaced_by_the_default(binned):
+    root, path, _summary = binned
+    said = svc.agent_hooks(root, state=svc.AgentState()).propose(
+        {"table": path.name, "y": ["B before"]}
+    )
+    assert not said.ok and "Call again with `table`" in said.text, said.text
+
+
+def test_placeholders_do_not_merge_the_levels_already_in_the_table(tmp_path):
+    from tests.test_ai_data_measured_sections import treatments
+
+    rows = treatments()
+    plain = {"Drug (mg) = 2": "level 1", "Drug (mg) = 4": "level 2"}
+    path = book(tmp_path, rows)
+    body = adf.inspect_data_source(path, "Raw", v2=True).rows
+    mixed = [[k, 1] for k in ("level 1", "level 2", "Drug (mg) = 2", "Drug (mg) = 4")]
+    _, cells = adf.derived_neutral("treatment_rows", ["g", "v"], mixed)
+    assert body and not set(cells.values()) & set(plain.values()), cells
+    assert len(set(cells.values())) == len(cells) == 2

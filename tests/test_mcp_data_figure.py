@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "codex-plugin" / "mcp"))
 
 from tavotto.engine import (  # noqa: E402
+    ai_data_figure,
     ai_data_propose as P,
     ai_data_recipe,
     ai_data_task,
@@ -64,6 +65,7 @@ def _env(tmp_path, monkeypatch, gate):
     monkeypatch.setattr(bridge, "_app_reachable", lambda port, http: False)
     (tmp_path / "work").mkdir()
     bridge.reset_root_authority()
+    ai_data_figure.reset_neutral_numbers()
     yield
     P.reset_for_tests()
     bridge.shutdown_all()

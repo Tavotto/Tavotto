@@ -3938,6 +3938,30 @@ def shown_names(names) -> dict[str, str]:
     return {neutral: min(reals) for neutral, reals in seen.items() if len(reals) == 1}
 
 
+#: 占位编号：`样式 → {本机原文: 编号}`。进程内一个原文一个号、不同原文不同号，几张表、几轮对话之间不撞不变
+_ORDINALS: dict[str, dict[str, int]] = {}
+_ORDINALS_LOCK = threading.Lock()
+
+
+def reset_neutral_numbers() -> None:
+    """编号从 1 重来（测试用）。"""
+    with _ORDINALS_LOCK:
+        _ORDINALS.clear()
+
+
+def _placeholder(template: str, real: str, taken: str) -> str:
+    """``real`` 在这张表里的占位名：沿用它的编号；表里本来就有那几个字时另取一个没用过的。"""
+    with _ORDINALS_LOCK:
+        seen = _ORDINALS.setdefault(template, {})
+        k = seen.get(real)
+        if k is None or template.format(k) in taken:
+            k = max(seen.values(), default=0) + 1
+            while template.format(k) in taken:
+                k += 1
+            seen[real] = k
+        return template.format(k)
+
+
 def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, str]]:
     """拼出来的列名 / 文字格里带着数据行或注释行原文时的中性名 → `(列名映射, 单元格映射)`。只认本模块自己拼的这几种读法；
     表头行、列名之上的标题行拼出的名字是列名，不在此列。`mode` 是 `measured_sections` 的读法名。"""
@@ -3945,24 +3969,16 @@ def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, 
     cells: dict[str, str] = {}
     #: 表里已有的字样：中性名不许出现在任何一处里（本来就有「level 1」这一组时从 2 起），换回时才不会认错
     taken = "\n".join([*header, *(str(c) for row in body for c in row)])
-    last: dict[str, int] = {}
-
-    def fresh(template: str) -> str:
-        k = last.get(template, 0) + 1
-        while template.format(k) in taken:
-            k += 1
-        last[template] = k
-        return template.format(k)
 
     def column_values(j: int, name: str, keep=None) -> None:
         for value in dict.fromkeys(row[j] for row in body):
             if value and value not in cells and (keep is None or keep(value)):
-                cells[value] = fresh(name + " {}")
+                cells[value] = _placeholder(name + " {}", value, taken)
 
     if mode == "intervals":  # `interval_profiles`：「段标题 · 数据行名」
         for name in header[2:]:
             title = name.partition(" · ")[0].replace("{", "{{").replace("}", "}}")
-            columns[name] = fresh(title + " · row {}")
+            columns[name] = _placeholder(title + " · row {}", name, taken)
     elif mode == "kinetic" and header[-1] == "Series":  # 「列名 = 条件值」
         column_values(len(header) - 1, "level")
     elif mode == "reported":  # 「组名 (n = 次数)」：次数是读出来的

@@ -1052,27 +1052,20 @@ def dropped_entry(p: recipe_mod.Problem, roles: dict | None = None) -> dict:
     return {"reason_code": p.code}
 
 
-#: `ProposeError("propose_input_invalid", …)` 的细节：回答里的占位名对不上读到的表，要重选
+#: `ProposeError("propose_input_invalid", …)` 的细节：回答里点的列对不上读到的表，要重选
 NAMES_UNRESOLVED = "names_unresolved"
 
 
-def _check_neutral(profile, values, ans: dict, named_table: str | None) -> None:
-    refs = []
+def _check_neutral(values, ans: dict) -> None:
+    """读到的表里有拼出来的列名时，点名的列必须是它的列（原名或占位名）；占位名无论哪张表都一样。对不上不落回默认列。"""
+    local = adf.local_names([values])
     for key in ("x", "y", "group"):
         got = ans.get(key)
-        refs += [got] if isinstance(got, str) else list(got or ())
-    local = adf.local_names([values])
-    for ref in refs:
-        if not adf.NEUTRAL_NAME.search(ref) or ref in values.columns:
-            continue
-        owners = {
-            real
-            for entry in profile.tables
-            for real, neutral in adf.option_aliases(entry.summary).items()
-            if neutral == ref
-        }
-        if ref not in local or (named_table is None and len(owners) > 1):
-            raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
+        for ref in [got] if isinstance(got, str) else list(got or ()):
+            if ref == "none" or ref in values.columns or ref in local:
+                continue
+            if values.neutral_columns or adf.NEUTRAL_NAME.search(ref):
+                raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
 
 
 def parse_answers(answers) -> dict:
@@ -2637,7 +2630,6 @@ def _propose(
             else [{"reason_code": "x_not_usable", "params": {"column": why[1], "why": why[0]}}]
         )
 
-    named_table = table  # 请求里点没点表（懒模式随后会替它填第一张）
     for _round in range(MAX_AUTO_ROUNDS if auto else 1):
         chosen = recipe_mod.pick_table(profile, table, sheet, hint)
         if isinstance(chosen, recipe_mod.NeedsChoice):
@@ -2663,7 +2655,7 @@ def _propose(
             seen["chosen"], seen["values"], seen["folder_rel"] = chosen, values, folder_rel
         if agent_names is not None:
             # AI 按占位名点列：照实际读到的这张表换回本机列名。换不出来（指不清是哪张表的、这张表没有）就让它重选
-            _check_neutral(profile, values, ans, named_table)
+            _check_neutral(values, ans)
             back = adf.local_names([values])
             ans = adf.rename_text(ans, back)
             asked = adf.rename_text(asked, back)

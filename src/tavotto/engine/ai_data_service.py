@@ -653,12 +653,12 @@ def agent_hooks(root: Path, *, state: AgentState):
                     out = run(asked)
                     # 引擎不收的那几项（不是列名 / 角色不合）只是「当没给」，却仍占着键：`y` 在场时那句话里点名的多列就不再推断（Codex #2844 P1）。
                     # 核对响应里实际用上的列角色，没被采纳的剔掉再出一次；一项都没采纳就只按那句话出
+                    # 模型照抄的原名与占位名都先换成本机列名，和响应里的列角色同一个口径比
+                    local = ai_data_figure.rename_text(asked, ai_data_figure.shown_names(names))
                     kept = (
-                        _honored(asked, outbound(out.get("roles"), names))
-                        if out.get("kind") == "candidates"
-                        else {}
+                        _honored(local, out.get("roles")) if out.get("kind") == "candidates" else {}
                     )
-                    if kept != asked:
+                    if kept != local:
                         out = run(kept) if kept else None
                 except errors() as exc:
                     if getattr(exc, "detail", None) == ai_data_propose.NAMES_UNRESOLVED:
@@ -672,8 +672,8 @@ def agent_hooks(root: Path, *, state: AgentState):
             why = "Tavotto could not read this table."
             if getattr(exc, "detail", None) == ai_data_propose.NAMES_UNRESOLVED:
                 why = (
-                    "Those placeholder names do not match one table. Call again with `table`, "
-                    "using the column names listed for that table."
+                    "Some of those column names are not in that table. Call again with `table`, "
+                    "using the column names listed for it."
                 )
             return dft.ProposeReply(False, text=why, code=exc.code)
         if out.get("kind") != "candidates" or not out.get("items"):
