@@ -51,6 +51,27 @@ def test_moving_the_title_rewrites_the_stored_position(project):
     assert round(40 + moved * 60, 2) == 49.56
 
 
+def test_a_sideways_move_is_not_saved_as_step_counts_alone(project):
+    # 曾经报存回成功、本应用重开也挪了，Origin 里标题却不动：它只认另存的小数。
+    client, _ = project
+    body = _import(client, FIXTURE.read_bytes(), "Graph2")
+    before = _render(client, body["chart"], body["patches"], file=body["id"])
+    title = next(e for e in before["manifest"]["elements"] if e["gid"] == "axes_0.xlabel")
+    x, y = title["anchor"]
+    body["patches"] = [
+        *body["patches"],
+        dict(gid="axes_0.xlabel", prop="pos_frac", value=[x + 0.1, y]),
+    ]
+    response = _save(client, body)[1]
+    if response.status_code == 409:  # 按工程步长取整后的位置
+        body["patches"][-1] = response.json["params"]["patches"][0]
+        response = _save(client, body)[1]
+    assert response.status_code == 201 and not response.json.get("not_saved"), response.json
+    saved = _copy(response)
+    moved = struct.unpack_from("<d", saved, saved.find(STORED[8:]) - 8)[0]
+    assert moved - struct.unpack("<d", STORED[:8])[0] > 0.1
+
+
 def test_waterfall_titles_without_a_stored_position_get_one():
     # waterfallcolorfill 两个标题的小数都是 0（自动），只写计数 Origin 里不动。
     fields: dict = {}
