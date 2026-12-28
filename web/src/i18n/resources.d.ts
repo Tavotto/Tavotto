@@ -1258,7 +1258,7 @@ export default interface Resources {
         "columns": "恢复初始选列",
         "first_result": "以「{{column}}」为纵轴",
         "groups": "每列是一组",
-        "sem_error": "SEM 作为标准误"
+        "sem_error": "SEM 为标准误"
       },
       "reason": {
         "all_candidates_rejected": "备选都没通过检查。",

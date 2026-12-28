@@ -174,7 +174,7 @@ describe("备选里按另一种理解画的那一张", () => {
   it("SEM 列是标准误：点它带 `sem` 重新出图，亲手选的横轴留着；「恢复初始选列」再去掉", async () => {
     seed({ code: "sem_error", answers: { sem: "error" } }, { x: "Time", y: ["depth", "SEM depth"], axes: "user" });
     await mount(<DataDraft />);
-    expect(one("[data-candidate-reading]").textContent).toBe("SEM 作为标准误");
+    expect(one("[data-candidate-reading]").textContent).toBe("SEM 为标准误");
     await click("c1");
     expect(lastAnswers()).toMatchObject({ sem: "error", x: "Time" });
     expect(lastAnswers()).not.toHaveProperty("y");
