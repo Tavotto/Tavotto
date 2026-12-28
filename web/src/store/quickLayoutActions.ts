@@ -31,7 +31,7 @@ import { PRO_NAME } from '@/lib/brand'
 import { canvasTextDefaults } from '@/lib/typography'
 import type { CanvasObject, FigureDocument, PanelObject, PanelOverride, TextObject } from '@/types/document'
 import { panelRotation } from '@/types/document'
-import { makeSubLabel, movableTargets } from './actions'
+import { makeSubLabel, movableTargets, pendingPdfRedraw } from './actions'
 import { useDocumentStore } from './documentStore'
 import { finishActiveGesture } from './gestureCoordinator'
 import { licenseHas, useLicenseStore } from './licenseStore'
@@ -171,9 +171,11 @@ export function unlocked(panels: readonly PanelObject[]): Set<string> {
   return new Set(movableTargets(panels.map((p) => p.id)).objects.map((o) => o.id))
 }
 
+const allPanels = (doc: FigureDocument) => doc.objects.filter((o): o is PanelObject => o.type === 'panel')
+
 /** 选中 ≥ 2 张图就排选中的，否则排当前画布上的全部（ADR 0199 §一） */
 function involvedPanels(doc: FigureDocument): PanelObject[] {
-  const all = doc.objects.filter((o): o is PanelObject => o.type === 'panel')
+  const all = allPanels(doc)
   const ids = new Set(useSelectionStore.getState().ids)
   const picked = all.filter((p) => ids.has(p.id))
   return picked.length >= 2 ? picked : all
@@ -382,12 +384,43 @@ export const sameContext = (a: OpContext): boolean => {
   return a.documentId === b.documentId && a.loadSeq === b.loadSeq && a.canvasId === b.canvasId
 }
 
-async function settleNewFigures(ctx: OpContext): Promise<boolean> {
+/** 首图可见时，图幅和项目文字设置可能还在试画。等它落定后再读取整份覆盖列表。 */
+function waitForOriginal(ctx: OpContext, ready: Promise<boolean>): Promise<boolean | null> {
+  return new Promise(resolve => {
+    const finish = (adopted: boolean | null) => {
+      clearTimeout(timer)
+      unsubscribe()
+      resolve(adopted)
+    }
+    const unsubscribe = useDocumentStore.subscribe(() => {
+      if (!sameContext(ctx)) finish(null)
+    })
+    const timer = setTimeout(() => finish(null), SETTLE_MS)
+    void ready.then(finish)
+  })
+}
+
+async function settleNewFigures(ctx: OpContext, scope = involvedPanels): Promise<boolean> {
+  const participating = () => scope(useDocumentStore.getState().doc)
+  const started = performance.now()
+  const initial = participating()
+  const original = pendingPdfRedraw(initial)
+  if (original) {
+    const clicked = useDocumentStore.getState().doc
+    const adopted = await waitForOriginal(ctx, original)
+    if (!sameContext(ctx)) return false
+    // null = 没等到。试画没写入时，只有点击之后文档原样才接着排（等的时候改过图就放弃）。
+    const fresh = adopted !== null && (adopted || useDocumentStore.getState().doc === clicked)
+    if (!fresh || same(initial.map(o => o.id)) !== same(participating().map(o => o.id))) {
+      say(note('quickLayoutStale'), 'info')
+      return false
+    }
+  }
   const ready = (id: string) => {
     const cur = useDocumentStore.getState().doc.objects.find((o) => o.id === id)
     return !cur || cur.type !== 'panel' || !!exactPanelManifest(useRenderStore.getState(), cur)
   }
-  const involvedNow = involvedPanels(useDocumentStore.getState().doc)
+  const involvedNow = original ? participating() : initial
   const free = unlocked(involvedNow)
   const pending = involvedNow.filter((p) => free.has(p.id) && resizable(p) && !ready(p.id))
   if (pending.length) {
@@ -398,7 +431,7 @@ async function settleNewFigures(ctx: OpContext): Promise<boolean> {
       const timer = setTimeout(() => {
         unsubscribe()
         resolve()
-      }, SETTLE_MS)
+      }, Math.max(0, SETTLE_MS - (performance.now() - started)))
       const unsubscribe = useRenderStore.subscribe(() => {
         if (!done()) return
         clearTimeout(timer)
@@ -468,19 +501,20 @@ export async function runQuickLayoutArrange(
   if (useQuickLayoutStore.getState().busy) return 'busy'
   finishActiveGesture()
   const ctx = contextNow()
+  const ids = new Set(scopeIds)
+  const scope = (doc: FigureDocument) => allPanels(doc).filter(p => ids.has(p.id))
   useQuickLayoutStore.setState({ busy: true })
   let settled = false
   try {
-    settled = await settleNewFigures(ctx)
+    settled = await settleNewFigures(ctx, scope)
   } finally {
     useQuickLayoutStore.setState({ busy: false })
   }
   if (!settled) return 'stale'
   const prefs = readQuickLayoutPrefs()
   const doc = useDocumentStore.getState().doc
-  const ids = new Set(scopeIds)
   return runPlan({
-    involved: doc.objects.filter((o): o is PanelObject => o.type === 'panel' && ids.has(o.id)),
+    involved: scope(doc),
     target: prefs.target,
     gapMm: prefs.gapMm,
     columns: null,
@@ -514,7 +548,7 @@ export async function runQuickLayoutToWidth(widthMm: number): Promise<QuickLayou
   useQuickLayoutStore.setState({ busy: true })
   let settled = false
   try {
-    settled = await settleNewFigures(ctx)
+    settled = await settleNewFigures(ctx, allPanels)
   } finally {
     useQuickLayoutStore.setState({ busy: false })
   }
@@ -522,7 +556,7 @@ export async function runQuickLayoutToWidth(widthMm: number): Promise<QuickLayou
   const prefs = readQuickLayoutPrefs()
   const doc = useDocumentStore.getState().doc
   return runPlan({
-    involved: doc.objects.filter((o): o is PanelObject => o.type === 'panel'),
+    involved: allPanels(doc),
     target: 'page',
     gapMm: prefs.gapMm,
     columns: prefs.columns,
