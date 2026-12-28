@@ -1194,11 +1194,16 @@ pub struct Fetched {
     pub bytes: Vec<u8>,
     /// 成功之前失败 / 被放弃的来源（后台下载据此记 GitHub 好不好用）
     pub attempts: Vec<Attempt>,
+    /// 差异包还原出来的才有：交给安装程序之前把版本记进这个文件（`update_swap`）
+    pub tried: Option<std::path::PathBuf>,
 }
 
 /// 安装已下载（且已验签）的包。失败不换来源——那不是来源的错。
 pub fn apply(f: Fetched) -> Result<Source, Failure> {
     let source = f.source;
+    if let Some(file) = &f.tried {
+        crate::update_swap::remember(file, &f.update.version);
+    }
     f.update.install(f.bytes).map(|()| source).map_err(|e| {
         eprintln!("[updater] 安装失败: {e}");
         Failure {
@@ -1300,6 +1305,7 @@ where
                 update,
                 bytes,
                 attempts,
+                tried: None,
             });
         }
     }
@@ -1574,6 +1580,9 @@ where
     F: Fn() -> UpdaterBuilder,
 {
     let place = state.delta.get()?.clone();
+    if crate::update_swap::tried(place.tried.as_deref(), &pending.update.version) {
+        return None;
+    }
     // 查到的清单里就没有：不为它再去问别的来源
     as_delta(&pending.update)?;
     let plan = Plan {
@@ -1591,6 +1600,7 @@ where
         .inspect_err(|e| eprintln!("[updater] 差异包没下成，改下整包: {:?}", e.attempts))
         .ok()?;
     let id = delta_identity(&update);
+    let tried = place.tried.clone();
     // 还原要读写几百 MB，不能占着异步线程
     let done = tauri::async_runtime::spawn_blocking(move || {
         crate::update_delta::prepare(&place, &bytes, &id)
@@ -1602,6 +1612,7 @@ where
             update,
             bytes,
             attempts: Vec::new(),
+            tried,
         }),
         Ok(Err(why)) => {
             eprintln!("[updater] 差异包还原不成，改下整包: {why}");
@@ -1691,14 +1702,19 @@ pub(crate) async fn install_pending<F, A>(
     limits: &Limits,
     pending: &Pending,
     emit: Emit<'_>,
-    install: A,
+    mut install: A,
 ) -> Result<Source, Failure>
 where
     F: Fn() -> UpdaterBuilder,
-    A: FnOnce(Fetched) -> Result<Source, Failure>,
+    A: FnMut(Fetched) -> Result<Source, Failure>,
 {
     if let Some(f) = take_ready(state, &pending.update.version) {
-        return install(f);
+        let from_delta = f.tried.is_some();
+        match install(f) {
+            // 差异包还原出来的没装成：不报给用户，接着现下整包
+            Err(e) if from_delta => eprintln!("[updater] 差异包没装成，改下整包: {}", e.code),
+            done => return done,
+        }
     }
     // 句柄保留到成功：失败后用户可以直接再按一次
     let plan = plan_download(pending, Purpose::Manual, false);

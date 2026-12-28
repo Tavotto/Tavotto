@@ -37,6 +37,7 @@ mod update_delta;
 mod update_notes;
 mod update_package;
 mod update_source_memory;
+mod update_swap;
 mod window_chrome;
 mod window_fit;
 
@@ -2550,7 +2551,12 @@ async fn update_download(
             .map(|d| update_source_memory::path(&d)),
     );
     if update_delta::ENABLED {
-        if let Some(place) = update_delta::Place::of_this_app(app.path().app_cache_dir().ok()) {
+        if let Some(mut place) = update_delta::Place::of_this_app(app.path().app_cache_dir().ok()) {
+            place.tried = app
+                .path()
+                .app_config_dir()
+                .ok()
+                .map(|d| update_swap::tried_file(&d));
             let _ = state.delta.set(place);
         }
     }
@@ -2658,6 +2664,8 @@ fn main() {
     // 提权复制助手（ADR 0173）：命令行是 `--elevated-copy <源> <目标>` 就只做这一次复制并退出——
     // 不进 Builder、不开窗口、不起 sidecar、不读写任何配置
     elevated_copy::run_if_requested();
+    // 上次差异更新换到一半（断电、进程被结束）：接着装，装完由安装程序把应用拉起来（ADR 0258）
+    update_swap::resume_if_interrupted();
     let state = AppState {
         sidecar: Mutex::new(None),
         port: Arc::new(Mutex::new(None)),
@@ -2865,6 +2873,12 @@ fn main() {
                 *state.previous_exit.lock().unwrap() = marker.read_previous();
                 marker.mark_running();
                 let _ = state.marker.set(marker);
+            }
+            // 用不着的差异更新暂存清掉。排在单实例之后：第二个实例不许动第一个正在用的
+            if let Some(place) =
+                update_delta::Place::of_this_app(handle.path().app_cache_dir().ok())
+            {
+                update_swap::tidy(place.work);
             }
             // 单实例、语言和退出标记已经就绪。先启动引擎，建窗完成之后才交出导航权。
             let window_ready = spawn_sidecar_and_navigate(handle.clone());
