@@ -56,6 +56,10 @@ EXPECTS = ("rolled_back", "committed_failed", "committed_ok")
 #: 临时 / 半成品文件的后缀：失败之后一个都不许留在磁盘上。
 LEFTOVER_SUFFIXES = (".tmp", ".updating")
 
+#: 项目副本的目录名（`projectreplica.DIRNAME`）。打开项目后有后台线程往里复制同名文件，那不是被测的写入事务：
+#: 不排除的话，「第 1 次复制失败」会落在它头上，写回自己的备份反而成功（#3568 合并组红过一次）。
+REPLICA_DIR = "project_replicas"
+
 
 def eio(msg: str = "Input/output error (injected)") -> OSError:
     return OSError(errno.EIO, msg)
@@ -168,6 +172,7 @@ class FaultInjector:
                     isinstance(name, str)
                     and any(c in str(mode) for c in "wa+x")
                     and name.endswith(LEFTOVER_SUFFIXES)
+                    and not _in_replica(name)
                 ):
                     hit("tmp_write", Path(name).name)
                 return real_open(file, mode, *a, **k)
@@ -180,11 +185,13 @@ class FaultInjector:
                 real_fsync = os.fsync
 
                 def guarded_fsync(fd):
-                    mode = os.fstat(fd).st_mode
-                    if stat.S_ISDIR(mode):
-                        hit("fsync_dir", _fd_name(fd))
+                    mode, path = os.fstat(fd).st_mode, _fd_path(fd)
+                    if _in_replica(path):
+                        pass
+                    elif stat.S_ISDIR(mode):
+                        hit("fsync_dir", path.name)
                     elif stat.S_ISREG(mode):
-                        hit("fsync_file", _fd_name(fd))
+                        hit("fsync_file", path.name)
                     return real_fsync(fd)
 
                 mp.setattr(os, "fsync", guarded_fsync)
@@ -194,7 +201,8 @@ class FaultInjector:
 
                 def make(real_fn):
                     def guarded(src, dst, *a, **k):
-                        hit("backup_copy", Path(src).name)
+                        if not _in_replica(dst):
+                            hit("backup_copy", Path(src).name)
                         return real_fn(src, dst, *a, **k)
 
                     return guarded
@@ -205,34 +213,38 @@ class FaultInjector:
             real_path_replace = Path.replace
 
             def guarded_os_replace(src, dst, *a, **k):
-                hit("replace", Path(dst).name)
+                if not _in_replica(dst):
+                    hit("replace", Path(dst).name)
                 return real_os_replace(src, dst, *a, **k)
 
             def guarded_path_replace(self, target):
-                hit("replace", Path(target).name)
+                if not _in_replica(target):
+                    hit("replace", Path(target).name)
                 return real_path_replace(self, target)
 
             mp.setattr(os, "replace", guarded_os_replace)
             mp.setattr(Path, "replace", guarded_path_replace)
 
 
-def _fd_name(fd: int) -> str:
-    """fd 对应的文件名（取不到就空串）：`/dev/fd` 与 `/proc` 在 macOS / Linux 上有，Windows 上没有，只做 best-effort。"""
+def _in_replica(path) -> bool:
+    return REPLICA_DIR in Path(path).parts
+
+
+def _fd_path(fd: int) -> Path:
+    """fd 对应的路径（取不到就空路径）：`/dev/fd` 与 `/proc` 在 macOS / Linux 上有，Windows 上没有，只做 best-effort。"""
     for probe in (f"/proc/self/fd/{fd}",):
         try:
-            return Path(os.readlink(probe)).name
+            return Path(os.readlink(probe))
         except OSError:
             continue
     try:
         import fcntl
 
         if hasattr(fcntl, "F_GETPATH"):
-            return Path(
-                os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, b"\0" * 1024)).rstrip("\0")
-            ).name
+            return Path(os.fsdecode(fcntl.fcntl(fd, fcntl.F_GETPATH, b"\0" * 1024)).rstrip("\0"))
     except (ImportError, OSError):
         pass
-    return ""
+    return Path()
 
 
 # --------------------------------------------------------------------- 快照与断言

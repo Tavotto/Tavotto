@@ -20,6 +20,8 @@ v1 的硬边界（`02-architecture.md` §四、`04-security-model.md`）：被�
 from __future__ import annotations
 
 import codecs
+import contextlib
+import contextvars
 import csv
 import datetime as _dt
 import hashlib
@@ -29,6 +31,7 @@ import json
 import math
 import os
 import re
+import secrets
 import stat
 import struct
 import threading
@@ -4198,33 +4201,112 @@ def option_aliases(summary) -> dict[str, str]:
     return {n: m for n in summary.columns if (m := mask_options(neutral.get(n, n))) != n}
 
 
+#: 这一次调用里读表拼出来的 `(column|cell, 本机原文, 中性名)`。回给 AI 与给用户看的换名只认读的当时记下的这份：
+#: 事后再读一遍要是读不成，拿到空映射就会把原文放出去
+_NAMED: contextvars.ContextVar[set | None] = contextvars.ContextVar(
+    "data_figure_names", default=None
+)
+
+
+@contextlib.contextmanager
+def recording_names(into: set):
+    token = _NAMED.set(into)
+    try:
+        yield into
+    finally:
+        _NAMED.reset(token)
+
+
+def record_names(columns: dict[str, str], cells: dict[str, str]) -> None:
+    if (into := _NAMED.get()) is not None:
+        into.update(("column", real, neutral) for real, neutral in columns.items())
+        into.update(("cell", real, neutral) for real, neutral in cells.items())
+
+
+def names_of(summary) -> set:
+    """这份摘要记着的拼名，`recording_names` 同一种形状。"""
+    return {("column", real, neutral) for real, neutral in summary.neutral_columns.items()} | {
+        ("cell", real, neutral) for real, neutral in summary.neutral_cells.items()
+    }
+
+
+def neutral_maps(names) -> tuple[dict[str, str], dict[str, str]]:
+    """记下的那份 → `(列名映射, 单元格映射)`，方向是本机原文 → 中性名。"""
+    return (
+        {real: neutral for kind, real, neutral in names if kind == "column"},
+        {real: neutral for kind, real, neutral in names if kind == "cell"},
+    )
+
+
+def shown_names(names) -> dict[str, str]:
+    """给用户看时换回去的：中性名 → 本机原文。同一个中性名指过几处不同原文的不换；中性名本身是原文一截的
+    （`A (n = 31)` → `A`）不是占位词，也不换（换了会改到句子里别处的同样字样）。"""
+    seen: dict[str, set[str]] = {}
+    for _kind, real, neutral in names:
+        if neutral not in real:
+            seen.setdefault(neutral, set()).add(real)
+    return {neutral: min(reals) for neutral, reals in seen.items() if len(reals) == 1}
+
+
+#: 占位编号：`样式 → {本机原文: 编号}`。进程内一个原文一个号、不同原文不同号，几张表、几轮对话之间不撞不变
+_ORDINALS: dict[str, dict[str, int]] = {}
+_ORDINALS_LOCK = threading.Lock()
+#: 本进程的下一个号。起点随机（第一次取号时定）：外部 AI 客户端的对话比进程活得久，它拿重启前的号点列时
+#: 对不上（让它重新读表），不会指到别的列。号只是发放次序，与原文无关
+_numbers: itertools.count | None = None
+
+
+def reset_neutral_numbers() -> None:
+    """忘掉本进程的编号（测试用，等同重启）。"""
+    global _numbers
+    with _ORDINALS_LOCK:
+        _ORDINALS.clear()
+        _numbers = None
+
+
+def _placeholder(template: str, real: str, taken: str) -> str:
+    """``real`` 在这张表里的占位名：沿用它的编号；表里本来就有那几个字时另取一个没用过的。"""
+    global _numbers
+    with _ORDINALS_LOCK:
+        seen = _ORDINALS.setdefault(template, {})
+        k = seen.get(real)
+        while k is None or template.format(k) in taken:
+            if _numbers is None:
+                _numbers = itertools.count(secrets.randbelow(10**6) * 1000 + 1)
+            k = next(_numbers)
+        seen[real] = k
+        return template.format(k)
+
+
 def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, str]]:
     """拼出来的列名 / 文字格里带着数据行或注释行原文时的中性名 → `(列名映射, 单元格映射)`。只认本模块自己拼的这几种读法；
     表头行、列名之上的标题行拼出的名字是列名，不在此列。`mode` 是 `measured_sections` 的读法名，或文本表的 `qualified`。"""
     columns: dict[str, str] = {}
     cells: dict[str, str] = {}
+    #: 表里已有的字样：中性名不许出现在任何一处里（本来就有「level 1」这一组时从 2 起），换回时才不会认错
+    taken = "\n".join([*header, *(str(c) for row in body for c in row)])
 
     def column_values(j: int, name: str, keep=None) -> None:
-        k = 0
         for value in dict.fromkeys(row[j] for row in body):
             if value and value not in cells and (keep is None or keep(value)):
-                k += 1
-                cells[value] = f"{name} {k}"
+                cells[value] = _placeholder(name + " {}", value, taken)
 
     if (
         mode == "qualified"
     ):  # `qualified_records`：首列名里带着实测条件值；列里的通道名是文字值，照普通文字列处理
-        columns[header[0]] = "条件 1"
+        columns[header[0]] = _placeholder("condition {}", header[0], taken)
     elif mode == "intervals":  # `interval_profiles`：「段标题 · 数据行名」
-        for k, name in enumerate(header[2:], 1):
-            columns[name] = f"{name.partition(' · ')[0]} · 处理 {k}"
+        for name in header[2:]:
+            title = name.partition(" · ")[0].replace("{", "{{").replace("}", "}}")
+            columns[name] = _placeholder(title + " · row {}", name, taken)
     elif mode == "kinetic" and header[-1] == "Series":  # 「列名 = 条件值」
-        column_values(len(header) - 1, "组")
+        column_values(len(header) - 1, "level")
     elif mode == "reported":  # 「组名 (n = 次数)」：次数是读出来的
         for value in (row[0] for row in body):
             cells[value] = value.rpartition(" (n = ")[0]
     elif mode == "treatment_rows":  # 「列名 = 水平」
-        column_values(0, "组", lambda v: " = " in v)
+        column_values(0, "level", lambda v: " = " in v)
+    record_names(columns, cells)
     return columns, cells
 
 
@@ -4275,7 +4357,8 @@ def local_names(summaries) -> dict[str, str]:
     """AI 按占位名点列时换回本机列名：占位名 → 原名。同一个占位名在几张表里指不同的列 = 不换（让它重选）。"""
     seen: dict[str, set[str]] = {}
     for summary in summaries:
-        for real, neutral in [*option_aliases(summary).items(), *summary.neutral_cells.items()]:
+        cells = [(r, n) for r, n in summary.neutral_cells.items() if n not in r]
+        for real, neutral in [*option_aliases(summary).items(), *cells]:
             seen.setdefault(neutral, set()).add(real)
     return {neutral: min(reals) for neutral, reals in seen.items() if len(reals) == 1}
 
@@ -4286,7 +4369,10 @@ def rename_text(value, mapping: dict[str, str]):
         return value
     if isinstance(value, str):
         for old in sorted(mapping, key=len, reverse=True):
-            value = value.replace(old, mapping[old])
+            if old[-1:].isdigit():  # 「row 1」不许吃掉「row 12」的前半截
+                value = re.sub(re.escape(old) + r"(?!\d)", lambda _, new=mapping[old]: new, value)
+            else:
+                value = value.replace(old, mapping[old])
         return value
     if isinstance(value, dict):
         return {rename_text(k, mapping): rename_text(v, mapping) for k, v in value.items()}
