@@ -1,11 +1,30 @@
-"""A refused save lets go of the project at once."""
+"""The source-neutral save flow: a refusal lets go of the project, a passing fault decides nothing."""
 
+import copy
 import gc
 import weakref
 
 import pytest
 
-from tavotto.engine import saveflow
+from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
+from tavotto import app as m
+from tavotto.engine import originchart, originsave, originsoftsave, saveflow
+from tavotto.rendercore.fonts import FontsUnavailable
+from tavotto.rendercore.renderhost import RenderChildError
+from test_chart_native_api import project as _native_project
+from test_origin_soft_save import (
+    IRIS,
+    _break_redraw,
+    _grid_value,
+    _page,
+    _patch,
+    _render,
+    _shown,
+    _two_pages,
+    project,
+)
+
+__all__ = ["_native_project", "project"]
 
 
 class _Project:
@@ -70,3 +89,121 @@ def test_a_refused_save_keeps_nothing_alive(monkeypatch, plan, code, batch):
     finally:
         gc.enable()
     assert refused.code == ("page_failed" if batch else code)
+
+
+# ---- a redraw that breaks down once says nothing about a change ----------------------------
+
+
+def _died():
+    return RenderChildError("render_child_died", "child closed its stdout")
+
+
+def _saved(response):
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    listed = {key: result.get(key) for key in ("not_saved", "nothing_written")}
+    listed["pages_not_updated"] = result.get("pages_not_updated")
+    return read_origin_copy(result), listed
+
+
+def test_a_breakdown_while_reading_the_page_again_is_tried_again(project, monkeypatch):
+    """Today's reader tells a replayed setting from the user's own; one failure must not hide it."""
+    client, _ = project
+    raw = IRIS
+    current = import_origin_page(client, "current.opju", raw)[1]
+    real = originchart.import_selected_page
+
+    def older(*args, **kwargs):
+        result = real(*args, **kwargs)
+        result[1]["binding"]["legend"][0].pop("label_metrics")
+        return result
+
+    with monkeypatch.context() as old:
+        old.setattr(originchart, "import_selected_page", older)
+        file, page = import_origin_page(client, "old.opju", raw)
+    chart = copy.deepcopy(page["chart"])
+    metrics = current["chart"]["binding"]["legend"][0]["label_metrics"]
+    chart["binding"]["legend"][0]["label_metrics"] = metrics
+    edits = [*page["overrides"], _patch("axes_0.fill_0", "hatch", "//")]
+    hot = _render(client, chart, edits, file=file)
+
+    def save():
+        return _saved(post_origin_copy(client, file, page, chart=chart, patches=edits, render=hot))
+
+    expected = save()
+    read, calls = originsave.OriginWriter.read_chart, []
+
+    def flaky(*args):
+        calls.append(None)
+        if len(calls) == 1:
+            raise _died()
+        return read(*args)
+
+    saveflow.PROMPTS.clear()
+    monkeypatch.setattr(originsave.OriginWriter, "read_chart", flaky)
+    assert save() == expected
+    assert len(calls) == 2
+
+
+def test_a_breakdown_while_following_the_objects_is_tried_again(project, monkeypatch):
+    """It is not read as "these edits do not apply to the reduced page"."""
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    edits = [
+        _patch("axes_0.lines_1", "color", "#985691"),
+        _patch("axes_0.fill_0", "hatch", "//"),
+    ]
+    body, _ = _shown(client, page, edits)
+
+    def save():
+        saveflow.PROMPTS.clear()
+        return _saved(client.post("/api/assets/origin-copy", json=body))
+
+    expected = save()
+    without, draw = originsoftsave.without, m._render_chart_snapshot
+    armed, drawn = [], []
+
+    def reduced(request, embedded, dropped):
+        # Only a trial that still holds the recolouring has something to take off.
+        kept = ("style", "axes_0.lines_1", "color") not in dropped
+        if dropped and kept and not drawn:
+            armed.append(True)
+        return without(request, embedded, dropped)
+
+    def snapshot(file_id, *args, **kwargs):
+        if armed:
+            drawn.append(kwargs.get("overrides"))
+            if len(drawn) == 1:
+                raise _died()
+            if len(drawn) == 2:
+                armed.clear()
+        return draw(file_id, *args, **kwargs)
+
+    monkeypatch.setattr(originsoftsave, "without", reduced)
+    monkeypatch.setattr(m, "_render_chart_snapshot", snapshot)
+    assert save() == expected
+    # The retry asks for the same drawing, not for one with the style edits taken off.
+    assert drawn[1] == drawn[0]
+
+
+def test_a_breakdown_while_reading_a_left_out_page_is_tried_again(project, monkeypatch):
+    client, _ = project
+    a, b = _two_pages(client)
+    bodies = [_grid_value(client, a, 1050), _shown(client, b)[0]]
+    _break_redraw(monkeypatch, FontsUnavailable("face_missing", "no face"), "Graph2")
+
+    def save():
+        return _saved(client.post("/api/assets/origin-copy", json={"pages": bodies}))
+
+    expected = save()
+    assert expected[1]["pages_not_updated"] == ["Graph2"]
+    read, calls = originsave.OriginWriter.read_stored, []
+
+    def flaky(*args):
+        calls.append(None)
+        if len(calls) == 1:
+            raise OSError("try again")
+        return read(*args)
+
+    monkeypatch.setattr(originsave.OriginWriter, "read_stored", flaky)
+    assert save() == expected

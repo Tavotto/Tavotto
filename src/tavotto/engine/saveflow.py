@@ -17,6 +17,11 @@ format; a *writer* (``originsave.WRITER``) supplies that:
 
 A plan carries ``name``, ``hot``, ``edits``, ``dataset``, ``rounded``, ``widened``,
 ``reopen(candidate)`` and ``verify(candidate)`` (``None`` or the ``SaveRefused`` to return).
+
+A redraw that breaks down for a passing reason (``redraw_failed``) says nothing about a change:
+it is tried again, or the page it stopped at is named. It is never recorded as "cannot be
+written" or "cannot be read", and no verdict of a trial is remembered. A new step that redraws
+runs through ``twice`` and calls ``raise_redraw_failure`` before handling what is left.
 """
 
 from __future__ import annotations
@@ -244,7 +249,8 @@ def save_pages(writer, host, pages, original, left_out):
         imported = {(p["gid"], p["prop"]): p["value"] for p in embedded.overrides}
         try:
             drawn = snapshot(reduced)
-        except probing:
+        except probing as exc:
+            raise_redraw_failure(exc, writer.page_of(body))
             # An edit left on a number that is now another object may not apply to it.
             drawn = snapshot(
                 {
@@ -306,11 +312,13 @@ def save_pages(writer, host, pages, original, left_out):
         writer.assert_same_source(project, body, embedded)
         displayed.append((index, body, hot, embedded))
 
-    def read_today(body, hot, embedded):
+    def read_today(index, body, hot, embedded):
         """The page as today's reader sees the source, or ``None``."""
         try:
-            return writer.read_chart(host, original, body, hot, embedded)
-        except probing:
+            read = functools.partial(writer.read_chart, host, original, body, hot, embedded)
+            return twice(index, body, read)
+        except probing as exc:
+            raise_redraw_failure(exc, writer.page_of(body))
             LOG.warning("Origin copy page cannot be read again", exc_info=True)
             return None
 
@@ -319,7 +327,7 @@ def save_pages(writer, host, pages, original, left_out):
     for index, body, hot, embedded in displayed:
         name = writer.page_of(body)
         items = originsoftsave.changes(
-            body, embedded, functools.partial(read_today, body, hot, embedded)
+            body, embedded, functools.partial(read_today, index, body, hot, embedded)
         )
         hints, declared = [], {}
 
@@ -510,7 +518,8 @@ def save_pages(writer, host, pages, original, left_out):
         body = pages[index]
         try:
             (_, before, *rest), (_, after, *now) = (
-                writer.read_stored(data, body) for data in (original, candidate)
+                twice(index, body, functools.partial(writer.read_stored, data, body))
+                for data in (original, candidate)
             )
             was, held = before["model"].pop("dataset"), after["model"].pop("dataset")
             del before["model"]["data_digest"], after["model"]["data_digest"]  # follows the data
@@ -522,7 +531,8 @@ def save_pages(writer, host, pages, original, left_out):
             return bool(
                 originsoftsave.written_wrongly((empty, held, {}), allowed, writer.compared_values)
             )
-        except probing:
+        except probing as exc:
+            raise_redraw_failure(exc, writer.page_of(body))
             LOG.warning("Origin copy page cannot be compared", exc_info=True)
             return True
 
