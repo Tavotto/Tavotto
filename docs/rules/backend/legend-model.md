@@ -116,6 +116,14 @@ order: 100
   `tests/test_legend_binding.py` 末节与 `tests/test_override_sequences.py` 的 `seq24-edit-hidden-legend-handle`。
 - **不填充的色块示意，颜色在描边上（2026-12-25）**：`histtype="step"` 的图例格 `get_fill()` 为假，`handle_color` 读写都落在描边
   （`legendmodel.patch_ink`），导出的脚本与前端 `pendingLegendGlyph` 同一条规则。看护 `tests/test_marker_and_step_color.py`。
+- **撤销到底放回脚本自己的盒，不再重建一份（2026-12-29，一份用户反馈）**：重建不是恒等。脚本建完图例再逐条改行距，
+  或改 `leg.borderpad` / `_fontsize`（盒子不会跟着动），按当前属性重排出来的就不是脚本画的那个；撤销后热态停在重建的
+  样子，全新重放是脚本的样子，写回必被几何门拦成 409。`ScriptLegendBox` 在建条目模型时留住脚本的盒与文字原样，
+  布局参数、顺序、显隐全回到脚本原样时 `rebuild_legend` 放回它（图表脚手架的图例自带行布局，仍走重建）。重建时行距与别的
+  文字样子一起搬（`_copy_text_look`、标题同理），
+  放回之前先另存此刻的文字样子（隐藏过的项还挂着脚本盒自己的 Text，直接还原会丢整组广播的字号）。
+  导出脚本的 `scriptadjust._legend_rebuild` 同步带上，两侧少一侧导出就判为部分完成。看护 `tests/test_legend_script_box.py` 与
+  `tests/test_hatch_rc_context_writeback.py` 的图例重排用例。
 
 ## 速查表原要点（2026-09-25 迁入，#608）
 
