@@ -401,3 +401,53 @@ def test_placeholders_do_not_merge_the_levels_already_in_the_table(tmp_path):
     _, cells = adf.derived_neutral("treatment_rows", ["g", "v"], mixed)
     assert body and not set(cells.values()) & set(plain.values()), cells
     assert len(set(cells.values())) == len(cells) == 2
+
+
+def test_cell_rules_named_by_placeholder_reach_the_local_column(binned, monkeypatch):
+    root, path, summary = binned
+    want = summary.columns[4]
+    seen: list[str] = []
+    real = prop.recipe_mod.check_cell_rules
+
+    def spy(rules, *args):
+        seen.extend(r.column for r in rules)
+        return real(rules, *args)
+
+    monkeypatch.setattr(prop.recipe_mod, "check_cell_rules", spy)
+    cells = {summary.neutral_columns[want]: {"mode": "skip"}}
+    try:
+        svc.propose(
+            root, folder=None, table=path.name, render="lazy", understand=False,
+            answers={"cells": cells},
+        )  # fmt: skip
+    except prop.ProposeError as exc:  # 这一列没有混合内容：规则本身不成立也可以，名字要是本机的
+        assert not _leaked(json.dumps(exc.params, ensure_ascii=False))
+    assert seen == [want]
+
+
+def test_two_merged_binned_tables_send_no_row_name(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    for name in ("a.xlsx", "b.xlsx"):
+        book(root, profiles(), ["B1:D1", "B9:G9"], name=name)
+    reply = svc.propose(
+        root, folder=None, render="lazy", understand=False,
+        tables=[{"path": "a.xlsx", "sheet": "Raw"}, {"path": "b.xlsx", "sheet": "Raw"}],
+    )  # fmt: skip
+    text = json.dumps(reply, ensure_ascii=False)
+    assert not _leaked(text) and "row 1" in text, text[:900]
+
+
+def test_the_panel_names_the_column_the_user_knows_when_two_tables_look_alike(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    _two_binned_tables(root)
+    state = svc.AgentState()
+    svc.agent_hooks(root, state=state).inspect(None)
+    back = adf.shown_names(state.names)
+    said = " / ".join(sorted(back))
+    shown = adf.rename_text(said, back)
+    assert not re.search(r"row \d", shown), shown
+    assert "A before" in shown and "C before" in shown
+    # 「row 1」不许吃掉「row 12」的前半截
+    assert adf.rename_text("row 1, row 12", {"row 1": "A"}) == "A, row 12"

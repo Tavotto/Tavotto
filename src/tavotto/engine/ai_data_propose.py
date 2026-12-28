@@ -1062,7 +1062,7 @@ def _check_neutral(values, ans: dict) -> None:
     for key in ("x", "y", "group"):
         got = ans.get(key)
         for ref in [got] if isinstance(got, str) else list(got or ()):
-            if ref == "none" or ref in values.columns or ref in local:
+            if ref in ("none", "unsure") or ref in values.columns or ref in local:
                 continue
             if values.neutral_columns or adf.NEUTRAL_NAME.search(ref):
                 raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
@@ -2655,13 +2655,21 @@ def _propose(
             seen["chosen"], seen["values"], seen["folder_rel"] = chosen, values, folder_rel
         if agent_names is not None:
             # AI 按占位名点列：照实际读到的这张表换回本机列名。换不出来（指不清是哪张表的、这张表没有）就让它重选
-            _check_neutral(values, ans)
+            agent_names.update(adf.names_of(values))  # 之后的报错也按它换名
+            _check_neutral(values, asked)  # 只核调用方给的；下面自动补的「不确定」不是列名
             back = adf.local_names([values])
             ans = adf.rename_text(ans, back)
             asked = adf.rename_text(asked, back)
             x_named, y_named = ans.get("x", x_named), ans.get("y", y_named)
             x_named, y_named = adf.rename_text([x_named, y_named], back)
             hint = adf.rename_text(hint, back)
+            # `answers.cells` 按列名记规则（值是规则对象，上面的换名进不去）
+            rules = {
+                back.get(name, name): replace(rule, column=back.get(name, name))
+                for name, rule in rules.items()
+            }
+            if "cells" in ans:
+                ans["cells"] = dict(rules)
         confirmed, picks = confirmed_from(ans)
         if "design" not in ans and recipe_mod.said_paired(user_text):
             picks["said_paired"] = True

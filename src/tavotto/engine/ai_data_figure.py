@@ -4049,7 +4049,10 @@ def rename_text(value, mapping: dict[str, str]):
         return value
     if isinstance(value, str):
         for old in sorted(mapping, key=len, reverse=True):
-            value = value.replace(old, mapping[old])
+            if old[-1:].isdigit():  # 「row 1」不许吃掉「row 12」的前半截
+                value = re.sub(re.escape(old) + r"(?!\d)", lambda _, new=mapping[old]: new, value)
+            else:
+                value = value.replace(old, mapping[old])
         return value
     if isinstance(value, dict):
         return {rename_text(k, mapping): rename_text(v, mapping) for k, v in value.items()}
