@@ -3682,8 +3682,10 @@ def test_a_parked_replay_worker_is_dropped_when_a_dependency_changes(project, ro
         else text + "\n# new\n",
         encoding="utf-8",
     )
-    fresh = _take(first)
-    assert fresh is not worker and not worker.alive() and fresh.alive()
+    # 新会话在用着的时候核；用完留不留由「拿不准就关」决定（内存、期间有人要求关……），不是这条要保证的
+    with m._replay_session(_job(), first) as session:
+        fresh = session[0]
+        assert fresh is not worker and not worker.alive() and fresh.alive()
 
 
 @pytest.mark.parametrize(
