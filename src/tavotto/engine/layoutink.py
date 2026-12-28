@@ -62,13 +62,57 @@ def _visible(e):
     return ink.is_visible(e) and ink._field(e, "alpha") != 0
 
 
+def _neighbours(elements, owner):
+    """与本轴同处一块版面的其它坐标轴：`(数据也画在这块版面上的轴, 要整框让开的外框)`。
+
+    与本轴外框重合的是 twinx / twiny，它们的数据和本轴的数据叠在一起看。插图与部分重叠的轴
+    整框让开；把本轴整个包住的是母轴，不算障碍。
+    """
+    axes = {
+        e["gid"]: rect
+        for e in elements
+        if e.get("role") in ("axes", "axes3d") and _visible(e) and (rect := ink.visible_rect(e))
+    }
+    mine = axes.get(owner)
+    shared, blockers = {owner}, []
+    for gid, rect in axes.items():
+        if mine is None or gid == owner:
+            continue
+        if all(abs(a - b) <= 1e-3 for a, b in zip(rect, mine, strict=True)):
+            shared.add(gid)
+        elif ink._intersect(rect, mine) and not ink._contains(rect, mine):
+            blockers.append(rect)
+    return shared, blockers
+
+
+def _switches_side(old, new, layers):
+    """文字原来整个偏在某条线的一侧时，不能挪到另一侧：「低于限值」不能跑到限值线上方。"""
+    for s in layers:
+        sides = []
+        for x, y, r, b in (old, new):
+            spans = list(s.ranges(x, r))
+            mid = (y + b) / 2
+            if not spans:
+                break
+            if mid < min(a for a, _ in spans):
+                sides.append(-1)
+            elif mid > max(z for _, z in spans):
+                sides.append(1)
+            else:
+                break
+        if len(sides) == 2 and sides[0] != sides[1]:
+            return True
+    return False
+
+
 def _layers(elements, owner, axis, w, h, budget):
     """缺失几何时不猜测空位。带状区间按同一条边界的投影整体预留。"""
     paths = []
+    owners, _ = _neighbours(elements, owner)
     for e in elements:
         gid = e.get("gid", "")
         role = e.get("role")
-        if role not in ink.DATA_ROLES or ink.owner_axes(gid) != owner or not _visible(e):
+        if role not in ink.DATA_ROLES or ink.owner_axes(gid) not in owners or not _visible(e):
             continue
         g = e.get("geometry") or {}
         if (
@@ -157,28 +201,50 @@ def _blocked(text, obstacles, layers):
     return blocked
 
 
-def _space(text, axis, obstacles, layers):
-    """竖向避让优先。将每段曲线、相邻文字在这列内的投影并起来，取最近的空位。"""
-    x, y, r, b = text
-    w, h = r - x, b - y
-    ax, ay, ar, ab = axis
-    lo, hi = ay + GAP - y, ab - GAP - b
-    # 一条曲线包着置信带时要一并让出带宽。其余图中移太远就分不清指哪条线了。
-    ribbon = any(s.filled for s in layers) and len({s.gid for s in layers if not s.filled}) == 1
-    # 单一路径没有误认其它系列的风险。较矮的图中再让出约一个线宽，
-    # 仍须整框留在本轴之内，且偏移不超过文字高度和绝对毫米上限。
-    fraction = 0.30 if len(layers) == 1 else 0.25
-    limit = min(8.0 if ribbon else MAX_SHIFT, 2.65 * h + 0.45, fraction * min(ar - ax, ab - ay))
+def _space(members):
+    """竖向避让优先。将每段曲线、相邻文字在这列内的投影并起来，取最近的空位。
+
+    `members` = `[(文字框, 轴框, 障碍, 图层)]`。多于一个时求**同一个**偏移，每个成员都要放得下。
+    """
+    rooms, limits, widths = [], [], []
+    for (x, y, r, b), (ax, ay, ar, ab), _, layers in members:
+        w, h = r - x, b - y
+        rooms.append((ax + GAP - x, ar - GAP - r, ay + GAP - y, ab - GAP - b))
+        # 一条曲线包着置信带时要一并让出带宽。其余图中移太远就分不清指哪条线了。
+        ribbon = any(s.filled for s in layers) and len({s.gid for s in layers if not s.filled}) == 1
+        # 单一路径没有误认其它系列的风险。较矮的图中再让出约一个线宽，
+        # 仍须整框留在本轴之内，且偏移不超过文字高度和绝对毫米上限。
+        fraction = 0.30 if len(layers) == 1 else 0.25
+        limits.append(
+            min(8.0 if ribbon else MAX_SHIFT, 2.65 * h + 0.45, fraction * min(ar - ax, ab - ay))
+        )
+        widths.append(w)
+    left, right = max(v[0] for v in rooms), min(v[1] for v in rooms)
+    lo, hi = max(v[2] for v in rooms), min(v[3] for v in rooms)
+    limit = min(limits)
     best = None
-    step = min(w * 0.65, limit * 0.8)
+    step = min(min(widths) * 0.65, limit * 0.8)
     for dx in (0.0, -step / 3, step / 3, -2 * step / 3, 2 * step / 3, -step, step):
-        if x + dx < ax + GAP or r + dx > ar - GAP:
+        if not left <= dx <= right:
             continue
-        blocked = _blocked((x + dx, y, r + dx, b), obstacles, layers)
+        spans = []
+        for (x, y, r, b), _, obstacles, layers in members:
+            spans += _blocked((x + dx, y, r + dx, b), obstacles, layers)
+        blocked = []
+        for a, z in sorted(spans):
+            if blocked and blocked[-1][1] >= a:
+                blocked[-1] = (blocked[-1][0], max(blocked[-1][1], z))
+            else:
+                blocked.append((a, z))
         center = min(hi, max(lo, 0.0))
         up, down = next(((a, z) for a, z in blocked if a < center < z), (center, center))
         for dy in (up, down):
             if not lo <= dy <= hi or hypot(dx, dy) > limit:
+                continue
+            if any(
+                _switches_side((x, y, r, b), (x + dx, y + dy, r + dx, b + dy), layers)
+                for (x, y, r, b), _, _, layers in members
+            ):
                 continue
             score = (hypot(1.3 * dx, dy), abs(dx), dy, dx)
             if best is None or score < best:
@@ -186,7 +252,27 @@ def _space(text, axis, obstacles, layers):
     if best is None:
         return None
     dx, dy = best[3], best[2]
-    return [round(dx / PT, 3), round(-dy / PT, 3)], (x + dx, y + dy, r + dx, b + dy)
+    return [round(dx / PT, 3), round(-dy / PT, 3)], (dx, dy)
+
+
+def _families(found):
+    """各子图里文字相同、在自己轴内位置也相同的标注归为一组。"""
+    families = []
+    for item in found:
+        _, text, owner, (x, y, r, b), (ax, ay, ar, ab) = item[:5]
+        here = ((x + r) / 2 - ax) / (ar - ax), ((y + b) / 2 - ay) / (ab - ay)
+        for name, owners, there, members in families:
+            if (
+                name == text
+                and owner not in owners
+                and max(abs(a - b) for a, b in zip(there, here, strict=True)) <= 0.03
+            ):
+                owners.add(owner)
+                members.append(item)
+                break
+        else:
+            families.append((text, {owner}, here, [item]))
+    return [f[3] for f in families]
 
 
 def inspect(manifest, patches=(), *, plan=False):
@@ -212,7 +298,7 @@ def inspect(manifest, patches=(), *, plan=False):
         and e["gid"].rpartition(".")[0] not in hidden
         and (rect := ink.visible_rect(e))
     }
-    axes = {}
+    axes, found = {}, []
     per_label = MAX_PROJECTIONS // len(labels)
     for label in labels:
         gid = label["gid"]
@@ -239,11 +325,23 @@ def inspect(manifest, patches=(), *, plan=False):
         layers = axes[owner]
         crossed = _crossings(rect, layers)
         hits.update((gid, line) for line in crossed)
-        if not plan or not crossed or gid in protected or any(label["offset_pt"]):
+        movable = gid not in protected and not any(label["offset_pt"])
+        found.append((gid, ink._field(label, "text"), owner, rect, ax, layers, crossed, movable))
+    for family in _families(found) if plan else ():
+        # 有一个不能动（手调过）就整组不动，各格的标注高低要一致。
+        if not any(item[6] for item in family) or not all(item[7] for item in family):
             continue
-        obstacles = [v for name, v in boxes.items() if name != gid]
-        if trial := _space(rect, ax, obstacles, layers):
-            changes[gid], boxes[gid] = trial
+        members = []
+        for gid, _, owner, _, ax, layers, _, _ in family:
+            obstacles = [v for name, v in boxes.items() if name != gid]
+            obstacles += [_mm(v, w, h) for v in _neighbours(by_gid.values(), owner)[1]]
+            members.append((boxes[gid], ax, obstacles, layers))
+        if not (trial := _space(members)):
+            continue
+        offset, (dx, dy) = trial
+        for item in family:
+            x, y, r, b = boxes[item[0]]
+            changes[item[0]], boxes[item[0]] = list(offset), (x + dx, y + dy, r + dx, b + dy)
     return hits, changes
 
 
@@ -368,6 +466,7 @@ def legend_space(manifest, gid, presets) -> LegendSpace | None:
         and _visible(e)
         and (r := ink.visible_rect(e))
     ]
+    obstacles += [_mm(r, w, h) for r in _neighbours(by_gid.values(), owner)[1]]
     cache = {}
 
     def occupied(left):
@@ -471,6 +570,9 @@ def anchored(before, after, gid, anchor):
     if not layers:
         return False
     left, top, right, bottom = _mm(box, w, h)
+    for blocker in _neighbours(new.values(), owner)[1]:
+        if ink._intersect((left, top, right, bottom), _mm(blocker, w, h)):
+            return False
     for layer in layers:
         spans = list(layer.ranges(left, right))
         if layer.filled and spans:

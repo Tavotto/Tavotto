@@ -167,6 +167,8 @@ class Panel:
     legacy: bool = False
     # 仅记录本轮确实收紧了间距的图例。退出横排时手动设定仍须保留。
     compact_legends: set = field(default_factory=set)
+    # 关掉了规范修正：标注和图例不做新的避让，只做排版本来就要做的那些。
+    keep_content: bool = False
 
 
 def _modern(pro_caps: frozenset[str] | None, solver: Callable | None) -> bool:
@@ -1078,7 +1080,7 @@ def _untangle_ticks(p: Panel, had: dict, *, spec: tuple[dict, dict] | None = Non
 def _clear_notes(p: Panel):
     """只试移数据锚定的普通标注。在同一张图上合并候选，重画一次验证全部改动。"""
     m = p.manifest or {}
-    hits, offsets = layoutink.inspect(m, (*p.base, *p.patches), plan=True)
+    hits, offsets = layoutink.inspect(m, (*p.base, *p.patches), plan=not p.keep_content)
     if not offsets or not (view := layoutframe.data_view(m)):
         return hits
     patches = p.patches + [
@@ -1256,7 +1258,8 @@ def _fix_legends(
             )
         }
     protected = {x.get("gid") for x in p.base if x.get("prop") in POS_PROPS}
-    issues = legend_issues(p.manifest, avoid_notes=not p.legacy)
+    finer = not (p.legacy or p.keep_content)
+    issues = legend_issues(p.manifest, avoid_notes=finer)
     for gid in sorted({b["legend"] for b in issues} | set(force) | hugging):
         before = p.manifest or {}
         custom = None
@@ -1264,9 +1267,7 @@ def _fix_legends(
         def clear(gid: str = gid) -> bool:
             return not any(
                 b["legend"] == gid
-                for b in legend_issues(
-                    p.manifest, avoid_notes=not p.legacy and gid not in protected
-                )
+                for b in legend_issues(p.manifest, avoid_notes=finer and gid not in protected)
             ) and (
                 _legend_inside_figure(p.manifest, gid, above_ok=grow)
                 and not (grow and _legend_hugs_title(p.manifest, gid))
@@ -1293,7 +1294,7 @@ def _fix_legends(
         if gid in force:
             cands = [force[gid], *cands]
         elif (
-            not p.legacy
+            finer
             and gid not in p.legend_cols
             and gid not in protected
             and (estimate := layoutink.legend_space(p.manifest or {}, gid, LEGEND_INSIDE))
@@ -1772,6 +1773,21 @@ def _spec_with_fonts(p: Panel, profile: dict, targets: dict, had: dict) -> None:
             and layoutfonts.applied(p.manifest or {}, targets)
             and not _fresh(_clashes(p.manifest), had)
         ):
+            return
+        # 图例放大后放不下，只退回图例那一项。整组丢掉的话，刻度和轴名要再点一次
+        # 才到位，同一页也对不齐。
+        legends = {
+            gid
+            for _, pair in fresh
+            for gid in targets
+            if gid.endswith(".legend") and any(str(k).startswith(gid) for k in pair)
+        }
+        kept = {
+            gid: size for gid, size in targets.items() if gid.removesuffix(".title") not in legends
+        }
+        if legends and kept:
+            p.patches = previous
+            _spec_with_fonts(p, profile, kept, had)
             return
     p.patches = previous
     _spec_fix(p, profile)
@@ -2392,6 +2408,7 @@ def _try_inside(
         equal_aspect=p.equal_aspect,
         initial_plots=p.initial_plots,
         legacy=p.legacy,
+        keep_content=p.keep_content,
         svg_path=p.svg_path,
     )
     if extra:
@@ -2797,6 +2814,7 @@ def _try_assembly(
             svg_path=p.svg_path,
             size_mm=list(p.size_mm),
             equal_aspect=p.equal_aspect,
+            keep_content=p.keep_content,
         )
     if not any(s.flow for s in sources.values()):
         return None
@@ -3059,6 +3077,7 @@ def plan(
     modern = _modern(pro_caps, solver)
     for p in panels:
         p.legacy = not modern
+        p.keep_content = not fix_spec
 
     def first_render(p: Panel) -> set[str]:
         phase_of[id(p)] = "b0"
@@ -4098,6 +4117,7 @@ def plan_figure(
             except prohost.ProUnavailable as exc:
                 raise QuickLayoutError("unavailable", exc.code) from None
         panel.legacy = not _modern(pro_caps, solver)
+        panel.keep_content = not fix_spec
     if not inside or panel.manifest is None:
         _render(panel, panel.patches)
     a = quicklayoutfig.analyze(panel.manifest or {})
