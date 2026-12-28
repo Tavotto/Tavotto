@@ -38,6 +38,11 @@ from . import assetimport as engine_assetimport
 
 LOG = logging.getLogger("tavotto")
 
+#: A chart draw ends with these when the drawing process was lost or did not answer in time.
+_WORKER_LOST = frozenset(
+    {"session_dead", "unknown_session", "worker_timeout", "svg_scaffold_timeout"}
+)
+
 
 @dataclasses.dataclass(frozen=True)
 class Host:
@@ -159,7 +164,10 @@ def redraw_failed(exc) -> bool:
     """The redraw used for checking broke down: retrying may work, the change is not at fault."""
     from ..rendercore.fonts import FontsUnavailable
     from ..rendercore.renderhost import RenderChildError
+    from . import pool
 
+    if isinstance(exc, pool.WorkerError):
+        return exc.code in _WORKER_LOST
     if isinstance(exc, RenderChildError):
         return exc.code in {
             "render_child_died",

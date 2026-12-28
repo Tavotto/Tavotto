@@ -13,7 +13,7 @@ from support.origin_http import (
     worksheet_tsv,
 )
 from tavotto import app as m
-from tavotto.engine import originsave, originsoftsave, originwrite, saveflow
+from tavotto.engine import originsave, originsoftsave, originwrite, pool, saveflow
 from tavotto.engine.opju import not_written
 from tavotto.rendercore.fonts import FontsUnavailable
 from tavotto.rendercore.renderhost import RenderChildError
@@ -466,8 +466,10 @@ def test_an_unmatched_older_panel_only_reports_what_the_user_changed(project, mo
         RenderChildError("render_child_died", "child closed its stdout"),
         RenderChildError("render_child_timeout", "no response"),
         MemoryError(),
+        pool.WorkerError("the worker stopped", code="session_dead"),
+        pool.WorkerError("no response", code="svg_scaffold_timeout"),
     ],
-    ids=["fonts", "child-died", "child-timeout", "memory"],
+    ids=["fonts", "child-died", "child-timeout", "memory", "worker-lost", "worker-timeout"],
 )
 def test_a_redraw_that_breaks_down_asks_to_retry(project, monkeypatch, broke):
     """核对用的重画自己出错，不许说成 Origin 不支持这项改动。"""

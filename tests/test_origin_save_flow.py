@@ -8,7 +8,7 @@ import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
 from tavotto import app as m
-from tavotto.engine import originchart, originsave, originsoftsave, saveflow
+from tavotto.engine import originchart, originsave, originsoftsave, pool, saveflow
 from tavotto.rendercore.fonts import FontsUnavailable
 from tavotto.rendercore.renderhost import RenderChildError
 from test_chart_native_api import project as _native_project
@@ -207,3 +207,34 @@ def test_a_breakdown_while_reading_a_left_out_page_is_tried_again(project, monke
 
     monkeypatch.setattr(originsave.OriginWriter, "read_stored", flaky)
     assert save() == expected
+
+
+def test_a_lost_chart_worker_during_a_trial_does_not_list_the_change(project, monkeypatch):
+    """Chart drawings fail with the worker's own error, not the render child's."""
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    edits = [
+        _patch("axes_0.lines_1", "color", "#985691"),
+        _patch("axes_0.fill_0", "hatch", "//"),
+    ]
+    body, _ = _shown(client, page, edits)
+
+    def save():
+        saveflow.PROMPTS.clear()
+        return _saved(client.post("/api/assets/origin-copy", json=body))
+
+    expected = save()
+    plan, broken = originsave._plan_origin_page, []
+
+    def flaky(host, request, project):
+        values = {(p["gid"], p["prop"]): p["value"] for p in request["patches"]}
+        recoloured = values.get(("axes_0.lines_1", "color")) == "#985691"
+        # The first trial that could keep the recolouring loses its worker.
+        if recoloured and values.get(("axes_0.fill_0", "hatch")) != "//" and not broken:
+            broken.append(True)
+            raise pool.WorkerError("the worker stopped", code="session_dead")
+        return plan(host, request, project)
+
+    monkeypatch.setattr(originsave, "_plan_origin_page", flaky)
+    assert save() == expected
+    assert broken
