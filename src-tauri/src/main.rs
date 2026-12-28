@@ -33,6 +33,7 @@ mod rescue;
 mod screen_ppi;
 mod shell_report;
 mod sidecar;
+mod update_delta;
 mod update_notes;
 mod update_package;
 mod update_source_memory;
@@ -2548,6 +2549,11 @@ async fn update_download(
             .ok()
             .map(|d| update_source_memory::path(&d)),
     );
+    if update_delta::ENABLED {
+        if let Some(place) = update_delta::Place::of_this_app(app.path().app_cache_dir().ok()) {
+            let _ = state.delta.set(place);
+        }
+    }
     app_update::run_download(
         &|| updater_builder(app),
         &endpoints,

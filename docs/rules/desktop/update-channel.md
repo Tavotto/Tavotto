@@ -64,4 +64,8 @@ order: 60
 - **差异包（ADR 0258，默认关闭、分期实施）**：`scripts/make_update_delta.py` 是唯一的生成处，产出后当场还原并与新树整棵比对，
   不一致就不产出。差异包只是省流量的捷径：客户端任何一步不对都静默改下整包，不许让它挡住更新。
   Windows 安装目录默认同时是用户数据目录，只许换 `sidecar\Tavotto` 与主程序，不许整个换安装目录。
-  看护：`tests/test_make_update_delta.py`。
+  客户端在 `src-tauri/src/update_delta.rs`，只接进后台下载（`app_update::fetch_delta`），手动下载与重新安装一律整包。
+  下载沿用 `fetch`（`Plan::delta`）：换来源、停滞、验签都是同一份代码；验签后核签名里的文件名，再核包内身份与逐文件 sha256。
+  差异包失败**不算来源的错**：不进 `attempts`、不触发镜像冷却、不计入 GitHub 连续失败。
+  开关 `TAVOTTO_DELTA_UPDATE` 是编译时常量，默认关；打开前须做完 ADR 0258 第八节并由维护者批准。
+  看护：`tests/test_make_update_delta.py`、`update_delta.rs` 单测、`app_update_flow_tests.rs` 差异包一节；两边共用样本 `src-tauri/testdata/delta/`。
