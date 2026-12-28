@@ -3760,7 +3760,8 @@ def analyte_layout(style: dict) -> tuple[float, float, float]:
     """分面比较图的 `(图宽 mm, 换行时字号最多退到多少 pt, 正文字号 pt)`。出图前的估计和脚本用同一份。
     下限是 7 pt；期刊自己规定了更高的下限就用它的。"""
     journal = style.get("max_width_mm") or style.get("font_range")
-    least = max(7.0, style["min_font_pt"]) if journal else 7.0
+    # 按期刊字号范围出图时 `min_font_pt` 是起始字号，真正能退到的下限在 `fit_floor_pt`
+    least = max(7.0, style.get("fit_floor_pt", style["min_font_pt"])) if journal else 7.0
     return style["width_double_mm"], min(style["font_pt"], least), style["font_pt"]
 
 

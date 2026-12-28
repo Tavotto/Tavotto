@@ -614,14 +614,14 @@ def test_all_zero_and_non_negative_panels_start_at_zero(tmp_path):
     assert len(zn["points"]) == 10 and not any(clip for _x, _y, clip in zn["points"])
 
 
-def _proposed(tmp_path, rows, width, code="points_mean", head=PLAIN):
+def _proposed(tmp_path, rows, width, code="points_mean", head=PLAIN, fonts=None):
     """走出图接口（带这个栏宽的期刊规范），返回 `code` 那张候选的脚本版面；不走分面比较 / 没给这张 = None。"""
     root = tmp_path / str(width)
     (root / "d").mkdir(parents=True)
     with (root / "d" / "t.csv").open("w", encoding="utf-8", newline="") as out:
         csv.writer(out, lineterminator="\n").writerows([head, *rows])
     spec = None  # 150 mm 是不带期刊规范时的双栏图宽
-    if width != 150:
+    if width != 150 or fonts:
         spec = dict(profiles.load(), widths_mm={"single": width, "double": width})
         spec.pop("page_columns", None)
     got = propose.propose(
@@ -632,6 +632,7 @@ def _proposed(tmp_path, rows, width, code="points_mean", head=PLAIN):
         render="lazy",
         understand=False,
         spec=spec,
+        font_range=fonts,
     )
     codes = [it["title_code"] for it in got.get("items", [])]
     if codes[:1] != ["points_mean"] or "analytes" not in got["items"][0].get("facts", {}):
@@ -714,3 +715,13 @@ def test_position_scatter_is_readable_or_not_offered(tmp_path, width, groups, pa
         return
     assert got["height"] <= 230.5 and got["side"] >= 25, got
     assert not got["outside"] and not got["overlap"], (got["outside"], got["overlap"])
+
+
+def test_journal_font_range_lets_names_shrink_to_its_lower_limit(tmp_path):
+    """期刊给了 7–10 pt：正文从 10 pt 起，名称放不下时可以退到 7 pt，不能因为 10 pt 放不下就不给分面比较。"""
+    panels = ("DIMBOA", "HMBOA")
+    rows = _table(tuple(f"Supplemented {i}" for i in range(6)), panels)
+    got = _proposed(tmp_path, rows, 150, fonts={"min_pt": 7, "max_pt": 10})
+    assert got, "7 pt 排得下，应当给分面比较"
+    assert got["height"] <= 230.5 and got["side"] >= 25 and 7 <= got["font"] < 10, got
+    assert not got["overlap"] and not got["outside"], (got["overlap"], got["outside"])
