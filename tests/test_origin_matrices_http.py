@@ -23,7 +23,7 @@ from support.origin_http import (
     worksheet_tsv,
 )
 from tavotto import app as m
-from tavotto.engine import opju, originchart, originwrite
+from tavotto.engine import opju, originchart, originsave, originwrite
 from test_chart_native_api import (
     NS,
     NUMBER,
@@ -187,7 +187,7 @@ def test_shared_origin_cell_refreshes_dependent_graph_pages_atomically(project, 
     def unavailable(*_):
         raise ValueError("sibling thumbnail unavailable")
 
-    monkeypatch.setattr(m, "_origin_page_thumbnail", unavailable)
+    monkeypatch.setattr(originsave, "_origin_page_thumbnail", unavailable)
     refused = client.post("/api/assets/origin-copy", json=body)
     # A thumbnail is a convenience: the edited records are saved without it.
     assert "not_saved" not in noted_origin_copy(refused)
@@ -538,10 +538,12 @@ def test_origin_colour_scale_edges_survive_palette_and_native_copy(
 def test_archived_origin_colour_scale_previews_geometry_before_native_save(project, monkeypatch):
     client, root = project
     original = (Path(__file__).parent / "fixtures/origin/originlab/ColormapLine.opju").read_bytes()
-    read = m._origin_render
+    read = originsave.origin_render
     with monkeypatch.context() as mp:
         mp.setattr(
-            m, "_origin_render", lambda *a, **kw: read(*a, **{**kw, "native_colorbar_style": False})
+            originsave,
+            "origin_render",
+            lambda *a, **kw: read(*a, **{**kw, "native_colorbar_style": False}),
         )
         asset = client.post("/api/assets/import?name=old.opju", data=original).get_json()
     panel = asset["imported_chart"]
