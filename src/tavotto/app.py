@@ -10698,7 +10698,51 @@ def _shown_index(worker, stem: str) -> int | None:
     return pyplot.index(stem) if stem in pyplot else None
 
 
-def _verify_edited_script(worker, stem: str, target: Path, adjusted, hot: dict, tmp_dir: Path):
+def _crop_source(worker, stem: str) -> tuple | None:
+    """定下这张图图幅的那次 savefig 写的显式裁切框（英寸）；`"tight"` / 没有裁切回 None。
+
+    修改后的脚本只把**这个**框换成界面上的那一页：同名的另一次存盘可能故意裁了别的区域。
+    """
+    for d in getattr(worker, "last_build_descriptors", None) or []:
+        if d.get("stem") == stem:
+            call = engine_figcapture.frame_call(d.get("savefig_calls"), d.get("original_artifact"))
+            box = (call or {}).get("bbox_inches")
+            return tuple(box) if isinstance(box, list) else None
+    return None
+
+
+class _DestinationsMoved(Exception):
+    """再跑一次，这张图存去了别处、文件名又分不出是哪一张：独立运行时认不出它（ADR 0171）。"""
+
+
+def _replayed_stem(worker, fresh, stem: str) -> str:
+    """干净重放里哪个 stem 是这张图。目的地带日期 / 时刻 / 编号时，两次运行的文件名不一样。"""
+    mine = (getattr(worker, "last_build_script_targets", None) or {}).get(stem) or {}
+    if not mine.get("own"):
+        return stem
+    seen = getattr(fresh, "last_build_script_targets", None) or {}
+    if not mine.get("others"):
+        # 只有这一张图存盘：名字变了也还是它
+        saved = [s for s, t in seen.items() if t.get("own")]  # 只显示、不存盘的图也有 stem
+        return saved[0] if stem not in seen and len(saved) == 1 else stem
+    again = set((seen.get(stem) or {}).get("own") or ())
+    # 目的地变了时还能认的只有别的图没用过的文件名（与写进脚本的那一块同一条）
+    unique = {Path(n).name for n in mine["own"]} - {Path(n).name for n in mine["others"]}
+    if not set(mine["own"]) & again and not unique & {Path(n).name for n in again}:
+        raise _DestinationsMoved
+    return stem
+
+
+def _verify_edited_script(
+    worker,
+    stem: str,
+    target: Path,
+    adjusted,
+    hot: dict,
+    tmp_dir: Path,
+    attempt: str = "isolate",
+    hot_png: Path | None = None,
+):
     """修改后的脚本 + 没写进去的调整，从零重放一遍，必须等于用户看到的图（ADR 0171）。
 
     与写回同一把尺：`_compare_manifests`（几何）+ `_replay_pixel_diff`（像素）。脚本字节留在导出的临时目录，
@@ -10706,7 +10750,7 @@ def _verify_edited_script(worker, stem: str, target: Path, adjusted, hot: dict, 
     回分歧清单（空 = 过了）。
     """
     script_path = Path(worker.figures_dir) / worker.script_name
-    roots = engine_writetripwire.isolate_entries(tmp_dir / "isolate", [str(script_path)])
+    roots = engine_writetripwire.isolate_entries(tmp_dir / attempt, [str(script_path)])
     key = engine_execspec.write_roots_key(roots)
     with engine_shadowscript.shadow(worker.figures_dir, worker.script_name, target, key):
         fresh = engine_pool.one_shot(
@@ -10719,21 +10763,23 @@ def _verify_edited_script(worker, stem: str, target: Path, adjusted, hot: dict, 
             write_roots=roots,
         )
         try:
-            resp = fresh.override(stem, adjusted.residual)
+            fresh.ensure_built()
+            fresh_stem = _replayed_stem(worker, fresh, stem)
+            resp = fresh.override(fresh_stem, adjusted.residual)
             warnings = [
                 {"gid": "", "field": "warning", "hot": "", "fresh": str(w)}
                 for w in resp.get("warnings") or []
             ]
             man_fresh = json.loads(
-                Path(engine_figcapture.usable_preview_path(fresh.out_dir, stem, ".json")).read_text(
-                    encoding="utf-8"
-                )
+                Path(
+                    engine_figcapture.usable_preview_path(fresh.out_dir, fresh_stem, ".json")
+                ).read_text(encoding="utf-8")
             )
             diffs = _compare_manifests(
                 _alias_baked_copies(hot, man_fresh, getattr(adjusted, "copies", ())), man_fresh
             )[0]
             if not diffs:
-                pixel_diff, state = _replay_pixel_diff(worker, fresh, stem)
+                pixel_diff, state = _replay_pixel_diff(worker, fresh, stem, fresh_stem, hot_png)
                 if pixel_diff is not None:
                     diffs.append(pixel_diff)
                 elif state != "ok":
@@ -10780,33 +10826,84 @@ def _produce_edited_script(job, tmp_dir: Path):
     try:
         data = script_path.read_bytes()
         job.check_cancelled()
-        # 热态必须正是这组 patches，manifest 才是用户看到的那张图
-        worker.override(stem, patches)
-        if getattr(worker, "script_sha1", "") != hashlib.sha1(data).hexdigest():
-            return fail("script_export_script_changed")
-        shown_index = _shown_index(worker, stem)
-        if shown_index is not None and not re.search(rb"\bshow\s*\(", data):
-            # 既不保存也不显示：脚本在终端里什么都不产出，修改没有生效的时机
-            return fail("script_export_no_savefig")
-        hot = _hot_manifest(worker, stem, patches)
-        if hot is None:
-            return fail("script_export_run_failed")
-        adjusted = engine_scriptadjust.build(
-            data,
-            stem,
-            patches,
-            hot,
-            version=engine_updater.current_version(),
-            shown_index=shown_index,
-        )
+        # 热会话上要用的东西一次取齐：后面的干净重放要跑很久，期间热会话空着，项目刷新等会把它收掉
+        for retry in (False, True):
+            try:
+                # 热态必须正是这组 patches，manifest 才是用户看到的那张图
+                worker.override(stem, patches)
+                if getattr(worker, "script_sha1", "") != hashlib.sha1(data).hexdigest():
+                    return fail("script_export_script_changed")
+                shown_index = _shown_index(worker, stem)
+                if shown_index is not None and not re.search(rb"\bshow\s*\(", data):
+                    # 既不保存也不显示：脚本在终端里什么都不产出，修改没有生效的时机
+                    return fail("script_export_no_savefig")
+                hot = _hot_manifest(worker, stem, patches)
+                if hot is None:
+                    return fail("script_export_run_failed")
+                hot_png = tmp_dir / "edited-script-hot.png"
+                shutil.copyfile(worker.render_png(stem, REPLAY_PIXEL_WIDTH), hot_png)
+                if not getattr(worker, "built", True):
+                    # 画到一半会话被透明重开，这张不是用户看到的那张
+                    return fail("script_export_run_failed")
+                break
+            except engine_pool.WorkerError:
+                if retry or not engine_pool.was_retired(worker):
+                    raise
+                worker, stem = _edited_script_worker(src.figure_id)
+
+        targets = (getattr(worker, "last_build_script_targets", None) or {}).get(stem) or {
+            "own": [],
+            "others": [],
+        }
+
+        def build(manifest: dict):
+            return engine_scriptadjust.build(
+                data,
+                stem,
+                patches,
+                manifest,
+                version=engine_updater.current_version(),
+                shown_index=shown_index,
+                source_stem=script_path.stem,
+                targets=targets,
+                crop_source=_crop_source(worker, stem),
+                pdf_dpi=(
+                    job.request.ppi or engine_exportreq.PPI_DEFAULT
+                    if engine_exportreq.FORMAT_PDF in job.request.formats
+                    else None
+                ),
+            )
+
         target = tmp_dir / "edited-script.py"
-        target.write_bytes(adjusted.data)
-        job.check_cancelled()
-        if adjusted.written:
-            diffs = _verify_edited_script(worker, stem, target, adjusted, hot, tmp_dir)
-            if diffs:
-                LOG.warning("修改后的脚本没过验证: %s %s", stem, diffs[:REPLAY_DIFF_LIMIT])
-                return fail("script_export_diverged")
+
+        def verify(candidate, attempt: str) -> list:
+            target.write_bytes(candidate.data)
+            job.check_cancelled()
+            if not candidate.written:
+                return []
+            return _verify_edited_script(
+                worker, stem, target, candidate, hot, tmp_dir, attempt, hot_png
+            )
+
+        adjusted = build(hot)
+        try:
+            diffs = verify(adjusted, "isolate")
+        except _DestinationsMoved:
+            # 整份列为未写入（导出摘要里照常列出），脚本交原样：不猜哪张图是它
+            targets = {"own": [], "others": targets["others"]}
+            adjusted = build(hot)
+            diffs = verify(adjusted, "isolate-unbound")
+        if diffs and "script_layout" in hot and adjusted.written:
+            # 整套排版是先于第一次绘制落下的，有些图（`axis("equal")` 这类改数据范围的）结果随绘制历史走。
+            # 写出排版过不了验证时退回「排版留在项目里」那一版，不能因此连脚本都不交（ADR 0171）
+            LOG.warning(
+                "修改后的脚本带排版没过验证，改为不写排版: %s %s", stem, diffs[:REPLAY_DIFF_LIMIT]
+            )
+            adjusted = build({k: v for k, v in hot.items() if k != "script_layout"})
+            diffs = verify(adjusted, "isolate-without-layout")
+        if diffs:
+            LOG.warning("修改后的脚本没过验证: %s %s", stem, diffs[:REPLAY_DIFF_LIMIT])
+            return fail("script_export_diverged")
     except engine_scriptadjust.ScriptAdjustError as exc:
         return fail(exc.code)
     except engine_pool.WorkerError as exc:
@@ -13014,7 +13111,7 @@ def close_project(pid: str, wait: bool = False) -> bool:
             engine_watch.stop(str(ctx.path))
     if ctx is None:
         return False
-    engine_projectreplica.drop_idle(ctx.path)
+    engine_projectreplica.drop_idle(ctx.path, wait=wait)
     engine_projectroot.forget(ctx.path)
     # 导入即扫描：取消在跑的扫描并忘掉它的账（只此一件——没有执行 / 安装归它所有）
     engine_projscan.SCANS.drop(pid)
@@ -23953,7 +24050,9 @@ def _alias_baked_copies(hot: dict, fresh: dict, copies) -> dict:
     }
 
 
-def _replay_pixel_diff(worker, fresh, stem: str) -> dict | None:
+def _replay_pixel_diff(
+    worker, fresh, stem: str, fresh_stem: str | None = None, hot_png: Path | None = None
+) -> dict | None:
     """写回像素门：热态当前的样子 vs 干净重放，逐像素比对（issue #81）。
 
     `_compare_manifests` 只量几何——颜色 / 线型 / 字体样式 / 透明度 / hatch /
@@ -23981,12 +24080,14 @@ def _replay_pixel_diff(worker, fresh, stem: str) -> dict | None:
     不再是「用户所见」的热态基准，本次像素比对**作废但如实报告**。误报一次
     分歧，用户学到的就是「这个提示可以无视」。
     """
-    hot_png = Path(worker.render_png(stem, REPLAY_PIXEL_WIDTH))
-    if not getattr(worker, "built", True):
+    # `hot_png`：调用方在热会话还在手时已经画好的那张（重放要跑很久，期间热会话可能被收掉）
+    rendered_earlier = hot_png is not None
+    hot_png = hot_png or Path(worker.render_png(stem, REPLAY_PIXEL_WIDTH))
+    if not rendered_earlier and not getattr(worker, "built", True):
         # 透明重开把 built 置回了 False（且不重放 patches）：探针画的是原样
         LOG.warning("写回像素门：热会话在探针中途被重开，本次像素比对作废: %s", stem)
         return None, "hot_rebuilt"
-    fresh_png = Path(fresh.render_png(stem, REPLAY_PIXEL_WIDTH))
+    fresh_png = Path(fresh.render_png(fresh_stem or stem, REPLAY_PIXEL_WIDTH))
     if hot_png.read_bytes() == fresh_png.read_bytes():
         return None, "ok"
     metrics = pdfbackend.compare_png(hot_png, fresh_png)

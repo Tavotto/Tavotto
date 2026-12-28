@@ -359,6 +359,7 @@ def _post(client, canvas, scope=None, **kw):
     )
 
 
+@pytest.mark.no_project_copy  # 考的是磁盘上不多东西；副本是另一回事
 def test_plan_runs_the_model_and_writes_nothing(env, monkeypatch):
     _m, client, proj, model, tmp = env
     monkeypatch.chdir(tmp)

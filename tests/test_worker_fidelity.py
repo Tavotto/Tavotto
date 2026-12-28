@@ -132,6 +132,7 @@ def no_overlay(monkeypatch):
     monkeypatch.setenv("TAVOTTO_SAFE_OVERLAY", "0")
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.usefixtures("no_overlay")
 @pytest.mark.parametrize(
@@ -221,6 +222,7 @@ SUSPECT = {
 }
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.parametrize(
     ("name", "mode"),
@@ -287,6 +289,7 @@ def test_a_script_without_any_figure_still_reports_its_fidelity(figs):
     assert rcpt.fidelity["level"] == "none_observed"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.usefixtures("no_overlay")
 def test_a_failed_build_leaves_a_closed_set_record_without_paths_or_argv(figs):
@@ -946,6 +949,7 @@ def test_a_rename_failure_needs_a_usable_destination_to_be_blamed_on_the_guard(
     assert os.path.isdir("sub")
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_real_rename_into_a_missing_directory_keeps_its_script_error(figs):
     e = _deviated(
@@ -961,6 +965,7 @@ def test_a_real_rename_into_a_missing_directory_keeps_its_script_error(figs):
 
 
 # ---- Codex #1024 r4268068602：被拦截的保存本身在真实语义下就会失败 → 后续失败不算守卫的 ----
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.usefixtures("no_overlay")
 @pytest.mark.parametrize(

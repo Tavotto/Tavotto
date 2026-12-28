@@ -1202,6 +1202,7 @@ def test_a_globbed_data_folder_that_moved_is_fixed_by_pointing_at_the_new_folder
 
 
 @needs_worker
+@pytest.mark.no_project_copy
 def test_a_sandboxed_relative_check_then_raise_stays_a_script_error(figs):
     """沙盒 cwd 下相对路径 exists 落空再自己 raise：数据就在脚本目录里时出口是「在脚本目录里运行」，不改判缺数据。"""
     (figs / "fig.py").write_text(
@@ -2331,6 +2332,7 @@ def test_canonically_equal_sources_replace_each_other(tmp_path):
     assert [r["from"] for r in inputremap.rules_for(root)] == ["c:/Users/a/"]
 
 
+@pytest.mark.no_project_copy
 def test_all_three_spawn_paths_take_the_rules_from_one_place(monkeypatch, tmp_path):
     box = {}
 

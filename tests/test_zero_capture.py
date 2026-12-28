@@ -47,6 +47,7 @@ def figs(tmp_path):
     workdir.forget(root)
 
 
+@pytest.mark.no_project_copy
 def test_zero_figures_report_the_script_output_not_unknown_stem(figs):
     worker, resp = engine_pool.build("run_all.py", str(figs), "__main__")
     assert resp.get("stems") == {}, (
@@ -61,6 +62,7 @@ def test_zero_figures_report_the_script_output_not_unknown_stem(figs):
     assert err.value.script_name == "run_all.py"
 
 
+@pytest.mark.no_project_copy
 def test_the_second_generation_does_not_show_the_first_generations_output(figs):
     """日志目录跨代复用、append 模式：重建 worker 之后尾部只有这一代的输出。"""
     engine_pool.build("run_all.py", str(figs), "__main__")
