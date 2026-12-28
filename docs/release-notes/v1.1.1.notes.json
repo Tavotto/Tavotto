@@ -1,0 +1,441 @@
+{
+  "schema": 1,
+  "version": "1.1.1",
+  "date": "2026-12-29",
+  "intro": {
+    "en": "Tavotto 1.1.1 opens more scripts for editing, reads complex tables more reliably and fixes several export problems. Please read the notes on upgrading first: scripts now run in a temporary copy of your project, and the feature list on the Pro page is downloaded from the website.",
+    "zh-CN": "Tavotto 1.1.1 能打开并编辑更多脚本，读取复杂表格更可靠，并修复了几处导出问题。升级前请先阅读「升级前须知」：脚本改为在项目的临时副本中运行，Pro 页的功能列表改为从官网获取。"
+  },
+  "highlights": [
+    "run-in-project-copy",
+    "data-figure-worksheets",
+    "first-figures-guidance",
+    "png-colorbar-editable"
+  ],
+  "items": [
+    {
+      "id": "online-pro-list",
+      "level": "breaking",
+      "area": "pro",
+      "title": {
+        "en": "The Pro page now fetches its feature list from the website",
+        "zh-CN": "Pro 页会从官网获取最新的功能列表"
+      },
+      "body": {
+        "en": "Opening the Pro page downloads the current list of Pro features from the Tavotto website, at most once a day. The request carries no account, license, device or project information. Set `TAVOTTO_NO_ONLINE_CONTENT=1` to turn it off.",
+        "zh-CN": "打开 Pro 页时，Tavotto 会从官网下载最新的 Pro 功能列表，一天最多一次。请求不含账户、授权、设备或项目信息。设置 `TAVOTTO_NO_ONLINE_CONTENT=1` 可关闭。"
+      }
+    },
+    {
+      "id": "run-in-project-copy",
+      "level": "breaking",
+      "area": "platform",
+      "title": {
+        "en": "Scripts that read back, rename or replace their own files now open as editable figures",
+        "zh-CN": "会读回、改名或替换自己文件的脚本，现在也能打开并编辑"
+      },
+      "body": {
+        "en": "Tavotto now runs scripts in a temporary copy of your project. Data files a script writes are placed back in your project when it finishes. If you changed the same file in the meantime, your version is kept and the script's version is saved next to it with \"_script\" in the name. An existing file is backed up before it is replaced.\n\nFigures the script saves are not written to the project, including for scripts that Tavotto previously ran directly with your own Python; use Export when you need image files. Projects larger than 2 GB or with more than 50,000 files run as before.",
+        "zh-CN": "Tavotto 现在在项目的临时副本中运行脚本。脚本写出的数据文件会在运行结束后放回您的项目；如果您同时改了同一个文件，会保留您的版本，脚本的版本另存在旁边，文件名带有「_script」。替换已有文件之前会先备份。\n\n脚本保存的图片不会写入项目，包括以前直接用您自己的 Python 运行的脚本；需要图片时请使用导出。超过 2 GB 或 5 万个文件的项目，仍按原来的方式运行。"
+      }
+    },
+    {
+      "id": "confirm-with-sketches",
+      "level": "improvement",
+      "area": "data-figure",
+      "title": {
+        "en": "Confirm error bars and pairing from small sketches",
+        "zh-CN": "误差棒与配对测量可对照小图确认"
+      },
+      "body": {
+        "en": "When a chart made from your data needs you to confirm what the error bars mean, or whether measurements are paired or repeated, the choices are now shown as small sketches with short names.",
+        "zh-CN": "用数据出图时，如需确认误差棒的含义、是否为配对或重复测量，各选项现在配有示意小图和简短名称，便于辨认。"
+      }
+    },
+    {
+      "id": "data-figure-matched-readings",
+      "level": "improvement",
+      "area": "data-figure",
+      "title": {
+        "en": "Suggested charts keep each group of readings together",
+        "zh-CN": "备选图保留各组数据的对应关系"
+      },
+      "body": {
+        "en": "When a table holds several scans, sets of replicates or numbered coordinate columns, each group keeps its own coordinates, conditions and error values, and measurements with incompatible units appear separately. When a table reports several sources of uncertainty, you can switch between them. If an effect size conflicts with its interval, Tavotto asks you to check the table.",
+        "zh-CN": "一张表里有多次扫描、多组重复测量或按编号配对的坐标列时，各组读数沿用自己的坐标、条件和误差，量纲不同的指标分开展示。同时报告了几种误差来源时，可以切换查看。效应量和区间出现矛盾时，会提示核对原表。"
+      }
+    },
+    {
+      "id": "data-figure-worksheets",
+      "level": "improvement",
+      "area": "data-figure",
+      "title": {
+        "en": "Worksheets with complex layouts are read more reliably",
+        "zh-CN": "更好地读取版面复杂的工作表"
+      },
+      "body": {
+        "en": "When a sheet holds several experiments side by side, you can select one block at a time, and the chart keeps its title, units and sample names. When a separate statistical summary sits next to the raw observations, the observations are plotted by default and test results are not counted as samples.",
+        "zh-CN": "一页并排放了多组实验时，您可以分块选取，图中保留各自的标题、单位和样品名。旁边另有统计汇总表时，默认用原始观测出图，不把检验结果算进样本。"
+      }
+    },
+    {
+      "id": "tall-heatmaps",
+      "level": "improvement",
+      "area": "data-figure",
+      "title": {
+        "en": "View more rows in a single heatmap",
+        "zh-CN": "在同一张热图中查看更多行"
+      },
+      "body": {
+        "en": "Heatmaps now support up to 200 rows and 40 columns. Taller matrices keep every cell and space out tick labels when necessary. For measurements with a large common baseline, cell labels can show extra decimal places to make differences visible.",
+        "zh-CN": "热图现在最多支持 200 行、40 列。较高的矩阵会按需间隔显示刻度标签，所有格子都保留。数值很大而差异较小时，格内标注可多保留几位小数，便于比较。"
+      }
+    },
+    {
+      "id": "png-colorbar-editable",
+      "level": "improvement",
+      "area": "canvas",
+      "title": {
+        "en": "PNG figures with a colorbar can be edited",
+        "zh-CN": "带色条的 PNG 图可以编辑图内元素"
+      },
+      "body": {
+        "en": "PNG figures that a script in your project draws and saves with Matplotlib's standard linear colorbar, such as heatmaps and scatter plots colored by value, can now be opened for editing. Figures saved with `bbox_inches='tight'` or drawn with constrained_layout, and logarithmic or discrete color scales, contour plots and hexagonal binning, are not supported yet.",
+        "zh-CN": "您项目中的脚本用 Matplotlib 标准线性色条绘制并保存的 PNG 图，例如热图和按数值着色的散点图，现在可以打开编辑。保存时使用了 `bbox_inches='tight'` 或 constrained_layout 的图，以及对数或分段色阶、等高线、六边形分箱等画法暂不支持。"
+      }
+    },
+    {
+      "id": "preview-svg-png-encode-cache",
+      "level": "improvement",
+      "area": "canvas",
+      "title": {
+        "en": "Smoother editing of heatmaps and figures with many points",
+        "zh-CN": "编辑热图和含大量数据点的图更流畅"
+      },
+      "body": {
+        "en": "When you repeatedly change the text, colors or layout of these figures, image parts that have not changed are no longer processed again, so the preview updates faster. Exported files are unchanged.",
+        "zh-CN": "反复修改这类图的文字、颜色或布局时，没有变化的图像部分不再重新处理，预览更新更快。导出结果不变。"
+      }
+    },
+    {
+      "id": "quick-layout-axis-text",
+      "level": "improvement",
+      "area": "pro",
+      "title": {
+        "en": "Match axis text sizes when combining scripts",
+        "zh-CN": "合并多份脚本时协调坐标字号"
+      },
+      "body": {
+        "en": "When combining scripts with very different font sizes, “Match axis text sizes” can reduce oversized tick and axis labels. It never enlarges text, and leaves figures whose font sizes you set yourself unchanged. It is on by default with specification fixes. Turn it off in the layout menu to keep separate size choices.",
+        "zh-CN": "不同脚本的坐标字号相差很大时，可用「协调多图坐标轴字号」缩小过大的刻度文字和轴标题；只缩小、不放大，您手动改过字号的图保持原样。此项随规范修正默认开启，可在排版菜单中单独关闭。"
+      }
+    },
+    {
+      "id": "quick-layout-messages",
+      "level": "improvement",
+      "area": "pro",
+      "title": {
+        "en": "Auto layout says what to do next",
+        "zh-CN": "一键排版的提示说得更清楚"
+      },
+      "body": {
+        "en": "When the canvas follows its contents and the resulting figure is taller than the recommended height, the message now lists the actual height and the recommended maximum. When a particular figure cannot be arranged, you can select it directly from the message.",
+        "zh-CN": "让画布随内容调整时，若排出的图高超过建议值，提示里会列出实际图高和建议上限。某张图排不开时，可以从提示中直接查看该图。"
+      }
+    },
+    {
+      "id": "quick-layout-script-labels",
+      "level": "improvement",
+      "area": "pro",
+      "title": {
+        "en": "Keep panel letters in titles when arranging a figure",
+        "zh-CN": "组图时保留脚本标题里的序号"
+      },
+      "body": {
+        "en": "Auto layout recognizes complete sequences of subplot titles such as “(a) Signal” and “(b) Response”. The titles move with their axes and no second set of letters is added. When you export the edited Python script, the new letters can be written back as well.\n\nIf a figure does not fit a single column or the current page width, you can choose the next wider width in the publication profile from the message. The button shows the width. It applies to this layout only and can be undone in one step.",
+        "zh-CN": "一键排版能认出「(a) 信号」「(b) 响应」这类成套的子图标题，标题随坐标轴移动，不再重复加序号。导出改过的 Python 脚本时，新序号也能写回去。\n\n单栏或当前页宽放不下时，可以在提示中选择规范里更宽的一档，按钮会写明宽度，只对这次排版生效，一次撤销即可恢复。"
+      }
+    },
+    {
+      "id": "first-figures-guidance",
+      "level": "improvement",
+      "area": "getting-started",
+      "title": {
+        "en": "Clearer steps when adding your first figures to the canvas",
+        "zh-CN": "首次添加图时的指引更清楚"
+      },
+      "body": {
+        "en": "- You can click a single script card in the empty canvas to run that script and add just that figure. The other figures not shown can be opened from “See the other N ›”, and the text above the cards says that these figures are made by running their scripts.\n- While figures are being generated, running cards show a spinner and the notification says that they go on the canvas when ready. If only one figure needs your attention, the notification also says why.\n- The empty canvas in the Data view now tells you that figures and plotting scripts are in Assets. If you switch back to a canvas while the data figure is still a preview, you are reminded to create the editable figure first.\n- When a script is missing a library, the message now says so directly and asks you to check the name before installing. Nothing is installed until you confirm.",
+        "zh-CN": "- 在空画布上单击某一张脚本卡片，即可运行该脚本并只添加这一张图；未列出的图可从「查看另外 N 张 ›」打开，卡片上方的说明也写明了这些图需运行脚本生成。\n- 生成过程中，正在运行的卡片会显示转圈，提示会告诉您完成后图将自动添加到画布；当只有一张图需要处理时，提示中会一并写明原因。\n- 在「数据」中，空画布会告诉您图与绘图脚本在「素材」中。数据页的图仍为预览时，如果您切回画布，会提醒您先创建可编辑图。\n- 脚本缺少库时，提示会直接说明缺少哪个库，核对名称后即可安装；仍需经您确认后才会安装。"
+      }
+    },
+    {
+      "id": "drawing-illustration",
+      "level": "improvement",
+      "area": "assistant",
+      "title": {
+        "en": "Draw complex mechanisms with editable details and a calmer look",
+        "zh-CN": "一次请求绘制带局部剖面和放大细节的机理图"
+      },
+      "body": {
+        "en": "A single drawing request can now include a full view, cutaways and magnified details. If the drawing is too large for one reply, the desktop assistant can ask your connected model to complete the named parts together in one additional reply. You review the assembled drawing before applying it.\n\nNew drawings are composed for clear hierarchy, a coherent palette and tidy linework, with soft shading where it conveys material, volume or concentration. Harsh colours the model picks on its own are toned down. Colours you name, colours already on the page and colours with a scientific meaning are kept, and later edits use exactly the colour you ask for.",
+        "zh-CN": "一次描述可以包含总图、剖面和局部放大。复杂图一轮画不完时，桌面助手可向您连接的模型多请求一次，在原位补齐各个命名部件。您可以先查看整张图，再决定是否应用。\n\n新画的图讲究主次分明、配色协调、线条干净，需要表现材质、体积或浓度时使用柔和的明暗。模型自行挑选的刺眼颜色会适度收低；您点名的颜色、页面上已有的颜色和有学科含义的颜色照原样保留，之后的修改按您给的颜色写入。"
+      }
+    },
+    {
+      "id": "script-export-layout",
+      "level": "improvement",
+      "area": "export",
+      "title": {
+        "en": "Keep the subplot layout when rerunning an edited Python script",
+        "zh-CN": "运行导出的 Python 脚本时保留子图排版"
+      },
+      "body": {
+        "en": "When you export a single figure, its size and subplot positions can be written together into the edited Python script. The export summary lists any changes that still need the project.",
+        "zh-CN": "单独导出一张图时，可以把图幅和子图位置一起写进修改后的 Python 脚本。仍需在项目里保留的改动会列在导出摘要中。"
+      }
+    },
+    {
+      "id": "element-tree-series-colors",
+      "level": "improvement",
+      "area": "interface",
+      "title": {
+        "en": "The element list shows each series as it looks in the figure",
+        "zh-CN": "图内元素列表直接显示各系列的颜色与线型"
+      },
+      "body": {
+        "en": "Lines, scatters, bars and fills in the element list now start with their own color, line style and marker, so you can find a series without clicking through the rows. When several objects are selected, \"Align to\" is now three icons, and the tip pointing at the floating bar no longer appears.",
+        "zh-CN": "图内元素列表中的曲线、散点、柱形与填充，行首现在显示各自在图里的颜色、线型和标记，不必逐行点开查找。多选对象时，「对齐到」改为三枚图标，也不再弹出关于浮动栏的提示。"
+      }
+    },
+    {
+      "id": "agreement-lines-owner-units",
+      "level": "fix",
+      "area": "data-figure",
+      "title": {
+        "en": "Bland–Altman plots no longer attach a bias or limits that belong elsewhere",
+        "zh-CN": "Bland-Altman 图不再画上单位或分组不符的偏倚与一致性界限"
+      },
+      "body": {
+        "en": "When the bias and limits of agreement were in a different unit from the differences (V against mV), or were labelled for another group, the lines were still drawn on the plot at the wrong height. These lines are now drawn only when their unit and group match the differences. Otherwise the plot shows the points alone.",
+        "zh-CN": "偏倚和一致性界限的单位与差值不同（例如 V 与 mV），或标明属于另一组时，此前仍会画在图上，位置有误。现在只有单位和分组都与差值一致时才画这三条线，否则只画数据点。"
+      }
+    },
+    {
+      "id": "data-figure-facet-legend-title",
+      "level": "fix",
+      "area": "data-figure",
+      "title": {
+        "en": "Legends no longer cover panel titles",
+        "zh-CN": "分格图的图例不再压住子图标题"
+      },
+      "body": {
+        "en": "In figures split into panels, a legend placed above the plot could overlap the panel title. It now\nsits above the title.",
+        "zh-CN": "一张图分成多格时，放在上方的图例可能压住子图标题。现在图例会排在标题上方。"
+      }
+    },
+    {
+      "id": "data-figure-record-attribute-x",
+      "level": "fix",
+      "area": "data-figure",
+      "title": {
+        "en": "Positions and per-record counts are no longer picked as the horizontal axis",
+        "zh-CN": "摆放位置和逐条计数不再默认当作横轴"
+      },
+      "body": {
+        "en": "For some tables, the first figure used a plate position or a count such as number of pregnancies as\nthe horizontal axis. These columns are no longer chosen by default; you can still select them.",
+        "zh-CN": "部分数据表的首张图会把孔板位置，或孕次一类逐条记录的计数当作横轴。现在默认不再选用这些列，您仍可在下拉列表中自行选择。"
+      }
+    },
+    {
+      "id": "sem-instrument-columns",
+      "level": "fix",
+      "area": "data-figure",
+      "title": {
+        "en": "SEM measurements are no longer drawn as error bars",
+        "zh-CN": "扫描电镜的读数不再被画成误差棒"
+      },
+      "body": {
+        "en": "When a table lists columns such as `depth` and `SEM depth`, the electron microscopy readings could be drawn as error bars. They are now plotted as measurements by default. If the column is a standard error, choose the “SEM as standard error” suggestion.",
+        "zh-CN": "表中同时有「膜厚」与「SEM 膜厚」这类列时，扫描电镜的读数可能被画成误差棒。现在默认按测量值绘制；如果这一列是标准误，选择「SEM 为标准误」的备选图即可。"
+      }
+    },
+    {
+      "id": "source-backed-review-dialog-interruption",
+      "level": "fix",
+      "area": "canvas",
+      "title": {
+        "en": "Open dialogs are no longer interrupted",
+        "zh-CN": "正在使用的对话框不再被打断"
+      },
+      "body": {
+        "en": "While you are exporting or changing settings, a figure check that finishes in the background no longer opens its window on top of the current dialog.",
+        "zh-CN": "您正在导出或调整设置时，后台完成的图片核对不会再弹出窗口盖住当前对话框。"
+      }
+    },
+    {
+      "id": "zero-width-dashed-line",
+      "level": "fix",
+      "area": "canvas",
+      "title": {
+        "en": "A dashed style on a zero-width line no longer breaks the figure",
+        "zh-CN": "线宽为 0 的线条改成虚线后，整张图不再报错"
+      },
+      "body": {
+        "en": "With matplotlib 3.10 or earlier, choosing a dashed, dash-dot or dotted style for a line or shape outline whose width is 0 (for example a markers-only series) made both the preview and the export of the whole figure fail. The figure now renders, the chosen style is kept, and it appears once the width is raised above 0.",
+        "zh-CN": "使用 matplotlib 3.10 及更早版本时，给线宽为 0 的曲线或色块边框（例如只画数据点的系列）选择虚线、点划线或点线，整张图的预览和导出都会失败。现在图能正常画出，所选线型保留，线宽调到 0 以上时即显示出来。"
+      }
+    },
+    {
+      "id": "r-write-styles-multibyte",
+      "level": "fix",
+      "area": "r",
+      "title": {
+        "en": "Write styles to R scripts that end with Chinese text",
+        "zh-CN": "图形代码末行含中文时，也能将样式写入 R 脚本"
+      },
+      "body": {
+        "en": "“Write styles to the R script” no longer refuses a script whose plot assignment ends on a line containing Chinese, full-width punctuation or emoji, such as an axis title. A trailing semicolon on that line is accepted too.",
+        "zh-CN": "绘图赋值语句的最后一行含中文、全角标点或表情符号（例如中文轴标题）时，「将样式写入 R 脚本」不再被拒绝。该行末尾有单独的分号时也可以写入。"
+      }
+    },
+    {
+      "id": "eps-after-reopen",
+      "level": "fix",
+      "area": "export",
+      "title": {
+        "en": "EPS export works again right after reopening a project",
+        "zh-CN": "重新打开项目后可以直接导出 EPS"
+      },
+      "body": {
+        "en": "Figures that you had edited and saved can be exported to EPS after restarting the app without opening each one first. Tavotto runs the figure's script again for the export and only writes the EPS when the result matches the saved figure.",
+        "zh-CN": "改过并保存的图，重启软件后无需逐张打开即可导出 EPS。导出时 Tavotto 会重新运行图的脚本，结果与保存的图一致才写出 EPS。"
+      }
+    },
+    {
+      "id": "export-replay-linger",
+      "level": "fix",
+      "area": "export",
+      "title": {
+        "en": "Exporting several figures of one script one by one runs it once",
+        "zh-CN": "逐张导出同一脚本的多张图时只运行一次脚本"
+      },
+      "body": {
+        "en": "When an export has to run a script again (for example right after reopening a project), figures from\nthe same script that are exported one after another now share that run instead of running the script\nonce per figure. On Windows, projects whose scripts run in their own folder still run the script for\neach figure, so that the folder can be renamed right after an export.",
+        "zh-CN": "导出需要重新运行脚本时（例如刚重新打开项目），接连单独导出的同一脚本的图现在共用这一次运行，不再每张各运行一遍。Windows 上在脚本所在文件夹中运行的项目仍逐张运行，以便导出后可以立即重命名文件夹。"
+      }
+    },
+    {
+      "id": "export-svg-evicted-figure",
+      "level": "fix",
+      "area": "export",
+      "title": {
+        "en": "Selecting SVG no longer fails the PDF and PNG of some figures",
+        "zh-CN": "勾选 SVG 不再导致部分图的 PDF 和 PNG 一起导出失败"
+      },
+      "body": {
+        "en": "In projects with many scripts, exporting with SVG selected could fail some figures entirely, including their PDF and PNG. They are now exported in every selected format. If an SVG still cannot be produced, only the SVG is reported as failed.",
+        "zh-CN": "项目中脚本较多时，勾选 SVG 导出可能出现部分图整张失败，PDF 和 PNG 也没有生成。现在这些图按所选格式正常导出；确实无法生成 SVG 时，只有 SVG 一项报告失败。"
+      }
+    },
+    {
+      "id": "runtime-snapshot-after-lru-respawn",
+      "level": "fix",
+      "area": "export",
+      "title": {
+        "en": "Figures shown with `plt.show()` keep their SVG export",
+        "zh-CN": "`plt.show()` 显示的图可以继续导出 SVG"
+      },
+      "body": {
+        "en": "In projects with many scripts, figures shown with `plt.show()` could lose the ability to export SVG after the layout was saved. This no longer happens.",
+        "zh-CN": "项目中脚本较多时，用 `plt.show()` 显示的图不再出现保存排版后无法导出 SVG 的情况。"
+      }
+    }
+  ],
+  "labels": {
+    "levels": {
+      "breaking": {
+        "en": "Before you upgrade",
+        "zh-CN": "升级前须知"
+      },
+      "feature": {
+        "en": "New",
+        "zh-CN": "新功能"
+      },
+      "improvement": {
+        "en": "Improved",
+        "zh-CN": "改进"
+      },
+      "fix": {
+        "en": "Fixed",
+        "zh-CN": "修复"
+      },
+      "security": {
+        "en": "Security",
+        "zh-CN": "安全"
+      }
+    },
+    "areas": {
+      "getting-started": {
+        "en": "Getting started",
+        "zh-CN": "入门"
+      },
+      "assistant": {
+        "en": "The assistant",
+        "zh-CN": "改图助手"
+      },
+      "agents": {
+        "en": "AI editors",
+        "zh-CN": "AI 编辑器"
+      },
+      "canvas": {
+        "en": "Canvas and drawing",
+        "zh-CN": "画布与绘图"
+      },
+      "r": {
+        "en": "R and ggplot2",
+        "zh-CN": "R 与 ggplot2"
+      },
+      "data-figure": {
+        "en": "Data to figure",
+        "zh-CN": "数据出图"
+      },
+      "fix-ai": {
+        "en": "Fix it with your AI",
+        "zh-CN": "使用你的 AI 来修复"
+      },
+      "journals": {
+        "en": "Checks and journals",
+        "zh-CN": "检查与期刊"
+      },
+      "export": {
+        "en": "Export, sharing and projects",
+        "zh-CN": "导出、分享审阅与项目"
+      },
+      "interface": {
+        "en": "Interface and languages",
+        "zh-CN": "界面与语言"
+      },
+      "account": {
+        "en": "Account and updates",
+        "zh-CN": "账户与更新"
+      },
+      "platform": {
+        "en": "Platform",
+        "zh-CN": "平台"
+      },
+      "pro": {
+        "en": "Pro",
+        "zh-CN": "Pro"
+      },
+      "other": {
+        "en": "Other",
+        "zh-CN": "其他"
+      }
+    }
+  },
+  "links": {
+    "en": "https://github.com/Tavotto/Tavotto/blob/v1.1.1/docs/release-notes/v1.1.1.md",
+    "zh-CN": "https://github.com/Tavotto/Tavotto/blob/v1.1.1/docs/release-notes/v1.1.1.zh-CN.md"
+  }
+}

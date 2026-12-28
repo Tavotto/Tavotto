@@ -1,0 +1,15 @@
+# 发版人手写的部分（ADR 0232 §二）。其余内容全部来自 items/ 里的片段；改措辞改片段，不改生成物。
+date: 2026-12-29
+intro:
+  en: >-
+    Tavotto 1.1.1 opens more scripts for editing, reads complex tables more reliably and fixes several export
+    problems. Please read the notes on upgrading first: scripts now run in a temporary copy of your project,
+    and the feature list on the Pro page is downloaded from the website.
+  zh-CN: >-
+    Tavotto 1.1.1 能打开并编辑更多脚本，读取复杂表格更可靠，并修复了几处导出问题。升级前请先阅读「升级前须知」：脚本改为在项目的临时副本中运行，Pro 页的功能列表改为从官网获取。
+highlights:
+  - run-in-project-copy
+  - data-figure-worksheets
+  - first-figures-guidance
+  - png-colorbar-editable
+area_order: [data-figure, canvas, pro]
