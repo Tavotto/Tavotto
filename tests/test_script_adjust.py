@@ -2400,6 +2400,35 @@ def test_one_rebuild_per_legend():
     assert out.data.decode().count("_legend_rebuild(_ax(fig, 0)") == 1
 
 
+@real_worker
+def test_a_rebuilt_legend_keeps_the_line_spacing_set_by_the_script(tmp_path, monkeypatch):
+    """脚本给图例标题与文字设过行距：导出的脚本重排图例时照样带着，与导出的图一致。"""
+    script = SCRIPT.replace(
+        '    ax.legend(loc="upper left")\n',
+        '    leg = ax.legend(["First\\nsecond line"], loc="upper left", title="Two\\nlines")\n'
+        "    for t in [*leg.get_texts(), leg.get_title()]:\n"
+        "        t.set_linespacing(2.0)\n",
+        1,
+    )
+    assert "set_linespacing" in script
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        body = _export(m.app.test_client(), [{"gid": _LEG, "prop": "fontsize", "value": 7}])
+        assert body["status"] == "done", body
+        item = _script_output(body)
+        assert item["script_report"] == {"written": 1, "skipped": []}
+        exported = Path(body["export_dir"])
+        run_dir = tmp_path / "run"
+        run_dir.mkdir()
+        (run_dir / "points.csv").write_bytes((figs / "points.csv").read_bytes())
+        (run_dir / "edited.py").write_bytes((exported / item["name"]).read_bytes())
+        env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+        subprocess.run([WORKER_PY, "edited.py"], cwd=run_dir, check=True, env=env)
+        assert _largest_channel_diff(run_dir / "Fig1.pdf", exported / "Fig1.pdf") <= _SNAP_NOISE
+    finally:
+        _close_project(m, figs)
+
+
 def test_legend_with_an_unreadable_anchor_is_not_rebuilt():
     """锚点表达不出来（manifest 不发 `loc_anchor`）时重建会把它弄丢：留给引擎重放。"""
     man = {

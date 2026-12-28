@@ -2056,6 +2056,7 @@ def _legend_rebuild(ax, loc, anchor, spec):
     nt.set_fontproperties(title.get_fontproperties().copy())
     nt.set_color(title.get_color())
     nt.set_alpha(title.get_alpha())
+    nt.set_linespacing(title._linespacing)
     new.set_zorder(old.get_zorder())
     new.set_visible(old.get_visible())
     for n_text, j in zip(new.get_texts(), shown):
@@ -2064,6 +2065,7 @@ def _legend_rebuild(ax, loc, anchor, spec):
         n_text.set_fontproperties(o.get_fontproperties().copy())
         n_text.set_color(o.get_color())
         n_text.set_alpha(o.get_alpha())
+        n_text.set_linespacing(o._linespacing)
         if "fontsize" in spec:
             n_text.set_fontsize(spec["fontsize"])
 
