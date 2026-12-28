@@ -98,13 +98,18 @@ def _base(rel: str, status: str, code: str | None = None) -> dict:
     }
 
 
-def _fill(out: dict, summ: adf.DataSummary, *, xlsx: bool = False) -> None:
+def _fill(out: dict, summ: adf.DataSummary, *, xlsx: bool = False, outbound: bool = False) -> None:
+    def clip(text: str, limit: int) -> str:  # 给 AI 的那份先遮回答选项、再截断；本机显示照原样
+        return _clip(adf.mask_options(text) if outbound else text, limit)
+
+    if outbound:
+        summ = adf.outbound_summary(summ)
     out["rows"] = summ.row_count if summ.row_count is not None else len(summ.rows)
     out["columns"] = len(summ.columns)
     out["layout"] = summ.layout
     out["fields"] = [
         {
-            "name": _clip(name, NAME_CHARS),
+            "name": clip(name, NAME_CHARS),
             "kind": summ.per_column[name].kind,
             "numeric": summ.per_column[name].numeric,
             "text": summ.per_column[name].text_count,
@@ -114,9 +119,13 @@ def _fill(out: dict, summ: adf.DataSummary, *, xlsx: bool = False) -> None:
         }
         for name in summ.columns
     ]
+    if summ.frequency and summ.source_shape:
+        out["frequency"] = {"rows": summ.source_shape[0], "columns": summ.source_shape[1]}
+        if summ.source_region:
+            out["frequency"]["region"] = summ.source_region
     if summ.stat_rows:  # 附着的汇总行（`Mean` / `SEM` / `n`）不绘制：说清是哪几行；没有就没有这一项
         out["stat_rows"] = [
-            {"name": _clip(name, NAME_CHARS), "line": line} for name, line in summ.stat_rows
+            {"name": clip(name, NAME_CHARS), "line": line} for name, line in summ.stat_rows
         ]
     if summ.large is not None:
         out["large"] = (
@@ -126,7 +135,7 @@ def _fill(out: dict, summ: adf.DataSummary, *, xlsx: bool = False) -> None:
     out["preview_rows"] = [
         {
             "line": line,
-            "cells": [_clip(display_number(c) if xlsx else c, CELL_CHARS) for c in row],
+            "cells": [clip(display_number(c) if xlsx else c, CELL_CHARS) for c in row],
         }
         for line, row in shown
     ]
@@ -189,7 +198,9 @@ def sheet_grid(file: Path, sheet: str | None) -> list[dict] | None:
     return out
 
 
-def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None) -> dict:
+def overview(
+    root: str | Path, path, *, sheet=None, header_row=None, region=None, outbound: bool = False
+) -> dict:
     """一个数据文件（文本表或 XLSX 的一张表）的概览（形状见 ADR 0178「数据概览」）。
 
     `header_row`：调用方指定的「每列名字在第几行」（1 起的物理行号，与 propose 的 `header_rows` 同一判据）。工作表平时自己认表头；
@@ -241,7 +252,7 @@ def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None
             return out
         out["sheet"] = summ.sheet
         out["header_row"] = hrow
-        _fill(out, summ, xlsx=True)
+        _fill(out, summ, xlsx=True, outbound=outbound)
         if region is None and summ.header_layers and summ.header_layers[2]:
             # 整张读得成、其实并排几张表（各有各的横轴）：也列出来让用户挑
             blocks = layout_mod.data_blocks(file, sheet)
@@ -262,7 +273,7 @@ def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None
             out.update(status="unreadable", code=exc.code)
             return out
         out["header_row"] = hrow
-        _fill(out, summ)
+        _fill(out, summ, outbound=outbound)
         return out
     try:
         info = adf.read_text_table(file, header_row=hrow, use_cache=True)
@@ -281,7 +292,7 @@ def overview(root: str | Path, path, *, sheet=None, header_row=None, region=None
         raw_lines=_lines(info.preview),
     )
     if info.summary is not None:
-        _fill(out, info.summary)
+        _fill(out, info.summary, outbound=outbound)
     if hrow is None:
         blocks = text_blocks(file, info)
         if blocks:

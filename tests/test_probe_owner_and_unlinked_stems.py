@@ -799,13 +799,16 @@ def test_linked_scripts_never_touches_a_path_outside_the_project_for_hostile_reg
     (root / "ok.pdf").write_bytes(b"x")
     touched: list[str] = []
     real_isfile, real_lstat = os.path.isfile, os.lstat
+    me = threading.get_ident()  # 只记本线程的：项目副本的后台清理也会 lstat
 
     def spy_isfile(p, *a, **k):
-        touched.append(os.fspath(p))
+        if threading.get_ident() == me:
+            touched.append(os.fspath(p))
         return real_isfile(p, *a, **k)
 
     def spy_lstat(p, *a, **k):
-        touched.append(os.fspath(p))
+        if threading.get_ident() == me:
+            touched.append(os.fspath(p))
         return real_lstat(p, *a, **k)
 
     monkeypatch.setattr(os.path, "isfile", spy_isfile)

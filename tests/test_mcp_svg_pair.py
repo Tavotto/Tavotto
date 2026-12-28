@@ -243,6 +243,11 @@ def main():
 """
 
 
+def _cwd(worker) -> Path:
+    """脚本的工作目录：用项目副本时是副本的脚本目录（这里就是根），否则是会话沙盒。"""
+    return Path(worker.replica.root if worker.replica else worker.sandbox)
+
+
 @needs_user_python
 @pytest.mark.parametrize("mode", ["callback", "formatter", "plain"])
 def test_real_mcp_hot_pair_uses_engine_guard_and_single_svg_stays_native(
@@ -252,7 +257,7 @@ def test_real_mcp_hot_pair_uses_engine_guard_and_single_svg_stays_native(
     try:
         sid = _open(project)
         worker = bridge.get_session(sid).acquire()
-        runs = Path(worker.sandbox) / "script_runs.txt"
+        runs = _cwd(worker) / "script_runs.txt"
         assert runs.read_text(encoding="utf-8") == "run\n"
         result = _export(sid, tmp_path / "pair", ["svg", "pdf"], explicit_confirm=True)
         assert not result.get("isError"), result
@@ -281,7 +286,7 @@ def test_real_mcp_cold_journal_restore_runs_once_then_exports_one_pair(project, 
     try:
         sid = _open(project)
         old_worker = bridge.get_session(sid).acquire()
-        assert (Path(old_worker.sandbox) / "script_runs.txt").read_text(encoding="utf-8") == "run\n"
+        assert (_cwd(old_worker) / "script_runs.txt").read_text(encoding="utf-8") == "run\n"
         old_worker.shutdown()
         bridge.sessions().clear()  # Persisted MCP sessions retain their existing restore contract.
         result = _export(sid, tmp_path / "restored", ["pdf", "svg"], explicit_confirm=True)
@@ -290,11 +295,10 @@ def test_real_mcp_cold_journal_restore_runs_once_then_exports_one_pair(project, 
         assert done["status"] == "done", done
         worker = bridge.get_session(sid).acquire()
         assert worker is not old_worker
-        # The sandbox is intentionally reused; one initial execution plus one
-        # journal restore, and neither companion introduces another execution.
-        assert (Path(worker.sandbox) / "script_runs.txt").read_text(
-            encoding="utf-8"
-        ) == "run\nrun\n"
+        # One journal restore, and neither companion introduces another execution. A project copy starts clean every run;
+        # without one the sandbox is intentionally reused and still holds the initial execution.
+        expected = "run\n" if worker.replica else "run\nrun\n"
+        assert (_cwd(worker) / "script_runs.txt").read_text(encoding="utf-8") == expected
         proof = json.loads(Path(done["proof_path"]).read_text(encoding="utf-8"))
         assert len(proof["files"]) == 2
     finally:

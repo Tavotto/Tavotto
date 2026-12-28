@@ -105,6 +105,7 @@ def _runs(figures: Path) -> int:
     return len(log.read_text("utf-8").splitlines()) if log.exists() else 0
 
 
+@pytest.mark.no_project_copy
 def test_a_script_that_reads_back_its_savefig_opens_through_a_real_python(tmp_path):
     figures = _project(tmp_path, READBACK)
     out = bridge.open_figure(str(figures), stem="fig")
@@ -140,6 +141,7 @@ def test_a_script_that_reads_back_its_savefig_opens_through_a_real_python(tmp_pa
     assert native.session.wait_for_state((), 20) in ("ended", "detached", "failed")
 
 
+@pytest.mark.no_project_copy
 @pytest.mark.parametrize("how", ["safe_only", "kill_switch"])
 def test_safe_only_and_the_kill_switch_keep_the_honest_blocked_error(tmp_path, monkeypatch, how):
     figures = _project(tmp_path, READBACK)
@@ -176,6 +178,7 @@ def test_decide_is_the_policy_with_the_mcp_origin(tmp_path):
     )
 
 
+@pytest.mark.no_project_copy
 def test_a_failed_native_launch_ends_the_process_and_reports_the_native_error(
     tmp_path, monkeypatch
 ):
@@ -230,6 +233,7 @@ def test_the_native_wrapper_keeps_method_signatures():
     assert wrapped.export("a.pdf", svg_path="a.svg") == {"pdf": "a.pdf", "svg": "a.svg"}
 
 
+@pytest.mark.no_project_copy
 def test_a_session_dropped_for_leaving_the_workspace_ends_its_native_process(tmp_path, monkeypatch):
     figures = _project(tmp_path, READBACK)
     out = bridge.open_figure(str(figures), stem="fig")

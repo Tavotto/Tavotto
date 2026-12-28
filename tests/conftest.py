@@ -204,6 +204,58 @@ def _journal_facts_index_always_stale(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_project_copy(request, monkeypatch):
+    """`@pytest.mark.no_project_copy`：这条用例考的是**不用项目副本**时的行为（守卫、覆盖层、回退原生）。
+
+    副本默认打开后这条路仍在用：项目太大、含链接、磁盘不够、用户关掉开关时都走它。新行为另有用例。"""
+    if request.node.get_closest_marker("no_project_copy"):
+        monkeypatch.setenv("TAVOTTO_PROJECT_COPY", "0")
+
+
+#: 测试里的项目只有几个小文件，正常几十毫秒就备完；到这个数还没完就是卡住了
+PROJECT_COPY_WAIT_S = 30
+
+
+@pytest.fixture(autouse=True)
+def _project_copy_is_ready_when_open_returns(request, monkeypatch):
+    """打开项目时后台先备一份副本（`projectreplica.prepare`）：测试里等它备完再往下走。
+
+    否则它和用例抢跑：用例换掉 `shutil` / `os` 的函数来数次数、注入故障，会被后台那几次复制用掉，偶发变红。
+    照样真的备，只是不并行；考并行本身的用例标 `@pytest.mark.background_project_copy`，独立进程不受影响。"""
+    if request.node.get_closest_marker("background_project_copy"):
+        yield
+        return
+    from tavotto.engine import projectreplica
+
+    start, late = projectreplica.prepare, []
+
+    def prepare(*args, **kwargs):
+        thread = start(*args, **kwargs)
+        if thread is not None:
+            thread.join(PROJECT_COPY_WAIT_S)
+            if thread.is_alive():
+                late.append(
+                    f"打开项目 {args[0]} 后等了 {PROJECT_COPY_WAIT_S} 秒，后台的项目副本还没备完"
+                )
+                pytest.fail(late[-1])
+        return thread
+
+    monkeypatch.setattr(projectreplica, "prepare", prepare)
+    yield
+    # 项目是在别的线程里打开的：那边的失败传不到用例，这里补报
+    assert not late, late[0]
+
+
+@pytest.fixture(autouse=True)
+def _origin_isolation_never_times_out(monkeypatch):
+    """Origin 软保存的逐项排查有 90 秒上限；慢机器上用满后原因会变成 time_limit。
+    测试一律放宽，测时限的用例自己给短值。"""
+    from tavotto.engine import originsoftsave
+
+    monkeypatch.setattr(originsoftsave, "TIME_LIMIT_S", 3600.0)
+
+
+@pytest.fixture(autouse=True)
 def _no_after_license_hooks(monkeypatch):
     """授权后回调（`proinstall.register` 在 `app.py` 导入时登记）清空：否则同一进程里先导入过 app 的用例之后，
     每次激活 / 刷新都会起后台线程去要 `/v1/pro/manifest`，打乱假服务器的请求记录与排队响应。要测回调的用例自己登记。"""

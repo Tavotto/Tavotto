@@ -136,13 +136,17 @@ def arrange(monkeypatch, report, *, levels=(5, 1), change=None):
     needs = layoutdemand.Demand(5, {f"axes_{i}": v for i, v in enumerate(levels)})
     monkeypatch.setattr(layoutdemand, "measure", lambda *args: needs)
     p = _panel("local_script", titled())
-    requests = []
+    requests, spoiled = [], []
     original_draw = p.render
 
     def draw(patches):
         resp = original_draw(patches)
         m = resp["manifest"]
         if change in ("data", "during_spec") and any(p["prop"] == "position" for p in patches):
+            field(m["elements"][1], "xlim")["value"] = [7, 0]
+        if change == "late" and len(requests) == 2 and not spoiled:
+            # 只有复核那一帧换了轴限；退回上一份重画时恢复正常
+            spoiled.append(True)
             field(m["elements"][1], "xlim")["value"] = [7, 0]
         if change != "ignore":
             for patch in patches:
@@ -165,6 +169,8 @@ def arrange(monkeypatch, report, *, levels=(5, 1), change=None):
         ops = [dict(op="figure.size", ref="f", w=160, h=100)]
         for item in request["axes"]:
             x, y, w, h = item["bbox"]
+            if change == "late" and len(requests) == 2:
+                h -= 0.01
             ops.append(
                 dict(op="axes.position", ref="f", element_ref=item["ref"], x=x, y=y, w=w, h=h)
             )
@@ -230,3 +236,14 @@ def test_remeasured_views_and_requested_gaps_must_survive(monkeypatch, change):
         require_padding(monkeypatch)
     with pytest.raises(q.QuickLayoutError, match="axis_view"):
         arrange(monkeypatch, {"title_bounds": True}, change=change)
+
+
+def test_a_failed_recheck_keeps_the_candidate_whose_view_was_intact(monkeypatch):
+    monkeypatch.setattr(q.quicklayoutfig, "ink_shifted", lambda *a, **k: True)
+    requests, result = arrange(
+        monkeypatch, {"title_bounds": True, "col_class": True}, change="late"
+    )
+    assert len(requests) == 2
+    boxes = [e["bbox"] for e in requests[0]["axes"]]
+    kept = [p["value"] for p in result["panels"][0]["patches"] if p["prop"] == "position"]
+    assert [v[3] for v in kept] == pytest.approx([b[3] for b in boxes], abs=1e-4)

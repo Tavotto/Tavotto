@@ -171,6 +171,7 @@ CASES = [
 @pytest.mark.parametrize(
     "name,body,project_mode,expected,blocked", CASES, ids=[c[0] for c in CASES]
 )
+@pytest.mark.no_project_copy  # 静态路由描述的是不用副本时的守卫
 def test_static_route_agrees_with_what_the_real_safe_worker_does(
     figs, name, body, project_mode, expected, blocked
 ):

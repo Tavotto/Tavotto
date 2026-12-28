@@ -148,7 +148,10 @@ def test_new_things_join_the_group_and_new_arrows_have_heads(canvas):
 
 
 def test_a_gradient_change_reaches_its_users(canvas):
-    out = _run(canvas, [{"old": "#cc8844", "new": "#111111", "all": True}])
+    original = next(o["fillGradient"] for o in canvas["objects"] if o.get("fillGradient"))
+    stop = original["stops"][-1]["color"]
+    assert stop != "#111111" and stop in sr.write(canvas["objects"], PAGE)
+    out = _run(canvas, [{"old": stop, "new": "#111111", "all": True}])
     (o,) = out["changed"]
     assert o["fillGradient"]["stops"][-1]["color"] == "#111111"
 
@@ -172,12 +175,14 @@ def test_deleting_and_changing_kind(canvas):
 def test_picked_and_locked_objects_fence_the_rest(canvas):
     draft = sr.write(canvas["objects"], PAGE)
     tank = _by(canvas["objects"], name="Tank")
-    out = _run(canvas, [{"old": "#224466", "new": "#000000", "all": True}], ids=[tank["id"]])
+    color = _by(canvas["objects"], shape="ellipse")["color"]
+    assert color != "#000000" and color in draft
+    out = _run(canvas, [{"old": color, "new": "#000000", "all": True}], ids=[tank["id"]])
     assert not out["changed"]
     assert "data-pick" not in draft
     for o in canvas["objects"]:
         o["locked"] = True
-    assert not _run(canvas, [{"old": "#224466", "new": "#000000", "all": True}])["changed"]
+    assert not _run(canvas, [{"old": color, "new": "#000000", "all": True}])["changed"]
 
 
 def test_a_passage_that_is_not_there_is_refused_not_guessed(canvas):

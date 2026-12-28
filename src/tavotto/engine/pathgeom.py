@@ -648,7 +648,7 @@ FRAME_ATTR = "_mm_frame"
 _IN_FRAME_ATTR = "_mm_in_frame"
 
 
-def _figsize(fig) -> tuple[float, float]:
+def figsize_inches(fig) -> tuple[float, float]:
     """G（英寸）：in_frame / savefig 的暂时裁剪期间仍认原 figsize。"""
     saved = fig.__dict__.get(_IN_FRAME_ATTR)
     if saved:
@@ -739,7 +739,7 @@ def frame_report(fig) -> dict | None:
     out = savefig_outsets(fig)
     if out is None:
         return None
-    w, h = _figsize(root_figure(fig))
+    w, h = figsize_inches(root_figure(fig))
     left, bottom, right, top = out
     return {
         "source": "savefig",
@@ -752,8 +752,9 @@ def frame_report(fig) -> dict | None:
             round((h + top - bottom) * 25.4, 2),
         ],
         # 同一个框的英寸值（左下为原点，savefig 的 `bbox_inches` 口径）：修改后的 .py 把它写进脚本
-        # （ADR 0171），上面那份 mm 只到 0.01，还原回来差亚像素
-        "savefig_in": [round(v, 6) for v in (left, bottom, w + right, h + top)],
+        # （ADR 0171）。保留原生精度，哪怕只舍入到小数点后六位，也可能让按整数
+        # 像素截断的预览少一列。上面的显示值仍保留到 0.01 mm。
+        "savefig_in": [float(v) for v in (left, bottom, w + right, h + top)],
     }
 
 
@@ -762,7 +763,7 @@ def frame_bbox(fig):
     out = frame_outsets(fig)
     if out is None:
         return None
-    w, h = _figsize(root_figure(fig))
+    w, h = figsize_inches(root_figure(fig))
     left, bottom, right, top = out
     return Bbox.from_extents(left, bottom, w + right, h + top)
 
@@ -786,7 +787,7 @@ def frame_size_inches(fig) -> tuple[float, float]:
     """这张图对外的尺寸（英寸）：有 frame 是 F 的尺寸，否则是 figsize。"""
     frame = frame_bbox(fig)
     if frame is None:
-        return _figsize(root_figure(fig))
+        return figsize_inches(root_figure(fig))
     return float(frame.width), float(frame.height)
 
 
@@ -829,7 +830,7 @@ def axes_rect_to_figsize(fig, rect) -> list:
     frame = frame_bbox(fig)
     if frame is None:
         return _subfigure_rect(fig, rect, to_root=False)
-    w, h = _figsize(root_figure(fig))
+    w, h = figsize_inches(root_figure(fig))
     x, y, rw, rh = (float(v) for v in rect)
     return _subfigure_rect(
         fig,
@@ -850,7 +851,7 @@ def axes_rect_to_frame(fig, rect) -> list:
     frame = frame_bbox(fig)
     if frame is None:
         return [x, y, rw, rh]
-    w, h = _figsize(root_figure(fig))
+    w, h = figsize_inches(root_figure(fig))
     return [
         (x * w - frame.x0) / frame.width,
         (y * h - frame.y0) / frame.height,
@@ -887,7 +888,7 @@ class in_frame:
     def __enter__(self):
         frame = frame_bbox(self.fig)
         if frame is not None and not self.fig.__dict__.get(_IN_FRAME_ATTR):
-            size = _figsize(self.fig)
+            size = figsize_inches(self.fig)
             self._restore = _adjust_bbox(self.fig, frame, self.renderer)
             self.fig.__dict__[_IN_FRAME_ATTR] = size
         return self

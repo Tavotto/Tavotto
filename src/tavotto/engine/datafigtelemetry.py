@@ -81,6 +81,7 @@ REASONS = (
     "figures_dir_unusable",
     "group_units_differ",
     "internal",
+    "interval_source_conflict",
     "label_swapped",
     "mapping_changed",
     "matrix_unsupported",

@@ -432,10 +432,9 @@ function onSignal(d: ActivityDetail): void {
       return
     case 'selection.changed': {
       if (useUiStore.getState().elementPanelId) return // 图内编辑态里的画布选区不算
-      if (d.count >= 2) {
-        showHint('multi_select')
-        return
-      }
+      // 多选不再出提示：浮动栏与属性栏都已摆着对齐按钮（维护者 2026-12-28）；
+      // multi_select 仍留在 HINT_KINDS（持久化 id，不改名不删）
+      if (d.count >= 2) return
       if (d.count !== 1 || useWorkspaceStore.getState().mode !== 'layout') return
       const id = useSelectionStore.getState().primary()
       const o = id ? useDocumentStore.getState().doc.objects.find((x) => x.id === id) : null

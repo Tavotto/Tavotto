@@ -82,6 +82,8 @@ describe('fileRows：清单里每一行怎么说（全由后端的清单给）',
     expect(withOverview(row, ov)).toEqual({ kind: 'table', rows: 40, columns: 2 })
     expect(withOverview(row, { ...ov, path: 'other.txt' })).toEqual({ kind: 'unsure' })
     expect(withOverview(row, undefined)).toEqual({ kind: 'unsure' })
+    // 按记录汇总的表：清单说原表的行列数，不是汇总出来的类别数
+    expect(withOverview(row, { ...ov, rows: 13, columns: 3, frequency: { rows: 3281, columns: 7 } })).toEqual({ kind: 'table', rows: 3281, columns: 7 })
     expect(withOverview(row, { ...ov, status: 'unreadable', code: 'data_header_row_invalid' })).toEqual({ kind: 'unreadable', code: 'data_header_row_invalid' })
   })
 })

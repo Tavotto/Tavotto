@@ -467,7 +467,8 @@ def test_matrix_size_ranking_and_composition_structure(profile, tmp_path):
     _write(
         big,
         "m.csv",
-        [["row"] + [f"r{i}" for i in range(n)]] + [[f"r{i}"] + [1] * n for i in range(n)],
+        # 只越过热图行数上限，列数仍在原始数据的读表预算内。
+        [["row", *[f"r{i}" for i in range(6)]]] + [[f"name{i}", *([1] * 6)] for i in range(n)],
     )
     bp = adf.profile_folder(big)
     r = rec("m.csv", "matrix", ["heatmap"], [f"r{i}" for i in range(6)], x="row")
@@ -814,7 +815,8 @@ def test_eligible_matrix_size_limit(tmp_path):
     _write(
         tmp_path,
         "m.csv",
-        [["row"] + [f"r{i}" for i in range(n)]] + [[f"r{i}"] + [1] * n for i in range(n)],
+        # 只越过热图行数上限，列数仍在原始数据的读表预算内。
+        [["row", *[f"r{i}" for i in range(6)]]] + [[f"name{i}", *([1] * 6)] for i in range(n)],
     )
     p = adf.profile_folder(tmp_path)
     (e,) = p.tables

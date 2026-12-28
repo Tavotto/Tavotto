@@ -1,0 +1,181 @@
+"""No Origin save refusal may cost the whole copy unless this file says it may.
+
+Every ``origin_copy_*`` code belongs to one of three lists. A new code that is in
+none of them fails the gate below, so it cannot quietly refuse a whole file.
+"""
+
+import ast
+import re
+from pathlib import Path
+
+import pytest
+
+from support.origin_http import read_origin_copy
+from tavotto import app as m
+from tavotto.engine import assetimport, originwrite
+from test_origin_soft_save import IRIS, _missed, _page, _patch, _reopen, _shown, _values, project
+
+__all__ = ["project"]
+
+SOURCE = Path(m.__file__)
+
+
+# The panel is updated first and saved next; asked again, the copy is noted.
+CONFIRM = {
+    f"origin_copy_{name}"
+    for name in (
+        "annotation_layout",
+        "axis_font",
+        "axis_layout",
+        "axis_points",
+        "column_styles",
+        "drawing_layout",
+        "layer_captions",
+        "legend_frame",
+        "legend_layout",
+        "legend_size",
+        "legend_title",
+        "minor_step",
+        "scale_tick_length",
+        "scale_tick_width",
+        "scale_ticks",
+        "sector_labels",
+        "sector_size",
+        "symbol_layout",
+        "text_opacity",
+        "title_layout",
+        "title_position",
+        "viewport",
+    )
+}
+
+
+# The change is left out of the copy and listed.
+NOTED = {f"origin_copy_{name}" for name in ("shared_conflict", "layer_scope", "axis_reverse")}
+
+
+# Still an error: the request or the original file is unusable ("unavailable" also
+# covers a change that cannot be written, which is noted), another page is being
+# drawn or edited, no page could be redrawn (retry), or the wrapper around a page's own code.
+ALLOWED = {
+    f"origin_copy_{name}"
+    for name in (
+        "unavailable",
+        "page_failed",
+        "page_unready",
+        "page_failed_render",
+        "document_changed",
+    )
+}
+
+
+def _codes_in_source() -> set:
+    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
+    codes = {
+        node.value
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Constant)
+        and isinstance(node.value, str)
+        and re.fullmatch(r"origin_copy_[a-z_]+", node.value)
+    }
+    codes |= {code for code in assetimport.ERRORS if code.startswith("origin_copy_")}
+    top_bar = SOURCE.parents[2] / "web/src/components/TopBar.tsx"
+    # Every quoted code: the client also picks one with a conditional expression.
+    codes |= set(re.findall(r"'(origin_copy_[a-z_]+)'", top_bar.read_text(encoding="utf-8")))
+    return codes
+
+
+def test_every_refusal_code_is_classified():
+    assert not (CONFIRM & NOTED or CONFIRM & ALLOWED or NOTED & ALLOWED)
+    assert _codes_in_source() == CONFIRM | NOTED | ALLOWED
+
+
+REFUSED = ("axes_0.lines_1", "color")
+
+
+KEPT = ("axes_0", "xlim")
+
+
+EDITS = [_patch(*REFUSED, "#985691"), _patch(*KEPT, [4, 9])]
+
+
+def _asks_for(patches, value="#985691"):
+    return any((p["gid"], p["prop"]) == REFUSED and p["value"] == value for p in patches)
+
+
+def _refuse_in_planner(monkeypatch, error):
+    plan = originwrite.plan_records
+
+    def refusing(*args, **kwargs):
+        if _asks_for(args[4]):
+            raise error
+        return plan(*args, **kwargs)
+
+    monkeypatch.setattr(originwrite, "plan_records", refusing)
+
+
+def _assert_only_the_refused_change_is_missing(client, response):
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert REFUSED in _missed(result)
+    assert KEPT not in _missed(result)
+    _, cold = _reopen(client, read_origin_copy(result))
+    assert _values(cold["manifest"])[KEPT] == [4, 9]
+
+
+ERRORS = {
+    "origin_copy_shared_conflict": originwrite.SharedRecordConflict("shared"),
+    "origin_copy_layer_scope": originwrite.LayerScopeError("scope"),
+    "origin_copy_axis_reverse": originwrite.AxisReverseError("x"),
+    "format": originwrite.OriginFormatError("unreadable"),
+    "value": ValueError("value"),
+    "overflow": OverflowError("overflow"),
+    "runtime": RuntimeError("runtime"),
+    "key": KeyError("key"),
+    "index": IndexError("index"),
+    "type": TypeError("type"),
+}
+
+
+@pytest.mark.parametrize("kind", ERRORS)
+def test_a_change_the_writer_refuses_is_left_out_and_listed(project, monkeypatch, kind):  # noqa: F811
+    assert NOTED <= ERRORS.keys()
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    body, _ = _shown(client, page, EDITS)
+    _refuse_in_planner(monkeypatch, ERRORS[kind])
+    _assert_only_the_refused_change_is_missing(
+        client, client.post("/api/assets/origin-copy", json=body)
+    )
+
+
+@pytest.mark.parametrize(
+    "damage",
+    [
+        {"pages": []},
+        {"origin_source": None},
+        {"origin_source": {"sha256": "0" * 64}},  # the archived original is gone
+    ],
+    ids=["no-page", "no-source", "missing-original"],
+)
+def test_an_unusable_request_or_original_is_still_an_error(project, damage):  # noqa: F811
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    body, _ = _shown(client, page, EDITS)
+    body = damage if "pages" in damage else {**body, **damage}
+    response = client.post("/api/assets/origin-copy", json=body)
+    assert response.status_code == 409
+    assert response.get_json()["code"] in ALLOWED
+
+
+def test_a_copy_that_cannot_be_written_to_disk_is_still_an_error(project, monkeypatch):  # noqa: F811
+    client, _ = project
+    page = _page(client, IRIS, "iris.opju")
+    body, _ = _shown(client, page, EDITS)
+
+    def full(*args, **kwargs):
+        raise OSError(28, "full")
+
+    monkeypatch.setattr(m.engine_atomicio, "write_bytes_if_absent", full)
+    response = client.post("/api/assets/origin-copy", json=body)
+    assert (response.status_code, response.get_json()["code"]) == (507, "asset_import_disk_full")

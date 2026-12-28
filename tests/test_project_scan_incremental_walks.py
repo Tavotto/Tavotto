@@ -21,6 +21,11 @@ class _BoundedScandir:
         self.names = names
         self.reads = 0
         self.closed = False
+        self._real = project_refresh.os.scandir
+
+    def scandir(self, path="."):
+        # 别的线程也在列自己的目录（项目副本的后台清理），不能算进这里的读数
+        return self if Path(path) == self.root else self._real(path)
 
     def __enter__(self):
         return self
@@ -71,7 +76,7 @@ def test_entry_budget_bounds_actual_directory_reads(tmp_path, monkeypatch, direc
     budget = scanbudget.Budget(limits=scanbudget.Limits(max_entries=8))
     budget.entries = 3  # The script walk already used part of the shared budget.
     with monkeypatch.context() as patch:
-        patch.setattr(project_refresh.os, "scandir", lambda _: entries)
+        patch.setattr(project_refresh.os, "scandir", entries.scandir)
         patch.setattr(project_refresh.os, "listdir", _forbid_listdir)
         walk(tmp_path, budget=budget)
 
@@ -90,7 +95,7 @@ def test_time_and_cancel_budgets_interrupt_directory_reads(tmp_path, monkeypatch
         cancel=lambda: reason == scanbudget.ISSUE_CANCELLED and entries.reads >= 3,
     )
     with monkeypatch.context() as patch:
-        patch.setattr(project_refresh.os, "scandir", lambda _: entries)
+        patch.setattr(project_refresh.os, "scandir", entries.scandir)
         patch.setattr(project_refresh.os, "listdir", _forbid_listdir)
         walk(tmp_path, budget=budget)
 
@@ -104,7 +109,7 @@ def test_asset_partial_directory_does_not_override_an_unseen_pdf(tmp_path, monke
     entries = _BoundedScandir(tmp_path, 2, names=["plot.png", "plot.pdf"])
     budget = scanbudget.Budget(limits=scanbudget.Limits(max_entries=1))
     with monkeypatch.context() as patch:
-        patch.setattr(project_refresh.os, "scandir", lambda _: entries)
+        patch.setattr(project_refresh.os, "scandir", entries.scandir)
         found = project_refresh.iter_assets(tmp_path, budget=budget)
 
     assert found == []  # The directory is incomplete, so PDF precedence is unknown.

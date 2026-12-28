@@ -631,7 +631,7 @@ def test_source_swapped_after_backup_before_replace_rolls_back_to_zero_change(
 
     def copyfile(src, dst, *a, **k):
         r = real(src, dst, *a, **k)
-        state["n"] += 1
+        state["n"] += Path(src).parent == figs and "project_replicas" not in Path(dst).parts
         if state["n"] == 2:  # 两个目标都备份完了
             _bump(figs / "Fig1.pdf", b"EXTERNAL-NEW-PDF")
         return r
@@ -1023,7 +1023,7 @@ def test_a_locked_first_target_reports_nothing_updated(client, tmp_path, monkeyp
 def _fail_nth_backup(monkeypatch, n: int) -> list[str]:
     """第 n 次 `shutil.copyfile`（commit 段的备份）抛 ENOSPC，返回每次调用的源文件名。
 
-    只数**写回事务自己**的 copyfile：`m.shutil` 就是 app 模块里那一个名字。
+    只数**写回事务自己**的 copyfile，按源文件名认：`m.shutil` 就是全进程那一个模块，后台线程复制别的文件也会经过这里。
     磁盘满时 copyfile 已经在目标处建了个半截文件——照真实形状也留一个。
     """
     import errno
@@ -1033,6 +1033,8 @@ def _fail_nth_backup(monkeypatch, n: int) -> list[str]:
     calls: list[str] = []
 
     def copyfile(src, dst, *a, **k):
+        if Path(src).name not in ("Fig1.pdf", "Fig1.png") or "project_replicas" in Path(dst).parts:
+            return real(src, dst, *a, **k)
         calls.append(Path(src).name)
         if len(calls) == n:
             Path(dst).write_bytes(b"half")

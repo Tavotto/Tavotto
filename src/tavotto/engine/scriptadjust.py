@@ -251,6 +251,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("axes", "invert_x"): "{o}.xaxis.set_inverted({v})",
     ("axes", "invert_y"): "{o}.yaxis.set_inverted({v})",
     ("axes", "facecolor"): "{o}.set_facecolor({v})",
+    ("axes", "position"): None,  # 与图幅成组写出，见 _layout_statement
     ("axes", "grid_x"): "{o}.grid(visible={v}, axis='x')",
     ("axes", "grid_y"): "{o}.grid(visible={v}, axis='y')",
     # 网格样式：引擎同样是 `tick_params(axis="both", which="both", grid_*=...)`，网格没开时也先存着，
@@ -291,6 +292,7 @@ WRITES: dict[tuple[str, str], str | None] = {
     ("ticks", "visible"): None,
     **{("ticks", p): None for p in _TICK_MODEL},
     ("ticklabel", "text"): None,
+    ("figure", "size_mm"): None,
     ("figure", "facecolor"): "{o}.set_facecolor({v})",
     # 项目级「文字上下居中」（ADR 0241 分期 3）：块末尾一句 `_bbox_default(fig)`，见 `_statement` / `_translate`
     ("figure", "text_box_centering"): None,
@@ -396,12 +398,12 @@ NOT_WRITABLE: dict[str, str] = {
     # Their edit requests have no counterpart in the original matplotlib script.
     "bar_series": "bar_shape",
     "ticks": "bbox_visible axline_color axline_width",
-    "axes": "visible position aspect elev azim roll "
+    "axes": "visible aspect elev azim roll "
     "proj_type axis_arrows arrow_color arrow_width arrow_head axline_color "
     "axline_width pane_visible pane_color angular_axis_position",
     # `pos_frac`（transAxes 位图的平移）与线 / 形状同一结论：落位要改 transform，不写
     "image": "gradient_color origin pos_frac",
-    "figure": "size_mm frame transparent",
+    "figure": "frame transparent",
     # 方向 / 延伸三角只能靠私有 API（`cb._draw_all()`、`_inside`、重算落位），永远不写（ADR 0094 Q10）：
     # 留作 override，由 Tavotto 在重放时作用。
     "colorbar": "orientation extend",
@@ -421,9 +423,6 @@ COPY_PROP = "copy_of"
 _COPY_GID = re.compile(r"^(axes_\d+|fig)\.copy_[a-z0-9]{8}$")
 #: 第一期能当副本源的 gid 形状（`overrides._copy_source_supported` 的镜像）
 _COPY_SRC_AX = r"\.(?:title|title_left|title_right|xlabel|ylabel|texts_\d+)"
-#: 色条的 mappable 还可能是 QuadMesh / 等值线这类通用集合（`collections_N`，N 是 `ax.collections` 的下标）；
-#: 这一族自己的字段不写，所以只有认 mappable 时才用这个前缀（`_mappable`）。
-_MAPPABLE_ONLY = {"collections": "{ax}.collections"}
 _INDEXED = {
     "texts": "{ax}.texts",
     "images": "{ax}.images",
@@ -431,6 +430,7 @@ _INDEXED = {
     "scatter": "{ax}.collections",
     "fill": "{ax}.collections",
     "collection": "{ax}.collections",
+    "collections": "{ax}.collections",
     "linecoll": "{ax}.collections",
     "arrows": "{ax}.patches",  # 独立箭头（`ax.add_patch(FancyArrowPatch)`）
     "artists": "{ax}.artists",
@@ -447,7 +447,7 @@ def _script_label(el: dict | None) -> str | None:
     return None
 
 
-def _selector(gid: str, el: dict | None) -> str:
+def _selector(gid: str, el: dict | None, *, allow_collection_width: bool = False) -> str:
     if gid == "figure":
         return "fig"
     if (el or {}).get("role") == "text" and (match := re.fullmatch(r"fig\.texts_(\d+)", gid)):
@@ -491,6 +491,9 @@ def _selector(gid: str, el: dict | None) -> str:
     if mm := re.fullmatch(r"stemseries_(\d+)", rest):
         return f"_Stem({ax}, _at({ax}.containers, {int(mm.group(1))}))"
     if (mm := re.fullmatch(r"([a-z]+)_(\d+)", rest)) and mm.group(1) in _INDEXED:
+        # QuadMesh / 等值线这一族的颜色可能来自共用色阶，不能放开通用的样式语句。
+        if mm[1] == "collections" and not allow_collection_width:
+            raise _Unsupported(gid)
         return f"_at({_INDEXED[mm.group(1)].format(ax=ax)}, {int(mm.group(2))})"
     raise _Unsupported(gid)
 
@@ -508,7 +511,6 @@ def _mappable(els: dict, gid: str, prop: str) -> str:
         raise _Unsupported(gid)
     rest = mm.group(2)
     kind = re.fullmatch(r"([a-z]+)_(\d+)", rest)
-    table = {**_INDEXED, **_MAPPABLE_ONLY}
     if kind is None or kind.group(1) not in ("images", "scatter", "fill", "collections"):
         raise _Unsupported(gid)
     target = els.get(m)
@@ -519,7 +521,7 @@ def _mappable(els: dict, gid: str, prop: str) -> str:
     ):
         raise _Unsupported(gid)
     ax = f"_ax(fig, {int(mm.group(1))})"
-    return f"_at({table[kind.group(1)].format(ax=ax)}, {int(kind.group(2))})"
+    return f"_at({_INDEXED[kind.group(1)].format(ax=ax)}, {int(kind.group(2))})"
 
 
 def _literal(value, encoding: str) -> str:
@@ -585,25 +587,47 @@ def _font(cls: str, obj: str, value, manifest: dict, encoding: str) -> str:
     return f"{fn}({obj}, {_literal(chain, encoding)}, {_literal(family, encoding)})"
 
 
-_LEGEND_TEXT = re.compile(r"^axes_(\d+)\.legend\.texts_(\d+)$")
+_LEGEND_TEXT = re.compile(r"^(?:axes_(\d+)\.legend|fig\.legend_0)\.texts_(\d+)$")
 
 
-def _rebuild(gid: str, patches, manifest: dict, encoding: str) -> str:
+def _legend_host(m: re.Match) -> str:
+    return "fig" if m[1] is None else f"_ax(fig, {int(m[1])})"
+
+
+def _shared_line_legend(els: dict) -> bool:
+    """只重建根图上唯一的折线图例。多图例重建会改变序号，自绘示意不能从一条线还原。"""
+    if [gid for gid in els if re.fullmatch(r"fig\.legend_\d+", gid)] != ["fig.legend_0"]:
+        return False
+    entries = [el for gid, el in els.items() if gid.startswith("fig.legend_0.texts_")]
+    for el in entries:
+        source = str((el.get("legend_entry") or {}).get("source_gid") or "")
+        if re.search(r"\.(errorbar|stemseries)_\d+$", source):
+            return False
+        if not any(f.get("prop") == "handle_linewidth" for f in el.get("editable") or ()):
+            return False
+    return bool(entries)
+
+
+def _rebuild(gid: str, patches, manifest: dict, encoding: str, *, shared=False) -> str:
     """同一个图例上所有构建期参数合成**一条** `_legend_rebuild`（`_translate` 按语句去重）。
 
     素材是脚本原样的图例（这一档排在所有普通属性之前），位置用热态的 loc / 锚点：重建之后
     loc / 锚点 / 拖动这几条各自的语句照常再落一遍，与引擎的位置模型同一个结果。
     """
-    m = re.match(r"^(axes_(\d+)\.legend)", gid)
-    if m is None:
-        raise _Unsupported(gid)
-    leg_gid, i = m.group(1), int(m.group(2))
     els = {e["gid"]: e for e in manifest.get("elements", [])}
-    fields = {f["prop"]: f.get("value") for f in (els.get(leg_gid) or {}).get("editable", [])}
+    if m := re.fullmatch(r"axes_(\d+)\.legend", gid):
+        host = f"_ax(fig, {int(m[1])})"
+    elif gid == "fig.legend_0" and shared:
+        host = "fig"
+    else:
+        raise _Unsupported(gid)
+    fields = {f["prop"]: f.get("value") for f in (els.get(gid) or {}).get("editable", [])}
     # 锚点表达不出来（4 元组锚框、别的参照系）时 manifest 不发这条：重建会把它弄丢，不写
     if "loc_anchor" not in fields or "loc" not in fields:
         raise _Unsupported("loc_anchor")
-    edited = {p["prop"]: p["value"] for p in patches if p["gid"] == leg_gid}
+    edited = {p["prop"]: p["value"] for p in patches if p["gid"] == gid}
+    if shared and any(k in _LEGEND_REBUILD and k != "fontsize" for k in edited):
+        raise _Unsupported(gid)
     loc = fields["loc"]
     if not isinstance(loc, str) or loc == "custom":
         if "loc_frac" not in edited:  # 脚本自己给的坐标 loc：重建摆不回去
@@ -614,7 +638,7 @@ def _rebuild(gid: str, patches, manifest: dict, encoding: str) -> str:
     spec.setdefault("ncol", int(fields.get("ncol") or 1))
     anchor = fields["loc_anchor"]
     return (
-        f"_legend_rebuild(_ax(fig, {i}), {_literal(loc, encoding)}, "
+        f"_legend_rebuild({host}, {_literal(loc, encoding)}, "
         f"{_literal(anchor, encoding)}, {_literal(spec, encoding)})"
     )
 
@@ -637,8 +661,8 @@ def _is_3d(manifest: dict, i: int) -> bool:
 def _tick_statement(
     gid: str, prop: str, value, patches, manifest: dict, encoding: str, obj: str
 ) -> str:
-    """刻度组（`axes_i.xticks` / `yticks`）上的几条：显隐、线宽按档、定位与格式合成一次。"""
-    m = re.fullmatch(r"axes_(\d+)\.([xy])ticks", gid)
+    """刻度组的显隐、线宽按档，定位与格式合成一次。Z 轴只接收已验证的样式。"""
+    m = re.fullmatch(r"axes_(\d+)\.([xyz])ticks", gid)
     if m is None:
         raise _Unsupported(gid)
     i, which = int(m.group(1)), m.group(2)
@@ -785,7 +809,7 @@ def _cls_of(gid: str, el: dict | None) -> str | None:
     它是坐标轴的固有部分。`_statement`、档位（`_kind`）、去重、色阶分组都问这一处，不各自从 role 推。
     """
     role = (el or {}).get("role") or ("figure" if gid == "figure" else "")
-    if not role and re.fullmatch(r"axes_\d+\.[xy]ticks", gid):
+    if not role and re.fullmatch(r"axes_\d+\.[xyz]ticks", gid):
         role = "ticks"
     return _ROLE_CLS.get(role)
 
@@ -894,15 +918,145 @@ def _ordered_limits(el: dict | None, prop: str, value) -> list:
     return [hi, lo]
 
 
+_LAYOUT_KEYS = {("figure", "size_mm"), ("axes", "position")}
+
+
+def _layout_statement(patches, manifest: dict, els: dict, pdf_dpi: int | None) -> str | None:
+    """热态已经判定可写的整套布局。一次构造、一次落笔；缺一条就整组留给重放。
+
+    只用 _hot_manifest 按当前图和同一组覆盖量到的值。不能把轴框的文档分数直接
+    喂给 set_position：裁切过的图和 SubFigure 上，那是另一套坐标。
+    """
+    layout = manifest.get("script_layout")
+    if not isinstance(layout, dict) or not _LAYOUT_KEYS.issubset(WRITES):
+        return None
+
+    def vector(value, n):
+        if not isinstance(value, (list, tuple)) or len(value) != n:
+            raise _Unsupported("layout")
+        if (
+            not all(type(v) in (int, float) and math.isfinite(v) for v in value)
+            or min(value[-2:]) <= 0
+        ):
+            raise _Unsupported("layout")
+        return tuple(float(v) for v in value)
+
+    try:
+        positions = layout["axes"]
+        bars = layout["colorbars"]
+        extended = layout.get("extended_colorbars", [])
+        freeze = layout["freeze"]
+        if (
+            not isinstance(positions, dict)
+            or not isinstance(bars, list)
+            or not isinstance(extended, list)
+            or type(freeze) is not bool
+        ):
+            return None
+        if not positions or not set(extended) <= set(bars) <= set(positions):
+            return None
+        if manifest.get("frame_unavailable") or (
+            manifest.get("frame") and _frame_inches(manifest) is None
+        ):
+            return None
+        size = vector(layout["figsize_in"], 2)
+        actual = vector(manifest["size_mm"], 2)
+        has_size = False
+        axes = []
+        ends = []
+        for patch in patches:
+            gid, prop = patch["gid"], patch["prop"]
+            if prop not in _RESHAPES_AXES:
+                continue
+            cls = _cls_of(gid, els.get(gid))
+            if (cls, prop) == ("figure", "size_mm") and gid == "figure":
+                req = vector(patch["value"], 2)
+                if any(abs(a - b) > 0.006 for a, b in zip(req, actual)):
+                    return None
+                has_size = True
+            elif (cls, prop) == ("axes", "position") and (m := re.fullmatch(r"axes_(\d+)", gid)):
+                vector(patch["value"], 4)
+                axes.append((int(m[1]), vector(positions[gid], 4), gid in bars))
+                if gid in extended:
+                    ends.append(int(m[1]))
+            else:
+                return None
+        if not has_size or len(axes) != len(positions):
+            return None
+        pdf = None if pdf_dpi is None else int(pdf_dpi)
+        args = f"fig, {size!r}, {axes!r}, {freeze!r}, {pdf!r}"
+        if ends:
+            return f"_layout_with_extensions({args}, {ends!r})"
+        return f"_page_layout({args})"
+    except (_Unsupported, ValueError, IndexError, KeyError, TypeError, OverflowError):
+        return None
+
+
 def _statement(
-    el: dict | None, gid: str, prop: str, value, patches, encoding: str, manifest: dict
+    el: dict | None,
+    gid: str,
+    prop: str,
+    value,
+    patches,
+    encoding: str,
+    manifest: dict,
+    *,
+    layout=None,
+    shared_legend=False,
 ) -> str:
     cls = _cls_of(gid, el)
     if cls is None or (cls, prop) not in WRITES:
         raise _Unsupported(prop)
+    if (cls, prop) in _LAYOUT_KEYS:
+        if layout is None:
+            raise _Unsupported(prop)
+        return layout
     if (cls, prop) == ("text", COPY_PROP):
         return _copy_statement(gid, value, manifest, encoding)
-    obj = _selector(gid, el)
+    if cls == "ticks" and prop == "width" and layout is not None:
+        # 仅写入已量过、没有外部路径效果的三维主刻度。其他情况仍按原有重放规则处理。
+        widths = manifest["script_layout"].get("projected_widths")
+        if (
+            isinstance(widths, dict)
+            and (tick := re.fullmatch(r"axes_(\d+)\.([xyz])ticks", gid))
+            and type(value) in (int, float)
+            and 0 < value < math.inf
+            and type(widths.get(gid)) in (int, float)
+            and widths.get(gid) == value
+            and gid.partition(".")[0] in manifest["script_layout"]["axes"]
+            and _is_3d(manifest, int(tick[1]))
+        ):
+            return f"_projected_width(_ax(fig, {int(tick[1])}), {tick[2]!r}, {value!r})"
+    if cls == "ticks" and (z := re.fullmatch(r"axes_(\d+)\.zticks", gid)):
+        # 三维轴的宽度、单条刻度和定位模型不能沿用二维的写法。这里只写可复现的组样式。
+        if prop not in ("fontsize", "length", "color") or not _is_3d(manifest, int(z[1])):
+            raise _Unsupported(prop)
+        obj = f"_TickSet(_ax(fig, {int(z[1])}), 'z')"
+        return _tick_statement(gid, prop, value, patches, manifest, encoding, obj)
+    if gid.startswith("fig.legend_"):
+        # 只开放一键排版涉及的组样式。重建按原图例里的示意线取材，不能从多个轴按名字猜源。
+        if not shared_legend or type(value) not in (int, float) or not 0 < value < math.inf:
+            raise _Unsupported(gid)
+        if cls == "legend" and gid == "fig.legend_0":
+            if prop == "fontsize":
+                return _rebuild(gid, patches, manifest, encoding, shared=True)
+            if prop in ("frame_linewidth", "title_fontsize"):
+                return WRITES[cls, prop].format(o="_legend(fig)", v=_literal(value, encoding))
+        if cls == "legend_text" and prop in ("handle_linewidth", "handle_markersize"):
+            if (entry := _LEGEND_TEXT.match(gid)) and entry[1] is None:
+                return f"_legend_handle_set(fig, {int(entry[2])}, {prop[7:]!r}, {value!r})"
+        raise _Unsupported(gid)
+    # 等值线等随版面缩放的是正标量线宽。零宽虚线要靠引擎修正，向量值也留给重放。
+    obj = _selector(
+        gid,
+        el,
+        allow_collection_width=(
+            cls == "collection"
+            and prop == "linewidth"
+            and type(value) in (int, float)
+            and 0 < value < math.inf
+        ),
+    )
     if prop == "hatch":  # 引擎：空串 / none 都是「不用花纹」
         value = None if value in (None, "", "none") else str(value)
     if (cls, prop) == ("collection", "marker") and value in ("original", ""):
@@ -915,7 +1069,7 @@ def _statement(
         return f"_legend_to({obj}, fig, {float(value[0])!r}, {float(value[1])!r})"
     if cls == "legend" and prop in _LEGEND_REBUILD:
         return _rebuild(gid, patches, manifest, encoding)
-    if cls == "legend" and prop in ("title", "title_fontsize"):
+    if cls == "legend" and (prop == "title" or (prop == "title_fontsize" and layout is None)):
         # 脚本原样没有标题时图例里没有标题这个元素，凭空加一个，验证逐元素比对就多出一项
         if not any(e["gid"] == gid + ".title" for e in manifest.get("elements", [])):
             raise _Unsupported(prop)
@@ -1018,8 +1172,8 @@ def _rank(prop: str, kind: str | None) -> float:
     """步骤顺序（`kind` 是生成语句时按 (cls, prop) 定的标记 `_kind`，**不看语句文本**：用户的文字写进语句里，
     标题 / 图例文字 / 刻度文字里带着 `_legend_rebuild(` 之类的子串不能影响排序）：与 `overrides._apply_rank` 同序的那几档（对账见 `tests/test_script_adjust*.py`）。
 
-    引擎的函数要看 artist 类型、父进程 import 不了，而写得进脚本的键里只有坐标轴刻度类型这一档
-    排在普通属性之前。其余几档是脚本这一侧自己的先后：
+    引擎的函数要看 artist 类型、父进程 import 不了。整套布局（图幅和子图，档位 -2）先于副本、
+    坐标轴刻度类型与普通属性。其余几档是脚本这一侧自己的先后：
 
     0.5 图例里有跟着它走的示意线的误差棒 / 茎叶 / 散点大小与形状（`_refresh`，`_translate` 直接给这一档）：示意线靠整份
         重排重新派生，源要先改好。没有跟随项的（示意线已脱开、或根本没有图例）照普通属性排在重排之后：
@@ -1035,17 +1189,18 @@ def _rank(prop: str, kind: str | None) -> float:
     8. 改名（`label`）：最后落。
     9. 项目级文字上下居中（`_bbox_default`）：在一切之后，按此刻的图现算（图例重建、副本、现建的框都已落定）。
 
-    图内副本（`copy_of`，ADR 0207）的创建语句排在**全部**属性语句之前（档位 -1，`kind == "copy"`）：先建出对象，
-    后面的修改才有地方落，副本也才拿得到脚本原样的源。引擎的 `_RANK_COPY` 在几何组之后、其余之前；脚本侧写得进的
-    几何组键只有 `xscale` / `yscale`，副本落在宿主的 transAxes / transFigure 上、与刻度类型无关，所以「副本先于
-    每一条写进脚本的属性语句」两边等价（`tests/test_script_adjust_copy.py::test_copy_rank_agrees_with_the_engine`）。
+    图内副本（档位 -1，`kind == "copy"`）在布局之后、样式之前。创建时几何已定，副本也才
+    拿得到脚本原样的源。副本落在 transAxes / transFigure 上，与刻度类型无关，故可先于
+    `xscale` / `yscale` 创建（`tests/test_script_adjust_copy.py::test_copy_rank_agrees_with_the_engine`）。
 
     箭头端点**不单列一档**：figure 分数换成数据坐标用的是落那一刻的坐标范围，引擎也是这样（端点排在 `ylim` 前，
     箭头钉在数据位置、随后范围一改就跟着数据走；排在后面才钉在屏幕上），同档按列表顺序，两边一致
     （`test_arrow_edits_combine_like_the_editor` 的两种顺序）。
     """
+    if kind == "layout":
+        return -2
     if kind == "copy":
-        # 图内副本的创建语句：先于一切属性语句（含它自己的源上的修改），副本才拿到脚本原样的样式
+        # 图内副本先于源的样式修改，才拿到脚本原样的样式
         return -1
     if kind == "default_centering":
         # 项目级居中（ADR 0241 分期 3）：引擎在整轮落定之后才带上（`overrides._default_centering_apply`），
@@ -1074,6 +1229,8 @@ def _rank(prop: str, kind: str | None) -> float:
 
 def _kind(cls: str, prop: str) -> str | None:
     """这条 override 的语句属于哪一档（按 (cls, prop) 定，见 `_rank`）。"""
+    if (cls, prop) in _LAYOUT_KEYS:
+        return "layout"
     if cls == "text" and prop == COPY_PROP:
         return "copy"
     if (cls, prop) == ("figure", "text_box_centering"):
@@ -1103,8 +1260,10 @@ def _kind(cls: str, prop: str) -> str | None:
 #: 全部只用公开 API。`build()` 只保留这次用得到的定义（`_needed`），一条改色不带图例重建那 40 行。
 #: 文本一律 ASCII：任何 PEP 263 编码的文件都放得下这一段，不用第二套模板。
 _RUNTIME = """\
+import atexit as _atexit
 import os as _os
 import warnings as _warnings
+import weakref as _weakref
 
 import matplotlib as _mpl
 import matplotlib.figure as _mfig
@@ -1142,6 +1301,74 @@ def _ax(fig, i):
     if i >= len(axes):
         raise _Skip("axes %d not found" % i)
     return axes[i]
+
+
+def _page_layout(fig, size, positions, freeze, pdf):
+    # Resolve every axis before changing the page. Bounds are in each axis's
+    # own figure, before equal aspect shrinks the plot inside its allotted box.
+    axes = _axes_in_order(fig)
+    plan = [(axes[i], bounds, bar) for i, bounds, bar in positions]
+    if freeze:
+        if not set(fig.axes).issubset({ax for ax, _, _ in plan}):
+            raise _Skip("layout no longer covers all subplots")
+        fig.set_layout_engine("none")
+    fig.set_size_inches(*size, forward=False)
+    for ax, bounds, bar in plan:
+        ax.set_position(bounds)
+        if bar:
+            ax.set_box_aspect(None)
+        elif ax.get_axes_locator() is not None:
+            ax.set_axes_locator(None)
+    if pdf is not None:
+        fig._tavotto_layout_pdf = pdf
+
+
+def _projected_width(ax, which, value):
+    # Axes3D fixes widths again on every draw. Apply the major tick's public
+    # width once to the projected line, without changing the artist's path.
+    from matplotlib import patheffects
+
+    axis = getattr(ax, which + "axis")
+
+    class FollowWidth(patheffects.AbstractPathEffect):
+        _tavotto_tick_width = True
+
+        def draw_path(self, renderer, gc, tpath, affine, rgbFace=None):
+            width = axis.get_tick_params(which="major").get("width", gc.get_linewidth())
+            effect = patheffects.Stroke(linewidth=width)
+            effect.draw_path(renderer, gc, tpath, affine, rgbFace)
+
+    lines = [tick.tick1line for tick in axis.get_major_ticks()]
+    if not lines or any(not getattr(p, "_tavotto_tick_width", False)
+                        for line in lines for p in line.get_path_effects()):
+        raise _Skip("non-default 3D tick styling")
+    ax.tick_params(axis=which, which="major", width=value)
+    effect = FollowWidth()
+    for line in lines:
+        line.set_path_effects([effect])
+
+
+def _layout_with_extensions(fig, size, positions, freeze, pdf, ends):
+    # Let the original locator place the extension triangles or rectangles.
+    # It can also reset the thickness every draw. Keep the allocated width.
+    def free_thickness(locator):
+        def place(ax, renderer):
+            box = locator(ax, renderer)
+            if ax.get_box_aspect() is not None:
+                ax.set_box_aspect(None)
+            return box
+
+        place._tavotto_free_thickness = True
+        return place
+
+    axes = _axes_in_order(fig)
+    locators = [(axes[i], axes[i].get_axes_locator()) for i in ends]
+    if any(not callable(loc) for ax, loc in locators):
+        raise _Skip("colorbar locator no longer present")
+    _page_layout(fig, size, positions, freeze, pdf)
+    for ax, loc in locators:
+        if not getattr(loc, "_tavotto_free_thickness", False):
+            ax.set_axes_locator(free_thickness(loc))
 
 
 def _at(items, j):
@@ -1183,6 +1410,10 @@ def _with_legend(item, setter):
 
 
 def _legend(ax):
+    if hasattr(ax, "legends"):
+        if len(ax.legends) != 1:
+            raise _Skip("expected one shared legend")
+        return ax.legends[0]
     leg = ax.get_legend()
     if leg is None:
         raise _Skip("no legend on this axes")
@@ -1766,8 +1997,10 @@ def _legend_rebuild(ax, loc, anchor, spec):
     old_handles = list(old.legend_handles)
     labels = [t.get_text() for t in old_texts]
     found = {}
-    for h, lab in zip(*ax.get_legend_handles_labels()):
-        found.setdefault(lab, []).append(h)
+    shared = old.axes is None
+    if not shared:
+        for h, lab in zip(*ax.get_legend_handles_labels()):
+            found.setdefault(lab, []).append(h)
     shown = range(min(len(labels), len(old_handles)))
 
     fallback = set()
@@ -1804,6 +2037,10 @@ def _legend_rebuild(ax, loc, anchor, spec):
     if anchor is not None:
         kw["bbox_to_anchor"] = tuple(anchor)
     new = ax.legend([source(j) for j in shown], [labels[j] for j in shown], **kw)
+    if shared:
+        # Figure.legend appends instead of replacing. Keep the original keys
+        # in their displayed order, even with duplicate labels across axes.
+        old.remove()
     for h, j in zip(new.legend_handles, shown):
         # A key drawn from the old legend's own key was already scaled by
         # markerscale once: keep its size instead of scaling it again.
@@ -2273,9 +2510,17 @@ def _solid_zero_width(fig):
                 a._dash_pattern = (0, None)
 
 
-def _crop(kwargs, frame):
+def _crop(kwargs, frame, boxes):
     # bbox_inches="tight" would re-crop around the edits; keep the page the editor showed.
-    if frame is None or kwargs.get("bbox_inches", _mpl.rcParams["savefig.bbox"]) != "tight":
+    # An explicit box is replaced only when it is the one that defined that page: another
+    # save may crop to a different region on purpose.
+    bbox = kwargs.get("bbox_inches", _mpl.rcParams["savefig.bbox"])
+    if isinstance(bbox, _Bbox):
+        if not any(all(abs(a - b) < 0.02 for a, b in zip(bbox.extents, box)) for box in boxes):
+            return kwargs
+    elif bbox != "tight":
+        return kwargs
+    if frame is None:
         return kwargs
     return dict(kwargs, bbox_inches=_Bbox.from_extents(*frame))
 
@@ -2290,42 +2535,153 @@ def _scripts_on_stack():
     return out
 
 
-def _install(table, block, frames):
+def _bound(fname, bind):
+    # Is this save one the edited figure made? Match the whole destination, not the file name:
+    # another figure may use the same name in another folder.
+    own, others, source, bases = bind
+
+    def paths(names):
+        return {
+            _os.path.normcase(_os.path.realpath(_os.path.join(base, name)))
+            for base in bases[:2]
+            for name in names
+        }
+
+    names = list(own)
+    renamed = _stem(bases[2])
+    for name in own:
+        folder, leaf = _os.path.split(name)
+        root, ext = _os.path.splitext(leaf)
+        if root == source and renamed:  # Saved under the script's name, which may have changed.
+            names.append(_os.path.join(folder, renamed + ext))
+    path = _os.path.normcase(_os.path.realpath(_os.fsdecode(fname)))
+    return path in paths(names) and path not in paths(others)
+
+
+def _moved(fname, bind):
+    # A destination that changes between runs (a date or a counter in it). It can still be
+    # this figure's if no other figure was saved, or if no other figure used the file name.
+    own, others, source, bases = bind
+    if not own or not others:
+        return bool(own)
+    renamed = _stem(bases[2])
+
+    def leaves(names):
+        found = {_os.path.basename(name) for name in names}
+        if renamed:
+            found |= {renamed + e for r, e in map(_os.path.splitext, found) if r == source}
+        return {_os.path.normcase(name) for name in found}
+
+    leaf = _os.path.normcase(_os.path.basename(_os.fsdecode(fname)))
+    return leaf in leaves(own) - leaves(others)
+
+
+def _missed(key, name, main):
+    # An imported script that never saved anything was not asked to draw: stay quiet.
+    ran = main or key in _mfig.Figure._tavotto_adjust_ran
+    if ran and key not in _mfig.Figure._tavotto_adjust_owner:
+        _warnings.warn("adjustments skipped (%s): no save could be matched to the figure" % name)
+
+
+def _install(table, block, frames, sources=(), binds=()):
     # One hook per process. Each block registers its table under (script, block), so
     # a notebook or a script importing another keeps every script's adjustments, and
     # re-running a script replaces its own entry rather than stacking on it.
     script = _os.path.abspath(globals().get("__file__") or "<no-file>")
     registry = _mfig.Figure.__dict__.get("_tavotto_adjust_registry")
-    if registry is None:
-        registry, frame_of = {}, {}
+    if registry is None or "_tavotto_adjust_binds" not in _mfig.Figure.__dict__:
+        # A block written by an earlier version may have installed its hook already. Wrap
+        # it and keep its entries: it then sees these figures as already adjusted.
+        if registry is None:
+            registry, _mfig.Figure._tavotto_adjust_frames = {}, {}
+        frame_of = _mfig.Figure._tavotto_adjust_frames
+        sources_of, binds_of = {}, {}
         real = _mfig.Figure.savefig
 
         def savefig(self, fname, *args, **kwargs):
+            if isinstance(fname, _os.PathLike):
+                fname = _os.fspath(fname)  # Read a custom path object once, as matplotlib does.
             stem = _stem(fname)
             if stem:
                 self._tavotto_saved = True
-            hits = sorted(k for k, t in registry.items() if stem in t)
+            found, refused = {}, False
+            live = _scripts_on_stack()
+            owners = _mfig.Figure._tavotto_adjust_owner
+            for key, entries in registry.items():
+                # A block pasted into a notebook has no file to look for on the stack.
+                running = key[0] in live or key[0].endswith("<no-file>")
+                if running:
+                    _mfig.Figure._tavotto_adjust_ran.add(key)
+                for name in entries if stem else ():
+                    bind = binds_of.get(key, {}).get(name)
+                    if not bind:
+                        if name.lstrip("\\0") == stem:
+                            found[key] = name
+                        continue
+                    exact = _bound(fname, bind)
+                    if not (exact or (running and _moved(fname, bind))):
+                        continue
+                    # A new destination goes to one figure only, and nothing is applied
+                    # while the script itself is not running.
+                    owner = owners.get(key)
+                    if running and (exact or owner is None or owner() is self):
+                        found[key] = name
+                        owners.setdefault(key, _weakref.ref(self))
+                    else:
+                        refused = True
+            said = _mfig.Figure._tavotto_adjust_said
+            if refused and not found and stem not in said:
+                said.add(stem)
+                _warnings.warn("adjustments skipped (%s): not applied to this save" % stem, stacklevel=2)
+            hits = sorted(found)
             if len({k[0] for k in hits}) > 1:
                 # Two scripts claim this figure name: use the one that is running.
-                live = _scripts_on_stack()
                 hits = [k for k in hits if k[0] in live]
             if len({k[0] for k in hits}) > 1:
                 _warnings.warn("adjustments skipped (%s): claimed by two scripts" % stem, stacklevel=2)
             elif hits:
-                if getattr(self, "_tavotto_adjusted", None) != stem:
-                    self._tavotto_adjusted = stem
-                    for key in hits:
-                        self._tavotto_frame = frame_of[key].get(stem)
-                        _run(self, stem, registry[key][stem])
-                    self._tavotto_frame = None
-                kwargs = _crop(kwargs, frame_of[hits[-1]].get(stem))
+                done = self.__dict__.setdefault("_tavotto_applied", set())
+                for key in hits:
+                    if key not in done:
+                        done.add(key)
+                        self._tavotto_frame = frame_of[key].get(found[key])
+                        _run(self, stem, registry[key][found[key]])
+                self._tavotto_frame = None
+                self._tavotto_adjusted = stem
+                last = hits[-1]
+                boxes = [b for k in hits if (b := sources_of.get(k, {}).get(found[k]))]
+                kwargs = _crop(kwargs, frame_of[last].get(found[last]), boxes)
+                paper = getattr(self, "_tavotto_layout_pdf", None)
+                if paper is not None:
+                    fmt = (kwargs.get("format") or _os.path.splitext(_os.fsdecode(fname))[1][1:]
+                           or _mpl.rcParams["savefig.format"])
+                    if str(fmt).lower() == "pdf":
+                        # Match the image resolution of the companion PDF. An explicit
+                        # savefig dpi wins. Font embedding stays as the user set it.
+                        kwargs.setdefault("dpi", paper)
             return real(self, fname, *args, **kwargs)
 
         _mfig.Figure._tavotto_adjust_registry = registry
-        _mfig.Figure._tavotto_adjust_frames = frame_of
+        _mfig.Figure._tavotto_adjust_sources = sources_of
+        _mfig.Figure._tavotto_adjust_binds = binds_of
+        _mfig.Figure._tavotto_adjust_owner = {}
+        _mfig.Figure._tavotto_adjust_ran = set()
+        _mfig.Figure._tavotto_adjust_said = set()
         _mfig.Figure.savefig = savefig
     registry[(script, block)] = table
     _mfig.Figure._tavotto_adjust_frames[(script, block)] = frames
+    _mfig.Figure._tavotto_adjust_sources[(script, block)] = dict(sources)
+    # Relative destinations start from the script's folder or the folder it was run from.
+    bases = (_os.path.dirname(script), _os.getcwd(), script)
+    _mfig.Figure._tavotto_adjust_binds[(script, block)] = {
+        name: (own, others, source, bases) for name, (own, others, source) in dict(binds).items()
+    }
+    _mfig.Figure._tavotto_adjust_owner.pop((script, block), None)
+    _mfig.Figure._tavotto_adjust_ran.discard((script, block))
+    main = globals().get("__name__") == "__main__"
+    for name in dict(binds):
+        # Say so when the script ends without the edits having reached any save.
+        _atexit.register(_missed, (script, block), name.lstrip("\\0"), main)
 
 
 def _watch_show(block, shown):
@@ -2394,7 +2750,7 @@ def _needed(steps_text: str) -> str:
 # -------------------------------- 组装与插入 --------------------------------
 @dataclass
 class Adjusted:
-    """一次生成的结果。`data` 没写进任何调整时就是原字节。"""
+    """一次生成的结果。`data` 没写进任何调整时就是原字节（认不出图时多一段什么都不改、只做说明的块）。"""
 
     data: bytes
     #: 写进脚本的条数
@@ -2455,7 +2811,7 @@ def _default_centering_is_noop(p: dict, els: dict) -> bool:
 
 
 def _translate(
-    patches: list[dict], manifest: dict, encoding: str
+    patches: list[dict], manifest: dict, encoding: str, *, pdf_dpi: int | None = None
 ) -> tuple[list[tuple[str, str]], list[dict]]:
     """(写得进的 `[(gid.prop, 语句)]`, 写不进的 patch)。"""
     els = {e["gid"]: e for e in manifest.get("elements", [])}
@@ -2464,6 +2820,9 @@ def _translate(
     refresh: dict[int, str] = {}
     tags: dict[int, str | None] = {}
     made = {str(p["gid"]) for p in patches if p["prop"] == COPY_PROP}
+    layout = _layout_statement(patches, manifest, els, pdf_dpi)
+    # 图例项逐项缩放，整张图是否只有这一份可重建的共用图例只需判断一次。
+    shared_legend = layout is not None and "fig.legend_0" in els and _shared_line_legend(els)
     for p in patches:
         if _default_centering_is_noop(p, els):
             continue  # 写不写画面都一样：不为它给脚本加一段块，也不留作重放
@@ -2473,7 +2832,17 @@ def _translate(
                 raise _Unsupported(
                     p["gid"]
                 )  # 没有创建记录的副本修改：引擎里是「元素不存在」，留作重放照报
-            stmt = _statement(el, p["gid"], p["prop"], p["value"], patches, encoding, manifest)
+            stmt = _statement(
+                el,
+                p["gid"],
+                p["prop"],
+                p["value"],
+                patches,
+                encoding,
+                manifest,
+                layout=layout,
+                shared_legend=shared_legend,
+            )
             cls = _cls_of(p["gid"], el) or ""
             tags[id(p)] = _kind(cls, p["prop"])
             if extra := _refresh(el, p["gid"], cls, p["prop"], patches, manifest, encoding):
@@ -2622,7 +2991,7 @@ def _translate(
     # 示意线样式要先脱开跟随（第 2 档）：引擎里第一条 handle_* 落下的那一刻就脱开
     for p, _stmt in list(kept):
         if p["prop"] in _HANDLE_PROPS and (m := _LEGEND_TEXT.match(p["gid"])):
-            d = f"_legend_detach(_ax(fig, {int(m.group(1))}), {int(m.group(2))})"
+            d = f"_legend_detach({_legend_host(m)}, {int(m.group(2))})"
             syn = {"gid": p["gid"], "prop": "binding"}
             tags[id(syn)] = "detach"
             kept.append((syn, d))
@@ -2638,7 +3007,7 @@ def _translate(
     first: dict[str, int] = {}
     for p, stmt in kept:
         what = f"{p['gid']}.{p['prop']}"
-        dedup = tags.get(id(p)) in ("rebuild", "detach", "tick_model", "stroke")
+        dedup = tags.get(id(p)) in ("layout", "rebuild", "detach", "tick_model", "stroke")
         # 同一条重建 / 同一次脱开 / 同一轴的刻度模型 / 同一段文字的描边：只落一回，名字记在一起（别的语句不合并：色条的 cmap 与图像的 cmap 写出
         # 同一句，中间隔着另一个值时合并会让后一句落空）
         if dedup and stmt in first:
@@ -2677,6 +3046,8 @@ def _block(
     version: str,
     frame: tuple[float, float, float, float] | None,
     shown_index: int | None,
+    crop_source: tuple[float, ...] | None,
+    bind: tuple | None,
 ) -> str:
     fns, entries = [], []
     for k, (what, stmt) in enumerate(steps):
@@ -2687,12 +3058,20 @@ def _block(
         if shown_index is not None
         else ""
     )
+    # 有存盘目的地时表键带一个文件名里出不来的前缀：旧版块装的钩子按图名匹配，认不走这一项。
+    key = ascii("\0" + stem if bind else stem)
+    tail = [f"{{{key}: {frame!r}}}" if frame else "{}"]
+    if bind or (frame and crop_source):
+        tail.append(f"{{{key}: {crop_source!r}}}" if frame and crop_source else "{}")
+    if bind:
+        tail.append(f"{{{key}: {ascii(bind)}}}")
     inner = (
         _needed("\n".join(s for _w, s in steps) + watch)
         + "\n\n"
         + "\n\n".join(fns)
-        + f"\n\n_install({{\n    {ascii(stem)}: [\n{''.join(entries)}    ],\n}}, {ordinal}, "
-        + (f"{{{ascii(stem)}: {frame!r}}})\n" if frame else "{})\n")
+        + f"\n\n_install({{\n    {key}: [\n{''.join(entries)}    ],\n}}, {ordinal}, "
+        + ", ".join(tail)
+        + ")\n"
         + watch
     )
     inner = inner.replace("    ", indent)
@@ -2810,6 +3189,10 @@ def build(
     *,
     version: str,
     shown_index: int | None = None,
+    source_stem: str | None = None,
+    pdf_dpi: int | None = None,
+    crop_source: tuple[float, ...] | None = None,
+    targets: dict | None = None,
 ) -> Adjusted:
     """`src` 是脚本原字节，`manifest` 是这张图此刻的 manifest（要用元素的 role / label / 图例参数）。
 
@@ -2817,17 +3200,38 @@ def build(
     """
     encoding, newline, indent = _detect(src)
     patches = _effective([p for p in patches if isinstance(p, dict)])
-    steps, residual = _translate(patches, manifest, encoding)
+    steps, residual = _translate(patches, manifest, encoding, pdf_dpi=pdf_dpi)
     steps = _first_bar_steps(steps, patches)
+    bind, unmatched = None, False
+    if targets is not None and shown_index is None:
+        # 按「这张图存去了哪里」认图。一个目的地都认不准就整份不写，不按图名去碰别的图。
+        if targets.get("own"):
+            bind = (tuple(targets["own"]), tuple(targets.get("others") or ()), source_stem)
+        else:
+            # 认不出也带上钩子（什么都不应用），运行结束时说明改动没有应用
+            unmatched = bool(steps)
+            if unmatched:
+                bind = ((), (), source_stem)
+            steps, residual = [], list(patches)
     labels = {e["gid"]: e.get("label") or "" for e in manifest.get("elements", [])}
     skipped = [
         {"gid": p["gid"], "prop": p["prop"], "label": labels.get(p["gid"], "")} for p in residual
     ]
-    if not steps:
+    if not steps and not unmatched:
         _insert_line(src.decode(encoding))  # 读不懂的脚本一样要报，不静默交一份原样
         return Adjusted(src, 0, residual, skipped)
-    ordinal = src.decode(encoding).count(END)
-    block = _block(stem, steps, ordinal, indent, version, _frame_inches(manifest), shown_index)
+    text = src.decode(encoding)
+    block = _block(
+        stem,
+        steps,
+        text.count(END),
+        indent,
+        version,
+        _frame_inches(manifest),
+        shown_index,
+        crop_source,
+        bind,
+    )
     written = len(patches) - len(residual)
     copies = [w.removesuffix("." + COPY_PROP) for w, _s in steps if w.endswith("." + COPY_PROP)]
     return Adjusted(_insert(src, block, encoding, newline), written, residual, skipped, copies)

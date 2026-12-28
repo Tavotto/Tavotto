@@ -625,6 +625,7 @@ PROBE_THEN_READ = (
 
 
 @needs_worker
+@pytest.mark.no_project_copy
 def test_path06_probe_then_read_is_a_guided_stop_in_the_sandbox_and_correct_in_project_mode(
     tmp_path,
 ):
