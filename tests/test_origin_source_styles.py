@@ -101,8 +101,7 @@ def test_a_value_derived_from_an_edit_is_not_listed_as_the_projects_own(project)
 
 
 def test_values_an_older_panel_lacks_are_listed_as_the_projects_own(project, monkeypatch):  # noqa: F811
-    from tavotto import app as m
-    from tavotto.engine import originchart, origintext, originwrite
+    from tavotto.engine import originchart, originsave, origintext, originwrite
     from test_origin_curves_http import _line_drawing, _with_drawings
 
     client, _root = project
@@ -115,9 +114,9 @@ def test_values_an_older_panel_lacks_are_listed_as_the_projects_own(project, mon
     body = originwrite._rewrite_text(raw[a:z], {(0, len(label)): caption})
     raw = originwrite._assemble(raw, {(a, z): body})
     with monkeypatch.context() as old:
-        read = m._origin_render
+        read = originsave.origin_render
         old.setattr(
-            m, "_origin_render", lambda *a, **kw: read(*a, **kw, saved_segments={"axis": 0})
+            originsave, "origin_render", lambda *a, **kw: read(*a, **kw, saved_segments={"axis": 0})
         )
         old.setattr(origintext, "inline_caption", lambda *_: None)
         asset = _import(client, "archive.opju", raw)
