@@ -16,7 +16,7 @@ from support.origin_http import (
     read_origin_copy,
 )
 from tavotto import app as m, chartbundle
-from tavotto.engine import originchart, origingroupstyle, originsoftsave, originwrite
+from tavotto.engine import originchart, origingroupstyle, originsave, originsoftsave, originwrite
 from test_chart_native_api import project as _native_project
 from test_origin_pie import FIXTURES as LAB, _import, _plot_edits
 from test_origin_soft_save import (
@@ -335,9 +335,11 @@ def test_a_written_series_setting_is_not_listed(project, monkeypatch, grouped_wo
     )
     with monkeypatch.context() as old:
         old.setitem(origingroupstyle.GROUP_SYMBOLS, 6, "+")
-        read = m._origin_render
+        read = originsave.origin_render
         old.setattr(
-            m, "_origin_render", lambda *a, **kw: read(*a, **kw, archived_scatter_defaults=True)
+            originsave,
+            "origin_render",
+            lambda *a, **kw: read(*a, **kw, archived_scatter_defaults=True),
         )
         file, page = import_origin_page(client, "old.opju", raw)
     edits = [*page["overrides"], _patch("axes_0.lines_1", "color", "#903DC7")]

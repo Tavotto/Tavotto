@@ -538,9 +538,19 @@ def _value_key_writes(path: Path) -> list[str]:
     return bad
 
 
+#: 存回改写的是交给写入器的 override 记录（`dict(patch, value=…)`），不是 manifest 字段；
+#: 这些代码原先在 `app.py`，不在扫描范围内。处数钉死：多一处（或少一处）就整组按红算。
+_PATCH_REWRITES = {"originsave.py": 14}
+_PATCH_FORM = "改写 value 键：dict(…, value=…)"
+
+
 def _module_violations(path: Path, wanted: set[str], seen: set[str]) -> list[str]:
     """一个引擎模块的全部判据：字段字面量（取值 + 去处）与下游的 value 键改写。"""
-    return _field_violations(path, wanted, seen) + _value_key_writes(path)
+    writes = _value_key_writes(path)
+    rewrites = [w for w in writes if w.endswith(_PATCH_FORM)]
+    if len(rewrites) == _PATCH_REWRITES.get(path.name, 0):
+        writes = [w for w in writes if w not in rewrites]
+    return _field_violations(path, wanted, seen) + writes
 
 
 def _field_violations(path: Path, wanted: set[str], seen: set[str]) -> list[str]:

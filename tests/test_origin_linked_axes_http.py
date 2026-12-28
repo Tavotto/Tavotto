@@ -16,7 +16,7 @@ from support.origin_http import (
     read_origin_copy,
 )
 from tavotto import app as m
-from tavotto.engine import opju, originaxisstyle, originchart, originwrite
+from tavotto.engine import opju, originaxisstyle, originchart, originsave, originwrite
 from test_chart_native_api import (
     NS,
     _element,
@@ -969,9 +969,11 @@ def test_exchanged_axis_titles_reopen_with_their_alignment_and_native_drag_offse
 
     with monkeypatch.context() as previous:
         if archived:
-            render = m._origin_render
+            render = originsave.origin_render
             previous.setattr(
-                m, "_origin_render", lambda *a, **kw: render(*a, **kw, native_title_alignment=False)
+                originsave,
+                "origin_render",
+                lambda *a, **kw: render(*a, **kw, native_title_alignment=False),
             )
         asset, page = upload("Titles", raw)
     chart = page["chart"]

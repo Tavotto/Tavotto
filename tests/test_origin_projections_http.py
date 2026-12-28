@@ -20,7 +20,7 @@ from support.origin_http import (
     worksheet_tsv,
 )
 from tavotto import app as m
-from tavotto.engine import opju, originchart
+from tavotto.engine import opju, originchart, originsave
 from test_chart_native_api import (
     NS,
     NUMBER,
@@ -127,11 +127,11 @@ def test_legacy_ternary_layout_with_literal_vertex_titles_can_save_a_native_styl
 ):
     client, _ = project
     raw = (Path(__file__).parent / "fixtures/origin/originlab/Ternary0at1node.opju").read_bytes()
-    reader = m._origin_render
+    reader = originsave.origin_render
     with monkeypatch.context() as mp:
         mp.setattr(
-            m,
-            "_origin_render",
+            originsave,
+            "origin_render",
             lambda *a, **kw: reader(*a, **{**kw, "native_header_captions": False}),
         )
         response = client.post("/api/assets/import?name=Legacy.opju", data=raw)
@@ -160,10 +160,10 @@ def test_ternary_ticks_edit_and_reopen_independently(project, monkeypatch, archi
     raw = (Path(__file__).parent / "fixtures/origin/originlab/Ternary0at1node.opju").read_bytes()
     with monkeypatch.context() as old:
         if archived:
-            reader = m._origin_render
+            reader = originsave.origin_render
             old.setattr(
-                m,
-                "_origin_render",
+                originsave,
+                "origin_render",
                 lambda *a, **kw: reader(*a, **{**kw, archived: False}),
             )
         asset = client.post("/api/assets/import?name=Phase.opju", data=raw).get_json()

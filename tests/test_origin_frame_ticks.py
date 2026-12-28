@@ -10,8 +10,7 @@ from pathlib import Path
 import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
-from tavotto import app as m
-from tavotto.engine import opju, originaxisstyle, originchart, originreplay
+from tavotto.engine import opju, originaxisstyle, originchart, originreplay, originsave
 from test_chart_native_api import _render, project as _native_project
 
 project = _native_project
@@ -58,10 +57,10 @@ def test_a_panel_opened_before_the_split_still_saves(project, monkeypatch, unspl
     if unsplittable:  # The far edges cannot form a group of their own either.
         monkeypatch.setattr(originaxisstyle, "numeric_edge", lambda *a, **k: None)
     with monkeypatch.context() as mp:
-        original = m._origin_render
+        original = originsave.origin_render
         mp.setattr(
-            m,
-            "_origin_render",
+            originsave,
+            "origin_render",
             lambda *a, **kw: original(*a, **{**kw, "saved_split_ticks": frozenset()}),
         )
         asset, page = import_origin_page(client, "old.opju", RAW)
@@ -84,10 +83,10 @@ def test_the_saved_copy_is_read_again_as_strictly_as_the_project_allows(
     client, _ = project
     with monkeypatch.context() as mp:
         if not today:
-            original = m._origin_render
+            original = originsave.origin_render
             mp.setattr(
-                m,
-                "_origin_render",
+                originsave,
+                "origin_render",
                 lambda *a, **kw: original(*a, **{**kw, "saved_split_ticks": frozenset()}),
             )
         asset, page = import_origin_page(client, "frame-ticks.opju", RAW)
@@ -116,10 +115,10 @@ def test_the_older_reading_leaves_everything_unedited_as_it_was(project, monkeyp
     client, _ = project
     monkeypatch.setattr(originaxisstyle, "numeric_edge", lambda *a, **k: None)
     with monkeypatch.context() as mp:
-        original = m._origin_render
+        original = originsave.origin_render
         mp.setattr(
-            m,
-            "_origin_render",
+            originsave,
+            "origin_render",
             lambda *a, **kw: original(*a, **{**kw, "saved_split_ticks": frozenset()}),
         )
         asset, page = import_origin_page(client, "old.opju", RAW)
@@ -149,10 +148,10 @@ def test_an_older_standalone_panel_replays_past_the_newer_refusals(project, monk
     """A fresh import refuses tick styles it cannot keep apart; the older panel still saves."""
     client, _ = project
     with monkeypatch.context() as mp:
-        original = m._origin_render
+        original = originsave.origin_render
         mp.setattr(
-            m,
-            "_origin_render",
+            originsave,
+            "origin_render",
             lambda *a, **kw: original(*a, **{**kw, "saved_split_ticks": frozenset()}),
         )
         asset, page = import_origin_page(client, "old.opju", RAW)
