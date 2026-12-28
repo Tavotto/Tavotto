@@ -1309,7 +1309,7 @@ async fn a_pinned_single_source_is_never_probed_even_when_slow() {
 /// 一个「装」的替身：记下收到的包与来源，**不碰磁盘上的应用**。
 type Installed = Arc<Mutex<Vec<(Source, Vec<u8>)>>>;
 
-fn recorder() -> (Installed, impl FnOnce(Fetched) -> Result<Source, Failure>) {
+fn recorder() -> (Installed, impl FnMut(Fetched) -> Result<Source, Failure>) {
     let seen: Installed = Default::default();
     let s2 = seen.clone();
     (seen, move |f: Fetched| {
@@ -2747,4 +2747,46 @@ async fn a_version_that_failed_to_swap_in_goes_straight_to_the_full_package() {
         .unwrap();
     assert_eq!(rig.github.hits(&delta_path()), 0);
     assert_eq!(ready_bytes(&state), PKG);
+}
+
+/// 用户点「现在重启」时差异包没装成：不报错，接着现下整包装上
+#[tokio::test]
+async fn a_delta_that_fails_to_install_falls_through_to_the_full_package() {
+    let good = delta::sample().1;
+    let rig = Rig::new(
+        Keys::new(),
+        |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
+        |b, k| {
+            let route = Route::Ok(good.clone());
+            with_delta(b, k, "1.0.0", &delta_file("1.0.0"), &good, route)
+        },
+    )
+    .await;
+    let tmp = delta::Tmp::new();
+    let file = crate::update_swap::tried_file(&tmp.0);
+    let mut place = delta::place(&tmp);
+    place.tried = Some(file.clone());
+    let state = UpdateState::default();
+    state.delta.set(place).unwrap();
+    let (make, ep) = (rig.make(), rig.endpoints());
+    run_check(&make, &ep, &state, &WORLD, &limits())
+        .await
+        .unwrap();
+    run_download(&make, &ep, &state, &limits(), &|_| {})
+        .await
+        .unwrap();
+    let pending = state.pending.try_lock().unwrap().clone().unwrap();
+    let mut asked = Vec::new();
+    let install = |f: Fetched| {
+        asked.push((f.tried.is_some(), f.bytes == PKG));
+        if f.tried.is_some() {
+            Err(Failure::code("install_failed"))
+        } else {
+            Ok(f.source)
+        }
+    };
+    install_pending(&make, &ep, &state, &limits(), &pending, &|_| {}, install)
+        .await
+        .unwrap();
+    assert_eq!(asked, [(true, false), (false, true)]);
 }

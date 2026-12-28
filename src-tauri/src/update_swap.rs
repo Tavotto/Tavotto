@@ -11,11 +11,10 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::update_delta::SETUP;
 #[cfg(any(windows, test))]
-use crate::update_delta::WORK_DIR;
+use crate::update_delta::{SETUP, WORK_DIR};
 
-/// 接着装最多试几次：一直不成就照常启动，由救援页引导重新安装，不能让应用反复弹安装进度
+/// 接着装最多试几次：一直不成就退回旧版（[`roll_back`]），不能让应用反复弹安装进度
 #[cfg(any(windows, test))]
 const MAX_RESUMES: usize = 3;
 
@@ -30,12 +29,7 @@ fn left_behind(work: &Path) -> Left {
     if !work.is_dir() {
         Left::Nothing
     } else if work.join("swapping").exists() {
-        // 小安装程序已不在 = 已走到最后的清理，新版是完整的
-        if work.join(SETUP).exists() {
-            Left::Resume
-        } else {
-            Left::Junk
-        }
+        Left::Resume
     } else {
         Left::Junk
     }
@@ -56,6 +50,32 @@ fn count_resume(work: &Path) -> bool {
             .is_ok()
 }
 
+/// 接不下去时退回旧版，让应用照常打开，再由后台改下整包。主程序是最后换的：
+/// * 它还没换 → 把旧引擎目录放回去，旧版完整；
+/// * 它已换 → 引擎也早换好了，新版的文件是完整的，不用动。
+///
+/// 改名失败就留着 `swapping`，下次启动再来；绝不删 `old`——那可能是唯一一份能用的引擎。
+#[cfg(any(windows, test))]
+fn roll_back(dir: &Path, work: &Path) -> std::io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let shell_is_old = exe
+        .file_name()
+        .is_some_and(|name| work.join("new").join(name).exists());
+    let (live, old) = (
+        dir.join("sidecar").join("Tavotto"),
+        work.join("old").join("engine"),
+    );
+    if shell_is_old && old.exists() {
+        if live.exists() {
+            let back = work.join("new").join("sidecar");
+            std::fs::create_dir_all(&back)?;
+            std::fs::rename(&live, back.join("Tavotto"))?;
+        }
+        std::fs::rename(&old, &live)?;
+    }
+    std::fs::rename(work.join("swapping"), work.join("failed"))
+}
+
 /// `main()` 最早期调用（建 Builder 之前）：上次换到一半就接着装，并退出本进程让它换主程序。
 /// 任何失败都只是照常启动，绝不拦死启动。
 #[cfg(not(windows))]
@@ -74,8 +94,15 @@ pub fn resume_if_interrupted() {
     if left_behind(&work) != Left::Resume || crate::sidecar::installing_now(&dir) {
         return;
     }
+    let give_up = |why: &str| {
+        let done = roll_back(&dir, &work);
+        eprintln!("[updater] 上次更新没做完，接着装不成（{why}），退回旧版: {done:?}");
+    };
+    if !work.join(SETUP).exists() {
+        return give_up("小安装程序不在了");
+    }
     if !count_resume(&work) {
-        return;
+        return give_up("试过几次了");
     }
     // 从临时目录运行：它最后要删掉整个 `.tu`，删不掉正在运行的自己
     let exe =
@@ -90,7 +117,7 @@ pub fn resume_if_interrupted() {
     });
     match started {
         Ok(_) => std::process::exit(0),
-        Err(e) => eprintln!("[updater] 上次更新没做完，接着装没起来: {e}"),
+        Err(e) => give_up(&e.to_string()),
     }
 }
 
@@ -146,7 +173,7 @@ mod tests {
         assert_eq!(left_behind(Path::new("/no/such/dir")), Left::Nothing);
         for (files, want) in [
             (&[("swapping", "2"), (SETUP, "MZ")][..], Left::Resume),
-            (&[("swapping", "2")], Left::Junk),
+            (&[("swapping", "2")], Left::Resume),
             (&[("ready", "2"), (SETUP, "MZ")], Left::Junk),
             (&[("failed", "2"), (SETUP, "MZ")], Left::Junk),
             (&[], Left::Junk),
@@ -161,6 +188,45 @@ mod tests {
         let tries: Vec<bool> = (0..5).map(|_| count_resume(&work)).collect();
         assert_eq!(tries, [true, true, true, false, false]);
         assert!(!count_resume(&work.join("missing")), "记不下来就不能再试");
+    }
+
+    /// 停在每个时刻都能退回一个完整的版本，旧引擎一次都不会丢
+    #[test]
+    fn rolling_back_always_leaves_one_whole_version() {
+        let exe = std::env::current_exe().unwrap();
+        let exe = exe.file_name().unwrap();
+        for (step, want) in [(1, "old"), (2, "old"), (3, "old"), (4, "new")] {
+            let (tmp, work) = staged(&[("swapping", "2")]);
+            let live = tmp.0.join("sidecar").join("Tavotto");
+            let put = |at: PathBuf, which: &str| {
+                std::fs::create_dir_all(&at).unwrap();
+                std::fs::write(at.join("engine.txt"), which).unwrap();
+            };
+            put(
+                if step == 1 {
+                    live.clone()
+                } else {
+                    work.join("old").join("engine")
+                },
+                "old",
+            );
+            put(
+                if step <= 2 {
+                    work.join("new").join("sidecar").join("Tavotto")
+                } else {
+                    live.clone()
+                },
+                "new",
+            );
+            std::fs::create_dir_all(live.parent().unwrap()).unwrap();
+            if step <= 3 {
+                std::fs::write(work.join("new").join(exe), "new shell").unwrap();
+            }
+            roll_back(&tmp.0, &work).unwrap();
+            let got = std::fs::read_to_string(live.join("engine.txt")).unwrap();
+            assert_eq!(got, want, "停在第 {step} 步");
+            assert_eq!(left_behind(&work), Left::Junk, "退回之后只剩清理");
+        }
     }
 
     fn wait_gone(p: &Path) {

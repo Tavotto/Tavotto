@@ -1702,14 +1702,19 @@ pub(crate) async fn install_pending<F, A>(
     limits: &Limits,
     pending: &Pending,
     emit: Emit<'_>,
-    install: A,
+    mut install: A,
 ) -> Result<Source, Failure>
 where
     F: Fn() -> UpdaterBuilder,
-    A: FnOnce(Fetched) -> Result<Source, Failure>,
+    A: FnMut(Fetched) -> Result<Source, Failure>,
 {
     if let Some(f) = take_ready(state, &pending.update.version) {
-        return install(f);
+        let from_delta = f.tried.is_some();
+        match install(f) {
+            // 差异包还原出来的没装成：不报给用户，接着现下整包
+            Err(e) if from_delta => eprintln!("[updater] 差异包没装成，改下整包: {}", e.code),
+            done => return done,
+        }
     }
     // 句柄保留到成功：失败后用户可以直接再按一次
     let plan = plan_download(pending, Purpose::Manual, false);
