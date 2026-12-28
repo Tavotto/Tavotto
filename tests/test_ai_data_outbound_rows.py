@@ -337,7 +337,7 @@ def test_a_placeholder_never_repeats_words_the_table_already_has():
     columns, _ = adf.derived_neutral("intervals", header, body)
     assert not [new for new in columns.values() if new in header]
     _, cells = adf.derived_neutral("treatment_rows", ["g", "v"], [["level 1", 1], ["a = 2", 2]])
-    assert cells == {"a = 2": "level 2"}
+    assert cells["a = 2"] != "level 1" and cells["a = 2"].startswith("level ")
 
 
 def _two_binned_tables(root):
@@ -451,3 +451,34 @@ def test_the_panel_names_the_column_the_user_knows_when_two_tables_look_alike(tm
     assert "A before" in shown and "C before" in shown
     # 「row 1」不许吃掉「row 12」的前半截
     assert adf.rename_text("row 1, row 12", {"row 1": "A"}) == "A, row 12"
+
+
+def test_a_placeholder_from_before_a_restart_is_never_another_column(tmp_path):
+    root = tmp_path / "proj"
+    root.mkdir()
+    _two_binned_tables(root)
+
+    def names(table):
+        reply = svc.propose(root, folder=None, table=table, render="lazy", understand=False)
+        return set(re.findall(r"Readings 1 · row \d+", json.dumps(reply, ensure_ascii=False)))
+
+    before = names("a.xlsx")
+    assert before
+    adf.reset_neutral_numbers()  # 重启：进程里的登记清空
+    prop.reset_for_tests()
+    after = names("b.xlsx") | names("a.xlsx")  # 换个读表顺序
+    assert after and not before & after
+    old = sorted(before)[2]
+    for args in ({"answers": {"y": [old]}}, {"hint": f"plot {old}"}):
+        with pytest.raises(prop.ProposeError) as hit:
+            svc.propose(root, folder=None, table="a.xlsx", render="lazy", understand=False, **args)
+        assert hit.value.detail == prop.NAMES_UNRESOLVED
+
+
+def test_numbers_survive_a_data_folder_that_cannot_be_written(tmp_path, monkeypatch):
+    blocked = tmp_path / "blocked"
+    blocked.write_text("", encoding="utf-8")
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(blocked))
+    adf.reset_neutral_numbers()
+    cells = adf.derived_neutral("treatment_rows", ["g"], [["a = 2"], ["a = 4"]])[1]
+    assert len(set(cells.values())) == 2 and "level 1" not in cells.values()

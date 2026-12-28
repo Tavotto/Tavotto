@@ -1068,6 +1068,16 @@ def _check_neutral(values, ans: dict) -> None:
                 raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
 
 
+def _check_stale(values, said) -> None:
+    """换名之后还剩占位列名（别的表的、重启前发的）：同样让它重选，不当没说过。"""
+    if isinstance(said, str):
+        if said not in values.columns and re.search(r"· row \d", said):
+            raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
+    elif isinstance(said, (dict, list, tuple)):
+        for part in [*said, *said.values()] if isinstance(said, dict) else said:
+            _check_stale(values, part)
+
+
 def parse_answers(answers) -> dict:
     """对上一轮选择题的回答：只认 `_ANSWER_KEYS`，值是字符串（列名 / 文件名 / `unsure` …）；别的键丢弃（不报错）。"""
     if answers is None:
@@ -2663,6 +2673,7 @@ def _propose(
             x_named, y_named = ans.get("x", x_named), ans.get("y", y_named)
             x_named, y_named = adf.rename_text([x_named, y_named], back)
             hint = adf.rename_text(hint, back)
+            _check_stale(values, [asked, hint])
             # `answers.cells` 按列名记规则（值是规则对象，上面的换名进不去）
             rules = {
                 back.get(name, name): replace(rule, column=back.get(name, name))
