@@ -3852,6 +3852,17 @@ class Worker(wireproto.V1Handler):
             print(f"[fidelity] {json.dumps(summary, ensure_ascii=False)}", file=sys.stderr)
         return summary
 
+    def _script_targets(self) -> dict:
+        """每张 savefig 图的存盘目的地（`SavefigObservations.script_targets`，ADR 0171）。"""
+        found = {}
+        for stem, fig in self.session.capture.items():
+            targets = self.session.savefig_observations.script_targets(
+                fig, self.script.parent, self.workdir or self.sandbox, self.figures_dir
+            )
+            if targets is not None:
+                found[stem] = targets
+        return found
+
     def build_result(self, timings: dict) -> dict:
         """v1 build 响应的 body（分派逻辑在 `wireproto.V1Handler`）。
 
@@ -3865,6 +3876,7 @@ class Worker(wireproto.V1Handler):
             "descriptors": self._descriptor_cache,
             "replay_inputs": self._replay_inputs,
             "savefig_observations": self.session.savefig_observations.report(),
+            "script_targets": self._script_targets(),
             **(
                 {"artifact_probe": self.session.artifact_probe}
                 if self.session.artifact_source is not None
