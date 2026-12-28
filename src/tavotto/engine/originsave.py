@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import pdfbackend
 from . import saveflow
+from .patchspec import make_patch
 from .saveflow import Copy, SaveRefused, refused_save
 
 if TYPE_CHECKING:
@@ -1087,7 +1088,7 @@ def _plan_origin_page(host, body, project):
         if prop == "fontsize":
             nearest = originwrite.sector_size_preview(fields, gid, value)
             if nearest is not None:
-                sector_sizes.append(dict(gid=gid, prop=prop, value=nearest))
+                sector_sizes.append(make_patch(gid, prop, nearest))
         if field and field[2] in ("viewport", "scale_position"):
             viewports[gid] = value
         if field and field[2] == "spatial_title" and prop == "pos_frac":
@@ -1110,16 +1111,16 @@ def _plan_origin_page(host, body, project):
             if (gid, "title_fraction") in fields and not math.isclose(
                 point[1], value[1], abs_tol=1e-12, rel_tol=0
             ):
-                fixed_heights.append(dict(gid=gid, prop=prop, value=point))
+                fixed_heights.append(make_patch(gid, prop, point))
             elif any(
                 not math.isclose(a, b, abs_tol=1e-12, rel_tol=0)
                 for a, b in zip(point, value, strict=True)
             ):
-                positions.append(dict(gid=gid, prop=prop, value=point))
+                positions.append(make_patch(gid, prop, point))
         if field and field[2] == "scale_fontsize":
             nearest, _ = originscaleaxis.font_sizes(value, field[1])
             if not math.isclose(value, nearest, rel_tol=1e-12):
-                axis_fonts.append(dict(gid=gid, prop=prop, value=nearest))
+                axis_fonts.append(make_patch(gid, prop, nearest))
         if field and field[2] == "spatial_tick" and prop in ("direction", "length", "minor_length"):
             slot = field[1]
             direction = requested.get((gid, "direction"))
@@ -1129,15 +1130,15 @@ def _plan_origin_page(host, body, project):
                     continue
                 nearest = slot.nearest_length(level, length, direction)
                 if length != nearest:
-                    tick_lengths.append(dict(gid=gid, prop=level, value=nearest))
+                    tick_lengths.append(make_patch(gid, level, nearest))
         if field and field[2] == "spatial_tick" and prop in originspatialtitles.PEN_WIDTHS:
             nearest = field[1].nearest_width(value)
             if value != nearest:
-                tick_widths.append(dict(gid=gid, prop=prop, value=nearest))
+                tick_widths.append(make_patch(gid, prop, nearest))
         if field and field[2] == "scale_tick_pen" and prop == "width":
             nearest, _ = originscaleaxis.tick_widths(value, field[1]["right"].scale)
             if not math.isclose(value, nearest, rel_tol=1e-12):
-                tick_widths.append(dict(gid=gid, prop=prop, value=nearest))
+                tick_widths.append(make_patch(gid, prop, nearest))
         if (
             field
             and field[2] == "scale_tick_pen"
@@ -1147,15 +1148,15 @@ def _plan_origin_page(host, body, project):
                 field[1].values(), requested.get((gid, "direction")), requested.get((gid, "length"))
             )
             if nearest is not None:
-                tick_lengths.append(dict(gid=gid, prop="length", value=nearest))
+                tick_lengths.append(make_patch(gid, "length", nearest))
         if field and field[2] in originwrite.LEGEND_SIZE_STEPS:
             native_size, _ = originwrite.legend_sizes(value, field[2], field[1])
             if value != native_size:
-                sizes.append(dict(gid=gid, prop=prop, value=native_size))
+                sizes.append(make_patch(gid, prop, native_size))
         if field and field[2] == "scaled_text_size":
             nearest = originwrite.scaled_text_size_preview(value, field[1])
             if nearest is not None:
-                sizes.append(dict(gid=gid, prop=prop, value=nearest))
+                sizes.append(make_patch(gid, prop, nearest))
     sizes.extend(originwrite.legend_pen_preview(fields, defaults, requested))
     if axis_fonts:
         return preview_required("origin_copy_axis_font", {"patches": axis_fonts})
@@ -1231,10 +1232,10 @@ def _plan_origin_page(host, body, project):
         style = series.get("style", {})
         if field and field[2] == "relative_column_width" and "bar_width_fraction" not in style:
             legacy_widths.append(
-                dict(
-                    gid=scaffold["roles"][owner]["primary_gid"],
-                    prop="bar_width",
-                    value=style.get("bar_width", 0.8),
+                make_patch(
+                    scaffold["roles"][owner]["primary_gid"],
+                    "bar_width",
+                    style.get("bar_width", 0.8),
                 )
             )
     patches = legacy_widths + patches
@@ -1552,7 +1553,7 @@ def _plan_origin_page(host, body, project):
                 # An attached legend's place is derived, not an edit: read it
                 # from the reopened inspector.
                 attached = [
-                    dict(gid=gid, prop="loc_anchor", value=props["loc_anchor"])
+                    make_patch(gid, "loc_anchor", props["loc_anchor"])
                     for gid, _, props in replay_objects
                     if gid.endswith(".legend") and props.get("loc_anchor")
                 ]
@@ -1574,7 +1575,7 @@ def _plan_origin_page(host, body, project):
                         if gid in viewports
                     }
                     patches = [
-                        dict(gid=gid, prop="position", value=props["position"])
+                        make_patch(gid, "position", props["position"])
                         for gid, _, props in replay_objects
                         if gid in viewports
                         and "position" in props
@@ -1592,7 +1593,7 @@ def _plan_origin_page(host, body, project):
                 }
                 if lengths:
                     patches = [
-                        dict(gid=gid, prop=prop, value=value)
+                        make_patch(gid, prop, value)
                         for gid, _, values in replay_objects
                         for prop, value in values.items()
                         if (gid, prop) in lengths and value != lengths[gid, prop]
