@@ -23,6 +23,7 @@ def measure(
     source_rows: list[list[str]] | None = None,
     *,
     paired: bool = False,
+    flexible: bool = False,
 ) -> Titles | None:
     if (
         a.label_mode != "attached"
@@ -33,7 +34,7 @@ def measure(
         or a.locked
         or a.insets
         or not 2 <= len(a.mains) <= 25
-        or not any(m.equal for m in a.mains)
+        or not (flexible or any(m.equal for m in a.mains))
         or all(m.equal for m in a.mains)
         or len(a.attached) != len(a.mains)
         or any(m.plot[2] <= m.plot[0] or m.plot[3] <= m.plot[1] for m in a.mains)

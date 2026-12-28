@@ -1372,7 +1372,7 @@ def check(
     for i, r in enumerate(rows):
         if not tiers or i == 0:
             spread([c[0].plot[1] for c in r if not c[0].equal], "align_top")
-        if not tiers or i == 1:
+        if not tiers or i == len(rows) - 1:
             spread([c[-1].plot[3] for c in r if not c[-1].equal], "align_bottom")
     spread([m.plot[0] for r in rows for m in r[0] if not m.equal], "align_left")
     if opposed and classes:

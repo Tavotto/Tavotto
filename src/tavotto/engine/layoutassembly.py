@@ -3,13 +3,15 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cache
 from itertools import pairwise
 
 from . import layoutdemand, layoutflow, layoutframe, quicklayoutfig as fig
 
 CAP = "layout_assembly"
+CAP_SPACING = "layout_trace_spacing"
+CAP_CORNER = "layout_end_corner"
 
 
 def _length(v):
@@ -73,6 +75,28 @@ def _titles(a, manifest):
     )
 
 
+def numbered_view(manifest):
+    """独立的预编号组图。保留每个标题与主轴的绑定、字母、数据范围和内容。"""
+    a = layoutframe.independent_axes(manifest)
+    if (
+        not a
+        or a.shared
+        or len(a.mains) < 4
+        or not any(m.equal for m in a.mains)
+        or a.label_mode != "attached"
+        or len(a.attached) != len(a.mains)
+        or {lab.group for lab in a.attached} != {m.gid for m in a.mains}
+        or any(lab.gid != lab.group + ".title_left" for lab in a.attached)
+        or any(e.get("layout_shared_scale") for e in manifest.get("elements") or [])
+    ):
+        return None
+    view = layoutframe.data_view(manifest)
+    if not view or view.keys() != {m.gid for m in a.mains}:
+        return None
+    order = tuple((lab.group, lab.letter) for lab in a.attached)
+    return view, order, _titles(a, manifest), _data(manifest)
+
+
 def _data(manifest):
     return {
         e["gid"]: e["data_fingerprint"]
@@ -92,6 +116,7 @@ class Source:
     data: dict
     fixed: dict
     readouts: dict
+    spacing: dict = field(default_factory=dict)
 
     def request(self, manifest, refs):
         """坐标与文字都以当前帧为准，原稿分组、数据视图和主次用首次测量。"""
@@ -112,6 +137,7 @@ class Source:
                     "equal_aspect": self.fixed[g],
                     "detail_level": self.needs[g],
                     "readouts": self.readouts[g],
+                    **({"trace_spacing": list(self.spacing[g])} if g in self.spacing else {}),
                     "margin_mm": margin,
                     "minimum_mm": minimum,
                 }
@@ -132,9 +158,9 @@ class Source:
         )
 
 
-def source(a, manifest, boxes, sizes, mains, gap):
+def source(a, manifest, boxes, sizes, mains, gap, *, spacing=False):
     """只接收能从原稿恢复的独立网格和单幅。共享比例、插图、手排宽窄等保留原途径。"""
-    demand = layoutdemand.measure(manifest, mains, readouts=True)
+    demand = layoutdemand.measure(manifest, mains, readouts=True, spacing=spacing)
     if not demand.panel or not a.mains or demand.readouts.keys() != sizes.keys():
         return None
     view = layoutframe.data_view(manifest)
@@ -184,6 +210,7 @@ def source(a, manifest, boxes, sizes, mains, gap):
         _data(manifest),
         fixed,
         demand.readouts,
+        demand.spacing,
     )
     return result if result.matches(a, manifest) else None
 
@@ -275,7 +302,11 @@ def filled(request, trials, sources, grid, gap, frame, label_h):
         for d in range(4)
     ]
     has_labels = any(not p["assembly"]["numbered"] for p in request)
-    d = 0 if [1, 2] in grid.get("spans", {}).values() else 1
+    groups = _end_corner(grid)
+    if groups:
+        d = int(grid["spans"][groups[1]] == [2, 1])
+    else:
+        d = 0 if [1, 2] in grid.get("spans", {}).values() else 1
     plots = {}
     for p in request:
         ref = p["ref"]
@@ -289,7 +320,7 @@ def filled(request, trials, sources, grid, gap, frame, label_h):
                 m.plot[d + 2] + t.box[d],
                 (m.plot[2] - m.plot[0]) * (m.plot[3] - m.plot[1]),
                 sources[ref].needs[m.gid],
-                m.plot[3],
+                m.plot[3 - d],
             )
             for m in a.mains
         ]
@@ -298,22 +329,30 @@ def filled(request, trials, sources, grid, gap, frame, label_h):
         reserve = label_h + 0.65 if has_labels and p["assembly"]["numbered"] else 0
         if any(v > limit for v, limit in zip((x, y - reserve, w - r, h - b), bounds, strict=True)):
             return False
-    if len(trials) == 2 and grid["rows"] == grid["cols"] == 2 and len(grid.get("spans", {})) == 1:
+    two = len(trials) == 2 and grid["rows"] == grid["cols"] == 2 and len(grid.get("spans", {})) == 1
+    if groups or two:
         # 并排时共用上沿，叠放时共用左沿。散稿另一端必须对应组内实际分隔线。
-        group, one = sorted(plots.values(), key=lambda row: -len(row))
+        if groups:
+            _, above, below = groups
+            group, one = plots[above], plots[below]
+        else:
+            group, one = sorted(plots.values(), key=lambda row: -len(row))
         start, end, _, level, _ = one[0]
-        bottom = max(v[4] for v in group)
-        # 下方的短图只认紧邻的下沿，不能借隔了几行的分隔线充作齐边。
-        ends = [v[1] for v in group if d or v[4] >= bottom - layoutflow.TOL_MM]
+        far = max(v[4] for v in group)
+        # 下方的短图只认邻近的下沿，右侧短图只认紧挨它的最后一列。
+        ends = [v[1] for v in group if (d and not groups) or v[4] >= far - layoutflow.TOL_MM]
         if (
-            (d == 0 and (level > 2 or len(group) > 10))
+            ((groups or d == 0) and (level > 2 or len(group) > 10))
             or abs(start - min(v[0] for v in group)) > layoutflow.TOL_MM
             or min(abs(end - e) for e in ends) > layoutflow.TOL_MM
         ):
             return False
-        main = [area for _, _, area, level, _ in group + one if level >= 4]
-        refs = [area for _, _, area, level, _ in group + one if level <= 2]
-        return min(main) >= max(refs) * 1.045 and max(main) <= 4.01 * min(main)
+        # 对齐只看相邻组图，主次仍须跨三份稿件比较。
+        main = [area for row in plots.values() for _, _, area, level, _ in row if level >= 4]
+        refs = [area for row in plots.values() for _, _, area, level, _ in row if level <= 2]
+        return (
+            bool(main and refs) and min(main) >= max(refs) * 1.045 and max(main) <= 4.01 * min(main)
+        )
     return True
 
 
@@ -339,8 +378,34 @@ def complete(ops, refs, sources):
     return not expected
 
 
-def grid_ok(grid, refs, labels, gap, frame, label_pt):
-    """从真实图框核对跨格与编号。仅一份组图旁的孤立散图可以留一个外角。"""
+def _end_corner(grid):
+    """两份完整组图，末张短图接在第二份的下方或右侧。格线由 grid_ok 实测。"""
+    cells = grid.get("cells", {})
+    if len(cells) != 3:
+        return None
+    keys = sorted(cells, key=cells.get)
+    second = [1, 2]
+    if (grid["rows"], grid["cols"]) == (2, 3):
+        expected = [[0, 0], [0, 1], [1, 1]]
+        first = [2, 1]
+    elif (grid["rows"], grid["cols"]) == (3, 2):
+        first = [1, 2]
+        if cells[keys[-1]] == [1, 1]:
+            expected = [[0, 0], [1, 0], [1, 1]]
+            second = [2, 1]
+        else:
+            expected = [[0, 0], [1, 0], [2, 0]]
+    else:
+        return None
+    if [cells[k] for k in keys] != expected:
+        return None
+    if grid.get("spans") != {keys[0]: first, keys[1]: second}:
+        return None
+    return keys
+
+
+def grid_ok(grid, refs, labels, gap, frame, label_pt, *, corner=False):
+    """从真实图框核对跨格与编号。仅紧邻组图的孤立散图可以留一个外角。"""
     if not isinstance(grid, dict):
         return False
     cells = grid.get("cells")
@@ -427,6 +492,16 @@ def grid_ok(grid, refs, labels, gap, frame, label_pt):
             return False
     if len(taken) == grid["rows"] * grid["cols"]:
         return True
+    if groups := _end_corner(grid):
+        first, above, below = groups
+        fraction = grid["row_ratios"][-1] * grid["col_ratios"][-1]
+        return (
+            corner
+            and len(refs[first].gid_of) >= 2
+            and 2 <= len(refs[above].gid_of) <= 10
+            and len(refs[below].gid_of) == 1
+            and fraction <= (1 / 12 if cells[below] == [2, 0] else 1 / 20)
+        )
     if len(refs) == 2 and grid["rows"] == grid["cols"] == 2 and len(taken) == 3:
         group, one = sorted(refs, key=lambda k: -len(refs[k].gid_of))
         if len(refs[group].gid_of) < 2 or len(refs[one].gid_of) != 1:

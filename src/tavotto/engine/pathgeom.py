@@ -46,6 +46,7 @@ Peucker 抽稀，超过 `_MAX_POINTS` 就按 `_TOL_GROWTH` 逐档放大容差重
 
 from __future__ import annotations
 
+import math
 import sys
 import weakref
 from contextlib import ExitStack, contextmanager
@@ -334,6 +335,180 @@ def _stabilize_tight_layout(fig, engine, ordered_axes, *, passes=1) -> None:
         engine.execute = execute
     if fig not in seeds:
         seeds[fig] = [_subplot_parameters(fig), None, passes]
+
+
+class TraceSpacing:
+    """一帧内普通折线的物理间距。只在渲染进程中短暂持有未抽稀的显示坐标。
+
+    命中路径按像素抽稀，用它反推间距，单纯改图幅也会使曲线的峰数变化。
+    这里复用同一次路径变换。独立预算用完后仍照常生成 geometry 和命中轮廓。
+    宿主还要核对每一条线的身份、去重、可见性，以及是否有其他数据层。
+    """
+
+    def __init__(self):
+        self.lines_left = 48
+        self.points_left = 65536
+        self.groups = {}
+        self.expected = {}
+
+    def count(self, line):
+        # 复用清单的 artist 反查遍历。超出支持范围的整个轴不挤占其它轴的配额。
+        if type(line) is Line2D and line.axes is not None:
+            key = id(line.axes)
+            self.expected[key] = self.expected.get(key, 0) + 1
+
+    def wants(self, line):
+        if not self.lines_left or not self.points_left or type(line) is not Line2D:
+            return False
+        return 1 <= self.expected.get(id(line.axes), 0) <= 8
+
+    def collect(self, gid, artist, geom, points):
+        self.lines_left -= 1
+        if (
+            not geom
+            or geom.get("kind") != "polyline"
+            or not geom.get("stroke")
+            or not 2 <= len(points) <= min(16384, self.points_left)
+        ):
+            return
+        # 记录本轮已经支出的代价。后续筛除自定义样式也不退回预算。
+        self.points_left -= len(points)
+        try:
+            ax = artist.axes
+            if (
+                not ax.get_visible()
+                or ax.name != "rectilinear"
+                or artist.get_transform() is not ax.transData
+                or artist.get_drawstyle() != "default"
+                or artist.get_linestyle() != "-"
+                or _draws_markers(artist)
+                or artist.get_clip_path() is not None
+                or not artist.get_visible()
+                or artist.get_path_effects()
+                or artist.get_sketch_params() is not None
+                or to_rgba(artist.get_color(), artist.get_alpha())[3] == 0
+                or not 0.1 <= artist.get_linewidth() <= 8
+            ):
+                return
+            frame = ax.bbox
+            clip = artist.get_clip_box() if artist.get_clip_on() else None
+            if clip is not None and not (
+                clip.x0 <= frame.x0 + 1e-6
+                and clip.y0 <= frame.y0 + 1e-6
+                and clip.x1 >= frame.x1 - 1e-6
+                and clip.y1 >= frame.y1 - 1e-6
+            ):
+                return
+            group = self.groups.setdefault(id(ax), [])
+            group.append((gid, points, frame.bounds, float(artist.get_linewidth())))
+        except Exception:
+            # 自定义变换或 artist 取不到派生量时不影响原始轮廓。
+            return
+
+    @staticmethod
+    def _band(distance):
+        # 0 专指该方向无成对读数。其余为间距占可视范围的对数分档。
+        return min(64, max(1, round(-8 * math.log2(max(1 / 256, distance)))))
+
+    @staticmethod
+    def _profile(values):
+        """同一横向网格的多线形态。仅保存整体统计，不能从中读回各条曲线。"""
+        low = values.min(axis=1, keepdims=True)
+        amp = values.max(axis=1, keepdims=True) - low
+        level = (values - low) / np.maximum(amp, 0.0001)
+        center = level.mean(axis=1)
+        slope = np.abs(np.diff(level, axis=1))
+        tv = slope.sum(axis=1)
+        rough = np.abs(np.diff(level, n=2, axis=1)).sum(axis=1)
+        mid = slope.shape[1] // 2
+        shape = (
+            amp.ravel(),
+            2 * np.abs(center - 0.5),
+            2 * level.std(axis=1),
+            np.abs(level[:, 0] - level[:, -1]),
+            slope.mean(axis=1) / np.maximum(0.0001, np.sqrt((slope * slope).mean(axis=1))),
+            np.abs(slope[:, :mid].sum(axis=1) - slope[:, mid:].sum(axis=1)) / np.maximum(tv, 0.01),
+            rough / np.maximum(tv * 2, 0.01),
+            np.minimum(1.0, np.log2(1 + tv) / 8),
+        )
+        return [round(32 * float(x.mean())) for x in shape]
+
+    @staticmethod
+    def _measure(group, profile=None):
+        lines, turns, widths = [], [], []
+        variation = 0.0
+        for _, points, (left, bottom, width, height), stroke in group:
+            if not width > 0 or not height > 0:
+                return None
+            # 只在显示变换之后归一化。反向轴、对数轴和改变 DPI 的结果均可比。
+            local = np.round((points - (left, bottom)) / (width, height), 8)
+            if not np.isfinite(local).all() or local.min() < 0 or local.max() > 1:
+                return None
+            xs, ys = local.T
+            if xs[0] > xs[-1]:
+                xs, ys = xs[::-1], ys[::-1]
+            if np.any(xs[1:] <= xs[:-1]):
+                return None
+            lines.append((xs, ys))
+            widths.append(stroke)
+            slope = np.diff(ys)
+            variation += float(np.abs(slope).sum())
+            active = np.flatnonzero(slope)
+            # 平顶只计一次，取转折平台的中点。相邻的上升段不构成峰。
+            before, after = active[:-1], active[1:]
+            changed = slope[before] * slope[after] < 0
+            if np.count_nonzero(changed) >= 3:
+                centers = (xs[before[changed] + 1] + xs[after[changed]]) / 2
+                turns.append(np.diff(centers))
+
+        along = between = 0
+        if turns:
+            along = TraceSpacing._band(float(np.quantile(np.concatenate(turns), 0.25)))
+        if len(lines) > 1:
+            # 只在共同可见的横坐标上比较相邻曲线，不能用线段外的端点值补齐。
+            lo, hi = max(x[0] for x, _ in lines), min(x[-1] for x, _ in lines)
+            if hi - lo < 0.5:
+                return None
+            cuts = np.linspace(lo, hi, 241)
+            values = np.array([np.interp(cuts, x, y) for x, y in lines])
+            if profile is not None:
+                profile.extend(TraceSpacing._profile(np.round(values, 8)))
+            values.sort(axis=0)
+            gaps = np.diff(values, axis=0)
+            between = TraceSpacing._band(float(np.quantile(gaps, 0.25)))
+        if not (along or between):
+            return None
+        # 相同峰距的浅纹与深峰遮挡程度不同。每条曲线按图高归一化的
+        # 纵向总变差只累计一次，重采样同一条直线不会改变这一项。
+        travel = min(64, round(8 * math.log2(1 + variation / len(lines))))
+        return [along, between, round(float(np.median(widths)) * 10), travel]
+
+    def stamp(self, entries, by_id):
+        # 预算可能在一张图的中间耗尽。缺一条也不能用剩余线条间距代表整张图。
+        complete = {
+            by_id[key]: group
+            for key, group in self.groups.items()
+            if key in by_id and len(group) == self.expected[key]
+        }
+        self.groups.clear()
+        if not complete:
+            return
+        comparing = sum(len(g) > 1 for g in complete.values()) > 1
+        for entry in entries:
+            if entry["role"] != "axes" or not (group := complete.get(entry["gid"])):
+                continue
+            try:
+                profile = [] if comparing else None
+                spacing = self._measure(group, profile)
+            except Exception:
+                # 可选的排版依据不能阻断清单。
+                continue
+            if spacing:
+                entry["layout_traces"] = {
+                    "members": [item[0] for item in group],
+                    "spacing": spacing,
+                    **({"profile": profile} if profile else {}),
+                }
 
 
 class Budget:
@@ -1627,6 +1802,7 @@ def element_geometry(
     *,
     arrow_path: bool = False,
     marker_centers: list | None = None,
+    trace_path: list | None = None,
 ) -> dict | None:
     """一个 artist 的路径几何；不支持的类型返回 None（前端退回 bbox）。
 
@@ -1717,6 +1893,8 @@ def element_geometry(
                 clip=_clip_rect(artist, W, H),
                 budget=budget,
             )
+            if trace_path is not None and len(subs) == 1 and not subs[0][1]:
+                trace_path.append(subs[0][0])
             return _with_markers(geom, artist, W, H, budget)
         if isinstance(artist, PolyCollection):
             # 渐变填充的惯用写法：一组铺满矩形的色带（逐条一个颜色）再 `set_clip_path`

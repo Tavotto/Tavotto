@@ -16,11 +16,11 @@ import math
 import re
 import threading
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import Callable
 
 from . import (
     interference,
@@ -31,6 +31,7 @@ from . import (
     layoutframe,
     layoutink,
     layoutintent,
+    layoutpeers,
     layouttitles,
     license as engine_license,
     preflight as preflight_mod,
@@ -1625,6 +1626,20 @@ def _source_plot(p: Panel, target: float) -> list[float]:
     return [round((x1 - x0) * p.size_mm[0], 4), round((y1 - y0) * p.size_mm[1], 4)]
 
 
+def _compound_reference(p: Panel, source: list[float], needs: dict) -> list[float]:
+    """一张已经排满整行的等比组图，下一次应参考多高的原稿。"""
+    # 和简单散图同排时，主图还会按信息量分得额外高度。把结果当原稿，
+    # 复点就会反复加高。已收紧的高度仍保留，避免又按原稿比例撑高。
+    if (
+        needs.get(p.key, 0) >= 4
+        and min(needs.values()) <= 2
+        and _original(_figure(p.manifest or {}), "size_mm", 2)
+        and (p.size_mm[1] + WIDTH_TOL_MM) * source[0] >= p.size_mm[0] * source[1]
+    ):
+        return source
+    return list(p.size_mm)
+
+
 def _source_axes(p: Panel, a: quicklayoutfig.Analysis, boxes: dict) -> dict[str, list[float]]:
     sizes = {}
     for m in a.mains:
@@ -2550,11 +2565,18 @@ def _tidy_insides(
         before = list(p.patches)
         reflow = False
         frame = _frame_mm(p)
-        view = None
-        if automatic and p.equal_aspect and not _has_own_labels(p.manifest):
-            view = layoutframe.grid_view(p.manifest or {}, allow_mixed=True)
+        view = numbered = None
+        if automatic and p.equal_aspect:
+            if not _has_own_labels(p.manifest):
+                view = layoutframe.grid_view(p.manifest or {}, allow_mixed=True)
+            elif p.box[2] < tw - 2 * padding + 2 * FRAME_PAD_MM - WIDTH_TOL_MM:
+                # 整行成稿的高度由 _refit_compound 回报。和其它图共用一行时，
+                # 等比轴不参与外部对齐，原轴框内接留下的空白无需第二次扣掉。
+                numbered = layoutassembly.numbered_view(p.manifest or {})
         if view is not None:
             frame = _image_frame(p, frame, label_pt)
+        elif numbered is not None:
+            frame = [FRAME_PAD_MM] * 4
         if misses is not None and p.key in misses:
             if misses[p.key] == _inside_input(p, frame):
                 return False
@@ -2563,6 +2585,8 @@ def _tidy_insides(
         try:
             _layout_inside(p, had[p.key], profile, label_pt, solver, frame=frame)
             arranged = True
+            if numbered is not None and layoutassembly.numbered_view(p.manifest or {}) != numbered:
+                raise QuickLayoutError("not_converged", "numbered_axes")
             if (
                 view is not None
                 and layoutframe.grid_view(p.manifest or {}, allow_mixed=True) != view
@@ -2761,6 +2785,9 @@ def _try_assembly(
     font_targets,
     taken,
     bind,
+    *,
+    spacing=False,
+    corner=False,
 ):
     """先在独立面板试联合方案。失败时恢复热态，再让原有外框排版从原稿起步。"""
     sources, trials = {}, {}
@@ -2775,7 +2802,7 @@ def _try_assembly(
             return None
         sizes = _assembly_sizes(p, a, boxes, original[p.key], tw)
         source = layoutassembly.source(
-            a, manifest, boxes, sizes, _main_axes(manifest), INNER_GAP_MM
+            a, manifest, boxes, sizes, _main_axes(manifest), INNER_GAP_MM, spacing=spacing
         )
         if not source:
             return None
@@ -2843,7 +2870,11 @@ def _try_assembly(
             "assembly": True,
             "target": target,
             "page": {k: float(page[k]) for k in ("w", "h", "margin") if k in page},
-            "arrange": {"canvas": canvas, "height_limit_mm": max_h},
+            "arrange": {
+                "canvas": canvas,
+                "height_limit_mm": max_h,
+                **({"end_corner": True} if corner else {}),
+            },
             "label": {"pt": float(label_pt)},
             "panels": measured,
             "fixed": [],
@@ -2869,7 +2900,9 @@ def _try_assembly(
         before = {p.key: list(p.patches) for p in trial_panels}
         labels = _apply_ops(ops, trials, page, digits=6)["labels"]
         grid = result.get("grid")
-        if not layoutassembly.grid_ok(grid, trials, labels, gap, FRAME_PAD_MM, label_pt):
+        if not layoutassembly.grid_ok(
+            grid, trials, labels, gap, FRAME_PAD_MM, label_pt, corner=corner
+        ):
             raise QuickLayoutError("invalid_plan", "assembly grid")
         delivered = _grid_out(grid, by_ref)
         if not delivered or set(delivered["cells"]) != set(by_ref.values()):
@@ -3119,7 +3152,7 @@ def plan(
                 and abs(p.size_mm[0] - whole_width) <= WIDTH_TOL_MM
                 and _pinned_compound(p, p.base)
             ):
-                source_plots[p.key] = list(p.size_mm)
+                source_plots[p.key] = _compound_reference(p, source_plots[p.key], needs)
 
     def squeezed() -> bool:
         """有没有哪张多子图的图，里面的子图被挤得太窄。"""
@@ -3531,6 +3564,8 @@ def plan(
                 font_targets,
                 taken,
                 bind,
+                spacing=layoutassembly.CAP_SPACING in caps,
+                corner=len(refs) == 3 and layoutassembly.CAP_CORNER in caps,
             )
 
     first_error: QuickLayoutError | None = None
@@ -3667,6 +3702,15 @@ def plan(
 
     numbers: dict[str, int] = joined[2] if joined else {}
 
+    def number_current_grid() -> dict[str, int]:
+        return _number_page(
+            panels,
+            [{"key": by_short[x["ref"]]} for x in labels],
+            _grid_out(grid, by_short),
+            taken,
+            column_major=bool(grid and grid.get("column_major") is True),
+        )
+
     def finish() -> list[Panel]:
         """外层摆好之后的收尾。返回排完反而多出重叠的那几张图（空 = 可以交出去）。"""
         nonlocal labels, grid, numbers
@@ -3675,6 +3719,10 @@ def plan(
             misses: dict[str, bytes] = {}
 
             def tidy_all() -> bool:
+                # 图内的最小间距也要按整页字母核对。比如 (a) 改成 (m)，
+                # 一次点击就应给右侧刻度留够地方。外层若重新分栏也同步更新。
+                if source_plots and own_labels:
+                    number_current_grid()
                 return _tidy_insides(
                     panels, labels, had, tw=tw, gap_mm=float(gap_mm), padding=padding, profile=profile,
                     label_pt=label_pt, page_h=float(page["h"]) if canvas == "keep" else None, solver=figure_solver, bind=bind, clearance=clearance, misses=misses,
@@ -3722,13 +3770,7 @@ def plan(
         # 图框都定了再抬柱顶数字：只在子图里面挪，不影响外层的占位
         _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
         # 编号也在验收之前：(a) 换成更宽的 (m) 可能撞上别的文字、伸出图外，页高也要按换过的量
-        numbers = _number_page(
-            panels,
-            [{"key": by_short[x["ref"]]} for x in labels],
-            _grid_out(grid, by_short),
-            taken,
-            column_major=bool(grid and grid.get("column_major") is True),
-        )
+        numbers = number_current_grid()
         # 换过字母再挪：挪多少按最后那个字的宽窄算
         _each(panels, lambda p: _clear_letters(p, had[p.key]), bind)
         return [
@@ -4131,6 +4173,7 @@ def plan_figure(
             gap_mm=gap_mm, fix_spec=fix_spec, canvas=canvas, fixed=fixed, outer_gap_mm=outer_gap_mm,
             solver=solver, inside=inside, started=t_all, taken=taken, flow_trial=trial,
             match_axis_text=match_axis_text,
+            flow_compare=bool(pro_caps and layoutflow.CAP_COMPARE in pro_caps),
         )  # fmt: skip
 
     def at_width(width):
@@ -4275,6 +4318,7 @@ def _arrange_figure(
     taken: set[int] | None,
     flow_trial: layoutflow.Trial | None,
     match_axis_text: bool = False,
+    flow_compare: bool = False,
 ) -> dict:
     """从已经渲好的原图尝试指定宽度。首轮改图幅，后续轮按渲染验收。"""
     solo = len(a.mains) == 1
@@ -4288,16 +4332,40 @@ def _arrange_figure(
     # 否则等比例图旁的普通轴每点一次就以上次变形后的尺寸为基准。
     script_boxes = _script_boxes(panel, tw) if modern else {}
     source_plots = _source_axes(panel, a, script_boxes) if modern else {}
-    needs = layoutdemand.measure(original, _main_axes(original)).axes if modern and not solo else {}
+    may_flow = bool(flow_trial and not (inside or fixed or solo))
+    demand = layoutdemand.Demand()
+    if modern and not solo:
+        mains = _main_axes(original)
+        demand = (
+            layoutdemand.measure(original, mains, spacing=True, comparing=True)
+            if flow_compare and may_flow
+            else layoutdemand.measure(original, mains)
+        )
+    needs = demand.axes
+    peers = (
+        layoutpeers.identify(a, original, source_plots, demand) if flow_compare and may_flow else ()
+    )
     flow = (
-        layoutflow.source(a, original, script_boxes, source_plots, needs)
-        if flow_trial and not (inside or fixed or solo) and needs
+        layoutflow.source(
+            a,
+            original,
+            script_boxes,
+            source_plots,
+            demand.comparison if peers else needs,
+            flexible=bool(demand.spacing or peers),
+            peers=peers,
+        )
+        if may_flow and (needs or peers)
         else None
     )
+    if flow and peers:
+        needs = flow.needs
     # 组图也要看当前期刊的物理图高上限。上次自动缩过的画布高度不能充当上限。
     height_limit = (
         _page_height_limit(profile, tw)
-        if needs and canvas == "fit" and any(m.equal for m in a.mains)
+        if needs
+        and canvas == "fit"
+        and (any(m.equal for m in a.mains) or (flow and (demand.spacing or peers)))
         else None
     )
     fitted = {}
@@ -4322,6 +4390,8 @@ def _arrange_figure(
     # 原来的列组只认一次。旧组件不认 `col_class` 时，列数相同就逐列对齐，验收也照旧。
     original_classes = quicklayoutfig.column_classes(a, script_boxes)
     opposed = quicklayoutfig.opposing_columns(a, source_plots, needs)
+    if flow and peers and flow.labels == "canvas":
+        opposed = None
     classes = opposed or original_classes
     subrows = quicklayoutfig.find_subrows(a.mains) if modern else []
     min_width: dict[str, float] = {}
@@ -4449,22 +4519,55 @@ def _arrange_figure(
                 gap_mm,
                 padding,
                 flow.rows if flow else None,
-                paired=bool(flow and flow.tiers(a)),
+                paired=bool(
+                    flow
+                    and (
+                        flow.tiers(a) or (peers and layoutpeers.columns(a.mains, layoutflow.TOL_MM))
+                    )
+                ),
+                flexible=bool(flow and (demand.spacing or peers)),
             )
             if title_view
             else None
         )
+        near = ()
         if flow and not (opposed or subrows) and (sent_mode == "canvas" or titles):
             payload["flow_rows"] = flow.request(refs)
+            if peers:
+                payload["compare_groups"] = [[refs[g] for g in group] for group in peers]
+                if flow.labels == "canvas" and (near := layoutpeers.neighbors(peers, demand)):
+                    payload["neighbor_groups"] = [[refs[g] for g in family] for family in near]
+                if flow.labels == "canvas" and (
+                    related := layoutpeers.related(peers, original, demand)
+                ):
+                    payload["related_groups"] = [[refs[g] for g in family] for family in related]
             if flow.permits_pairs(a):
                 payload["paired_flow"] = True
+        spans = (
+            layoutflow.centered_spans(a, panel.manifest or {})
+            if "flow_rows" in payload and (demand.spacing or peers)
+            else {}
+        )
         for ax, m in zip(payload["axes"], a.mains, strict=True):
+            if m.gid in spans:
+                ax["centered_span_mm"] = spans[m.gid]
             if titles:
                 ax["left_title_mm"] = titles.bounds[m.gid]
             if m.gid in source_plots:
                 ax["source_plot_mm"] = source_plots[m.gid]
             if m.gid in needs:
                 ax["detail_level"] = needs[m.gid]
+            if (
+                "compare_groups" in payload
+                and sent_mode == "canvas"
+                and m.gid in demand.patterns
+                and not any(m.gid in family for family in near)
+                and any(len(g) > 2 and m.gid in g for g in peers)
+            ):
+                ax["comparison_profile"] = list(demand.patterns[m.gid])
+            if "flow_rows" in payload and m.gid in demand.spacing:
+                ax["readouts"] = list(demand.readouts[m.gid])
+                ax["trace_spacing"] = list(demand.spacing[m.gid])
             if m.gid in min_width:
                 ax["min_width_mm"] = min_width[m.gid]
             if m.gid in min_height:
@@ -4474,6 +4577,12 @@ def _arrange_figure(
         result = _ask_figure(solver, payload)
         flowing = result.get("flow_layout") is True
         paired = result.get("paired_flow") is True
+        matched = result.get("matched_flow") is True
+        column_flow = result.get("column_flow") is True
+        if column_flow and not matched:
+            raise QuickLayoutError("invalid_plan", "unexpected column flow")
+        if matched and (not flowing or paired or not payload.get("compare_groups")):
+            raise QuickLayoutError("invalid_plan", "unexpected comparison groups")
         if paired and not (flowing and payload.get("paired_flow")):
             raise QuickLayoutError("invalid_plan", "unexpected paired flow")
         if flowing:
@@ -4644,12 +4753,27 @@ def _arrange_figure(
         canvas_rects = [[x, y, x + lw, y + lh] for x, y in canvas_xy]
         checked_classes = classes if result.get("col_class") is True else None
         if flowing:
-            checked_classes = flow.measure(a, panel.manifest or {}, paired=paired)
+            checked_classes = flow.measure(
+                a, panel.manifest or {}, paired=paired, matched=matched, columns=column_flow
+            )
             if checked_classes is None or (
                 height_limit and a.size[1] > height_limit + WIDTH_TOL_MM
             ):
                 raise QuickLayoutError("not_converged", "flow_geometry")
-        tiers = flow.tiers(a) if paired else None
+        if (
+            matched
+            and not column_flow
+            and sent_mode == "canvas"
+            and not layoutflow.labels_match(
+                [[m for c in r for m in c] for r in quicklayoutfig.layout_of(a.mains)], canvas_xy
+            )
+        ):
+            raise QuickLayoutError("not_converged", "flow_order")
+        tiers = (
+            layoutpeers.columns(a.mains, layoutflow.TOL_MM)
+            if column_flow
+            else (flow.tiers(a) if paired else None)
+        )
         if tiers and sent_mode == "canvas" and not layoutflow.labels_match(tiers, canvas_xy):
             raise QuickLayoutError("not_converged", "flow_numbering")
         bad = quicklayoutfig.check(

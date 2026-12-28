@@ -349,9 +349,49 @@ class Demand:
     panel: int | None = None
     axes: dict[str, int] = field(default_factory=dict)
     readouts: dict[str, list[int]] = field(default_factory=dict)
+    spacing: dict[str, tuple[int, int, int, int]] = field(default_factory=dict)
+    patterns: dict[str, tuple[int, ...]] = field(default_factory=dict)
+    comparison: dict[str, int] = field(default_factory=dict)
+    # 误差棒、置信带等组合不能伪装成纯线图。只留本地类型，绝不复用为推理读数。
+    marks: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
 
-def measure(manifest, mains, *, readouts=False):
+def _trace_spacing(main, series, level, *, comparing=False):
+    """用成员身份校验清单事实。只把纯折线轴的间距分档交给组件。"""
+    facts = main.get("layout_traces")
+    if (
+        not isinstance(facts, dict)
+        or (not comparing and level not in (4, 5))
+        or not 1 <= len(series) <= 8
+    ):
+        return None
+    lines = {v["gid"] for v in series if v["role"] == "line"}
+    members, codes = facts.get("members"), facts.get("spacing")
+    if (
+        len(lines) != len(series)
+        or not isinstance(members, list)
+        or len(members) != len(lines)
+        or not all(isinstance(k, str) for k in members)
+        or set(members) != lines
+        or not isinstance(codes, list)
+        or len(codes) != 4
+        or any(type(v) is not int for v in codes)
+    ):
+        return None
+    along, between, stroke, travel = codes
+    if (
+        0 <= along <= 64
+        and 0 <= between <= 64
+        and bool(between) == (len(lines) > 1)
+        and (along or between)
+        and 1 <= stroke <= 80
+        and 0 <= travel <= 64
+    ):
+        return along, between, stroke, travel
+    return None
+
+
+def measure(manifest, mains, *, readouts=False, spacing=False, comparing=False):
     """同框的双轴和插图不重复计面积。共享坐标轴通常是比较组，保留图内的分栏。"""
     if not mains:
         return Demand()
@@ -385,17 +425,47 @@ def measure(manifest, mains, *, readouts=False):
         panel = max(panel, 3)
         shared = True
     counts = {}
-    if readouts and not shared and all(levels.values()):
-        # 仍使用上面已去重、排除不可见元素且截到十组的集合。只传系列种类的数量。
+    measured = {}
+    patterns = {}
+    marks = {}
+    if (readouts or comparing) and not shared and all(levels.values()):
+        # 两种读数都使用上面已去重、排除不可见元素且截到十组的集合。
         known = ("line", "bar_series", "scatter", "image")
         for g, ax in axes.items():
             kinds = [el["role"] for el in ax.series.values()]
+            if comparing and any(k not in known for k in kinds):
+                marks[g] = tuple(sorted(set(kinds)))
             # 一条线和不确定度带不能被误认为只画了一条线。全零表示组合不明。
             counts[g] = (
                 [kinds.count(role) for role in known]
                 if all(k in known for k in kinds)
                 else [0, 0, 0, 0]
             )
+        if spacing:
+            for main in mains:
+                g = main["gid"]
+                if hint := _trace_spacing(
+                    main, axes[g].series.values(), levels[g], comparing=comparing
+                ):
+                    if comparing:
+                        profile = main["layout_traces"].get("profile")
+                        if (
+                            len(axes[g].series) >= 2
+                            and isinstance(profile, list)
+                            and len(profile) == 8
+                            and all(type(x) is int and 0 <= x <= 32 for x in profile)
+                        ):
+                            patterns[g] = tuple(profile)
+                    if levels[g] in (4, 5):
+                        measured[g] = hint
+    compare = levels if comparing and counts else {}
     if shared or not all(levels.values()) or max(levels.values()) - min(levels.values()) < 2:
-        return Demand(panel, readouts=counts)
-    return Demand(panel, levels, counts)
+        return Demand(
+            panel,
+            readouts=counts,
+            spacing=measured,
+            patterns=patterns,
+            comparison=compare,
+            marks=marks,
+        )
+    return Demand(panel, levels, counts, measured, patterns, compare, marks)

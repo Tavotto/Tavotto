@@ -7572,9 +7572,12 @@ def _measure_manifest(
     #: 测试会拦你。
     slots: dict = {}
     slot_axes = None
+    trace_spacing = pathgeom.TraceSpacing()
     gid_by_artist_id: dict[int, str] = {}
     element_by_gid: dict[str, dict] = {}
     for el in state.elements:
+        if el["role"] == "line":
+            trace_spacing.count(el["artist"])
         gid_by_artist_id.setdefault(id(el["artist"]), el["gid"])
         element_by_gid.setdefault(el["gid"], el)
     #: 别名解析用的反查表（含旧 gid 别名），按需建一次——绝大多数元素没有广播型 prop
@@ -8132,7 +8135,12 @@ def _measure_manifest(
             # 无连线的点图即使超出可点击轮廓上限，仍有可供排版估计的中心点。
             # 复用同一轮变换结果，不再采集一遍长序列。只把档位写进清单。
             centers = [] if detail_budget and el["role"] == "line" else None
-            geom = pathgeom.element_geometry(artist, W, H, budget, marker_centers=centers)
+            trace_path = [] if el["role"] == "line" and trace_spacing.wants(artist) else None
+            geom = pathgeom.element_geometry(
+                artist, W, H, budget, marker_centers=centers, trace_path=trace_path
+            )
+            if trace_path:
+                trace_spacing.collect(el["gid"], artist, geom, trace_path.pop())
             if centers:
                 detail_budget -= 1
                 if (detail := _layout_detail(artist, "line", centers.pop())) is not None:
@@ -8444,6 +8452,7 @@ def _measure_manifest(
                     entry["text_block"] = block
         elements.append(entry)
 
+    trace_spacing.stamp(elements, gid_by_artist_id)
     if budget.skipped:
         # 降级要说出来：同一张图上有的曲线沿路径选、有的退回 bbox，
         # 不打这一行的话没人知道为什么

@@ -26,7 +26,7 @@ q.licensed = lambda: True
 plt.rcParams.update({"font.size": 7, "font.family": "DejaVu Sans"})
 
 
-def drawing(numbered, side=110):
+def drawing(numbered, side=110, *, series=9):
     f = plt.figure(figsize=(side / 25.4, side / 25.4))
     for i in range(4):
         ax = f.add_axes([(10 + i % 2 * 50) / 110, (60 - i // 2 * 50) / 110, 40 / 110, 40 / 110])
@@ -36,8 +36,8 @@ def drawing(numbered, side=110):
             ax.set_xlim(1, 0)
         elif i == 3:
             t = np.linspace(0, 1, 200)
-            for j in range(9):
-                ax.plot(t, (j + 0.5 + 0.3 * np.cos(10 * t + j)) / 9)
+            for j in range(series):
+                ax.plot(t, (j + 0.5 + 0.3 * np.cos(10 * t + j)) / series, lw=1.0)
         else:
             ax.plot([0, 1], [0, 1])
         ax.set(xticks=[], yticks=[])
@@ -57,7 +57,7 @@ def drawing(numbered, side=110):
 calls = []
 
 
-def place(p):
+def place(p, *, series=9, expected=None):
     assert p.get("assembly"), (p.get("round"), list(p))
     calls.append(p["round"])
     assert not any(
@@ -70,8 +70,14 @@ def place(p):
         a = sub["assembly"]
         assert a["numbered"] == bool(k)
         assert a["rows"] == [["e1", "e2"], ["e3", "e4"]]
-        assert [t["detail_level"] for t in a["axes"]] == [5, 1, 1, 5]
-        assert a["axes"][-1]["readouts"] == [9, 0, 0, 0]
+        assert [t["detail_level"] for t in a["axes"]] == [5, 1, 1, 5 if series == 9 else 4]
+        assert a["axes"][-1]["readouts"] == [series, 0, 0, 0]
+        assert all("trace_spacing" not in t for t in a["axes"][:-1])
+        if expected is None:
+            assert "trace_spacing" not in a["axes"][-1]
+        else:
+            assert a["axes"][-1]["trace_spacing"] == expected
+            assert all(k not in json.dumps(p) for k in ("layout_traces", "members", "lines_"))
         ref = sub["ref"]
         x = 1.6 + k * 79.5
         y = 1.6 + (0 if k else reserve)
@@ -122,7 +128,7 @@ def boxes(m):
     return [[round(float(x), 4) for x in u.plot] for u in geometry.analyze(m).mains]
 
 
-def arrange(draws, previous=None, solver=place, caps=True):
+def arrange(draws, previous=None, solver=place, caps=True, *, spacing=False, corner=False):
     panels = []
     for k, d in enumerate(draws):
         old = previous["panels"][k] if previous else dict(patches=[], box=[k * 110, 0, 110, 110])
@@ -138,7 +144,11 @@ def arrange(draws, previous=None, solver=place, caps=True):
         label_pt=8,
         solver=solver,
         fix_spec=False,
-        pro_caps=frozenset([q.CAP_SOLO, layoutassembly.CAP] if caps else []),
+        pro_caps=frozenset(
+            ([q.CAP_SOLO, layoutassembly.CAP] if caps else [])
+            + (["layout_trace_spacing"] if spacing else [])
+            + (["layout_end_corner"] if corner else [])
+        ),
     )
     return out, [p.manifest for p in panels]
 
@@ -186,8 +196,111 @@ with plt.rc_context({"font.size": 8.5}):
     assert seen[0] == seen[1], seen
 
 
+# 宿主收到计算能力声明后，才把完整测得的曲线分档加到联合请求。
+# 两张独立稿件重画、重试和复点，原始间距不应随新框变化。
+def with_spacing(enabled):
+    def observe(p):
+        return place(p, series=7, expected=hint if enabled else None)
+
+    pair = [drawing(False, series=7), drawing(True, series=7)]
+    original = [d([])["manifest"] for d in pair]
+    hint = next(e for e in original[0]["elements"] if e["gid"] == "axes_3")["layout_traces"]["spacing"]
+    assert 1 <= hint[0] <= 64 and 1 <= hint[1] <= 64 and hint[2] == 10 and 0 < hint[3] <= 64
+    calls.clear()
+    a, fresh = arrange(pair, solver=observe, spacing=enabled)
+    assert calls and a["ok"]
+    calls.clear()
+    b, newer = arrange(pair, a, solver=observe, spacing=enabled)
+    assert calls and b["unchanged"]
+    assert list(map(props, original)) == list(map(props, newer))
+    assert list(map(boxes, fresh)) == list(map(boxes, newer))
+    return list(map(boxes, fresh))
+
+
+assert with_spacing(True) == with_spacing(False)
+
+
+# 组件只排外框时，内部排版第一次收到的就应当是整页占位后的字母。
+# 反向放置两张都有序号的稿件，前十二个字母已被其它画布对象占用。
+def backwards(payload):
+    assert not payload.get("assembly")
+    ops = []
+    for k, p in enumerate(payload["panels"]):
+        ref = p["ref"]
+        x = 1.6 + (1 - k) * 79.5
+        ops.extend(
+            [
+                dict(ref=ref, op="panel.place", x=x, y=1.6, w=77.5, h=77.5),
+                dict(ref=ref, op="figure.size", w=77.5, h=77.5),
+            ]
+        )
+    return dict(
+        ops=ops,
+        grid=dict(
+            rows=1, cols=2, cells={"p1": [0, 1], "p2": [0, 0]},
+            col_ratios=[0.5, 0.5], row_ratios=[1],
+        ),
+    )
+
+
+def verify_numbers():
+    panels = [
+        q.Panel(f"k{k}", "study.py", [], [k * 110, 0, 110, 110], drawing(True, series=7))
+        for k in range(2)
+    ]
+    seen = []
+
+    def inside(panels, *_args, **_kw):
+        seen.append([q.own_letters(p.manifest) for p in panels])
+        return False
+
+    real = q._tidy_insides
+    q._tidy_insides = inside
+    try:
+        result = q.plan(
+            panels, [], page=dict(w=160.2, h=135, margin=2), target="single", canvas="keep",
+            profile={"widths_mm": {"single": 160.2}, "severity": {}},
+            gap_mm=3, label_pt=8, solver=backwards, figure_solver=backwards, fix_spec=False,
+            pro_caps=frozenset([q.CAP_SOLO]), taken=set(range(12)),
+        )
+        assert result["ok"]
+        assert seen and seen[0] == [[16, 17, 18, 19], [12, 13, 14, 15]], seen
+        assert all(item == seen[0] for item in seen)
+        assert seen[0] == [q.own_letters(p.manifest) for p in panels]
+    finally:
+        q._tidy_insides = real
+
+
+verify_numbers()
+
+
 class OldRoute(Exception):
     pass
+
+
+def check_column(n, enabled):
+    def observe(payload):
+        assert payload.get("assembly") and len(payload["panels"]) == n
+        expected = {"canvas", "height_limit_mm"}
+        if enabled and n == 3:
+            expected.add("end_corner")
+            assert payload["arrange"]["end_corner"] is True
+        assert set(payload["arrange"]) == expected
+        assert all(
+            "trace_spacing" not in axis
+            for s in payload["panels"] for axis in s["assembly"]["axes"]
+        )
+        raise OldRoute
+
+    try:
+        arrange([drawing(False, series=7) for _ in range(n)], solver=observe, corner=enabled)
+    except OldRoute:
+        return
+    raise AssertionError("expected assembly negotiation")
+
+
+for n, enabled in [(3, False), (3, True), (2, True)]:
+    check_column(n, enabled)
 
 
 def legacy(payload):
@@ -209,9 +322,9 @@ def reject(payload):
     return legacy(payload)
 
 
-for fn, enabled in [(legacy, False), (reject, True)]:
+for fn, enabled, spacing in [(legacy, False, False), (legacy, False, True), (reject, True, False)]:
     try:
-        arrange(draws, solver=fn, caps=enabled)
+        arrange(draws, solver=fn, caps=enabled, spacing=spacing)
     except OldRoute:
         pass
     else:
