@@ -93,3 +93,18 @@ def test_clicking_again_does_not_switch_away_from_the_layout_on_screen():
     p.base = p.patches = answer(0.3)["panels"][0]["patches"]
     out = q.guarded([p], solver(answer(0.4, box=(0.0, 0.0, 120.0, 100.0)), answer(0.3)), NEW_CAPS)
     assert out["panels"][0]["patches"][0]["value"] == 0.3
+
+
+def test_a_current_result_that_cannot_be_measured_falls_back(monkeypatch):
+    p, _ = panel()
+    real = q._shape
+
+    def shape(panels, out):
+        if out["panels"][0]["patches"][0]["value"] == 0.4:
+            raise q.QuickLayoutError("render_failed")
+        return real(panels, out)
+
+    monkeypatch.setattr(q, "_shape", shape)
+    out = q.guarded([p], solver(answer(0.4), answer(0.3)), NEW_CAPS)
+    assert out["panels"][0]["patches"][0]["value"] == 0.3
+    assert p.patches[0]["value"] == 0.3

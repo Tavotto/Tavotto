@@ -324,8 +324,14 @@ def guarded(
             raise error from None
         old = None
     keep_new = old is None
+    reason = f"现行解法失败 {error.code}" if error else ""
+    new_shape = None
     if old is not None and new is not None:
-        new_shape = _shape(panels, new)
+        try:
+            new_shape = _shape(panels, new)
+        except QuickLayoutError as exc:
+            reason = f"现行解法量取失败 {exc.code}"
+    if new_shape is not None:
         rest_new, rest_old = _at_rest(spare_inputs, new), _at_rest(spare_inputs, old)
         # 连点两次不能挪动版面：上次用的是哪一版，没有多出重叠就还用它
         if rest_new != rest_old:
@@ -336,7 +342,9 @@ def guarded(
             )
         else:
             keep_new = not worse(new_shape, old_shape)
+        reason = f"现行 {new_shape} 旧 {old_shape}" + ("（当前版面是旧结果）" if rest_old else "")
     if not keep_new:
+        LOG.info("一键排版用旧路径的结果：%s", reason)
         for p, q in zip(panels, spare, strict=True):
             p.patches, p.manifest, p.svg_path = q.patches, q.manifest, q.svg_path
     # 两遍共用绘图进程，量两版时各渲过一次：停回返回的这一版
