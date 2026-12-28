@@ -145,8 +145,9 @@ def test_the_real_ci_yml_yields_the_two_gates_and_their_closed_sets(live_workflo
     # 2026-12-17 分到 12 片后整 job 最长 43 分钟，加了整片会话上限 50 分钟，收回到 65（#3057）；
     # 2026-12-26 改 18 片、会话上限 80 分钟（慢 runner 上 50 分钟只跑完 56%），随之到 95
     assert live_workflow["backend-fast"]["timeout_minutes"] == 95
-    # backend-platforms（macOS / Windows 各 8 片）同档：2026-10-10 Windows 单片贴着 60 被取消，抬到 90
-    assert live_workflow["backend-platforms"]["timeout_minutes"] == 90
+    # backend-platforms（macOS / Windows 各 8 片）同档：2026-10-10 Windows 单片贴着 60 被取消，抬到 90；
+    # 2026-12-28 macOS 会话上限抬到 90 分钟，job 随之 105
+    assert live_workflow["backend-platforms"]["timeout_minutes"] == 105
     # CI03a 起 matrix 是轴（python × shard），解析器回的是 {轴: 值}，不再是 include 列表
     assert live_workflow["backend-fast"]["matrix"] == {
         "python": ["3.10", "3.13", "3.14"],

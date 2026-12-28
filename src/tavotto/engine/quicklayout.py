@@ -25,9 +25,11 @@ from typing import Callable
 from . import (
     interference,
     layoutdemand,
+    layoutflow,
     layoutfonts,
     layoutframe,
     layoutintent,
+    layouttitles,
     license as engine_license,
     preflight as preflight_mod,
     profiles,
@@ -1840,50 +1842,66 @@ def _image_frame(p: Panel, frame: list[float], label_pt: float) -> list[float]:
     ]
 
 
-def _fit_frame(p: Panel, had: dict, label_pt: float) -> bool:
+def _verified_frame(
+    p: Panel,
+    had: dict,
+    candidate: list,
+    check: Callable[[list[float]], bool],
+) -> bool | None:
+    """只接受实测边距合格且没有新增碰撞的一帧。渲染失败返回 None，不能缓存。"""
+    prior = _clashes(p.manifest)
+    before = p.patches
+    accepted = False
+    try:
+        _render(p, candidate)
+        margins = _frame_margins(p)
+        if margins is not None and check(margins):
+            now = _clashes(p.manifest)
+            if not _fresh(now, prior) and not _fresh(now, had):
+                p.patches = candidate
+                accepted = True
+        return accepted
+    except QuickLayoutError as exc:
+        LOG.info("一键排版：%s 图内避让未通过，放回原位（%s）", p.key, exc)
+        return None
+    finally:
+        if not accepted:
+            # 回滚渲染不能吞掉。此时继续会把局部失败的一帧当作可用底稿。
+            _render(p, before)
+
+
+def _fit_frame(p: Panel, had: dict, label_pt: float, compact: bool = False) -> bool:
     """只试一次最少改动，放不下恢复原热态。返回 False 表示渲染失败、可以重试。"""
     label = layoutframe.label_size(label_pt)
     margins = _frame_margins(p)
     if margins is None or layoutframe.room(margins, label, FRAME_PAD_MM, BOX_STABLE_MM):
         return True
     motion = layoutframe.propose(p.manifest, margins, label, FRAME_PAD_MM)
+    padding = None
+    if not motion and compact:
+        motion, padding = layoutframe.compact_motion(
+            p.manifest, p.patches, margins, label, FRAME_PAD_MM, BOX_STABLE_MM
+        )
     if not motion:
         return True
     signature = _inside_input(p, list(label))
     if signature is not None and signature == p.frame_miss:
         return True
-    prior = _clashes(p.manifest)
-    before = p.patches
-    candidate = before
+    candidate = padding.apply(p.patches) if padding else p.patches
     for gid, box in motion.boxes.items():
         position = quicklayoutfig.position_value(box, motion.size)
         candidate = _upsert(candidate, gid, "position", position)
-    accepted = False
-    try:
-        _render(p, candidate)
-        after = _frame_margins(p)
-        if (
-            after is not None
-            and layoutframe.room(after, label, FRAME_PAD_MM, BOX_STABLE_MM)
+
+    def matches(after):
+        return (
+            layoutframe.room(after, label, FRAME_PAD_MM, BOX_STABLE_MM)
             and motion.matched(p.manifest, BOX_STABLE_MM)
-        ):
-            now = _clashes(p.manifest)
-            if not _fresh(now, prior) and not _fresh(now, had):
-                p.frame_miss = None
-                p.patches = candidate
-                accepted = True
-                return True
-    except QuickLayoutError as exc:
-        LOG.info("一键排版：%s 图内避让未通过，放回原位（%s）", p.key, exc)
-        # 渲染失败不等于同样的布局一定放不下，不能缓存这次失败。
-        p.frame_miss = None
-        return False
-    finally:
-        if not accepted:
-            # 回滚渲染不能吞掉。此时继续会把局部失败的一帧当作可用底稿。
-            _render(p, before)
-    p.frame_miss = signature
-    return True
+            and (padding is None or padding.matches(p.manifest))
+        )
+
+    status = _verified_frame(p, had, candidate, matches)
+    p.frame_miss = signature if status is False else None
+    return status is not None
 
 
 def _corner(p: Panel, mark: dict) -> bool:
@@ -1896,6 +1914,56 @@ def _corner(p: Panel, mark: dict) -> bool:
             for i, key in enumerate(("x", "y"))
         )
     )
+
+
+def _match_row_labels(panels, refs, labels, label_pt, had):
+    """同一排的等比图和普通图都溢出时，把能省出的纵轴标题空隙交给下一轮。
+
+    等比图在确定图框后单独处理。普通轴需要先量一次，否则组件仍按原来的
+    标题宽度留白，再点一次才把空间用上。
+    """
+    size = layoutframe.label_size(label_pt)
+    affected = []
+    for mark in labels:
+        p = refs[mark["ref"]]
+        if not _corner(p, mark):
+            continue
+        margins = _frame_margins(p)
+        if margins is None or margins[0] >= FRAME_PAD_MM:
+            continue
+        axes = layoutframe.movable_grid(p.manifest, for_label=True)
+        if not axes or len(axes.mains) != 1 or axes.colorbars:
+            continue
+        if layoutframe.propose(p.manifest, margins, size, FRAME_PAD_MM):
+            continue
+        # 即使本图的两处默认间距和邻图让出的空间都能用上，仍放不下
+        # 时不让同行的其他图跟着重画。真正落位时只用重画后的实测边距。
+        extra = layoutframe.PAD_SAVING_MM
+        left, top, right, bottom = margins
+        possible = [left + extra, top, right + extra, bottom + 2 * extra]
+        if layoutframe.propose(p.manifest, possible, size, FRAME_PAD_MM):
+            affected.append(p)
+    if not affected:
+        return
+    for p in panels:
+        if p.equal_aspect or len(_main_axes(p.manifest or {})) != 1:
+            continue
+        if not any(
+            max(abs(p.box[d] - q.box[d]) for d in (1, 3)) <= BOX_STABLE_MM for q in affected
+        ):
+            continue
+        margins = _frame_margins(p)
+        if margins is None or margins[0] >= FRAME_PAD_MM:
+            continue
+        trial = layoutframe.label_padding(p.manifest, p.patches, horizontal=True, vertical=False)
+        if not trial:
+            continue
+        needed = margins[0] + layoutframe.PAD_SAVING_MM - BOX_STABLE_MM
+
+        def recovered(actual, panel=p, target=needed, padding=trial):
+            return actual[0] >= target and padding.matches(panel.manifest)
+
+        _verified_frame(p, had[p.key], trial.apply(p.patches), recovered)
 
 
 def _near_ink(labels: list[dict], refs: dict[str, Panel], label_pt: float) -> list[dict]:
@@ -2716,7 +2784,9 @@ def plan(
                     if solver is None or figure_solver is not None:
                         if canvas == "keep":
                             _translate_compound(p, had[p.key])
-                        if p.key in corners and not _fit_frame(p, had[p.key], label_pt):
+                        if p.key in corners and not _fit_frame(
+                            p, had[p.key], label_pt, canvas == "keep"
+                        ):
                             retry_frame = True
                     if (
                         rnd == 1
@@ -2792,6 +2862,15 @@ def plan(
                 stalled += 1
             if (not bad and stable) or stalled >= STALL_ROUNDS:
                 break
+            if (
+                rnd == 1
+                and failed
+                and source_plots
+                and canvas == "keep"
+                and not fixed
+                and (solver is None or figure_solver is not None)
+            ):
+                _match_row_labels(panels, refs, labels, label_pt, had)
             # 极小的固定页可能连续压住同一组轴标题。和图内求解一样，首轮
             # 不比较，两次都重画过且前后完全相同才停。失败结果仍然不复用。
             failure = None
@@ -3468,12 +3547,30 @@ def plan_figure(
         raise QuickLayoutError("figure_obstacle", "locked axes")
     original = panel.manifest
 
-    def at_width(width):
+    def arrange(width, initial, trial):
         return _arrange_figure(
-            panel, a, tw=width, padding=padding, page=page, profile=profile, label_pt=label_pt,
+            panel, initial, tw=width, padding=padding, page=page, profile=profile, label_pt=label_pt,
             gap_mm=gap_mm, fix_spec=fix_spec, canvas=canvas, fixed=fixed, outer_gap_mm=outer_gap_mm,
-            solver=solver, inside=inside, started=t_all, taken=taken,
+            solver=solver, inside=inside, started=t_all, taken=taken, flow_trial=trial,
         )  # fmt: skip
+
+    def at_width(width):
+        trial = layoutflow.Trial()
+        prior = panel.specfix_ok
+        try:
+            return arrange(width, a, trial)
+        except QuickLayoutError as exc:
+            if not trial.source or exc.code not in ("page_too_small", "not_converged"):
+                raise
+        # 换行引起刻度换档或标签碰撞时，仍应能用原网格。不可把已挪动的
+        # 轴当成原稿，也不在组件协议、渲染或重新加载出错后继续试排。
+        panel.patches = list(panel.base)
+        panel.specfix_ok = prior
+        _render(panel, panel.patches)
+        result = arrange(width, quicklayoutfig.analyze(panel.manifest or {}), None)
+        if layoutframe.data_view(panel.manifest or {}) != trial.source.view:
+            raise QuickLayoutError("not_converged", "axis_view")
+        return result
 
     if target != "auto" or canvas != "fit":
         return at_width(tw)
@@ -3597,6 +3694,7 @@ def _arrange_figure(
     inside: dict | None,
     started: float,
     taken: set[int] | None,
+    flow_trial: layoutflow.Trial | None,
 ) -> dict:
     """从已经渲好的原图尝试指定宽度。首轮改图幅，后续轮按渲染验收。"""
     solo = len(a.mains) == 1
@@ -3611,6 +3709,11 @@ def _arrange_figure(
     script_boxes = _script_boxes(panel, tw) if modern else {}
     source_plots = _source_axes(panel, a, script_boxes) if modern else {}
     needs = layoutdemand.measure(original, _main_axes(original)).axes if modern and not solo else {}
+    flow = (
+        layoutflow.source(a, original, script_boxes, source_plots, needs)
+        if flow_trial and not (inside or fixed or solo) and needs
+        else None
+    )
     # 组图也要看当前期刊的物理图高上限。上次自动缩过的画布高度不能充当上限。
     height_limit = (
         _page_height_limit(profile, tw)
@@ -3657,8 +3760,28 @@ def _arrange_figure(
     varied = False
     last_failure = None
     accepted = None
+
+    def view_kept() -> bool:
+        """当前这一帧的轴限与原稿一致；标题收紧过的按收紧后的预期核对。"""
+        end = panel.manifest or {}
+        if title_padding:
+            return title_padding.view == title_view and title_padding.matches(end)
+        return layoutframe.data_view(end) == title_view
+
     projection_growth = False
     clearance: dict[str, list[float]] = {}
+    title_padding = None
+    title_view = None
+    if (
+        label_mode == "attached"
+        and not inside
+        and not subrows
+        and needs.keys() == main_set
+        and any(v >= 4 for v in needs.values())
+        and any(v <= 2 for v in needs.values())
+    ):
+        title_view = layoutframe.data_view(panel.manifest or {})
+    verify_titles = False
     released = False
     refinements = 0
     lw, lh = layoutframe.label_size(label_pt)
@@ -3742,7 +3865,18 @@ def _arrange_figure(
         }
         if subrows:
             payload["subrows"] = [[refs[g] for g in group] for group in subrows]
+        titles = (
+            layouttitles.measure(
+                a, panel.manifest or {}, gap_mm, padding, flow.rows if flow else None
+            )
+            if title_view
+            else None
+        )
+        if flow and not (opposed or subrows) and (sent_mode == "canvas" or titles):
+            payload["flow_rows"] = flow.request(refs)
         for ax, m in zip(payload["axes"], a.mains, strict=True):
+            if titles:
+                ax["left_title_mm"] = titles.bounds[m.gid]
             if m.gid in source_plots:
                 ax["source_plot_mm"] = source_plots[m.gid]
             if m.gid in needs:
@@ -3754,6 +3888,16 @@ def _arrange_figure(
             if m.gid in projections:
                 ax["projection_max_mm"] = projections[m.gid]
         result = _ask_figure(solver, payload)
+        flowing = result.get("flow_layout") is True
+        if flowing:
+            if not flow_trial or not flow or "flow_rows" not in payload:
+                raise QuickLayoutError("invalid_plan", "unexpected flow")
+            flow_trial.source = flow
+        elif flow_trial and flow_trial.source:
+            # 后一轮如果不再识别原分组，不能把中间稿交给普通排版继续放大。
+            if accepted is not None:
+                break
+            raise QuickLayoutError("not_converged", "flow_lost")
         if inside and not result.get("error") and result.get("frame") is not True:
             # 旧组件不认「四边停在哪」：照它排会挪动外层已对齐的位置，反复点会越排越高
             raise QuickLayoutError("unavailable", "frame_unsupported")
@@ -3773,6 +3917,8 @@ def _arrange_figure(
         )
         if (solo or label_mode == "attached") and (plan_ops["canvas"] or plan_ops["moves"]):
             raise QuickLayoutError("invalid_plan", "unexpected label on a numbered or single plot")
+        if flowing and sent_mode == "canvas" and len(plan_ops["canvas"]) != len(main_set):
+            raise QuickLayoutError("invalid_plan", "missing flow label")
         nw, nh = plan_ops["size"]
         patches = _upsert(list(panel.patches), "figure", "size_mm", [nw, nh])
         if not modern and rnd == 1 and fix_spec:
@@ -3823,12 +3969,18 @@ def _arrange_figure(
                 "pos_frac",
                 quicklayoutfig.anchor_for(lab.rect, lab.anchor, a.size, r, (nw, nh)),
             )
+        measured_titles = titles if result.get("title_bounds") is True else None
+        verify_titles = verify_titles or measured_titles is not None
         if modern and rnd == 1 and fix_spec:
             # 按候选图幅和落位一起试规范。只缩图幅会让原来的轴和色条挤到一起，
             # 把暂时的冲突算到字号头上，还会逐条反复试。修完按新字宽重新排、重新验收。
             panel.patches = patches
             before = {(x.get("gid"), x.get("prop")): x.get("value") for x in panel.patches}
             _spec_fix(panel, profile)
+            if flowing and layoutframe.data_view(panel.manifest or {}) != flow.view:
+                raise QuickLayoutError("not_converged", "axis_view")
+            if verify_titles and layoutframe.data_view(panel.manifest or {}) != title_view:
+                raise QuickLayoutError("not_converged", "axis_view")
             for x in panel.patches:
                 k = (x.get("gid"), x.get("prop"))
                 if k not in before or before[k] != x.get("value"):
@@ -3842,9 +3994,29 @@ def _arrange_figure(
         # 首次验收前，原始帧或规范修正刚画过的帧仍在同一会话里。覆盖完全一致时
         # 直接量这一帧。后续重试及外层传来的图一律重画，碰撞与边距仍逐项验收。
         first_check = rnd == (2 if fix_spec else 1)
+        if (
+            measured_titles is not None
+            and not title_padding
+            and accepted is None
+            and measured_titles.preferred > tw - BOX_STABLE_MM
+            and measured_titles.tight_minimum <= tw
+        ):
+            title_padding = layoutframe.label_padding(
+                panel.manifest or {}, patches, horizontal=True, vertical=False
+            )
+            if title_padding:
+                patches = title_padding.apply(patches)
+                clearance.clear()
         if not modern or inside or not first_check or patches != panel.patches:
             panel.patches = patches
             _render(panel, panel.patches)
+        if verify_titles:
+            # 原稿的轴限始终是核对基准。首轮规范修正、后几轮挪动和标题
+            # 收紧均可能触发重画，不能改用中途某一帧的轴限。
+            if not view_kept():
+                if accepted is not None:
+                    break
+                raise QuickLayoutError("not_converged", "axis_view")
         a = quicklayoutfig.analyze(panel.manifest or {})
         fresh = _new_overlaps(panel, had)
         if fresh and legend_issues(panel.manifest) and _fix_legends(panel):
@@ -3866,13 +4038,23 @@ def _arrange_figure(
             canvas_xy, a, quicklayoutfig.legend_only(panel.manifest or {}, a)
         )
         canvas_rects = [[x, y, x + lw, y + lh] for x, y in canvas_xy]
+        checked_classes = classes if result.get("col_class") is True else None
+        if flowing:
+            checked_classes = flow.measure(a, panel.manifest or {})
+            if checked_classes is None or (
+                height_limit and a.size[1] > height_limit + WIDTH_TOL_MM
+            ):
+                # 复核没通过不等于排不下：前一轮验收过的分栏还在，退回那一份
+                if accepted is not None:
+                    break
+                raise QuickLayoutError("not_converged", "flow_geometry")
         bad = quicklayoutfig.check(
             a,
             gap=float(gap_mm),
             padding=padding,
             canvas_labels=canvas_rects,
             uniform_labels=not varied,
-            classes=classes if result.get("col_class") is True else None,
+            classes=checked_classes,
             opposed=bool(opposed),
             label_grid=result.get("label_grid") is True,
             subrows=subrows if result.get("subrows") is True else None,
@@ -4016,6 +4198,11 @@ def _arrange_figure(
         if patches != panel.patches:
             panel.patches = patches
             _render(panel, patches)
+        reflowed = flow_trial.source if flow_trial else None
+        if (verify_titles and not view_kept()) or (
+            reflowed and layoutframe.data_view(panel.manifest or {}) != reflowed.view
+        ):
+            raise QuickLayoutError("not_converged", "axis_view")
         a = quicklayoutfig.analyze(panel.manifest or {})
         bad, varied = [], False
     LOG.info("图内排版 总 %.2fs：%s", time.perf_counter() - started, bad or "ok")
