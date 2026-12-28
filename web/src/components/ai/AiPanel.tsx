@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { editsToCarry } from '@/lib/overrideCounts'
 import { useTranslation } from 'react-i18next'
 import {
   ArrowDown,
@@ -1134,7 +1135,7 @@ function AssistantPanelBody() {
         label: ctx.label,
         scope: ctx.scope,
         target: ctx.target,
-        overrides: panel.overrides,
+        overrides: editsToCarry(panel),
         canvas: useDocumentStore.getState().activeCanvasId,
         script: panel.script ?? null,
         draftStamp: snap.stamp,

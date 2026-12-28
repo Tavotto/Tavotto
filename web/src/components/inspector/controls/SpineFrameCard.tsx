@@ -1,3 +1,4 @@
+import { isEdited } from '@/lib/overrideCounts'
 import { useState, type ReactNode } from 'react'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { msg, t as translate } from '@/i18n'
@@ -62,7 +63,9 @@ export function SpineFrameCard({
   const sides = SIDES.filter((s) => w.has(perSide(s, 'color')) || w.has(perSide(s, 'linewidth')))
   const hasLinked = w.has('spine_color') || w.has('spine_linewidth')
   const overridden = (prop: string) =>
-    panel.overrides.some((o) => o.gid === element.gid && o.prop === prop)
+    isEdited(panel, element.gid, prop)
+  /** 列表里有没有这一条（取值与写入看它；`overridden` 只说「用户改过」） */
+  const present = (prop: string) => panel.overrides.some((o) => o.gid === element.gid && o.prop === prop)
 
   /** 一种属性在四边上的现值；逐边覆盖优先、其次 manifest 的逐边值（显示用：页面值） */
   const sideValues = (kind: Kind) => sides.map((s) => w.read(perSide(s, kind)))
@@ -81,7 +84,7 @@ export function SpineFrameCard({
    * 渲染回来四边必然相同）；否则看四边是否一致——不一致就是「多个值」。
    */
   const linkedState = (kind: Kind): { value: unknown; mixed: boolean } => {
-    if (overridden(linked(kind))) return { value: w.read(linked(kind)), mixed: false }
+    if (present(linked(kind))) return { value: w.read(linked(kind)), mixed: false }
     const vs = sideValues(kind)
     if (vs.length && !sidesDiffer(kind)) return { value: vs[0], mixed: false }
     return { value: vs[0] ?? w.read(linked(kind)), mixed: vs.length > 0 }
@@ -96,13 +99,14 @@ export function SpineFrameCard({
   /** 联动写入前先把逐边覆盖清掉（一次历史）；没有就什么都不做 */
   const unifySides = (kind: Kind) => {
     const targets = sides
-      .filter((s) => overridden(perSide(s, kind)))
+      .filter((s) => present(perSide(s, kind)))
       .map((s) => ({ gid: element.gid, prop: perSide(s, kind) }))
     if (!targets.length) return
     clearOverrides(
       panel.id,
       msg('element.editProp', { label: propLabel(linked(kind), element.role) }, 'inspector'),
       targets,
+      'remove',
     )
   }
 
@@ -194,7 +198,12 @@ export function SpineFrameCard({
                   clearOverrides(
                     panel.id,
                     msg('element.resetProp', { label }, 'inspector'),
-                    props.map((prop) => ({ gid: element.gid, prop })),
+                    // 联动写入时腾掉的原图逐边值一起找回来
+                    props.flatMap((prop) => [
+                      prop,
+                      ...sides.map((s) => perSide(s, prop === 'spine_color' ? 'color' : 'linewidth'))
+                        .filter((side) => !present(side)),
+                    ]).map((prop) => ({ gid: element.gid, prop })),
                   )
                 }
               />

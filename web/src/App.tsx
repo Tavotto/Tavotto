@@ -42,6 +42,7 @@ import { MissingInputDialog } from '@/components/MissingInputDialog'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { Button } from '@/components/ui/Button'
 import { Spinner } from '@/components/ui/Spinner'
+import { useSourceStyleBackfill } from '@/store/sourceStyleBackfill'
 import { EngineRenderSync, useEngineDocumentSync } from '@/hooks/useEngineSync'
 import { PrewarmSync } from '@/hooks/usePrewarm'
 import { startStyleBindingSync } from '@/store/styleBinding'
@@ -236,6 +237,7 @@ function Workspace() {
   useKeyboard()
   useServerEvents()
   useJournalV2Sync()
+  useSourceStyleBackfill()
   // 同步器的渲染态一侧挂在树尾的叶子 <EngineRenderSync /> 上：新图到达时渲染态要变
   // 两三回，挂在这里的话每一回都把整个工作区重画一遍（见 useEngineDocumentSync）
   useEngineDocumentSync()

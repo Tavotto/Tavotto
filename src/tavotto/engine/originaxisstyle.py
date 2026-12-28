@@ -7,7 +7,7 @@ from dataclasses import dataclass, field, replace
 from decimal import Decimal
 
 from . import opju, originreference, origintext
-from .patchspec import make_patch
+from .patchspec import SourcePatch, make_patch
 
 # These fields share a varint encoding. The display block and counted formatter
 # have separate decoders. Preserve the entire suffix at the first unknown type.
@@ -145,14 +145,16 @@ def scaled_font_preview(fields, defaults, archived, edits):
             and gid in inherited
             and gid not in families
         ):
-            updates.append(inherited[gid])
+            updates.append(SourcePatch(inherited[gid]))
         if value == native[gid]:
             continue
         if value == before.get(gid) and math.isclose(value * scale, native[gid], rel_tol=1e-12):
-            result = native[gid]
-        else:
-            nominal = max(1, math.floor(value / scale * units + 0.5)) / units
-            result = origintext.page_points(nominal, scale)
+            # The untouched nominal default: give back what the file reads as.
+            if not math.isclose(value, native[gid], rel_tol=1e-12):
+                updates.append(SourcePatch(make_patch(gid, "fontsize", native[gid])))
+            continue
+        nominal = max(1, math.floor(value / scale * units + 0.5)) / units
+        result = origintext.page_points(nominal, scale)
         if not math.isclose(value, result, rel_tol=1e-12):
             updates.append(make_patch(gid, "fontsize", result))
     return updates

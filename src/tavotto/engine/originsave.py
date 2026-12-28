@@ -21,7 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from .. import pdfbackend
 from . import saveflow
-from .patchspec import make_patch
+from .patchspec import SourcePatch, from_source, make_patch
 from .saveflow import Copy, SaveRefused, refused_save
 
 if TYPE_CHECKING:
@@ -279,9 +279,20 @@ def _plan_origin_page(host, body, project):
         host.render_snapshot, file_id, render_profile=hot.render_profile, **source_ref
     )
 
-    def preview_required(code, params):
+    def preview_required(code, params, released=()):
         # A proposed edit is only valid for the exact file the user saw.
         host.assert_source(hot.path, hot.source_sha256)
+        patches = params.get("patches") or params.get("floor_layout", {}).get("patches") or ()
+        # Only what was marked where it was read from the file, and inherited
+        # values the preview releases. The page counts all else as modifications.
+        proposed = {(p["gid"], p["prop"]) for p in patches}
+        original = [
+            {"gid": p["gid"], "prop": p["prop"]}
+            for p in (*patches, *(r for r in released if (r["gid"], r["prop"]) not in proposed))
+            if isinstance(p, SourcePatch)
+        ]
+        if original:
+            params = {**params, "original": original}
         return refused_save(host, code, 409, params)
 
     def layout_model():
@@ -610,12 +621,14 @@ def _plan_origin_page(host, body, project):
         # be distinguished from an explicit gap or a dragged position.
         extra = [
             *extra,
-            *originchart.legend_layout_upgrade(
-                embedded.overrides,
-                [*retained, *extra],
-                new_defaults,
-                metric_owners=metric_owners,
-                sample_owners=sample_owners,
+            *from_source(
+                originchart.legend_layout_upgrade(
+                    embedded.overrides,
+                    [*retained, *extra],
+                    new_defaults,
+                    metric_owners=metric_owners,
+                    sample_owners=sample_owners,
+                )
             ),
         ]
         host.render_snapshot(
@@ -626,7 +639,10 @@ def _plan_origin_page(host, body, project):
             overrides=[*retained, *extra],
         )
         return preview_required(
-            code, {"chart": chart, "source": chart_source, "patches": extra, **context}
+            code,
+            {"chart": chart, "source": chart_source, "patches": extra, **context},
+            # Both resets above only drop values the user never changed.
+            released=from_source(p for p in hot.overrides if p not in retained),
         )
 
     if archived_scatter:
@@ -679,11 +695,15 @@ def _plan_origin_page(host, body, project):
             originreplay.annotation_records(native_page[5], new_fields),
         )
         return preview_source(
-            "origin_copy_annotation_layout", native_page, model, patches, reset_annotations=reset
+            "origin_copy_annotation_layout",
+            native_page,
+            model,
+            from_source(patches),
+            reset_annotations=reset,
         )
 
     def restored_ticks(native_page):
-        return originaxisstyle.restore_page_points(
+        axes, extra = originaxisstyle.restore_page_points(
             hot.chart["model"]["axes"],
             native_page[1]["model"]["axes"],
             cartesian_scales,
@@ -691,6 +711,7 @@ def _plan_origin_page(host, body, project):
             hot.overrides,
             native_page[2],
         )
+        return axes, from_source(extra)
 
     if drawing_present("archived_scatter_groups"):
         # A previously independent symbol or nominal size can affect an
@@ -770,8 +791,10 @@ def _plan_origin_page(host, body, project):
             current["image_spec"].update(
                 (k, v) for k, v in modern["image_spec"].items() if k.startswith("colorbar_")
             )
-            extra = originscaleaxis.missing_label_edits(
-                new_fields, native_page[2], embedded.overrides, hot.overrides, include_size=True
+            extra = from_source(
+                originscaleaxis.missing_label_edits(
+                    new_fields, native_page[2], embedded.overrides, hot.overrides, include_size=True
+                )
             )
         if layout.get("legacy_matrix_frame"):
             extra.extend(
@@ -800,9 +823,9 @@ def _plan_origin_page(host, body, project):
         p["gid"] for p in (*embedded.overrides, *hot.overrides) if p["prop"] == "fontfamily"
     }
     missing_fonts = bottom_text - selected_fonts
-    inherited_fonts = [
+    inherited_fonts = from_source(
         p for p in defaults if p["prop"] == "fontfamily" and p["gid"] in missing_fonts
-    ]
+    )
     # Panels predating tick groups drew matplotlib's fixed minor arms in
     # page points. Recreate the native unit conversion in a reversible
     # preview. Preserve the displayed length, including an explicit zero.
@@ -890,11 +913,11 @@ def _plan_origin_page(host, body, project):
                     upgraded.append(axis)
                 model["axes"] = upgraded
                 existing = {(p["gid"], p["prop"]) for p in hot.overrides}
-                extra = [
+                extra = from_source(
                     p
                     for p in modern_page[2]
                     if p["gid"] in owners and (p["gid"], p["prop"]) not in existing
-                ]
+                )
         if model != hot.chart["model"]:
             return preview_source("origin_copy_axis_layout", modern_page, model, extra)
     if any(
@@ -943,11 +966,11 @@ def _plan_origin_page(host, body, project):
                 if ax["id"] in native_axes and "rulers" in ax.get("polar", {}):
                     owners.add(f"axes_{i}")
                     samples.add(f"axes_{i}.legend")
-            extra = [
+            extra = from_source(
                 p
                 for p in modern_page[2]
                 if p["gid"] in owners and (p["gid"], p["prop"]) not in existing
-            ]
+            )
             return preview_source(
                 "origin_copy_axis_layout",
                 modern_page,
@@ -955,7 +978,9 @@ def _plan_origin_page(host, body, project):
                 extra,
                 sample_owners=samples,
             )
-    captions = originreplay.caption_preview(defaults, embedded.overrides, hot.overrides)
+    captions = from_source(
+        originreplay.caption_preview(defaults, embedded.overrides, hot.overrides)
+    )
     if drawing_present("archived_row_positions") or drawing_present("archived_scale_layout"):
         # Re-project the same live worksheet. Only the row positions and scale
         # change, so data edits, manual pens and unrelated layer layouts survive.
@@ -1020,13 +1045,13 @@ def _plan_origin_page(host, body, project):
             "dataset": dataset,
             "data_digest": chartmodel.digest_of(dataset),
         }
-        extra = [
+        extra = from_source(
             p
             for p in new_defaults
             if p["gid"].startswith(("axes_0.fill_", "axes_0.lines_"))
             and p["prop"] == "visible"
             and p not in defaults
-        ]
+        )
         return preview_source("origin_copy_drawing_layout", modern_page, model, extra)
     source_axes = base["model"]["axes"]
     original_axes = []
@@ -1054,7 +1079,9 @@ def _plan_origin_page(host, body, project):
     )
     axis_fonts.extend(originwrite.panel_font_preview(hot.facts, native_edits))
     axis_fonts.extend(
-        originscaleaxis.missing_label_edits(fields, defaults, embedded.overrides, native_edits)
+        from_source(
+            originscaleaxis.missing_label_edits(fields, defaults, embedded.overrides, native_edits)
+        )
     )
     sizes, positions, tick_lengths, tick_widths, sector_sizes = [], [], [], [], []
     fixed_heights = []
@@ -1074,7 +1101,7 @@ def _plan_origin_page(host, body, project):
         and field[2] == "bar_point"
     ]
     if missing:
-        return preview_required("origin_copy_column_styles", {"patches": missing})
+        return preview_required("origin_copy_column_styles", {"patches": from_source(missing)})
     major_intervals = hot.facts.get("major_intervals")
     if intervals := originwrite.subdivision_preview(fields, defaults, requested, major_intervals):
         return preview_required("origin_copy_minor_step", {"patches": intervals})
@@ -1176,12 +1203,14 @@ def _plan_origin_page(host, body, project):
         return preview_required("origin_copy_title_position", {"patches": positions})
     if fixed_heights:
         raise originsoftsave.FixedHeight(fixed_heights)
-    legend_updates = originchart.legend_layout_upgrade(
-        embedded.overrides,
-        hot.overrides,
-        defaults,
-        metric_owners={boxes[key][0] for key in metric_ids},
-        sample_owners={boxes[key][0] for key in sample_layouts},
+    legend_updates = from_source(
+        originchart.legend_layout_upgrade(
+            embedded.overrides,
+            hot.overrides,
+            defaults,
+            metric_owners={boxes[key][0] for key in metric_ids},
+            sample_owners={boxes[key][0] for key in sample_layouts},
+        )
     )
     if not legend_updates and not sizes:
         legend_updates = originchart.radial_legend_preview(
@@ -1605,11 +1634,11 @@ def _plan_origin_page(host, body, project):
 
                 if older_captions:
                     edited = {p["gid"] for p in hot.overrides if p["prop"] == "text"}
-                    patches = [
+                    patches = from_source(
                         {"gid": gid, "prop": "text", "value": displayed}
                         for gid, (_, displayed) in older_captions.items()
                         if gid not in edited
-                    ]
+                    )
                     if patches and matches_preview(hot.chart, overrides=[*hot.overrides, *patches]):
                         return preview_required("origin_copy_layer_captions", {"patches": patches})
 
@@ -1641,6 +1670,7 @@ def _plan_origin_page(host, body, project):
                     )
                     if native_source == hot.source_svg and upgrade:
                         updated, delta = upgrade
+                        delta["patches"] = from_source(delta["patches"])
                         if matches_preview(updated, overrides=[*hot.overrides, *delta["patches"]]):
                             return preview_required(
                                 "origin_copy_axis_layout", {"floor_layout": delta}
@@ -1793,6 +1823,11 @@ def _plan_origin_page(host, body, project):
                         ],
                     ):
                         context = {"reset_guide_rotations": reset} if reset else {}
+                        released = from_source(
+                            p
+                            for p in hot.overrides
+                            if p["prop"] == "rotation" and p["gid"] in reset
+                        )
                         if changed_markers:
                             return preview_required(
                                 "origin_copy_symbol_layout",
@@ -1802,22 +1837,28 @@ def _plan_origin_page(host, body, project):
                                     "symbols": changed_markers,
                                     **context,
                                 },
+                                released=released,
                             )
                         if scales:
                             return preview_required(
                                 "origin_copy_axis_layout",
                                 {"axes": additions, "scales": scales, **context},
+                                released=released,
                             )
                         if any(
                             extra.keys() - {"xlabel_tick_clearance"} for extra in additions.values()
                         ):
                             return preview_required(
-                                "origin_copy_axis_layout", {"axes": additions, **context}
+                                "origin_copy_axis_layout",
+                                {"axes": additions, **context},
+                                released=released,
                             )
                         gaps = {
                             key: extra["xlabel_tick_clearance"] for key, extra in additions.items()
                         }
-                        return preview_required("origin_copy_title_layout", {"axes": gaps})
+                        return preview_required(
+                            "origin_copy_title_layout", {"axes": gaps}, released=released
+                        )
                 raise ValueError(failure)
 
     return _OriginPagePlan(

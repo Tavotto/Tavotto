@@ -74,6 +74,7 @@ from .ai_data_figure import (
     apply_tags,
     bin_counts,
     captioned_groups,
+    channel_table,
     checked_described,
     checked_stats,
     clip_merges,
@@ -1775,13 +1776,20 @@ def build_legend(ax, loc=None, outside=False, fontsize=None, ncol=None):
             fontsize=size,
             frameon=frame,
         )
+    # 分格图的格名（子图标题）也在坐标区正上方：图例从标题的上沿起摆。锚点仍写成坐标区分数（编辑器里图例位置照样能改）；
+    # 标题高度是固定的磅数，坐标区高度变了分数要重算（`seat_above_titles`）
+    y, rise = 1.02, None
+    if ax.get_title():
+        ax.figure.draw_without_rendering()
+        rise = (ax.title.get_window_extent().y1 - ax.bbox.y1) / ax.figure.dpi + 2 / 72
+        y = 1.0 + rise * ax.figure.dpi / ax.bbox.height
     leg = None
     for cols in range(len(labels), 0, -1):
         leg = ax.legend(
             handles,
             labels,
             loc="lower left",
-            bbox_to_anchor=(0.0, 1.02),
+            bbox_to_anchor=(0.0, y),
             borderaxespad=0.0,
             ncol=cols,
             fontsize=size,
@@ -1790,7 +1798,28 @@ def build_legend(ax, loc=None, outside=False, fontsize=None, ncol=None):
         ax.figure.draw_without_rendering()
         if leg.get_window_extent().width <= ax.bbox.width + 1:
             break
+    leg._tavotto_rise = rise
     return leg
+
+
+def seat_above_titles(fig):
+    """挪到子图标题之上的图例：按此刻的坐标区高度重写锚点。改了锚点要再排版，排版又改高度，收敛到不再动为止；最后一次只写锚点。"""
+    for again in (True, True, True, False):
+        fig.draw_without_rendering()
+        moved = False
+        for ax in fig.axes:
+            leg = ax.get_legend()
+            rise = getattr(leg, "_tavotto_rise", None)
+            if rise is None:
+                continue
+            y = 1.0 + rise * fig.dpi / ax.bbox.height
+            was = leg.get_bbox_to_anchor().transformed(ax.transAxes.inverted()).y0
+            if abs(y - was) > 1e-3:
+                leg.set_bbox_to_anchor((0.0, y))
+                moved = True
+        if not (moved and again):
+            return
+        fig.tight_layout()
 
 
 def plot_share(fig, ax):
@@ -2167,6 +2196,74 @@ def fit_ylabels(fig, floor=None):
     return moved
 
 
+def fit_xlabels(fig, floor=None):
+    """横轴标题越过画布左右边界时才折行。纵轴标题较宽时中心偏右，即使总宽小于图宽也可能被裁掉。
+    优先保留单词和单位。按实际字框判定，不假设英文字母和汉字等宽。
+    """
+    changed = False
+    for ax in fig.axes:
+        label = ax.xaxis.label
+        text = label.get_text()
+        if not text or not label.get_visible() or label.get_rotation() % 180:
+            continue
+
+        box = label.get_window_extent()
+        if box.x0 >= fig.bbox.x0 + 1 and box.x1 <= fig.bbox.x1 - 1:
+            continue
+
+        def fits():
+            # 折行会改变坐标区高度，纵轴标题可能随之再折一行并将中心推向右侧。
+            # 用当前坐标区的宽度限制新行，同时给重排和不同导出分辨率留一个字的余量。
+            box = label.get_window_extent()
+            pad = label.get_fontsize() * fig.dpi / 72
+            return (
+                box.width <= ax.bbox.width
+                and box.x0 >= fig.bbox.x0 + pad
+                and box.x1 <= fig.bbox.x1 - pad
+            )
+
+        changed = True
+        # 同一行内的空格和下划线不丢。原有的换行照旧，数学片段和括号里的单位不拆。
+        parts = text.split("\n")
+        choices = []
+        for part in parts:
+            protected = set()
+            for match in re.finditer(r"\$[^$]*\$|[(（][^()（）]*[)）]", part):
+                protected.update(range(match.start() + 1, match.end()))
+            valid = [i for i in range(1, len(part)) if i not in protected]
+            natural = [i for i in valid if part[i - 1] in " _" and part[i] not in " (（"]
+            choices.append((natural, valid))
+
+        best = (label.get_window_extent().width, text)
+        for mode in (0, 1):
+            for lines in range(2, 5):
+                rows = []
+                for part, cuts in zip(parts, choices):
+                    places = cuts[mode]
+                    # 取距等分点最近的词界，限制在四行内，避免枚举长列名的所有断法。
+                    selected = {
+                        min(places, key=lambda pos: abs(pos * lines - k * len(part)))
+                        for k in range(1, lines)
+                        if places
+                    }
+                    edges = [0, *sorted(selected), len(part)]
+                    rows.extend(part[i:j].rstrip() for i, j in zip(edges, edges[1:]))
+                proposed = "\n".join(rows)
+                label.set_text(proposed)
+                width = label.get_window_extent().width
+                if width < best[0]:
+                    best = (width, proposed)
+                if fits():
+                    break
+            if fits():
+                break
+        if not fits():
+            label.set_text(best[1])
+            while not fits() and label.get_fontsize() - 0.5 >= (floor or 6.0):
+                label.set_fontsize(label.get_fontsize() - 0.5)
+    return changed
+
+
 def fit_vertical_labels(fig, max_width=None):
     """竖排到字号下限仍有相邻标签重叠时，量实际字框再加宽。受期刊图宽限制，未指定时至多两倍。"""
     width, height = fig.get_size_inches()
@@ -2211,7 +2308,12 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
         if fit_ylabels(fig, floor):  # 刻度转了、坐标区矮了：标题按新的高度再量一次
             fig.tight_layout()
         fit_vertical_labels(fig, max_width)
+    if fit_xlabels(fig, floor):
+        fig.tight_layout()
+        if fit_ylabels(fig, floor):
+            fig.tight_layout()
     if floor is None:
+        seat_above_titles(fig)
         return
 
     def roles():
@@ -2299,6 +2401,7 @@ def fit_fonts(fig, floor=None, step=0.5, max_width=None):
         fig.tight_layout()
         if all(ax.bbox.width <= was + 1 for ax, was in zip(narrow, before)):
             break
+    seat_above_titles(fig)
 
 
 def rank_more_cells(header, rows, x, ys, cats):
@@ -2421,6 +2524,7 @@ RUNTIME_FUNCTIONS = (
     _register_column,
     _survey_columns,
     fill_groups,
+    channel_table,
     clock_columns,
     clock_table,
     drop_stat_rows,
@@ -2557,12 +2661,14 @@ RUNTIME_FUNCTIONS = (
     pick_fonts,
     legend_hits_data,
     build_legend,
+    seat_above_titles,
     plot_share,
     relieve_legend,
     place_legends,
     ticks_touch,
     fit_category_ticks,
     fit_ylabels,
+    fit_xlabels,
     fit_vertical_labels,
     fit_fonts,
     signif_marks,
@@ -3717,6 +3823,7 @@ def _trend_layer_lines(
     with_points: bool = False,
     own_rows: bool = False,
     channels: bool = False,
+    pooled: bool = False,
 ) -> list[str]:
     m, s = layer.mark, layer.summary
     mid, thick = lw[min(1, len(lw) - 1)], lw[-1]
@@ -3726,9 +3833,14 @@ def _trend_layer_lines(
         # 同图还有折线时，点密到圆点相互叠住就不画圆点（散点仍在图上、只是不可见——数据核对读的是它的 offsets；ADR 0178 修订 2026-12-04）
         vis = ", visible=dots_apart(xs, ax)" if with_line else ""
         size = "max(0.4, min(9, 900 / len(ys)))" if channels else "9"
+        # dots_apart 控制水平方向。汇总线下同一位置平均超过 16 个观测时，另按重复密度减小面积和不透明度。
+        # 不做抽样、抖动或裁剪。面积至少 1 pt²、不透明度不低于 1/4，避免离群点消失。
+        points = ["xs, ys = finite_pairs(*pool)", "if ys:"]
+        if pooled:
+            points.append("    ink = min(1.0, 16 * len(set(xs)) / len(ys))")
+            size = "max(1.0, 9 * ink), alpha=max(0.25, ink)"
         return [
-            "xs, ys = finite_pairs(*pool)",
-            "if ys:",
+            *points,
             f"    ax.scatter(xs, ys, s={size}, color=color, linewidths=0{vis}, label={lab})",
         ]
     if m in ("line", "step"):
@@ -4163,6 +4275,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         "                pools.append(pool)",
     ]
     logs = (recipe.scale in ("log_x", "log_xy"), recipe.scale in ("log_y", "log_xy"))
+    pooled = any(layer.mark == "line" and layer.summary != "none" for layer in recipe.layers)
     with_line = any(layer.mark in ("line", "step") for layer in recipe.layers)
     with_points = any(layer.mark == "points" for layer in recipe.layers)
     mid_lw = lw[min(1, len(lw) - 1)]
@@ -4181,6 +4294,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             with_points,
             recipe.convention == "survival",
             channels=channels,
+            pooled=pooled,
         ):
             if recipe.unit and layer.summary != "none":  # 汇总按个体等权
                 line = re.sub(r"\bpool\b", "means", line)
@@ -4920,6 +5034,8 @@ def _filled(expr: str, summary, prefix: str = "") -> str:
     """组名只写在每组第一行（`fill_down`）、附着汇总行（`stat_column`）的表才多包一层；其余逐字不变。"""
     if summary.frequency:
         return f"{prefix}frequency_table({expr}, {summary.frequency!r}, True)"
+    if summary.indexed_traces:
+        return f"{prefix}channel_table({expr}, {summary.columns!r})"
     if summary.clock_mode:
         return f"{prefix}clock_table({expr}, {summary.clock_mode!r})"
     fill = summary.fill_down

@@ -1148,6 +1148,7 @@
   "tests/test_origin_setting_changes.py": 150.12,
   "tests/test_origin_silent_catches.py": 31.09,
   "tests/test_origin_soft_save.py": 457.02,
+  "tests/test_origin_source_styles.py": 35.0,
   "tests/test_origin_source_text.py": 7.91,
   "tests/test_origin_source_text_http.py": 8.05,
   "tests/test_origin_spatial.py": 23.39,

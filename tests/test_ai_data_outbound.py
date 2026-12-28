@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import re
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -20,6 +21,7 @@ from tavotto.engine import (
     ai_data_roles as roles,
     ai_data_service as svc,
 )
+from tavotto.engine.agent_runner import data_figure_tools as dft, loop, tools
 from tests.test_ai_data_notebook_runs import run
 from tests.test_ai_data_survey import codes, pad, survey
 from tests.test_ai_data_xlsx_layers import book, read
@@ -271,3 +273,70 @@ def test_no_exit_carries_an_answer_from_a_column_name(tmp_path, name):
     }
     for where, text in exits.items():
         assert not LEAKED.search(text), (where, LEAKED.search(text), text[-300:])
+
+
+class _Recorder(loop.DemoModel):
+    """记下每一轮交给模型的全部内容：系统提示、对话与工具结果。"""
+
+    def __init__(self, turns):
+        super().__init__({"turns": turns})
+        self.sent = []
+
+    def complete(self, **kw):
+        self.sent.append(repr({k: v for k, v in kw.items() if k != "cancel"}))
+        return super().complete(**kw)
+
+
+def _keep(into: list, reply):
+    into.append(reply.text)
+    return reply
+
+
+def told_the_builtin_ai(root, table_name):
+    """内置 AI 看数据、出备选各一次，返回实际发给模型的全部文字。
+
+    出备选是交接动作，这一轮到此结束；它的回执留在对话里、下一轮随历史发出，所以一并收进来。"""
+    turns = [
+        {"tool_calls": [{"name": "inspect_data", "args": {}}]},
+        {"tool_calls": [{"name": "propose_figures", "args": {"table": table_name}}]},
+    ]
+    model_ = _Recorder(turns)
+    real, receipts = svc.agent_hooks(root, state=svc.AgentState()), []
+    env = tools.RunEnvelope(
+        task_type=dft.TASK_TYPE,
+        cwd=root,
+        target="",
+        instruction="The user says: compare groups",
+        limits=dft.DATA_FIGURE_LIMITS,
+        hooks=dft.DataFigureHooks(
+            inspect=lambda f: _keep(receipts, real.inspect(f)),
+            propose=lambda a: _keep(receipts, real.propose(a)),
+        ),
+    )
+    res = loop.run(model_, tools.TOOLSETS[dft.TASK_TYPE], env, lambda e: None, threading.Event())
+    assert res.ok, res
+    assert table_name in model_.sent[-1]
+    assert len(receipts) == 2 and "shows these options" in receipts[1], receipts
+    return "".join(model_.sent + receipts)
+
+
+@pytest.mark.parametrize("name", CASES)
+def test_no_answer_option_reaches_the_builtin_ai(tmp_path, name):
+    source, forbidden = CASES[name]
+    path, _summary, _entry = table(tmp_path, source)
+    sent = told_the_builtin_ai(tmp_path, path.name)
+    assert re.search(r"option \d \(%\)", sent)
+    for word in forbidden:
+        assert word not in sent, word
+
+
+def test_the_builtin_ai_is_told_no_data_cell(tmp_path):
+    """分组名、拟合系数、预览行只回给用户自己接入的外部 Agent；内置 AI 只收到表名、列名和图型代号。"""
+    rows = [["dose", "response", "cohort"]]
+    for offset, group in enumerate(("Cohort-Alpha", "Cohort-Bravo")):
+        rows += [[x, 2 * x + offset + 0.125, group] for x in (1, 2, 3, 4, 5, 6, 7, 9, 11, 14)]
+    path = book(tmp_path, rows)
+    sent = told_the_builtin_ai(tmp_path, path.name)
+    assert "response" in sent
+    for cell in ("Cohort-Alpha", "Cohort-Bravo", "28.125"):
+        assert cell not in sent, cell
