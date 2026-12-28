@@ -10977,6 +10977,8 @@ export default interface Resources {
         "queued": "等待生成",
         "running": "生成中…"
       },
+      "batchNoneFailed_other": "暂未添加图，{{count}} 张未能生成",
+      "batchNoneMixed_other": "暂未添加图：{{failed}} 张未能生成，{{count}} 张需要处理",
       "batchNoneWhy_other": "暂未添加图，有 {{count}} 张$t(stage.batchWhy.{{reason}})",
       "batchNone_other": "暂未添加图，有 {{count}} 张需要处理",
       "batchPartial": "已添加 {{done}} 张图，{{failed}} 张未能生成",

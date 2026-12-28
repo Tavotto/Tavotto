@@ -220,6 +220,41 @@ describe('队列：并发上限 2，一个一个出队', () => {
     expect((useProjectPreparationStore.getState().open as unknown as { mock: { calls: unknown[][] } }).mock.calls.at(-1)![0]).toMatchObject({ script: 'a.py' })
   })
 
+  it('只有一张没生成：第二行就是它那张准备卡的那一句；一张都没成功时不说「已添加 0 张图」', async () => {
+    onOpen['a.py'] = (s) =>
+      setEntry(
+        s,
+        entryOf(s, 'failed', {
+          report: {
+            ...report(s, 'failed'),
+            phase: 'action_required',
+            target: { kind: 'script', script: s, stem: 'fit' },
+            outcome: { kind: 'failed', code: 'safe_file_operation_blocked' },
+            actions: [{ kind: 'confirm_native_run', impact: {} }],
+            requirements: [],
+            checks: [],
+          } as unknown as PreparationReport,
+        }),
+      )
+    start(['a.py'])
+    await ready()
+    expect(status().status).toMatchObject({ key: 'stage.batchNone', values: { done: 0, count: 1 } })
+    expect(status().statusSubline).toMatchObject({ key: 'prep.line.fileOpsConfirmNamed', ns: 'workspace', values: { name: 'fit' } })
+    // 「去处理」打开卡之后第二行不再重复：卡上就是同一句话
+    status().statusAction!.run()
+    await ready()
+    expect(status().statusSubline).toBeNull()
+  })
+
+  it('不止一张没生成：不挑其中一张的原因来说', async () => {
+    onOpen['a.py'] = (s) => setEntry(s, entryOf(s, 'failed'))
+    onOpen['b.py'] = (s) => setEntry(s, entryOf(s, 'failed'))
+    start(['a.py', 'b.py'])
+    await ready()
+    expect(status().status).toMatchObject({ key: 'stage.batchNoneFailed', values: { count: 2 } })
+    expect(status().statusSubline).toBeNull()
+  })
+
   it('没被代认领的脚本（检查完没有可直接运行的动作）归为「需要处理」，不占槽', async () => {
     onOpen['a.py'] = (s) => setEntry(s, entryOf(s, 'attention'))
     start(['a.py', 'b.py'])

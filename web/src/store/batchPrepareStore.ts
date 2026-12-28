@@ -26,7 +26,7 @@
  * 已有的图与后台落地的图并入**同一条**历史（「添加 N 张图」，`squashTop`）：只在栈顶仍是本批那一条时并，用户中途又改了别的就另记一条。
  */
 import { create } from 'zustand'
-import { msg } from '@/i18n/message'
+import { msg, type UiMessage } from '@/i18n/message'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { splitCell, type Cell } from '@/lib/batchGrid'
 import { activateCanvas } from '@/store/canvasSession'
@@ -248,6 +248,32 @@ function sharedAttentionReason(items: BatchItem[]): string | null {
   return first && reasons.every((r) => r === first) ? first : null
 }
 
+/**
+ * 只有一张没加上时，状态行第二行直接带上它的原因：就是它那张准备卡要说的那一句（`prepView`，唯一判据），这里不另立原因表。
+ * 「反馈」兜底句不是原因（那是请用户发报告），当作没有。
+ */
+function missedSubline(it: BatchItem): UiMessage | null {
+  const e = useProjectPreparationStore.getState().entries[it.key]
+  if (!e) return null
+  try {
+    let missingArgs: number | null = null
+    try {
+      missingArgs = 'id' in e.target ? null : missingArgsFor(e, e.target.argv ?? [])
+    } catch {
+      /* 同 `attentionReason` */
+    }
+    const v = prepView(e, { argsChanged: false, editReady: false, missingArgs })
+    if (v.scriptError) return msg(v.scriptError.reason.key, v.scriptError.reason.values, v.scriptError.reason.ns)
+    if (v.sentence.key === 'feedback') return null
+    return msg(`prep.line.${v.sentence.key}`, v.sentence.values, 'workspace')
+  } catch {
+    return null
+  }
+}
+
+/** 点过「去处理 / 查看」、卡已打开过的脚本（条目对象每次更新都换新的，按脚本名记；换一批清掉） */
+let openedCard: string | null = null
+
 function report(run: BatchRun): void {
   const ui = useUiStore.getState()
   // 跑完但还在等用户回到目标画布的条目状态仍是 running，已含在内
@@ -268,21 +294,30 @@ function report(run: BatchRun): void {
   }
   if (missed) {
     // 「未能生成」（运行出错）与「需要处理」（要用户先回答 / 装组件 / 补参数，本批不代办）分开计，不混成一个数
-    const reason = attention > 0 ? sharedAttentionReason(run.items.filter((it) => it.state === 'attention')) : null
+    // 用户已经点「去处理」打开过它的卡：卡上就是同一句话，第二行不再重复（否则还会被卡挤成好几行）
+    const subline = missedCount === 1 && openedCard !== missed.script ? missedSubline(missed) : null
+    // 第二行已经说了原因时，主句不再带归类原因
+    const reason = !subline && attention > 0 ? sharedAttentionReason(run.items.filter((it) => it.state === 'attention')) : null
     const base =
       failed > 0 && attention > 0 ? 'stage.batchPartialAttention' : attention > 0 ? 'stage.batchAttention' : 'stage.batchPartial'
-    // 一张都没成功（也没有出错的）：说「暂未添加图」，不说「已添加 0 张图」。有原因的版本是另一句话，不是在原句后面拼：各语言语序不同
-    const none = added === 0 && failed === 0 && attention > 0
-    const key = none ? (reason ? 'stage.batchNoneWhy' : 'stage.batchNone') : reason ? `${base}Why` : base
-    const values = reason ? { done: added, failed, count: attention, reason } : { done: added, failed, count: attention }
+    // 一张都没成功：说「暂未添加图」，不说「已添加 0 张图」。有原因的版本是另一句话，不是在原句后面拼：各语言语序不同
+    const noneKey =
+      failed > 0 && attention > 0 ? 'stage.batchNoneMixed' : failed > 0 ? 'stage.batchNoneFailed' : reason ? 'stage.batchNoneWhy' : 'stage.batchNone'
+    const key = added === 0 ? noneKey : reason ? `${base}Why` : base
+    // `count` 决定单复数：纯「未能生成」的那一句数的是出错的张数
+    const count = added === 0 && attention === 0 ? failed : attention
+    const values = reason ? { done: added, failed, count, reason } : { done: added, failed, count }
     ui.setStatus(msg(key, values, 'workspace'), 'info', {
       owner: BATCH_STATUS_OWNER,
+      ...(subline ? { subline } : {}),
       action: {
         // 只有一张卡住（需要处理或出错）：「去处理」；不止一张：「查看」
         label: msg(missedCount === 1 ? 'stage.batchHandle' : 'stage.batchView', undefined, 'workspace'),
         // 「查看」= 打开第一个需要处理或出错的脚本的准备卡（只读检查，不运行）
         run: () => {
           if (!guard?.still()) return
+          openedCard = missed.script
+          if (subline) useUiStore.getState().clearStatusOwnedBy(BATCH_STATUS_OWNER)
           void store().open(scriptTarget(missed.script, { reuse: true }))
         },
       },
@@ -644,6 +679,7 @@ export const useBatchPrepareStore = create<BatchState>((set, get) => ({
   start: (scripts, opts) => {
     stopWatching()
     guard = captureProjectEpoch()
+    openedCard = null
     const doc = useDocumentStore.getState()
     const run: BatchRun = {
       id: ++runSeq,

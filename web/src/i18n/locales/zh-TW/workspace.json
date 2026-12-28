@@ -996,6 +996,8 @@
       "confirm": "需要先確認執行方式"
     },
     "batchNone_other": "暫未加入圖，有 {{count}} 張需要處理",
+    "batchNoneFailed_other": "尚未加入圖，{{count}} 張未能產生",
+    "batchNoneMixed_other": "尚未加入圖：{{failed}} 張未能產生，{{count}} 張需要處理",
     "batchNoneWhy_other": "暫未加入圖，有 {{count}} 張$t(stage.batchWhy.{{reason}})",
     "batchHandle": "前往處理",
     "batchView": "檢視",

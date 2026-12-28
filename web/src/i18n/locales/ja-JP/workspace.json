@@ -996,6 +996,8 @@
       "confirm": "実行方法の確認が必要です"
     },
     "batchNone_other": "追加された図はまだありません。{{count}} 枚は対応が必要です",
+    "batchNoneFailed_other": "図はまだ追加されていません。{{count}} 件を生成できませんでした",
+    "batchNoneMixed_other": "図はまだ追加されていません：生成できなかったもの {{failed}} 件、対応が必要なもの {{count}} 件",
     "batchNoneWhy_other": "追加された図はまだありません。{{count}} 枚は$t(stage.batchWhy.{{reason}})",
     "batchHandle": "対応する",
     "batchView": "表示",
