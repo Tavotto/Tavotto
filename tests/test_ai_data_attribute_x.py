@@ -143,3 +143,27 @@ def test_a_bare_position_tested_in_random_order_stays_on_x(tmp_path, name):
     random.Random(11).shuffle(spots)
     s, got = roles(tmp_path, [name, "signal"], [[p, rnd(i)] for i, p in enumerate(spots)])
     assert s.attributes == [] and got.x_ord == name
+
+
+@pytest.mark.parametrize("name", ["position_x", "pos_x", "Position Y", "位置X"])
+def test_a_coordinate_with_no_group_to_compare_stays_on_x(tmp_path, name):
+    """随机顺序测几个位置：没有文字分组可比时，坐标就是自变量。"""
+    spots = [1, 2, 3, 4, 5, 6] * 6
+    random.Random(11).shuffle(spots)
+    s, got = roles(tmp_path, [name, "intensity"], [[p, rnd(i)] for i, p in enumerate(spots)])
+    assert s.attributes == [] and got.x_ord == name
+
+
+def test_picking_the_attribute_as_x_keeps_the_wide_series(tmp_path):
+    """宽表第一列是孔位：默认不当横轴；点名选回来时，系列与没有这条规则时一样。"""
+    spots = [1, 2, 3, 4, 5, 6] * 6
+    random.Random(11).shuffle(spots)
+    rows = [[p, *(rnd(i + 100 * k) for k in range(4))] for i, p in enumerate(spots)]
+    series = ["sampleA", "sampleB", "sampleC", "sampleD"]
+    s, got = roles(tmp_path, ["well", *series], rows)
+    assert s.attributes == ["well"] and got.x_ord != "well"
+    _s, picked = roles(tmp_path, ["well", *series], rows, x="well")
+    _s, plain = roles(
+        tmp_path, ["position", *series], rows, x="position"
+    )  # 不受这条规则影响的同一张表
+    assert picked.x_ord == "well" and picked.ys == plain.ys and len(picked.ys) > 1

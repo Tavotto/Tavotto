@@ -6270,7 +6270,7 @@ def _summarize(
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
         design=design,
-        attributes=attribute_columns(header, rows, design),
+        attributes=attribute_columns(header, rows, design, groups),
         grid=grid_columns(header, rows, per, id_like, row_index) if parse is parse_cell else [],
         repeats=repeats,
         row_count=None if keep_rows else len(rows),
@@ -7509,6 +7509,9 @@ def design_kinds(header, rows, per, id_like, row_index) -> dict[str, str]:
 _PLACE_WORDS = frozenset(("pos", "position", "row", "col", "column", "well", "lane", "plot"))
 _PLACE_AXES = frozenset(("x", "y", "no", "num", "number", "index"))
 _PLACE_ALONE = frozenset(("well", "lane"))
+_PLACE_COORD = re.compile(
+    r"(?:pos|position)[\W_\d]*[xy]|[xy][\W_\d]*(?:pos|position)|位置[ _]*[xy]", re.I
+)
 _PLACE_CJK = re.compile(r"(?:孔位|排号|列号|行号)[ _]*[XYxy]?|位置[ _]*[XYxy]")
 #: 计数列要列名里有这些**每条记录自己的次数 / 个数**才认：只看分布会认进剂量、时间，光凭 `count` / `number of …` 会认进层数、脉冲数、接种细胞数
 _COUNT_WORDS = frozenset(
@@ -7528,8 +7531,9 @@ TALLY_MIN_LEVELS = 3
 TALLY_SKEW = 4
 
 
-def attribute_columns(header, rows, design) -> list[str]:
-    """`levels`（无序的重复取值）里不是实验条件的列：摆放位置（看列名），或每条记录各自的计数（列名像计数，且从 0 / 1 起的整数、各取值条数很不均衡）。"""
+def attribute_columns(header, rows, design, groups) -> list[str]:
+    """`levels`（无序的重复取值）里不是实验条件的列：摆放位置（看列名），或每条记录各自的计数（列名像计数，且从 0 / 1 起的整数、各取值条数很不均衡）。
+    带轴的位置（`pos_x`、`位置X`）分不清是孔板位置还是扫描坐标：表里另有文字分组可比时才算摆放位置，否则它可能就是自变量。"""
     out = []
     for j, h in enumerate(header):
         if design.get(h) != "levels":
@@ -7537,7 +7541,8 @@ def attribute_columns(header, rows, design) -> list[str]:
         words = {w for w in re.split(r"[\W_\d]+", h.lower()) if w}
         place = words & _PLACE_WORDS and words <= _PLACE_WORDS | _PLACE_AXES
         if (place and (len(words) > 1 or words <= _PLACE_ALONE)) or _PLACE_CJK.fullmatch(h):
-            out.append(h)
+            if groups or not _PLACE_COORD.fullmatch(h):
+                out.append(h)
             continue
         named = words & _COUNT_WORDS or _COUNT_CJK.search(h)
         if not named or words & _TREATMENT_WORDS:
