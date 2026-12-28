@@ -9,7 +9,7 @@ import { MultiSelect } from '@/components/ui/MultiSelect'
 import { draftClearJournal, draftPickJournal, draftPickV2Only, specParts } from '@/lib/dataFigureSpec'
 import { journalCatalogUi } from '@/lib/journalUi'
 import { currentProjectId } from '@/lib/session'
-import { previewOf } from '@/lib/dataFigureAdapter'
+import { previewOf, previewValueColumns } from '@/lib/dataFigureAdapter'
 import { confirmStateOf, ERROR_KINDS } from '@/lib/dataConfirm'
 import { ConfirmPicker } from './ConfirmPicker'
 import { dataFigureEpoch, overviewKeyOf, useDataFigureStore, type ConfirmKey, type RoleKey } from '@/store/dataFigureStore'
@@ -135,7 +135,7 @@ export function DataPanel() {
   // 横向排序点图（`ranking_dots`）与森林图（`forest`）把数值画在横轴上：此刻预览的是它时，数值列那一行写「数值」（已批准的 `groupLevels.value`），别的图仍是「纵轴」；切换预览的备选标签跟着变
   // 请求在途时先显示用户刚选的纵轴（回来后以响应的 `roles.y` 为准）：`answers.y` 是字符串（单列）或数组（多列）
   const askedY = typeof answers.y === 'string' ? [answers.y] : Array.isArray(answers.y) ? (answers.y as string[]) : []
-  const yShown = loading && askedY.length > 0 ? askedY : (roles?.yAll ?? [])
+  const yShown = loading && askedY.length > 0 ? askedY : previewValueColumns(roles, shownCand)
   const yLabelKey = shownCand?.title_code === 'ranking_dots' || shownCand?.title_code === 'forest' || shownCand?.values?.orient === 'h' ? 'dataFigureV2.groupLevels.value' : 'dataFigureV2.panel.y'
   // 热图（ADR 0178 修订 2026-12-15）画的是名字列 × 全部数值列，与这里的横轴 / 纵轴不是同一回事：预览它时收起这两行，免得读成「只画了这两列」
   const heatmapShown = shownCand?.title_code.startsWith('heatmap') ?? false
@@ -286,7 +286,7 @@ export function DataPanel() {
               <Row label={rowLabel(t(yLabelKey))} labelWidth={LABEL_W}>
                 {roles.options.y.length > 1 && !roles.field ? (
                   // 数值列有好几列：可多选（趋势图每列一条线、排序点图同一行几个颜色的点，各图类的上限与「同量纲才共轴」由后端定）。显示的是**实际画出的**列
-                  // （`roles.yAll`），请求在途时先显示用户刚选的；后端没采用的列（超过上限 / 单位不同）回来之后就不在了，不显示用户勾了而图没画的
+                  // （预览另一指标时跟随预览），请求在途时先显示用户刚选的；后端没采用的列（超过上限 / 单位不同）回来之后就不在了，不显示用户勾了而图没画的
                   <MultiSelect
                     values={yShown}
                     max={MAX_Y_COLUMNS}

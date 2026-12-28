@@ -7,6 +7,29 @@ const facts = (o: Partial<NonNullable<C['facts']>> = {}) => ({ rows: 40, drawn: 
 const mainKeys = (c: C) => basisOf(c)?.main.map((s) => s.key)
 
 describe('basisOf：主句', () => {
+  it('独立的坐标对按系列计数，一行可以给出不止一个点', () => {
+    const values = { y: ['y[0]', 'y[1]'], pairs: [['x[0]', 'y[0]'], ['x[1]', 'y[1]']] }
+    const base = { values, facts: facts({ rows: 15, drawn: 15, groups: 2, n_min: 6, n_max: 9 }) }
+    for (const title_code of ['scatter', 'trend_facets', 'line_points']) {
+      expect(basisOf({ title_code, ...base })?.main).toEqual([{ key: 'seriesRange', values: { k: 2, min: 6, max: 9 } }])
+    }
+    expect(basisOf({ title_code: 'scatter', values, facts: facts({ drawn: 10, groups: 2, n_min: 5, n_max: 5 }) })?.main)
+      .toEqual([{ key: 'seriesEqual', values: { k: 2, n: 5 } }])
+    expect(mainKeys({ title_code: 'scatter', values, facts: facts() })).toEqual(['plain'])
+  })
+
+  it('一个分箱一个点，正负偏差来自同一项的两列', () => {
+    const shown = basisOf({
+      title_code: 'points_err',
+      values: { y: ['Rate'], bin_bounds: ['Energy LOW', 'Energy HIGH'] },
+      error_column: 'stat +',
+      error_lower_column: 'stat -',
+      facts: facts({ rows: 3, drawn: 3 }),
+    })!
+    expect(shown.main).toEqual([{ key: 'rowsErr', values: { drawn: 3 } }])
+    expect(shown.errColumn).toEqual({ key: 'errColumns', values: { columns: ['stat +', 'stat -'] } })
+  })
+
   it('没有 facts：不显示（即使有没画的行）', () => {
     expect(basisOf({ title_code: 'points_mean', unplotted: { count: 3 } })).toBeNull()
     expect(basisOf({ title_code: 'points_mean', facts: null })).toBeNull()

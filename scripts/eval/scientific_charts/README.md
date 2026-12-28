@@ -35,3 +35,22 @@ PYTHONPATH=src python scripts/eval/scientific_charts/audit.py /tmp/charts-new --
 | [figurelabs-edit](https://github.com/figurelabs-ai/figurelabs-plugins/tree/04a6939/plugins/figurelabs/skills/figurelabs-edit) | 对照可编辑图层的工作流，仍走产品已有模板 |
 
 上述项目仅作方法对照，未引入第三方运行时或复制模板。
+
+## 物理测量原表
+
+另有 26 个 CSV 任务，保留原始注释、表头顺序、空值、不同长度的曲线和重复表头。此组考查**整套候选**能否正确表示原表各列。它与上面的首图评测、论文附件评测分别计数。
+
+- XU 的 18 份曲线来自 Zhijie Xu 的 [Scientific Reports 论文](https://doi.org/10.1038/s41598-023-42958-6)和作者发布的[图表数据](https://doi.org/10.5281/zenodo.24095289)，取自[作者仓库](https://github.com/ZhijieXu2022/Dark-matter-halo-mass-functions-and-density-profiles-from-mass-and-energy-cascade/tree/356f28f92ab45cd929677df1aeac331ff0e50582/csv)（CC BY 4.0）。编号对应原图。按图注和列序区分主量、残差等，区分同名参数下的不同序列。
+- HEP 的 8 份表来自 [HEPData 62535 v1](https://doi.org/10.17182/hepdata.62535.v1)，使用 [hepdata-converter 的完整 CSV 样例](https://github.com/HEPData/hepdata-converter/tree/dee4664bfda9b014eec57881e83529f79ad250fb/hepdata_converter/testsuite/testdata/csv/full)。表号和 `table_doi` 在各自的文件头。第 1、2 张是给定能量的测量，其余是分箱数据。分别核对统计和各项系统误差，不假定它们独立。
+- `physical_tables.tsv` 固定每个文件的 SHA-256、表头行号、记录数及坐标组（按原列顺序）。清单仅供评测，出图引擎不读清单。仓库不收录这组原始文件。下载和结果保存在指定的本地目录。
+
+在装好项目依赖、字体和绘图环境后，从本仓库根目录运行。两个输出目录应为新目录。首次加 `--fetch` 可下载缺少的文件，已有文件会核验摘要。也可以离线提前把文件放进缓存的 `XU/`、`HEP/`。两次加相同的 `--only HEP-01 HEP-05 XU-04` 可只复测三张表。
+
+```sh
+PYTHONPATH=/path/to/base/src python scripts/eval/scientific_charts/physical_tables.py /tmp/axes-before --cache /tmp/axes-data --fetch
+PYTHONPATH=src python scripts/eval/scientific_charts/physical_tables.py /tmp/axes-after --cache /tmp/axes-data --baseline /tmp/axes-before/report.json
+```
+
+逐张调用 `propose(understand=False)` 和 `ensure_thumbnail`，保存 CSV、每张 PNG 和 `report.json`。另用标准库从源文件计数。坐标对必须覆盖完整、不重复、保留非正值、不得附加拟合。不同量可以分格，不能叠在同一坐标轴。分箱须分别保留中心、左右边界、纵轴测量和各来源的正负偏差。固定条件的测量须保留类别轴和同一测量水平。单点待确认、没有候选和字段绑定错误分别列出。只要任一原通过项丢失，比较命令就失败。
+
+这是规则开发用的样例集。单项通过表示列、数量和候选结构符合这些检查。程序不能判定研究目的、复现论文模型、自动识别模拟与拟合的区别，也不保证排版与原图一致。检查误差端点和分格的实际坐标时，另看 `tests/test_ai_data_bin_bounds.py`、`tests/test_ai_data_qualified_measurements.py`、`tests/test_ai_data_indexed_axes.py` 的真实渲染断言。

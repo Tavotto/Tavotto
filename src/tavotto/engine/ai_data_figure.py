@@ -477,6 +477,8 @@ class DataSummary:
     unread_rows: tuple[int, ...] = ()
     #: 表头上方的标题 / 说明行（原文，只看文字；点名了一块时只取这一块那几列上方的）：判断这张表在记什么时与列名、工作表名一起看。不进 `to_dict`、不外发
     titles: tuple[str, ...] = ()
+    #: 文本原表给编号坐标对声明的两个量名。只用于轴标题，不改变列名或数值。
+    coordinate_labels: tuple[str, ...] = ()
     #: 组名只写在每组第一行、下面空着（合并单元格也是这样）时要往下补的列下标（`_groups_once`）；读法的一部分，脚本多包一层 `fill_groups(…)`。空 = 读法不变
     fill_down: tuple[int, ...] = ()
     #: 组名那一列有合并单元格时，落在合并范围之外的空行（数据行下标，0 起）：归哪一组不知道，不补（ADR 0247 修订 2026-12-26）
@@ -838,6 +840,205 @@ def layered_table(rows, depth, names, drop, heads=None):
         for name, j in zip(names, keep)
     ]
     return list(names), settle_percent_scale(body, said)
+
+
+def invalid_log_axis(header, rows, xs, ys, scales):
+    """逐对检查实际用对数刻度的列。存下的脚本换过数据也不能悄悄裁掉非正值。"""
+    for x, y, scale in zip(xs, ys, scales, strict=True):
+        for axis, name in (("x", x), ("y", y)):
+            if scale not in ("log_" + axis, "log_xy"):
+                continue
+            index = header.index(name)
+            for row in rows:
+                kind, v = parse_cell(row[index])
+                if kind == "numeric" and v <= 0:
+                    return axis
+    return None
+
+
+def bin_error_names(x, upper):
+    """正偏差列以空格及加号结尾。按同一规则核对并向界面返回原始列名。"""
+    return (x + " LOW", x + " HIGH"), upper.removesuffix(" +") + " -"
+
+
+def bin_error_columns(header):
+    """中心、同名上下边界、一个测量和成对的偏差。只认明示的绝对误差，正负号属于同一来源。"""
+    if len(header) < 6 or len(header) % 2 or len(set(header)) != len(header):
+        return ()
+    x, low, high, y = header[:4]
+    if not x or not y or (low, high) != bin_error_names(x, header[4])[0]:
+        return ()
+    return signed_error_sources(header[4:])
+
+
+def signed_error_sources(columns):
+    """各来源只准出现一次，正负列相邻同名，不能把百分数当绝对值。"""
+    if not columns or len(columns) % 2:
+        return ()
+    sources = []
+    seen = set()
+    for upper, lower in zip(columns[::2], columns[1::2]):
+        stem = upper.removesuffix(" +")
+        if (
+            upper != stem + " +"
+            or lower != stem + " -"
+            or not re.fullmatch(
+                r"(?:stat(?:istical)?|sys(?:t(?:ematic)?)?)(?:,\s*[^,%％\r\n]+)?", stem, re.I
+            )
+            or stem.casefold() in seen
+            or re.search(r"\b(?:relative|percent|fractional)\b", stem, re.I)
+        ):
+            return ()
+        seen.add(stem.casefold())
+        sources.append(stem)
+    return tuple(sources)
+
+
+def qualified_sources(header):
+    """同一实验条件下各带一行读数，类别名中带有共同的条件、数值及单位。"""
+    if len(header) < 5 or len(set(header)) != len(header):
+        return ()
+    name, sep, level = header[0].partition(f" ({header[1]} = ")
+    if not sep or not level.endswith(")") or parse_cell(level[:-1])[0] != "numeric":
+        return ()
+    if name.casefold() not in ("re", "reaction", "channel", "condition", "series"):
+        return ()
+    return signed_error_sources(header[3:])
+
+
+def qualified_error_geometry(header, rows, x, y, upper, categories=None):
+    """每个类别只有一个测量，中心、两个方向的绝对偏差与文件中的类别同序。"""
+    if (
+        not rows
+        or len(rows[0]) != len(header)
+        or not qualified_sources(header)
+        or upper not in header[3::2]
+        or (x, y) != (header[0], header[2])
+    ):
+        raise ValueError("invalid qualified measurements")
+    fixed = rows[0][1]
+    if not x.endswith(f" ({header[1]} = {fixed})"):
+        raise ValueError("measurement condition changed")
+    column = header.index(upper)
+    names, centers, down, up = [], [], [], []
+    for row in rows:
+        if len(row) != len(header) or not row[0] or row[1] != fixed:
+            raise ValueError("inconsistent measurement conditions")
+        values = []
+        for j in (2, column, column + 1):
+            kind, v = parse_cell(row[j])
+            if kind != "numeric" or not math.isfinite(v):
+                raise ValueError("missing measurement or uncertainty")
+            values.append(v)
+        center, plus, minus = values
+        if not (
+            minus <= 0 <= plus and math.isfinite(center + plus) and math.isfinite(center + minus)
+        ):
+            raise ValueError("invalid signed uncertainties")
+        names.append(row[0])
+        centers.append(center)
+        down.append(-minus)
+        up.append(plus)
+    if len(set(names)) != len(names) or (categories is not None and names != list(categories)):
+        raise ValueError("measurement categories changed")
+    return list(range(len(rows))), centers, [down, up]
+
+
+def qualified_records(text, header_row, header, pairs):
+    """逐段读取「#: 条件,名称」+ 相同列名 + 一行观测。限定项各自属于紧随其后的表段。"""
+    if (
+        not header_row
+        or header_row < 2
+        or len(pairs) % 2 != 1
+        or not 4 <= len(header) < MAX_COLUMNS
+        or not signed_error_sources(header[2:])
+        or any(h != header for _, h in pairs[1::2])
+    ):
+        return None
+    lines = list(
+        io.StringIO(text, newline="")
+    )  # 同 iter_records 的物理行，单元格里的 Unicode 行分隔符不计
+    rows, numbers = [], []
+    names = None
+    previous = None
+    for i in range(0, len(pairs), 2):
+        line, values = pairs[i]
+        start = header_row if not i else pairs[i - 1][0]
+        if line != start + 1 or line > len(lines) or len(values) != len(header):
+            return None
+        if previous is not None and (
+            start <= previous + 1 or any(s.strip() for s in lines[previous : start - 2])
+        ):
+            return None
+        comment = lines[start - 2].strip()
+        if not comment.startswith("#:"):
+            return None
+        try:
+            qualifier = next(csv.reader([comment[2:]], strict=True))
+        except csv.Error:
+            return None
+        if len(qualifier) != 2:
+            return None
+        key, label = (v.strip() for v in qualifier)
+        if (
+            not label
+            or len(label) > 180
+            or not label.isprintable()
+            or parse_cell(label)[0] in ("numeric", "nan")
+        ):
+            return None
+        columns = [f"{key} ({header[0]} = {values[0]})", *header]
+        if names is not None and columns != names:
+            return None
+        names = columns
+        rows.append([label, *values])
+        numbers.append(line)
+        previous = line
+    try:
+        for upper in names[3::2]:
+            qualified_error_geometry(names, rows, names[0], names[2], upper)
+    except ValueError:
+        return None
+    return names, rows, numbers
+
+
+def bin_error_geometry(header, rows, x, y, upper):
+    """父进程与脚本共用。两端是横轴位置，两个偏差都是带符号的纵向距离，均不可再取绝对值或相加。"""
+    sources = bin_error_columns(header)
+    if not sources or (x, y) != (header[0], header[3]) or upper not in header[4::2]:
+        raise ValueError("bin columns changed")
+    if not rows:
+        raise ValueError("empty bins")
+    j = header.index(upper)
+    xs, ys, left, right, down, up = [], [], [], [], [], []
+    previous = None
+    for row in rows:
+        if len(row) != len(header):
+            raise ValueError("incomplete bin")
+        cells = []
+        for i in (0, 1, 2, 3, j, j + 1):
+            kind, value = parse_cell(row[i])
+            if kind != "numeric" or not math.isfinite(value):
+                raise ValueError("missing bin value")
+            cells.append(value)
+        center, low, high, level, plus, minus = cells
+        if not (
+            low < center < high
+            and (previous is None or low >= previous)
+            and minus <= 0 <= plus
+            and all(
+                math.isfinite(v) for v in (center - low, high - center, level + plus, level + minus)
+            )
+        ):
+            raise ValueError("invalid bin limits or error signs")
+        previous = high
+        xs.append(center)
+        ys.append(level)
+        left.append(center - low)
+        right.append(high - center)
+        down.append(-minus)
+        up.append(plus)
+    return xs, ys, (left, right), (down, up)
 
 
 def interval_cell_patterns():
@@ -1212,6 +1413,9 @@ def table_from_text(text, delimiter, header_row=None, units_row=False, no_header
         io.StringIO(text, newline=""), delimiter, header_row, units_row, no_header
     )
     pairs = list(body)
+    if delimiter == "," and header_row and not units_row and not no_header:
+        if measured := qualified_records(text, header_row, header, pairs):
+            return measured
     return header, tag_columns(header, [c for _, c in pairs], delimiter), [n for n, _ in pairs]
 
 
@@ -2617,6 +2821,51 @@ def _lead(lines: list[str], header_line: int) -> tuple[tuple[int, str], ...]:
     return tuple(out)
 
 
+def _declared_axes(lead, delimiter):
+    """编号的 x/y 本身没有量名。只读明确的两轴标签或一条 Y against X 标题，不采用其余说明。"""
+    if delimiter not in (",", ";", "\t"):
+        return ()
+    fields = {}
+    for _, text in lead:
+        if not text.startswith("#") or text.endswith("…"):
+            continue
+        try:
+            parts = next(csv.reader([text[1:]], delimiter=delimiter, strict=True))
+        except csv.Error:
+            continue
+        if len(parts) < 2:
+            continue
+        field = parts[0].strip().lower().replace(" ", "")
+        if field not in ("xlabel", "ylabel", "name", "title"):
+            continue
+        if field in fields or any(s.strip() for s in parts[2:]):
+            return ()
+        fields[field] = parts[1].strip()
+    if "xlabel" in fields or "ylabel" in fields:
+        x, y = fields.get("xlabel", ""), fields.get("ylabel", "")
+    else:
+        if len(fields) != 1:
+            return ()
+        title = next(iter(fields.values()))
+        pair = re.split(r"\s+(?:against|vs\.?|versus)\s+", title, flags=re.I)
+        if len(pair) != 2:
+            return ()
+        y = pair[0].rpartition(":")[2].strip()
+        x = pair[1].partition(":")[0].strip()
+        x = re.sub(r"\s+\((?:plotted|source) data\)$", "", x, flags=re.I)
+        x = re.sub(r",\s*\w+\s*=\s*[-+.\d ]+$", "", x)
+    for name in (x, y):
+        if (
+            not re.fullmatch(r"[\w ().^+\-*/,%°µ\[\]]{1,48}", name)
+            or not any(c.isalpha() for c in name)
+            or re.search(r"\b(?:and|or|vs|versus|against)\b", name, flags=re.I)
+            or any(name.count(a) != name.count(b) for a, b in ("()", "[]"))
+            or "," in re.sub(r"\([^()]*\)", "", name)
+        ):
+            return ()
+    return x, y
+
+
 def _titles(book, sheet, s: DataSummary) -> tuple[str, ...]:
     """工作簿里表头上方的文字（标题、说明）；点名了一块时只看这一块那几列，免得把旁边那张表的标题算进来。"""
     if s.header_line is None:
@@ -2902,6 +3151,17 @@ def _read_small_text_table(
                 preview=_preview(text, line),
             )  # fmt: skip
         return _unreadable(exc.code)
+    if delim == "," and qualified_sources(summ.columns):
+        columns, cells = derived_neutral("qualified", header, rows)
+        summ = replace(summ, neutral_columns=columns, neutral_cells=cells)
+    lead = _lead(lines, line)
+    if (
+        lead
+        and len(summ.columns) >= 4
+        and summ.columns[0].lower().startswith("x[")
+        and not any(column_unit(c, summ) for c in summ.columns)
+    ):
+        summ = replace(summ, coordinate_labels=_declared_axes(lead, delim))
     return _tt(
         "unsure" if guessed else "ok",
         delimiter=delim,
@@ -2910,7 +3170,7 @@ def _read_small_text_table(
         rows=summ.row_count if summ.row_count is not None else len(summ.rows),
         preview=_preview(text, line) if guessed else (),
         summary=summ,
-        lead=_lead(lines, line),
+        lead=lead,
     )
 
 
@@ -4018,7 +4278,7 @@ def _placeholder(template: str, real: str, taken: str) -> str:
 
 def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, str]]:
     """拼出来的列名 / 文字格里带着数据行或注释行原文时的中性名 → `(列名映射, 单元格映射)`。只认本模块自己拼的这几种读法；
-    表头行、列名之上的标题行拼出的名字是列名，不在此列。`mode` 是 `measured_sections` 的读法名。"""
+    表头行、列名之上的标题行拼出的名字是列名，不在此列。`mode` 是 `measured_sections` 的读法名，或文本表的 `qualified`。"""
     columns: dict[str, str] = {}
     cells: dict[str, str] = {}
     #: 表里已有的字样：中性名不许出现在任何一处里（本来就有「level 1」这一组时从 2 起），换回时才不会认错
@@ -4029,7 +4289,11 @@ def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, 
             if value and value not in cells and (keep is None or keep(value)):
                 cells[value] = _placeholder(name + " {}", value, taken)
 
-    if mode == "intervals":  # `interval_profiles`：「段标题 · 数据行名」
+    if (
+        mode == "qualified"
+    ):  # `qualified_records`：首列名里带着实测条件值；列里的通道名是文字值，照普通文字列处理
+        columns[header[0]] = _placeholder("condition {}", header[0], taken)
+    elif mode == "intervals":  # `interval_profiles`：「段标题 · 数据行名」
         for name in header[2:]:
             title = name.partition(" · ")[0].replace("{", "{{").replace("}", "}}")
             columns[name] = _placeholder(title + " · row {}", name, taken)
