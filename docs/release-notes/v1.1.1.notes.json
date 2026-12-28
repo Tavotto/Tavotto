@@ -3,8 +3,8 @@
   "version": "1.1.1",
   "date": "2026-12-29",
   "intro": {
-    "en": "Tavotto 1.1.1 opens more scripts for editing, reads complex tables more reliably and fixes several export problems. Please read the notes on upgrading first: scripts now run in a temporary copy of your project, and the feature list on the Pro page is downloaded from the website.",
-    "zh-CN": "Tavotto 1.1.1 能打开并编辑更多脚本，读取复杂表格更可靠，并修复了几处导出问题。升级前请先阅读「升级前须知」：脚本改为在项目的临时副本中运行，Pro 页的功能列表改为从官网获取。"
+    "en": "Tavotto 1.1.1 opens more scripts for editing, reads complex tables more reliably and fixes several export problems. Please read the notes on upgrading first: scripts now run in a temporary copy of your project, and the Pro feature list and the notes on recommended charts are downloaded from the website.",
+    "zh-CN": "Tavotto 1.1.1 能打开并编辑更多脚本，读取复杂表格更可靠，并修复了几处导出问题。升级前请先阅读「升级前须知」：脚本改为在项目的临时副本中运行，Pro 功能列表和推荐图的说明改为从官网获取。"
   },
   "highlights": [
     "run-in-project-copy",
@@ -13,6 +13,19 @@
     "png-colorbar-editable"
   ],
   "items": [
+    {
+      "id": "online-recommend",
+      "level": "breaking",
+      "area": "data-figure",
+      "title": {
+        "en": "Notes on recommended charts can now be updated from the website",
+        "zh-CN": "推荐图的顺序与说明可从官网更新"
+      },
+      "body": {
+        "en": "When you create a figure from data, Tavotto updates the chart order and notes from its website. The request carries none of your data. Set `TAVOTTO_NO_ONLINE_CONTENT=1` to turn this off.",
+        "zh-CN": "从数据出图时，Tavotto 会从官网更新推荐顺序与说明，请求不含您的数据。设置 `TAVOTTO_NO_ONLINE_CONTENT=1` 可关闭。"
+      }
+    },
     {
       "id": "online-pro-list",
       "level": "breaking",
