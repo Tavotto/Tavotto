@@ -1335,7 +1335,8 @@
     "closeTab": "Tab {{name}} schließen",
     "listLabel": "Tabs der Zeichenflächen",
     "newCanvas": "Neue Zeichenfläche",
-    "unopened": "Nicht geöffnet"
+    "unopened": "Nicht geöffnet",
+    "draftNotPlaced": "Die Datenabbildung ist noch eine Vorschau. Erst die bearbeitbare Abbildung kommt auf die Leinwand"
   },
   "toolHint": {
     "arc": "Ziehen, um einen Bogen zu zeichnen; mit Esc abbrechen",

@@ -1255,7 +1255,8 @@
     "closeTab": "{{name}} 탭 닫기",
     "listLabel": "캔버스 탭",
     "newCanvas": "새 캔버스",
-    "unopened": "열리지 않음"
+    "unopened": "열리지 않음",
+    "draftNotPlaced": "데이터 그림은 아직 미리보기입니다. 편집 가능한 그림을 만들면 캔버스에 배치됩니다"
   },
   "toolHint": {
     "arc": "드래그하여 호 그리기, Esc 키로 취소",

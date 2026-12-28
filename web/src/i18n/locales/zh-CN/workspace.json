@@ -1266,7 +1266,8 @@
     "closeTab": "关闭标签 {{name}}",
     "listLabel": "画布标签",
     "newCanvas": "新建画布",
-    "unopened": "未打开"
+    "unopened": "未打开",
+    "draftNotPlaced": "数据页中的图仍为预览，创建可编辑图后才会添加到画布"
   },
   "toolHint": {
     "arc": "拖动画出弧线；Esc 取消",

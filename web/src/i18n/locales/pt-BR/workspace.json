@@ -1415,7 +1415,8 @@
     "closeTab": "Fechar aba {{name}}",
     "listLabel": "Abas de pranchetas",
     "newCanvas": "Nova prancheta",
-    "unopened": "Não aberta"
+    "unopened": "Não aberta",
+    "draftNotPlaced": "A figura dos dados ainda é uma prévia. Crie a figura editável para colocá-la na tela"
   },
   "toolHint": {
     "arc": "Arraste para desenhar um arco; Esc para cancelar",

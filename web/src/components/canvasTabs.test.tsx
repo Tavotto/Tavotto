@@ -20,6 +20,7 @@ import { CanvasTabs } from '@/components/CanvasTabs'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { tabClass } from '@/components/ui/tabClass'
+import { useUiStore } from '@/store/uiStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { emptyProject } from '@/types/document'
 
@@ -79,6 +80,34 @@ describe('画布标签条', () => {
       mount()
       const tab = host.querySelector('[data-draft-tab]')!
       expect(tab.querySelector('[data-middle-ellipsis="name"]')!.textContent).toBe('patch_clamp_recording_2026_batch_07.csv')
+    } finally {
+      useDataFigureStore.setState({ draftOpen: false, draftActive: false, selected: null })
+    }
+  })
+
+  it('从数据页的预览切回画布：说一声还没放到画布上，「查看」回到那一页', () => {
+    useDataFigureStore.setState({ draftOpen: true, draftActive: true, group: null, selected: { path: 'data/a.csv', sheet: null }, candidates: [{ id: 'x' }] as never, drawingId: null })
+    try {
+      mount()
+      act(() => tabs()[0].click())
+      const ui = useUiStore.getState()
+      expect(ui.status).toMatchObject({ key: 'tabs.draftNotPlaced' })
+      expect(useDataFigureStore.getState().draftActive).toBe(false)
+      act(() => ui.statusAction!.run())
+      expect(useDataFigureStore.getState().draftActive).toBe(true)
+    } finally {
+      useDataFigureStore.setState({ draftOpen: false, draftActive: false, selected: null, candidates: [] })
+      useUiStore.getState().dismissStatus('main')
+    }
+  })
+
+  it('没有预览可丢（还没出图）时不提示', () => {
+    useUiStore.getState().dismissStatus('main')
+    useDataFigureStore.setState({ draftOpen: true, draftActive: true, group: null, selected: { path: 'data/a.csv', sheet: null }, candidates: [] })
+    try {
+      mount()
+      act(() => tabs()[0].click())
+      expect(useUiStore.getState().status).toBeNull()
     } finally {
       useDataFigureStore.setState({ draftOpen: false, draftActive: false, selected: null })
     }

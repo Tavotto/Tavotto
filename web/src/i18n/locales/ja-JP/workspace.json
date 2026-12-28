@@ -1255,7 +1255,8 @@
     "closeTab": "{{name}} タブを閉じる",
     "listLabel": "キャンバスタブ",
     "newCanvas": "新規キャンバス",
-    "unopened": "未表示"
+    "unopened": "未表示",
+    "draftNotPlaced": "データの図はまだプレビューです。編集可能な図を作成するとキャンバスに配置されます"
   },
   "toolHint": {
     "arc": "ドラッグして円弧を描きます。Esc キーでキャンセルします。",

@@ -1415,7 +1415,8 @@
     "closeTab": "Chiudi la scheda {{name}}",
     "listLabel": "Schede delle tele",
     "newCanvas": "Nuova tela",
-    "unopened": "Non aperta"
+    "unopened": "Non aperta",
+    "draftNotPlaced": "La figura dai dati è ancora un'anteprima. Crea la figura modificabile per metterla sulla tela"
   },
   "toolHint": {
     "arc": "Trascina per disegnare un arco; Esc per annullare",

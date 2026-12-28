@@ -1347,7 +1347,8 @@
     "closeTab": "Close tab {{name}}",
     "listLabel": "Canvas tabs",
     "newCanvas": "New canvas",
-    "unopened": "Not open"
+    "unopened": "Not open",
+    "draftNotPlaced": "The data figure is still a preview. Create the editable figure to place it on the canvas"
   },
   "toolHint": {
     "arc": "Drag to draw an arc; Esc to cancel",

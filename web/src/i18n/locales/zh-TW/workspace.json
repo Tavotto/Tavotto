@@ -1255,7 +1255,8 @@
     "closeTab": "關閉分頁 {{name}}",
     "listLabel": "畫布分頁",
     "newCanvas": "新增畫布",
-    "unopened": "未開啟"
+    "unopened": "未開啟",
+    "draftNotPlaced": "資料頁的圖仍是預覽，建立可編輯圖後才會加入畫布"
   },
   "toolHint": {
     "arc": "拖移以繪製弧線；按 Esc 取消",

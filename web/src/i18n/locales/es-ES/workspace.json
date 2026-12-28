@@ -1415,7 +1415,8 @@
     "closeTab": "Cerrar la pestaña {{name}}",
     "listLabel": "Pestañas de lienzos",
     "newCanvas": "Nuevo lienzo",
-    "unopened": "Sin abrir"
+    "unopened": "Sin abrir",
+    "draftNotPlaced": "La figura de datos aún es una vista previa. Cree la figura editable para colocarla en el lienzo"
   },
   "toolHint": {
     "arc": "Arrastre para dibujar un arco; Esc para cancelar",

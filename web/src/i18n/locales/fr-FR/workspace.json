@@ -1415,7 +1415,8 @@
     "closeTab": "Fermer l’onglet {{name}}",
     "listLabel": "Onglets des canevas",
     "newCanvas": "Nouveau canevas",
-    "unopened": "Non ouvert"
+    "unopened": "Non ouvert",
+    "draftNotPlaced": "La figure de données n'est qu'un aperçu. Créez la figure modifiable pour la placer sur le canevas"
   },
   "toolHint": {
     "arc": "Faites glisser pour tracer un arc ; Échap pour annuler",

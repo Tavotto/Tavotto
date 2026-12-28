@@ -11303,6 +11303,7 @@ export default interface Resources {
       "allCanvases": "全部画布",
       "canvasName": "画布名",
       "closeTab": "关闭标签 {{name}}",
+      "draftNotPlaced": "数据页中的图仍为预览，创建可编辑图后才会添加到画布",
       "listLabel": "画布标签",
       "newCanvas": "新建画布",
       "unopened": "未打开"
