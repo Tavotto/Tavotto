@@ -1776,6 +1776,21 @@ def _spec_with_fonts(p: Panel, profile: dict, targets: dict, had: dict) -> None:
             and not _fresh(_clashes(p.manifest), had)
         ):
             return
+        # 图例放大后放不下，只退回图例那一项。整组丢掉的话，刻度和轴名要再点一次
+        # 才到位，同一页也对不齐。
+        legends = {
+            gid
+            for _, pair in fresh
+            for gid in targets
+            if gid.endswith(".legend") and any(str(k).startswith(gid) for k in pair)
+        }
+        kept = {
+            gid: size for gid, size in targets.items() if gid.removesuffix(".title") not in legends
+        }
+        if legends and kept:
+            p.patches = previous
+            _spec_with_fonts(p, profile, kept, had)
+            return
     p.patches = previous
     _spec_fix(p, profile)
 
