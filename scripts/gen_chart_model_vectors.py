@@ -1906,6 +1906,9 @@ def _ternary_cases(binding):
         yield case("invalid-base-tick-" + name, invalid, "chart_model_invalid")
 
     band = dict(edge="top", em=0.917, baseline_em=0.716)
+    free = copy.deepcopy(base_ticks)
+    for key in ("font_cell_edge", "font_cell_anchor", "base_tick_clearance"):
+        free["texts"][1].pop(key, None)
     for name, change, verdict in (
         ("top", {}, "ok"),
         ("bottom", dict(edge="bottom"), "ok"),
@@ -1914,7 +1917,7 @@ def _ternary_cases(binding):
         ("endless", dict(baseline_em="1"), "chart_model_invalid"),
         ("extra", dict(pad_pt=1), "chart_model_invalid"),
     ):
-        banded = copy.deepcopy(base_ticks)
+        banded = copy.deepcopy(free)
         banded["texts"][1]["band"] = {**band, **change}
         yield case("page-band-" + name, banded, verdict, cell_binding)
     anchored = copy.deepcopy(base_ticks)
