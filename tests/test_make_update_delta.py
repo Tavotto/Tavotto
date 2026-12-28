@@ -108,6 +108,29 @@ def test_a_changed_old_file_is_refused(trees, tmp_path):
         mud.restore(old, next((tmp_path / "out").iterdir()), tmp_path / "back")
 
 
+def test_zstd_never_sees_a_non_ascii_path(trees, tmp_path, monkeypatch):
+    """Windows 上的 zstd 命令按本机代码页读参数，中文路径会打不开：交给它的名字必须全是 ASCII。"""
+    home = tmp_path / "安装 目录"
+    home.mkdir()
+    old, new = (shutil.move(t, home / t.name) for t in trees)
+    (old / "数 据.bin").write_bytes(BLOB)
+    (new / "数 据.bin").write_bytes(BLOB[:70_000] + b"changed" + BLOB[70_000:])
+    seen = []
+    real = mud.subprocess.run
+
+    def run(cmd, **kw):
+        seen.append(cmd)
+        return real(cmd, **kw)
+
+    monkeypatch.setattr(mud.subprocess, "run", run)
+    assert _run(old, new, home / "产物") == 0
+    delta = next((home / "产物").iterdir())
+    mud.restore(old, delta, home / "还原")
+    assert mud.scan(home / "还原") == mud.scan(new)
+    assert _head(delta)["files"]["数 据.bin"]["base"] == "数 据.bin"
+    assert seen and all(str(x).isascii() for cmd in seen for x in cmd), seen
+
+
 def test_a_wrong_restore_leaves_no_package(trees, tmp_path, monkeypatch):
     def lossy(old, delta, out, jobs):
         shutil.copytree(trees[1], out)
