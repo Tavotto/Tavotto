@@ -4,6 +4,7 @@ import math
 import struct
 
 from . import opju, originmatrix, origintext
+from .chartmodel import device_font_em
 
 
 def has_worksheet_labels(header):
@@ -42,7 +43,9 @@ def read(raw, begin, end, header, ids, unit, use_label, use_values):
         raise opju.OriginFormatError("Unresolved square label formatting")
     # The printer uses whole device units for its line box and baseline.
     # Windows Arial bold uses its ascent, descent and leading to position the caption.
-    em = math.floor(size / unit + 0.5)
+    # Origin 2027 chooses the label face on a grid of two device units: 3, 4 and
+    # 7 pt print at 26, 34 and 58 units, and the line box follows that face.
+    em = device_font_em(size, unit, 0.5)
     ascent, descent, _ = origintext.windows_font_metrics(em)
     height = ascent + descent
     cell = max(1, height + 2 * (height - em) - 2)
