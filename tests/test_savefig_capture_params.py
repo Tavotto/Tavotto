@@ -142,6 +142,18 @@ def test_an_explicit_bbox_is_recorded_in_inches(fake_mpl):
     assert call["bbox_inches"] == [-0.25, -0.5, 3.0, 2.25]
 
 
+def test_recapturing_an_edited_script_keeps_subpixel_crop_precision(fake_mpl):
+    box = _Bbox()
+    box.extents = (
+        -0.025434027777777826,
+        -0.26844097222222224,
+        5.734408491907262,
+        2.6882519411636046,
+    )
+    call = figcapture.savefig_call("Fig1_edited.pdf", {"bbox_inches": box})
+    assert call["bbox_inches"] == list(box.extents)
+
+
 def test_unrecognised_values_are_recorded_not_guessed(fake_mpl):
     call = figcapture.savefig_call("a.pdf", {"facecolor": "no-such-colour", "bbox_inches": 7})
     assert call["facecolor"] == "no-such-colour"

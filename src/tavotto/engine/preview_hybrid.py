@@ -44,13 +44,20 @@ import collections
 import contextlib
 import contextvars
 import hashlib
+import io
 import threading
 import time
 
 import preview_complexity
 import previewbudget
 
-__all__ = ["RestoreFailed", "preview_rasterization", "preview_resample_cache", "save_preview_svg"]
+__all__ = [
+    "RestoreFailed",
+    "preview_png_encode_cache",
+    "preview_rasterization",
+    "preview_resample_cache",
+    "save_preview_svg",
+]
 
 
 class RestoreFailed(RuntimeError):
@@ -152,7 +159,12 @@ class _Clock:
 
 def _save_with(plan, save, clock):
     # `set_rasterized` 那两下算进 draw：它们是「画这一版」的成本，不是分析的
-    with clock.draw(), preview_rasterization(plan.rasterized_artists), preview_resample_cache():
+    with (
+        clock.draw(),
+        preview_rasterization(plan.rasterized_artists),
+        preview_resample_cache(),
+        preview_png_encode_cache(),
+    ):
         return save(plan)
 
 
@@ -405,3 +417,180 @@ def _resample_store(key, out):
         ):
             _, evicted = _resample_cache.popitem(last=False)
             _resample_cache_bytes -= evicted.nbytes
+
+
+# ---------------------------------------------------------------------------
+# 预览 SVG 那一遍的内联 PNG 编码缓存
+#
+# `preview_resample_cache()` 跳过大图重采样之后，`RendererSVG.draw_image` 仍会对
+# 同一块 RGBA 数组反复做 `PIL.Image.fromarray(im).save(buf, format="png")` 的
+# zlib 压缩（含 imshow、figimage 及 hybrid 光栅化的散点/网格层）。
+# 该步骤是以 `(shape, dtype, 像素字节)` 为输入的纯函数；只在 `preview_png_encode_cache()`
+# 上下文内生效，导出路径、非 BytesIO 写入、带额外参数调用或运行期 monkeypatch 一律直通。
+
+_PNG_ENCODE_DRAW_IMAGE_REQUIRED_NAMES = frozenset({"Image", "fromarray", "BytesIO"})
+_PNG_ENCODE_CACHE_MIN_BYTES = 16 << 10
+_PNG_ENCODE_CACHE_MAX_INPUT_BYTES = 256 << 20
+_PNG_ENCODE_CACHE_MAX_BYTES = 32 << 20
+_PNG_ENCODE_CACHE_MAX_ENTRIES = 32
+
+_png_encode_cache_on: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "tavotto_preview_png_encode_cache", default=False
+)
+_png_encode_cache: collections.OrderedDict[tuple, bytes] = collections.OrderedDict()
+_png_encode_cache_bytes = 0
+_png_encode_lock = threading.Lock()
+_png_encode_installed: bool | None = None
+
+
+@contextlib.contextmanager
+def preview_png_encode_cache():
+    """在这个 `with` 里（本线程 / 本上下文），预览 SVG 的内联 PNG 编码按数组内容复用。"""
+    _install_png_encode_cache()
+    token = _png_encode_cache_on.set(True)
+    try:
+        yield
+    finally:
+        _png_encode_cache_on.reset(token)
+
+
+def _install_png_encode_cache():
+    global _png_encode_installed
+    if _png_encode_installed is not None:
+        return
+    with _png_encode_lock:
+        if _png_encode_installed is not None:
+            return
+        try:
+            from matplotlib.backends import backend_svg
+            from PIL import Image as pil_image
+        except ImportError:
+            _png_encode_installed = False
+            return
+        wrapped = _wrap_svg_image_module(backend_svg, pil_image)
+        if wrapped is not None:
+            backend_svg.Image = wrapped
+        _png_encode_installed = wrapped is not None
+
+
+def _wrap_svg_image_module(backend_svg, pil_image):
+    if getattr(backend_svg, "Image", None) is not pil_image:
+        return None
+    draw_image = getattr(getattr(backend_svg, "RendererSVG", None), "draw_image", None)
+    code = getattr(draw_image, "__code__", None)
+    if code is None or not (_PNG_ENCODE_DRAW_IMAGE_REQUIRED_NAMES <= set(code.co_names)):
+        return None
+    orig_fromarray = getattr(pil_image, "fromarray", None)
+    orig_save = getattr(getattr(pil_image, "Image", None), "save", None)
+    if not (callable(orig_fromarray) and callable(orig_save)):
+        return None
+    return _SvgImageModuleProxy(pil_image, orig_fromarray, orig_save)
+
+
+class _SvgImageModuleProxy:
+    """只拦截 `backend_svg.Image.fromarray`，其余属性原样透传给 `PIL.Image`。"""
+
+    def __init__(self, real_image, orig_fromarray, orig_save):
+        self._real = real_image
+        self._orig_fromarray = orig_fromarray
+        self._orig_save = orig_save
+        self.__wrapped__ = real_image
+
+    def fromarray(self, obj, *args, **kwargs):
+        if (
+            not _png_encode_cache_on.get()
+            or args
+            or kwargs
+            or getattr(self._real, "fromarray", None) is not self._orig_fromarray
+            or getattr(getattr(self._real, "Image", None), "save", None) is not self._orig_save
+        ):
+            return self._real.fromarray(obj, *args, **kwargs)
+        return _CachedSvgPngImage(obj, self._real, self._orig_fromarray, self._orig_save)
+
+    def __getattr__(self, name):
+        return getattr(self._real, name)
+
+
+class _CachedSvgPngImage:
+    """延迟构造 `PIL.Image`，仅在预览期对空 `BytesIO` 的默认 PNG 编码命中缓存。"""
+
+    def __init__(self, im, real_image, orig_fromarray, orig_save):
+        self._im = im
+        self._real = real_image
+        self._orig_fromarray = orig_fromarray
+        self._orig_save = orig_save
+        self._materialized = None
+
+    def _materialize(self):
+        if self._materialized is None:
+            self._materialized = self._real.fromarray(self._im)
+        return self._materialized
+
+    def save(self, fp, format=None, *args, **kwargs):
+        if (
+            _png_encode_cache_on.get()
+            and not args
+            and not kwargs
+            and isinstance(format, str)
+            and format.lower() == "png"
+            and type(fp) is io.BytesIO
+            and fp.tell() == 0
+            and len(fp.getbuffer()) == 0
+            and getattr(self._real, "fromarray", None) is self._orig_fromarray
+            and getattr(getattr(self._real, "Image", None), "save", None) is self._orig_save
+        ):
+            key = _png_encode_key(self._im)
+            if key is not None:
+                hit = _png_encode_lookup(key)
+                if hit is not None:
+                    fp.write(hit)
+                    return
+                self._materialize().save(fp, format=format)
+                _png_encode_store(key, fp.getvalue())
+                return
+        return self._materialize().save(fp, format=format, *args, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._materialize(), name)
+
+
+def _png_encode_key(im):
+    if not _png_encode_cache_on.get():
+        return None
+    import numpy as np
+
+    if type(im) is not np.ndarray or im.dtype != np.uint8:
+        return None
+    if not (im.ndim == 2 or (im.ndim == 3 and im.shape[2] in (3, 4))):
+        return None
+    if im.nbytes < _PNG_ENCODE_CACHE_MIN_BYTES or im.nbytes > _PNG_ENCODE_CACHE_MAX_INPUT_BYTES:
+        return None
+    digest = hashlib.sha256()
+    _hash_array(digest, im)
+    return (im.shape, im.dtype.str, digest.digest())
+
+
+def _png_encode_lookup(key):
+    with _png_encode_lock:
+        out = _png_encode_cache.get(key)
+        if out is not None:
+            _png_encode_cache.move_to_end(key)
+        return out
+
+
+def _png_encode_store(key, encoded: bytes):
+    global _png_encode_cache_bytes
+    if len(encoded) > _PNG_ENCODE_CACHE_MAX_BYTES:
+        return
+    with _png_encode_lock:
+        old = _png_encode_cache.pop(key, None)
+        if old is not None:
+            _png_encode_cache_bytes -= len(old)
+        _png_encode_cache[key] = encoded
+        _png_encode_cache_bytes += len(encoded)
+        while (
+            _png_encode_cache_bytes > _PNG_ENCODE_CACHE_MAX_BYTES
+            or len(_png_encode_cache) > _PNG_ENCODE_CACHE_MAX_ENTRIES
+        ):
+            _, evicted = _png_encode_cache.popitem(last=False)
+            _png_encode_cache_bytes -= len(evicted)

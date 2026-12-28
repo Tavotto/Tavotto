@@ -360,6 +360,34 @@ def test_writing_back_the_reported_axes_position_moves_nothing(tmp_path, session
     assert _el(man, "axes_0")["bbox"] == pytest.approx(_el(base, "axes_0")["bbox"], abs=1e-4)
 
 
+def test_edited_script_receives_the_exact_crop_for_a_resized_figure():
+    """3.8.4 的 tight 双联图。舍入到六位，1000 像素的校验图会少一列。"""
+    code = (
+        HEAD
+        + """
+import json, sys
+sys.path.insert(0, sys.argv[1])
+import pathgeom
+from matplotlib.transforms import Bbox
+
+fig = plt.figure(figsize=(5.994408491907262, 2.65418249671916))
+box = Bbox.from_bounds(-0.025434027777777826, -0.26844097222222224, 146.3 / 25.4, 75.1 / 25.4)
+pathgeom.set_frame(fig, box)
+crop = pathgeom.frame_bbox(fig)
+print(json.dumps([list(crop.extents), pathgeom.frame_report(fig)]))
+"""
+    )
+    result = subprocess.run(
+        [WORKER_PY, "-c", code, str(ENGINE)], capture_output=True, encoding="utf-8", timeout=120
+    )
+    assert result.returncode == 0, result.stderr[-2000:]
+    actual, reported = json.loads(result.stdout.strip().splitlines()[-1])
+    assert reported["savefig_mm"][2:] == [146.3, 75.1]
+    dpi = 1000 / (actual[2] - actual[0])
+    assert int((round(actual[2], 6) - round(actual[0], 6)) * dpi) == 999
+    assert reported["savefig_in"] == actual
+
+
 def test_undo_size_restores_native_inches_exactly_with_or_without_a_frame():
     """六英寸经过毫米往返会少一个浮点单位。manifest 舍入前，画布必须回到原尺寸。"""
     code = (
