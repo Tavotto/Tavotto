@@ -78,6 +78,7 @@ from .ai_data_figure import (
     bin_error_names,
     captioned_groups,
     channel_table,
+    check_analytes,
     checked_described,
     checked_stats,
     cited_pairs,
@@ -2554,6 +2555,7 @@ RUNTIME_FUNCTIONS = (
     col_letter,
     _numbered_axes,
     _channel_names,
+    check_analytes,
     checked_described,
     outside_region,
     summary_label,
@@ -3151,6 +3153,9 @@ def _footer(recipe, style) -> list[str]:
     # 图例：图内放得下就图内，文字或色块压到数据才挪到图外（2026-11-23 用户决定）；按期刊字号范围出图时（`fit_floor_pt`）
     # 另从范围内最大的字号起，挤了才整类往下退
     floor = style.get("fit_floor_pt")
+    if floor is None and recipe.convention == "analytes":
+        # 多行面板各自的高度本来就小于整张图的一半。按版式字号下限排字，避免一直缩到 5 pt。
+        floor = min(style["font_pt"], style["min_font_pt"])
     call = f"fit_fonts(fig, {floor!r})" if floor is not None else "fit_fonts(fig)"
     cap = style.get("max_width_mm")
     if (
@@ -3339,6 +3344,8 @@ def runtime_module() -> tuple[str, bytes]:
 def _read_lines(recipe, reader: str, *, sections=None) -> list[str]:
     """`main()` 里读表那几行。配方带了「夹着文字格的数值列」的处理规则时，读完紧接着套规则（内存里的副本；文件不改）；图里不写说明（2026-11-17）。"""
     out = [f"    header, rows = {reader}"]
+    # 先核对原始读数。若重跑时 NA 变成了 <0.2 或带单位的文本，不能沿用 skip 略过。
+    out += _sample_check(recipe)
     if recipe.cells:
         out.append("    rows, _cell_notes, _cell_stats = apply_cells(header, rows, CELLS)")
     if recipe.numcat:
@@ -3398,6 +3405,14 @@ def _data_lines(entry, data_rel) -> list[str]:
 def _header(entry, recipe, data_rel, title, is_xlsx):
     name = runtime_module()[0][: -len(".py")]
     cells = [f"CELLS = {[c.args() for c in recipe.cells]!r}"] if recipe.cells else []
+    if recipe.convention == "analytes":
+        axes = adf.analyte_columns(entry.summary)
+        if not axes:
+            raise ValueError("Expected a sample and analyte table.")
+        cells.append(
+            "# 样本编号、比较条件、被测物、读数、可选的位置。重跑时按表头查列，按现有组名作图。"
+        )
+        cells.append(f"SAMPLE_COLUMNS = {axes!r}")
     if recipe.numcat:  # 整数编码的类别列（读表后规范成整数写法，类别按数值升序）
         cells.append(f"NUMCATS = {list(recipe.numcat)!r}")
     if recipe.keep_levels:  # 只画这几个水平（要改画哪几个，改这里的 KEEP；写的是分组列里的原文）
@@ -3522,6 +3537,54 @@ def _figsize(style: dict, panels_expr: str) -> str:
     return f"(({ws!r}, {ws * style['ratio_single']!r}) if {panels_expr} == 1 else ({wd!r}, {wd * style['ratio_multi']!r}))"
 
 
+def _sample_check(recipe) -> list[str]:
+    if recipe.convention != "analytes":
+        return []
+    return [
+        f"    missing = check_analytes(header, rows, SAMPLE_COLUMNS, {recipe_mod.MAX_GROUP_LEVELS}, {recipe_mod.MAX_FACETS}, {bool(recipe.cells)!r})",
+        "    if missing:",
+        "        noun = 'reading' if missing == 1 else 'readings'",
+        "        print(f'Skipped {missing} missing analyte {noun}.')",
+    ]
+
+
+def _panel_axes(recipe, style, size: str, *, relationship=False) -> list[str]:
+    """比较和散点图共用分面布局。被测物可能跨多个数量级，保留共用刻度的箱线图供核对。"""
+    if recipe.convention != "analytes":
+        uneven = [] if relationship else ["    uneven = len(cell_counts(d)) > 1"]
+        shared = "sharex=True, " if relationship else ""
+        return [
+            f"    fig, axes = plt.subplots(1, len(panels), {shared}sharey=True, figsize={size}, squeeze=False)",
+            *uneven,
+            "    for pi, (p, ax) in enumerate(zip(panels, axes[0])):",
+        ]
+    share_y = any(layer.mark == "box" for layer in recipe.layers)
+    width = style["width_double_mm"] / _MM
+    # 类别轴同时要放组名和每格的 n。三组起用两列面板，避免挤成 5 pt 的斜排小字。
+    narrow = "len(panels) == 4" if relationship else "len(panels) == 4 or len(cats) > 2"
+    short, tall = width * style["ratio_multi"], min(1.3 * width, 200 / _MM)
+    return [
+        f"    ncols = 2 if {narrow} else min(3, len(panels))",
+        "    nrows = (len(panels) + ncols - 1) // ncols",
+        f"    height = {short!r} if nrows == 1 else {width!r} if nrows == 2 else {tall!r}",
+        f"    size = ({width!r}, height)",
+        f"    fig, axes = plt.subplots(nrows, ncols, sharex={relationship!r}, sharey={share_y!r}, figsize=size, squeeze=False)",
+        "    for unused in list(axes.flat)[len(panels):]:",
+        "        fig.delaxes(unused)",
+        "    for pi, (p, ax) in enumerate(zip(panels, axes.flat)):",
+        # 共享位置轴的面板下方可能是删掉的空格。各面板都给出位置刻度。
+        *(["        ax.tick_params(axis='x', labelbottom=True)"] if relationship else []),
+    ]
+
+
+def _panel_ylabel(recipe) -> list[str]:
+    if recipe.convention == "analytes":
+        if not any(layer.mark == "box" for layer in recipe.layers):
+            return ["        ax.set_ylabel(YLABEL)"]
+        return ["        if pi % ncols == 0:", "            ax.set_ylabel(YLABEL)"]
+    return ["        if pi == 0:", "            ax.set_ylabel(YLABEL)"]
+
+
 # --------------------------------------------------------------------------- comparison
 MARKS_COMPARISON = ("points", "jitter", "box", "violin", "bar", "errorbar", "hline_summary")
 MARKS_TREND = ("line", "step", "band", "points", "errorbar", "fit_line", "hline_summary")
@@ -3559,17 +3622,25 @@ def _comparison_layer_lines(
     by_x: bool = False,
     on_bar: bool = False,
     dense: bool = False,
+    analytes: bool = False,
 ) -> list[str]:
     """`by_x`：没有分组、每个类别一种颜色；`on_bar`：点与误差线叠在照参考图配色的柱上，改用白心黑边 / 深灰，不与柱同色。artist 的个数与次序不变。"""
     m, s = layer.mark, layer.summary
     thin, mid, thick = lw[0], lw[min(1, len(lw) - 1)], lw[-1]
     lab = f"make_label({tag!r}, g, p)"
     per_cat = "[PALETTE[ci % len(PALETTE)] for ci, _ in cells]"
-    dots = "color=color, linewidths=0"
+    dots = (
+        "color=[PALETTE[ci % len(PALETTE)] for ci, vs in cells for _ in vs]"
+        if by_x
+        else "color=color"
+    )
     if on_bar:
         dots = f"facecolors='white', edgecolors={_INK!r}, linewidths={thin!r}, zorder=3"
-    elif by_x:
-        dots = "color=[PALETTE[ci % len(PALETTE)] for ci, vs in cells for _ in vs], linewidths=0"
+    elif analytes:
+        # 同组的读数全是零时，均值线也正好在零。点在上面，加细白边，否则只看得见线。
+        dots += f", edgecolors='white', linewidths={thin!r}, zorder=4"
+    else:
+        dots += ", linewidths=0"
     if (
         m == "points" and horizontal
     ):  # 横向排序点图：值在横轴、位置在纵轴（第 0 个类别在最上，见 `_render_comparison`）
@@ -3579,7 +3650,7 @@ def _comparison_layer_lines(
             f"    ax.scatter(vals, pos, s=9, color=color, linewidths=0, label={lab})",
         ]
     if m in ("points", "jitter"):
-        size = "4, alpha=0.48" if dense else "9"
+        size = "4, alpha=0.48" if dense else "9, alpha=0.85" if analytes else "9"
         return [
             f"xs, ys = comparison_points(cells, gi, ng, {m == 'jitter'})",
             "if ys:",
@@ -3764,21 +3835,27 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
     size = _figsize(
         style, "2" if panels_as_categories or repeated or mixed_doses else "len(panels)"
     )
+    L += _panel_axes(recipe, style, size)
     L += [
-        f"    fig, axes = plt.subplots(1, len(panels), sharey=True, figsize={size}, squeeze=False)",
-        "    uneven = len(cell_counts(d)) > 1",
-        "    for pi, (p, ax) in enumerate(zip(panels, axes[0])):",
         "        for gi, g in enumerate(groups):",
         "            color = PALETTE[gi % len(PALETTE)]",
         "            cells = comparison_cells(d, p, g)",
         *(["            means = comparison_unit_cells(d, p, g)"] if recipe.unit else []),
     ]
     horizontal = recipe.orient == "h"
-    by_x = recipe.color_by_x and recipe.group is None and not horizontal and not multi
+    colors = recipe.color_by_x or (recipe.convention == "analytes" and not recipe.palette)
+    by_x = colors and recipe.group is None and not horizontal and not multi
     on_bar = bool(recipe.palette) and any(layer.mark == "bar" for layer in recipe.layers)
     for layer, tag in zip(recipe.layers, _layer_tags(recipe)):
         for line in _comparison_layer_lines(
-            layer, tag, lw, horizontal, by_x, on_bar, dense=repeated
+            layer,
+            tag,
+            lw,
+            horizontal,
+            by_x,
+            on_bar,
+            dense=repeated,
+            analytes=recipe.convention == "analytes",
         ):
             if recipe.unit and layer.mark not in ("points", "jitter"):
                 line = re.sub(r"\bcells\b", "means", line)
@@ -3835,6 +3912,9 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         if mixed_doses:
             wrap = ", wrap=max(9, min(16, 72 // len(cats)))"
         labels = f"category_labels(d, p, uneven and {with_n!r}{wrap})"
+        if recipe.convention == "analytes":
+            # 多个读数同为零时点会重叠。即使各组等大，也标出每个面板的实际样本量。
+            labels = "category_labels(d, p, True)"
         if (
             recipe_mod._is_ranked(recipe)
             and entry.summary.frequency[:1] == ("counts",)
@@ -3859,8 +3939,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
             "        ax.set_xlabel(XLABEL)",
             "        if FACET:",
             "            ax.set_title(p)",
-            "        if pi == 0:",
-            "            ax.set_ylabel(YLABEL)",
+            *_panel_ylabel(recipe),
         ]
         if recipe.scale == "log_y":
             L.append('        ax.set_yscale("log")')
@@ -4992,9 +5071,8 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
             "    top = max([0.6] + [v for p in panels for g in groups for v in relationship_pairs(d, p, g)[1]]) + 0.02"
         )
     L += _rc_lines(style, True)
+    L += _panel_axes(recipe, style, _figsize(style, "len(panels)"), relationship=True)
     L += [
-        f"    fig, axes = plt.subplots(1, len(panels), sharex=True, sharey=True, figsize={_figsize(style, 'len(panels)')}, squeeze=False)",
-        "    for pi, (p, ax) in enumerate(zip(panels, axes[0])):",
         "        for gi, g in enumerate(groups):",
         "            color = PALETTE[gi % len(PALETTE)]",
         "            xs, ys = relationship_pairs(d, p, g)",
@@ -5048,8 +5126,7 @@ def _render_relationship(entry, recipe, data_rel, stem, style) -> str:
         "        ax.set_xlabel(XLABEL)",
         "        if FACET:",
         "            ax.set_title(p)",
-        "        if pi == 0:",
-        "            ax.set_ylabel(YLABEL)",
+        *_panel_ylabel(recipe),
     ]
     if logx:
         L.append('        ax.set_xscale("log")')

@@ -253,7 +253,7 @@ export function CandidateStage({
   // 带行内操作（改为手动选列 / 分别绘制 / 改刻度）或「没采用」提示的依据行不收：那些是要用户看见、可能要点的；「横轴采用…」这类说明照收
   // 常显：行内操作，以及一切「有数据没画上」的提示——跳过的行、误差缺口 / 缺失、没采用的列、只画了前几列（Codex #3025 P1）
   const omits = !!(basis && (basis.skipped || basis.errGap || basis.errMissing))
-  const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || scale || yScl || yNonPositive || replicates || wideAuto || omits || groupSentence || yDefaultShown)
+  const basisMustShow = !!(yNote || (xNotes?.length ?? 0) > 0 || scale || yScl || yNonPositive || replicates || wideAuto || omits || groupSentence || yDefaultShown || sel.facts?.analytes)
 
   const createButton = (
     <Button variant="primary" size="lg" data-candidate-create disabled={busy || !ready} className="shrink-0" onClick={() => onCreate(sel.id)}>

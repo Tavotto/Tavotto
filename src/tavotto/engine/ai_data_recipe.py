@@ -5757,6 +5757,7 @@ class MixedCells:
 
     columns: tuple[dict, ...]
     question_code: str = "mixed_cells"
+    identified_axes: bool = False  # 只在默认跳过缺值后已验证首图时使用，不进入提问载荷
 
     def to_dict(self) -> dict:
         return {"question_code": self.question_code, "columns": [dict(c) for c in self.columns]}
@@ -7978,6 +7979,11 @@ def convention_of(recipe: FigureRecipe, values: adf.DataSummary | None) -> str |
         except ValueError:
             return None
         return "binned_errors"
+    if recipe.convention == "analytes":
+        axes = adf.analyte_columns(values)
+        if axes and _analyte_axes_ok(recipe, values, axes):
+            return "analytes"
+        return None
     if values is not None and recipe.family == "interval" and len(recipe.y) == 3:
         v = _Values(values)
         lows = v.nums(recipe.y[1])
@@ -8400,6 +8406,107 @@ def _elapsed_distributions(profile, entry, confirmed, s):
             roles=roles,
         )
     return None
+
+
+def _analyte_axes_ok(recipe, s, axes):
+    """比较图和位置散点图都不能少一个分组维度。每次校验都要用到当前读数。"""
+    _subject, x, panel, y, pos = axes
+    if (
+        recipe.y != (y,)
+        or y in error_columns(s)
+        or recipe.facet != panel
+        or recipe.unit
+        or recipe.stack
+        or recipe.keep_levels
+        or recipe.paired
+        or recipe.cells != _analyte_rules(s, y)
+        or recipe.numcat
+        or recipe.err
+    ):
+        return False
+    if recipe.family == "comparison":
+        if recipe.x != x or recipe.group is not None:
+            return False
+    elif recipe.family == "relationship":
+        if not pos or recipe.x != pos or recipe.group != x:
+            return False
+    else:
+        return False
+    try:
+        adf.check_analytes(
+            s.columns, s.rows, axes, MAX_GROUP_LEVELS, MAX_FACETS, bool(recipe.cells)
+        )
+    except ValueError:
+        return False
+    return True
+
+
+def _analyte_rules(s, y):
+    return (CellRule(y, "skip"),) if s.per_column[y].kind == "mixed" else ()
+
+
+def _analyte_views(profile, entry, confirmed, s, axes, cells):
+    if not isinstance(entry, adf.TableEntry) or getattr(entry, "merge", None) is not None:
+        return None
+    _subject, x, panel, y, pos = axes
+    rules = _analyte_rules(s, y)
+    if cells and tuple(cells.values()) != rules:
+        return None  # 用户明确指定了别的处理，仍按原流程执行。
+    items = []
+    for code, layers in (
+        ("points_mean", [("jitter", "none", "main"), ("hline_summary", "mean_sd", "overlay")]),
+        ("box_points", [("box", "none", "main"), ("jitter", "none", "overlay")]),
+    ):
+        r = _recipe(
+            entry,
+            code,
+            "comparison",
+            layers,
+            [y],
+            x=x,
+            facet=panel,
+            convention="analytes",
+            cells=rules,
+        )
+        if not validate_recipe(profile, r, confirmed=confirmed, values=s):
+            items.append(Candidate(code, r))
+    if not items:
+        return None
+    if pos:
+        # 位置可能是有意义的采样坐标。按物质分开保留位置图，既不拟合也不把相邻位置连线。
+        scatter = _recipe(
+            entry,
+            "scatter",
+            "relationship",
+            [("points", "none", "main")],
+            [y],
+            x=pos,
+            group=x,
+            facet=panel,
+            convention="analytes",
+            cells=rules,
+        )
+        if validate_recipe(profile, scatter, confirmed=confirmed, values=s):
+            return None
+        items.append(Candidate("scatter", scatter))
+    if rules and not cells:
+        # 必须先通过上述校验，确认文字格全是明确缺失，且跳过后每组仍能比较。
+        # 使用和其它混合列相同的提问、默认处理和逐行告知。缺失不等于 0。
+        question = mixed_cells_question(s, [y], tuple(s.columns))
+        return replace(question, identified_axes=True)
+    roles = {
+        "x": x,
+        "y": [y],
+        "group": None,
+        "facet": panel,
+        "unit": None,
+        "options": {
+            "x": [c for c in s.columns if c in (x, pos, panel)],
+            "y": [c for c in s.columns if c in (y, pos)],
+            "group": [c for c in s.columns if c in (x, panel)],
+        },
+    }
+    return Candidates(entry.path, entry.sheet, tuple(items), confirmed=confirmed, roles=roles)
 
 
 def _kinetic_views(profile, entry, confirmed, s):
@@ -9079,6 +9186,18 @@ def default_candidates(
             entry = pick_table(profile, table, sheet, hint)
             if compared := _reference_views(profile, entry, confirmed, values):
                 return _with_identified_axes(compared)
+    if (
+        not hint
+        and confirmed.design is None
+        and confirmed.unit_col is None
+        and not any(v not in (None, "unsure") for v in original_picks.values())
+        and (axes := adf.analyte_columns(values))
+    ):
+        entry = pick_table(profile, table, sheet, hint)
+        if panels := _analyte_views(profile, entry, confirmed, values, axes, cells):
+            if isinstance(panels, MixedCells):
+                return panels
+            return _with_identified_axes(panels)
     if free_roles and values and values.sections:
         entry = pick_table(profile, table, sheet, hint)
         if compared := _section_views(
@@ -9459,6 +9578,8 @@ def named_figure(
         if not more:
             break
         trial.update(more)
+    if isinstance(out, MixedCells):
+        return out.identified_axes
     if not isinstance(out, Candidates) or not out.items:
         return False
     top = out.items[0].recipe

@@ -131,7 +131,7 @@ def _fill(out: dict, summ: adf.DataSummary, *, xlsx: bool = False, outbound: boo
         out["large"] = (
             True  # 大表：前端据此在请求时带 `request_id` 显示进度（小表的响应没有这一项）
         )
-    shown, more = summ.preview(PREVIEW_ROWS)
+    shown, more = summ.preview(0 if outbound and adf.analyte_columns(summ) else PREVIEW_ROWS)
     out["preview_rows"] = [
         {
             "line": line,
