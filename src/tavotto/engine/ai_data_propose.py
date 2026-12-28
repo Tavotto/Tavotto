@@ -1950,8 +1950,9 @@ def _sem_reading(res, profile, chosen, values, confirmed, hint, picks, rules, as
         # 话里说了要误差线时，「换回」必须带上 `sem=measure`，不然那句话又把它认回去
         said = recipe_mod.said_sem_error(hint)
         code, answers = "columns", {"sem": "measure"} if said else {}
-        if asked.get("sem") == "error":
-            picks = {k: v for k, v in picks.items() if k not in _ROLE_KEYS}
+        # 主循环替这张图自动填的角色（按「SEM 是误差」填的）不带过来：点它时发出的只有用户自己给过的回答，
+        # 预览要和点完的结果同一套列
+        picks = {k: v for k, v in picks.items() if k not in _ROLE_KEYS or k in asked}
         picks = picks | {"sem": "measure"}
     else:
         found = recipe_mod.ambiguous_sem_columns(values)

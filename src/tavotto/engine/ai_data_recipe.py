@@ -6173,14 +6173,27 @@ def profile_with_sem_errors(profile: adf.FolderProfile, entry: adf.TableEntry) -
 _SEM_TERM = r"(?:误差[棒线]|标准误)"
 _SEM_TERM_EN = r"(?:error[\s\-]*bars?|standard\s+errors?)"
 _SEM_SAID_ERROR = re.compile(rf"{_SEM_TERM}|\b{_SEM_TERM_EN}\b", re.I)
-#: 否定按词组认，不按单字：「不同」「不仅」「分别」里的字不算
+#: 否定按词组认，只管紧挨着的误差棒类词：中间只许动词、量词这些虚的成分，或「图例和 / legend or」这样的并列。
+#: 「分别」「区别」里的「别」不算；「不要图例只要误差棒」否定的是图例
+_SEM_NOT_ZH = (
+    r"(?:不要|不用|不需要|无需|不必|不带|不加|不画|不显示|不含|不标|没有|去掉|去除|删掉|删除|取消"
+    r"|(?<![分区特类级个性识鉴辨告差])别|无)"
+)
+_SEM_FILL_ZH = (
+    r"(?:\s|再|把|给(?:它们?|每[个组条][点线]?)?|在[^，。；,.;、]{0,4}?[上中里]|添加|加上|标注|绘制|画出|显示"
+    r"|画|加|带|要|放|标|出|上|任何|所有|全部|这些|那些|这个|的|了|掉)*"
+)
+_SEM_NOT_EN = r"(?:\bno\b|\bnot\b(?!\s+(?:only|just)\b)|\bwithout\b|\bdon['’]?t\b|\bnever\b|\bremove\b|\bomit\b|\bhide\b)"
+_SEM_FILL_EN = (
+    r"(?:\s+(?:add|adding|show|showing|draw|drawing|include|including|plot|plotting|display|put|need|want|for|to"
+    r"|any|the|these|those|all|of|sem|vertical|horizontal))*"
+)
 _SEM_SAID_NOT = re.compile(
-    rf"(?:不要|不用|不需要|无需|不必|不带|不加|不画|不显示|不含|不标|没有|去掉|去除|删掉|删除|取消"
-    rf"|别(?=画|加|带|要|放|显示|标)|无(?=误差|标准误))[^，。；,.;、]{{0,6}}?{_SEM_TERM}"
-    rf"|{_SEM_TERM}[^，。；,.;、]{{0,4}}?(?:不要|不用|去掉|删掉|不画|不加|不显示|不需要)"
-    rf"|(?:\bno\b|\bnot\b(?!\s+(?:only|just)\b)|\bwithout\b|\bdon['’]?t\b|\bnever\b|\bremove\b|\bomit\b|\bhide\b)"
-    rf"(?:\s+\w+){{0,3}}?\s+{_SEM_TERM_EN}"
-    rf"|{_SEM_TERM_EN}\s+(?:\w+\s+){{0,2}}?not\s+(?:needed|required|necessary)",
+    rf"{_SEM_NOT_ZH}{_SEM_FILL_ZH}(?:[\u4e00-\u9fff]{{1,4}}?(?:和|与|或|及))?{_SEM_TERM}"
+    rf"|{_SEM_TERM}(?:就|也|都|请|可以|先|\s)*(?:不要|不用|去掉|删掉|不画|不加|不显示|不需要)(?:了|吧)?"
+    r"(?=$|[\s，。；,.;、!！?？])"
+    rf"|{_SEM_NOT_EN}{_SEM_FILL_EN}(?:\s+\w+\s+n?or)?\s+{_SEM_TERM_EN}"
+    rf"|{_SEM_TERM_EN}\s+(?:(?:are|is)\s+)?not\s+(?:needed|required|necessary)",
     re.I,
 )
 

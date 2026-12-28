@@ -7749,7 +7749,7 @@ def _without_mean(words: list[str]) -> list[str]:
 
 #: 样本量列的写法。只给 `_summary_evidence` 用：别处认样本量仍按 `ai_data_recipe.sample_size_columns`
 _EVIDENCE_SIZE = re.compile(
-    r"n|count|(?:number|no\.?|#)\s+of\s+(?:values|samples|cells|animals)|sample\s*size|样本量|例数",
+    r"n|count|(?:number|no\.?|#)\s+of\s+(?:values|samples|cells|animals)|sample\s*size|样本量|样本数|动物数|例数",
     re.I,
 )
 

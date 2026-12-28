@@ -159,6 +159,8 @@ def ambiguous(header, at=1):
         "Sample size",
         "样本量",
         "例数（只）",
+        "样本数",
+        "动物数",
         "SD",
         "标准差",
         "95% CI",
@@ -242,6 +244,17 @@ def test_chinese_means_with_the_mean_word_on_both_sides_keep_their_error(project
         ("no error bars", False),
         ("don't add error bars", False),
         ("error bars not needed", False),
+        ("分别画出并加误差棒", True),
+        ("区别两组并画误差线", True),
+        ("不要图例只要误差棒", True),
+        ("误差棒不要图例", True),
+        ("no legend just error bars", True),
+        ("不要在图上画误差棒", False),
+        ("把误差棒去掉", False),
+        ("不要图例和误差棒", False),
+        ("别加任何误差线", False),
+        ("without any error bars", False),
+        ("no legend or error bars", False),
     ],
 )
 def test_said_sem_error_needs_a_clear_phrase(hint, want):
@@ -272,3 +285,20 @@ def test_outside_lazy_mode_words_do_not_replace_the_question(project):
     table(figs)
     out = ask(client, hint="depth over time with error bars")
     assert (out["kind"], out["question_code"]) == ("ask", "pick_sem")
+
+
+@pytest.mark.parametrize("header", ["Time (h)", "Group"])
+def test_the_switch_back_preview_uses_the_columns_it_draws_when_clicked(project, header):
+    _, client, figs, _ = project
+    x = ("ZnO", "TiO2", "Al2O3", "SiO2", "MgO") if header == "Group" else (0, 1, 2, 3, 4)
+    rows = zip(x, (110, 125, 138, 152, 161), (2, 3, 2, 3, 2), strict=True)
+    put(figs, "data/table.csv", [[header, DEPTH, SEM], *(list(r) for r in rows)])
+    hint = "depth with SEM error bars"
+    out = ask(client, render="lazy", hint=hint)
+    at = next(
+        i for i, it in enumerate(out["items"]) if it.get("reading", {}).get("code") == "columns"
+    )
+    preview = recipes(out)[at]
+    clicked = ask(client, render="lazy", hint=hint, answers=out["items"][at]["reading"]["answers"])
+    top = recipes(clicked)[0]
+    assert (preview.x, preview.y, preview.err) == (top.x, top.y, top.err)
