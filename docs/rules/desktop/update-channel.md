@@ -67,5 +67,8 @@ order: 60
   客户端在 `src-tauri/src/update_delta.rs`，只接进后台下载（`app_update::fetch_delta`），手动下载与重新安装一律整包。
   下载沿用 `fetch`（`Plan::delta`）：换来源、停滞、验签都是同一份代码；验签后核签名里的文件名，再核包内身份与逐文件 sha256。
   差异包失败**不算来源的错**：不进 `attempts`、不触发镜像冷却、不计入 GitHub 连续失败。
+  Windows 由小安装程序改名换上：`windows/installer.nsi` 带 `-DTAVOTTO_SWAP=<输出>` 再编译一次，**只许动** `sidecar\Tavotto`、主程序与两份许可文件。
+  换到一半留 `.tu\swapping`，`update_swap::resume_if_interrupted` 在 `main()` 里接着装；它与启动清理都**不受开关控制**，不许包进 `ENABLED`。
+  完整安装与卸载必须删 `.tu`，否则应用下次启动会把刚装好的版本换回去。
   开关 `TAVOTTO_DELTA_UPDATE` 是编译时常量，默认关；打开前须做完 ADR 0258 第八节并由维护者批准。
-  看护：`tests/test_make_update_delta.py`、`update_delta.rs` 单测、`app_update_flow_tests.rs` 差异包一节；两边共用样本 `src-tauri/testdata/delta/`。
+  看护：`tests/test_make_update_delta.py`、`tests/test_nsis_template.py`、`update_delta.rs` 与 `update_swap.rs` 单测、`app_update_flow_tests.rs` 差异包一节；两边共用样本 `src-tauri/testdata/delta/`。
