@@ -136,3 +136,11 @@ def test_fewer_overlaps_do_not_excuse_a_plot_too_small_to_read(side, area, bad):
     """少一处重叠可以换来稍小的图，但主绘图区不许缩到原来的一半以下。"""
     old = q.Shape(30, 900, 100, 1)
     assert q.worse(q.Shape(side, area, 100, 0), old) is bad
+
+
+@pytest.mark.parametrize("side, noted", [(0.1, True), (0.4, False)])
+def test_a_small_result_where_the_old_path_fails_says_so(side, noted):
+    p, _ = panel()
+    out = q.guarded([p], solver(answer(side), q.QuickLayoutError("not_converged")), NEW_CAPS)
+    assert out.get("small_plot_mm") == (10.0 if noted else None)
+    assert out.get("small_plot_ref") == ("k" if noted else None)
