@@ -7510,12 +7510,11 @@ _PLACE_WORDS = frozenset(("pos", "position", "row", "col", "column", "well", "la
 _PLACE_AXES = frozenset(("x", "y", "no", "num", "number", "index"))
 _PLACE_ALONE = frozenset(("well", "lane"))
 _PLACE_CJK = re.compile(r"(?:孔位|排号|列号|行号)[ _]*[XYxy]?|位置[ _]*[XYxy]")
-#: 计数列要**列名像计数**（每条记录自己的次数 / 个数）才认，只看分布会把剂量、时间这类实验条件认进来
+#: 计数列要列名里有这些**每条记录自己的次数 / 个数**才认：只看分布会认进剂量、时间，光凭 `count` / `number of …` 会认进层数、脉冲数、接种细胞数
 _COUNT_WORDS = frozenset(
     "gravidity parity pregnancies births abortions miscarriages children siblings "
-    "admissions hospitalizations relapses episodes comorbidities count counts".split()
+    "admissions hospitalizations relapses episodes comorbidities falls".split()
 )
-_COUNT_OF = re.compile(r"(?:number|num|no|n)[ _.]+of[ _]", re.I)
 #: 名字里带这些词的是时间、剂量或安排好的处理次数，即使像计数也不认
 _TREATMENT_WORDS = frozenset(
     "time times day days week weeks month months year years hour hours dose doses cycle cycles "
@@ -7540,7 +7539,7 @@ def attribute_columns(header, rows, design) -> list[str]:
         if (place and (len(words) > 1 or words <= _PLACE_ALONE)) or _PLACE_CJK.fullmatch(h):
             out.append(h)
             continue
-        named = words & _COUNT_WORDS or _COUNT_OF.match(h) or _COUNT_CJK.search(h)
+        named = words & _COUNT_WORDS or _COUNT_CJK.search(h)
         if not named or words & _TREATMENT_WORDS:
             continue
         seen = Counter(v for kind, v in (parse_cell(r[j]) for r in rows) if kind == "numeric")

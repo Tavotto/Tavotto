@@ -93,7 +93,16 @@ def condition(name):
 
 
 @pytest.mark.parametrize(
-    "name", ["dose_mg", "Concentration (uM)", "freeze_thaw_cycles", "number of doses"]
+    "name",
+    [
+        "dose_mg",
+        "Concentration (uM)",
+        "freeze_thaw_cycles",
+        "number of doses",
+        "number_of_layers",
+        "num_of_pulses",
+        "cell_count",
+    ],
 )
 def test_a_skewed_condition_stays_on_x(tmp_path, name):
     header, rows = condition(name)
