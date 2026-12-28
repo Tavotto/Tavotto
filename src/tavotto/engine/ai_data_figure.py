@@ -4618,7 +4618,7 @@ def analyte_grid_fits(
     """出图前的估计：按这张图的栏宽（mm），有没有一种列数（3 / 2 / 1）让名称不拆词地换行、每格短边
     不小于 25 mm、图高不超过 230 mm。估不出真实字形，按偏宽的字符宽度算（宽到 DejaVu 一档），拿不准就
     当放不下。`size` 是正文字号，整词放不下时脚本退到 `smallest`；`repeated`：各格样本量不同，组名每行
-    都要写；`positions`：另有位置散点图。"""
+    都要写；`positions`：改估位置散点图（横轴是数值，组名在图例里）。"""
 
     def width_at(pt):
         def measure(text):
@@ -4652,6 +4652,18 @@ def analyte_grid_fits(
         room = width / ncols - 20  # 栏宽减去每格的纵轴刻度和标题
         if room < 25 or ncols > len(panels):
             continue
+        if positions:
+            titles = wrap(panels, room, 3 if ncols > 1 else 99)
+            # 图例放在整张图上方，一项一行地估
+            entries = wrap(groups, width - 6 * size * 25.4 / 72, 99)
+            if titles is None or entries is None:
+                continue
+            rows = (len(panels) + ncols - 1) // ncols
+            title = titles[0] * 1.3 * titles[1] * 25.4 / 72
+            legend = len(groups) * entries[0] * 1.5 * entries[1] * 25.4 / 72
+            if rows * (28 + title + 12) + legend <= 230:
+                return True
+            continue
         slot = room / (len(groups) + 0.2) - size * 25.4 / 72 / 2
         # 单列时脚本不限行数，只受图高约束
         titles = wrap(panels, room, 3 if ncols > 1 else 99)
@@ -4662,8 +4674,6 @@ def analyte_grid_fits(
         title = titles[0] * 1.3 * titles[1] * 25.4 / 72
         label = (names[0] + 2) * 1.3 * names[1] * 25.4 / 72
         height = rows * (28 + title + 3 + (label if repeated else 0)) + (0 if repeated else label)
-        if positions:  # 散点图每行都有位置刻度和轴标题，另有一份组名图例
-            height = max(height, rows * (27 + title + 12) + len(groups) * 5)
         if height <= 230:
             return True
     return False

@@ -604,18 +604,34 @@ def zero_floor(axes, readings):
 
 
 def keep_panels_tall(fig):
-    """图例、字号定下之后，绘图区的高度仍不小于 25 mm：不够就把图加高。"""
+    """图例、字号定下之后，绘图区的高度仍不小于 25 mm：不够就把图加高（不超过 230 mm）。
+    组名太长的图例这时放到整张图上方，图相应加高，绘图区大小不变。"""
+    top = 230 / 25.4
     for _ in range(4):
         fig.draw_without_rendering()
         short = 25.2 / 25.4 * fig.dpi - min(ax.bbox.height for ax in fig.axes)
-        if short <= 0:
-            return
         rows = fig.axes[0].get_gridspec().nrows
-        height = min(230 / 25.4, fig.get_figheight() + short * rows / fig.dpi)
-        if height <= fig.get_figheight():
-            return
+        height = min(top, fig.get_figheight() + short * rows / fig.dpi)
+        if short <= 0 or height <= fig.get_figheight():
+            break
         fig.set_figheight(height)
         fig.tight_layout()
+    if not hasattr(fig, "_tavotto_key"):
+        return
+    handles, labels, size, frame = fig._tavotto_key
+    for ncols in range(len(labels), 0, -1):
+        legend = fig.legend(
+            handles, labels, loc="upper center", ncol=ncols, fontsize=size, frameon=frame
+        )
+        fig.draw_without_rendering()
+        box = legend.get_window_extent()
+        if ncols == 1 or box.width <= fig.bbox.width - 2:
+            break
+        legend.remove()
+    taken = box.height / fig.dpi + 0.08
+    height = min(top, fig.get_figheight() + taken)
+    fig.set_figheight(height)
+    fig.tight_layout(rect=(0, 0, 1, 1 - taken / height))
 
 
 def fit_panel_grid(fig, smallest):
@@ -630,7 +646,7 @@ def fit_panel_grid(fig, smallest):
 
 def _fit_panel_grid(fig, smallest):
     axes = list(fig.axes)
-    least = 25 / 25.4 * fig.dpi
+    least = 25.5 / 25.4 * fig.dpi  # 收尾排版还会挤掉一点，多留半毫米
     titles = [ax.get_title() for ax in axes]
     labels = [
         [t.get_text().partition("\n(n = ") for t in ax.get_xticklabels()]
@@ -653,6 +669,31 @@ def _fit_panel_grid(fig, smallest):
         (ax.get_xticklabels()[0].get_fontsize() for ax, names in zip(axes, labels) if names), 9
     )
     title_width, name_width = measure(title_size), measure(tick_size)
+    # 位置散点图的组名在图例里。先不让它参与排版：一行长组名会把绘图区挤成一条缝
+    legend = axes[0].get_legend()
+    entries = [t.get_text() for t in legend.get_texts()] if legend else []
+    if entries:
+        legend.set_in_layout(False)
+        key_width = measure(legend.get_texts()[0].get_fontsize())
+
+    def long_key(ax):
+        """图例有一项比一格还宽：改放到整张图上方（`keep_panels_tall`），不挤也不裁。"""
+        room = ax.bbox.width - 4.5 * legend.get_texts()[0].get_fontsize() * fig.dpi / 72
+        return any(key_width(e) > room for e in entries)
+
+    def place_key():
+        if not entries:
+            return
+        if not long_key(axes[0]):
+            legend.set_in_layout(True)
+            return
+        size = legend.get_texts()[0].get_fontsize()
+        room = fig.bbox.width - 6 * size * fig.dpi / 72
+        labels = [wrap_name(e, room, key_width) for e in entries]
+        handles = getattr(legend, "legend_handles", None) or legend.legendHandles
+        fig._tavotto_key = handles, labels, size, legend.get_frame_on()
+        legend.remove()
+
     line = tick_size * fig.dpi / 72
 
     def slot(ax, names):
@@ -683,7 +724,8 @@ def _fit_panel_grid(fig, smallest):
         )
         and min(ax.bbox.width, ax.bbox.height) >= least
         for ax, title, names in zip(axes, titles, labels)
-    ):
+    ) and not (entries and long_key(axes[0])):
+        place_key()
         probe.remove()
         fig.subplots_adjust(**before)
         return
@@ -744,6 +786,7 @@ def _fit_panel_grid(fig, smallest):
             fig.tight_layout()
         if min(min(ax.bbox.width, ax.bbox.height) for ax in axes) >= least:
             break
+    place_key()
     probe.remove()
 
 

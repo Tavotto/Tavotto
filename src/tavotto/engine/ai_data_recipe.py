@@ -8457,7 +8457,7 @@ def _analyte_views(profile, entry, confirmed, s, axes, cells, layout):
             key = r[at[0]].strip(), r[at[1]].strip()
             counts[key] = counts.get(key, 0) + 1
     repeated = any(len({counts.get((g, p)) for p in names[0]}) > 1 for g in names[1])
-    if not adf.analyte_grid_fits(*names, *(layout or ()), repeated=repeated, positions=bool(pos)):
+    if not adf.analyte_grid_fits(*names, *(layout or ()), repeated=repeated):
         return None  # 这个栏宽下任何列数都排不下：仍给原来的首图
     rules = _analyte_rules(s, y)
     if cells and tuple(cells.values()) != rules:
@@ -8482,7 +8482,8 @@ def _analyte_views(profile, entry, confirmed, s, axes, cells, layout):
             items.append(Candidate(code, r))
     if not items:
         return None
-    if pos:
+    # 栏宽放不下位置图时只是不给这一张，比较图照给
+    if pos and adf.analyte_grid_fits(*names, *(layout or ()), positions=True):
         # 位置可能是有意义的采样坐标。按物质分开保留位置图，既不拟合也不把相邻位置连线。
         scatter = _recipe(
             entry,

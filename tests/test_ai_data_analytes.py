@@ -460,7 +460,8 @@ for code in sys.argv[1:]:
                 t.label1 for t in axis.get_major_ticks()
                 if lo <= t.get_loc() <= hi and t.label1.get_visible()
             ]
-        for t in [ax.title, ax.xaxis.label, ax.yaxis.label, *ticks]:
+        legend = ax.get_legend().get_texts() if ax.get_legend() else []
+        for t in [ax.title, ax.xaxis.label, ax.yaxis.label, *ticks, *legend]:
             if t.get_visible() and t.get_text():
                 texts.append(t)
         axes.append({
@@ -474,6 +475,7 @@ for code in sys.argv[1:]:
                 for c in ax.collections for x, y in c.get_offsets()
             ],
         })
+    texts += [t for key in fig.legends for t in key.get_texts()]
     boxes = [t.get_window_extent() for t in texts]
     overlap = [
         [texts[i].get_text(), texts[j].get_text()]
@@ -612,12 +614,12 @@ def test_all_zero_and_non_negative_panels_start_at_zero(tmp_path):
     assert len(zn["points"]) == 10 and not any(clip for _x, _y, clip in zn["points"])
 
 
-def _proposed(tmp_path, rows, width):
-    """走出图接口（带这个栏宽的期刊规范），返回首选候选的脚本版面；不走分面比较 = None。"""
+def _proposed(tmp_path, rows, width, code="points_mean", head=PLAIN):
+    """走出图接口（带这个栏宽的期刊规范），返回 `code` 那张候选的脚本版面；不走分面比较 / 没给这张 = None。"""
     root = tmp_path / str(width)
     (root / "d").mkdir(parents=True)
     with (root / "d" / "t.csv").open("w", encoding="utf-8", newline="") as out:
-        csv.writer(out, lineterminator="\n").writerows([PLAIN, *rows])
+        csv.writer(out, lineterminator="\n").writerows([head, *rows])
     spec = None  # 150 mm 是不带期刊规范时的双栏图宽
     if width != 150:
         spec = dict(profiles.load(), widths_mm={"single": width, "double": width})
@@ -634,8 +636,11 @@ def _proposed(tmp_path, rows, width):
     codes = [it["title_code"] for it in got.get("items", [])]
     if codes[:1] != ["points_mean"] or "analytes" not in got["items"][0].get("facts", {}):
         return None
-    propose.ensure_thumbnail(str(root), got["session"], got["items"][0]["id"])
-    session, item = propose.get_item(str(root), got["session"], got["items"][0]["id"])
+    if code not in codes:
+        return None
+    chosen = got["items"][codes.index(code)]["id"]
+    propose.ensure_thumbnail(str(root), got["session"], chosen)
+    session, item = propose.get_item(str(root), got["session"], chosen)
     script = session.dir / "tavotto_figures" / f"cand_{item.thumb.stem}.py"
     run = subprocess.run(
         [sys.executable, "-I", "-c", GEOMETRY, script.stem],
@@ -682,3 +687,30 @@ def test_words_stay_whole_and_figures_stay_within_the_page(tmp_path, width, grou
             at = name.index(line, at) + len(line)
             around = name[at - 1 : at + 1]
             assert not (around.isascii() and around.isalnum()), (width, text)
+
+
+@pytest.mark.parametrize("width", [150, 120, 85])
+@pytest.mark.parametrize(
+    "groups",
+    [
+        LONG_GROUPS,
+        (
+            "Low phosphorus supply plus drought stress and repeated herbivory",
+            "Full nutrient control without any herbivory treatment applied",
+        ),
+        ("Phosphatidylethanolaminedeficientmutantline", "Glycerophosphoinositoloverexpressorline"),
+    ],
+    ids=["long", "longer", "unbreakable"],
+)
+@pytest.mark.parametrize("panels", [("DIMBOA", "HMBOA"), ("DIMBOA", "HMBOA", "MBOA", "AMPO")])
+def test_position_scatter_is_readable_or_not_offered(tmp_path, width, groups, panels):
+    head = [*PLAIN, "pos_x"]
+    rows = [
+        [*row, 1.5 * int(row[0][1]) * 5 + 1.5 * int(row[0][-1])] for row in _table(groups, panels)
+    ]
+    got = _proposed(tmp_path, rows, width, "scatter", head)
+    if got is None:  # 这个栏宽放不下位置图：不给这一张
+        assert width < 150 or len(groups[0]) > 40
+        return
+    assert got["height"] <= 230.5 and got["side"] >= 25, got
+    assert not got["outside"] and not got["overlap"], (got["outside"], got["overlap"])
