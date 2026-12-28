@@ -674,7 +674,7 @@ def _roundoff(p: Panel, previous: list, frame: list[float]) -> bool:
                 return False
             continue
         a, b = old.get("value"), new.get("value")
-        if (old | {"value": b}) != new:
+        if old.keys() != new.keys() or any(old[k] != new[k] for k in old if k != "value"):
             return False
         count = 2 if prop == "size_mm" else 4
         if not all(isinstance(v, list) and len(v) == count and _finite(*v) for v in (a, b)):
