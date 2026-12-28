@@ -2585,7 +2585,7 @@
     "gapLabel": "Espaçamento",
     "gap": "{{mm}} mm",
     "fixSpec": "Ajustar também textos e linhas ao perfil",
-    "matchAxisText": "Harmonizar tamanhos de fonte por tipo de elemento",
+    "matchAxisText": "Harmonizar o tamanho do texto dos eixos",
     "columnsLabel": "Disposição",
     "columns": {
       "auto": "Pela posição atual",

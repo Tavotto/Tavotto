@@ -10660,7 +10660,7 @@ export default interface Resources {
       "gapLabel": "图间距",
       "gutterTip": "拖动调整比例",
       "learnPro": "了解 {{pro}}",
-      "matchAxisText": "按对象类型协调字号",
+      "matchAxisText": "协调多图坐标轴字号",
       "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
       "previewTitle": "一键排版",
       "target": {

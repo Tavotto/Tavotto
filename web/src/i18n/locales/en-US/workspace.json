@@ -2511,7 +2511,7 @@
     "gapLabel": "Gap",
     "gap": "{{mm}} mm",
     "fixSpec": "Also fix text and lines to the spec",
-    "matchAxisText": "Match font sizes by element type",
+    "matchAxisText": "Match axis text sizes",
     "columnsLabel": "Arrangement",
     "columns": {
       "auto": "By current position",
