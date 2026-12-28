@@ -1357,6 +1357,7 @@
     "quickLayoutUnavailable": "Le composant {{pro}} ne répond pas. Réessayez plus tard.",
     "quickLayoutShowFigure": "Afficher la figure",
     "quickLayoutRefit": "Ajuster le canevas au contenu",
+    "quickLayoutTryWidth": "Réessayer à {{width}} mm",
     "quickLayoutNoteColumns_one": "Disposition sur {{count}} colonne pour éviter les chevauchements",
     "quickLayoutNoteColumns_many": "Disposition sur {{count}} colonnes pour éviter les chevauchements",
     "quickLayoutNoteColumns_other": "Disposition sur {{count}} colonnes pour éviter les chevauchements",
@@ -1375,8 +1376,11 @@
       "other": "autres styles"
     },
     "quickLayoutPageTooSmall": "Espace insuffisant. Essayez une mise en page plus large ou adaptez le canevas au contenu.",
+    "quickLayoutPageTooSmallFit": "L’espace du canevas actuel est insuffisant. Essayez une mise en page plus large.",
     "quickLayoutProOutdated": "Mettez d’abord {{pro}} à jour",
     "quickLayoutFigureObstacle": "Un élément ne tenait pas ; aucune modification n’a été apportée",
+    "quickLayoutNoteSmallPlot": "La zone de tracé de « {{name}} » est assez petite. Élargissez le canevas, puis refaites la mise en page.",
+    "quickLayoutNoteSmallPlotFull": "La zone de tracé de « {{name}} » est assez petite. Réduisez le nombre de colonnes, puis refaites la mise en page.",
     "quickLayoutNoteHeight": "La figure mesure {{height}} mm de haut. Le maximum conseillé est de {{limit}} mm. Essayez une autre largeur de colonne.",
     "quickLayoutNoteInFigure": "Disposition des panneaux à l’intérieur de cette figure",
     "quickLayoutIntentGroup": "Les figures à comparer n’ont pas pu partager une ligne ou une colonne ; elles ont été disposées selon leur position",
@@ -2584,6 +2588,7 @@
     "gapLabel": "Espacement",
     "gap": "{{mm}} mm",
     "fixSpec": "Corriger aussi le texte et les traits selon les exigences",
+    "matchAxisText": "Harmoniser la taille du texte des axes",
     "columnsLabel": "Disposition",
     "columns": {
       "auto": "Selon la position actuelle",

@@ -113,6 +113,8 @@ MAX_REQUESTS = 64
 UNPLOTTED_CODE = "rows_not_plotted"
 #: 没画的行的原因之一：分组列（水平很多、只画了几个）里没被选中的水平的行（`FigureRecipe.keep_levels`）
 GROUP_NOT_SELECTED = "group_not_selected"
+#: 分段读数时就没进图的数字行（旁表、结果汇总）
+OUTSIDE_SECTIONS = "outside_sections"
 #: 表里重复写的表头行（与表头逐格相同）：不是数据
 HEADER_REPEATED = "header_repeated"
 
@@ -818,6 +820,15 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
         if recipe.stack_err and out is not None:  # 类别 × 系列：每行一个类别，按原表的行报
             n = len(values.rows)
             return {**out, "rows": n, "drawn": n, "groups": None, "n_min": None, "n_max": None}
+        if recipe.stack_xs and out is not None:
+            # 长表已经保留「有 X 无 Y」的断点，还要计入「有 Y 无 X」的测量；两格全空的只是补齐到同一列长。
+            idx = {c: i for i, c in enumerate(values.columns)}
+            pairs = [(idx[x], idx[y]) for x, y in zip(recipe.stack_xs, recipe.stack)]
+            out["rows"] += sum(
+                adf.parse_cell(row[j])[0] == "numeric" and adf.parse_cell(row[i])[0] != "numeric"
+                for i, j in pairs
+                for row in values.rows
+            )
         by = recipe.stack_x if recipe.stack_factors else None
         if by is not None and out is not None:  # 没写组别的行不进长表：它的测量值算进总数，不算画了
             at = values.columns.index(by)
@@ -834,7 +845,7 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
             skipped = unplotted_rows(values, recipe)
             idx = {c: i for i, c in enumerate(values.columns)}
             out["skipped_missing"], out["skipped_other"] = _skipped_split(values, skipped, idx)
-        return out
+        return _without_split(values, out)
     if values.large is not None or recipe.stack or _multi_y_trend(recipe):
         # 多个 y 的趋势图每条线各有各的有效值：不输出一个「第一条线的数」冒充整张图的依据，改走 `series_facts`
         return None
@@ -888,7 +899,7 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
         out["x_values"] = len(
             {r[idx[recipe.x]].strip() for r in usable if r[idx[recipe.x]].strip()}
         )
-    return out
+    return _without_split(values, out)
 
 
 def _unit_facts(recipe: recipe_mod.FigureRecipe, cells) -> dict:
@@ -906,6 +917,14 @@ def _multi_y_trend(recipe: recipe_mod.FigureRecipe) -> bool:
         and len(recipe.y) > 1
         and recipe.convention != "kaplan_meier"
     )
+
+
+def _without_split(values: adf.DataSummary, facts: dict) -> dict:
+    """有读表时就没进图的行时不分「缺值 / 不是数」两个原因（两样都不是）：界面只说总共几行未计入。"""
+    if values.unread_rows:
+        facts.pop("skipped_missing", None)
+        facts.pop("skipped_other", None)
+    return facts
 
 
 def _skipped_split(values: adf.DataSummary, skipped: list[dict], idx: dict) -> tuple[int, int]:
@@ -986,7 +1005,7 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
     skipped_all = unplotted_rows(values, recipe)
     skipped = [r for r in skipped_all if r["reason"] != GROUP_NOT_SELECTED]
     missing_n, other_n = _skipped_split(values, skipped, idx)
-    return {
+    facts = {
         "rows": len(values.rows),
         "eligible_rows": eligible,
         "rows_any": any_,
@@ -997,6 +1016,7 @@ def series_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> di
         "series": series,
         **_unit_facts(recipe, units),
     }
+    return _without_split(values, facts)
 
 
 def figure_style(style: dict) -> dict:
@@ -1171,6 +1191,16 @@ def unplotted_total(rows: list[dict]) -> int:
 
 
 def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
+    """`_unplotted_rows` 加上读表时就没进图的数字行（`outside_sections`，见 `DataSummary.unread_rows`）。"""
+    out = _unplotted_rows(values, recipe)
+    if values.unread_rows:
+        out = out + [
+            {"row": n, "column": "", "reason": OUTSIDE_SECTIONS} for n in values.unread_rows
+        ]
+    return out
+
+
+def _unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
     """配方画不出来的行（`row` 是文件里的行号，表头算第 1 行，XLSX 是表内行号）。**脚本里每一处跳过一行的地方，这里都有对应的一条**
     （sciviz G-055「没画的观测要有计数和规则」；每行只记一个原因）：
 
@@ -1212,7 +1242,7 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         return out
     if recipe.stack_x is not None and recipe.family in ("trend", "relationship"):
         # 重复测量：原表里横轴不是值的那一行，几次重复一起没画（按原表的行报，不按长表报几遍）
-        return unplotted_rows(
+        return _unplotted_rows(
             values,
             replace(
                 recipe,
@@ -1267,7 +1297,8 @@ def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
         keys.append((recipe.unit, "unit_empty"))
     keys = [(c, why) for c, why in keys if c and c in idx]
     # 比较 / 分布（都走 `comparison_data`）与散点：一行一个点，纵轴没有数就没有这个点；折线的缺失是断开，不在此列
-    point_needs_y = recipe.family != "trend"
+    # 定量横轴上只画带误差的点，没有线能表示此处缺失，仍按点计数。
+    point_needs_y = recipe.family != "trend" or (recipe.why == "points_err" and len(recipe.y) == 1)
     covered = {c.column for c in recipe.cells}
     # 横轴列有处理规则时按**规则作用之后**的格子判：「取数字部分」取出了数的行画得出来，不算；「不画那几行」之后是空格，算没画
     applied = (
@@ -1820,9 +1851,15 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
 def _with_other_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans):
     """横轴 / 纵轴是规则猜的（`asked` = 调用方原本给的回答里没有 x / y / 分组 / 排布）时，把别的说得通的理解各画一张首选图，紧跟在推荐后面，
     `reading` 标明是哪一种（`READINGS`）与点它时该换成的回答。已经换成其中一种时反过来给一张规则默认的，好换回去。推荐的那一张不变。"""
+    if values.sections:
+        # 读表时已用表段、标题或统计量确定了列的含义。首列可能是实验条件，不能再自动拿它拟合其它列。
+        return res
     if values.large is not None or not values.rows or rules:
         return res
     top = res.items[0].recipe
+    if top.family == "matrix" and res.items[0].quantity is not None:
+        # 各指标已分别成图。按第一列另猜一张会把同一组的两个指标挑出来做回归。
+        return res
     keep = {k: v for k, v in picks.items() if k not in _ROLE_KEYS}
     found: list[tuple[str, dict, dict]] = []  # (哪一种, 点它时的回答, 出图用的 picks)
     first = recipe_mod.first_as_result(values, ())
@@ -1955,6 +1992,8 @@ def _read_merged(
 
 def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
     r = item.recipe
+    # 逐通道分格时，group 是转长表的内部列，界面只显示原始测量列及对应的格号。
+    panels = list(range(len(r.stack))) if r.channel_panels else list(r.panels)
     by = r.stack_x if r.stack_factors else None  # 两个条件 × 表里的分组列：那一列是组别，不是横轴
     return {
         "id": item.id,
@@ -1968,13 +2007,17 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             "x": None if by else r.stack_x if r.stack else r.x,
             "y": list(r.stack or r.y),
             "group": by if r.stack else r.group,
-            "facet": r.facet,
+            "facet": None if r.channel_panels else r.facet,
             "unit": r.unit,
             "layers": [layer.to_dict() for layer in r.layers],
             # 平面分布图：用颜色表示的数值列（`x` / `y[0]` 是两个坐标）；别的备选没有这一项
             **({"color": r.color} if r.color is not None else {}),
             **({"stack": list(r.stack)} if r.stack and not r.stack_labels else {}),
-            **({"replicates": True} if r.stack_labels and not r.stack_err and not by else {}),
+            **(
+                {"replicates": True}
+                if r.stack_labels and not r.stack_err and not by and not r.channel_panels
+                else {}
+            ),
             # 坐标刻度：线性是缺省，不写（别的响应逐字不变）
             **({"scale": r.scale} if r.scale != "linear" else {}),
             # 横过来画（名字在左、数值在横轴）：界面把数值列那一行写成「数值」
@@ -1982,7 +2025,7 @@ def item_to_dict(sess: Session, item: Item, recommended: bool) -> dict:
             # 只画分组列的几个水平（列名在响应的 `group_levels.column`）：这张图画的水平，按缺省顺序；没用到子集的备选没有这一项
             **({"group_keep": list(r.keep_levels)} if r.keep_levels else {}),
             # 上下分格：与 `y` 等长，每列画在第几格（0 起、自上而下）；不分格的备选没有这一项
-            **({"panels": list(r.panels)} if r.panels else {}),
+            **({"panels": panels} if panels else {}),
             # 占比图（ADR 0178 修订 2026-12-15）：「整体」列 / 一根 100% 的柱；别的备选没有这两项
             **({"whole": r.whole} if r.whole is not None else {}),
             **({"one_whole": True} if r.one_whole else {}),

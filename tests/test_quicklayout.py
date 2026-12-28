@@ -295,6 +295,92 @@ def licensed(monkeypatch):
     monkeypatch.setattr(quicklayout, "target_width", lambda *_a: 150.0)
 
 
+@pytest.mark.parametrize("fixed_columns", [True, False])
+def test_plan_can_defer_a_guide_margin_only_in_automatic_layout(
+    licensed, monkeypatch, fixed_columns
+):
+    held = []
+    original = quicklayout._spec_fix
+
+    def watch(p, profile, *, wait_for_axis=False):
+        original(p, profile, wait_for_axis=wait_for_axis)
+        if wait_for_axis:
+            assert p.pending_margin
+            held.append(p.key)
+
+    monkeypatch.setattr(quicklayout, "_spec_fix", watch)
+
+    def chart(key, series):
+        p, _ = _shrinking(key, lambda *_: 0)
+        draw = p.render
+
+        def render(patches):
+            response = draw(patches)
+            elements = response["manifest"]["elements"]
+            for i in range(series):
+                elements.append(
+                    {
+                        "gid": f"axes_0.lines_{i}",
+                        "role": "line",
+                        "bbox": [0.25, 0.2 + i * 0.04, 0.52, 0.05],
+                    }
+                )
+            aligned = any(x["prop"] == "position" for x in patches)
+            # 首轮改完图幅会出界，下一轮挪轴后回到框内。
+            left = (
+                -0.06 if key == "simple" and patches and not aligned and not fixed_columns else 0.03
+            )
+            elements.append(
+                {
+                    "gid": "axes_0.ylabel",
+                    "role": "axis_label",
+                    "bbox": [left, 0.42, 0.03, 0.12],
+                    "editable": [{"prop": "fontsize", "value": 12}, {"prop": "text", "value": "A"}],
+                }
+            )
+            return response
+
+        p.render = render
+        return p
+
+    def solve(payload):
+        out = _grid_solver(payload)
+        if payload["round"] > 1:
+            for chart in payload["panels"]:
+                out["ops"].append(
+                    {
+                        "op": "axes.position",
+                        "ref": chart["ref"],
+                        "element_ref": chart["elements"][0]["ref"],
+                        "x": 0.2,
+                        "y": 0.15,
+                        "w": 0.7,
+                        "h": 0.7,
+                    }
+                )
+        return out
+
+    panels = [chart("simple", 1), chart("complex", 9)]
+    out = quicklayout.plan(
+        panels,
+        [],
+        page=PAGE | {"margin": 0},
+        target="double",
+        gap_mm=3,
+        profile={"severity": {}},
+        label_pt=9,
+        solver=solve,
+        pro_api=2,
+        fix_spec=True,
+        columns=2 if fixed_columns else None,
+    )
+    assert out["ok"] and not out["notes"]
+    assert held == ([] if fixed_columns else ["simple"])
+    assert all(not p.pending_margin for p in panels)
+    if not fixed_columns:
+        assert panels[0].specfix_ok is True and "other" in out["spec_changes"]
+
+
 def test_plan_keeps_going_while_it_is_still_getting_closer(licensed):
     a, calls = _shrinking("a", lambda n, _w: 4.0 * 0.4**n)
     b, _ = _shrinking("b", lambda _n, _w: 0.0)
@@ -651,7 +737,7 @@ def test_journal_columns_win_over_the_default_spec():
 # ---------------------------------------------------------------------------
 # 路由：失败要点得出是哪张图；渲染被同图的新请求顶掉不算失败（2026-12-11 用户实例）
 # ---------------------------------------------------------------------------
-def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
+def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None, options=None):
     from types import SimpleNamespace
 
     from tavotto import app as m
@@ -665,6 +751,8 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
     monkeypatch.setattr(m, "_engine_attempt", lambda rel, wk, st, _do, **_k: (wk, st, attempt(rel)))
 
     def plan(panels, _fixed, **k):
+        if options is not None:
+            options.update(k)
         if seen is not None:
             seen.append(k.get("taken"))
         for p in panels:  # 重叠要按字形复核：每次渲染都带上同一次的画布 SVG
@@ -681,6 +769,15 @@ def _route(monkeypatch, *, start=None, attempt=None, extra=None, seen=None):
         **(extra or {}),
     }
     return m.app.test_client().post("/api/pro/quick-layout/plan", json=body)
+
+
+@pytest.mark.parametrize("flag", [None, 0, 1, False, "true", "false", {}, True])
+def test_route_requires_an_explicit_boolean_for_axis_matching(monkeypatch, flag):
+    extra = {} if flag is None else {"match_axis_text": flag}
+    options = {}
+    res = _route(monkeypatch, attempt=lambda _: {}, extra=extra, options=options)
+    assert res.get_json()["ok"]
+    assert options["match_axis_text"] is (flag is True)
 
 
 def test_route_retries_a_superseded_render(monkeypatch):
@@ -922,6 +1019,35 @@ def test_the_journal_height_cap_and_the_subplot_width_floor_hold_together(
     assert out.get("height_advice_mm") == (210 if cols == 1 else None)
 
 
+def test_small_plot_advice_only_measures_main_data_axes():
+    def figure(width, height, *items):
+        return quicklayout.Panel(
+            "p",
+            "f.py",
+            [],
+            [2, 4, width, height],
+            None,
+            manifest={"elements": [{"role": "axes", **x} for x in items]},
+        )
+
+    normal = figure(
+        80,
+        70,
+        {"bbox": [0.1, 0.1, 0.5, 0.6]},
+        {"bbox": [0.3, 0.2, 0.02, 0.05]},  # inset
+        {"bbox": [0.85, 0.1, 0.03, 0.6], "is_colorbar": True},
+    )
+    other = figure(80, 60, {"bbox": [0.1, 0.2, 0.1, 0.4]})
+    assert quicklayout._small_plot_advice([normal, other]) == {}
+    other.box[2], other.key = 54.9, "q"
+    assert quicklayout._small_plot_advice([normal, other]) == {
+        "small_plot_mm": 5.5,
+        "small_plot_ref": "q",
+    }
+    flat = figure(100, 30, {"bbox": [0.1, 0.1, 0.6, 0.2], "role": "axes3d"})
+    assert quicklayout._small_plot_advice([flat]) == {"small_plot_mm": 6, "small_plot_ref": "p"}
+
+
 def test_tall_page_advice_respects_journal_tolerance_and_the_canvas_choice(licensed):
     def run(**kw):
         return _plan(_four(), columns=1, solver=_stack_solver(75), **kw)
@@ -981,6 +1107,31 @@ def test_tidy_restores_a_clean_pass_when_later_round_squeezes_the_title(licensed
     assert attempts == 2
     assert all(p["box"][3] == 50 for p in out["panels"])
     assert all(p.manifest["size_mm"][1] == 50 for p in ps)
+
+
+@pytest.mark.parametrize("outer", ["same", "different", "incomplete"])
+def test_tidy_skips_only_an_identical_verified_restore(licensed, monkeypatch, outer):
+    monkeypatch.setattr(quicklayout, "_tidy_insides", lambda *args, **kw: True)
+    rounds = []
+
+    def solver(payload):
+        rounds.append(payload["round"])
+        if outer == "incomplete" and len(rounds) == 4:
+            return {"error": "page_too_small"}
+        plan = _grid_solver(payload)
+        if outer == "different" and len(rounds) > 2:
+            for op in plan["ops"]:
+                if "h" in op:
+                    op["h"] += 0.001  # 落在稳定容差内，覆盖并不相同，仍要回退
+        return plan
+
+    a, calls = _shrinking("a", lambda *_: 0)
+    b, _ = _shrinking("b", lambda *_: 0)
+    out = _plan([a, b], columns=2, solver=solver, figure_solver=lambda _: {})
+    assert rounds == [1, 2, 1, 2]
+    assert a.manifest["size_mm"] == [72.5, 50]
+    assert calls["patches"] == out["panels"][0]["patches"]
+    assert calls["n"] == (3 if outer == "same" else 4)  # 初稿、两次首轮、必要时回退
 
 
 def test_two_single_figures_with_new_clashes_retry_one_column(licensed, monkeypatch):
@@ -1145,6 +1296,107 @@ def test_missing_original_position_falls_back_to_the_measured_frame():
     assert quicklayout._source_plot(p, 90) == [180, 120]
 
 
+def test_narrow_page_checks_inner_widths_against_the_same_source_on_every_click():
+    p = _already_arranged()
+    assert quicklayout._inner_widths(p.manifest) == pytest.approx({"axes_0": 27, "axes_1": 27})
+    assert quicklayout._initial_widths(p, 90) == pytest.approx({"axes_0": 63, "axes_1": 63})
+    p.manifest["elements"][2]["bbox"][2] = 0.19
+    assert quicklayout._initial_widths(p, 90) == pytest.approx({"axes_0": 63, "axes_1": 63})
+    p.manifest["elements"][1]["editable"][0].pop("value_original")
+    assert quicklayout._initial_widths(p, 90) == pytest.approx({"axes_0": 27, "axes_1": 17.1})
+
+
+def test_a_previously_compacted_group_does_not_grant_permission_to_halve_it_again(licensed):
+    def panel(key):
+        p = _already_arranged()
+        p.key = key
+
+        def render(patches):
+            w, h = next(x["value"] for x in patches if x["prop"] == "size_mm")
+            # 脚本里两轴各宽 63 mm，上次被排成 27 mm。19.5 mm 比原稿的一半更窄，
+            # 也达不到 20 mm 的可读宽度，却大于上次排版的一半。
+            width = 27 if w == 90 or w > 100 else 19.5
+            first = [0.12, 0.15, width / w, 0.7]
+            m = _already_arranged().manifest
+            m["size_mm"] = [w, h]
+            m["elements"][0]["ink_bbox"] = [0.5 / w, 5 / h, 1 - 0.5 / w, 1 - 0.5 / h]
+            m["elements"][0]["editable"][0]["value"] = [w, h]
+            m["elements"][1]["bbox"] = first
+            m["elements"][2]["bbox"] = [0.60, *first[1:]]
+            return {"manifest": m, "warnings": []}
+
+        p.render = render
+        return p
+
+    out = _plan([panel(k) for k in "abcd"], solver=_stack_solver(70))
+    assert out["grid"]["cols"] == 1
+    assert out["height_advice_mm"] == quicklayout.MAX_PAGE_H_MM
+
+
+def test_equal_panel_keeps_the_first_render_when_outer_layout_only_resizes_it(licensed):
+    # 初次点击等比组图时，外层只改图幅。没有 position 覆盖，清单里也就没有 value_original。
+    # 第一次与复点都应按原图 60 × 40 上的曲线尺寸算，避免抢走上一排热图的高度。
+    a, _ = _shrinking("a", lambda *_: 0.0)
+    b, _ = _shrinking("b", lambda *_: 0.0)
+    original = a.render
+    requests = []
+
+    def mixed(patches):
+        result = original(patches)
+        elements = result["manifest"]["elements"]
+        first = elements[1]
+        first["bbox"] = [0.2, 0.15, 0.7, 0.3]
+        first["editable"][0]["value"] = "equal"
+        elements.append(
+            {
+                "gid": "axes_1",
+                "role": "axes",
+                "bbox": [0.2, 0.6, 0.7, 0.25],
+                "editable": [{"prop": "aspect", "value": "auto"}],
+            }
+        )
+        return result
+
+    def capture(payload):
+        requests.append(payload)
+        return {"error": "page_too_small"}
+
+    a.render = mixed
+    assert _plan([a, b], columns=2, figure_solver=capture)["ok"]
+    (inner,) = requests
+    assert inner["figure"]["size_mm"] == [72.5, 50]
+    assert inner["axes"][1]["bbox"] == [0.2, 0.6, 0.7, 0.25]
+    assert inner["axes"][1]["source_plot_mm"] == [42, 10]
+
+
+@pytest.mark.parametrize("original", [True, False])
+def test_inner_layout_keeps_the_current_frame_but_scales_from_script(licensed, original):
+    # 上排是等比例图，下排是普通曲线图。外层定框之后再排内部，
+    # 下排不能拿上一次排完的高度当作原图高度，复点会再长一截。
+    p = _already_arranged()
+    p.patches = list(p.base)
+    first, second = p.manifest["elements"][1:]
+    first["editable"][1]["value"] = "equal"
+    first["bbox"], second["bbox"] = [0.1, 0.15, 0.8, 0.3], [0.1, 0.6, 0.8, 0.2]
+    if not original:
+        second["editable"][0].pop("value_original")
+    frame = [9, 26.7, 9, 35.6]
+    seen = []
+
+    def solver(payload):
+        seen.append(payload)
+        return {"error": "page_too_small"}
+
+    with pytest.raises(quicklayout.QuickLayoutError, match="page_too_small"):
+        quicklayout._layout_inside(p, {}, {}, 8, solver, frame=frame)
+    (req,) = seen
+    assert req["arrange"] == {"canvas": "keep", "page_h": 178}
+    assert req["target"]["frame_mm"] == frame
+    assert [ax["bbox"] for ax in req["axes"]] == [first["bbox"], second["bbox"]]
+    assert req["axes"][1]["source_plot_mm"] == ([63, 72] if original else [72, 35.6])
+    assert p.patches == p.base
+
+
 @pytest.mark.parametrize("warn_on_rollback", [False, True])
 def test_spec_groups_reuse_only_the_latest_warning_free_render(monkeypatch, warn_on_rollback):
     calls = []
@@ -1181,6 +1433,33 @@ def test_spec_groups_reuse_only_the_latest_warning_free_render(monkeypatch, warn
     assert p.patches == chosen and p.specfix_ok
 
 
+def test_identical_spec_candidate_reuses_last_frame_but_a_mutated_list_redraws(monkeypatch):
+    p = _already_arranged()
+    p.patches = [{"gid": "figure", "prop": "size_mm", "value": [90.0, 60.0]}]
+    widths = []
+
+    def draw(patches):
+        w = patches[0]["value"][0]
+        widths.append(w)
+        return {"manifest": _manifest([w, 60], [0.1, 0.2, 0.8, 0.7])}
+
+    def run(render, base, *_):
+        render(base)
+        candidate = [{"gid": "figure", "prop": "size_mm", "value": [90.0, 60.0]}]
+        render(candidate)
+        candidate[0]["value"][0] = 92.0
+        render(candidate)
+        render(base)
+        render(base)
+        return {"ok": True, "patches": base}
+
+    monkeypatch.setattr(quicklayout.specfix, "transaction", run)
+    p.render = draw
+    quicklayout._spec_fix(p, {})
+    assert widths == [90, 92, 90]
+    assert p.size_mm == [90, 60]
+
+
 def test_spec_render_does_not_cache_a_warning_or_cross_panel_boundary(monkeypatch):
     def run(render, base, scale, profile, only):
         render(base)
@@ -1201,6 +1480,108 @@ def test_spec_render_does_not_cache_a_warning_or_cross_panel_boundary(monkeypatc
         quicklayout._spec_fix(p, {})
         assert calls == [i, i]
         assert p.manifest["tag"] == i
+
+
+def _inner_pass(panel, misses):
+    return quicklayout._tidy_insides(
+        [panel],
+        [],
+        {"k": {}},
+        tw=100,
+        gap_mm=3,
+        padding=2,
+        profile={},
+        label_pt=8,
+        page_h=None,
+        solver=None,
+        bind=None,
+        clearance={},
+        misses=misses,
+    )
+
+
+@pytest.mark.parametrize(
+    ("code", "again"),
+    [
+        ("not_converged", False),
+        ("page_too_small", False),
+        ("unavailable", True),
+        ("invalid_plan", True),
+        ("render_failed", True),
+    ],
+)
+def test_only_repeatable_local_failures_can_skip_an_identical_inner_pass(monkeypatch, code, again):
+    panel = _already_arranged()
+    before = panel.manifest
+    events = []
+    misses = {}
+
+    def fail(*a, **kw):
+        events.append("try")
+        raise quicklayout.QuickLayoutError(code)
+
+    def restore(patches):
+        events.append(("restore", list(patches)))
+        return {"manifest": before}
+
+    panel.render = restore
+    monkeypatch.setattr(quicklayout, "plan_figure", fail)
+    assert not _inner_pass(panel, misses)
+    assert events == ["try", ("restore", [])]
+    # 另一组图增高，本图在整页的位置变了，内部的条件完全没变。
+    panel.box[:2] = [5, 10]
+    assert not _inner_pass(panel, misses)
+    assert events == ["try", ("restore", [])] * (2 if again else 1)
+    assert panel.manifest == before and panel.patches == []
+    assert not _inner_pass(panel, {})  # 再点一次是另一笔事务
+    assert events[-2:] == ["try", ("restore", [])]
+    assert events.count("try") == (3 if again else 2)
+
+
+@pytest.mark.parametrize("what", ["size", "patch", "tick", "figure", "non_json"])
+def test_an_inner_retry_observes_each_local_change(monkeypatch, what):
+    panel = _already_arranged()
+    panel.patches = list(panel.base)
+    attempts = []
+
+    def fail(*a, **kw):
+        attempts.append(1)
+        raise quicklayout.QuickLayoutError("not_converged")
+
+    misses = {}
+    monkeypatch.setattr(quicklayout, "plan_figure", fail)
+    assert not _inner_pass(panel, misses)
+    if what == "size":
+        panel.box[3] += 0.0001
+    elif what == "patch":
+        panel.patches[0]["value"][1] += 0.001
+    elif what == "tick":
+        panel.manifest["elements"][1]["editable"].append({"prop": "xlabel", "value": "Signal"})
+    elif what == "figure":
+        panel.size_mm = [90.00001, 178]
+    else:
+        panel.manifest["opaque"] = object()
+    assert not _inner_pass(panel, misses)
+    assert len(attempts) == 2
+
+
+def test_outer_rejection_must_be_rechecked_after_other_figures_move(monkeypatch):
+    panel = _already_arranged()
+    checks = []
+
+    def check(*a, **kw):
+        checks.append(1)
+        return [{"metric": "gap", "delta_mm": 4}] if len(checks) == 1 else []
+
+    monkeypatch.setattr(quicklayout, "check", check)
+    monkeypatch.setattr(
+        quicklayout, "plan_figure", lambda p, **kw: setattr(p, "patches", list(panel.base))
+    )
+    misses = {}
+    assert not _inner_pass(panel, misses)
+    assert not misses and not panel.patches
+    assert _inner_pass(panel, misses)
+    assert len(checks) == 2 and panel.patches == panel.base
 
 
 def test_inner_measurement_can_request_more_room_without_changing_the_valid_frame(monkeypatch):
@@ -1245,8 +1626,23 @@ def test_inner_measurement_can_request_more_room_without_changing_the_valid_fram
     assert "edge_clearance_mm" not in quicklayout._panel_input("p1", panel)
 
 
-def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, monkeypatch):
+@pytest.mark.parametrize(("opposed", "existing"), [(False, False), (True, False), (True, True)])
+def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(
+    licensed, monkeypatch, opposed, existing
+):
     p = _already_arranged()
+    if opposed:
+        # 下排重点在左，上排重点在右。上排的参照图需要更宽才能读清刻度。
+        levels = dict(axes_0=1, axes_1=5, axes_2=5, axes_3=1)
+        elements = p.manifest["elements"]
+        for i, e in enumerate(elements[1:]):
+            e["bbox"][3] = 0.3
+            elements.append({**e, "gid": f"axes_{i + 2}", "bbox": [0.12 + i * 0.5, 0.6, 0.3, 0.3]})
+        monkeypatch.setattr(
+            quicklayout.layoutdemand,
+            "measure",
+            lambda *_: quicklayout.layoutdemand.Demand(axes=levels),
+        )
     labels = ("axes_0.xticklabels_1", "axes_0.xticklabels_2")
     for i, gid in enumerate(labels):
         p.manifest["elements"].append(
@@ -1254,11 +1650,11 @@ def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, 
         )
     seen = []
     overlap = {(quicklayout.interference.CHECK_TEXT_OVERLAP, labels): 1.0}
-    monkeypatch.setattr(quicklayout, "_clashes", lambda _: overlap if seen else {})
+    monkeypatch.setattr(quicklayout, "_clashes", lambda _: overlap if existing or seen else {})
 
     def solver(payload):
         seen.append(payload)
-        if len(seen) > 1:
+        if existing or len(seen) > 1:
             return {"ops": [], "error": "page_too_small"}
         ops = [{"op": "figure.size", "ref": "f", "w": 90, "h": 178}]
         for ax in payload["axes"]:
@@ -1277,9 +1673,14 @@ def test_plain_grid_reports_minimum_width_after_measured_tick_overlap(licensed, 
             solver=solver,
             fix_spec=False,
         )
-    assert "min_width_mm" not in seen[0]["axes"][0]
-    assert seen[1]["axes"][0]["min_width_mm"] > 27
-    assert "min_width_mm" not in seen[1]["axes"][1]
+    assert len(seen) == (1 if existing else 2)
+    if not existing:
+        assert "min_width_mm" not in seen[0]["axes"][0]
+        if opposed:
+            assert [ax["col_class"] for ax in seen[0]["axes"]] == [1, 1, 0, 0]
+    assert seen[-1]["axes"][0]["min_width_mm"] > 27
+    assert all("min_width_mm" not in ax for ax in seen[-1]["axes"][1:])
+    assert len({ax["col_class"] for ax in seen[-1]["axes"]}) == 1
 
 
 @pytest.mark.parametrize("delta,expected", [(0.0, 2), (0.002, 3)])
@@ -1342,6 +1743,75 @@ def test_outer_tick_feedback_is_measured_and_excludes_manual_grids(
         out = _plan([a, b], solver=solve)
         assert seen[0] is None and seen[1] == pytest.approx([0.0, 49.0])
         assert out["panels"][0]["box"][3] == 60
+
+
+@pytest.mark.parametrize("mode", ["fit", "manual", "keep", "no_clip", "declined"])
+def test_auto_reserves_space_only_for_alternating_clipped_tick_widths(licensed, mode):
+    # 第二档高度触发另一套刻度。右侧文字比前一档多占 1.7 mm，超出图框。
+    wider = 0.28 if mode == "no_clip" else 1.7
+    a, calls = _shrinking("a", lambda n, w: wider if n == 3 else 0.0)
+    b, _ = _shrinking("b", lambda n, w: 0.0)
+    reported = []
+
+    def solver(payload):
+        left, right = payload["panels"]
+        assert "edge_clearance_mm" not in right
+        reported.append(left.get("edge_clearance_mm"))
+        if mode == "declined" and reported[-1]:
+            return {"error": "page_too_small"}
+        return _stack_solver(54 if payload["round"] == 2 else 50)(payload)
+
+    out = _plan(
+        [a, b],
+        page={"w": 150, "h": 297, "margin": 0},
+        columns=1 if mode == "manual" else None,
+        canvas="keep" if mode == "keep" else "fit",
+        solver=solver,
+    )
+    assert out["ok"] and calls["patches"] == out["panels"][0]["patches"]
+    assert reported[:3] == [None] * 3
+    if mode in ("manual", "keep", "no_clip"):
+        assert not any(reported)
+    else:
+        assert reported[3] == pytest.approx([0, 0, 16.4, 0], abs=0.001)
+        if mode == "declined":
+            assert reported[4:] == [None]
+
+
+@pytest.mark.parametrize(
+    "mode", ["normal", "changed_width", "changed_axis", "equal", "slope", "nested"]
+)
+def test_alternating_edge_measurement_never_crosses_plot_or_column_changes(mode):
+    tracker = quicklayout._EdgeHistory()
+
+    def query(over, index):
+        p = _placed("p", list(A_BOX), [0.2, 0.1, 0.65, 0.7])
+        if mode == "changed_width" and index == 1:
+            p.size_mm[0] += 3
+        if mode == "equal":
+            p.equal_aspect = True
+        data = quicklayout._panel_input("p", p)
+        data["ink_bbox"][0] = (0.5 - over) / p.size_mm[0]
+        if mode == "changed_axis" and index == 1:
+            data["elements"][0]["ref"] = "e2"
+        if mode == "nested":
+            data["elements"].append(dict(data["elements"][0], ref="e2"))
+        return data
+
+    for i, over in enumerate([0, 1.0, 0.5 if mode == "slope" else 0]):
+        original = query(over, i)
+        adjusted = tracker.observe(original)
+        assert "edge_clearance_mm" not in original
+        if mode == "normal" and i == 2:
+            assert adjusted["edge_clearance_mm"] == pytest.approx([15.5, 0, 0, 0], abs=0.001)
+        else:
+            assert original == adjusted
+    if mode == "normal":
+        # 文字还在变宽时不能用较窄的旧值覆盖新测量。
+        assert tracker.observe(query(2.0, 3))["edge_clearance_mm"][0] >= 16.499
+        other = query(0, 4)
+        other["size_mm"][0] += 1
+        assert tracker.observe(other) == other
 
 
 @pytest.mark.parametrize(

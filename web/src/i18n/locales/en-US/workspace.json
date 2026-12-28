@@ -1294,6 +1294,7 @@
     "quickLayoutUnavailable": "The {{pro}} component is not responding. Please try again later.",
     "quickLayoutShowFigure": "Show figure",
     "quickLayoutRefit": "Resize canvas to fit",
+    "quickLayoutTryWidth": "Retry at {{width}} mm",
     "quickLayoutNoteColumns_one": "Arranged in {{count}} column to avoid overlapping content",
     "quickLayoutNoteColumns_other": "Arranged in {{count}} columns to avoid overlapping content",
     "quickLayoutNoteEqualAspect": "Figure {{label}} has equal-aspect axes, so its axes weren't aligned",
@@ -1311,8 +1312,11 @@
       "other": "other styles"
     },
     "quickLayoutPageTooSmall": "Not enough canvas space. Try a wider layout or fit the canvas to the content.",
+    "quickLayoutPageTooSmallFit": "The current canvas is too small. Try a wider layout.",
     "quickLayoutProOutdated": "Update {{pro}} first",
     "quickLayoutFigureObstacle": "Something didn't fit, so nothing was changed",
+    "quickLayoutNoteSmallPlot": "The plot area of “{{name}}” is rather small. Widen the canvas and lay out again.",
+    "quickLayoutNoteSmallPlotFull": "The plot area of “{{name}}” is rather small. Reduce the number of columns and lay out again.",
     "quickLayoutNoteHeight": "Figure height is {{height}} mm. The recommended maximum is {{limit}} mm. Try a different column width.",
     "quickLayoutNoteInFigure": "Arranged the panels inside this figure",
     "quickLayoutIntentGroup": "The figures to compare could not share a row or column, so they were arranged by position",
@@ -2534,6 +2538,7 @@
     "gapLabel": "Gap",
     "gap": "{{mm}} mm",
     "fixSpec": "Also fix text and lines to the spec",
+    "matchAxisText": "Match axis text sizes",
     "columnsLabel": "Arrangement",
     "columns": {
       "auto": "By current position",

@@ -649,7 +649,7 @@
     "understanding_connection_unavailable": "This model can’t be reached. Please try another one.",
     "trend_too_few_x": "Fewer than 3 distinct x values, so no trend can be drawn.",
     "paired_incomplete": "Paired data needs two conditions with one value per subject in each.",
-    "matrix_too_large": "The matrix is too large (at most 60 rows and 40 columns).",
+    "matrix_too_large": "The matrix is too large (at most 200 rows and 40 columns).",
     "composition_negative": "There are negative values, which can’t be drawn as parts of a whole.",
     "composition_total_not_positive": "At one position the parts don’t add up to a positive total.",
     "composition_too_many_parts": "Too many parts (at most 8).",

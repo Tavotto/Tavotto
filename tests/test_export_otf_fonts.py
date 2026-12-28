@@ -234,6 +234,26 @@ def test_without_the_export_boundary_fix_the_export_is_reported_failed(project, 
     assert manifest["checks"]["fonts_embedded"] == inspector.FAILED, manifest
 
 
+@pytest.mark.parametrize("scope", ["original", "canvas"])
+def test_archive_of_a_shown_only_figure_has_a_truetype_program(project, scope):
+    """只 `plt.show()` 的图没有原件，运行后自动存的那份就是导出成品：同样不许带错配的字体程序。"""
+    from test_export_svg import document, output, spec
+
+    client, root = project
+    (root / "plot.py").write_text(
+        SCRIPT.replace('fig.savefig("F.pdf")', "plt.show()"), encoding="utf-8"
+    )
+    probe = client.post("/api/registry/probe", json={"script": "plot.py"}).get_json()
+    source = probe["descriptors"][0]["asset_id"]
+    saved = client.put("/api/autosave/d_otf", json=document(source, [])).get_json()
+    ref = saved["figure_snapshots"]["panel"]
+    body, outputs = output(client, spec(source, scope=scope, formats=("pdf",), reference=ref))
+    assert outputs["pdf"]["status"] == "done", body
+    heads = _font_programs(Path(body["export_dir"]) / outputs["pdf"]["name"])
+    assert heads and b"OTTO" not in heads, heads
+    assert outputs["pdf"]["manifest"]["checks"]["fonts_embedded"] == inspector.VERIFIED, outputs
+
+
 def _write_back_edited(client, root: Path) -> Path:
     """写回（「更新原图」）：一次性 worker 现画 staging，替换用户图库里的 `F.pdf`。"""
     original = pikepdf.new()

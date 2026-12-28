@@ -5516,6 +5516,8 @@ export interface QuickLayoutRequest {
   label_pt: number
   /** 同时按规范修文字和线条（工具条小下拉里的开关） */
   fix_spec: boolean
+  /** 仅在多脚本排版并按规范修正时请求协调轴字号，缺省沿用逐图修正。 */
+  match_axis_text?: boolean
   /** 列数；null = 按各图现在大致的摆放位置认行列（互相压住时后端退回自动网格） */
   columns: number | null
   /** keep = 在当前页面 w×h 里排；fit = 页宽 = 目标期刊宽、页高跟着内容 */
@@ -5614,6 +5616,10 @@ export type QuickLayoutResponse =
       page: { w: number; h: number }
       /** 自动适应内容后仍超过建议页高时，给出建议值，单位 mm */
       height_advice_mm?: number
+      /** 主绘图区过小时，返回最短边实测值，单位 mm */
+      small_plot_mm?: number
+      /** 上面那个最小绘图区在哪张图里（`panels[].key`） */
+      small_plot_ref?: string
       /** 网格（拖分隔线重排用）；后端说不出 = null（图内排版没有网格） */
       grid: QuickLayoutGrid | null
       replay_required: boolean
@@ -5704,6 +5710,9 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
     (body.intent === undefined || (isRec(body.intent) && typeof body.intent.applied === 'boolean')) &&
     (body.height_advice_mm === undefined ||
       (typeof body.height_advice_mm === 'number' && Number.isFinite(body.height_advice_mm) && body.height_advice_mm > 0)) &&
+    (body.small_plot_mm === undefined ||
+      (typeof body.small_plot_mm === 'number' && Number.isFinite(body.small_plot_mm) && body.small_plot_mm > 0)) &&
+    (body.small_plot_ref === undefined || typeof body.small_plot_ref === 'string') &&
     isQuickLayoutGrid(body.grid) &&
     Array.isArray(body.panels) &&
     body.panels.every(
@@ -6483,6 +6492,8 @@ export interface VectorEditUnhandled {
   /** `too_many_steps`：没收下的步数与上限；`selection_too_large`：选中但没处理的对象数 */
   count?: number
   max?: number
+  /** `detail_missing`：没画出来的部件名 */
+  names?: string[]
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
   field?: string
   op?: unknown
@@ -8490,6 +8501,8 @@ export interface AiDataOverview {
   preview_rows: { line: number; cells: string[] }[]
   /** 附着在测量值上下、读表时去掉的汇总行（均值 / 标准误 / 样本量……）；行号不知道时为 0；没有就没有这一项 */
   stat_rows?: { name: string; line: number }[]
+  /** 预览是分类汇总时的原始表格尺寸 */
+  frequency?: { rows: number; columns: number; region?: string }
   /** 大表（流式读 + 缩减）；小表没有这一项 */
   large?: boolean
   truncated: boolean

@@ -403,6 +403,18 @@ class SeriesGroup:
         return list(self.artists)
 
 
+def annotation_fraction(t: Annotation, coords) -> bool:
+    """脚本可以直接把本轴或本图的分数变换交给 annotate。只认同一个对象。
+
+    轴范围是 0 到 1 时 transData 的数值可能与 transAxes 一样，缩放后就不一样了。
+    """
+    if isinstance(coords, str):
+        return coords in ("axes fraction", "figure fraction", "subfigure fraction")
+    return (t.axes is not None and coords is t.axes.transAxes) or (
+        t.figure is not None and coords is t.figure.transFigure
+    )
+
+
 def annotation_text_draggable(t) -> bool:
     """这段文字的 `pos_frac` 能不能**可靠地**落到写下的 figure 分数上。
 
@@ -417,11 +429,15 @@ def annotation_text_draggable(t) -> bool:
     """
     if not isinstance(t, Annotation):
         return True
-    if not _ann_coords_invertible(t.anncoords, text_end=True):
+    if not (
+        annotation_fraction(t, t.anncoords) or _ann_coords_invertible(t.anncoords, text_end=True)
+    ):
         return False
     coords = t.anncoords if isinstance(t.anncoords, tuple) else (t.anncoords,)
     if any(isinstance(c, str) and c.startswith("offset") for c in coords):
-        return _ann_coords_invertible(t.xycoords, text_end=False)
+        return annotation_fraction(t, t.xycoords) or _ann_coords_invertible(
+            t.xycoords, text_end=False
+        )
     return True
 
 
@@ -4375,6 +4391,26 @@ def _heal_zero_dashes(coll) -> None:
         coll.stale = True
 
 
+def _heal_zero_dash_strokes(fig) -> None:
+    """`_heal_zero_dashes` 的 Line2D / Patch 版：matplotlib ≤3.10 里，这两类线宽 0 + 虚线在
+    任何后端（含 Agg）画图都抛同一个 ValueError。
+
+    整图扫而不是挂在各个 setter 上：网格线（`tick_params`）、图例示意线、bbox / 箭头色块、组级键
+    落到的对象太多。只改缩放后的 `_dash_pattern`，`_unscaled_dash_pattern` 与 `get_linestyle()`
+    原样，线宽调回正数时 `set_linewidth` 自己重新缩放。`findobj` 不进 `Text` 的 bbox 与标注箭头，
+    所以单独取。"""
+    for artist in fig.findobj(lambda a: isinstance(a, (Line2D, Patch, Text))):
+        if isinstance(artist, Text):
+            strokes = (artist.get_bbox_patch(), getattr(artist, "arrow_patch", None))
+        else:
+            strokes = (artist,)
+        for stroke in strokes:
+            seq = getattr(stroke, "_dash_pattern", (0, None))[1]
+            if seq is not None and len(seq) and not any(x > 0 for x in seq):
+                stroke._dash_pattern = (0, None)  # noqa: SLF001
+                stroke.stale = True
+
+
 def _set_linestyle(a, v) -> None:
     """线型 setter，**两种输入都要吃**。
 
@@ -8196,5 +8232,9 @@ def _apply(state: FigState, patches: list[dict]) -> list[str]:
                     gid_by_artist.setdefault(id(a), g)
             gid = gid_by_artist.get(id(artist), "patch")
             warnings.append(f"应用失败 {gid}.size_frac: {error}")
+
+    # 只在改过线型 / 线宽时扫（放在最后：图例重建出来的示意线也要扫到）
+    if any("linestyle" in prop or prop.endswith("width") for _gid, prop in state.applied):
+        _heal_zero_dash_strokes(state.fig)
 
     return warnings

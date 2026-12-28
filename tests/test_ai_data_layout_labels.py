@@ -75,8 +75,10 @@ for t, p in zip(ticks, polys):
     model_err = max(model_err, abs(min(xs) - b.x0), abs(max(xs) - b.x1), abs(min(ys) - b.y0), abs(max(ys) - b.y1))
 inside_ticks = all(t.get_window_extent().x0 >= -1 and t.get_window_extent().x1 <= W + 1 and t.get_window_extent().y0 >= -1 and t.get_window_extent().y1 <= H + 1 for t in ticks)
 lab = ax.yaxis.label; lb = lab.get_window_extent()
+xb = ax.xaxis.label.get_window_extent()
 clear = min([(ax.bbox.y0 - t.get_window_extent().y1) * 72 / fig.dpi for t in ticks] or [99.0])
 print(json.dumps({
+    "xlabel_inside": bool(xb.x0 >= -1 and xb.y0 >= -1 and xb.x1 <= W + 1 and xb.y1 <= H + 1),
     "axes_h": ax.bbox.height, "ylabel_spacing": getattr(lab, "get_linespacing", lambda: lab._linespacing)(), "clear_pt": clear,
     "ylabel": lab.get_text(), "ylabel_size": lab.get_fontsize(), "ylabel_box": [lb.x0, lb.y0, lb.x1, lb.y1], "canvas": [W, H],
     "ticks": [t.get_text() for t in ticks], "rotation": sorted({t.get_rotation() for t in ticks}), "tick_size": sorted({t.get_fontsize() for t in ticks}),
@@ -326,6 +328,47 @@ def test_twelve_uneven_categories_never_overlap_in_any_comparison_chart(tmp_path
     assert checked >= (2 if lo_hi[0] >= 5 else 1)  # n ≥ 5 时 points_mean 与 box_points 都在
 
 
+def test_long_ranked_bar_labels_leave_room_for_the_axis_title(tmp_path):
+    """长名字转过后即使相互不碰，也要量底边和横轴标题。"""
+    names = [
+        "Coastal regions including offshore stations",
+        "High elevation mountain environments",
+        "Continental lowland monitoring stations (north)",
+        "Seasonally flooded grassland sites",
+        "Inland catchment reference observations",
+    ]
+    names = [f"{text} (station {i:04d})" for i, text in enumerate(names)]
+    rows = [[label, v] for label, v in zip(names, (52, 36, 24, 17, 8))]
+    scripts = _scripts(tmp_path, ["Sampling locations by region", "Count"], rows)
+    m = _measure(scripts["ranking_bar"], tmp_path)
+    assert m["inside_ticks"] and m["xlabel_inside"] and not m["clash"], m
+    assert [" ".join(name.split()) for name in m["ticks"]] == names
+    assert min(m["tick_size"]) >= 5.0
+    assert m["axes_h"] >= 0.44 * m["canvas"][1]
+
+
+@pytest.mark.filterwarnings("ignore:Tight layout not applied")
+def test_rotated_names_at_journal_floor_do_not_fall_off_the_canvas():
+    names = [f"Instrument measurements from the reference site {i}" for i in range(5)]
+    fig, ax = _fig(names, width=2.8, height=2.1, size=9)
+    import matplotlib.pyplot as plt
+
+    try:
+        ax.set_xlabel("Measurement location")
+        tpl.fit_fonts(fig, floor=8, max_width=2.8)
+        fig.draw_without_rendering()
+        labels = ax.get_xticklabels()
+        assert [" ".join(t.get_text().split()) for t in labels] == names
+        assert all(t.get_fontsize() >= 8 for t in labels)
+        assert fig.get_figwidth() <= 2.8
+        assert not tpl.ticks_touch(labels)
+        for t in [*labels, ax.xaxis.label]:
+            b = t.get_window_extent()
+            assert b.y0 >= 0 and b.x0 >= 0 and b.x1 <= fig.bbox.width
+    finally:
+        plt.close(fig)
+
+
 def test_twelve_uneven_categories_turn_and_keep_every_name(tmp_path):
     scripts = _scripts(
         tmp_path,
@@ -400,6 +443,92 @@ def _fig(names, width=3.4, height=2.4, size=9.0):
         ax.set_xticklabels(names)
         fig.tight_layout()
     return fig, ax
+
+
+@pytest.mark.parametrize("lines", [2, 3])
+def test_slanted_tick_spacing_uses_the_rendered_lines_and_leaves_anchors_alone(lines):
+    """字号乘行数能放下，但字体和行距让实际文字相交。正反例只改变刻度间距。"""
+    import math
+
+    pytest.importorskip("matplotlib")
+    import matplotlib.pyplot as plt
+
+    names = ["\n".join([group, "(n = 23)", "sample"][:lines]) for group in ("Light", "Shade")]
+    fig, ax = _fig(names, width=4.0, size=9.0)
+    try:
+        labels = ax.get_xticklabels()
+        for tick in labels:
+            tick.set_linespacing(1.6)
+        fig.draw_without_rendering()
+        flat = max(t.get_window_extent().height for t in labels)
+        nominal = lines * labels[0].get_fontsize() * fig.dpi / 72
+        assert flat > nominal
+        for tick in labels:
+            tick.set_rotation(45)
+            tick.set_rotation_mode("anchor")
+            tick.set_ha("right")
+            tick.set_va("top")
+        # 额外净空按单个字的高度计算，不随行数增大。
+        em = nominal / lines
+        for spacing, room, expected in (
+            ((nominal + flat) / 2, 0, True),
+            (flat + nominal, 0, False),
+            (flat + 0.25 * em, 0.5, True),
+            (flat + 0.75 * em, 0.5, False),
+        ):
+            step = spacing / math.sin(math.radians(45))
+            ax.set_xlim(-1, ax.bbox.width / step - 1)
+            fig.draw_without_rendering()
+            assert bool(tpl.ticks_touch(labels, room=room)) is expected
+            assert [t.get_text() for t in labels] == names
+            assert all(t.get_rotation() == 45 and t.get_va() == "top" for t in labels)
+    finally:
+        plt.close(fig)
+
+
+def test_seven_treatments_and_sample_counts_clear_one_another(tmp_path):
+    names = ["Control", "Baseline", "No drug", "5 µM AB", "20 µM AB", "5 µM CD", "20 µM CD"]
+    rows = [
+        [group, round((j * (i + 1)) % 12 / 5, 1)]
+        for i, group in enumerate(names)
+        for j in range(20 + i)
+    ]
+    scripts = _scripts(
+        tmp_path,
+        ["Treatment", "Growth"],
+        rows,
+        answers={"y": "Growth", "x": "none", "group": "Treatment"},
+    )
+    m = _measure(scripts["points_mean"], tmp_path)
+    assert m["model_err"] < 3.0 and m["inside_ticks"] and not m["clash"], m
+    assert {" ".join(t.split()) for t in m["ticks"]} == {
+        f"{group} (n = {20 + i})" for i, group in enumerate(names)
+    }
+    assert min(m["tick_size"]) >= 5.0
+
+
+def test_joining_sample_size_keeps_wrapped_names_when_they_still_fit():
+    """多行的长名字只需并入样本量。并成一长行会逼着刻度降到小号字。"""
+    pytest.importorskip("matplotlib")
+    import matplotlib.pyplot as plt
+
+    names = [f"Label {i} positive\nCells in field\nCentre\n(n = 4/7)" for i in range(6)]
+    fig, ax = _fig(names, width=5.35, height=3.6)
+    try:
+        ax.set_xlim(-0.5, len(names) - 0.5)
+        assert tpl.fit_category_ticks(fig)
+        fig.draw_without_rendering()
+        ticks = ax.get_xticklabels()
+        assert not tpl.ticks_touch(ticks)
+        assert [t.get_text().replace("\n", " ") for t in ticks] == [
+            name.replace("\n", " ") for name in names
+        ]
+        assert all(t.get_text().count("\n") >= 2 and t.get_fontsize() >= 8 for t in ticks)
+        assert all(
+            fig.bbox.contains(*point) for t in ticks for point in t.get_window_extent().get_points()
+        )
+    finally:
+        plt.close(fig)
 
 
 def test_n_line_is_merged_into_the_name_when_turning_alone_is_not_enough():

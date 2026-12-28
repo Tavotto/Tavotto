@@ -170,3 +170,32 @@ def test_split_cells_reach_the_forest_plot_and_the_script(project):
     assert out["items"][0]["title_code"] == "forest"
     done = commit(client, out["session"], out["items"][0]["id"]).get_json()
     assert done["data_check"] == "verified", done
+
+
+@pytest.mark.parametrize(
+    "other",
+    ["OR: 0.9 (0.8, 1.0)", "-0.40 (-0.06, -0.02)"],
+)
+def test_mixed_scales_and_inconsistent_bounds_do_not_turn_into_a_p_value_fit(project, other):
+    _m, client, figs, _s = project
+    data = figs / "data"
+    data.mkdir(exist_ok=True)
+    table = [row + [q] for row, q in zip(EFFECTS, ["P.FDR", 0.61, 0.03, 0.04])]
+    table.append(["Other", other, 0.05, 0.06])
+    path = book(data, table)
+    raw = path.read_bytes()
+    args = dict(table="t.xlsx", sheet="Raw", render="lazy", understand=False)
+    out = propose(client, **args).get_json()
+    assert out["kind"] == "nothing" and out["reasons"] == ["interval_source_conflict"], out
+    assert path.read_bytes() == raw and not out.get("items")
+    # 明确点名要对照校正前后的 P，才画这一对。
+    asked = propose(client, **args, answers={"x": "P", "y": "P.FDR"}).get_json()
+    assert asked["kind"] == "candidates" and asked["roles"]["y"] == ["P.FDR"], asked
+
+
+def test_valid_intervals_with_adjusted_p_still_recommend_forest(project):
+    _m, client, figs, _s = project
+    (figs / "data").mkdir(exist_ok=True)
+    book(figs / "data", [row + [q] for row, q in zip(EFFECTS, ["P adj", 0.61, 0.03, 0.04])])
+    out = propose(client, table="t.xlsx", sheet="Raw", render="lazy", understand=False).get_json()
+    assert out["items"][0]["title_code"] == "forest"
