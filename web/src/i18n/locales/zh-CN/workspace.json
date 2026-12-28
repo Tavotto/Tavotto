@@ -971,7 +971,7 @@
     "rulerUnitTitle": "标尺单位：毫米",
     "textPlaceholder": "输入文字",
     "emptyDataTitle": "从左侧选择一份数据，开始绘图",
-    "emptyDataFigures_other": "此文件夹中的 {{count}} 张图 ›",
+    "emptyDataFigures_other": "图与绘图脚本在「素材」中（{{count}}） ›",
     "emptyFromData": "用数据画一张",
     "welcomeTitle_other": "此文件夹包含 {{count}} 张图",
     "welcomeNote_other": "尚未生成的 {{count}} 张图将在后台绘制。",

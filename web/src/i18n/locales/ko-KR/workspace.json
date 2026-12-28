@@ -960,7 +960,7 @@
     "rulerUnitTitle": "눈금자 단위: 밀리미터",
     "textPlaceholder": "텍스트 입력",
     "emptyDataTitle": "왼쪽에서 데이터 파일을 선택하여 그림 만들기 시작",
-    "emptyDataFigures_other": "이 폴더의 그림 {{count}}개 ›",
+    "emptyDataFigures_other": "그림과 플로팅 스크립트는 ‘소재’에 있습니다({{count}}) ›",
     "emptyFromData": "데이터로 그림 만들기",
     "welcomeTitle_other": "이 폴더에 그림이 {{count}}개 있습니다",
     "welcomeNote_other": "아직 생성되지 않은 그림 {{count}}개는 백그라운드에서 그려집니다.",

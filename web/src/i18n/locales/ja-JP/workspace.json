@@ -960,7 +960,7 @@
     "rulerUnitTitle": "定規の単位：ミリメートル",
     "textPlaceholder": "テキストを入力",
     "emptyDataTitle": "左側でデータファイルを選ぶと、図を作成できます",
-    "emptyDataFigures_other": "このフォルダーの {{count}} 枚の図 ›",
+    "emptyDataFigures_other": "図と描画スクリプトは「素材」にあります（{{count}}） ›",
     "emptyFromData": "データから作図",
     "welcomeTitle_other": "このフォルダーには {{count}} 枚の図があります",
     "welcomeNote_other": "まだ生成されていない {{count}} 枚の図はバックグラウンドで描画されます。",

@@ -960,7 +960,7 @@
     "rulerUnitTitle": "尺標單位：公釐",
     "textPlaceholder": "輸入文字",
     "emptyDataTitle": "從左側選擇資料檔案，開始繪圖",
-    "emptyDataFigures_other": "此資料夾中的 {{count}} 張圖 ›",
+    "emptyDataFigures_other": "圖與繪圖指令稿在「素材」中（{{count}}） ›",
     "emptyFromData": "從資料製圖",
     "welcomeTitle_other": "此資料夾包含 {{count}} 張圖",
     "welcomeNote_other": "尚未產生的 {{count}} 張圖會在背景中繪製。",

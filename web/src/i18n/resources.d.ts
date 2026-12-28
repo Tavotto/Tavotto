@@ -10998,7 +10998,7 @@ export default interface Resources {
       "editAlone": "单独编辑",
       "editAloneItem": "单独编辑这张图",
       "editAloneTip": "在单图编辑中打开这张图，可调整图幅与导出留白（按住 {{alt}} 拖边）",
-      "emptyDataFigures_other": "此文件夹中的 {{count}} 张图 ›",
+      "emptyDataFigures_other": "图与绘图脚本在「素材」中（{{count}}） ›",
       "emptyDataTitle": "从左侧选择一份数据，开始绘图",
       "emptyFromData": "用数据画一张",
       "emptyHint": "从素材库选一张图放到画布上。",
