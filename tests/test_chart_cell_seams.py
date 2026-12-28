@@ -289,6 +289,21 @@ def test_the_hairline_follows_the_opacity_and_the_pen_in_force(hard_edges):
     assert "stroke: #ff0000" in painted() and "stroke-width: 2" in painted()
 
 
+@pytest.mark.parametrize(("linewidth", "stroked"), [(2, True), (0.12, False)])
+def test_translucent_tiles_keep_only_a_pen_wider_than_the_hairline(linewidth, stroked):
+    figure = Figure()
+    ax = figure.add_axes((0, 0, 1, 1))
+    tiles = ax.fill_between([0, 1], [1, 1], 0, color="#336699", linewidth=linewidth, alpha=0.5)
+    chartcells.seal_on_draw(tiles, 0.25, look="strip_seams", hard_edges=True)
+    out = io.BytesIO()
+    figure.savefig(out, format="svg")
+    svg = out.getvalue().decode()
+    group = svg[svg.index('id="FillBetweenPolyCollection') :].split("</g>")[0]
+    assert ("stroke: #336699" in group) == stroked
+    assert ("stroke-width: 2" in group) == stroked
+    assert list(tiles.get_linewidth()) == [linewidth]
+
+
 @pytest.mark.parametrize(
     ("name", "page", "target", "linewidth"),
     [

@@ -101,8 +101,9 @@ def opaque(artist):
 def seal_on_draw(artist, width, *, look, hard_edges):
     """贴着画的色块在落笔那一刻补缝，属性与存回里仍是工程原来的笔。
 
-    建图时的线宽或线色被改过，就照用户的画。半透明时一笔不描：相邻色块叠了细线
-    会印出深色条纹。``hard_edges`` 让 SVG 查看器别对色块抗锯齿，PDF 没有这个开关。
+    建图时的线宽或线色被改过，就照用户的画。半透明时不比补缝线粗的描边不画：
+    相邻色块叠了细线会印出深色条纹；更粗的是工程自己的描边，原样画。
+    ``hard_edges`` 让 SVG 查看器别对色块抗锯齿，PDF 没有这个开关。
     """
     draw = artist.draw
     built = list(artist.get_linewidth()), str(artist._original_edgecolor)
@@ -114,13 +115,13 @@ def seal_on_draw(artist, width, *, look, hard_edges):
             artist.touching = True
         pen = artist._linewidths, artist._original_edgecolor, artist._edgecolors
         if (list(pen[0]), str(pen[1])) == built:
+            # 没有线色时线宽不起作用（色条色段记着 1.0），当作没有描边。
+            stated = [0] if str(pen[1]) == "none" else pen[0]
             if opaque(artist):
-                # 没有线色时线宽不起作用（色条色段记着 1.0），只用补缝的宽度。
-                stated = [0] if str(pen[1]) == "none" else pen[0]
                 artist._linewidths = [max(w, width) for w in stated]
                 artist._original_edgecolor = artist._edgecolors = "face"
             else:
-                artist._linewidths = [0]
+                artist._linewidths = [w if w > width else 0 for w in stated]
         try:
             return draw(renderer)
         finally:
