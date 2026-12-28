@@ -83,6 +83,44 @@ fn roll_back(dir: &Path, work: &Path) -> std::io::Result<()> {
     std::fs::rename(work.join("swapping"), work.join("failed"))
 }
 
+/// 本次启动的参数里的一个，写成小安装程序 `/ARGS` 之后能原样交还给应用的样子（它装完照这串拉起应用）。
+/// 与正常更新同一套转义（tauri-plugin-updater 的 `escape_nsis_current_exe_arg`，它不对外）：
+/// 带 `/` 的也要加引号，否则 `tavotto://` 链接会被 NSIS 当成选项切开。
+#[cfg(any(windows, test))]
+fn escape_arg(arg: &str) -> String {
+    let quote = arg.is_empty() || arg.contains([' ', '\t', '/']);
+    let mut out = String::new();
+    let mut backslashes = 0;
+    for c in arg.chars() {
+        if c == '\\' {
+            backslashes += 1;
+        } else {
+            if c == '"' {
+                out.extend(std::iter::repeat_n('\\', backslashes + 1));
+            }
+            backslashes = 0;
+        }
+        out.push(c);
+    }
+    if quote {
+        out.extend(std::iter::repeat_n('\\', backslashes));
+        out = format!("\"{out}\"");
+    }
+    out
+}
+
+/// 接着装时小安装程序的命令行。`args` 是本次启动带的参数（`--open` 交接、激活链接），进程这就退出，
+/// 不交给它就丢了。就装在 `dir`，不靠注册表里记的位置；NSIS 要求 `/D=` 在最后、不带引号。
+#[cfg(any(windows, test))]
+fn resume_command_line(args: &[String], dir: &Path) -> Vec<String> {
+    ["/P", "/R", "/UPDATE", "/ARGS"]
+        .into_iter()
+        .map(String::from)
+        .chain(args.iter().map(|a| escape_arg(a)))
+        .chain([format!("/D={}", dir.display())])
+        .collect()
+}
+
 /// `main()` 最早期调用（建 Builder 之前）：上次换到一半就接着装，并退出本进程让它换主程序。
 /// 任何失败都只是照常启动，绝不拦死启动。
 #[cfg(not(windows))]
@@ -114,13 +152,16 @@ pub fn resume_if_interrupted() {
     // 从临时目录运行：它最后要删掉整个 `.tu`，删不掉正在运行的自己
     let exe =
         std::env::temp_dir().join(format!("Tavotto-update-{:016x}.exe", rand::random::<u64>()));
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
     let started = std::fs::copy(work.join(SETUP), &exe).and_then(|_| {
-        std::process::Command::new(&exe)
-            .args(["/P", "/R", "/UPDATE"])
-            // 就装在这个目录，不靠注册表里记的位置；NSIS 要求 /D= 在最后、不带引号
-            .raw_arg(format!("/D={}", dir.display()))
-            .env_remove(crate::app_update::NO_RELAUNCH_ENV)
-            .spawn()
+        let mut setup = std::process::Command::new(&exe);
+        for part in resume_command_line(&args, &dir) {
+            setup.raw_arg(part);
+        }
+        setup.env_remove(crate::app_update::NO_RELAUNCH_ENV).spawn()
     });
     match started {
         Ok(_) => std::process::exit(0),
@@ -187,6 +228,36 @@ mod tests {
         ] {
             assert_eq!(left_behind(&staged(files).1), want, "{files:?}");
         }
+    }
+
+    /// 期望值与 tauri-plugin-updater 自己的用例一致：两条更新路径交还的参数要一个样
+    #[test]
+    fn resuming_hands_the_launch_arguments_back_to_the_app() {
+        for (arg, want) in [
+            ("--flag", "--flag"),
+            ("--empty=", "--empty="),
+            ("some space", r#""some space""#),
+            (r#"--arg="wrapped""#, r#"--arg=\"wrapped\""#),
+            (r#"--arg="wrapped space""#, r#""--arg=\"wrapped space\"""#),
+            ("", r#""""#),
+            (r"D:\my fig\", r#""D:\my fig\\""#),
+        ] {
+            assert_eq!(escape_arg(arg), want, "{arg:?}");
+        }
+        let args = ["--open", r"D:\my fig", "tavotto://activate?code=X"].map(String::from);
+        assert_eq!(
+            resume_command_line(&args, Path::new("C:/Apps/Tavotto")),
+            [
+                "/P",
+                "/R",
+                "/UPDATE",
+                "/ARGS",
+                "--open",
+                r#""D:\my fig""#,
+                r#""tavotto://activate?code=X""#,
+                "/D=C:/Apps/Tavotto",
+            ]
+        );
     }
 
     #[test]
