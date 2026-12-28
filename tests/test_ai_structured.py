@@ -162,8 +162,9 @@ def test_socket_timeout_and_total_deadline_both_map_to_timeout():
 
 def test_the_deadline_is_shared_by_both_attempts():
     """第一次用掉大半总时限，第二次只拿到剩下的那点（不是重新给满）。不按墙钟判结局：第二次一直不回，
-    只有总时限能结束它；单次请求的超时是确定的「剩余」，慢 runner 上只会更小（#2085 合并组 macOS 抖红过）。"""
-    first_s, limit_s = 0.15, 0.2
+    只有总时限能结束它；单次请求的超时是确定的「剩余」，慢 runner 上只会更小（#2085 合并组 macOS 抖红过）。
+    总时限要留出整进程停顿的余量：0.2 s 时，同一分片连续两次在第一次发出之前就用完了（#3738，Linux 3.14）。"""
+    first_s, limit_s = 1.0, 1.5
 
     def slow_bad(body):
         time.sleep(first_s)

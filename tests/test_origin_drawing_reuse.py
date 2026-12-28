@@ -8,7 +8,7 @@ import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy
 from tavotto import app as m
-from tavotto.engine import chartprocess, chartwire, originsoftsave, pool
+from tavotto.engine import chartprocess, chartwire, originsave, originsoftsave, pool
 from test_chart_native_api import project as _native_project
 from test_origin_soft_save import FIXTURES, _render
 
@@ -172,7 +172,7 @@ def test_a_worker_that_breaks_down_before_the_search_loses_no_change(project, mo
             searching.append(True)
             super().__init__(*args, **kwargs)
 
-    def plan(*args, _plan=m._plan_origin_page):
+    def plan(*args, _plan=originsave._plan_origin_page):
         tries.append(True)
         return _plan(*args)
 
@@ -186,7 +186,7 @@ def test_a_worker_that_breaks_down_before_the_search_loses_no_change(project, mo
         return run(root, request, timeout=timeout)
 
     monkeypatch.setattr(originsoftsave, "Isolation", Isolation)
-    monkeypatch.setattr(m, "_plan_origin_page", plan)
+    monkeypatch.setattr(originsave, "_plan_origin_page", plan)
     monkeypatch.setattr(chartprocess, "run_request", unsteady)
     response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
     assert response.status_code == 201, response.get_json()

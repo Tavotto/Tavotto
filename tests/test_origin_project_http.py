@@ -26,6 +26,7 @@ from tavotto.engine import (
     chartprofile,
     opju,
     originchart,
+    originsave,
     originwrite,
     pool,
 )
@@ -710,11 +711,11 @@ def test_older_origin_panel_can_preview_native_axes_then_save_all_its_edits(
         else (Path(__file__).parent / "fixtures/origin" / (sample + ".opju")).read_bytes()
     )
     with monkeypatch.context() as mp:
-        original = m._origin_render
+        original = originsave.origin_render
         legacy = {option: False}
         if feature == "top_xlabel_layout":
             legacy["native_edge_lengths"] = False
-        mp.setattr(m, "_origin_render", lambda *a, **kw: original(*a, **{**kw, **legacy}))
+        mp.setattr(originsave, "origin_render", lambda *a, **kw: original(*a, **{**kw, **legacy}))
         if feature == "power_guides":
             legacy["log_tick_axes"] = {"x": {}, "y": {}}
         page = "&page=Graph1" if feature == "power_guides" else ""

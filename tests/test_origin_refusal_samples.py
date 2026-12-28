@@ -7,7 +7,7 @@ import pytest
 
 from support.origin_http import assert_saved_or_listed, read_origin_copy
 from tavotto import app as m
-from tavotto.engine import originchart, origintext, originwrite
+from tavotto.engine import originchart, originsave, origintext, originwrite
 from test_origin_annotations_http import _iris_with_note
 from test_origin_soft_save import (
     FIXTURES,
@@ -138,7 +138,9 @@ def _box_with_title(client, monkeypatch, native):
         mp.setattr(origintext, "edited", composed)
         # Planned and applied without the save's own comparison against the preview.
         with m.app.test_request_context():
-            plan = m._plan_origin_page(body, originchart.ProjectPages(raw))
+            plan = originsave._plan_origin_page(
+                m._origin_host(), body, originchart.ProjectPages(raw)
+            )
     combined = originwrite.ProjectEdits()
     combined.include(plan.edits)
     saved = combined.apply(raw)

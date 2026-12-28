@@ -22,7 +22,14 @@ from support.origin_http import (
     worksheet_tsv,
 )
 from tavotto import app as m
-from tavotto.engine import opju, originchart, origingroupstyle, originreplay, originwrite
+from tavotto.engine import (
+    opju,
+    originchart,
+    origingroupstyle,
+    originreplay,
+    originsave,
+    originwrite,
+)
 from test_chart_native_api import (
     NS,
     NUMBER,
@@ -321,7 +328,7 @@ def test_origin_indexed_stack_keeps_row_labels_heights_and_palette_on_native_sav
 ):
     client, _ = project
     source = (Path(__file__).parent / "fixtures/origin/originlab/gStackedCol.opju").read_bytes()
-    render = m._origin_render
+    render = originsave.origin_render
 
     def previous_reader(*args, **kwargs):
         parsed = render(*args, **kwargs)
@@ -330,7 +337,7 @@ def test_origin_indexed_stack_keeps_row_labels_heights_and_palette_on_native_sav
 
     with monkeypatch.context() as mp:
         if old_panel:
-            mp.setattr(m, "_origin_render", previous_reader)
+            mp.setattr(originsave, "origin_render", previous_reader)
         original = client.post("/api/assets/import?name=columns.opju", data=source).get_json()
     panel = original["imported_chart"]
     chart = panel["chart"]
@@ -688,7 +695,9 @@ def test_origin_dual_layer_patterned_stacks_reopen_shared_brush_and_independent_
     native = _render(client, chart, edits, file=file)
     if not archived_sparse_brush:
         # The HTTP round trip can sort the model before it reaches the worker.
-        scaffold = m._origin_render(source, None, "Graph1", fields={}, layout={})[-1]
+        scaffold = originsave.origin_render(
+            m._origin_host(), source, None, "Graph1", fields={}, layout={}
+        )[-1]
         bar = _element(scaffold, "axes_0.barseries_0")
         patterns = next(f["options"] for f in bar["editable"] if f["prop"] == "hatch")
         assert patterns.index("--") < patterns.index("---")
