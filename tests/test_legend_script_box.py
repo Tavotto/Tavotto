@@ -124,6 +124,18 @@ def test_group_size_survives_setting_a_spacing_to_its_script_value(start):
     assert _legend(hot, [size, _p(LEG, "borderpad", 0.4)])[T0] == before[T0]
 
 
+@pytest.mark.parametrize("entry", ["spacing", "attributes", "sizes"])
+def test_group_size_survives_hiding_and_restoring_an_entry(start, entry):
+    """隐藏过的项还挂着脚本盒自己的文字对象，放回脚本的盒时整组字号不能被还原掉。"""
+    size = _p(LEG, "fontsize", 5.0)  # sizes 这张图的 `_fontsize` 本来就是 5：只写逐条字号
+    hot = start(entry)
+    _legend(hot, [size])
+    _legend(hot, [size, _p(T0, "visible", False)])
+    restored = _legend(hot, [size])
+    assert [restored[f"{LEG}.texts_{j}"][1]["fontsize"] for j in range(3)] == [5.0] * 3
+    assert restored == _legend(start(entry), [size])
+
+
 def test_relayout_keeps_the_script_line_spacing(start):
     """改字号不改脚本设的行距：对照脚本自己用新字号建、行距相同的图例。"""
     edited = _legend(start("spacing"), [_p(LEG, "fontsize", 6)])

@@ -2267,6 +2267,12 @@ def rebuild_legend(leg: Legend, state: RebuildState) -> None:
     handles = [model.base_of(j) for j in shown]
     labels = [model.texts[j].get_text() for j in shown]
     old_texts = {j: model.texts[j] for j in shown}
+    if restored:
+        # 旧对象里可能就是脚本盒自己的 Text（隐藏过的项一直留着它），`put_back` 会把它还原成
+        # 脚本样子，整组广播的字号就丢了——先把此刻的样子另存一份
+        for j, t in old_texts.items():
+            old_texts[j] = Text()
+            _copy_text_look(old_texts[j], t)
     title = leg.get_title()
     title_text = title.get_text()
     title_fp = title.get_fontproperties().copy()

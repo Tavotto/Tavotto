@@ -121,6 +121,7 @@ order: 100
   样子，全新重放是脚本的样子，写回必被几何门拦成 409。`ScriptLegendBox` 在建条目模型时留住脚本的盒与文字原样，
   布局参数、顺序、显隐全回到脚本原样时 `rebuild_legend` 放回它（图表脚手架的图例自带行布局，仍走重建）。重建时行距与别的
   文字样子一起搬（`_copy_text_look`、标题同理），
+  放回之前先另存此刻的文字样子（隐藏过的项还挂着脚本盒自己的 Text，直接还原会丢整组广播的字号）。
   导出脚本的 `scriptadjust._legend_rebuild` 同步带上，两侧少一侧导出就判为部分完成。看护 `tests/test_legend_script_box.py` 与
   `tests/test_hatch_rc_context_writeback.py` 的图例重排用例。
 
