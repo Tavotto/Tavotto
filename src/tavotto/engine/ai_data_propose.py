@@ -1942,14 +1942,17 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
 
 
 def _sem_reading(res, profile, chosen, values, confirmed, hint, picks, rules, asked, ans, plain):
-    """名字有歧义的 SEM 列按另一种含义画的那一张：默认按测量值画时给「是标准误」；已经选了标准误时给回默认的。没有歧义 / 这种理解画不出来 = None。"""
+    """名字有歧义的 SEM 列按另一种含义画的那一张：默认按测量值画时给「是标准误」；按标准误画着时（点出来的或话里说的）给「按测量值画」。
+    没有歧义 / 这种理解画不出来 = None。"""
     picks = {k: v for k, v in picks.items() if k != "sem"}
     if plain is not None:
-        if asked.get("sem") != "error":
-            return None  # 那句话里说的，不是点出来的
         profile, values = plain
-        code, answers = "columns", {}
-        picks = {k: v for k, v in picks.items() if k not in _ROLE_KEYS} | {"sem": "measure"}
+        # 话里说了要误差线时，「换回」必须带上 `sem=measure`，不然那句话又把它认回去
+        said = recipe_mod.said_sem_error(hint)
+        code, answers = "columns", {"sem": "measure"} if said else {}
+        if asked.get("sem") == "error":
+            picks = {k: v for k, v in picks.items() if k not in _ROLE_KEYS}
+        picks = picks | {"sem": "measure"}
     else:
         found = recipe_mod.ambiguous_sem_columns(values)
         said = adf._mentioned(hint or "", values.columns)
@@ -2827,9 +2830,17 @@ def _propose(
             picks["group"] = file_group
         if "group_keep" in ans:
             _check_group_keep(ans, values)
-        if "sem" not in ans and recipe_mod.said_sem_error(hint):
-            ans["sem"] = picks["sem"] = "error"
-        if ans.get("sem") == "error" and recipe_mod.ambiguous_sem_columns(values):
+        # 话里说的只在给得出「按测量值画」那一张时照办（不是懒模式、合画、大表、带处理规则的给不出）；不是懒模式照旧问 `pick_sem`
+        said = (
+            "sem" not in ans
+            and auto
+            and merged is None
+            and not rules
+            and values.large is None
+            and recipe_mod.said_sem_error(hint)
+        )
+        if (said or ans.get("sem") == "error") and recipe_mod.ambiguous_sem_columns(values):
+            picks["sem"] = "error"
             plain_reading = (profile, values)
             profile = recipe_mod.profile_with_sem_errors(profile, chosen)
             values = recipe_mod.with_sem_errors(values)

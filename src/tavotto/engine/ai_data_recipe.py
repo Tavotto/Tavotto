@@ -131,8 +131,8 @@ DESIGNS = ("independent", "paired", "repeated")
 ERR_KINDS = ("sd", "sem", "ci95", "unknown")
 #: `adf.error_kind` 的种类 → `ERR_KINDS`（`ci` 在名字上不分 95%，这里按列名认作 `ci95`；`unknown` 原样）
 ERR_KIND_OF_NAME = {"sd": "sd", "sem": "sem", "ci": "ci95", "unknown": "unknown"}
-#: 分层表头里这两个叶子名是计数，不当作「旁边有 P 值列」的证据（样本量列本身由 `adf.is_sample_size` 认）
-SAMPLE_SIZE_NAMES = adf.SAMPLE_SIZE_NAMES
+#: 名字恰好是这些（不分大小写）、又有误差列「陪着」的数值列是样本量列：不当纵轴 / 横轴（`sample_size_columns`）
+SAMPLE_SIZE_NAMES = frozenset({"n", "count"})
 #: 带 `err`（误差线取自现成误差列）的配方只许这些图元，且都不带汇总：比较类只画点（一个类别一个点，抖动会让误差线对不上点），趋势类的点 / 线 / 阶梯线
 ERR_MARKS = {
     "comparison": frozenset({"points", "bar"}),
@@ -6169,12 +6169,24 @@ def profile_with_sem_errors(profile: adf.FolderProfile, entry: adf.TableEntry) -
     return replace(profile, tables=tuple(fixed if t is entry else t for t in profile.tables))
 
 
-_SEM_SAID_ERROR = re.compile(r"error ?bars?|standard errors?|误差|标准误", re.I)
-_SEM_SAID_NOT = re.compile(r"\b(?:no|not|without|don'?t|never)\b|不|无|别|没", re.I)
+#: 话里明说要误差线 / 标准误的写法。单说「误差」不算（「看看测量误差」「评估误差」）
+_SEM_TERM = r"(?:误差[棒线]|标准误)"
+_SEM_TERM_EN = r"(?:error[\s\-]*bars?|standard\s+errors?)"
+_SEM_SAID_ERROR = re.compile(rf"{_SEM_TERM}|\b{_SEM_TERM_EN}\b", re.I)
+#: 否定按词组认，不按单字：「不同」「不仅」「分别」里的字不算
+_SEM_SAID_NOT = re.compile(
+    rf"(?:不要|不用|不需要|无需|不必|不带|不加|不画|不显示|不含|不标|没有|去掉|去除|删掉|删除|取消"
+    rf"|别(?=画|加|带|要|放|显示|标)|无(?=误差|标准误))[^，。；,.;、]{{0,6}}?{_SEM_TERM}"
+    rf"|{_SEM_TERM}[^，。；,.;、]{{0,4}}?(?:不要|不用|去掉|删掉|不画|不加|不显示|不需要)"
+    rf"|(?:\bno\b|\bnot\b(?!\s+(?:only|just)\b)|\bwithout\b|\bdon['’]?t\b|\bnever\b|\bremove\b|\bomit\b|\bhide\b)"
+    rf"(?:\s+\w+){{0,3}}?\s+{_SEM_TERM_EN}"
+    rf"|{_SEM_TERM_EN}\s+(?:\w+\s+){{0,2}}?not\s+(?:needed|required|necessary)",
+    re.I,
+)
 
 
 def said_sem_error(hint: str | None) -> bool:
-    """那句话里说了要误差线 / 标准误。带否定词的说不准，不算。"""
+    """那句话里明说了要误差线 / 标准误，且没有否定。"""
     return bool(hint and _SEM_SAID_ERROR.search(hint) and not _SEM_SAID_NOT.search(hint))
 
 
@@ -6247,7 +6259,7 @@ def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
         elif len(measures) == 1:
             # 唯一的「测量列」若叫 n / count，多半是样本量、误差列修饰的是别的列（`group, value, sd, n` 里 `value` 被当横轴 / 标签时）：不猜
             only = measures[0]
-            out[e] = None if adf.is_sample_size(only) else only
+            out[e] = None if only.strip().lower() in SAMPLE_SIZE_NAMES else only
         else:
             means = [m for m in measures if adf._MEAN_WORDS & set(adf._name_tokens(m))]
             out[e] = means[0] if len(means) == 1 else None
@@ -6255,7 +6267,7 @@ def _owners(s: adf.DataSummary, skip: set[str]) -> dict[str, str | None]:
 
 
 def sample_size_columns(s: adf.DataSummary) -> list[str]:
-    """样本量列：`adf.is_sample_size` 认的数值列，**且表里有一个误差列明确配着另一列**（把它们也算进测量列池再配对）——已汇总的表
+    """样本量列：名字恰好是 `n` / `count`（不分大小写）的数值列，**且表里有一个误差列明确配着另一列**（把它们也算进测量列池再配对）——已汇总的表
     `group, mean, sd, n` 里的 `n` 是每个均值背后的样本数，不是测量值也不是横轴。`n` / `count` 自己就是某个误差列的配对对象（`group, count, sd`）、
     或配对有歧义（`group, value, sd, n`、`time, count, sd`）时它仍是普通数值列，规则不动它。分层表头里与误差列同组的样本量 / P 值 / 计数列
     （`_layer_companions`）也在内。"""
@@ -6263,7 +6275,8 @@ def sample_size_columns(s: adf.DataSummary) -> list[str]:
     cands = [
         c
         for c in s.columns
-        if (adf.is_sample_size(c) or conventions.count_or_p(c)) and numeric_like(s.per_column[c])
+        if (c.strip().lower() in SAMPLE_SIZE_NAMES or conventions.count_or_p(c))
+        and numeric_like(s.per_column[c])
     ]
     if cands and any(
         adf._MEAN_WORDS & set(adf._name_tokens(c)) and numeric_like(s.per_column[c])

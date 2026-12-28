@@ -187,6 +187,14 @@ describe("备选里按另一种理解画的那一张", () => {
     expect(lastAnswers() ?? {}).not.toHaveProperty("sem");
   });
 
+  it("话里认成误差的换回去：带上 `sem: measure`，不然那句话又认回去", async () => {
+    seed({ code: "columns", answers: { sem: "measure" } }, {}, { y: ["depth"] });
+    await mount(<DataDraft />);
+    expect(one("[data-candidate-reading]").textContent).toBe("恢复初始选列");
+    await click("c1");
+    expect(lastAnswers()).toMatchObject({ sem: "measure" });
+  });
+
   it("换回去的那张纵轴只有一列：直接写出那一列", async () => {
     seed({ code: "columns", answers: {} }, { wide: "groups" }, { y: ["Mut"] });
     await mount(<DataDraft />);

@@ -1941,9 +1941,12 @@ LC-09（三对应力／应变列）6 次 + 3 次一次没套上：模型把 stra
 
 `depth (nm)` 是 AFM 读数、`SEM depth (nm)` 是扫描电镜读数时，去掉 `SEM` 后两列同名，第二列被当成第一列的标准误，20 nm 画成 20 ± 22 nm；话里点名要画这两列也一样。数据核对只证明画的数等于表里的数，拦不住。
 
-1. **名字分不出来就不当误差**（`adf.ambiguous_sem`，判据只有这一处）：SEM 写在测量名前面或中间、旁边有同名的一列。写明是统计量的照旧认：SEM 在测量名后面（`depth SEM (nm)`、`conc_sem_mg_L`）、搭档写明是均值（`mean_response`、`sem_response`）、表里另有汇总表的证据。证据（`adf._summary_evidence`）只有两种：样本量列（`adf.is_sample_size`：`n` / `N` / 样本量 / 例数 / `number of …`，可带括注或 `=…`，`count` 不带括注才算）；没写是谁的、或写的是同一个量的误差列。别的量的误差列、别的量的 SEM 列不算。中文名比对时两侧一样地去掉均值词；`SEM 膜厚 (nm)` 旁边另有同一个量的「标准差」列时，误差棒画标准差。数值大小不作依据。
-2. **默认两列都按测量值画**，`SEM_depth` 不再像从前那样算误差列；第二张备选标「SEM 为标准误」（维护者 2026-12-28 选定）（`READINGS` 的 `sem_error`），点它带 `answers.sem = error` 重出，也换得回来。不是懒模式时先问（`pick_sem`）。
-3. **说明了就照办**：点名了这一列就画这一列；话里要误差线或标准误、又没有否定词时按标准误画。说明之后记进 `DataSummary.stated_errors`，与 `depth SEM` 走同一条路。
-4. **中文名**：`SEM 膜厚 (nm)` 原来只剩单位，会配给任何一列同单位的量；现在连汉字一起比。
+**范围只有「名字分不出来」这一种**（`adf.ambiguous_sem`，判据只有这一处）：SEM 写在测量名前面或中间、旁边有同名的一列、表里没有汇总表证据。其余的表走原来的路径；误差列配对、样本量列（`SAMPLE_SIZE_NAMES` / `sample_size_columns`）、汇总行名字都不因此改变。
 
-没有做：`SE` / `STD` / `CI` 写在前面的照旧；`Value` 旁边单独的 `SEM` 仍不认作误差。看护 `tests/test_ai_data_sem_instrument.py`、`tests/test_ai_data_error_columns.py`。
+1. 写明是统计量的照旧认：SEM 在测量名后面（`depth SEM (nm)`、`conc_sem_mg_L`）、搭档写明是均值（`mean_response`、`sem_response`）。数值大小不作依据。
+2. **汇总表证据**（`adf._summary_evidence`，只给上面这个判断用）：样本量列（`n` / `N` / 样本量 / 例数 / `number of …` / `sample size`，可带 `=…` 或括注；括注是单位的不算，`N (%)`、`Sample size (nm)` 是测量值；`count` 带括注不算）；没写是谁的或写的是同一个量的误差列；别的量的误差列、且那个量在表里有自己的测量列。孤零零的 `Temperature SD` 不算。
+3. 歧义时**默认两列都按测量值画**，第二张备选是「SEM 为标准误」（`READINGS` 的 `sem_error`），点它带 `answers.sem = error` 重出，也换得回来。不是懒模式时先问（`pick_sem`）。
+4. **说明了就照办**：点名了这一列就画这一列；话里明说误差棒 / 误差线 / 标准误 / error bar(s) / standard error 且没有否定时按标准误画，并给一张按测量值画的换回（带 `answers.sem = measure`）。单说「误差」不算；否定按词组认，「不同」「不仅」不算。不是懒模式（照旧问 `pick_sem`）、合画、大表、带处理规则时给不出换回那张，话里说的不照办。说明之后记进 `DataSummary.stated_errors`，与 `depth SEM` 走同一条路。
+5. **中文名**：`SEM 膜厚 (nm)` 只剩单位记号可比，唯一的搭档是另一个量（`宽度 (nm)`）时不配。
+
+没有做：`SE` / `STD` / `CI` 写在前面的照旧；`Value` 旁边单独的 `SEM` 仍不认作误差；中文误差列配对的其余不足留到下一版；有汇总表证据、默认画误差棒的表不另给按测量值画的备选。看护 `tests/test_ai_data_sem_instrument.py`、`tests/test_ai_data_error_columns.py`。

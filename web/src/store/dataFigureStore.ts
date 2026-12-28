@@ -1689,7 +1689,7 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       }
       reask((a) => {
         const { wide: _w, x: _x, y: _y, group: _g, axes: _a, sem: _s, ...rest } = a
-        return rest
+        return { ...rest, ...reading.answers }
       })
     },
 

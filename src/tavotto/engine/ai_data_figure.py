@@ -2484,20 +2484,11 @@ def _outside_merges(rows, row_numbers, merges) -> tuple[int, ...]:
 _STAT_CENTRE = re.compile(
     r"(?:geometric\s+)?(?:mean|average|avg|median)|平均值?|均值|均数|平均数|中位数", re.I
 )
-#: 名字恰好是这些（不分大小写）的列是样本量（`ai_data_recipe.SAMPLE_SIZE_NAMES` 就是这一个对象）
-SAMPLE_SIZE_NAMES = frozenset({"n", "count"})
-#: 样本量那一列的全部写法。汇总行（`_STAT_OTHER`）与样本量列（`is_sample_size`）同读这一份
-_STAT_SIZE = (
-    "|".join(sorted(SAMPLE_SIZE_NAMES))
-    + r"|(?:number|no\.?|#)\s+of\s+(?:values|samples|cells|animals)|sample\s*size|样本量|例数"
-)
-_SAMPLE_SIZE_NAME = re.compile(_STAT_SIZE, re.I)
 _STAT_OTHER = re.compile(
-    _STAT_SIZE
-    + r"|s\.?d\.?|s\.?e\.?m?\.?|std\.?(?:ev\.?)?|std\.?\s*(?:deviation|dev\.?|error(?:\s+of\s+(?:the\s+)?mean)?)"
-    r"|standard\s+(?:deviation|error(?:\s+of\s+(?:the\s+)?mean)?)|variance"
+    r"n|s\.?d\.?|s\.?e\.?m?\.?|std\.?(?:ev\.?)?|std\.?\s*(?:deviation|dev\.?|error(?:\s+of\s+(?:the\s+)?mean)?)"
+    r"|standard\s+(?:deviation|error(?:\s+of\s+(?:the\s+)?mean)?)|variance|(?:number|no\.?|#)\s+of\s+(?:values|samples|cells|animals)|count"
     r"|(?:lower|upper)\s+95%\s+ci(?:\s+of\s+(?:the\s+)?mean)?|95%\s+ci|min(?:imum)?|max(?:imum)?|range|(?:25|75)%\s+percentile"
-    r"|coefficient\s+of\s+variation|cv|标准差|标准误差?|最小值|最大值",
+    r"|coefficient\s+of\s+variation|cv|标准差|标准误差?|样本量|例数|最小值|最大值",
     re.I,
 )
 #: 汇总行最多几行；去掉之后至少还要剩几行观测
@@ -7756,38 +7747,78 @@ def _without_mean(words: list[str]) -> list[str]:
     return [w for w in words if w not in _MEAN_WORDS] or words
 
 
-def is_sample_size(name: str) -> bool:
-    """这一列是不是样本量：`n` / `N` / `样本量` / `例数` / `number of cells`，后面可以带括注或 `=…`（`n (mice)`、`n=6`）。
-    `count` 只认不带括注的：`Count (cells)` 多半是测到的计数。"""
-    stem = re.split(r"[=(（\[【]", name, maxsplit=1)[0].strip()
-    if not _SAMPLE_SIZE_NAME.fullmatch(stem):
+#: 样本量列的写法。只给 `_summary_evidence` 用：别处认样本量仍按 `ai_data_recipe.sample_size_columns`
+_EVIDENCE_SIZE = re.compile(
+    r"n|count|(?:number|no\.?|#)\s+of\s+(?:values|samples|cells|animals)|sample\s*size|样本量|例数",
+    re.I,
+)
+
+
+def _sample_size_evidence(name: str) -> bool:
+    """这一列能否当「表里有样本量」的证据：`n` / `N` / `样本量` / `例数` / `number of cells`，可带 `=…` 或括注。
+    括注是单位的不算（`N (%)`、`N (wt%)`、`Sample size (nm)` 是测量值）；`count` 带括注的也不算。"""
+    m = re.fullmatch(r"([^(（\[【]*)(?:[(（\[【](.*)[)）\]】])?", name.split("=")[0].strip())
+    if not m or not _EVIDENCE_SIZE.fullmatch(stem := m[1].strip()):
         return False
-    return stem.lower() != "count" or stem == name.split("=")[0].strip()
-
-
-def _summary_evidence(name: str, rest: list[str]) -> bool:
-    """另一列 `name` 能否说明「这是统计汇总表，所以 `rest` 那个量旁边的 SEM 是标准误」。`rest` = 那一列去掉 `sem` 与均值词后的词（不含单位括注）。
-
-    证据只有两种：样本量列；误差列，且**没写是谁的**（`SD`、`标准差`、`95% CI`）或写的就是同一个量（`SD depth`、`膜厚标准差`）。
-    别的量的误差列（`Temperature SD` 旁边的 `SEM depth` / `depth`）说明不了什么，不算。名字里带 `sem` 的列也不算
-    （`depth SEM` 已经是 depth 的标准误，`SEM depth` 反而更像扫描电镜），中文「标准误」照算。写成 `Se` 的是硒。"""
-    if is_sample_size(name):
+    note = (m[2] or "").strip()
+    if not note:
         return True
-    text = _drop_unit_suffix(name).strip()
-    if text == "Se":
+    unit = (
+        "%" in note
+        or "/" in note
+        or note in _UNIT_TOKENS_EXTRA
+        or _declared_error_unit(f"x ({note})")
+    )
+    return not unit and stem.lower() != "count"
+
+
+def _summary_evidence(name: str, rest: list[str], others: list[str]) -> bool:
+    """另一列 `name` 能否说明「这是统计汇总表，所以 `rest` 那个量旁边的 SEM 是标准误」。`rest` = 那一列去掉 `sem` 与均值词后的词
+    （不含单位括注），`others` = 表里除 SEM 那一列之外的列。
+
+    证据只有三种：样本量列；误差列**没写是谁的**（`SD`、`标准差`、`95% CI`）或写的就是同一个量（`SD depth`、`膜厚标准差`）；
+    别的量的误差列、且那个量在表里有自己的测量列（`width SD` 有 `width`、`宽度标准差` 有 `宽度`）。
+    孤零零的 `Temperature SD` 不算。`depth SEM` 只在它是别的量的标准误时算（同一个量的 `depth SEM` 说明 `SEM depth` 更像
+    扫描电镜），单写的 `SEM` 与 `SEM width` 这类前置写法不算。写成 `Se` 的是硒。"""
+    if _sample_size_evidence(name):
+        return True
+    quantity = _error_quantity(name)
+    if quantity is None:
         return False
+    if (not quantity or quantity == rest) and "sem" not in _measure_words(name):
+        return True
+    return quantity != rest and any(_is_measurement_of(other, quantity) for other in others)
+
+
+def _error_quantity(name: str) -> list[str] | None:
+    """误差列写的是哪个量：去掉误差词、均值词与单位括注后剩下的词（中文留着），`[]` = 没写是谁的；
+    不是误差列、或 `SEM` 写在测量名前面（它自己就分不清）= None。"""
+    text = _drop_unit_suffix(name).strip()
+    if text == "Se" or _sem_before_measure(name):
+        return None
     said = False
     for word, _kind in _ERROR_CJK:
         if word in text:
             text, said = text.replace(word, " "), True
     words = _measure_words(text.replace("的", " "))
-    if "sem" in words or not (said or any(w in _ERROR_WORDS for w in words)):
-        return False
+    if not (said or any(w in _ERROR_WORDS for w in words)):
+        return None
     skip = {*_ERROR_WORDS, *_MEAN_WORDS, "of", "the"}
     if "ci" in words or "ci95" in words or "置信区间" in name:
         skip |= {"lower", "upper", "low", "high"}
-    core = [w for w in words if w not in skip and not w.isdigit()]
-    return not core or core == rest
+    return [w for w in words if w not in skip and not w.isdigit()]
+
+
+def _is_measurement_of(name: str, quantity: list[str]) -> bool:
+    """`name` 是不是 `quantity` 这个量的测量列：样本量、误差列、带 `sem` 的列都不算。"""
+    if not quantity or _sample_size_evidence(name):
+        return False
+    if any(word in name for word, _kind in _ERROR_CJK):
+        return False
+    words = _measure_words(_drop_unit_suffix(name))
+    if any(w in _ERROR_WORDS for w in words):
+        return False
+    return [w for w in words if w not in _MEAN_WORDS] == quantity
 
 
 def ambiguous_sem(name: str, others: list[str]) -> str | None:
@@ -7803,7 +7834,7 @@ def ambiguous_sem(name: str, others: list[str]) -> str | None:
     plain = [t for t in _measure_words(_drop_unit_suffix(name)) if t != "sem"]
     mates = []
     for other in others:
-        if _summary_evidence(other, plain):
+        if _summary_evidence(other, plain, others):
             return None
         tokens = _measure_words(other)
         core = _without_mean(tokens)
@@ -7833,20 +7864,6 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
         return "sem", reported
     if ambiguous_sem(name, others) is not None:
         return None, []
-    if re.search(r"(?<![A-Za-z])SEM[\s_\-]*[\u4e00-\u9fff]", name) and not any(
-        w in name for w, _k in _ERROR_CJK
-    ):
-        # `SEM 膜厚 (nm)`：只有写明是均值的同名列才配得上，不能凭单位相同配给别的量
-        core = _without_mean([t for t in _measure_words(name) if t != "sem"])
-        mates = [o for o in others if o != name and _without_mean(_measure_words(o)) == core]
-        # 旁边另有同一个量的「标准差」列时让给它：两个都算搭档 = 这一列认不准主，误差棒画标准差
-        rest = [t for t in _name_tokens(name) if t != "sem"]
-        sds = [
-            o
-            for o in others
-            if "标准差" in o and _name_tokens(o) == rest and (rest or _cjk_error_core(o))
-        ]
-        return ("sem", mates + sds) if mates else (None, [])
     kind: str | None = None
     for word, k in _ERROR_CJK:
         if word in name:
@@ -7885,7 +7902,22 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
         word_kind, partners = _stem_error(name, tokens, others)
     if kind is None and not partners:
         kind, partners = _layer_error(name, others)
+    if len(partners) == 1 and _other_chinese_quantity(name, partners[0]):
+        return None, []
     return (kind or word_kind), partners
+
+
+def _other_chinese_quantity(name: str, partner: str) -> bool:
+    """`SEM 膜厚 (nm)` 只剩 `sem` 与单位记号可比，会凭单位相同配给 `宽度 (nm)`。SEM 写在中文量名前面、唯一的搭档却是另一个量时为真。"""
+    if not re.search(r"(?<![A-Za-z])SEM[\s_\-]*[\u4e00-\u9fff]", name) or any(
+        w in name for w, _k in _ERROR_CJK
+    ):
+        return False
+    if any(w in partner for w, _k in _ERROR_CJK):
+        return False
+    mine = _without_mean([t for t in _measure_words(_drop_unit_suffix(name)) if t != "sem"])
+    theirs = _without_mean(_measure_words(_drop_unit_suffix(partner)))
+    return mine != theirs
 
 
 def _paired_errors(stem: str, word: str, others: list[str]) -> tuple[str | None, list[str]]:

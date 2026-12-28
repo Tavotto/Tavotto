@@ -194,7 +194,7 @@ export function CandidateStage({
   // 换回去的那一张：纵轴只有一列就写出它（与「第一列是结果」同一种说法），多列才说「恢复初始选列」
   const readingText = (it: Candidate) => {
     const ys = it.values?.y
-    const y = it.reading?.code === 'first_result' ? it.reading.answers.y : it.reading?.code === 'columns' && Array.isArray(ys) && ys.length === 1 ? String(ys[0]) : null
+    const y = it.reading?.code === 'first_result' ? it.reading.answers.y : it.reading?.code === 'columns' && !it.reading.answers.sem && Array.isArray(ys) && ys.length === 1 ? String(ys[0]) : null
     return y ? t('dataFigureV2.reading.first_result', { column: y }) : t(`dataFigureV2.reading.${it.reading!.code}`)
   }
   // 大表的候选带 `reduced`（整表行数 / 画出的点数）：安静的一小段灰字 + 悬停说明；没少画（小表 / kept ≥ rows）就没有

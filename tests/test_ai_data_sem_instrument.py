@@ -143,123 +143,132 @@ MEANS, SEMS = (30, 41, 52, 66, 71), (1.5, 2.1, 2.4, 3.2, 3.9)
 COUNTS, SDS = (6, 7, 8, 9, 6), (3.7, 5.6, 6.8, 9.6, 9.6)
 
 
-def summary(figs):
-    return adf.inspect_data_source(figs / "data" / "table.csv", v2=True)
+def ambiguous(header, at=1):
+    return adf.ambiguous_sem(header[at], [c for i, c in enumerate(header) if i != at])
 
 
 @pytest.mark.parametrize(
-    "header, extra",
+    "extra",
     [
-        # 两侧都带均值词
-        (("平均膜厚 (nm)", "SEM 平均膜厚 (nm)"), ()),
-        (("膜厚均值", "SEM 膜厚均值"), ()),
-        (("mean_depth", "SEM_mean_depth"), ()),
-        # 样本量列说明这是汇总表
-        (("depth", "SEM depth", "n (count)"), (COUNTS,)),
-        (("depth", "SEM depth", "n=6"), (COUNTS,)),
-        (("depth", "SEM depth", "N"), (COUNTS,)),
-        (("depth", "SEM depth", "Sample size"), (COUNTS,)),
-        (("膜厚 (nm)", "SEM 膜厚 (nm)", "样本量"), (COUNTS,)),
-        (("膜厚 (nm)", "SEM 膜厚 (nm)", "例数"), (COUNTS,)),
-        # 没写是谁的置信区间
-        (("膜厚", "SEM 膜厚", "95%置信区间"), (SDS,)),
+        "n",
+        "n (mice)",
+        "n (count)",
+        "n=6",
+        "N",
+        "number of cells",
+        "Sample size",
+        "样本量",
+        "例数（只）",
+        "SD",
+        "标准差",
+        "95% CI",
+        "SD depth",
+        "Count",
     ],
 )
-def test_summary_tables_keep_their_error_bars(project, header, extra):
-    _, client, figs, _ = project
-    timed(figs, header, MEANS, SEMS, *extra)
-    out = ask(client, render="lazy")
-    mean, sem = header[:2]
-    top = recipes(out)[0]
-    assert (top.y, top.err, top.err_kind) == ((mean,), sem, "sem"), top
-    assert not any(i.get("reading", {}).get("code") == "sem_error" for i in out["items"])
-    assert not any(d["question_code"] == "pick_sem" for d in out.get("defaults", []))
-    done = commit(client, out["session"], out["items"][0]["id"]).get_json()
-    assert done["data_check"] == "verified", done
+def test_a_summary_table_is_not_ambiguous(extra):
+    assert ambiguous(("depth", "SEM depth", extra)) is None
 
 
 @pytest.mark.parametrize(
-    "header",
+    "extra",
     [
-        # 表里还有另一个误差列：没写是谁的，或写的是同一个量
-        ("膜厚 (nm)", "SEM 膜厚 (nm)", "标准差"),
-        ("膜厚 (nm)", "SEM 膜厚 (nm)", "膜厚标准差 (nm)"),
-        ("膜厚", "SEM 膜厚", "标准误"),
-        ("depth", "SEM depth", "95% CI"),
-        ("depth", "SEM depth", "STD"),
-        ("depth", "SEM depth", "SD depth"),
-        ("depth", "SEM depth", "SD"),
+        "N (%)",
+        "N (wt%)",
+        "N (at.%)",
+        "Sample size (nm)",
+        "Sample size (µm)",
+        "Count (cells)",
+        "Temperature SD",
+        "refractive index",
     ],
 )
-def test_another_error_column_means_sem_is_not_a_curve(project, header):
-    _, client, figs, _ = project
-    timed(figs, header, MEANS, SEMS, SDS)
-    out = ask(client, render="lazy")
-    mean, sem = header[:2]
-    assert all(sem not in r.y for r in recipes(out))
-    assert R.error_columns(summary(figs))[sem] == "sem"
-    assert not R.ambiguous_sem_columns(summary(figs))
-    assert not any(d["question_code"] == "pick_sem" for d in out.get("defaults", []))
+def test_a_measurement_is_not_summary_evidence(extra):
+    assert ambiguous(("depth", "SEM depth", extra)) == "depth"
+
+
+def test_another_quantity_counts_only_with_its_own_readings():
+    assert ambiguous(("depth", "SEM depth", "width SD", "width")) is None
+    assert ambiguous(("膜厚", "SEM 膜厚", "宽度标准差", "宽度")) is None
+    assert ambiguous(("depth", "SEM depth", "width SD", "SEM width")) == "depth"
 
 
 @pytest.mark.parametrize(
     "header",
     [
-        ("膜厚 (nm)", "SEM 膜厚 (nm)", "标准差 (nm)"),
-        ("膜厚 (nm)", "SEM 膜厚 (nm)", "膜厚标准差 (nm)"),
+        ("number of cells", "SD"),
+        ("N (%)", "SD"),
+        ("Sample size (µm)", "SD"),
+        ("例数", "SD"),
     ],
 )
-def test_a_standard_deviation_column_keeps_its_error_bars(project, header):
+def test_tables_without_a_sem_column_keep_their_error_bars(project, header):
     _, client, figs, _ = project
-    timed(figs, header, MEANS, SEMS, SDS)
-    out = ask(client, render="lazy")
-    mean, _sem, sd = header
-    top = recipes(out)[0]
-    assert (top.y, top.err, top.err_kind) == ((mean,), sd, "sd"), top
-    done = commit(client, out["session"], out["items"][0]["id"]).get_json()
-    assert done["data_check"] == "verified", done
+    rows = [["Group", *header]] + [[g, v, e] for g, v, e in zip("ABCDE", MEANS, SEMS)]
+    put(figs, "data/table.csv", rows)
+    top = recipes(ask(client, render="lazy"))[0]
+    assert (top.x, top.y, top.err) == ("Group", (header[0],), "SD"), top
+
+
+def test_chinese_sem_is_never_paired_with_another_quantity_by_unit(project):
+    _, client, figs, _ = project
+    timed(figs, ("宽度 (nm)", "SEM 膜厚 (nm)"), MEANS, SEMS)
+    top = recipes(ask(client, render="lazy"))[0]
+    assert top.err is None, top
+    assert adf.error_match("SEM 膜厚 (nm)", ["宽度 (nm)"]) == (None, [])
+    assert adf.error_match("SEM 膜厚 (nm)", ["膜厚 (nm)", "n"])[1] == ["膜厚 (nm)"]
+
+
+def test_chinese_means_with_the_mean_word_on_both_sides_keep_their_error(project):
+    _, client, figs, _ = project
+    timed(figs, ("平均膜厚 (nm)", "SEM 平均膜厚 (nm)"), MEANS, SEMS)
+    top = recipes(ask(client, render="lazy"))[0]
+    assert (top.y, top.err) == (("平均膜厚 (nm)",), "SEM 平均膜厚 (nm)"), top
 
 
 @pytest.mark.parametrize(
-    "header",
+    "hint, want",
     [
-        ("thickness (nm)", "SEM thickness (nm)"),
-        ("膜厚 (nm)", "SEM 膜厚 (nm)"),
-        ("size (nm)", "SEM size (nm)"),
+        ("看看测量误差", False),
+        ("评估误差", False),
+        ("不同时间的膜厚，带误差棒", True),
+        ("不仅要曲线还要误差棒", True),
+        ("分别给出误差棒", True),
+        ("不要加误差棒", False),
+        ("别画误差棒", False),
+        ("误差线不要", False),
+        ("无误差棒", False),
+        ("not only lines but error bars", True),
+        ("no error bars", False),
+        ("don't add error bars", False),
+        ("error bars not needed", False),
     ],
 )
-def test_microscope_pairs_switch_both_ways(project, header):
-    _, client, figs, _ = project
-    timed(figs, header, MEANS, SEMS)
-    plain, sem = header
-    first = ask(client, render="lazy")
-    top = recipes(first)[0]
-    assert (top.y, top.err) == ((plain, sem), None), top
-    offered = next(i for i in first["items"] if i.get("reading", {}).get("code") == "sem_error")
-    stated = ask(client, render="lazy", answers=offered["reading"]["answers"])
-    got = recipes(stated)[0]
-    assert (got.y, got.err) == ((plain,), sem), got
-    done = commit(client, stated["session"], stated["items"][0]["id"]).get_json()
-    assert done["data_check"] == "verified", done
-    assert any(i.get("reading", {}).get("code") == "columns" for i in stated["items"])
-    back = ask(client, render="lazy", answers={})
-    assert (recipes(back)[0].y, recipes(back)[0].err) == (top.y, None)
+def test_said_sem_error_needs_a_clear_phrase(hint, want):
+    assert R.said_sem_error(hint) is want
 
 
-@pytest.mark.parametrize(
-    "header",
-    [
-        # 别的量的误差列、别的量的 SEM 列、测到的计数说明不了这一对
-        ("depth", "SEM depth", "Temperature SD"),
-        ("膜厚", "SEM 膜厚", "温度标准差"),
-        ("depth", "SEM depth", "SEM width"),
-        ("depth", "SEM depth", "Count (cells)"),
-    ],
-)
-def test_statistics_of_another_quantity_are_not_evidence(project, header):
+def test_error_bars_from_words_can_be_switched_back(project):
     _, client, figs, _ = project
-    timed(figs, header, MEANS, SEMS, SDS)
-    out = ask(client, render="lazy")
-    top = recipes(out)[0]
-    assert header[1] in top.y and top.err is None, top
-    assert R.ambiguous_sem_columns(summary(figs)) == ((header[1], header[0]),)
+    table(figs)
+    hint = "depth over time with error bars"
+    out = ask(client, render="lazy", hint=hint)
+    assert recipes(out)[0].err == SEM
+    back = next(i for i in out["items"] if i.get("reading", {}).get("code") == "columns")
+    assert back["reading"]["answers"] == {"sem": "measure"}
+    measured = ask(client, render="lazy", hint=hint, answers=back["reading"]["answers"])
+    top = recipes(measured)[0]
+    assert top.err is None and top.y == (DEPTH, SEM), top
+    # 再点「SEM 为标准误」、再换回，不会卡在误差线上
+    again = next(i for i in measured["items"] if i.get("reading", {}).get("code") == "sem_error")
+    stated = ask(client, render="lazy", hint=hint, answers=again["reading"]["answers"])
+    back = next(i for i in stated["items"] if i.get("reading", {}).get("code") == "columns")
+    assert back["reading"]["answers"] == {"sem": "measure"}
+
+
+def test_outside_lazy_mode_words_do_not_replace_the_question(project):
+    """不是懒模式给不出换回那张：照旧问，两个答案都在问题里。"""
+    _, client, figs, _ = project
+    table(figs)
+    out = ask(client, hint="depth over time with error bars")
+    assert (out["kind"], out["question_code"]) == ("ask", "pick_sem")
