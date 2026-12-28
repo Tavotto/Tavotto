@@ -1357,6 +1357,7 @@
     "quickLayoutUnavailable": "O componente {{pro}} não está respondendo. Tente novamente mais tarde.",
     "quickLayoutShowFigure": "Mostrar figura",
     "quickLayoutRefit": "Ajustar prancheta ao conteúdo",
+    "quickLayoutTryWidth": "Tentar com {{width}} mm",
     "quickLayoutNoteColumns_one": "Organizado em {{count}} coluna para evitar sobreposições",
     "quickLayoutNoteColumns_many": "Organizado em {{count}} colunas para evitar sobreposições",
     "quickLayoutNoteColumns_other": "Organizado em {{count}} colunas para evitar sobreposições",
@@ -1375,8 +1376,11 @@
       "other": "outros estilos"
     },
     "quickLayoutPageTooSmall": "Espaço insuficiente. Tente um layout mais largo ou ajuste a tela ao conteúdo.",
+    "quickLayoutPageTooSmallFit": "Não há espaço suficiente na tela atual. Experimente um layout mais largo.",
     "quickLayoutProOutdated": "Atualize o {{pro}} primeiro",
     "quickLayoutFigureObstacle": "Algo não coube, por isso nada foi alterado",
+    "quickLayoutNoteSmallPlot": "A área de plotagem de “{{name}}” está um pouco pequena. Alargue a tela e refaça o layout.",
+    "quickLayoutNoteSmallPlotFull": "A área de plotagem de “{{name}}” está um pouco pequena. Reduza o número de colunas e refaça o layout.",
     "quickLayoutNoteHeight": "A figura tem {{height}} mm de altura. O máximo recomendado é {{limit}} mm. Tente outra largura de coluna.",
     "quickLayoutNoteInFigure": "Os subgráficos desta figura foram organizados",
     "quickLayoutIntentGroup": "Não foi possível colocar as figuras a comparar na mesma linha ou coluna, por isso elas foram organizadas por posição",
@@ -2584,6 +2588,7 @@
     "gapLabel": "Espaçamento",
     "gap": "{{mm}} mm",
     "fixSpec": "Ajustar também textos e linhas ao perfil",
+    "matchAxisText": "Harmonizar o tamanho do texto dos eixos",
     "columnsLabel": "Disposição",
     "columns": {
       "auto": "Pela posição atual",

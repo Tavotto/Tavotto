@@ -649,7 +649,7 @@
     "understanding_connection_unavailable": "该模型无法连接，请换一个尝试",
     "trend_too_few_x": "横轴取值不到 3 个，画不出趋势。",
     "paired_incomplete": "配对数据要有两个条件，每个个体在两个条件下各一个值。",
-    "matrix_too_large": "矩阵太大了（最多 60 行、40 列）。",
+    "matrix_too_large": "矩阵太大了（最多 200 行、40 列）。",
     "composition_negative": "占比图里有负数，不能画。",
     "composition_total_not_positive": "占比图里有一个位置各部分加起来不是正数。",
     "composition_too_many_parts": "占比图的部分过多，最多 8 个。",

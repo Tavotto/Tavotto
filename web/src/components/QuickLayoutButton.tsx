@@ -148,19 +148,35 @@ export function QuickLayoutButton({
           >
             {t('quickLayout.fixSpec')}
           </MenuCheckItem>
+          {prefs.fixSpec && <AxisTextOption checked={prefs.matchAxisText} onSelect={() => update({ ...prefs, matchAxisText: !prefs.matchAxisText })} />}
         </Menu>
       </span>
     </PremiumLock>
   )
 }
 
-// 只在菜单展开时计算可排的面板。图内排版时列数不适用（ADR 0199 §十二）。
-function ColumnOptions() {
-  const { t } = useTranslation('workspace')
+// 只在菜单展开时计算范围。图内排版不涉及外层列数和不同脚本的字号协调。
+function useFigureScope() {
   const doc = useDocumentStore((s) => s.doc)
   // 选中 ≥ 2 张图时只排选中的，选区改变也要重算。
   useSelectionStore((s) => s.ids)
-  const inFigure = inFigureScope(doc)
+  return inFigureScope(doc)
+}
+
+function AxisTextOption({ checked, onSelect }: { checked: boolean; onSelect: () => void }) {
+  const { t } = useTranslation('workspace')
+  const inFigure = useFigureScope()
+  if (inFigure) return null
+  return (
+    <MenuCheckItem checked={checked} onSelect={onSelect} data-quick-layout-match-axis-text>
+      {t('quickLayout.matchAxisText')}
+    </MenuCheckItem>
+  )
+}
+
+function ColumnOptions() {
+  const { t } = useTranslation('workspace')
+  const inFigure = useFigureScope()
   return QUICK_LAYOUT_COLUMNS.map((n) => (
     <MenuRadioItem
       key={n ?? 'auto'}

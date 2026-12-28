@@ -753,15 +753,15 @@
       },
       "points_err": {
         "title": "점 + 오차 막대",
-        "why": "표에 이미 그룹별 평균이 있으므로 그대로 그립니다."
+        "why": "데이터 점은 표의 값을 나타내며 오차 막대는 해당 열의 값을 사용합니다."
       },
       "line_err": {
         "title": "점 + 선 + 오차 막대",
-        "why": "표에 이미 위치별 평균이 있으므로 점을 순서대로 잇습니다."
+        "why": "표의 값을 선으로 연결하고 해당 열의 값으로 오차 막대를 표시합니다."
       },
       "bar_err": {
         "title": "막대 + 오차 막대",
-        "why": "표에 이미 그룹별 평균이 있으므로 막대 높이로 나타냅니다."
+        "why": "막대 높이는 표의 값을 나타내며 오차 막대는 해당 열의 값을 사용합니다."
       },
       "ranking_dots": {
         "title": "가로 순위 점 그래프",
@@ -795,7 +795,7 @@
       },
       "trend_facets": {
         "title": "위아래로 나눈 선 그래프",
-        "why": "열마다 단위나 척도가 다르므로 각각 별도의 그림과 y축을 사용하고 x축은 하나로 공유합니다."
+        "why": "그룹이나 지표별로 칸을 나누고 가로축 눈금을 통일해 추세를 쉽게 비교할 수 있습니다."
       },
       "stacked_bar": {
         "title": "누적 막대그래프",
@@ -951,6 +951,7 @@
     },
     "reason": {
       "no_usable_table": "이 폴더에는 그릴 수 있는 표가 없습니다.",
+      "interval_source_conflict": "각 행의 효과 추정치와 신뢰구간을 확인하세요. 종류가 다른 효과 추정치는 따로 그리세요.",
       "value_column_mixed": "값 열에 텍스트(예: “<0.1”)가 섞여 있습니다. 먼저 정리한 후 다시 시도하세요.",
       "table_not_found": "선택한 표를 찾을 수 없습니다.",
       "no_numeric_column": "이 표에는 숫자 열이 없습니다.",
@@ -995,6 +996,9 @@
     },
     "list": {
       "heading": "데이터",
+      "rawRecords": "원본 표 사용",
+      "countRecords": "레코드 집계",
+      "frequency": "원본 {{rows}}행 · {{columns}}열 · 가중치 없이 레코드 집계",
       "fileMeta": "{{rows}}행 · {{columns}}열",
       "statRow": "{{name}}({{line}}행)",
       "statRows_other": "요약 행 {{count}}개 제외됨",
@@ -1213,6 +1217,16 @@
         "unsure": "아직 잘 모름",
         "independent": "아니요, 서로 다른 대상입니다",
         "paired": "예, 같은 대상입니다"
+      },
+      "sketch": {
+        "design": {
+          "independent": "서로 다른 시료",
+          "repeated": "같은 시료"
+        },
+        "pairing": {
+          "independent": "서로 다른 대상",
+          "paired": "같은 대상"
+        }
       }
     },
     "aiChoice": {
@@ -1856,6 +1870,7 @@
       "unclearAssistant": "요청이 충분히 구체적이지 않아 변경하지 않았습니다",
       "log_limit_declined": "로그 축 하한을 그대로 두어 이 항목은 변경하지 않았습니다",
       "vector": {
+        "detail_missing_other": "다음 세부 {{count}}곳을 그리지 못했습니다: {{names}}",
         "bad_op": "이 항목의 형식이 올바르지 않아 변경하지 않았습니다",
         "no_reason": "지금은 이 항목을 완료할 수 없어 캔버스를 변경하지 않았습니다.",
         "unknown_object": "해당 객체를 찾을 수 없어 변경하지 않았습니다",

@@ -14,6 +14,7 @@ from pathlib import Path
 
 import pytest
 
+from support.fresh_module import fresh_copy
 from tavotto import app as m
 from tavotto.engine import telemetry
 
@@ -52,7 +53,6 @@ def test_no_consent_means_zero_network(monkeypatch):
 
 def test_import_time_makes_no_network_request(monkeypatch):
     """import 这个模块本身不许联网，也不许起线程。"""
-    import importlib
     import urllib.request
 
     monkeypatch.setattr(
@@ -60,7 +60,7 @@ def test_import_time_makes_no_network_request(monkeypatch):
         "open",
         lambda *a, **kw: (_ for _ in ()).throw(AssertionError("import 期间发起了网络请求")),
     )
-    importlib.reload(telemetry)
+    fresh_copy(telemetry, monkeypatch)
 
 
 # ---------------------------------------------------------------------------

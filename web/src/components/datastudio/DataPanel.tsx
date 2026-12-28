@@ -11,6 +11,7 @@ import { journalCatalogUi } from '@/lib/journalUi'
 import { currentProjectId } from '@/lib/session'
 import { previewOf } from '@/lib/dataFigureAdapter'
 import { confirmStateOf, ERROR_KINDS } from '@/lib/dataConfirm'
+import { ConfirmPicker } from './ConfirmPicker'
 import { dataFigureEpoch, overviewKeyOf, useDataFigureStore, type ConfirmKey, type RoleKey } from '@/store/dataFigureStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { useJournalCatalogStore } from '@/store/journalCatalogStore'
@@ -104,7 +105,10 @@ export function DataPanel() {
   if (!selected) return null
   const ov = overviews[overviewKeyOf(selected, headerRows)]?.data ?? null
   // 挑过一块：几块的清单在整张工作表那份概览里
-  const blocks = !group && selected.region ? overviews[overviewKeyOf(sheetRefOf(selected), headerRows)]?.data?.blocks : undefined
+  const sheet = !group && selected.region ? overviews[overviewKeyOf(sheetRefOf(selected), headerRows)]?.data : undefined
+  const blocks = sheet?.blocks
+  const original = ov?.frequency?.region
+  const fromSummary = selected.region && sheet?.frequency?.region === selected.region
   // 合画：概览只有第一份的，行列数不代表整组，不显示
   const rows = !group && ov?.status === 'ok' ? ov.rows : null
   const cols = !group && ov?.status === 'ok' ? ov.columns : null
@@ -200,7 +204,20 @@ export function DataPanel() {
         </h2>
         {rows != null && cols != null && (
           <p data-data-panel-meta className="text-sm text-ink-2 tabular-nums">
-            {t('dataFigureV2.list.fileMeta', { rows, columns: cols })}
+            {ov?.frequency
+              ? t('dataFigureV2.list.frequency', ov.frequency)
+              : t('dataFigureV2.list.fileMeta', { rows, columns: cols })}
+            {(original || fromSummary) && (
+              <button
+                data-data-toggle-frequency
+                type="button"
+                className={`${CAPSULE} ml-2`}
+                disabled={busy}
+                onClick={() => useDataFigureStore.getState().select(original ? { ...selected, region: original } : sheetRefOf(selected))}
+              >
+                {t(original ? 'dataFigureV2.list.rawRecords' : 'dataFigureV2.list.countRecords')}
+              </button>
+            )}
             {statRows.length > 0 && (
               <span
                 data-data-stat-rows
@@ -366,12 +383,39 @@ export function DataPanel() {
         </div>
       )}
       {(pendingError || pendingDesign) && (
-        <div data-data-confirm className="mt-3 flex flex-col gap-1">
+        <div data-data-confirm className="mt-3 flex flex-col gap-2">
           <p data-data-confirm-title className="flex h-6 items-center type-caption">
             {t('dataFigureV2.confirm.title')}
           </p>
-          {pendingError && confirmRow('error', ERROR_KINDS, errorNow!, false)}
-          {pendingDesign && confirmRow('design', designOptions, 'unsure', false)}
+          {pendingError && (
+            <div data-data-role="error">
+              <ConfirmPicker
+                topic="error"
+                label={t('dataFigureV2.confirm.error')}
+                now={errorNow}
+                nowLabel={errorNow && !(ERROR_KINDS as readonly string[]).includes(errorNow) ? optLabel(errorNow) : undefined}
+                disabled={busy}
+                options={ERROR_KINDS.map((k) => ({ value: k, label: optLabel(k), short: optLabel(k) }))}
+                onConfirm={confirm('error')}
+              />
+            </div>
+          )}
+          {pendingDesign && (
+            <div data-data-role="design">
+              <ConfirmPicker
+                topic={designTopic}
+                label={t(`dataFigureV2.confirm.${designTopic}`)}
+                now="unsure"
+                disabled={busy}
+                options={designOptions.map((v) => ({
+                  value: v,
+                  label: optLabel(v, 'design'),
+                  short: v === 'unsure' ? optLabel(v, 'design') : t(`dataFigureV2.confirm.sketch.${designTopic}.${v}`),
+                }))}
+                onConfirm={confirm('design')}
+              />
+            </div>
+          )}
         </div>
       )}
       {mixed && count > 0 && (

@@ -1207,6 +1207,7 @@
     "quickLayoutUnavailable": "{{pro}} 구성 요소가 응답하지 않습니다. 나중에 다시 시도하세요.",
     "quickLayoutShowFigure": "그림 보기",
     "quickLayoutRefit": "캔버스 크기 맞춤",
+    "quickLayoutTryWidth": "{{width}} mm로 다시 배치",
     "quickLayoutNoteColumns_other": "내용이 겹치지 않도록 {{count}}열로 배열함",
     "quickLayoutNoteEqualAspect": "그림 {{label}}의 서브플롯은 가로세로 비율이 같게 고정되어 있어 축을 정렬하지 않았습니다",
     "quickLayoutNoteSpecNotFixed": "그림 {{label}}의 일부 글꼴 크기가 아직 규정보다 작습니다. ‘문제’에서 확인하세요",
@@ -1223,8 +1224,11 @@
       "other": "기타 스타일"
     },
     "quickLayoutPageTooSmall": "공간이 부족합니다. 더 넓은 레이아웃을 사용하거나 내용에 맞게 캔버스를 조정하세요.",
+    "quickLayoutPageTooSmallFit": "현재 캔버스의 공간이 부족합니다. 더 넓은 레이아웃을 선택해 보세요.",
     "quickLayoutProOutdated": "먼저 {{pro}}를 업데이트하세요",
     "quickLayoutFigureObstacle": "일부 요소가 들어가지 않아 아무것도 변경하지 않았습니다",
+    "quickLayoutNoteSmallPlot": "‘{{name}}’의 그래프 영역이 다소 작습니다. 캔버스를 넓힌 뒤 다시 배치해 보세요.",
+    "quickLayoutNoteSmallPlotFull": "‘{{name}}’의 그래프 영역이 다소 작습니다. 열 수를 줄인 뒤 다시 배치해 보세요.",
     "quickLayoutNoteHeight": "그림 높이는 {{height}} mm입니다. 권장 최대 높이는 {{limit}} mm입니다. 단 너비를 조정해 보세요.",
     "quickLayoutNoteInFigure": "이 그림 안의 서브플롯을 배열했습니다",
     "quickLayoutIntentGroup": "비교할 그림을 같은 행이나 열에 배치할 수 없어 위치 순서대로 배열했습니다",
@@ -2382,6 +2386,7 @@
     "gapLabel": "간격",
     "gap": "{{mm}} mm",
     "fixSpec": "텍스트와 선도 규정에 맞게 수정",
+    "matchAxisText": "축 글자 크기 맞추기",
     "columnsLabel": "배열",
     "columns": {
       "auto": "현재 위치 기준",

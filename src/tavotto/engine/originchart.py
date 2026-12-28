@@ -6363,7 +6363,9 @@ def _read_layer(
             continue
         if typ == 201 and r[302:306] == bytes.fromhex("65004000"):
             limit = curve_locations[i][0] if i < len(curves) else stop
-            spec, frame, slot, ellipse = originrowgroups.scatter(raw, record[1], limit, ids, r)
+            spec, frame, slot, ellipse, pen = originrowgroups.scatter(raw, record[1], limit, ids, r)
+            pen_owner = owner if ellipse is None else owner + "_ellipses"
+            remember(pen_owner, "linewidth", frame, pen, "shared_packet_points")
             if ellipse is None:
                 remember(owner, "marker", record, 23, "shared_marker")
                 diagnostics.append("centroid_symbol")

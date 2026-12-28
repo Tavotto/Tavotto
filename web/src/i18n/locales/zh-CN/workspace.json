@@ -1218,6 +1218,7 @@
     "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
     "quickLayoutShowFigure": "查看该图",
     "quickLayoutRefit": "自动调整画布",
+    "quickLayoutTryWidth": "按 {{width}} mm 重排",
     "quickLayoutNoteColumns_other": "为避免内容重叠，已改为 {{count}} 列排版",
     "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
     "quickLayoutNoteSpecNotFixed": "图 {{label}} 还有几处字号没修到规范，可在「问题」里看",
@@ -1234,8 +1235,11 @@
       "other": "其他样式"
     },
     "quickLayoutPageTooSmall": "当前画布空间不足，请尝试更宽的版面或让画布随内容调整。",
+    "quickLayoutPageTooSmallFit": "当前画布空间不足，请尝试更宽的版面。",
     "quickLayoutProOutdated": "请先更新 {{pro}}",
     "quickLayoutFigureObstacle": "有元素放不下，未排版",
+    "quickLayoutNoteSmallPlot": "「{{name}}」的绘图区偏小，建议加宽画布后重排。",
+    "quickLayoutNoteSmallPlotFull": "「{{name}}」的绘图区偏小，建议减少列数后重排。",
     "quickLayoutNoteHeight": "图高 {{height}} mm，建议不超过 {{limit}} mm。可调整栏宽后重排。",
     "quickLayoutNoteInFigure": "这次排的是图内子图",
     "quickLayoutIntentGroup": "要比较的几张图排不到同一行或同一列，已按位置顺序排好",
@@ -2430,6 +2434,7 @@
     "gapLabel": "图间距",
     "gap": "{{mm}} mm",
     "fixSpec": "同时按规范修文字和线条",
+    "matchAxisText": "协调多图坐标轴字号",
     "columnsLabel": "排列",
     "columns": {
       "auto": "按摆放位置",

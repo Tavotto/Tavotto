@@ -25,12 +25,30 @@ _EDIT = "#fafafb"
     ],
 )
 def test_a_panel_exported_before_a_refinement_opens_again(project, monkeypatch, name):
-    client = project[0]
+    _reopens(project[0], monkeypatch, name, chartlooks.ORDER)
+
+
+def test_a_grid_drawn_on_top_before_it_was_layered_opens_again(project, monkeypatch):
+    """The panel had every other refinement, including the later symbols over grouped lines."""
+
+    def grid_on_top(model):
+        del model["tick_label_arms"]
+        for axes in model["axes"]:
+            axes["grid_on_top"] = True
+            axes["gridlines"]["y_major"]["visible"] = True
+
+    _reopens(project[0], monkeypatch, "gLineSymbol", ["grid_on_top_alone"], grid_on_top)
+
+
+def _reopens(client, monkeypatch, name, lacking, change=None):
+    """Save a panel as a version without ``lacking`` drew it, then open it."""
     data = (SOURCES / f"{name}.opju").read_bytes()
     response = client.post(f"/api/assets/import?name={name}.opju", data=data)
     assert response.status_code == 201, response.get_json()
     file, opened = response.get_json()["id"], response.get_json()["imported_chart"]
     chart = opened["chart"]
+    if change:
+        change(chart["model"])
     patches = opened["overrides"] + [{"gid": "axes_0", "prop": "facecolor", "value": _EDIT}]
     producer = app._chart_scaffold_via_worker
     with monkeypatch.context() as former, app.app.test_request_context():
@@ -38,7 +56,7 @@ def test_a_panel_exported_before_a_refinement_opens_again(project, monkeypatch, 
         # project was saved by this version and must replay as it is.
         def former_drawing(*args, **kwargs):
             if any(patch.get("value") == _EDIT for patch in kwargs.get("patches") or ()):
-                kwargs["former_looks"] = list(chartlooks.ORDER)
+                kwargs["former_looks"] = list(lacking)
             return producer(*args, **kwargs)
 
         former.setattr(app, "_chart_scaffold_via_worker", former_drawing)

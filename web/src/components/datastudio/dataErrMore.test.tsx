@@ -57,10 +57,10 @@ describe('bar_err 的名字与说明', () => {
     const items = candidatesFromResponse([item('a', 'bar_err', { facts: facts(), error: 'sd', error_source: 'column', error_column: 'SD 列', ...extra })], 'pa')
     return mount(<CandidateStage items={items} thumbs={{ a: 'ready' }} drawingId={null} previewKey={null} purposeCode="compare_groups" onPreview={() => {}} onCreate={() => {}} onThumb={() => {}} />)
   }
-  it('标题「柱 + 误差棒」、说明「表里已经是各组的均值，用柱高表示。」；依据写「每行一根柱」', async () => {
+  it('柱高和误差均来自表中现成的列，依据写「每行一根柱」', async () => {
     await show()
     expect(q('[data-candidate-title]')!.textContent).toBe('柱 + 误差棒')
-    expect(q('[data-candidate-why]')!.textContent).toBe('表里已经是各组的均值，用柱高表示。')
+    expect(q('[data-candidate-why]')!.textContent).toBe('柱高表示表中的数值，误差棒取自对应的列。')
     expect(q('[data-candidate-basis]')!.textContent).toBe('依据：按 12 行绘制，每行一根柱；误差棒取自「SD 列」列。')
   })
   it('没有 why_not（后端不给）：不多出一行，主图不让位', async () => {
@@ -124,6 +124,13 @@ describe('右栏「误差棒」：多个 y', () => {
       errorConfirmed: false, designAsked: false, answers: {}, bindingCaptured: true, ...over,
     })
   const choose = async (value: string) => {
+    // 待确认时是小图三选一，确认后是下拉
+    const radio = qa('[data-data-role="error"] [role=radio]').find((o) => o.textContent === value)
+    if (radio) {
+      await act(async () => { radio.click() })
+      await flush()
+      return
+    }
     await act(async () => {
       q('[data-data-role="error"] button')!.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, pointerType: 'mouse' }))
     })

@@ -21,6 +21,10 @@ order: 210
   `test_static_svg_original.py`、`test_raster_svg_original.py`、`test_export_svg.py`。
   SVG 配对与仅为 EPS 查找现成 Figure 时才限制已有执行；既有 PDF/位图的编辑与 runtime 来源仍走原惰性重建及来源确认链。
   看护 `test_rendercore_app.py`、`test_foundation_script_first_run.py`、`test_selected_artifact_api.py`。
+  SVG 取不到现成会话与归档、而同一作业还要 PDF / PNG / TIFF 时（`_execution_source_for_formats`，原图与画布共用）：
+  起一次性 worker（`_replay_session`，不进池、不登记执行，别的面板保存的版本不失效）画一次配对，各格式从这一版出；
+  native / R、没画成、或同时要 EPS 时照「不要 SVG」的路出，只让 SVG 一项报 `svg_snapshot_missing`。
+  指定了保存快照 / 历史出处的照旧整份失败，只要 SVG 时不启动脚本。源码样式事务待恢复时，磁盘面板与 runtime 素材一样拒绝执行（`_refuse_pending_style`）。看护 `test_export_svg.py`。
 - **计算原图 EPS**：`rendercore/originaleps.py` 复用 SVGIR 与既有字形/路径 PS 写入器准备完整场景，
   既有 chart worker 的固定 `pack_eps` 动作封装 EPS；不扩展 pdfbackend 公共合同，不新增 PDF→SVG 转换。
   透明度、图片或超过展开预算等不可表达情况只让 EPS 失败；其余格式保留成功结果。
@@ -199,8 +203,16 @@ order: 210
     formatter / locator：worker 回 `svg_strict_blocker`，matplotlib 自带的不算）一律拒，不靠核对那次画得一样。配对回应没有明确确认（`svg` 路径、无 `svg_error`、有
     `svg_pairing`、SVG 文件在）同样不出，按起不来处理。
     不同或被拒 → `eps_source_unverified`；起不来 →
-    原来的 `eps_needs_live_figure`；只影响 EPS。native / R 图绝不替用户执行（runtime 素材与磁盘原件同过 `_eps_replay_may_run`；磁盘原件看同一张图的物化描述符档位）。一次性 worker 不进池、不登记执行账本
-    （不挤掉开着的图，不让别的面板的保存版本失效），同一时刻只起一个，作业取消时硬杀（结束前持续补杀）。
+    原来的 `eps_needs_live_figure`；只影响 EPS。native / R 图绝不替用户执行（runtime 素材与磁盘原件同过 `_replay_may_run`；磁盘原件看同一张图的物化描述符档位）。一次性 worker 不进池、不登记执行账本
+    （不挤掉开着的图，不让别的面板的保存版本失效），全局同一时刻最多一个（与 SVG 配对共用 `_replay_session`），作业取消时硬杀（结束前持续补杀）。
+    同一作业里 `pool.execution_identity` 相同就复用那一个（脚本、import 到的项目内模块、数据变了另起，跑不成的不重跑；
+    起会话新增维度要同步进 `execution_identity`）。**看不全就不复用**（`_dependencies` 回 None）：worker 经审计钩子报
+    读过 / 列过的全部路径（`InputObserver.replay_inputs`，项目外的记状态 + 摘要），起子进程、连网络、载入 C 层读文件的库、
+    清单截断一律算看不全。仍看不到：清单外的自写 C 扩展直接 `fopen`、只探存在性而不打开的动态路径、时间与随机数。
+    作业结束后闲置留在池里（`pool.park_one_shot`，最多一个、不持锁、`ONESHOT_LINGER` 30 秒），下一个同键的作业接手
+    （界面「单独导出」一张图一个作业）；取用前照样核依赖与环境代。换键、到期、内存紧、项目关闭 / 会话作废 /
+    进程退出（`pool.close_parked`）即关；Windows 上工作目录在项目内的会话不留（`pool._pins_project_folder`：留着会让项目
+    文件夹改不了名；判不出按在项目内）；取消或失败的作业不留。
     **途中换掉的活 Figure 不重放**：作业开头锁定了那一次执行（磁盘原件带 `expect_receipt_id`；SVG 素材在核绑定前
     活的就是绑定那次），之后被重跑顶掉或脚本登记消失 → 直接 `eps_source_unverified`，不另跑脚本。
     看护 `tests/test_export_svg.py` 的 `replayed` / `reopened` / `live_limit` / `native_figure` / `native_or_r` / `cancelling` 用例。

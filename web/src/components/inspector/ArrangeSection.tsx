@@ -13,7 +13,6 @@ import {
   Ungroup,
 } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
-import { Select } from '@/components/ui/Select'
 import { t as translate } from '@/i18n'
 import { cn, combo, MOD } from '@/lib/utils'
 import {
@@ -59,6 +58,7 @@ import {
   type ArrangeButton,
 } from './arrangeButtons'
 import { useSelectedObjects } from './common'
+import { AlignRefGlyph } from './controls/AlignRefGlyph'
 import { PathfinderRows, usePathfinderCommands } from './PathfinderRows'
 
 /** 本组的文案在 inspector:arrange.* 下；对齐动作名复用 inspector:alignMode.* */
@@ -283,18 +283,14 @@ function MultiAlignRows({ count }: { count: number }) {
 
   return (
     <>
-      {/* 参照只是对齐的一个设置：一行标签 + 紧凑下拉，不再像整块面板的主导航 */}
-      {/* 参照是个普通下拉（ui/Select，全仓唯一的下拉控件——`nativeSelect.test` 守着）。
-          可达名走 ariaLabel：`<label for>` 指向 Radix 的 `<button>` 不算取名（webkit）。
-          当前取值的一句解释挂在触发器的 title 上。 */}
+      {/* 参照三选一（维护者 2026-12-28）：三格小图，与下面「对齐」「统一尺寸」同一条灰槽；名字在 tooltip 与可达名里 */}
       <ArrangeRow label={ar('refLabel')}>
-        <Select
+        <Segmented<AlignRef>
+          ariaLabel={ar('refLabel')}
           value={ref}
           onChange={setRef}
-          ariaLabel={ar('refLabel')}
-          title={ar(`refTip.${ref}`)}
-          options={ALIGN_REFS.map((r) => ({ value: r, label: alignRefLabel(r) }))}
           className="w-full"
+          items={ALIGN_REFS.map((r) => ({ value: r, icon: <AlignRefGlyph kind={r} />, ariaLabel: alignRefLabel(r), tip: alignRefLabel(r) }))}
         />
       </ArrangeRow>
 

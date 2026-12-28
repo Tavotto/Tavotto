@@ -617,7 +617,7 @@
     "understanding_connection_unavailable": "No se puede conectar con este modelo. Pruebe con otro.",
     "trend_too_few_x": "Hay menos de 3 valores de x distintos, por lo que no se puede dibujar ninguna tendencia.",
     "paired_incomplete": "Los datos pareados necesitan dos condiciones con un valor por sujeto en cada una.",
-    "matrix_too_large": "La matriz es demasiado grande (60 filas y 40 columnas como máximo).",
+    "matrix_too_large": "La matriz es demasiado grande (200 filas y 40 columnas como máximo).",
     "composition_negative": "Hay valores negativos, que no se pueden representar como partes de un todo.",
     "composition_total_not_positive": "En una posición, las partes no suman un total positivo.",
     "composition_too_many_parts": "Hay demasiadas partes (8 como máximo).",
