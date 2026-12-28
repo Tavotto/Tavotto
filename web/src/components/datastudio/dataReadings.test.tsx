@@ -171,6 +171,22 @@ describe("备选里按另一种理解画的那一张", () => {
     expect(lastAnswers()).not.toHaveProperty("wide");
   });
 
+  it("SEM 列是标准误：点它带 `sem` 重新出图，亲手选的横轴留着；「恢复初始选列」再去掉", async () => {
+    seed({ code: "sem_error", answers: { sem: "error" } }, { x: "Time", y: ["depth", "SEM depth"], axes: "user" });
+    await mount(<DataDraft />);
+    expect(one("[data-candidate-reading]").textContent).toBe("SEM 作为标准误");
+    await click("c1");
+    expect(lastAnswers()).toMatchObject({ sem: "error", x: "Time" });
+    expect(lastAnswers()).not.toHaveProperty("y");
+  });
+
+  it("「恢复初始选列」同时去掉 SEM 的回答", async () => {
+    seed({ code: "columns", answers: {} }, { sem: "error" });
+    await mount(<DataDraft />);
+    await click("c1");
+    expect(lastAnswers() ?? {}).not.toHaveProperty("sem");
+  });
+
   it("换回去的那张纵轴只有一列：直接写出那一列", async () => {
     seed({ code: "columns", answers: {} }, { wide: "groups" }, { y: ["Mut"] });
     await mount(<DataDraft />);

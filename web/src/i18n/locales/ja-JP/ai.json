@@ -703,6 +703,7 @@
     "reading": {
       "groups": "各列を 1 グループとする",
       "first_result": "“{{column}}”を縦軸にする",
+      "sem_error": "SEM を標準誤差とする",
       "columns": "最初の列に戻す"
     },
     "variant": {

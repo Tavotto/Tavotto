@@ -748,6 +748,7 @@
     "reading": {
       "groups": "Каждый столбец — группа",
       "first_result": "«{{column}}» по оси Y",
+      "sem_error": "SEM — стандартная ошибка",
       "columns": "Исходные столбцы"
     },
     "variant": {

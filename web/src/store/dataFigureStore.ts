@@ -1679,8 +1679,16 @@ export const useDataFigureStore = create<DataFigureStore>((set, get) => {
       if (reading.code === 'groups') return get().setWide('groups')
       if (reading.code === 'first_result') return get().setRole('y', reading.answers.y)
       if (get().drawingId) return
+      if (reading.code === 'sem_error') {
+        // 说明 SEM 是标准误：横轴与分组照旧，纵轴重新认（那一列不再是测量值）
+        reask((a) => {
+          const { wide: _w, y: _y, axes: _a, color: _c, ...rest } = a
+          return { ...rest, sem: 'error' }
+        })
+        return
+      }
       reask((a) => {
-        const { wide: _w, x: _x, y: _y, group: _g, axes: _a, ...rest } = a
+        const { wide: _w, x: _x, y: _y, group: _g, axes: _a, sem: _s, ...rest } = a
         return rest
       })
     },

@@ -2529,7 +2529,7 @@ def _row_group_candidates(
 #: `answers.wide`（右栏「数据排布」，ADR 0178 修订 2026-12-13）：用户点选「每列是一组」/「每两列是一组 x / y」。闭集，别的值当没给；不自动生效
 WIDE_ANSWERS = ("groups", "xy_pairs")
 #: 备选里「另一种理解」的那一张（`Candidate.reading`）
-READINGS = ("groups", "columns", "first_result")
+READINGS = ("groups", "columns", "first_result", "sem_error")
 #: 每两列是一组 x / y 最多几对
 MAX_XY_PAIRS = 6
 
@@ -5647,6 +5647,7 @@ QUESTION_CODES = (
     "pick_design",
     "pick_pairing",  # 表的形状像「同一批对象、两个条件各测一次」：问是不是配对（不猜；懒模式默认「还不确定」= 照独立分组画）
     "pick_unit",
+    "pick_sem",  # `SEM depth` 与 `depth` 并列：SEM 是扫描电镜的测量值还是标准误（懒模式默认「还不确定」= 按测量值画）
     "mixed_cells",
 )
 CANDIDATE_CODES = (
@@ -5825,7 +5826,8 @@ class CandidateVariant:
 
 @dataclass(frozen=True)
 class Reading:
-    """备选是按哪一种理解画的：`code` ∈ `READINGS`（`groups` 每列是一组 / `columns` 按列选横轴纵轴 / `first_result` 第一列是结果）；
+    """备选是按哪一种理解画的：`code` ∈ `READINGS`（`groups` 每列是一组 / `columns` 按列选横轴纵轴 / `first_result` 第一列是结果 /
+    `sem_error` 名字有歧义的 SEM 列是标准误）；
     `answers` = 用户点它时该换成的回答（空 = 去掉列角色的回答，回到规则默认）。"""
 
     code: str
@@ -6123,7 +6125,10 @@ def _error_term(s: adf.DataSummary, name: str) -> str | None:
             return "sd"
         if s.sections == "reported":
             return name.rpartition(adf.LAYER_SEP)[2].lower()
-        return adf.error_kind(name, [o for o in s.columns if o != name]) or "unknown"
+        others = [o for o in s.columns if o != name]
+        if adf.ambiguous_sem(name, others) is not None:
+            return "sem"  # 名字有歧义，已说明是误差：那就是标准误
+        return adf.error_kind(name, others) or "unknown"
     return adf.error_kind(name, [o for o in s.columns if o != name])
 
 
@@ -6134,6 +6139,62 @@ def error_columns(s: adf.DataSummary) -> dict[str, str]:
         for c in s.columns
         if numeric_like(s.per_column[c]) and (kind := _error_term(s, c)) is not None
     }
+
+
+#: `answers.sem`：名字有歧义的 SEM 列（`adf.ambiguous_sem`）是什么。`measure` 另一组测量值 / `error` 标准误 / `unsure` 不确定（按测量值画）
+SEM_ANSWERS = ("measure", "error", "unsure")
+
+
+def ambiguous_sem_columns(s: adf.DataSummary) -> tuple[tuple[str, str], ...]:
+    """名字分不清是扫描电镜测量值还是标准误的数值列 → `((那一列, 它旁边的测量列), …)`；已说明是误差的不在内。"""
+    stated = dict(s.stated_errors)
+    nums = [c for c in s.columns if numeric_like(s.per_column[c])]
+    return tuple(
+        (c, mate)
+        for c in nums
+        if c not in stated
+        and (mate := adf.ambiguous_sem(c, [o for o in s.columns if o != c])) in nums
+    )
+
+
+def with_sem_errors(s: adf.DataSummary) -> adf.DataSummary:
+    """用户说明了 SEM 是标准误：把有歧义的那几列记成已说明的误差列，之后与 `depth SEM` 走同一条路。"""
+    found = ambiguous_sem_columns(s)
+    return replace(s, stated_errors=(*s.stated_errors, *found)) if found else s
+
+
+def profile_with_sem_errors(profile: adf.FolderProfile, entry: adf.TableEntry) -> adf.FolderProfile:
+    """`with_sem_errors` 落到文件夹概览里的那一张表（列角色与校验读的是概览里的摘要）。"""
+    fixed = replace(entry, summary=with_sem_errors(entry.summary))
+    return replace(profile, tables=tuple(fixed if t is entry else t for t in profile.tables))
+
+
+_SEM_SAID_ERROR = re.compile(r"error ?bars?|standard errors?|误差|标准误", re.I)
+_SEM_SAID_NOT = re.compile(r"\b(?:no|not|without|don'?t|never)\b|不|无|别|没", re.I)
+
+
+def said_sem_error(hint: str | None) -> bool:
+    """那句话里说了要误差线 / 标准误。带否定词的说不准，不算。"""
+    return bool(hint and _SEM_SAID_ERROR.search(hint) and not _SEM_SAID_NOT.search(hint))
+
+
+def _sem_question(s: adf.DataSummary, hint: str | None, picks: dict) -> NeedsChoice | None:
+    """有歧义的 SEM 列先问清楚。已回答、点名要画这一列（选了它，或话里写了它的列名）时不问。"""
+    if picks.get("sem") in SEM_ANSWERS:
+        return None
+    asked = {*_as_list(picks.get("y")), picks.get("x"), *adf._mentioned(hint or "", s.columns)}
+    found = [(c, mate) for c, mate in ambiguous_sem_columns(s) if c not in asked]
+    if not found:
+        return None
+    column, mate = found[0]
+    return NeedsChoice(
+        "pick_sem",
+        (
+            Option("sem_measure", {"column": column}, {"sem": "measure"}),
+            Option("sem_error", {"column": column, "measure": mate}, {"sem": "error"}),
+        ),
+        _unsure("sem"),
+    )
 
 
 def _layer_companions(s: adf.DataSummary) -> list[str]:
@@ -8889,6 +8950,8 @@ def default_candidates(
     cells: dict[str, CellRule] | None = None,
 ) -> Candidates | NeedsChoice | MixedCells:
     """见 `_default_candidates_core`；数值矩阵（`heatmap_columns`）在常规备选之后多给一张热图（`_with_heatmap`）。"""
+    if values is not None and (ask := _sem_question(values, hint, picks or {})) is not None:
+        return ask
     # 用户在右栏点了「数据排布」且形状成立（不成立当没点，与 `_default_candidates_core` 一致）：按名字 / 形状换首选图的几条都让路
     original_picks = dict(picks or {})
     asked = (picks or {}).get("wide")

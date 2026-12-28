@@ -1936,3 +1936,14 @@ LC-09（三对应力／应变列）6 次 + 3 次一次没套上：模型把 stra
 5. 判据在 `agreement_columns` 一处，备选与 `validate_recipe` 共用，配方自己带上 `ref_lines` 也过不去。
 
 没有做：不挂线时界面不另作说明。看护 `tests/test_ai_data_agreement.py`。
+
+## 修订（2026-12-28）：`SEM depth` 与 `depth` 并列时，SEM 不自动当标准误
+
+`depth (nm)` 是 AFM 读数、`SEM depth (nm)` 是扫描电镜读数时，去掉 `SEM` 后两列同名，第二列被当成第一列的标准误，20 nm 画成 20 ± 22 nm；话里点名要画这两列也一样。数据核对只证明画的数等于表里的数，拦不住。
+
+1. **名字分不出来就不当误差**（`adf.ambiguous_sem`，判据只有这一处）：SEM 写在测量名前面或中间、旁边有同名的一列。写明是统计量的照旧认：SEM 在测量名后面（`depth SEM (nm)`、`conc_sem_mg_L`）、搭档写明是均值（`mean_response`、`sem_response`）、表里另有 SD / CI / 样本量列。数值大小不作依据。
+2. **默认两列都按测量值画**，`SEM_depth` 不再像从前那样算误差列；第二张备选是「那一列为标准误」（`READINGS` 的 `sem_error`），点它带 `answers.sem = error` 重出，也换得回来。不是懒模式时先问（`pick_sem`）。
+3. **说明了就照办**：点名了这一列就画这一列；话里要误差线或标准误、又没有否定词时按标准误画。说明之后记进 `DataSummary.stated_errors`，与 `depth SEM` 走同一条路。
+4. **中文名**：`SEM 膜厚 (nm)` 原来只剩单位，会配给任何一列同单位的量；现在连汉字一起比。
+
+没有做：`SE` / `STD` / `CI` 写在前面的照旧；`Value` 旁边单独的 `SEM` 仍不认作误差。看护 `tests/test_ai_data_sem_instrument.py`、`tests/test_ai_data_error_columns.py`。

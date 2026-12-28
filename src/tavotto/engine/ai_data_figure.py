@@ -7717,6 +7717,58 @@ def stated_mean_error(name: str, others: list[str]) -> str | None:
     return None
 
 
+#: 表里另有这些词，说明这是一张统计汇总表：`SEM depth` 旁边有 `SD depth` 或 `n` 时，SEM 就是标准误
+_SUMMARY_EVIDENCE = frozenset({"sd", "stdev", "stddev", "stderr", "ci", "ci95"})
+
+
+def _measure_words(name: str) -> list[str]:
+    """`_name_tokens` 加上汉字：它只切英文，`SEM 膜厚 (nm)` 会只剩 `sem` 与单位，拿单位就能配上任何一列。汉字里的均值词换成 `mean`。"""
+    for w in _MEAN_CJK:
+        name = name.replace(w, " mean ")
+    spaced = re.sub(r"[\u4e00-\u9fff]+", lambda m: f" {m[0]} ", name)
+    return [
+        t
+        for part in re.split(r"([\u4e00-\u9fff]+)", spaced)
+        for t in ([part] if re.match(r"[\u4e00-\u9fff]", part) else _name_tokens(part))
+    ]
+
+
+def _sem_before_measure(name: str) -> bool:
+    """名字里的 `SEM` 后面还跟着测量名（`SEM depth (nm)`、`Film SEM thickness`）。`depth SEM (nm)`、`depth_sem_mg_L`、`depth_sem_1` 后面只有单位或编号，不算。"""
+    tokens = _measure_words(_drop_unit_suffix(name))
+    if "sem" not in tokens:
+        return False
+    at = tokens.index("sem")
+    units = {u.lower() for u in (*UNITS, *_UNIT_TOKENS_EXTRA)}
+    tail = tokens[at + 1 :]
+    return bool(tail) and (
+        at == 0 or any(not (t in units or t.isdigit() or _UNIT_POWER.fullmatch(t)) for t in tail)
+    )
+
+
+def ambiguous_sem(name: str, others: list[str]) -> str | None:
+    """`SEM depth` 与 `depth` 并列：SEM 可能是扫描电镜（另一组测量值），也可能是标准误，名字分不出来 → 它旁边的那一列；分得出来 = None。
+
+    写明是统计量的不算歧义：SEM 写在测量名后面（`depth SEM`）、搭档写明是均值（`mean_response`、`sem_response`）、表里另有 SD / CI / 样本量列。
+    数值大小不作依据。歧义时按测量值读，误差线要用户说明了才画（`ai_data_recipe.with_sem_errors`）。"""
+    if not _sem_before_measure(name):
+        return None
+    rest = [t for t in _measure_words(name) if t != "sem"]
+    if _MEAN_WORDS & set(rest):
+        return None
+    mates = []
+    for other in others:
+        tokens = _measure_words(other)
+        if tokens == ["n"] or _SUMMARY_EVIDENCE & set(tokens):
+            return None
+        core = [t for t in tokens if t not in _MEAN_WORDS]
+        if core == rest:
+            if core != tokens:
+                return None
+            mates.append(other)
+    return mates[0] if len(mates) == 1 else None
+
+
 def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
     """`error_kind` 的判法本体，另外带回「它修饰的是哪几列」：`(种类 | None, 搭档列)`。搭档列 = `others` 里让名字里的误差词成立的那些列
     （去掉误差词后剩下的词与某一列去掉 `mean` / `avg` / `average` 之后的词相同；去掉后什么都不剩时是名字里带 `mean` / `avg` / `average` 的列），
@@ -7734,6 +7786,17 @@ def error_match(name: str, others: list[str]) -> tuple[str | None, list[str]]:
             if words & _MEAN_WORDS and not words.intersection(_ERROR_WORDS):
                 reported.append(c)
         return "sem", reported
+    if ambiguous_sem(name, others) is not None:
+        return None, []
+    if re.search(r"(?<![A-Za-z])SEM[\s_\-]*[\u4e00-\u9fff]", name) and not any(
+        w in name for w, _k in _ERROR_CJK
+    ):
+        # `SEM 膜厚 (nm)`：只有写明是均值的同名列才配得上，不能凭单位相同配给别的量
+        core = [t for t in _measure_words(name) if t != "sem"]
+        mates = [
+            o for o in others if [t for t in _measure_words(o) if t not in _MEAN_WORDS] == core
+        ]
+        return ("sem", mates) if mates else (None, [])
     kind: str | None = None
     for word, k in _ERROR_CJK:
         if word in name:

@@ -718,6 +718,7 @@
     "reading": {
       "groups": "Each column is a group",
       "first_result": "“{{column}}” as the y-axis",
+      "sem_error": "SEM as standard error",
       "columns": "Restore initial columns"
     },
     "variant": {
