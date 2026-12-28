@@ -1724,7 +1724,7 @@ def _scaffold_fragment(
                 for j, artist in enumerate(members):
                     artist.set_gid(f"{role}-{j + 1}" if j else role)
             elif mapped_plane:
-                from . import chartdepth
+                from . import chartcells, chartdepth
 
                 mappable = chartdepth.mapped_intervals(
                     ax,
@@ -1735,6 +1735,7 @@ def _scaffold_fragment(
                     norm=norm,
                     linewidth=style.get("linewidth", 0) / render_scale,
                     alpha=style.get("alpha", 1),
+                    seal=chartcells.SEAL_PT / render_scale,
                 )
                 projection = cfg["depth_projection"]
                 level = chartmodel.series_depth(projection, model["column_metadata"], sr["y"])
@@ -3505,7 +3506,9 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
     if getattr(ax, "_matrix_sectors", False):
         from . import chartcells
 
-        image = chartcells.draw_sectors(ax, values, spec["extent"], palette, norm, options)
+        image = chartcells.draw_sectors(
+            ax, values, spec["extent"], palette, norm, options, render_scale
+        )
     elif "cell_groups" in spec or "cell_gaps" in spec:
         from . import chartcells
 

@@ -1,6 +1,7 @@
 """Touching heatmap cells must not show a pale seam in vector viewers."""
 
 import io
+import re
 from pathlib import Path
 
 import matplotlib
@@ -66,12 +67,14 @@ def test_other_cells_keep_their_own_pen(style, gaps):
     assert cells.touching == (style.get("alpha") == 0.5)
 
 
+@pytest.mark.parametrize("orientation", ["vertical", "horizontal"])
 @pytest.mark.parametrize("alpha", [None, 0.5])
-def test_colour_scale_blocks_meet_without_a_seam(alpha):
+def test_colour_scale_blocks_meet_without_a_seam(alpha, orientation):
     figure = Figure()
     ax = figure.add_axes((0, 0, 0.5, 1))
     image = ax.imshow([[1.0, 2.0]], alpha=alpha)
-    cbar = figure.colorbar(image, cax=figure.add_axes((0.7, 0.1, 0.1, 0.8)))
+    box = (0.7, 0.1, 0.1, 0.8) if orientation == "vertical" else (0.55, 0.45, 0.4, 0.1)
+    cbar = figure.colorbar(image, cax=figure.add_axes(box), orientation=orientation)
     # 与产品一样保持矢量色段；matplotlib 默认超过 50 段就栅格化。
     cbar.n_rasterize = 1000
     cbar.solids.set_rasterized(False)
@@ -83,6 +86,15 @@ def test_colour_scale_blocks_meet_without_a_seam(alpha):
     figure.savefig(out, format="svg")
     assert cbar.solids.touching
     assert ("stroke-width: 0.25" in out.getvalue().decode()) == (alpha is None)
+
+
+def test_the_strips_of_a_colour_filled_waterfall_meet(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/waterfallcolorfill.opju").read_bytes()
+    svg = _view(client, _open(client, raw, "strips", "Graph1"))["svg"]
+    groups = re.findall(r'<g id="axes_0\.fill_\d+"[^>]*>', svg)
+    assert groups and all('shape-rendering="crispEdges"' in g for g in groups)
+    assert "stroke-width: 0.25" in svg[svg.index(groups[0]) :][:2000]
 
 
 def test_the_preview_asks_for_hard_edges_on_an_origin_heatmap(tmp_path):
@@ -241,3 +253,13 @@ def test_a_volume_panel_saved_before_the_newer_ink_opens_edits_and_saves(
     # 改过图就按新画法重画
     panel["patches"].append(dict(gid="axes_0", prop="facecolor", value="#FAFAFA"))
     assert _view(client, panel)["svg"] != before["svg"]
+
+
+def test_polar_heatmap_sectors_are_sealed_with_their_own_colour(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/PolarHeatmap.opju").read_bytes()
+    svg = _view(client, _open(client, raw, "sectors", "Graph1"))["svg"]
+    group = svg[svg.index('<g id="axes_0.fill_0"') :]
+    first = group[group.index("<path") : group.index("/>", group.index("<path"))]
+    fill = re.search(r"fill: (#[0-9a-f]{6})", first).group(1)
+    assert f"stroke: {fill}" in first and "stroke-width: 0.25" in first

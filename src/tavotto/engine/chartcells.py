@@ -56,7 +56,7 @@ def visible_indices(rows, cols, triangle):
     )
 
 
-def draw_sectors(ax, values, extent, cmap, norm, style):
+def draw_sectors(ax, values, extent, cmap, norm, style, render_scale):
     """Paint the scalar grid as annular sectors on the live polar data transform."""
     import numpy as np
     from matplotlib.collections import PolyCollection
@@ -81,12 +81,17 @@ def draw_sectors(ax, values, extent, cmap, norm, style):
     for path in cells.get_paths():
         # PolarTransform turns constant-radius segments into true circular arcs.
         path._interpolation_steps = 2
+    # 扇形格之间同样会透出浅缝。斜边与弧边关抗锯齿会起锯齿，只盖同色细线；
+    # 半透明的格子叠了细线会变深，保持原样。
+    if chartlooks.applies("strip_seams") and style.get("alpha", 1) in (None, 1):
+        cells.set_edgecolor("face")
+        cells.set_linewidth(SEAL_PT / render_scale)
     ax.add_collection(cells, autolim=False)
     return cells
 
 
 #: Final width of the hairline that closes the seam between touching cells.
-_SEAL_PT = 0.25
+SEAL_PT = 0.25
 
 
 def seal_scale(cbar, render_scale):
@@ -106,7 +111,7 @@ def seal_scale(cbar, render_scale):
         # 半透明的色段叠了细线会印得更深，只关抗锯齿。
         if (alpha is None or alpha == 1) and (mesh.to_rgba(mesh.get_array())[..., 3] == 1).all():
             mesh.set_edgecolor("face")
-            mesh.set_linewidth(_SEAL_PT / render_scale)
+            mesh.set_linewidth(SEAL_PT / render_scale)
 
     def add(*args, **kwargs):
         build(*args, **kwargs)
@@ -175,7 +180,7 @@ def draw(
             # Decided once, from the pen as stated, before the hairline replaces it.
             self.sealing = self.sealed()
             if self.sealing:
-                self._linewidths = [_SEAL_PT / render_scale]
+                self._linewidths = [SEAL_PT / render_scale]
             try:
                 if not self.separate_sides:
                     super().draw(renderer)

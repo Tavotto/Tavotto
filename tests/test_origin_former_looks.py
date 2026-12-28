@@ -48,6 +48,14 @@ def test_an_image_key_drawn_before_its_strip_moved_down_opens_again(project, mon
     _reopens(project[0], monkeypatch, "../origin104/image-key", ["image_key_drop"])
 
 
+def test_waterfall_strips_drawn_before_their_seams_were_closed_open_again(project, monkeypatch):
+    _reopens(project[0], monkeypatch, "waterfallcolorfill", ["strip_seams"])
+
+
+def test_polar_sectors_drawn_before_their_seams_were_closed_open_again(project, monkeypatch):
+    _reopens(project[0], monkeypatch, "PolarHeatmap", ["scale_seams", "strip_seams"])
+
+
 def _reopens(client, monkeypatch, name, lacking, change=None):
     """Save a panel as a version without ``lacking`` drew it, then open it."""
     data = (SOURCES / f"{name}.opju").read_bytes()

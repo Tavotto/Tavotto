@@ -65,7 +65,7 @@ def fill_to_floor(ax, xs, ys, *, ordinate=None, **kwargs):
     return band
 
 
-def mapped_intervals(ax, xs, ys, *, fill, palette, norm, linewidth, alpha):
+def mapped_intervals(ax, xs, ys, *, fill, palette, norm, linewidth, alpha, seal):
     """A sample owns the colour until the next observation; the endpoints meet the axis floor."""
     y = np.asarray(ys)
     xy = np.column_stack((xs, y))
@@ -80,6 +80,12 @@ def mapped_intervals(ax, xs, ys, *, fill, palette, norm, linewidth, alpha):
             closed=True,
         )
         artist.set_array(y[:-1])
+        if chartlooks.applies("strip_seams"):
+            # 相邻色带贴着画：SVG 查看器别对它们抗锯齿；PDF 靠同色细线盖缝，
+            # 半透明时叠线会变深，保持原线宽。
+            artist.touching = True
+            if alpha == 1:
+                artist.set_linewidth(max(linewidth, seal))
     else:
         artist = LineCollection(
             [],

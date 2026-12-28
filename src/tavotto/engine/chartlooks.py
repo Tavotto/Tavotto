@@ -39,6 +39,7 @@ ORDER = (
     "grid_on_top_alone",
     "scale_seams",
     "image_key_drop",
+    "strip_seams",
 )
 
 _applied: set[str] = set()
