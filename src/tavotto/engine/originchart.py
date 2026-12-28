@@ -7931,9 +7931,15 @@ def _read_layer(
             # sharing a layer with another plot type draw a smaller key, by a
             # rule not read from the record: leave their samples as they were.
             mixed = "bar" in keys and len(plot_types) > 1
-            # One painted row is read like the box of an unapplied layer scale
-            # below: Origin re-saves such a layer as scale 1 and keeps the box.
-            if frame_on and reader.native_unscaled_box and len(items) == 1:
+            # One painted row in a box far above its text is read like the box of
+            # an unapplied layer scale below: Origin re-saves such a layer as scale
+            # 1 and keeps the box. A box that fits its row keeps the row rules.
+            if (
+                frame_on
+                and reader.native_unscaled_box
+                and len(items) == 1
+                and legrect[3] > OUTGROWN_BOX * size
+            ):
                 edges = [0, _ROW_LINE_PAD_EM, 0, 0]
                 legends[-1]["row_padding"] = dict(clear=edges, painted=list(edges))
             else:
