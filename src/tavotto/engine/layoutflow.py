@@ -12,6 +12,56 @@ CAP_COMPARE = "layout_flow_comparisons"
 TOL_MM = 0.05
 
 
+def _position(rows, actual, canvas):
+    """允许按列续读。只有现加的画布序号才允许一对相邻图交换。"""
+    source = [gid for row in rows for gid in row]
+    order = [m.gid for row in actual for m in row]
+    if len(rows) != 2 or len(rows[0]) != len(actual[0]) or sorted(order) != sorted(source):
+        return False
+    if source == order:
+        return True
+    if not _spread(m.plot[3] for m in actual[0]) and not _spread(m.plot[1] for m in actual[1]):
+        return False
+    if source[::2] + source[1::2] == order:
+        # 列读必须确有上下对应的栏，不能把普通行读随意解释为列读。
+        return all(
+            abs(a.plot[d] - b.plot[d]) <= TOL_MM
+            for a, b in zip(*actual, strict=True)
+            for d in (0, 2)
+        )
+    if not canvas:
+        return False
+    diff = [i for i, (a, b) in enumerate(zip(source, order, strict=True)) if a != b]
+    if len(diff) != 2:
+        return False
+    i, j = diff
+    n = len(rows[0])
+    return j - i == n or (j - i == 1 and i // n == j // n)
+
+
+def labels_match(tiers, canvas):
+    """画布序号按新位置逐行分配，每个必须跟着对应轴的左上角。"""
+    axes = [m for row in tiers for m in row]
+    if len(canvas) != len(axes):
+        return False
+    for m, (x, y) in zip(axes, canvas, strict=True):
+        if min(axes, key=lambda o: hypot(o.ink[0] - x, o.ink[1] - y)) is not m:
+            return False
+        if x >= m.plot[2] or y >= m.plot[1]:
+            return False
+    return True
+
+
+def _simple(a):
+    return (
+        3 <= len(a.mains) <= 12
+        and a.label_mode in ("canvas", "attached")
+        and not (a.locked or a.shared or a.edge_legends or a.obstacles or a.colorbars or a.insets)
+        and not any(m.projected or m.twins or m.row_peers or m.col_peers for m in a.mains)
+        and all(a.group_of.get(m.gid) == m.gid for m in a.mains)
+    )
+
+
 @dataclass
 class Trial:
     """只有组件实际换过布局，才允许在同一宽度从原稿重试一次。"""
@@ -65,46 +115,6 @@ def _split(mains):
     return rows
 
 
-def _position(rows, actual, canvas):
-    """允许按列续读。只有现加的画布序号才允许一对相邻图交换。"""
-    source = [gid for row in rows for gid in row]
-    order = [m.gid for row in actual for m in row]
-    if len(rows) != 2 or len(rows[0]) != len(actual[0]) or sorted(order) != sorted(source):
-        return False
-    if source == order:
-        return True
-    if not _spread(m.plot[3] for m in actual[0]) and not _spread(m.plot[1] for m in actual[1]):
-        return False
-    if source[::2] + source[1::2] == order:
-        # 列读必须确有上下对应的栏，不能把普通行读随意解释为列读。
-        return all(
-            abs(a.plot[d] - b.plot[d]) <= TOL_MM
-            for a, b in zip(*actual, strict=True)
-            for d in (0, 2)
-        )
-    if not canvas:
-        return False
-    diff = [i for i, (a, b) in enumerate(zip(source, order, strict=True)) if a != b]
-    if len(diff) != 2:
-        return False
-    i, j = diff
-    n = len(rows[0])
-    return j - i == n or (j - i == 1 and i // n == j // n)
-
-
-def labels_match(tiers, canvas):
-    """画布序号按新位置逐行分配，每个必须跟着对应轴的左上角。"""
-    axes = [m for row in tiers for m in row]
-    if len(canvas) != len(axes):
-        return False
-    for m, (x, y) in zip(axes, canvas, strict=True):
-        if min(axes, key=lambda o: hypot(o.ink[0] - x, o.ink[1] - y)) is not m:
-            return False
-        if x >= m.plot[2] or y >= m.plot[1]:
-            return False
-    return True
-
-
 def _simple(a):
     return (
         2 <= len(a.mains) <= 12
@@ -123,8 +133,6 @@ class Source:
     needs: dict
     labels: str
     peers: tuple = ()
-    #: 文字标定了各子图身份，或画布上已有序号：比较组只对齐尺寸，不许换位
-    keep_order: bool = False
 
     def request(self, refs):
         return [[refs[gid] for gid in row] for row in self.rows]
@@ -169,13 +177,7 @@ class Source:
             if matched and not layoutpeers.same_size(a.mains, self.peers, TOL_MM):
                 return None
             if _order(rows) != [g for line in self.rows for g in line]:
-                if not (
-                    matched
-                    and self.labels == "canvas"
-                    and not self.keep_order
-                    and layoutpeers.gathered(self.rows, rows, self.peers)
-                ):
-                    return None
+                return None
         if any(e.get("layout_shared_scale") for e in manifest.get("elements") or []):
             return None
         if _spread(r[0][0].plot[0] for r in rows) or _spread(r[-1][0].plot[2] for r in rows):
@@ -324,28 +326,16 @@ def original(a, manifest, boxes, sizes, needs, *, flexible=False, comparing=Fals
     return Source([[c[0].gid for c in row] for row in rows], view, sizes, needs, a.label_mode)
 
 
-def source(a, manifest, boxes, sizes, needs, *, flexible=False, peers=(), numbered=False):
+def source(a, manifest, boxes, sizes, needs, *, flexible=False, peers=()):
     result = original(a, manifest, boxes, sizes, needs, flexible=flexible, comparing=bool(peers))
     if not result:
         return None
     if peers:
-        keep = numbered or layoutpeers.captioned(a, manifest)
-        result = replace(result, peers=peers, keep_order=keep)
-        if keep:
-            # 不换位以眼前的阅读顺序为准：早先换过位、序号已经写上画布的，不能再换回脚本顺序
-            now = iter(_order(fig.layout_of(a.mains)))
-            result = replace(result, rows=[[next(now) for _ in row] for row in result.rows])
+        # 比较组任何情况都不换位，以眼前的阅读顺序为准：早先换过位的也不再换回脚本顺序
+        now = iter(_order(fig.layout_of(a.mains)))
+        return replace(result, rows=[[next(now) for _ in row] for row in result.rows], peers=peers)
     if [g for row in result.rows for g in row] != _order(fig.layout_of(a.mains)):
         # 已有的手工顺序不能当成新原稿。只有可复核的两层分栏才可以继续。
-        if not boxes or not (
-            result.measure(a, manifest, paired=True)
-            or (
-                peers
-                and (
-                    result.measure(a, manifest, matched=True)
-                    or result.measure(a, manifest, matched=True, columns=True)
-                )
-            )
-        ):
+        if not boxes or not result.measure(a, manifest, paired=True):
             return None
     return result

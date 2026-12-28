@@ -19642,7 +19642,6 @@ def api_pro_quick_layout_plan():
         if len(panels) == 1:
             # 作用范围里只有一张可排的图：同一个按钮做「图内排版」（ADR 0199 §十二）。
             # 先渲出 B0 再区分单主轴与组图，没有可排的主轴才回 too_few。
-            numbered = engine_quicklayout.numbered_beside([list(panels[0].box)], marks)
             out = engine_quicklayout.guarded(
                 panels,
                 lambda ps, caps: engine_quicklayout.plan_figure(
@@ -19657,7 +19656,6 @@ def api_pro_quick_layout_plan():
                     match_axis_text=body.get("match_axis_text") is True,
                     canvas=str(body.get("canvas") or "fit"),
                     taken=used,
-                    numbered=numbered,
                     pro_caps=caps,
                 ),
             )

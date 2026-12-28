@@ -33,27 +33,6 @@ def _unit(value):
     return None if value else ""
 
 
-def captioned(a, manifest):
-    """子图上的文字是否把它们各自标定了身份；是的话比较组只对齐尺寸，不换位。
-
-    时间、浓度、对照组的次序写在标题、图内文字、图例或轴名里，写法认不全，拿不准一律不换：
-    任一子图有标题或图内文字；或轴名、图例文字在子图之间不完全一致。
-    """
-    said = {m.gid: [] for m in a.mains}
-    for el in manifest.get("elements") or ():
-        role, gid = el.get("role"), str(el.get("gid") or "")
-        owner = interference.owner_axes(gid)
-        if owner not in said or role not in ("title", "text", "axis_label", "legend_text"):
-            continue
-        if not (value := _label(el)):
-            continue
-        if role in ("title", "text"):
-            return True
-        kind = gid.rsplit(".", 1)[-1] if role == "axis_label" else role
-        said[owner].append((kind, value))
-    return len({tuple(sorted(v)) for v in said.values()}) > 1
-
-
 def identify(a, manifest, sizes, demand):
     if not demand.comparison or not demand.readouts or not 2 <= len(a.mains) <= 12:
         return ()
@@ -121,95 +100,6 @@ def same_size(mains, groups, tol):
     )
 
 
-def gathered(rows, actual, groups):
-    """自动编号时，允许比较组连续排在一行、一列或相接的多行。"""
-    order = [m.gid for r in actual for c in r for m in c]
-    original = [g for row in rows for g in row]
-    if len(order) != len(original) or set(order) != set(original):
-        return False
-    common = {i for g in groups for i in g}
-    sole = [i for i in original if i not in common]
-
-    # 只交换组内成员时，比较组和单张图占用的阅读位置没有变化。
-    sibling = {v: g[0] for g in groups for v in g}
-    if all(sibling.get(x, x) == sibling.get(y, y) for x, y in zip(order, original, strict=True)):
-        return True
-    if [i for i in order if i not in common] != sole:
-        if any(len(r) != len(actual[0]) or any(len(c) != 1 for c in r) for r in actual):
-            return False
-        columns = [col[0].gid for line in zip(*actual, strict=True) for col in line]
-        if [i for i in columns if i not in common] != sole:
-            return False
-
-    # 连号不代表相邻。上一排末端和下一排开头可能隔了一整页。
-    rects = {m.gid: m.plot for row in actual for col in row for m in col}
-    return all(_connected(rects, g) for g in groups)
-
-
-def _connected(rects, group):
-    def adjacent(a, b):
-        for axis in (0, 1):
-            d = 1 - axis
-            if max(abs(a[k] - b[k]) for k in (d, d + 2)) > 0.05:
-                continue
-            left, right = (a, b) if a[axis] < b[axis] else (b, a)
-            if left[axis + 2] >= right[axis]:
-                continue
-            if not any(
-                left[axis + 2] < (p[axis] + p[axis + 2]) / 2 < right[axis]
-                and p[d] < a[d + 2]
-                and p[d + 2] > a[d]
-                for p in rects.values()
-            ):
-                return True
-        return False
-
-    seen = {group[0]}
-    frontier = [group[0]]
-    while frontier:
-        member = frontier.pop()
-        for gid in group:
-            if gid not in seen and adjacent(rects[gid], rects[member]):
-                seen.add(gid)
-                frontier.append(gid)
-    return len(seen) == len(group)
-
-
-def neighbors(groups, demand):
-    """同一表达量内，还应把画法接近的成员放在一起。局部峰间距不用于跨量纲比较。"""
-
-    def similar(a, b):
-        ca, cb = demand.readouts[a], demand.readouts[b]
-        if a in demand.patterns or b in demand.patterns:
-            return False
-        if a in demand.marks or b in demand.marks:
-            return demand.marks.get(a) == demand.marks.get(b)
-        if tuple(map(bool, ca)) != tuple(map(bool, cb)):
-            return False
-        # 无逐线轮廓时，仍能区分单曲线、少量曲线和多通道图。
-        return min(ca[0], 5) == min(cb[0], 5)
-
-    result = []
-    for group in groups:
-        if len(group) < 3:
-            continue
-        # 同量的点图和线图混排，恰好只有两张多曲线图时，两张互为
-        # 唯一的同画法对照。无需以更细的轮廓决定它们与谁靠近。
-        lines = [g for g in group if demand.readouts[g][0]]
-        if len(lines) == 2 and all(g in demand.patterns for g in lines):
-            result.append(tuple(lines))
-        near = []
-        for gid in group:
-            for family in near:
-                if all(similar(gid, m) for m in family):
-                    family.append(gid)
-                    break
-            else:
-                near.append([gid])
-        result.extend(tuple(g) for g in near if 1 < len(g) < len(group))
-    return tuple(result)
-
-
 def row_edges(row, *, last, tol):
     """同组严格等大，允许定比图在内部一侧少占至多 1 mm。外轮廓必须对齐。"""
     if any(len(c) != 1 for c in row):
@@ -247,24 +137,3 @@ def columns(mains, tol):
     if any(max(m.plot[1] for m in r) + 1.95 > min(m.plot[3] for m in r) for r in tiers):
         return None
     return tiers
-
-
-def related(groups, manifest, demand):
-    """不同横轴上仍在测同一物理量。只提示靠近，不要求同尺寸。"""
-    if len(groups) < 2 or not any(len(group) > 2 for group in groups):
-        return ()
-    view = layoutframe.data_view(manifest)
-    if not view:
-        return ()
-    keys = {
-        e["gid"]: _label(e)
-        for e in manifest.get("elements") or ()
-        if e.get("role") == "axis_label" and "gid" in e
-    }
-    shared = {}
-    owner = {g: i for i, family in enumerate(groups) for g in family}
-    for g in owner:
-        if not (y := keys.get(g + ".ylabel")) or g not in view or not demand.readouts[g][0]:
-            continue
-        shared.setdefault((y, *view[g][-2:]), []).append(g)
-    return tuple(tuple(v) for v in shared.values() if len({owner[g] for g in v}) > 1)
