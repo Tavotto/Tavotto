@@ -309,14 +309,15 @@ def test_sensitive_output_only_keeps_the_watchdog_alive_while_it_progresses(
 ):
     output = "print(sys.argv[-1], flush=True)" if speaks else "pass"
     worker = worker_factory(
-        f"import sys, time\nfor i in range(35):\n    {output}\n    time.sleep(0.1)\n", [SECRET]
+        f"import sys, time\nfor i in range(60):\n    {output}\n    time.sleep(0.1)\n", [SECRET]
     )
     # Complete imports/handshake before measuring the script's idle budget.
     if isinstance(worker, pool.EngineWorker):
         worker.request({"cmd": "ping"}, 60)
     initial_size = worker.log_path.stat().st_size
-    monkeypatch.setattr(pool, "BUILD_IDLE_TIMEOUT", 1.5)
-    monkeypatch.setattr(pool, "BUILD_HARD_TIMEOUT", 20)
+    # 总时长（6 s）必须超过静默上限，否则说不说话都能跑完；上限留 4 s，机器整体停顿一两秒不算脚本没输出
+    monkeypatch.setattr(pool, "BUILD_IDLE_TIMEOUT", 4)
+    monkeypatch.setattr(pool, "BUILD_HARD_TIMEOUT", 60)
     if speaks:
         assert worker.ensure_built()["ok"]
         assert len(worker.log_path.read_bytes()) - initial_size < 2048

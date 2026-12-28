@@ -876,27 +876,33 @@ def test_the_launch_reservation_survives_until_adoption_has_finished(tmp_path, m
     import threading
 
     real = nativesession.REGISTRY.adopt
+    adopting, probed = threading.Event(), threading.Event()
 
     def slow_adopt(session):
         time.sleep(0.8)  # 登记慢：快退出的子进程此时早已结束
+        adopting.set()  # 探针只在「正在登记」时动手，不靠固定时长猜启动走到哪了
+        probed.wait(30)
         real(session)
 
     monkeypatch.setattr(nativesession.REGISTRY, "adopt", slow_adopt)
     outcome = {}
 
     def probe():
-        time.sleep(0.4)
+        if not adopting.wait(30):
+            return
         try:
             nativesession.REGISTRY.reserve("early")
             outcome["admitted"] = True
             nativesession.REGISTRY.unreserve("early")
         except RunError as exc:
             outcome["code"] = exc.code
+        finally:
+            probed.set()
 
     t = threading.Thread(target=probe)
     t.start()
     session = dk.start(tmp_path, "print('x')\n", launch_id="early")
-    t.join(10)
+    t.join(40)
     assert outcome == {"code": runcodes.NATIVE_SESSION_CONFLICT}, "登记结束前占位被放了"
     assert session.owned.wait(30)
 
