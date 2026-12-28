@@ -395,6 +395,11 @@ def _title_offsets(
     return _title_offset_units(raw, header, box, unit)
 
 
+def _title_share(value):
+    """Whether a stored horizontal share can place a title on its layer."""
+    return math.isfinite(value) and abs(value) <= 1
+
+
 def _title_offset_units(raw, header, box, unit):
     # The cached rectangle supplies the units, not the position of the title.
     steps = ((box[2] - box[0]) * unit / 20, (box[3] - box[1]) * unit / 20)
@@ -2551,7 +2556,8 @@ def _read_layer(
         The vertical fraction has an unknown unit, so only x can be saved.
         """
         stored = struct.unpack_from("<2d", style, 62) if len(style) >= 78 else None
-        if stored is None or not (waterfall or any(stored)):
+        # A share no title could stand at is neither drawn nor written back.
+        if stored is None or not (waterfall or any(stored)) or not _title_share(stored[0]):
             return
         per_count = (box[2] - box[0]) / 20 / (layer_box[2] - layer_box[0])
         remember(
@@ -3882,7 +3888,11 @@ def _read_layer(
                         policy["lift_em"] = _WATERFALL_TITLE_LIFT_EM
                         # A waterfall title is redrawn from its stored share of the
                         # layer width, not from the counts (see title_fraction).
-                        if len(style) >= 78 and any(stored := struct.unpack_from("<2d", style, 62)):
+                        if (
+                            len(style) >= 78
+                            and any(stored := struct.unpack_from("<2d", style, 62))
+                            and _title_share(stored[0])
+                        ):
                             policy["offset_pt"][0] = 0.0
                             policy["offset_share"] = stored[0]
                     ax["xlabel_tick_clearance" if axis == "x" else "left_ylabel_layout"] = policy

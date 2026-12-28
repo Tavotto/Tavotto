@@ -1501,6 +1501,25 @@ def _radial_and_xy_cases(binding):
         ("lifted", "xlabel_tick_clearance", dict(title, lift_em=0.49), "ok"),
         ("negative-lift", "xlabel_tick_clearance", dict(title, lift_em=-1), "chart_model_invalid"),
         ("null-layout", "left_ylabel_layout", None, "chart_model_invalid"),
+        ("shared", "xlabel_tick_clearance", dict(title, offset_share=0.012), "ok"),
+        (
+            "share-too-large",
+            "xlabel_tick_clearance",
+            dict(title, offset_share=2),
+            "chart_model_invalid",
+        ),
+        (
+            "share-on-left",
+            "left_ylabel_layout",
+            dict(title, offset_share=0.1),
+            "chart_model_invalid",
+        ),
+        (
+            "share-on-right",
+            "right_ylabel_layout",
+            dict(title, offset_share=0.1),
+            "chart_model_invalid",
+        ),
         ("negative-arm", "left_ylabel_layout", dict(title, arm_gap_pt=-1), "chart_model_invalid"),
         (
             "missing-offset",
