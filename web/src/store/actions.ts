@@ -3550,7 +3550,36 @@ export async function prepareScriptedPdfOriginalsForRedraw(
 }
 
 /** 静默重画正在进行的文件（项目代际 + 身份键）：同一份文件的两次触发只跑一遍；切了项目就是另一代，旧项目还没回来的那次不挡新项目（复制出来的项目文件名与 mtime 可以一样） */
-const autoRedrawInflight = new Set<string>()
+interface AutoRedraw {
+  documentId: string
+  loadSeq: number
+  canvasId: string
+  panelId: string
+  done: Promise<boolean>
+}
+const autoRedrawInflight = new Map<string, AutoRedraw>()
+
+function redrawKey(p: PanelObject): string | null {
+  const facts = pdfFactsKey(p.fileId)
+  return facts === null ? null : `${usePdfFontFacts.getState().epoch}\0${facts}`
+}
+
+/**
+ * 只等用户已经启动的原件试画。另一个画布、同文件的另一张图、另一代项目都不算。
+ * 回 true = 要等的试画都把结果写进了文档；false 不等于过期，调用方自己核对文档有没有被改过。
+ */
+export function pendingPdfRedraw(panels: readonly PanelObject[]): Promise<boolean> | undefined {
+  if (!autoRedrawInflight.size) return
+  const now = useDocumentStore.getState()
+  const pending = new Set<Promise<boolean>>()
+  for (const p of panels) {
+    const key = redrawKey(p)
+    const item = key && autoRedrawInflight.get(key)
+    if (item && item.panelId === p.id && item.documentId === now.documentId &&
+        item.loadSeq === now.loadSeq && item.canvasId === now.activeCanvasId) pending.add(item.done)
+  }
+  if (pending.size) return Promise.all(pending).then(results => results.every(Boolean))
+}
 
 /**
  * 用户的动作第一次让一张零编辑的 PDF 原件**真正渲染**时，原件是 Type 3 / 缺字的就在后台换成脚本重画
@@ -3573,24 +3602,36 @@ export function autoRedrawPdfOriginals(panelIds: readonly string[], opts?: { ope
   if (engineTransport() || writesBlocked(false)) return Promise.resolve()
   const at = useDocumentStore.getState()
   if (at.txn || at.future.length > 0 || useInteractionStore.getState().kind !== 'none') return Promise.resolve()
-  const generation = usePdfFontFacts.getState().epoch // 换项目时 `clear()` 加一
   const ids: string[] = []
   const keys: string[] = []
   for (const id of panelIds) {
     const p = findObject(id)
     if (p?.type !== 'panel' || !pdfRedrawCandidate(p)) continue
-    const facts = pdfFactsKey(p.fileId)
-    if (facts === null) continue
-    const key = `${generation}\0${facts}`
-    if (autoRedrawInflight.has(key)) continue
+    const key = redrawKey(p)
+    if (key === null || autoRedrawInflight.has(key)) continue
     ids.push(id)
     keys.push(key)
   }
   if (ids.length === 0) return Promise.resolve()
-  for (const k of keys) autoRedrawInflight.add(k)
+  // 先登记再问字体。同步订阅者也只能等这一轮，不会启动第二轮。
+  const project = captureProjectEpoch(renderEpoch)
+  let finish!: (adopted: boolean) => void
+  const done = new Promise<boolean>(resolve => { finish = resolve })
+  keys.forEach((k, i) => autoRedrawInflight.set(k, {
+    panelId: ids[i], documentId: at.documentId, loadSeq: at.loadSeq, canvasId: at.activeCanvasId, done,
+  }))
+  let adopted = false
   return prepareScriptedPdfOriginalsForRedraw(ids, { auto: true, openedEntry: opts?.openedEntry })
-    .catch(() => undefined) // 静默：失败保持原图，不打断用户那一次操作
-    .finally(() => { for (const k of keys) autoRedrawInflight.delete(k) })
+    .then(result => {
+      adopted = ids.some(id => result[id] === 'redrawn')
+      return result
+    })
+    .catch(() => undefined) // 静默失败保持原图
+    .finally(() => {
+      for (const k of keys) autoRedrawInflight.delete(k)
+      // 换了项目的旧试画不算数；写进文档之前它自己已经核过文档和手势。
+      finish(project.still() && adopted)
+    })
 }
 
 export function enterElementEdit(
