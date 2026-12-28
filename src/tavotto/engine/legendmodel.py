@@ -345,6 +345,10 @@ LEGEND_ENTRY_STYLE_PROPS = (
     "handle_marker",
     "handle_markersize",
 )
+#: 整个柱系列的修改里，图例示意要跟着变的那几项
+_SERIES_SAMPLE_PROPS = frozenset(
+    {"facecolor", "edgecolor", "linewidth", "linestyle", "alpha", "hatch"}
+)
 #: 条目的**状态类** prop：它们改的是条目模型（隐藏集 / 绑定表），不是某个
 #: artist 的属性，重建后**不重放**（模型自己就是它们的落点）。
 _LEGEND_ENTRY_STATE_PROPS = frozenset({"binding", "visible"})
@@ -412,6 +416,8 @@ class LegendEntries:
         self.source_gids: list[str | None] = [None] * n
         #: 源是柱系列时：脚本原样里与第一根柱长得一样的那些柱（序号），见 `_bar_source`
         self.bar_peers: dict[int, list[int]] = {}
+        #: 示意只说系列自己的样式（整个系列的修改），单根柱的样式与修改都不带进图例
+        self.styled_by_series: set[int] = set()
         #: **确证来源**（ADR 0219 §一）：创建图例时这一项实际传入的那个 handle 对象，且它正是同一坐标轴（`fig.legend` 为所属 (Sub)Figure）里已登记、
         #: 确实画在坐标轴上的那个系列（`bind_verified_sources`）。与 `sources`（0034 的编辑绑定，可能按样式指纹 /
         #: 标签 / 位置猜出来）相互独立：样式一致性检查只认这一份，`sources` 不是来源证据
@@ -547,6 +553,14 @@ class LegendEntries:
             orientation=source.orientation,
             label=source.get_label(),
         )
+
+    def style_by_series(self, j: int, handle) -> None:
+        """把示意改回脚本原样，再叠上对整个系列的修改（派生时它是照某一根柱画的）。"""
+        for prop in _SERIES_SAMPLE_PROPS:
+            getattr(handle, "set_" + prop)(getattr(self.pristine[j], "get_" + prop)())
+        for (gid, prop), value in self.state.applied.items():
+            if gid == self.source_gids[j] and prop in _SERIES_SAMPLE_PROPS:
+                getattr(handle, "set_" + prop)(value)
 
     # ---- 视图 ----
     def shown(self) -> list[int]:
@@ -1432,6 +1446,8 @@ def sync_legends(state: RebuildState) -> None:
                     _sync_ramp(leg, k, model, j)
                 elif binding == "follow_source":
                     _legend_replace_handle(leg, k, model.base_of(j))
+                    if j in model.styled_by_series:
+                        model.style_by_series(j, model.handle_of(j))
                 elif not model.has_style_override(j):
                     # custom 而没有 override：示意线该是脚本原样的样子（撤掉
                     # binding override 之后也退回脚本原样）。指纹相同就不动——

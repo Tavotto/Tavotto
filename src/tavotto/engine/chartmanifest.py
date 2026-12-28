@@ -356,6 +356,9 @@ def _apply_legend_follow_contract(
                 series_role = column_legend_source(series_role, ownership)
             elif conditional_only:
                 continue
+            elif isinstance(series_role, dict) and "series_style" in series_role:
+                series_role = series_role["series_style"]
+                model.styled_by_series.add(j)
             elif isinstance(series_role, dict):
                 # One mapped collection owns the data marks; each legend entry
                 # uses one of its categorical values rather than the whole cloud.
@@ -1926,8 +1929,8 @@ def render_scaffold(
     # An editor writes a typed dollar sign as ``\$``; such a note shows the sign alone.
     for (gid, prop), value in state.applied.items():
         if prop == "text" and gid.startswith("fig.texts_") and isinstance(value, str):
-            if "$" in value:
-                state.resolve(gid).set_parse_math(literal_dollars(value))
+            if literal_dollars(value) and chartlooks.applies("literal_dollars"):
+                state.resolve(gid).set_parse_math(True)
     scripted_notes = set()
     for (gid, prop), value in state.applied.items():
         if (

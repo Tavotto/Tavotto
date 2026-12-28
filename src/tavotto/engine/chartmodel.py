@@ -3077,6 +3077,8 @@ def _validate_axis_kind(ax, i):
         )
     if "data_on_top" in ax and ax["data_on_top"] is not True:
         raise ChartModelError("chart_model_invalid", "data_on_top")
+    if "labels_over_data" in ax and ax["labels_over_data"] is not True:
+        raise ChartModelError("chart_model_invalid", "labels_over_data")
     if "grid_dash_stroke" in ax:
         if (
             not ax.get("gridlines")
@@ -6878,10 +6880,10 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                 "sample" in entry
                 and (
                     entry["sample"] not in chartfields.LEGEND_SAMPLE_VALUES
-                    or not ramp
+                    or entry["sample"] == "none"
                     and "series" in entry
                 )
-            ) or (ramp and "series" not in entry):
+            ) or (entry.get("sample") in ("colormap", "series_style") and "series" not in entry):
                 raise ChartModelError("chart_model_invalid", "Conflicting legend sample source")
             index = entry.get("index")
             if isinstance(index, bool) or not isinstance(index, int) or index < 0:

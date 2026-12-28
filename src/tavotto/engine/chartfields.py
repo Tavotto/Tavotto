@@ -73,6 +73,7 @@ AXES_KEYS = (
     "gridlines",
     "grid_dash_stroke",
     "data_on_top",
+    "labels_over_data",
     "polar",
     "inner_angular_axis",
     "tick_marks",
@@ -1005,4 +1006,4 @@ LEGEND_ANCHOR_VALUES = ("upper left", "upper right", "lower left", "lower right"
 LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
-LEGEND_SAMPLE_VALUES = ("none", "colormap")
+LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")

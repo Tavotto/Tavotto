@@ -2965,6 +2965,10 @@ def _colour_scales_cases(binding):
         model = base_model()
         model["axes"][0]["data_on_top"] = value
         yield case("axes-" + name, model, verdict or "chart_model_invalid", binding)
+    for name, value, verdict in (("labels-over-data", True, "ok"), ("labels-under", False, None)):
+        model = base_model()
+        model["axes"][0]["labels_over_data"] = value
+        yield case("axes-" + name, model, verdict or "chart_model_invalid", binding)
     for name, change, error in (
         ("unbound-spokes", ("angular_category", "missing"), "chart_data_invalid"),
         ("numeric-rings", ("radial_category", "weight"), "chart_data_invalid"),
@@ -4043,6 +4047,18 @@ def _legend_cases(good, binding):
             _heatmap_model(),
             [legend_item([dict(index=0, label="a", series="s1", sample="colormap")])],
             "ok",
+        ),
+        legend_case(
+            "valid-legend-series-style-sample",
+            good,
+            [legend_item([dict(index=0, label="a", series="s1", sample="series_style")])],
+            "ok",
+        ),
+        legend_case(
+            "legend-series-style-without-series",
+            good,
+            [legend_item([dict(index=0, label="a", sample="series_style")])],
+            "binding:chart_model_invalid",
         ),
         legend_case(
             "legend-colormap-without-series",

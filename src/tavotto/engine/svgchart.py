@@ -243,6 +243,45 @@ def _paint_axes(ax, painted):
         ax.add_artist(above)
 
 
+def _draw_labels_over_data(ax, ticks_lifted):
+    """刻度文字画在数据之上（斜排的长名字会伸进绘图区，R 让字盖住柱子）。
+
+    次序照 R：下轴的文字在刻度线上面，左轴的文字在刻度线下面。``ticks_lifted`` 表示
+    刻度线已由轴线那一层画在上面。只改先后，位置、归属和可见性仍由坐标轴决定。
+    """
+    from matplotlib.artist import Artist
+
+    for axis in (ax.xaxis, ax.yaxis):
+        lines = axis is ax.yaxis and not ticks_lifted
+
+        def held(axis=axis, lines=lines):
+            ticks = axis._update_ticks()
+            texts = [t for tick in ticks for t in (tick.label1, tick.label2)]
+            return texts + [m for t in ticks for m in (t.tick1line, t.tick2line) if lines]
+
+        def at_home(renderer, held=held, draw=axis.draw):
+            marks = held()
+            for mark in marks:
+                mark.draw = lambda renderer: None
+            try:
+                draw(renderer)
+            finally:
+                for mark in marks:
+                    del mark.draw
+
+        axis.draw = at_home
+
+        class Labels(Artist):
+            def draw(self, renderer, axis=axis, held=held):
+                if ax.axison and axis.get_visible():
+                    for mark in held():
+                        mark.draw(renderer)
+
+        above = Labels()
+        above.set_zorder(2.7 if axis is ax.xaxis else 2.45)
+        ax.add_artist(above)
+
+
 def _draw_data_on_top(ax):
     """坐标轴垫到数据下面，中心在框内的符号整枚画出（Origin 的“数据画在坐标轴之上”）。"""
     import numpy as np
@@ -1290,7 +1329,9 @@ def _scaffold_fragment(
                 fontsize=item["fontsize"],
                 color="black" if ink == "auto" else ink,
                 va="baseline",
-                parse_math=chartmodel.literal_dollars(caption),
+                # 早先的存档里，页面文字写 ``\$`` 就原样画出反斜杠（chartlooks）
+                parse_math=chartmodel.literal_dollars(caption)
+                and chartlooks.applies("literal_dollars"),
             )
             if edge := item.get("font_cell_edge"):
                 clearance = item.get("base_tick_clearance")
@@ -2562,6 +2603,8 @@ def _scaffold_fragment(
             axes[key].yaxis.set_zorder(axes[key].xaxis.get_zorder() - 0.01)
         if "axis_paint" in cfg:
             _paint_axes(axes[key], cfg["axis_paint"])
+        if cfg.get("labels_over_data"):
+            _draw_labels_over_data(axes[key], "axis_paint" in cfg)
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()
@@ -3786,7 +3829,10 @@ def _scaffold_legends(
                 handles.append(
                     source[0] if isinstance(source, list) and len(source) == 1 else source
                 )
-                series_roles.append(entry if "when_hidden" in entry else role)
+                if entry.get("sample") == "series_style":
+                    series_roles.append({"series_style": role})
+                else:
+                    series_roles.append(entry if "when_hidden" in entry else role)
         # 第一条挂 axes（instrument 登记 axes_0.legend）；同 axes 的第二条会被
         # matplotlib 顶掉，所以后续挂 figure 级（fig.legends，登记 fig.legend_i）
         owners = {series_axes[e["series"]] for e in entries if "series" in e}

@@ -242,6 +242,8 @@ def _unapplied(edits: list[dict], result: dict) -> list[str]:
     fields, failed = _fields(result["manifest"]), []
     # 整组关掉的对象不进清单：清单里确实没有它，就是关掉生效了，它的其它样式无从回读。
     hidden = {e["gid"] for e in edits if e["prop"] == "visible" and e["value"] is False}
+    # 清空的文字同理：没有字的对象清单里不列。
+    hidden |= {e["gid"] for e in edits if e["prop"] == "text" and e["value"] == ""}
     hidden -= set(fields)
     for index, edit in enumerate(edits):
         gid, prop = edit["gid"], edit["prop"]
@@ -395,6 +397,13 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
     return samples
 
 
+def _shown(text: str) -> str:
+    r"""A name as a reader sees it: a dollar sign written ``\$`` shows alone."""
+    from .engine import chartmodel
+
+    return text.replace(r"\$", "$") if chartmodel.literal_dollars(text) else text
+
+
 def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
     from .engine import chartmodel
 
@@ -420,7 +429,7 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
             "id": gid,
             "type": "series",
             "series_id": item["id"],
-            "series_name": item.get("style", {}).get("label") or label,
+            "series_name": _shown(item.get("style", {}).get("label") or label),
             "category_index": None,
             "value": None,
             "svg_id": gid,
@@ -542,6 +551,7 @@ def write_copy(doc_path, out_path) -> dict:
     def action():
         document = _read(doc_path)
         _checked(document)
+        notices = []
         source, out = document["source"], Path(out_path)
         if _sha256(source["path"]) != source["sha256"]:
             raise ChartDocError("原文件在打开之后变过了")
@@ -556,7 +566,30 @@ def write_copy(doc_path, out_path) -> dict:
         with tempfile.TemporaryDirectory(dir=out.parent) as folder:
             staged = Path(folder) / out.name
             with _adapting("chart_write_failed"):
-                adapter.write(document, records, staged)
+                try:
+                    notices = adapter.write(document, records, staged) or []
+                except ValueError as refused:
+                    _say_which(records, refused)
+                    raise
             os.replace(staged, out)
+        return {"notices": notices}
 
     return {**_answer(action), "records": records}
+
+
+def _say_which(records: list[dict], refused) -> None:
+    """The adapter wrote and then found the copy wrong: say which edits cannot go in."""
+    code = getattr(refused, "reason_code", "")
+    if not code.startswith("r_copy_"):
+        return
+    named = [(f["object"], f["prop"]) for f in refused.params.get("fields", [])]
+    hit = [
+        r
+        for r in records
+        if any(
+            prop == r["prop"] and (gid == r["object"] or gid.startswith(r["object"] + "."))
+            for gid, prop in named
+        )
+    ]
+    for record in hit or records:  # a difference no single edit names is all of theirs
+        record.update(writable=False, reason=code)

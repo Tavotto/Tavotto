@@ -90,6 +90,7 @@ interface WorksheetCaptionPart {
 export interface ChartAxes {
   series_order?: string[][]
   data_on_top?: true
+  labels_over_data?: true
   grid_dash_stroke?: ChartDashStroke & { unit_pt?: number }
   spatial_major_grid?: ChartGridPen & {
     projection?: { faces: ('floor' | 'side' | 'opposite' | 'sections')[]; depth: boolean; depth_color?: string; dash_stroke?: ChartDashStroke }
@@ -1407,6 +1408,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ('spatial_major_grid' in ax && ('gridlines' in ax || !validSpatialGrid(ax.spatial_major_grid as ChartAxes['spatial_major_grid'], (ax.depth_projection as ChartAxes['depth_projection'])?.camera))) return invalid()
     if ('data_on_top' in ax && ax.data_on_top !== true) return invalid()
+    if ('labels_over_data' in ax && ax.labels_over_data !== true) return invalid()
     if ('grid_dash_stroke' in ax && (!ax.gridlines || !Object.keys(ax.gridlines).length
       || 'depth_projection' in ax || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && 'radial_grid' in ax.polar)) || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
     if ('gridlines' in ax) {
@@ -3341,7 +3343,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         if (typeof le.index !== 'number' || !Number.isInteger(le.index) || le.index < 0) return invalid()
         // 图像系列没有线段或记号可画，图例里只能是它的色标条（`colormap`）。
         const ramp = le.sample === 'colormap'
-        if (('sample' in le && !ramp && (!oneOf(contract.LEGEND_SAMPLE_VALUES, le.sample) || 'series' in le)) || (ramp && !('series' in le))) return invalid()
+        if (('sample' in le && !ramp && (!oneOf(contract.LEGEND_SAMPLE_VALUES, le.sample) || (le.sample === 'none' && 'series' in le))) || ((ramp || le.sample === 'series_style') && !('series' in le))) return invalid()
         if (indexes.has(le.index)) return reject('chart_duplicate_id')
         indexes.add(le.index)
         if (typeof le.label !== 'string' || (!le.label && le.series === undefined && le.sample === undefined)) return invalid()

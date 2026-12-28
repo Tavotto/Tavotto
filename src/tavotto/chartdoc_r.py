@@ -113,6 +113,8 @@ def _box(node):
             return None
         return x0, y0, x0 + float(w.rstrip("pt")), y0 + float(h.rstrip("pt"))
     values = _numbers(node.get("d", ""))
+    if len(values) == 10 and values[:2] == values[8:]:  # closed by going back to the start
+        values = values[:8]
     if len(values) != 8:
         return None
     return min(values[0::2]), min(values[1::2]), max(values[0::2]), max(values[1::2])
@@ -472,38 +474,282 @@ def _unread_style(node, tag: str):
     return None
 
 
+def _text(node) -> dict:
+    """One text node: what it says, where its anchor is and how it looks."""
+    at = re.search(r"translate\(([-\d.]+)[ ,]+([-\d.]+)\)", node.get("transform", ""))
+    x, y = (node.get("x"), node.get("y")) if node.get("x") else at.groups()
+    style = node.get("style", "")
+    family = re.search(r"""font-family: *["']?([^"';,]+)""", style) or re.search(
+        r"""font:[^;]*?[\d.]+px +["']?([^"';,]+)""", style
+    )
+    size = re.search(r"font(?:-size)?:[^;]*?([\d.]+)px", style)
+    fill = re.search(r"fill: *(#[0-9a-fA-F]{6})", style)
+    turned = re.search(r"rotate\((-?[\d.]+)", node.get("transform", ""))
+    width = re.match(r"[\d.]+", node.get("textLength") or "")
+    anchor = node.get("text-anchor") or re.search(r"text-anchor: *(\w+)", style)
+    anchor = anchor if anchor is None or isinstance(anchor, str) else anchor[1]
+    face = [_word(node, name) or node.get(name) or "" for name in ("font-weight", "font-style")]
+    face.append((re.search(r"font:([^;]*?)[\d.]+px", style) or ["", ""])[1])
+    return dict(
+        text="".join(node.itertext()).strip(),
+        x=float(x),
+        y=float(y),
+        family=family[1] if family else None,
+        size=float(size[1]) if size else None,
+        color=(fill[1].upper() if fill else "#000000") + _look(node, "fill"),
+        face="".join(sorted(re.findall(r"bold|italic|oblique|[1-9]00", " ".join(face)))).replace(
+            "400", ""
+        ),
+        outline=_style(node, "stroke") or "NONE",
+        angle=-float(turned[1]) % 360 if turned else 0.0,
+        align={"middle": "center", "end": "right"}.get(anchor, "left"),
+        width=float(width[0]) if width else None,
+    )
+
+
+def display(svg: str) -> list:
+    """What a drawing paints, in paint order: filled boxes, straight strokes and texts.
+
+    An outline is its four strokes, so a border drawn as one rectangle and one
+    drawn as four lines read alike. What a later opaque box or stroke hides
+    altogether is left out, as is white paint with nothing under it.
+    """
+    root = ET.fromstring(svg.encode("utf-8"))
+    shapes = {n.get("id"): n for n in root.iter(_SVG + "path") if n.get("id")}
+    defined = _defined(root)
+    stroke_default, fill_default = _default_stroke(root), _default_fill(root)
+    cap_default = "ROUND" if stroke_default else "BUTT"
+    parents = {child: node for node in root.iter() for child in node}
+    areas = {
+        node.get("id"): [b for b in (_box(shape) for shape in node) if b]
+        for node in root.iter(_SVG + "clipPath")
+    }
+    found = []
+
+    def clipped(node, box):
+        x0, y0, x1, y1 = box
+        while node is not None:
+            used = re.match(r"url\(#(.+)\)", node.get("clip-path") or "")
+            for c0, d0, c1, d1 in areas.get(used[1], []) if used else []:
+                x0, y0, x1, y1 = max(x0, c0), max(y0, d0), min(x1, c1), min(y1, d1)
+            node = parents.get(node)
+        return (x0, y0, x1, y1) if x1 - x0 > 1e-3 and y1 - y0 > 1e-3 else None
+
+    def stroke(node, points, paint, width, cap, corner=False):
+        x0, y0, x1, y1 = points
+        half = width / 2
+        past = 0.0 if cap == "BUTT" else half
+        if abs(y0 - y1) < 1e-3:
+            box = (min(x0, x1) - past, y0 - half, max(x0, x1) + past, y0 + half)
+        elif abs(x0 - x1) < 1e-3:
+            box = (x0 - half, min(y0, y1) - past, x0 + half, max(y0, y1) + past)
+        else:  # no chart of this format has one; keep it so that it is noticed
+            box = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+            paint += "~slanting"
+        if box := clipped(node, box):
+            # how an end looks matters only where clipping leaves it
+            ends = (box[0] < min(x0, x1) - 0.05, box[1] < min(y0, y1) - 0.05)
+            ends += (box[2] > max(x0, x1) + 0.05, box[3] > max(y0, y1) + 0.05)
+            along = ends[0::2] if abs(y0 - y1) < 1e-3 else ends[1::2]
+            found.append(
+                dict(
+                    kind="stroke",
+                    paint=paint,
+                    box=box,
+                    cap=cap if any(along) else "",
+                    corner=corner,
+                )
+            )
+
+    for node in root.iter():
+        if node in defined:
+            continue
+        if node.tag == _SVG + "text":
+            found.append(dict(_text(node), kind="text"))
+            continue
+        shift, shape = (0.0, 0.0), node
+        if node.tag == _SVG + "use":
+            shape = shapes.get((node.get("{http://www.w3.org/1999/xlink}href") or "")[1:])
+            shift = float(node.get("x", "0")), float(node.get("y", "0"))
+        if shape is None or shape.tag not in (
+            _SVG + tag for tag in ("rect", "path", "line", "polyline")
+        ):
+            continue
+        color = _style(node, "stroke") or stroke_default
+        width = float(_style(node, "stroke-width") or (0.75 if stroke_default else 1.0))
+        cap, join = (
+            re.search(rf"stroke-line{k}: *(\w+)", node.get("style", "")) for k in ("cap", "join")
+        )
+        cap = cap[1].upper() if cap else cap_default
+        join = join[1].upper() if join else "ROUND"
+        stroked = color not in (None, "NONE") and width > 0
+        if stroked:
+            color += _look(node, "stroke")
+        if shape.tag == _SVG + "line":
+            points = [float(shape.get(k)) for k in ("x1", "y1", "x2", "y2")]
+        else:
+            points = _numbers(shape.get("points") or shape.get("d") or "")
+        if len(points) == 4 and shape.tag != _SVG + "rect":
+            if stroked:
+                moved = [v + shift[i % 2] for i, v in enumerate(points)]
+                stroke(node, moved, color, width, cap)
+            continue
+        box = _box(shape)
+        if not box:
+            if shape.get("d") or shape.get("points"):
+                found.append(dict(kind="other", paint=shape.tag, box=(0.0, 0.0, 0.0, 0.0)))
+            continue
+        x0, y0, x1, y1 = (v + shift[i % 2] for i, v in enumerate(box))
+        if (fill := _fill(node, fill_default)) != "NONE":
+            if inside := clipped(node, (x0, y0, x1, y1)):
+                found.append(dict(kind="fill", paint=fill + _look(node, "fill"), box=inside))
+        if stroked:
+            corner = "SQUARE" if join.startswith("MIT") else "ROUND"
+            for side in ((x0, y0, x1, y0), (x0, y1, x1, y1), (x0, y0, x0, y1), (x1, y0, x1, y1)):
+                stroke(node, side, color, width, corner, True)
+    return _showing(found)
+
+
+def _showing(found: list) -> list:
+    """``found`` without what nobody can see."""
+
+    def within(a, b):
+        return all(x >= y - 0.05 for x, y in zip(a[:2], b[:2])) and all(
+            x <= y + 0.05 for x, y in zip(a[2:], b[2:])
+        )
+
+    shown = []
+    for i, mark in enumerate(found):
+        if mark["kind"] in ("fill", "stroke") and any(
+            over["kind"] in ("fill", "stroke")
+            and "@" not in over["paint"]
+            and "~" not in over["paint"]
+            and within(mark["box"], over["box"])
+            for over in found[i + 1 :]
+        ):
+            continue
+        if (
+            mark["kind"] != "text"
+            and mark["paint"] == "#FFFFFF"
+            and not any(
+                under.get("paint") != "#FFFFFF" and _overlap(under, mark) for under in shown
+            )
+        ):
+            continue
+        shown.append(mark)
+    return shown
+
+
+def _corners_of(mark: dict) -> list:
+    """The corners of what a mark covers; a text's from its anchor and its width."""
+    if mark["kind"] != "text":
+        x0, y0, x1, y1 = mark["box"]
+        return [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    size = mark["size"]
+    width = mark["width"] or 0.5 * size * len(mark["text"])
+    left = -width * {"center": 0.5, "right": 1.0}.get(mark["align"], 0.0)
+    turned = math.radians(mark["angle"])
+    along, up = (math.cos(turned), -math.sin(turned)), (-math.sin(turned), -math.cos(turned))
+    # capitals and digits, without descenders: only ink that is surely there
+    return [
+        (mark["x"] + a * along[0] + u * up[0], mark["y"] + a * along[1] + u * up[1])
+        for a, u in (
+            (left, 0.0),
+            (left + width, 0.0),
+            (left + width, 0.7 * size),
+            (left, 0.7 * size),
+        )
+    ]
+
+
+def _overlap(one: dict, other: dict, depth: float = 0.25) -> bool:
+    """Whether two marks cover common ground, deeper than rounding would."""
+    a, b = _corners_of(one), _corners_of(other)
+    for shape in (a, b):
+        for (x0, y0), (x1, y1) in zip(shape, shape[1:]):
+            length = math.hypot(x1 - x0, y1 - y0)
+            if length < 1e-9:
+                continue
+            axis = ((y0 - y1) / length, (x1 - x0) / length)
+            first = [x * axis[0] + y * axis[1] for x, y in a]
+            second = [x * axis[0] + y * axis[1] for x, y in b]
+            common = min(max(first), max(second)) - max(min(first), min(second))
+            thinnest = min(max(first) - min(first), max(second) - min(second))
+            if common <= min(depth, 0.9 * thinnest):
+                return False
+    return True
+
+
+def _apart(want: dict, got: dict):
+    """How far two marks of one look are from each other; None when they are not one."""
+    if want["kind"] != got["kind"]:
+        return None
+    if want["kind"] == "text":
+        got = _placed(got, want)
+        same = all(want[k] == got[k] for k in ("text", "face", "outline"))
+        same = same and str(want["color"]).lower() == str(got["color"]).lower()
+        same = same and str(want["family"]).lower() == str(got["family"]).lower()
+        same = same and abs(want["size"] - got["size"]) <= 0.05
+        same = same and abs((got["angle"] - want["angle"] + 180) % 360 - 180) <= 0.1
+        off = max(abs(got["x"] - want["x"]), abs(got["y"] - want["y"]))
+        return off if same and off <= TOLERANCE_PT else None
+    if want["paint"] != got["paint"]:
+        return None
+    off = max(abs(x - y) for x, y in zip(want["box"], got["box"]))
+    if want["kind"] == "stroke":  # a width shows however thin the line is
+        across = [min(m["box"][2] - m["box"][0], m["box"][3] - m["box"][1]) for m in (want, got)]
+        # a side of a rectangle turns a corner; only the ends of a line can be told apart
+        ends = not (want["corner"] or got["corner"]) and want["cap"] != got["cap"]
+        if abs(across[0] - across[1]) > 0.1 or ends:
+            return None
+    return off if off <= TOLERANCE_PT else None
+
+
+def _compare(theirs: list, mine: list) -> list[dict]:
+    """Every mark against its counterpart, then the order of those that overlap."""
+    taken, pairs, lost = set(), [], []
+    for i, want in enumerate(theirs):
+        near = [
+            (off, j)
+            for j, got in enumerate(mine)
+            if j not in taken and (off := _apart(want, got)) is not None
+        ]
+        if not near:
+            lost.append(want)
+            continue
+        j = min(near)[1]
+        taken.add(j)
+        pairs.append((i, j))
+    wrong = []
+    extra = [got for j, got in enumerate(mine) if j not in taken]
+    for name, marks in (("marks_missing", lost), ("marks_extra", extra)):
+        if marks:
+            what = sorted({f"{m['kind']} {m.get('text') or m['paint']}" for m in marks})
+            wrong.append(_diff(name, count=len(marks), what=what[:5]))
+    swapped = []
+    for n, (i, j) in enumerate(pairs):
+        for k, m in pairs[n + 1 :]:
+            one, other = theirs[i], theirs[k]
+            look = "color" if one["kind"] == "text" else "paint"
+            if (
+                m < j
+                and not (one["kind"] != "text" and other.get(look) == one[look])
+                and _overlap(one, other)
+            ):
+                swapped.append([f"{a['kind']} {a.get('text') or a['paint']}" for a in (one, other)])
+    if swapped:
+        wrong.append(_diff("paint_order", count=len(swapped), what=swapped[:5]))
+    return wrong
+
+
 def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
     """Where the texts and legend keys of one drawing sit (top-left origin, pt)."""
     root = ET.fromstring(svg.encode("utf-8"))
-    texts, keys, bars = [], {}, []
+    texts, keys, bars, edges = [], {}, [], {}
     hidden, unsaid = _defined(root), _default_fill(root)
     for node in root.iter():
         if node.tag == _SVG + "text":
-            at = re.search(r"translate\(([-\d.]+)[ ,]+([-\d.]+)\)", node.get("transform", ""))
-            x, y = (node.get("x"), node.get("y")) if node.get("x") else at.groups()
-            style = node.get("style", "")
-            family = re.search(r"""font-family: *["']?([^"';,]+)""", style) or re.search(
-                r"""font:[^;]*?[\d.]+px +["']?([^"';,]+)""", style
-            )
-            size = re.search(r"font(?:-size)?:[^;]*?([\d.]+)px", style)
-            fill = re.search(r"fill: *(#[0-9a-fA-F]{6})", style)
-            turned = re.search(r"rotate\((-?[\d.]+)", node.get("transform", ""))
-            width = re.match(r"[\d.]+", node.get("textLength") or "")
-            anchor = node.get("text-anchor") or re.search(r"text-anchor: *(\w+)", style)
-            anchor = anchor if anchor is None or isinstance(anchor, str) else anchor[1]
-            texts.append(
-                dict(
-                    text="".join(node.itertext()).strip(),
-                    x=float(x),
-                    y=float(y),
-                    family=family[1] if family else None,
-                    size=float(size[1]) if size else None,
-                    color=(fill[1].upper() if fill else "#000000") + _look(node, "fill"),
-                    angle=-float(turned[1]) % 360 if turned else 0.0,
-                    align={"middle": "center", "end": "right"}.get(anchor, "left"),
-                    width=float(width[0]) if width else None,
-                )
-            )
+            texts.append(_text(node))
         elif node.tag in (_SVG + "rect", _SVG + "path") and node not in hidden:
             fill = _fill(node, unsaid)
             if fill not in fills or not (box := _box(node)):
@@ -513,10 +759,13 @@ def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
                 # a background of the same colour is always the larger box
                 if fill not in keys or x1 - x0 <= keys[fill][2] - keys[fill][0]:
                     keys[fill] = box
+                    edge = _edge(node, _default_stroke(root))
+                    width = float(_style(node, "stroke-width") or 0.75)
+                    edges[fill] = (edge, width) if edge not in (None, "NONE") else None
             elif not (panel and _holds(box, panel)):  # the page and the panel are no bars
                 edge = _edge(node, _default_stroke(root))
                 bars.append((fill, x0, y0, x1, y1, edge if edge != "NONE" else None))
-    return dict(texts=texts, keys=keys, bars=sorted(bars))
+    return dict(texts=texts, keys=keys, bars=sorted(bars), key_edges=edges)
 
 
 def _corners(panel: dict) -> tuple:
@@ -630,11 +879,11 @@ def _paint(svg: str, left: float) -> list:
     return sorted(found)
 
 
-def draft(script: Path) -> tuple[dict, dict]:
-    """(facts read from R, draft built from them)."""
+def draft(script: Path, home: str = "") -> tuple[dict, dict]:
+    """(facts read from R, draft built from them); ``home`` is where its own files are."""
     script = Path(script).resolve()
     with tempfile.TemporaryDirectory() as tmp:
-        facts = _run(script, Path(tmp))
+        facts = _run(script, Path(tmp), home)
         source = (Path(tmp) / "source.svg").read_text(encoding="utf-8")
     return facts, build(facts, source)
 
@@ -673,6 +922,7 @@ def build(facts: dict, source: str) -> dict:
         ylabel=_plain(facts["ylabel"]),
         named_ticks=named,
         data_on_top=True,
+        labels_over_data=True,
         grid_x_over_y=True,
         gridlines={k: v for k, v in facts["grid"].items() if v},
         tick_marks={
@@ -766,12 +1016,16 @@ def build(facts: dict, source: str) -> dict:
         _need(bars, "r_legend_group_without_bar")
         _need(len({round(b["width"], 9) for b in bars}) == 1, "r_bar_width_mixed")
         key = f"g{index}"
+        # The series carries what its legend key shows, so each bar says its own outline.
+        sample = marks["key_edges"].get(color)
         for at, bar in enumerate(bars):
             gid = f"axes_0.barseries_{index - 1}.bar_{at}"
             if bar.get("fill"):
                 put(gid, facecolor=bar["fill"])
             if bar.get("edge"):
                 put(gid, edgecolor=bar["edge"], linewidth=bar["edge_width"])
+            elif sample:
+                put(gid, edgecolor="none", linewidth=0)
         columns[f"x_{key}"] = [b["x"] for b in bars]
         columns[f"value_{key}"] = [b["value"] for b in bars]
         metadata[f"value_{key}"] = {"label": facts["ylabel"] or "value", "result": True}
@@ -785,8 +1039,8 @@ def build(facts: dict, source: str) -> dict:
                 y=f"value_{key}",
                 style=dict(
                     facecolor=color,
-                    edgecolor="none",
-                    linewidth=0,
+                    edgecolor=sample[0] if sample else "none",
+                    linewidth=round(sample[1], 2) if sample else 0,
                     bar_width=bars[0]["width"],
                     label=names[index - 1] if levels else "",
                 ),
@@ -903,7 +1157,12 @@ def build(facts: dict, source: str) -> dict:
                     inset=max(0.0, (cell_w - (x1 - x0)) / 2 / size),
                 ),
                 entries=[
-                    dict(index=i, series=f"g{r['level']}", label=names[r["level"] - 1])
+                    dict(
+                        index=i,
+                        series=f"g{r['level']}",
+                        sample="series_style",
+                        label=names[r["level"] - 1],
+                    )
                     for i, r in enumerate(rows)
                 ],
             )
@@ -956,6 +1215,7 @@ def build(facts: dict, source: str) -> dict:
         source_paint=_paint(source, legend_left),
         source_segments=segments(source, legend_left),
         source_areas=painted(source, legend_left),
+        source_marks=display(source),
         source_background=background(source, _corners(panel)),
     )
 
@@ -1058,7 +1318,8 @@ def _diff(reason_code: str, **params) -> dict:
 
 
 def verify(found: dict, svg: str) -> list[dict]:
-    """Differences from R's drawing: texts, legend keys, bars, straight strokes, background."""
+    """Differences from R's drawing: texts, legend keys, bars, straight strokes, background,
+    then every mark it paints and the order they overlap in."""
     keys = found["source_keys"]
     left = found["legends"][0]["rect"][0] - 1 if found["legends"] else float("inf")
     marks = landmarks(svg, left, set(keys))
@@ -1120,6 +1381,7 @@ def verify(found: dict, svg: str) -> list[dict]:
         want, got, x, y = unlike[0]
         where = [round(x, 2), round(y, 2)]
         wrong.append(_diff("paint", count=len(unlike), want=want, got=got, at_pt=where))
+    wrong += _compare(found["source_marks"], display(svg))
     paper = background(svg, _corners(found["panel"]))
     if paper != found["source_background"]:
         wrong.append(_diff("background", got=paper, want=found["source_background"]))
@@ -1190,9 +1452,9 @@ def _notices(texts: list) -> list[dict]:
     return [dict(code="r_font_unavailable", params={"family": family}) for family in missing]
 
 
-def open_source(path: Path, engine: dict) -> dict:
+def open_source(path: Path, engine: dict, home: str = "") -> dict:
     """The parts of a chart document for one script; refuses what does not match R."""
-    _, found = draft(Path(path))
+    _, found = draft(Path(path), home)
     with tempfile.TemporaryDirectory() as tmp:
         render = functools.partial(lambda folder, d: _render(folder, _parts(d, engine)), Path(tmp))
         fitted = calibrate(found, render)
@@ -1323,8 +1585,70 @@ def _literal(value) -> str:
     return "NULL" if value is None else json.dumps(value, ensure_ascii=False)
 
 
-def write(document: dict, records: list[dict], out_path: Path) -> None:
-    """Copy the script and add one call per record just before its closing ``print``."""
+# Fields that say where R's own layout put a part, not what the part looks like.
+_LAYOUT = {"position", "loc_anchor"}
+
+
+def _looks(document: dict) -> dict:
+    """{(part, field): (object, value)} of everything a drawing shows but its layout.
+
+    Page texts are told apart by what they are (title, subtitle, caption), and an
+    empty one is the same as none.
+    """
+    from tavotto import chartdoc
+
+    ids = [t["id"] for t in document["chart"]["model"].get("texts", [])]
+    found = {}
+    for gid, fields in chartdoc.values(document).items():
+        part = gid
+        if at := _TITLE.fullmatch(gid):
+            if fields.get("text") == "":
+                continue
+            part = "text:" + ids[int(at[1])]
+        unlined = fields.get("linewidth") == 0 or fields.get("edgecolor") == "none"
+        for name, value in fields.items():
+            if unlined and name in ("edgecolor", "linewidth"):
+                continue  # no outline is drawn, whatever the other of the two says
+            if name not in _LAYOUT:  # a dollar sign may be written ``\$`` and shows alone
+                shown = chartdoc._shown(value) if isinstance(value, str) else value
+                found[part, name] = (gid, shown)
+    return found
+
+
+def _check_copy(document: dict, copied: Path, home: str) -> list[dict]:
+    """The copy must open again and show what the preview shows.
+
+    Every look has to be the same; where R lays the parts out anew (a bigger or
+    second line of a title takes room from the panel) that is said, not refused.
+    """
+    from tavotto import chartdoc
+
+    engine = chartdoc.engine_identity()
+    try:
+        parts = open_source(copied, engine, home)
+    except Refusal as refused:
+        raise Refusal("r_copy_not_reopenable", why=refused.reason_code) from refused
+    again = chartdoc.new_document("r-script", copied, parts)
+    want, got = _looks(document), _looks(again)
+    differing = [
+        dict(object=(want.get(key) or got[key])[0], prop=key[1])
+        for key in sorted(set(want) | set(got))
+        if key not in want
+        or key not in got
+        or not chartdoc._same(got[key][1], want[key][1], key[1])
+    ]
+    _need(not differing, "r_copy_differs", fields=differing)
+    mine = chartdoc._draw(document, chartdoc.effective_overrides(document))[0]
+    theirs = chartdoc._draw(again, chartdoc.effective_overrides(again))[0]
+    moved = _compare(display(theirs.decode("utf-8")), display(mine.decode("utf-8")))
+    return [dict(code="r_layout_reflowed", params={})] if moved else []
+
+
+def write(document: dict, records: list[dict], out_path: Path) -> list[dict]:
+    """Copy the script and add one call per record just before its closing ``print``.
+
+    Returns what the user should know about a copy that was written.
+    """
     script = Path(document["source"]["path"])
     lines = script.read_text(encoding="utf-8").split("\n")
     code = [i for i, t in enumerate(lines) if t.strip() and not t.lstrip().startswith("#")]
@@ -1366,4 +1690,6 @@ def write(document: dict, records: list[dict], out_path: Path) -> None:
         copied.write_text(text, encoding="utf-8")
         # It must still run next to the original's files and stay expressible.
         _run(copied, Path(tmp), home=str(script.parent))
+        notices = _check_copy(document, copied, str(script.parent))
     Path(out_path).write_text(text, encoding="utf-8")
+    return notices

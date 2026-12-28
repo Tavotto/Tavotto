@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
+import svg_mutants
 
 import tavotto.app as m
 from tavotto import chartdoc, chartdoc_r
@@ -350,7 +351,6 @@ def test_legend_is_drawn_where_r_draws_it(tmp_path, extra, labels, title):
         (" + theme(legend.title = element_text(hjust = 0.5))", "r_legend_title_align"),
         (' + theme(legend.title.position = "bottom")', "r_legend_title_position"),
         (' + theme(legend.background = element_rect(fill = "#FFEEAA"))', "legend_paint"),
-        (' + guides(fill = guide_legend(override.aes = list(colour = "black")))', "legend_paint"),
     ],
 )
 def test_names_the_legend_feature_it_does_not_support(tmp_path, extra, reason):
@@ -765,3 +765,163 @@ def test_a_dollar_typed_into_a_title_shows_as_a_dollar_in_both(tmp_path):
     chartdoc_r._run(copy_path, tmp_path)
     for name in ("source.svg", "preview.svg"):
         assert "T $u$ $9" in _words(tmp_path / name), name
+
+
+def _redrawn(folder, path):
+    """R's own drawing of a script, as the marks it paints."""
+    chartdoc_r._run(path, folder)
+    return chartdoc_r.display((folder / "source.svg").read_text("utf-8"))
+
+
+def _previewed(folder, document):
+    chartdoc.render(document, folder / "preview.svg")
+    return chartdoc_r.display((folder / "preview.svg").read_text("utf-8"))
+
+
+def test_slanted_names_reaching_into_the_panel_lie_over_the_bars(tmp_path):
+    names = 'c("a very long category name", "another long category name", "third long name")'
+    source = _script(
+        tmp_path,
+        f" + scale_x_discrete(labels = {names}) + theme(axis.text.x = element_text(angle = 45))",
+    )
+    _ok(chartdoc.open_source(source, tmp_path / "d.json"))
+    marks = _previewed(tmp_path, tmp_path / "d.json")
+    bars = [i for i, m in enumerate(marks) if m["kind"] == "fill" and m["paint"] == "#00BFC4"]
+    text = next(i for i, m in enumerate(marks) if m.get("text") == "another long category name")
+    over = [i for i in bars if chartdoc_r._overlap(marks[i], marks[text])]
+    assert over and max(over) < text, "the case needs a name that reaches into a bar"
+
+
+@pytest.mark.parametrize("outline", ["", ', colour = "black", linewidth = 1'])
+@pytest.mark.parametrize("who", ["bar_0", "bar_1", "bar_2", "group"])
+def test_a_bar_or_group_edit_looks_the_same_in_preview_copy_and_reopened(tmp_path, who, outline):
+    source = _script(tmp_path)
+    source.write_text(
+        source.read_text("utf-8").replace('"dodge")', f'"dodge"{outline})'), encoding="utf-8"
+    )
+    _ok(chartdoc.open_source(source, tmp_path / "d.json"))
+    gid = _SERIES if who == "group" else f"{_SERIES}.{who}"
+    edits = [
+        dict(object=gid, prop="facecolor", value="#22AA44"),
+        dict(object=gid, prop="edgecolor", value="#112233"),
+        dict(object=gid, prop="linewidth", value=2.0),
+    ]
+    _ok(chartdoc.edit(tmp_path / "d.json", edits, tmp_path / "e.json"))
+    written = _ok(chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R"))
+    assert written["notices"] == []
+    preview = _previewed(tmp_path, tmp_path / "e.json")
+    assert chartdoc_r._compare(_redrawn(tmp_path, tmp_path / "copy.R"), preview) == []
+    _ok(chartdoc.open_source(tmp_path / "copy.R", tmp_path / "again.json"))
+    again = _previewed(tmp_path, tmp_path / "again.json")
+    assert chartdoc_r._compare(again, preview) == []
+    # one bar leaves the legend key alone; the whole group takes it along
+    keys = [m for m in preview if m["kind"] == "fill" and m["box"][0] > 290]
+    assert ("#22AA44" in [m["paint"] for m in keys]) == (who == "group")
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "one\ntwo",
+        "",
+        "say \"x\" 'y'",
+        "a\\b\\nc",
+        "cost \\$5 and \\$x\\$",
+        "中文标题 甲",
+    ],
+)
+def test_a_rewritten_title_is_redrawn_by_r_and_opens_again(tmp_path, value):
+    chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json")
+    _ok(chartdoc.edit(tmp_path / "d.json", [_title(0, "text", value)], tmp_path / "e.json"))
+    _ok(chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R"))
+    words = [m["text"] for m in _redrawn(tmp_path, tmp_path / "copy.R") if m["kind"] == "text"]
+    for line in value.replace("\\$", "$").split("\n"):
+        assert not line or line in words
+    assert "A title" not in words
+    _ok(chartdoc.open_source(tmp_path / "copy.R", tmp_path / "again.json"))
+
+
+@pytest.mark.parametrize(
+    ("prop", "value", "moved"),
+    [("fontsize", 20.0, True), ("text", "one\ntwo", True), ("color", "#CC2200", False)],
+)
+def test_a_title_that_takes_more_room_is_written_and_said(tmp_path, prop, value, moved):
+    chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json")
+    _ok(chartdoc.edit(tmp_path / "d.json", [_title(0, prop, value)], tmp_path / "e.json"))
+    written = _ok(chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R"))
+    assert [n["code"] for n in written["notices"]] == (["r_layout_reflowed"] if moved else [])
+
+
+@pytest.mark.parametrize(
+    ("wrong", "code"),
+    [
+        # the copy shows another colour than the preview
+        (lambda call: call.replace("#22AA44", "#AA2244"), "r_copy_differs"),
+        # the copy no longer opens
+        (lambda call: call + " + ggplot2::coord_flip()", "r_copy_not_reopenable"),
+    ],
+)
+def test_a_copy_that_is_not_what_the_preview_shows_is_not_saved(tmp_path, monkeypatch, wrong, code):
+    source = _script(tmp_path)
+    chartdoc.open_source(source, tmp_path / "d.json")
+    edit = [dict(object=_BAR, prop="facecolor", value="#22AA44")]
+    _ok(chartdoc.edit(tmp_path / "d.json", edit, tmp_path / "e.json"))
+    real = chartdoc_r._check_copy
+
+    def spoiled(document, copied, home):
+        lines = copied.read_text("utf-8").rstrip("\n").split("\n")
+        if code == "r_copy_differs":
+            lines = [wrong(line) for line in lines]
+        else:
+            lines[-1] = wrong("p <- p") + "\n" + lines[-1]
+        copied.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return real(document, copied, home)
+
+    monkeypatch.setattr(chartdoc_r, "_check_copy", spoiled)
+    got = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
+    assert (got["ok"], got["code"]) == (False, code), _said(got)
+    assert [(r["writable"], r["reason"]) for r in got["records"]] == [(False, code)]
+    assert not (tmp_path / "copy.R").exists()
+
+
+def test_object_names_show_a_dollar_without_its_backslash(tmp_path):
+    source = _script(tmp_path)
+    source.write_text(source.read_text("utf-8").replace('"ctrl"', '"cost $"'), encoding="utf-8")
+    _ok(chartdoc.open_source(source, tmp_path / "d.json"))
+    names = [o["series_name"] for o in chartdoc.objects(tmp_path / "d.json")]
+    assert "cost $" in names and not any("\\" in name for name in names)
+
+
+@pytest.mark.skipif(not svg_mutants.rasterizer(), reason="没有 rsvg-convert，无法判断看不看得出")
+def test_the_picture_check_reports_every_change_one_can_see(tmp_path):
+    source = _script(
+        tmp_path,
+        ' + theme_bw() + labs(title = "A title", subtitle = "two\\nlines")'
+        ' + scale_x_discrete(labels = c("a very long category name", "B", "C"))'
+        " + theme(axis.text.x = element_text(angle = 45))",
+    )
+    source.write_text(
+        source.read_text("utf-8").replace('"dodge")', '"dodge", colour = "black")'), "utf-8"
+    )
+    engine = chartdoc.engine_identity()
+    _, found = chartdoc_r.draft(source)
+    render = functools.partial(lambda d: chartdoc_r._render(tmp_path, chartdoc_r._parts(d, engine)))
+    fitted = chartdoc_r.calibrate(found, render)
+    drawn = render(fitted)
+    assert chartdoc_r.verify(fitted, drawn) == []
+    total, seen, missed = svg_mutants.missed(drawn, lambda svg: chartdoc_r.verify(fitted, svg))
+    assert seen > 200 and missed == [], (total, seen, len(missed), missed[:20])
+
+
+def test_a_legend_key_with_its_own_outline_is_drawn_and_follows_the_group(tmp_path):
+    source = _script(
+        tmp_path, ' + guides(fill = guide_legend(override.aes = list(colour = "black")))'
+    )
+    _ok(chartdoc.open_source(source, tmp_path / "d.json"))
+    preview = _previewed(tmp_path, tmp_path / "d.json")
+    assert chartdoc_r._compare(_redrawn(tmp_path, source), preview) == []
+    edits = _outline(_SERIES, "#FF0000", 2)
+    _ok(chartdoc.edit(tmp_path / "d.json", edits, tmp_path / "e.json"))
+    _ok(chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R"))
+    preview = _previewed(tmp_path, tmp_path / "e.json")
+    assert chartdoc_r._compare(_redrawn(tmp_path, tmp_path / "copy.R"), preview) == []
