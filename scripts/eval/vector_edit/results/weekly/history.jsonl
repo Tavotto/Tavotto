@@ -1,2 +1,3 @@
 {"label": "2026-12-16", "commit": "5edb2fe2d412fa862aa3f79b6ba927a08e0e562c", "models": ["deepseek-v4.1-flash"], "pass": [92, 93], "calls": 114, "input_tokens": 703008}
 {"label": "2026-12-21", "commit": "7d35227a5f23bf9329d85dad970e7d9af4c6ab79", "models": ["deepseek-v4.1-flash"], "pass": [89, 93], "calls": 114, "input_tokens": 702474}
+{"label": "2026-12-28", "commit": "660988821342c7ce09551087fb3d0ce342cfc35d", "models": ["deepseek-v4.1-flash"], "pass": [92, 93], "calls": 113, "input_tokens": 735822}

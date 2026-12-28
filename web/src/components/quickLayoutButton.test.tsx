@@ -233,7 +233,7 @@ describe('一键排版按钮', () => {
     const box = () => document.querySelector('[data-quick-layout-fix-spec]')!
     expect(box().getAttribute('aria-checked')).toBe('true')
     const axisText = () => document.querySelector<HTMLElement>('[data-quick-layout-match-axis-text]')
-    expect(axisText()?.textContent).toBe('按对象类型协调字号')
+    expect(axisText()?.textContent).toBe('协调多图坐标轴字号')
     expect(axisText()?.getAttribute('aria-checked')).toBe('true')
     await act(async () => axisText()!.click())
     expect(readQuickLayoutPrefs().matchAxisText).toBe(false)

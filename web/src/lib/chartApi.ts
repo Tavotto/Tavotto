@@ -145,6 +145,19 @@ export async function chartInspect(file: string, source?: ChartSourceRef): Promi
   return res.json() as Promise<SceneInventory>
 }
 
+/** 旧 Origin 面板的来源样式（从它引用的冻结输入里读）；拿不到回 null */
+export async function chartSourceStyles(
+  id: string, chart: PanelChartState, source: ChartSourceRef,
+): Promise<PanelOverride[] | null> {
+  const res = await fetch(apiUrl('/api/svg/chart/source-styles'), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id, chart, chart_source: source }),
+  }))
+  if (!res.ok) throw await readError(res)
+  return ((await res.json()) as { overrides: PanelOverride[] | null }).overrides
+}
+
 export interface ChartTableSummary {
   columns: string[]
   rows: number

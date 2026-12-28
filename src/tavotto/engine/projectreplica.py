@@ -29,6 +29,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from . import (
+    atomicio,
     config,
     execspec,
     figcapture,
@@ -45,6 +46,8 @@ DIRNAME = "project_replicas"
 #: 副本之外至少还要留这么多空间
 FREE_MARGIN = 1024**3
 COPY_THREADS = 8
+#: 不超过这么大的文件先整份读完、放手，再写副本；`COPY_THREADS` 个线程合计至多占这么多倍的内存
+READ_WHOLE = 8 << 20
 #: 看之前这么久以内动过的文件，时间戳认不出紧接着的又一次改动（文件时间最粗的有 2 秒）：下次一律重拷
 FRESH_NS = 2 * 10**9
 #: 空闲副本至多留几份（ADR 0255 §七）
@@ -81,8 +84,8 @@ REASON_FAILED = "copy_failed"
 
 
 def enabled() -> bool:
-    """第四期之前默认关；`TAVOTTO_PROJECT_COPY=1` 打开。"""
-    return os.environ.get(ENV_SWITCH, "").strip().lower() in ("1", "true", "yes", "on")
+    """默认开；`TAVOTTO_PROJECT_COPY=0` 整个关掉，退回直接在项目上跑的安全运行。"""
+    return os.environ.get(ENV_SWITCH, "").strip().lower() not in ("0", "false", "no", "off")
 
 
 class ReplicaUnavailable(Exception):
@@ -121,15 +124,34 @@ def _is_link(entry: os.DirEntry) -> bool:
     return _leads_elsewhere(entry.stat(follow_symlinks=False))
 
 
+def is_plain_dir(path: Path) -> bool:
+    """真文件夹：不是链接，也不是目录联接。"""
+    try:
+        st = os.lstat(longpath.long(path))
+    except OSError:
+        return False
+    return stat.S_ISDIR(st.st_mode) and not _leads_elsewhere(st)
+
+
 def check_owned(replica: Replica) -> None:
-    """动手删改之前：真是我们建的那一份，而且根和它的上一级没被脚本换成链接。"""
-    holder = replica.root.parent
+    """动手删改之前：真是我们建的那一份，而且根和它上面直到这次运行的目录，没有一级被脚本换成链接。"""
+    holder, path = replica.holder, replica.root
     if holder.parent != replica.home:
         raise ValueError("Not a project replica")
-    for path in (holder, replica.root):
-        st = os.lstat(longpath.long(path))
-        if _leads_elsewhere(st) or not stat.S_ISDIR(st.st_mode):
+    while path != replica.home:
+        if not is_plain_dir(path):
             raise ReplicaUnavailable(REASON_LINK)
+        path = path.parent
+
+
+def root_name(project: Path) -> str:
+    """副本文件夹的名字，沿用项目的：脚本常拿它当标题或输出名。"""
+    return "project" if project.name in ("", figcapture.COPY_NEST) else project.name
+
+
+def uppers(project: Path) -> list[Path]:
+    """项目的各级上级，从近到远；项目就是一个盘的根时，再往上还是它自己。"""
+    return list(project.parents) or [project]
 
 
 def scan(root: str, *, everything: bool = False) -> tuple[list[str], dict[str, Identity]]:
@@ -221,14 +243,32 @@ class Replica:
     unread: list[str] = field(default_factory=list, init=False, repr=False)
 
     @property
+    def holder(self) -> Path:
+        """这次运行自己的目录：副本、记账、脚本写到项目外面的结果都在里面。"""
+        return Path(figcapture.copy_holder(self.root))
+
+    @property
     def unsure(self) -> bool:
         return bool(self.unread)
 
     def to_project(self, text: str) -> str:
-        """把一段文字里的副本路径换回原项目路径（两种斜杠都认）。"""
-        root, project = str(self.root), str(self.project)
-        text = text.replace(root, project)
-        return text.replace(root.replace("\\", "/"), project.replace("\\", "/"))
+        """把一段文字里的副本路径换回原项目路径（两种斜杠都认；Windows 报错里写成双反斜杠的也认）。"""
+        if self.token not in text:
+            return text
+        # 副本上面垫的那几层也换回真实的上级，由长到短
+        above = uppers(self.project)
+        for here, there in (
+            (self.root, self.project),
+            *zip(self.root.parents, [*above, above[-1]]),
+        ):
+            if here == self.home:
+                break
+            for sep in {os.sep, "/", repr(os.sep)[1:-1]}:
+                old, new = (str(p).replace(os.sep, sep) for p in (here, there))
+                if new.endswith(sep):  # 盘的根自带一个斜杠
+                    text = text.replace(old + sep, new)
+                text = text.replace(old, new)
+        return text
 
     def map_back(self, value):
         """把一份 JSON 值里的副本路径换回原项目（键不动：协议的键不是路径）。"""
@@ -301,7 +341,7 @@ class Replica:
     @property
     def token(self) -> str:
         """这份副本独有的目录名：先在原文里找它，没有就不必逐项换路径。"""
-        return self.root.parent.name
+        return self.holder.name
 
     def execution_spec(self, spec):
         """`spec` 的执行版（安全运行与用户自己的 Python 共用）。原 `spec` 是身份（回执、监听、授权、缓存键），一字不动。
@@ -335,11 +375,11 @@ class Replica:
 
     def expect_child(self) -> None:
         """马上要起进程：从这一刻起，到记下进程号之前崩掉的，`sweep` 也不当成没人在用。"""
-        (self.root.parent / CHILD_FILE).write_text(CHILD_UNKNOWN, encoding="ascii")
+        (self.holder / CHILD_FILE).write_text(CHILD_UNKNOWN, encoding="ascii")
 
     def note_child(self, pid: int) -> None:
         """记下在里面跑的进程：Tavotto 崩了它可能还在跑，`sweep` 要等它结束。写不下就抛，调用方必须停掉那个进程。"""
-        (self.root.parent / CHILD_FILE).write_text(str(pid), encoding="ascii")
+        (self.holder / CHILD_FILE).write_text(str(pid), encoding="ascii")
 
     def is_current(self) -> bool:
         """原项目是否还和备好它时一样。"""
@@ -351,7 +391,7 @@ class Replica:
 
     def discard(self) -> None:
         """删掉这一份。删不掉就抛，由调用方留待下次 `sweep`。"""
-        holder = self.root.parent
+        holder = self.holder
         if holder.parent != self.home:
             raise ValueError("Not a project replica")
         shutil.rmtree(longpath.long(holder))
@@ -421,12 +461,14 @@ def _clear(holder: Path, recover) -> bool | None:
     return erase(holder)
 
 
-def sweep(recover=None) -> int:
+def sweep(recover=None, running: list[Path] | None = None, kept: list[Path] | None = None) -> int:
     """删掉属主进程已不在的副本（上次崩溃或被强杀留下的），回删了几份。量不清属主死活的一律留着。
 
     `recover(holder)` 在删之前叫一次：把里面还没放回的结果救回来（`replicaputback.recover`）。没有全部保住的留着，
-    至多 `KEEP_UNSAVED` 份。新的先来：同一个结果有好几份时放最近的那份。"""
-    removed, kept = 0, []
+    至多 `KEEP_UNSAVED` 份。新的先来：同一个结果有好几份时放最近的那份。
+
+    脚本还在里面跑的先不动，记进 `running`；没有全部保住的记进 `kept`。"""
+    removed, kept = 0, [] if kept is None else kept
     try:
         names = [e.name for e in os.scandir(longpath.long(base_dir())) if not _is_link(e)]
     except OSError:
@@ -436,6 +478,8 @@ def sweep(recover=None) -> int:
         if not pid.isdigit() or procalive.pid_alive(int(pid)) is not False:
             continue
         if _child_running(holder):
+            if running is not None:
+                running.append(holder)
             continue
         cleared = _clear(holder, recover)
         removed += cleared is True
@@ -445,16 +489,67 @@ def sweep(recover=None) -> int:
     return removed
 
 
+#: 多久看一次上次崩溃后还在跑的脚本结束了没有
+ORPHAN_POLL_S = 5.0
+
+
+def _clear_when_done(holders: list[Path], recover, kept: list[Path]) -> None:
+    """上次崩溃时脚本还在写：等它结束就把结果找回来，不必等到下次启动。没保住的照样留着，并进同一个上限。"""
+    while holders:
+        time.sleep(ORPHAN_POLL_S)
+        for holder in [h for h in holders if not _child_running(h)]:
+            holders.remove(holder)
+            if _clear(holder, recover) is None:
+                kept.append(holder)
+                limit_unsaved(kept)
+
+
 def _sweep_once(recover) -> None:
     global _swept
     if not _swept:
         _swept = True
-        sweep(recover)
+        running: list[Path] = []
+        kept: list[Path] = []
+        sweep(recover, running, kept)
+        if running:
+            threading.Thread(
+                target=_clear_when_done,
+                args=(running, recover, kept),
+                daemon=True,
+                name="tavotto-replica-orphans",
+            ).start()
+
+
+def copy_users_file(src: str, dst: str) -> None:
+    # Tavotto 自己这时要替换它（刷新登记、导出），就等读完再换
+    with atomicio.reading(src):
+        _copy_shared(src, dst)
+
+
+def _copy_shared(src: str, dst: str) -> None:
+    """复制用户的文件，连同时间与属性；复制期间尽量不妨碍用户保存它。
+
+    直接改写随时可以。Windows 上「写好临时文件再换上去」只要有人开着原文件就会被拒，所以小文件一次读完就关。"""
+    shared = winchangetime.open_shared(src)
+    if shared is None:
+        shutil.copy2(src, dst, follow_symlinks=False)
+        return
+    with shared:
+        head = shared.read(READ_WHOLE + 1)
+        if len(head) > READ_WHOLE:
+            with open(dst, "wb") as out:
+                out.write(head)
+                shutil.copyfileobj(shared, out, 1 << 20)
+            head = None
+    if head is not None:
+        with open(dst, "wb") as out:
+            out.write(head)
+    shutil.copystat(src, dst)
 
 
 def _copy_file(src: str, dst: str) -> None:
     if _CLONE is None or _CLONE(os.fsencode(src), os.fsencode(dst), _CLONE_NOFOLLOW) != 0:
-        shutil.copy2(src, dst, follow_symlinks=False)  # 跨卷、文件系统不支持：照常复制
+        copy_users_file(src, dst)  # 跨卷、文件系统不支持：照常复制
     # 只读的原件拷过来也只读；脚本要能改写自己的副本
     os.chmod(dst, os.stat(dst).st_mode | stat.S_IWUSR)
 
@@ -527,12 +622,15 @@ def _sync(src: Path, root: Path, source, known: dict[str, tuple[Identity, Identi
             os.rmdir(longpath.long(root / rel))
     for rel in dirs:
         os.makedirs(longpath.long(root / rel), exist_ok=True)
+    ahead = getattr(_local, "ahead", False)
+
+    def copy(rel: str) -> None:
+        if ahead and src in _closed:
+            raise ReplicaUnavailable(REASON_FAILED)  # 只是提前备的，项目已经关了：别再碰用户的文件
+        _copy_file(longpath.long(src / rel), longpath.long(root / rel))
+
     with ThreadPoolExecutor(COPY_THREADS) as threads:
-        list(
-            threads.map(
-                lambda rel: _copy_file(longpath.long(src / rel), longpath.long(root / rel)), todo
-            )
-        )
+        list(threads.map(copy, todo))
     now_dirs, now = scan(longpath.long(src))
     if set(now_dirs) != wanted or _content(now) != _content(files):
         raise ReplicaUnavailable(REASON_CHANGED)
@@ -580,17 +678,24 @@ def _drop(replicas) -> None:
 _closed: set[Path] = set()
 
 
-def drop_idle(project: str | os.PathLike | None = None) -> None:
-    """删掉空闲副本；给了项目 = 它关掉了，只删它的，之后交还的也不留，直到再打开（`prepare`）。"""
+def drop_idle(project: str | os.PathLike | None = None, *, wait: bool = False) -> None:
+    """删掉空闲副本；给了项目 = 它关掉了，只删它的，之后交还的也不留，直到再打开（`prepare`）。
+
+    `wait`：等后台正在备的那份停手。调用方接着要改名或删掉项目文件夹时用，Windows 上有人开着里面的文件就动不了。"""
     src = None if project is None else Path(os.path.realpath(project))
     with _idle_lock:
         if src is not None:
             _closed.add(src)
         olds = [r for r in _idle if src is None or r.project == src]
         _idle[:] = [r for r in _idle if r not in olds]
+        ready = _preparing.get(src) if wait and src is not None else None
     _drop(olds)
+    if ready is not None:
+        ready.wait(STOP_WAIT_S)
 
 
+#: 正在后台备的那份收到停手后至多等它这么久：手上最后几个大文件还要拷完
+STOP_WAIT_S = 10.0
 #: 正在后台备的 `{项目: 备完的信号}`
 _preparing: dict[Path, threading.Event] = {}
 
@@ -607,6 +712,7 @@ def prepare(project: str | os.PathLike, *, recover=None) -> threading.Thread | N
         ready = _preparing[src] = threading.Event()
 
     def work() -> None:
+        _local.ahead = True
         try:
             release(_create(src, recover))
         except ReplicaUnavailable as exc:
@@ -632,7 +738,7 @@ def release(replica: Replica) -> None:
             return
         replica.done = True
         with suppress(OSError):
-            (replica.root.parent / CHILD_FILE).unlink()  # 进程号以后会被别的程序用到
+            (replica.holder / CHILD_FILE).unlink()  # 进程号以后会被别的程序用到
         if replica.unsaved or replica.unsure:
             return
         if replica.project in _closed:
@@ -648,7 +754,7 @@ def _with_baseline(replica: Replica) -> Replica:
     """写下备好这一刻原项目每个文件的样子：运行进程据此认出后来变过的（`figcapture._CopiedProject`）。
 
     写不成就全当变过，读原文件；但上一次运行留下的那份必须先删掉，删不掉就抛——拿旧登记去比会读错数据。"""
-    path = replica.root.parent / figcapture.COPY_BASELINE_FILE
+    path = replica.holder / figcapture.COPY_BASELINE_FILE
     path.unlink(missing_ok=True)
     # 上次重跑没用掉的标记也不能留：下一次运行会一上来就不报存图的错
     (path.parent / figcapture.COPY_RESTORED_FILE).unlink(missing_ok=True)
@@ -668,7 +774,7 @@ def restore(replica: Replica) -> Replica:
     source = _look(src)
     synced = _sync(src, root, source, replica.synced)
     fresh = _with_baseline(replace(replica, synced=synced, dirs=frozenset(source[0])))
-    (root.parent / figcapture.COPY_RESTORED_FILE).touch()
+    (replica.holder / figcapture.COPY_RESTORED_FILE).touch()
     return fresh
 
 
@@ -710,8 +816,7 @@ def _create(src: Path, recover) -> Replica:
 
 def _create_full(src: Path, base: Path, source) -> Replica:
     holder = base / f"{os.getpid()}-{uuid.uuid4().hex[:12]}"
-    # 末级沿用项目文件夹的名字：脚本常拿它当标题或输出名
-    root = holder / (src.name or "project")
+    root = holder.joinpath(*[figcapture.COPY_NEST] * len(uppers(src)), root_name(src))
     try:
         root.mkdir(parents=True, mode=0o700)
         synced = _sync(src, root, source, {})

@@ -125,6 +125,7 @@ note(value=value)
 """
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_the_issue_script_runs_in_safe_and_leaves_the_project_untouched(world):
     seen, resp = _ok(world, ISSUE)
@@ -180,6 +181,7 @@ def test_a_deleted_file_cannot_be_opened_or_read(world, project_mode):
     assert seen == {"open": "enoent", "read_text": "enoent", "os.open": "enoent"}
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @MODES
 @pytest.mark.parametrize(
@@ -196,6 +198,7 @@ def test_an_existence_probe_of_an_overlay_path_is_still_blocked(world, project_m
     assert (world[0] / "cache.csv").read_text() == "1"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_exists_then_a_c_level_style_read_never_silently_reads_the_old_value(world):
     """修复前（只让覆盖层答 exists）这里静默读到项目里的旧值 1；现在 exists 命中账本，整次回退 native。
@@ -224,6 +227,7 @@ def test_probing_a_path_without_overlay_state_is_unchanged(world):
     assert seen == {"seed": True, "isdir": True, "size": 3, "missing": False}
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_reused_worker_can_build_three_times_with_a_fresh_overlay_each_time(world):
     """脚本前两次在写 / 改名之后失败（会话被复用、同一个 worker 进程重跑），第三次成功：
@@ -257,6 +261,7 @@ def test_a_reused_worker_can_build_three_times_with_a_fresh_overlay_each_time(wo
     assert len(set(log.read_text().split())) == 1, "三次都在同一个 worker 进程里"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.parametrize(("overlay", "attempts"), [(True, 1), (False, 3), (True, 3)])
 def test_failed_script_retries_keep_one_file_hook_chain_and_only_current_evidence(
@@ -317,6 +322,7 @@ fig.savefig("result.pdf")
     assert "seed.txt" not in files
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.parametrize("overlay", [False, True])
 def test_retry_discards_failed_figures_and_rearms_displaced_file_guards(
@@ -370,6 +376,7 @@ fig.savefig("complete.svg")
     assert json.loads(out.read_text()) == rows[-1]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.parametrize("entry", ["__main__", "draw"])
 def test_retry_reloads_project_plot_and_its_observed_inputs(world, entry):
@@ -532,6 +539,7 @@ def test_numpy_loadtxt_reads_the_overlay_version(world):
 
 
 # ---------------------------------------------------------------- 反例：覆盖层够不着的观察仍命中
+@pytest.mark.no_project_copy
 @needs_worker
 @MODES
 @pytest.mark.parametrize(
@@ -558,6 +566,7 @@ def test_a_stat_readback_is_still_blocked(world, project_mode, probe):
     assert (world[0] / "cache.csv").read_text() == "1"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_listing_readback_is_the_same_weak_signal_as_before(world):
     body = "(here / 'fresh.txt').write_text('f')\nnote(n=len(os.listdir(here)))\n"
@@ -567,6 +576,7 @@ def test_a_listing_readback_is_the_same_weak_signal_as_before(world):
     assert any(s["via"] == "listing" for s in fid["signals"])
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_a_subprocess_readback_stays_in_the_declared_blind_spot(world):
     body = (
@@ -581,6 +591,7 @@ def test_a_subprocess_readback_stays_in_the_declared_blind_spot(world):
     assert "subprocess" in resp["runtime"]["fidelity"]["unobserved"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_removing_a_project_directory_is_still_a_blocked_operation(world):
     body = "shutil.rmtree(here / 'old_dir')\nnote(has=(here / 'old_dir' / 'x.txt').exists())\n"
@@ -589,6 +600,7 @@ def test_removing_a_project_directory_is_still_a_blocked_operation(world):
     assert (world[0] / "old_dir" / "x.txt").read_text() == "x"
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_renaming_a_project_directory_is_still_blocked(world):
     err = _blocked(
@@ -598,6 +610,7 @@ def test_renaming_a_project_directory_is_still_blocked(world):
     assert [o["op"] for o in err.extra["operations"]] == ["os.rename"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_deleting_a_path_that_is_nowhere_stays_a_guard_skip(world):
     """哪里都没有的源：覆盖层不替脚本编出 `FileNotFoundError`，交回守卫（今天的行为：跳过并记账）。"""
@@ -694,6 +707,7 @@ def test_ledger_ignores_probes_while_the_overlay_is_probing(tmp_path):
     assert [m["op"] for m in ledger.material()] == ["Path.write_text"]
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 def test_the_ops_switch_restores_the_old_guard_behaviour(world, monkeypatch):
     """`TAVOTTO_SAFE_OVERLAY=0`：回到守卫「跳过 + 记账」——同一个脚本重新判 blocked，项目照旧不动（修复前的行为）。"""

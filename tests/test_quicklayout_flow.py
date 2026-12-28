@@ -222,7 +222,11 @@ def plan(monkeypatch, requests, renders, change=None):
         out = [dict(op="figure.size", ref="f", w=W, h=H)]
         rects = MOVED if active and change != "obsolete" else ORIGINAL
         for i, (item, (x, y, w, h)) in enumerate(zip(payload["axes"], rects, strict=True)):
-            if active and change == "gap" and i == 5:
+            if (
+                active
+                and i == 5
+                and (change == "gap" or (change == "late-gap" and len(requests) == 2))
+            ):
                 w -= 3
             out.append(
                 dict(
@@ -287,3 +291,16 @@ def test_missing_letters_and_bad_data_on_both_attempts_fail_closed(monkeypatch, 
         plan(monkeypatch, requests, [], change)
     if change == "labels":
         assert len(requests) == 1
+
+
+def test_a_failed_recheck_keeps_the_reflow_that_already_passed(monkeypatch):
+    """首轮分栏已通过验收，只因文字外沿变了再核一次。这一次没过就退回通过的那份，不能整张重排。"""
+    requests, renders = [], []
+    monkeypatch.setattr(fig, "ink_shifted", lambda *a, **k: True)
+    result, p = plan(monkeypatch, requests, renders, "late-gap")
+    assert result["ok"]
+    assert len(requests) == 2 and all("flow_rows" in r for r in requests)
+    assert renders.count([]) == 1, "只有打开时那一帧是原稿，不该退回去重试普通网格"
+    assert renders[-1] == renders[1] != renders[2]
+    for a, (x, y, w, h) in zip(fig.analyze(p.manifest).mains, MOVED, strict=True):
+        assert a.plot == pytest.approx([x, y, x + w, y + h], abs=W * 0.0001)

@@ -783,15 +783,15 @@
       },
       "points_err": {
         "title": "Puntos + barras de error",
-        "why": "La tabla ya contiene la media de cada grupo, por lo que se representa tal cual."
+        "why": "Los puntos representan los valores de la tabla. Las barras de error se obtienen de las columnas correspondientes."
       },
       "line_err": {
         "title": "Puntos + línea + barras de error",
-        "why": "La tabla ya contiene la media de cada posición, por lo que los puntos se unen en orden."
+        "why": "La línea une los valores de la tabla. Las barras de error se obtienen de las columnas correspondientes."
       },
       "bar_err": {
         "title": "Barras + barras de error",
-        "why": "La tabla ya contiene la media de cada grupo, representada como la altura de la barra."
+        "why": "La altura de las barras representa los valores de la tabla. Las barras de error se obtienen de las columnas correspondientes."
       },
       "ranking_dots": {
         "title": "Puntos ordenados en horizontal",
@@ -824,8 +824,9 @@
         "why": "Las medidas de cada sujeto en las dos condiciones se unen con una línea para mostrar cómo cambió cada sujeto."
       },
       "trend_facets": {
+        "why_pairs": "Cada panel empareja las columnas x e y por índice. Las escalas pueden variar entre paneles.",
         "title": "Paneles de líneas apilados",
-        "why": "Las columnas tienen unidades o escalas distintas, por lo que cada una tiene su propio panel y eje y, con un eje x común."
+        "why": "Los paneles se separan por grupo o variable y usan la misma escala horizontal para facilitar la comparación de tendencias."
       },
       "stacked_bar": {
         "title": "Barras apiladas",
@@ -981,6 +982,7 @@
     },
     "reason": {
       "no_usable_table": "No hay ninguna tabla en esta carpeta que se pueda representar.",
+      "interval_source_conflict": "Revisa la estimación del efecto y el intervalo de confianza de cada fila. Representa por separado los distintos tipos de medidas de efecto.",
       "value_column_mixed": "Una columna de valores contiene texto (como “<0.1”). Límpiela primero y vuelva a intentarlo.",
       "table_not_found": "No se encuentra la tabla que eligió.",
       "no_numeric_column": "Esta tabla no tiene ninguna columna numérica.",
@@ -1025,6 +1027,9 @@
     },
     "list": {
       "heading": "Datos",
+      "rawRecords": "Usar tabla original",
+      "countRecords": "Contar registros",
+      "frequency": "Origen de {{rows}} filas y {{columns}} columnas · Recuento sin ponderar",
       "fileMeta": "{{rows}} filas · {{columns}} columnas",
       "statRow": "{{name}} (fila {{line}})",
       "statRows_one": "{{count}} fila de resumen excluida",
@@ -1263,6 +1268,16 @@
         "unsure": "Aún no lo sé",
         "independent": "No, sujetos distintos",
         "paired": "Sí, los mismos sujetos"
+      },
+      "sketch": {
+        "design": {
+          "independent": "Muestras distintas",
+          "repeated": "Misma muestra"
+        },
+        "pairing": {
+          "independent": "Sujetos distintos",
+          "paired": "Mismos sujetos"
+        }
       }
     },
     "aiChoice": {
@@ -1976,6 +1991,9 @@
       "unclearAssistant": "Las instrucciones no eran lo bastante específicas",
       "log_limit_declined": "Se mantuvo el límite del eje logarítmico",
       "vector": {
+        "detail_missing_one": "No se pudo dibujar {{count}} detalle: {{names}}",
+        "detail_missing_many": "No se pudieron dibujar los siguientes {{count}} detalles: {{names}}",
+        "detail_missing_other": "No se pudieron dibujar los siguientes {{count}} detalles: {{names}}",
         "bad_op": "Esta instrucción no tenía el formato correcto",
         "no_reason": "Este elemento no se puede completar por ahora; no se modificó el lienzo.",
         "unknown_object": "No se encontró ese objeto",

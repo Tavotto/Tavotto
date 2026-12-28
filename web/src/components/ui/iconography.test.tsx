@@ -99,6 +99,9 @@ const SVG_ALLOWLIST: Record<string, number> = {
   '/src/components/ai/traceWaterfall/Handoffs.tsx': 1,
   '/src/components/inspector/controls/ErrorBarDiagram.tsx': 1, // 误差棒的线 / 端帽示意
   '/src/components/inspector/controls/ProjectionPicker.tsx': 1, // 三维投影小立方体
+  '/src/components/inspector/controls/AlignRefGlyph.tsx': 1, // 「对齐到」三档示意（虚线选区 / 页面 / 实心关键对象）
+  '/src/components/inspector/SeriesSwatch.tsx': 1, // 元素树行首的系列小样：按图里真实的颜色 / 线型 / 标记画
+  '/src/components/datastudio/ConfirmPicker.tsx': 1, // 误差棒 / 配对 / 重复测量的示意小图（固定示意，不是用户数据）
   '/src/components/inspector/controls/ViewAngleDiagram.tsx': 1, // 三维三轴方向示意（按当前角度重画）
   '/src/components/settings/AgentIcon.tsx': 2, // Claude / OpenAI 两个品牌标
   '/src/components/onboarding/story/StoryIcons.tsx': 5, // 故事线引导的插图（ADR 0229）：选项卡上 64×48 的「数据表 + 观测点」「脚本 + 图」微缩器物、图例位置示意（画的是坐标区里的空白处）、收尾回顾逐条画合的勾圈；助手站 48×36 的小器物（连接区各行、「四件事」各格，一个 <svg> 按 kind 出 8 幅，同 Sketch）；不是图标集里的字形

@@ -10,7 +10,12 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import post_origin_binding, post_origin_copy, read_origin_copy
+from support.origin_http import (
+    noted_origin_copy,
+    post_origin_binding,
+    post_origin_copy,
+    read_origin_copy,
+)
 from tavotto.engine import opju, originchart, originpie, originwrite
 from test_chart_native_api import _render, project as _native_project
 
@@ -262,8 +267,7 @@ def test_native_copy_requires_exact_radius_units(project):
     response = post_origin_copy(
         client, fid, page, chart=chart, patches=page["overrides"], render=hot
     )
-    assert response.status_code == 409
-    assert response.json["code"] == "origin_copy_unavailable"
+    noted_origin_copy(response, ("pie", "hole_fraction", "unsupported"))
 
 
 def test_literal_captions_keep_their_own_font_weight(project):
@@ -592,7 +596,7 @@ def test_independent_label_visibility_keeps_native_archive_intact(project):
     edits = [*page["overrides"], dict(gid="axes_0.ring_3_label_32", prop="visible", value=False)]
     hot = _render(client, page["chart"], edits, file=fid)
     response = post_origin_copy(client, fid, page, chart=page["chart"], patches=edits, render=hot)
-    assert response.status_code == 409 and "minimum percentage" in response.json["params"]["detail"]
+    noted_origin_copy(response, ("axes_0.ring_3_label_32", "visible", "unsupported"))
     archive = documentassets.source_directory(root / "tavottofile", create=False)
     assert (archive / (page["origin_source"]["sha256"] + ".opju")).read_bytes() == source
     assert not list(app.project_export_dir().glob("*.opju"))
@@ -650,8 +654,7 @@ def test_native_copy_preserves_source_when_mixed_categories_split(project):
     response = post_origin_copy(
         client, fid, page, chart=bound.json, patches=page["overrides"], render=hot
     )
-    assert response.status_code == 409 and response.json["code"] == "origin_copy_unavailable"
-    assert "merging or splitting" in response.json["params"]["detail"]
+    noted_origin_copy(response, ("Book1_C", "cells", "unsupported"))
     archive = documentassets.source_directory(root / "tavottofile", create=False)
     assert (archive / (page["origin_source"]["sha256"] + ".opju")).read_bytes() == source
     assert not list(app.project_export_dir().glob("*.opju"))

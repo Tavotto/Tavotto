@@ -59,7 +59,7 @@ test(
     })
     await page.goto(a.baseURL)
 
-    // 1. 欢迎状态：计数 9，待生成 6 个，列出的项数与「以及另外 N 张」之和恒等于 9
+    // 1. 欢迎状态：计数 9，待生成 6 个，列出的项数与「查看另外 N 张 ›」之和恒等于 9
     const title = page.locator('[data-welcome-title]')
     await expect(title).toBeVisible({ timeout: 60_000 })
     const root = page.locator('[data-empty-pick]')

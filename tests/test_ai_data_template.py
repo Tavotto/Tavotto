@@ -1229,7 +1229,7 @@ def runtime_ns() -> dict:
 
 
 def test_runtime_module_is_content_addressed_identical_for_every_figure_and_data_free(
-    folder, profile
+    folder, profile, tmp_path
 ):
     name, data = T.runtime_module()
     import hashlib
@@ -1242,11 +1242,24 @@ def test_runtime_module_is_content_addressed_identical_for_every_figure_and_data
         T.render_recipe_script(entry_of(profile, table, sheet), recipe, data_rel=table, stem="fig")
         for _, table, sheet, recipe, _ in CASES
     ]
+    # condition 也是通道表头的合法关键字。用一份独有的列名和文件名，先确认单图脚本确实引用了它们。
+    column = "trial_condition_day_17"
+    table = "trial_visit_17.csv"
+    rows = cmp_rows()
+    rows[0][0] = column
+    (tmp_path / table).write_text(_csv(rows), encoding="utf-8")
+    entry = entry_of(adf.profile_folder(tmp_path), table)
+    recipe = mk(table, "comparison", ["points"], ["response_mV"], x=column)
+    probe = T.render_recipe_script(entry, recipe, data_rel=table, stem="fig")
+    literals = {n.value for n in ast.walk(ast.parse(probe.script)) if isinstance(n, ast.Constant)}
+    assert {column, table} <= literals
+    outs.append(probe)
     assert {(o.runtime_name, o.runtime) for o in outs} == {(name, data)}  # 对所有图逐字节相同
     text = data.decode("utf-8")
     # 不含任何数据：列名 / 分组名 / 单元格文字 / 文件名都不在里面
     for needle in (
-        "condition",
+        column,
+        table,
         "response_mV",
         "drugA",
         "cmp.csv",

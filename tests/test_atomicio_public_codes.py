@@ -108,6 +108,8 @@ def test_windows_sharing_violation_is_still_retried_through_the_real_replace(tmp
     calls = {"n": 0}
 
     def flaky(src, dst):
+        if str(dst) != str(target):  # 后台线程换别的文件，不算这次写入的
+            return real_replace(src, dst)
         calls["n"] += 1
         if calls["n"] < 3:
             raise _WinError(32, str(dst))
@@ -134,17 +136,17 @@ def test_retry_gives_up_on_a_stage_that_is_not_replace(tmp_path, monkeypatch):
 def test_dir_fsync_failure_stays_dir_fsync_failed(tmp_path, monkeypatch):
     target = tmp_path / "doc.json"
     real_fsync = os.fsync
-    state = {"n": 0}
 
-    def second_fails(fd):
-        state["n"] += 1
-        if state["n"] == 2:  # 第一次是文件，第二次是目录
+    def the_directory_fails(fd):
+        if os.path.sameopenfile(fd, folder):  # 只认目标所在的目录，后台线程落别的盘不算
             raise OSError(errno.ENOSPC, "full")
         return real_fsync(fd)
 
-    monkeypatch.setattr(os, "fsync", second_fails)
+    folder = os.open(tmp_path, os.O_RDONLY)
+    monkeypatch.setattr(os, "fsync", the_directory_fails)
     with pytest.raises(atomicio.AtomicWriteError) as caught:
         atomicio.write_bytes(target, b"x")
+    os.close(folder)
     assert caught.value.code == "dir_fsync_failed"
     assert caught.value.as_payload()["code"] == "dir_fsync_failed"
     assert target.read_bytes() == b"x"  # replace 已成功，内容已可见

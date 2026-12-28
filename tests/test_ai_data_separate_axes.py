@@ -118,3 +118,68 @@ def test_layer_separator_is_not_part_of_y_title():
         "Probability (%)",
         ["A", "B"],
     )
+
+
+def _flat_bins():
+    return [
+        ["Bin Center", "Density", "SD", "Independent Variable", "Fitted curve"],
+        [1, 0.1, 0.01, 1, 0.11],
+        [2, 0.5, 0.02, 1.5, 0.32],
+        [3, 0.3, 0.01, 2, 0.54],
+        [4, 0.1, 0.03, 2.5, 0.37],
+        [None, None, None, 3, 0.29],
+        [None, None, None, 3.5, 0.18],
+        [None, None, None, 4, 0.10],
+    ]
+
+
+def test_selected_histogram_does_not_add_a_longer_fitted_grid(project):
+    _m, client, figs, _s = project
+    data = figs / "data"
+    data.mkdir(exist_ok=True)
+    path = book(data, _flat_bins())
+    with adf.xlsxread.XlsxBook(path, max_columns=64) as workbook:
+        lean = adf._summarize_book(
+            workbook, "Raw", region="A1:E8", keep_rows=False, parse=adf.parse_cell
+        )
+    assert not lean.rows and lean.stated_errors == (("SD", "Density"),)
+    options = dict(table=path.name, sheet="Raw", region="A1:E8", render="lazy", understand=False)
+    out = propose(client, **options).get_json()
+    item = out["items"][0]
+    assert item["title_code"] == "line_err"
+    assert item["values"]["x"] == "Bin Center" and item["values"]["y"] == ["Density"]
+    assert item["error_column"] == "SD" and item["error"] == "sd"
+    assert item["facts"]["drawn"] == 4
+    assert commit(client, out["session"], item["id"]).get_json()["data_check"] == "verified"
+    picked = propose(
+        client, **options, answers={"x": "Independent Variable", "y": "Fitted curve"}
+    ).get_json()
+    manual = picked["items"][0]
+    assert manual["values"]["y"] == ["Fitted curve"] and not manual.get("error_column")
+
+
+@pytest.mark.parametrize(
+    "row,col,change",
+    [
+        (0, 0, "Weight"),
+        (0, 3, "Response"),
+        (0, 4, "Detector"),
+        (0, 2, "Offset"),
+        (1, 2, -1),
+        (2, 0, 1),
+        (5, 4, None),
+        (5, 3, 2.5),
+    ],
+)
+def test_a_column_after_the_bins_alone_cannot_resolve_an_error(tmp_path, row, col, change):
+    raw = _flat_bins()
+    raw[row][col] = change
+    s = read(book(tmp_path, raw), region="A1:E8")
+    assert r._observed_curves(s) is None
+
+
+def test_equal_sample_counts_with_misaligned_errors_are_not_enough(tmp_path):
+    rows = _flat_bins()
+    rows[5][2], rows[2][2] = rows[2][2], None
+    s = read(book(tmp_path, rows), region="A1:E8")
+    assert r.error_owners(s) == {"SD": None}

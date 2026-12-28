@@ -877,8 +877,8 @@
     ],
     "replicates": true
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B2:D6",
     "header_rows": [
@@ -940,8 +940,8 @@
     ],
     "replicates": true
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "C2:D9",
     "header_rows": [
@@ -1122,8 +1122,8 @@
     ],
     "replicates": true
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B2:E17",
     "header_rows": [
@@ -1302,8 +1302,8 @@
     ],
     "replicates": true
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A6:N11",
     "header_rows": [
@@ -1830,8 +1830,8 @@
     ],
     "x": "时间（min)"
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A7:D23",
     "header_rows": [
@@ -1880,8 +1880,8 @@
     ],
     "x": "时间（min)"
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A6:D17",
     "header_rows": [
@@ -1932,8 +1932,8 @@
     ],
     "x": "时间（min)"
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A6:D17",
     "header_rows": [
@@ -2037,7 +2037,7 @@
     "x": "genotype"
    },
    "status": "wrong",
-   "cause": "wrong_method",
+   "cause": "wrong_layout",
    "structure": {
     "region": "A1:E121",
     "header_rows": [
@@ -2321,8 +2321,8 @@
      "trend_facets"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E1402",
     "header_rows": [
@@ -2467,8 +2467,8 @@
      "points_err"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A2:C64",
     "header_rows": [
@@ -2688,8 +2688,8 @@
      "points_mean"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:L31",
     "header_rows": [
@@ -2733,8 +2733,8 @@
      "ranking_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "unreadable",
+   "cause": "unreadable",
    "structure": {
     "region": "A3:D14",
     "header_rows": [
@@ -2782,8 +2782,8 @@
      "box_points_single"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:G192",
     "header_rows": [
@@ -3017,8 +3017,8 @@
      "hist"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:BP475",
     "header_rows": [
@@ -3059,8 +3059,8 @@
      "ranking_bar"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:J3282",
     "header_rows": [
@@ -3107,8 +3107,8 @@
     ],
     "x": "时间（min)"
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A6:D17",
     "header_rows": [
@@ -3383,8 +3383,8 @@
     ],
     "replicates": true
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:K35",
     "header_rows": [
@@ -3957,8 +3957,8 @@
      "paired_lines"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:E65",
     "header_rows": [
@@ -4169,8 +4169,8 @@
      "violin_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "D1:T4",
     "header_rows": [
@@ -4532,8 +4532,8 @@
      "bar_points"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:D5",
     "header_rows": [
@@ -4632,8 +4632,8 @@
      "heatmap"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:AO129",
     "header_rows": [
@@ -4729,8 +4729,8 @@
      "bar_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:AC57",
     "header_rows": [
@@ -4840,8 +4840,8 @@
      "bar_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A2:I11",
     "header_rows": [
@@ -5056,8 +5056,8 @@
      "scatter"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:Q752",
     "header_rows": [
@@ -5109,8 +5109,8 @@
      "field_map"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A3:ALO84",
     "header_rows": [
@@ -5153,8 +5153,8 @@
      "points_err"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:D10",
     "header_rows": [
@@ -5252,8 +5252,8 @@
      "offset_lines"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_layout",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:R20003",
     "header_rows": [
@@ -5438,8 +5438,8 @@
      "bar_points"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "B4:K9",
     "header_rows": [
@@ -5547,8 +5547,8 @@
      "bar_err"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A9:H13",
     "header_rows": [
@@ -5604,8 +5604,8 @@
      "hist"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:BS1031",
     "header_rows": [
@@ -5655,8 +5655,8 @@
      "trend_facets"
     ]
    },
-   "status": "unreadable",
-   "cause": "unreadable",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A1:U20",
     "header_rows": [
@@ -5808,8 +5808,8 @@
      "heatmap"
     ]
    },
-   "status": "wrong",
-   "cause": "wrong_method",
+   "status": "ok",
+   "cause": null,
    "structure": {
     "region": "A2:M37",
     "header_rows": [
