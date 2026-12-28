@@ -617,7 +617,7 @@
     "understanding_connection_unavailable": "No se puede conectar con este modelo. Pruebe con otro.",
     "trend_too_few_x": "Hay menos de 3 valores de x distintos, por lo que no se puede dibujar ninguna tendencia.",
     "paired_incomplete": "Los datos pareados necesitan dos condiciones con un valor por sujeto en cada una.",
-    "matrix_too_large": "La matriz es demasiado grande (60 filas y 40 columnas como máximo).",
+    "matrix_too_large": "La matriz es demasiado grande (200 filas y 40 columnas como máximo).",
     "composition_negative": "Hay valores negativos, que no se pueden representar como partes de un todo.",
     "composition_total_not_positive": "En una posición, las partes no suman un total positivo.",
     "composition_too_many_parts": "Hay demasiadas partes (8 como máximo).",
@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "El script terminó sin dibujar ningún gráfico de ggplot. Guarde el gráfico en una variable, por ejemplo p <- ggplot(...), y vuelva a intentarlo.",
     "reserved_name": "{{product}} reserva este nombre. Elija otro.",
     "figure_snapshot_invalid": "El origen de los cambios de esta figura no es válido, por lo que no se guardó.",
-    "schema_too_new": "Esta composición usa funciones de una versión más reciente de {{product}}. Actualice la aplicación y vuelva a abrirla."
+    "schema_too_new": "Esta composición usa funciones de una versión más reciente de {{product}}. Actualice la aplicación y vuelva a abrirla.",
+    "origin_copy_page_failed_render": "No se pudo renderizar la página de gráfico {{page}}. Reinténtelo y vuelva a guardar."
   },
   "engine": {
     "apply": "Aplicar",

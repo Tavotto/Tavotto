@@ -36,6 +36,7 @@
   },
   "originRefusal": {
     "automaticBins": "This histogram uses automatic bins, which can’t be opened yet. In Origin, set a bin size, save the project, and try again.",
+    "automaticBinsLayer": "The histogram uses automatic bins. Set the bin width in Origin, save, and try again.",
     "resettable": "This Origin project can’t be opened yet. Reset the {{items}} to the default in Origin, then try again.",
     "pair": "{{first}} and {{second}}",
     "remedy": "Reset the {{items}} to the default in Origin, then try again."
@@ -477,6 +478,7 @@
     "origin_copy_page_failed": "Could not save graph page {{page}}.",
     "origin_copy_document_changed": "The layout just changed. Save again.",
     "origin_copy_shared_conflict": "Two graphs changed the same project data differently. Make them match, then save.",
+    "origin_copy_page_failed_render": "Graph page {{page}} could not be rendered. Retry, then save again.",
     "origin_copy_page_unready": "Graph page {{page}} is still drawing. Save again in a moment.",
     "origin_copy_layer_scope": "This edit affects other layers. Open the whole page to save it.",
     "origin_layer_required": "Choose an editable layer from {{page}}.",
@@ -647,7 +649,7 @@
     "understanding_connection_unavailable": "This model can’t be reached. Please try another one.",
     "trend_too_few_x": "Fewer than 3 distinct x values, so no trend can be drawn.",
     "paired_incomplete": "Paired data needs two conditions with one value per subject in each.",
-    "matrix_too_large": "The matrix is too large (at most 60 rows and 40 columns).",
+    "matrix_too_large": "The matrix is too large (at most 200 rows and 40 columns).",
     "composition_negative": "There are negative values, which can’t be drawn as parts of a whole.",
     "composition_total_not_positive": "At one position the parts don’t add up to a positive total.",
     "composition_too_many_parts": "Too many parts (at most 8).",

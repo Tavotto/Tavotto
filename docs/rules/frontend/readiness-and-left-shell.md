@@ -169,7 +169,9 @@ order: 240
   manifest 每个元素都是新对象）；隐藏的判据照旧是「该 gid 有 `visible=false` 的 override
   或 `isElementHidden(el)`」，在树里按 gid 查表算好再传。比较用 React 默认的逐 prop 浅比较、
   不写自定义比较函数：行里要用到 el 上的新东西就只能先加成一个 prop，「漏比一个字段 =
-  改了不刷新」在结构上不会发生。行内文案跟着语言走，每行各自 `useTranslation`。看护：
+  改了不刷新」在结构上不会发生。行内文案跟着语言走，每行各自 `useTranslation`。
+  数据系列行首的小样（真实颜色 / 线型 / 标记，维护者 2026-12-28）照此办理：`SeriesSwatch.seriesSwatchKey`
+  把它序列化成字符串 prop `swatch`，说不出颜色的系列与其余角色仍画 `roleIcon`；看护 `inspector/SeriesSwatch.test.tsx`。看护：
   `components/left/elementTreeRerender.test.tsx`（A1 无关提交零重画 / A2 新 manifest 零重画、
   单行 label 或行名变只重画那一行 / A3 selected·tabbable·hidden·locked·expanded 各自只重画
   那一行并显示新状态；观测点是 `<li>` 上 React 记的 props 对象，读不到直接抛）。

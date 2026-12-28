@@ -8363,6 +8363,8 @@ def _measure_manifest(
                     raise ValueError("anchor 不是有限值")
                 entry["anchor"] = anchor
                 entry["drag_prop"] = drag_prop
+                if getattr(artist, "places_from_middle", False):
+                    entry["anchor_follows_lines"] = True
                 # 脚本把轴标题推得比默认（4 pt）远：报事实，不进 `editable`（界面不多一个框），排版缩图时用
                 pad_axis = getattr(artist, "_mm_pad_axis", None)
                 if pad_axis is not None and float(pad_axis.labelpad) > 4.0:

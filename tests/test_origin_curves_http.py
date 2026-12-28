@@ -16,7 +16,9 @@ from matplotlib.lines import Line2D
 from matplotlib.markers import MarkerStyle
 
 from support.origin_http import (
+    assert_saved_or_listed,
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
@@ -1070,11 +1072,11 @@ def test_origin_copy_keeps_browser_roundtrips_of_large_doubles_exact(project):
     assert [float(v) for v in cells[:2]] == [value, neighbor]
     # Another integer that rounds to the same double must still be rejected.
     cells[1] += 1
-    assert save().status_code == 409
+    noted_origin_copy(save(), ("Book2_A", "cells", "data_differs"))
     cells[1] -= 1
     # At this magnitude browsers always send an exponent, never an integer.
     cells[2] = 10**23
-    assert save().status_code == 409
+    noted_origin_copy(save(), ("Book2_A", "cells", "data_differs"))
     cells[2] = 1e23
     reply = save()
     assert reply.status_code == 201, reply.get_json()
@@ -2848,7 +2850,7 @@ def test_origin_prediction_ellipses_follow_their_scatter_through_native_copy(pro
     brush = _render(client, chart, override, file=asset)
     assert all("fill: #2b7f66" in style for _, style in rings(brush))
     response = post_origin_copy(client, asset, page, chart=chart, patches=override, render=brush)
-    assert response.status_code == 409, response.get_json()
+    noted_origin_copy(response, ("axes_0.fill_0", "facecolor", "unsupported"))
     assert fixture.read_bytes() == original
 
     invalid = copy.deepcopy(model)
@@ -3074,19 +3076,38 @@ def test_origin_copy_snapping_a_line_width_does_not_excuse_another_wrong_value(
     edits = [
         *page["overrides"],
         *(dict(gid=f"axes_0.collections_{n}", prop="linewidth", value=2.0) for n in (1, 3, 5)),
-        dict(gid="axes_0", prop="spine_color", value="#336699"),
+        dict(gid="axes_0.xlabel", prop="color", value="#336699"),
     ]
     hot = _render(client, page["chart"], edits, file=file)
-    encode = originwrite._encode
+    encode, spoilt = originwrite._encode, []
 
     def wrong_color(encoding, value, original):
         if encoding == "color":
+            spoilt.append(value)
             value = "#993366"
         return encode(encoding, value, original)
 
     monkeypatch.setattr(originwrite, "_encode", wrong_color)
     response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
-    assert response.status_code == 409, response.get_json()
+    assert response.status_code == 201, response.get_json()
+    result = response.get_json()
+    assert spoilt, "the writer never stored the colour through the spoilt encoder"
+    monkeypatch.setattr(originwrite, "_encode", encode)
+    copy, reopened = import_origin_page(client, "copy.opju", read_origin_copy(result))
+    cold = _render(client, reopened["chart"], reopened["overrides"], file=copy)
+    before = _render(client, page["chart"], page["overrides"], file=file)
+    # The wrong colour is listed, with the three curves whose stored width is one
+    # thousandth off the preview's; every other value is the previewed one.
+    assert assert_saved_or_listed(hot, before, cold, result["not_saved"]) == [
+        ("axes_0.collections_1", "geometry", "follows"),
+        ("axes_0.collections_3", "geometry", "follows"),
+        ("axes_0.collections_5", "geometry", "follows"),
+        ("axes_0.xlabel", "color", "unsupported"),
+    ]
+    for n in (1, 3, 5):
+        assert _values(_element(cold, f"axes_0.collections_{n}"))["linewidth"] == 2.0
+    title = _values(_element(cold, "axes_0.xlabel"))["color"]
+    assert title == _values(_element(before, "axes_0.xlabel"))["color"] != "#993366"
 
 
 @pytest.mark.parametrize(

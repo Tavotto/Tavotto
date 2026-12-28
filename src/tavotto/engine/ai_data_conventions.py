@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 import statistics
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 
 #: `FigureRecipe.convention` 的闭集
 CONVENTIONS = (
@@ -345,6 +345,30 @@ def numbered_subjects(cols: Sequence[str]) -> bool:
     return len(names) >= 3 and all(_NUMBERED_SUBJECT.match(n) for n in names)
 
 
+def subject_panels(cols: Sequence[str]):
+    """每个指标一套时钟和同一批有编号的个体。每一套都要有相同顺序的全部个体，量名不能重复。"""
+    if len(cols) < 8:
+        return ()
+    starts = [i for i, c in enumerate(cols) if time_axis(c.rpartition(" · ")[2])]
+    if not 2 <= len(starts) <= 4 or starts[0] != 0:
+        return ()
+    groups = []
+    subjects = None
+    seen = set()
+    for i, stop in zip(starts, [*starts[1:], len(cols)]):
+        members = cols[i + 1 : stop]
+        found = same_leaf(members)
+        if not found or not numbered_subjects(members):
+            return ()
+        quantity, names = found
+        if not quantity or quantity in seen or (subjects is not None and names != subjects):
+            return ()
+        groups.append((i, quantity, tuple(members)))
+        subjects = names
+        seen.add(quantity)
+    return tuple(groups)
+
+
 def one_quantity_groups(cols: Sequence[str]) -> bool:
     """至少三列，两层表头的下层是同一个写了单位的量、上层各是一个名字（不是编号、不是编了号的个体）：每列是一组观测。"""
     found = same_leaf(cols)
@@ -368,15 +392,26 @@ _COMPARED_TO = re.compile(
 )
 
 
-def nth_rows(cells: Sequence[str]) -> bool:
+def nth_rows(cells: Iterable[str]) -> bool:
     """这一列每格都写着第几个样本（`n = 1`、`n = 2`…，`axon = 1`…，`Replicate 1`、`重复 2`…，从 1 起连着编号，至少两行）：行只是样本，不是横轴。"""
-    found = [_NTH_ROW.match(c.strip()) or _NTH_REPLICATE.match(c.strip()) for c in cells]
-    return (
-        len(found) >= 2
-        and all(found)
-        and len({m["word"].casefold() for m in found}) == 1
-        and [int(m["n"]) for m in found] == list(range(1, len(found) + 1))
-    )
+    # 数值通道常有上万行。只要遇到一个反例，这一列就不可能是连续样本编号。
+    word = None
+    count = 0
+    for count, cell in enumerate(cells, 1):
+        text = cell.strip()
+        match = _NTH_ROW.match(text) or _NTH_REPLICATE.match(text)
+        if not match:
+            return False
+        tag = match["word"].casefold()
+        if word is not None and tag != word:
+            return False
+        word = tag
+        try:
+            if int(match["n"]) != count:
+                return False
+        except ValueError:  # 过长的数字串不是样本编号。
+            return False
+    return count >= 2
 
 
 def _bare(names: Sequence[str]) -> bool:
@@ -664,8 +699,16 @@ def told_units(names: Sequence[str]) -> set[str]:
     return {m[1].strip() for m in found if m}
 
 
+def numbered_visits(a: str, b: str) -> bool:
+    """前后两个时点都写着数字，不能只凭编号或同为 PRE 就猜前后。"""
+    visits = [re.fullmatch(r"(pre|post)\d{1,5}", v, re.I) for v in (a, b)]
+    return {m[1].lower() for m in visits if m} == {"pre", "post"}
+
+
 def _condition_pair(a: str, b: str) -> bool:
     x, y = a.casefold().replace("-", ""), b.casefold().replace("-", "")
+    if numbered_visits(a, b):
+        return True
     if {x, y} == {"past", "current"}:
         return True
     if {x, y} & _FIRST_WORDS and {x, y} & _THEN_WORDS:

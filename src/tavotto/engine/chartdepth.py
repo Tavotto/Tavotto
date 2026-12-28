@@ -329,6 +329,7 @@ class FloorText(Text):
         在装好别的画法（逐段样式）之后调用：投影包在它外面，哪种画法都经过。
         """
         self._floor = ax, projection["offset"], centre
+        self.places_from_middle = bool(centre)
         if centre:
             self.set_ha("center")
             self.set_va("center")
