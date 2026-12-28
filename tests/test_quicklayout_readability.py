@@ -113,7 +113,9 @@ def test_font_matching_does_not_reduce_a_small_title_below_the_axis_labels():
     a, b = chart(8), chart(12)
     element(a, "axes_0.title")["editable"][-1]["value"] = 8
     plans = choices(a, b)
-    assert "axes_0.title" not in plans[1]
+    # 原稿标题小于轴名的那张不参与定档；另一张的标题仍要严格大于自己的轴名。
+    title = plans[1].get("axes_0.title", 14)
+    assert title > plans[1].get("axes_0.xlabel", 13)
 
 
 @pytest.mark.parametrize(("offset", "expected"), [(-0.000009, 4), (0.000009, 4), (-0.001, 2)])
@@ -855,3 +857,31 @@ def test_column_major_numbers_read_the_whole_column_before_the_next_one():
         "d": 4,
         "e": 5,
     }
+
+
+def test_a_larger_name_stays_strictly_larger_after_both_reach_the_floor():
+    # 刻度 6 / 轴名 7：刻度抬到 7 下限时，轴名整组跟到 8，不能压成一样大。
+    small, large = chart(6), chart(8)
+    got = choices(small, large, absolute_min_font_size_pt=5, min_effective_font_size_pt=7)
+    for i, m in enumerate((small, large)):
+
+        def size(gid, i=i, m=m):
+            own = next(v["value"] for v in element(m, gid)["editable"] if v["prop"] == "fontsize")
+            return got.get(i, {}).get(gid, own)
+
+        assert size("axes_0.xticks") == 7
+        assert size("axes_0.xlabel") == 8
+        assert size("axes_0.title") > size("axes_0.xlabel")
+        assert size("axes_0.title") > size("axes_0.legend.title") > size("axes_0.legend")
+
+
+def test_equal_sizes_are_allowed_only_when_the_ceiling_leaves_no_room():
+    got = choices(
+        chart(6),
+        chart(8),
+        absolute_min_font_size_pt=5,
+        min_effective_font_size_pt=7,
+        max_font_size_pt=7,
+        legend_policy={"max_font_size_pt": 7},
+    )
+    assert got[1]["axes_0.xticks"] == got[1]["axes_0.xlabel"] == 7

@@ -244,8 +244,20 @@ def _common(sizes, floor, ceiling):
     return max(floor, target)
 
 
-def _hierarchy(groups, chosen):
-    """逐轴保护原来的字号层次。撤回某一项后，邻近项也须再次核对。"""
+#: (小的一级, 大的一级)。原稿里大的那级严格更大时，协调后仍要严格更大。
+_LEVELS = (
+    ("tick", "label"),
+    ("bar_tick", "bar_label"),
+    ("legend", "legend_title"),
+    ("label", "title"),
+    ("label", "title_left"),
+    ("label", "title_right"),
+    ("legend_title", "title"),
+    ("title", "suptitle"),
+)
+
+
+def _by_axis(groups):
     by_axis = {}
     for kind, entries in groups.items():
         for gid, size in entries.items():
@@ -254,23 +266,65 @@ def _hierarchy(groups, chosen):
     if title is not None:
         for current in by_axis.values():
             current["suptitle"] = title
+    return by_axis
+
+
+def _ceiling(kind, profile):
+    return specfix.font_bounds("legend" if kind == "legend" else "ticks", profile or {})[1]
+
+
+def _keep_apart(by_panel, votes, targets, profile):
+    """整组一起定档：小的一级抬到下限后，大的一级整组再高一磅，期刊上限内放不下才相等。"""
+    axes = [a for groups in by_panel.values() for a in _by_axis(groups).values()]
+    for minor, major in _LEVELS:
+        if minor not in targets or not any(
+            minor in a and major in a and a[major] > a[minor] for a in axes
+        ):
+            continue
+        # 原来的目标本来就拉得开时不动它。
+        need = targets[minor] + 1
+        if (ceiling := _ceiling(major, profile)) is not None:
+            need = max(targets[minor], min(need, ceiling))
+        if major in targets:
+            if targets[major] <= targets[minor]:
+                targets[major] = need
+        elif major in votes and min(votes[major]) <= targets[minor]:
+            targets[major] = need
+
+
+def _lift(groups, chosen, targets, profile):
+    """下面一级抬高后顶到了上面一级时抬上面一级，不能为此把整张图的字号都撤回。"""
+    by_axis = _by_axis(groups)
+    for minor, major in _LEVELS:
+        for current in by_axis.values():
+            if minor not in chosen or major not in current or current[major] <= current[minor]:
+                continue
+            x, y = chosen[minor], chosen.get(major, current[major])
+            if y > x:
+                continue
+            # 同页其它图的那一档够高就用它，否则只高一磅。
+            goal = targets.get(major, 0)
+            goal = goal if goal > x else x + 1
+            if (ceiling := _ceiling(major, profile)) is not None:
+                goal = min(goal, ceiling)
+            if goal >= x:
+                chosen[major] = goal
+
+
+def _hierarchy(groups, chosen, profile=None):
+    """逐轴保护原来的字号层次。撤回某一项后，邻近项也须再次核对。"""
+    by_axis = _by_axis(groups)
     while chosen:
         count = len(chosen)
         for current in by_axis.values():
-            for minor, major in (
-                ("tick", "label"),
-                ("bar_tick", "bar_label"),
-                ("legend", "legend_title"),
-                ("label", "title"),
-                ("label", "title_left"),
-                ("label", "title_right"),
-                ("title", "suptitle"),
-            ):
+            for minor, major in _LEVELS:
                 if minor not in current or major not in current:
                     continue
                 a, b = current[minor], current[major]
                 x, y = chosen.get(minor, a), chosen.get(major, b)
-                if (b >= a and y < x) or (b < a and y > x):
+                top = _ceiling(major, profile)
+                merged = b > a and y == x and (top is None or x < top)
+                if (b >= a and y < x) or (b < a and y > x) or merged:
                     chosen.pop(major, None)
                     chosen.pop(minor, None)
         if len(chosen) == count:
@@ -305,6 +359,7 @@ def match_roles(figures, profile, protected):
         target = _common([targets[peer]], max(lo, BODY_PT), hi)
         if target is not None and target < sizes[0]:
             targets[kind] = target
+    _keep_apart(by_panel, votes, targets, profile)
     result = {}
     for key, groups in by_panel.items():
         if key in protected:
@@ -318,7 +373,8 @@ def match_roles(figures, profile, protected):
             # 放大时只允许一档。更大的跳变交给期刊下限和实测的规范修正。
             if goal <= current[kind] + 1:
                 chosen[kind] = goal
-        _hierarchy(groups, chosen)
+        _lift(groups, chosen, targets, profile)
+        _hierarchy(groups, chosen, profile)
         for kind, goal in chosen.items():
             for gid, size in groups[kind].items():
                 if abs(goal - size) > 0.01:
