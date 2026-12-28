@@ -960,19 +960,21 @@
     "rulerUnitTitle": "눈금자 단위: 밀리미터",
     "textPlaceholder": "텍스트 입력",
     "emptyDataTitle": "왼쪽에서 데이터 파일을 선택하여 그림 만들기 시작",
-    "emptyDataFigures_other": "이 폴더의 그림 {{count}}개 ›",
+    "emptyDataFigures_other": "그림과 플로팅 스크립트는 ‘소재’에 있습니다({{count}}) ›",
     "emptyFromData": "데이터로 그림 만들기",
     "welcomeTitle_other": "이 폴더에 그림이 {{count}}개 있습니다",
-    "welcomeNote_other": "아직 생성되지 않은 그림 {{count}}개는 백그라운드에서 그려집니다.",
+    "welcomeNote_other": "이 중 {{count}}개는 스크립트를 실행해 생성하며, 완료되면 캔버스에 배치됩니다.",
+    "welcomeNoteAll": "이 그림들은 스크립트를 실행해 생성하며, 완료되면 캔버스에 배치됩니다.",
     "welcomeAddAll": "모두 캔버스에 추가",
     "welcomeOpen": "열기",
     "welcomeChoose": "그림 선택…",
     "welcomeChooseTitle": "추가할 그림 선택",
     "welcomeAddChosen": "선택 항목 추가",
-    "welcomeMore_other": "외 {{count}}개",
+    "welcomeMore_other": "나머지 {{count}}개 보기 ›",
     "pendingFigure": "아직 생성되지 않음",
+    "welcomePendingAdd": "캔버스에 추가({{script}} 실행)",
     "welcomePendingNote": "선택한 그림은 추가하면 생성되어 캔버스에 배치됩니다.",
-    "batchProgress_other": "그림 {{count}}개 생성 중…",
+    "batchProgress_other": "그림 {{count}}개를 생성하는 중입니다. 완료되면 캔버스에 배치됩니다…",
     "batchProgressDone_other": "{{done}}개 배치됨, {{count}}개 더 생성 중…",
     "batchItem": {
       "queued": "생성 대기 중",
@@ -995,6 +997,8 @@
       "confirm": "실행 방식 확인 필요"
     },
     "batchNone_other": "아직 추가된 그림 없음, {{count}}개는 조치 필요",
+    "batchNoneFailed_other": "아직 추가된 그림이 없습니다. {{count}}개를 생성하지 못했습니다",
+    "batchNoneMixed_other": "아직 추가된 그림이 없습니다: 생성 실패 {{failed}}개, 처리 필요 {{count}}개",
     "batchNoneWhy_other": "아직 추가된 그림 없음, {{count}}개는 $t(stage.batchWhy.{{reason}})",
     "batchHandle": "해결하기",
     "batchView": "보기",
@@ -1254,7 +1258,8 @@
     "closeTab": "{{name}} 탭 닫기",
     "listLabel": "캔버스 탭",
     "newCanvas": "새 캔버스",
-    "unopened": "열리지 않음"
+    "unopened": "열리지 않음",
+    "draftNotPlaced": "데이터 그림은 아직 미리보기입니다. 편집 가능한 그림을 만들면 캔버스에 배치됩니다"
   },
   "toolHint": {
     "arc": "드래그하여 호 그리기, Esc 키로 취소",
@@ -1500,8 +1505,8 @@
       "aiEditBroke": "AI가 수정한 후 실행에 실패했습니다",
       "depsCancelled": "설치 중지됨",
       "attention": "처리할 항목이 하나 더 있습니다",
-      "originConfirm_other": "라이브러리 {{count}}개의 패키지 이름을 확인해야 합니다",
-      "originConfirmNamed_other": "실행하기 전에 {{names}}의 패키지 이름을 확인하세요",
+      "originConfirm_other": "스크립트에 라이브러리 {{count}}개가 없습니다. 이름을 확인하면 설치할 수 있습니다",
+      "originConfirmNamed_other": "스크립트에 {{names}}이(가) 없습니다. 이름을 확인하면 설치할 수 있습니다",
       "originUnknown_other": "라이브러리 {{count}}개의 출처를 확인할 수 없습니다",
       "pythonChange": "Python {{version}} 버전으로 전환 중…",
       "pythonChangeDownload": "Python {{version}} 버전으로 전환 중(약 {{size}} MB 다운로드)…",
@@ -1556,7 +1561,7 @@
       "sendUs": "문제 보고서 보내기",
       "revertAiEdit": "AI 변경 사항 되돌리기",
       "cancelScan": "검사 취소",
-      "confirmOrigins": "패키지 확인",
+      "confirmOrigins": "이름 검토",
       "copyRun": "그곳에 복사한 후 실행",
       "otherData": "다른 데이터 사용",
       "grantCopy": "허용 후 복사",
@@ -1748,7 +1753,7 @@
       "noFigure": "완료, 그림 없음",
       "cancelled": "중지됨",
       "attention": "확인 필요",
-      "originConfirm": "패키지 확인 필요",
+      "originConfirm": "이름 확인 대기",
       "originUnknown": "출처 불분명"
     },
     "origin": {
@@ -1764,11 +1769,11 @@
         "alternatives": "여러 패키지가 이 모듈을 제공할 수 있습니다. 먼저 {{distribution}} 패키지를 설치하며, 다른 패키지를 사용하려면 직접 관리하는 Python 환경으로 전환하세요."
       },
       "dialog": {
-        "heading": "패키지 확인",
-        "headingConfirm": "패키지 출처 확인",
+        "heading": "설치 이름 확인",
+        "headingConfirm": "설치 확인",
         "names": "아래 각 라이브러리에 설치할 패키지를 확인하거나 변경하세요.",
         "nothing": "지금 확인할 패키지 이름이 없습니다.",
-        "confirmUnverified_other": "직접 지정한 패키지 {{count}}개는 신뢰할 수 있는 출처에서 확인되지 않았습니다. 확인한 후에만 설치됩니다.",
+        "confirmUnverified_other": "직접 입력하신 이름이며 {{product}}에서 검증하지 못했습니다. 정확한지 확인하세요.",
         "noDisclosure": "이 패키지의 출처를 표시할 수 없어 설치하지 않았습니다.",
         "placeholder": "패키지 이름(버전 선택 사항), 예: name>=1.0"
       },

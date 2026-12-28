@@ -599,6 +599,8 @@ class Selection:
     style: dict | None = None
     #: 读的是「让 AI 整理数据」整理好的表：提交时准备脚本、整理好的表、画图脚本三样一起新建（`table` 是占位路径，真名在提交时选）
     prepared: ai_data_propose.PreparedRef | None = None
+    #: 备选按线上内容的哪一版顺序排的（ADR 0257）；内置顺序 = None
+    order_rev: int | None = None
 
 
 @dataclass
@@ -958,6 +960,11 @@ class DataFigureV2Adapter:
                     "script": pl.script_rel,
                     "stem": pl.stem,
                     "family": prep.selection.recipe.family,
+                    **(
+                        {}
+                        if prep.selection.order_rev is None
+                        else {"order_rev": prep.selection.order_rev}
+                    ),
                 },
             )
         )

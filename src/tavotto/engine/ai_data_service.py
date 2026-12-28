@@ -242,6 +242,7 @@ def _run(
         merge=sess.merge,
         style=sess.style,
         prepared=sess.prepared,
+        order_rev=sess.order_rev,
     )
     try:
         prepared = ai_data_task.prepare_v2(root, sel)

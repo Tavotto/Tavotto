@@ -14,6 +14,9 @@
   品味条目（G-042–G-051）不能当把某种画法排后的理由。理由分三档（数据事实 / 感知依据 / 用户确认过的目的），不出「最优」「置信度」。
   `answers_other_purpose` 只在目的是用户点的时候才给（没确认过的目的不能当理由，框架 §6）。
 
+* 线上内容（ADR 0257）可以换「点了某个目的后哪几种排前面、分几档」与原因码的文字，**换不了别的**：`usable_order` 只留 `_MAY_LEAD`
+  里的码（回答得了这个目的、又不是只画均值与误差的柱），没点目的时的顺序仍完全由规则定。
+
 与 `ai_data_task`（提交 / 生成脚本的流程）无关：这里的「目的」是框架 §2 的任务词，叫 `purpose` 只为避免混名。
 """
 
@@ -21,7 +24,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Sequence
+from typing import Mapping, Sequence
 
 from .ai_data_recipe import Candidate
 from .ai_data_said import (  # noqa: F401 - 照旧可从本模块取
@@ -71,6 +74,15 @@ _ANSWERS = {
     | {"points_mean", "ecdf_groups", "hist", "ecdf", "box_points_single", "density"},
 }
 
+#: 汇总柱看不到每个点（G-012），任何目的都不许被线上内容提到前面
+_SUMMARY_BARS = frozenset({"bar_error", "bar_err", "ranking_bar"})
+#: 线上内容能排到前面的码
+_MAY_LEAD = {p: frozenset(codes) - _SUMMARY_BARS for p, codes in _ANSWERS.items()}
+
+#: 目的 → 从前到后的几档；同一档里保持规则原来的相对顺序
+Order = Mapping[str, tuple[frozenset[str], ...]]
+BUILTIN_ORDER: Order = {p: (codes,) for p, codes in _FRONT.items()}
+
 #: 原因码 → (引用的 G 编号, 理由档)。闭集；`tests/test_ai_data_purpose.py` 核每个 G 存在且 basis 不是 taste
 WHY_NOT: dict[str, tuple[tuple[str, ...], str]] = {
     # 只画均值与误差，看不到每个点（G-012）——不引 G-050（那是品味条目）
@@ -93,6 +105,8 @@ class Resolved:
     source: str
     options: tuple[str, ...]
     items: tuple[Candidate, ...]
+    #: 按线上内容的顺序排过时它的 rev；内置顺序、没选目的 = None
+    order_rev: int | None = None
 
 
 def _purposes_of(items: Sequence[Candidate]) -> set[str]:
@@ -113,19 +127,35 @@ def options(items: Sequence[Candidate]) -> tuple[str, ...]:
     return out if len(out) >= 2 else ()
 
 
-def _front(purpose: str, items: Sequence[Candidate]) -> frozenset[str]:
-    front = _FRONT[purpose]
+def usable_order(raw: Mapping[str, Sequence[Sequence[str]]]) -> Order:
+    """线上的顺序 → 这一版能用的：不认识的目的与不许排前的码略过（可能是给更新版本写的），略过后一档不剩的目的用内置的。"""
+    out = dict(BUILTIN_ORDER)
+    for purpose, tiers in raw.items():
+        if purpose not in out:
+            continue
+        kept = tuple(t for codes in tiers if (t := frozenset(codes) & _MAY_LEAD[purpose]))
+        if kept:
+            out[purpose] = kept
+    return out
+
+
+def _front(purpose: str, items: Sequence[Candidate], order: Order) -> tuple[frozenset[str], ...]:
+    front = order[purpose]
     if purpose == "distribution" and not any(c.code in _SHAPE for c in items):
-        return (
-            frozenset()
-        )  # 箱线 / 小提琴被规则拿掉（组内点太少等）时不重排：没有更能露出分布的画法可提
+        return ()  # 箱线 / 小提琴被规则拿掉（组内点太少等）时不重排：没有更能露出分布的画法可提
     return front
 
 
-def reorder(items: Sequence[Candidate], purpose: str) -> tuple[Candidate, ...]:
-    """稳定分区：这个目的对应的那几个码排到前面，其余与每一类内部都保持原来的相对顺序。是 `items` 的一个排列。"""
-    front = _front(purpose, items)
-    return tuple([c for c in items if c.code in front] + [c for c in items if c.code not in front])
+def reorder(
+    items: Sequence[Candidate], purpose: str, order: Order = BUILTIN_ORDER
+) -> tuple[Candidate, ...]:
+    """稳定分区：这个目的对应的那几个码按档排到前面，其余与每一档内部都保持原来的相对顺序。是 `items` 的一个排列。"""
+    tiers = _front(purpose, items, order)
+
+    def tier(c: Candidate) -> int:
+        return next((i for i, codes in enumerate(tiers) if c.code in codes), len(tiers))
+
+    return tuple(sorted(items, key=tier))
 
 
 #: 用户那句话里明说「看分布」（外部评审 2026-12-11 P8 的结论：唯一能由规则补回的一条，RC-P02B「想看每组数值的分布形状」）。
@@ -150,13 +180,15 @@ def said_purpose(hint: str | None) -> str | None:
     return "distribution"
 
 
-def resolve(items: Sequence[Candidate], requested: str | None) -> Resolved:
+def resolve(
+    items: Sequence[Candidate], requested: str | None, order: Order = BUILTIN_ORDER
+) -> Resolved:
     """`requested` 是 `answers.purpose`（已按闭集校过 / 没给 = None）。用户点的目的要这批备选里有它的族才生效，否则当没点（仍报假设的）。"""
     items = tuple(items)
     hypo = hypothesis(items)
     opts = options(items)
     if requested in PURPOSES and requested in _purposes_of(items):
-        return Resolved(requested, "user", opts, reorder(items, requested))
+        return Resolved(requested, "user", opts, reorder(items, requested, order))
     return Resolved(hypo, "data", opts, items)
 
 
@@ -181,6 +213,7 @@ def why_not(code: str, purpose: str | None, source: str) -> dict | None:
 
 
 __all__ = [
+    "BUILTIN_ORDER",
     "FAMILY_PURPOSE",
     "PURPOSES",
     "Resolved",
@@ -189,5 +222,6 @@ __all__ = [
     "options",
     "reorder",
     "resolve",
+    "usable_order",
     "why_not",
 ]

@@ -3230,9 +3230,9 @@ describe('Import Origin：来源事实决定准备卡说什么', () => {
     await mount()
     await openWith(report(STATES.originConfirm))
     expect(panel().dataset.prepState).toBe('origin_confirm')
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('有 1 个库要你确认包名')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('脚本缺少 1 个库，确认名称后即可安装')
     expect(primary()?.dataset.prepPrimary).toBe('confirm_origins')
-    expect(primary()?.textContent).toBe('确认包名')
+    expect(primary()?.textContent).toBe('核对名称')
     expect(panel().querySelector('[data-prep-primary="run"]')).toBeNull()
   })
 
@@ -3276,14 +3276,14 @@ describe('Import Origin：来源事实决定准备卡说什么', () => {
     await i18n.changeLanguage('en-US')
     await mount()
     await openWith(report(STATES.originConfirm))
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('1 library needs a package name from you')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('The script is missing 1 library; check its name to install it')
     await openWith(
       report({
         checks: originChecks({ count: 4, by_reason: { unverified: 4 }, confirmable: 3 }),
         observation_seq: 2,
       }),
     )
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('3 libraries need a package name from you')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('The script is missing 3 libraries; check the names to install them')
   })
 
   it('没有来源事实 / 计数为 0 / 形状不对：和以前一字不差（可以运行）', async () => {
@@ -3330,7 +3330,7 @@ describe('Import Origin：来源事实决定准备卡说什么', () => {
     useUiStore.setState({ guideCard: 'card' })
     await openWith(report(STATES.originConfirm))
     await act(async () => (panel().querySelector('[data-prep-later]') as HTMLButtonElement).click())
-    expect(host.querySelector('[data-prep-pill]')?.textContent).toContain('待确认包名')
+    expect(host.querySelector('[data-prep-pill]')?.textContent).toContain('待确认名称')
   })
 
   it('准备卡的角标：来源待定', async () => {
@@ -3388,7 +3388,7 @@ describe('Import Origin：「确认包名」打开框', () => {
     await mount()
     await openWith(report(STATES.originConfirm))
     await act(async () => {})
-    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('运行前请确认 lab_tools 的安装包名')
+    expect(panel().querySelector('[data-prep-line]')?.textContent).toBe('脚本缺少 lab_tools，确认名称后即可安装')
     expect(panel().querySelector('[data-prep-env-not-used]')).toBeNull()
     vi.mocked(fetchDependencyOffer).mockReset()
   })

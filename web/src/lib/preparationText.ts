@@ -32,6 +32,7 @@ import {
   type JointBlockCode,
 } from '@/lib/api'
 import { listJoin } from '@/i18n/format'
+import { msg, type UiMessage } from '@/i18n/message'
 import { isRemedy, type Remedy, type RemedyEnv } from '@/lib/fixRemedy'
 import { originsToRaise } from '@/lib/importOrigin'
 import { ellipsizeName } from '@/lib/middleEllipsis'
@@ -1144,4 +1145,23 @@ export function nativeFallbackNote(report: PreparationReport | null): { noWriteb
   const native = (report.captured ?? []).filter((c) => c.execution_profile === 'native')
   if (native.length === 0) return null
   return { noWriteback: native.some((c) => !c.can_writeback_source) }
+}
+
+/**
+ * 句子描述符 → 显示它的那条文案（准备卡标题与状态行第二行共用，只此一份）：句子键不一定在 `prep.line.*` 里。
+ * 回描述符而不是翻好的字符串：状态行活得比一次渲染长，切语言要跟着变。
+ */
+export function prepSentenceMessage(view: PrepView, report: PreparationReport | null | undefined): UiMessage {
+  const { key, values } = view.sentence
+  // 跑完没出 Matplotlib 图、但脚本自己用位图库写了图片：这句话独立成一组键（`prep.rasterHint.*`）。
+  // 没有落盘文件（动态路径 / 只 show / 文件还没出现）：不说「画成图片」，说「画的、不能直接编辑」（ADR 0143 修订 2026-10-23）
+  if (view.state === 'no_figure_raster') return msg(report?.no_figure_hint?.path ? 'prep.rasterHint.line' : 'prep.rasterHint.lineNoFile', values, 'workspace')
+  // 失败码 / 阻塞原因自己在 errors.json 里那一句人话（原始报错留在卡的详情里）
+  if (key === 'errorText') return msg(String(values.textKey), values, 'errors')
+  // TeX 编译错误 / 原因不明：说 errors:backend.<code> 那句针对性说明（缺命令 / 缺宏包用 prep.line.texCommand / texPackage 短句）
+  if (key === 'tex') return msg(`backend.${String(values.code)}`, values, 'errors')
+  if (key === 'copyProtected' && typeof values.folderKind === 'string') {
+    return msg('prep.line.copyProtected', { ...values, dir: msg(`prep.folder.${values.folderKind}`, undefined, 'workspace') }, 'workspace')
+  }
+  return msg(`prep.line.${key}`, values, 'workspace')
 }

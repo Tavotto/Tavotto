@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils'
 import { activateCanvas, createCanvasAndActivate } from '@/store/canvasSession'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { useDocumentStore } from '@/store/documentStore'
+import { useUiStore } from '@/store/uiStore'
+import { msg } from '@/i18n/message'
 import { Button } from './ui/Button'
 import { TextInput } from './ui/Input'
 import { ZoomControls } from './ZoomControls'
@@ -129,6 +131,7 @@ export function CanvasTabs() {
   const draftActive = useDataFigureStore((s) => s.draftActive)
   // 临时标签激活时，真画布标签都不是「当前」；点任何一个真标签（含画布没变的那一个）先让临时标签退到后台
   const activate = (id: string) => {
+    hintParkedDraft()
     useDataFigureStore.getState().deactivateDraft()
     activateCanvas(id)
   }
@@ -481,6 +484,24 @@ function AllCanvasesMenu({ activate }: { activate: (id: string) => void }) {
       )}
     </Menu>
   )
+}
+
+/**
+ * 从数据页的预览切回画布时说一声：这张图还没有放到画布上（用户常以为「合并作图」没生效）。
+ * 只在页面上确实有可用预览、又没有正在创建时说；胶囊提示，带「查看」回到那一页，画布上不加任何东西。
+ */
+function hintParkedDraft(): void {
+  const draft = useDataFigureStore.getState()
+  const shown = draft.phase === 'ready' && draft.candidates.some((c) => draft.thumbs[c.id] === 'ready')
+  if (!draft.draftActive || draft.drawingId || !shown) return
+  useUiStore.getState().setStatus(msg('tabs.draftNotPlaced', undefined, 'workspace'), 'info', {
+    owner: 'dataDraftParked',
+    dismissMs: 10_000,
+    action: {
+      label: msg('stage.batchView', undefined, 'workspace'),
+      run: () => useDataFigureStore.getState().activateDraft(),
+    },
+  })
 }
 
 /**

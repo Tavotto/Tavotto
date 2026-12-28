@@ -278,16 +278,47 @@ def _row_index(ref: str) -> int | None:
     return int(m.group(1)) if m else None
 
 
+class _RunText(str):
+    """格子的原文。上、下标的位置留给显示层，比较、查列、转数值始终用原文。"""
+
+    scripts: tuple[tuple[int, int, str], ...]
+
+
 def _text_of(si: ET.Element) -> str:
     """`<si>` / `<is>`：直接的 `<t>` + 各 `<r><t>`；不取 `<rPh>`（拼音注音）。"""
     out = []
+    scripts = []
+    offset = 0
     for ch in si:
         tag = _local(ch.tag)
         if tag == "t":
-            out.append(ch.text or "")
+            text = ch.text or ""
         elif tag == "r":
-            out.extend(t.text or "" for t in ch if _local(t.tag) == "t")
-    return "".join(out)
+            text = "".join(t.text or "" for t in ch if _local(t.tag) == "t")
+            marks = [
+                v.get("val")
+                for props in ch
+                if _local(props.tag) == "rPr"
+                for v in props
+                if _local(v.tag) == "vertAlign"
+            ]
+            if (
+                text
+                and len(marks) == 1
+                and marks[0] in ("superscript", "subscript")
+                and offset < 256
+            ):
+                scripts.append((offset, offset + len(text), marks[0]))
+        else:
+            continue
+        out.append(text)
+        offset += len(text)
+    plain = "".join(out)
+    if not scripts or len(plain) > 256 or len(scripts) > 16:
+        return plain
+    formatted = _RunText(plain)
+    formatted.scripts = tuple(scripts)
+    return formatted
 
 
 # 物理网格的「列」是横坐标取值。只在有坐标标记、能展开为完整三列点集的专用读法上适用。

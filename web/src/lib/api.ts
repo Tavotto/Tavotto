@@ -8578,7 +8578,7 @@ export interface AiDataMixedColumn {
 }
 
 /** 备选是按哪一种理解画的（后端 `Reading`）：每列是一组 / 第一列是结果 / 换回规则默认 */
-export type AiDataReading = { code: 'groups'; answers: { wide: 'groups' } } | { code: 'first_result'; answers: { y: string } } | { code: 'columns'; answers: Record<string, never> }
+export type AiDataReading = { code: 'groups'; answers: { wide: 'groups' } } | { code: 'first_result'; answers: { y: string } } | { code: 'columns'; answers: { sem?: 'measure' } } | { code: 'sem_error'; answers: { sem: 'error' } }
 
 export interface AiDataProposeItem {
   id: string
@@ -8599,7 +8599,7 @@ export interface AiDataProposeItem {
   variant?: { kind: 'split'; column: string } | { kind: 'by_file' } | null
   /** 横轴 / 纵轴是规则猜的时，按另一种理解画的那一张：点它 = 换成 `answers` 重新出图（`columns` 是换回规则默认）；其余没有这一项 */
   reading?: AiDataReading | null
-  /** 几个指标分开画时这一张画的是哪个指标（同一个 `title_code`，靠它分开）；其余没有这个键。用户数据里的表头文字，只进候选身份 */
+  /** 几个指标分开画时这一张画的是哪个指标（同一个 `title_code`，靠它分开）；其余没有这个键。表头文字、误差来源或编号范围，只按原文显示 */
   quantity?: string
   /** 这张图是按什么数出来的（「依据」那句话的素材）：表里的行数、画进去的行数、组数、每组观测数范围、不同横轴取值个数；大表 / 把列当分组时没有这一项 */
   facts?: AiDataFacts
@@ -8611,6 +8611,8 @@ export interface AiDataProposeItem {
   error_source?: 'column' | 'computed'
   /** 取自表里现成的列时，那一列的名字（用户数据：只当文本渲染） */
   error_column?: string
+  /** 与正偏差 error_column 配对的负偏差列，两者都来自原表 */
+  error_lower_column?: string
   /** 多个 y、各配各的现成误差列时的逐列事实（这时没有 `error_column` / `error_stated`；顶层 `error` 只在各列种类一致时才有）；单个 y 没有这个键 */
   error_columns?: { y: string; column: string; kind: AiDataErrorKind; stated: boolean }[]
   /** 误差线的种类是列名自己说明的（如列名叫 sd） */
@@ -13389,6 +13391,14 @@ export interface OnlineProItem {
 /** `items: null` = 没有可用的线上内容，用内置列表。`refresh` 才联网（后端一天最多一次） */
 export const fetchOnlineProList = (locale: string, refresh: boolean) =>
   jsonFetch<{ items: OnlineProItem[] | null }>('/api/online-content/pro-list', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ locale, refresh }),
+  })
+
+/** 数据出图「为什么不是这张」的线上文字：只有这种语言有的原因码；空 = 全用应用里的译文。`refresh` 才联网（与 Pro 列表同一份文件、同一个节流） */
+export const fetchOnlineWhyNot = (locale: string, refresh: boolean) =>
+  jsonFetch<{ why_not: Partial<Record<AiDataWhyNotCode, string>> }>('/api/online-content/recommend', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ locale, refresh }),

@@ -12,6 +12,7 @@ from tavotto.engine import ai_data_figure as adf, ai_data_recipe as R, ai_data_t
 from tests.test_ai_data_profile import make_xlsx
 from tests.test_ai_data_propose import commit, project, propose  # noqa: F401
 from tests.test_ai_data_read_messy import runtime
+from tests.test_ai_data_template import needs_worker, probe
 
 NAMES = ["Time", "Sample A", "Sample B", "Sample C"]
 UNITS = ["min", "a.u.", "a.u.", "a.u."]
@@ -162,7 +163,7 @@ def test_shared_unit_without_shared_name_leaves_the_axis_title_empty(tmp_path):
     assert tpl._composition_label(["A (%)", "B (%)", "C (%)"], s) == ""
 
 
-def _script(tmp_path, names, units, family, mark, y, **kw):
+def _rendered(tmp_path, names, units, family, mark, y, **kw):
     book(
         tmp_path,
         names,
@@ -182,7 +183,11 @@ def _script(tmp_path, names, units, family, mark, y, **kw):
             **kw,
         }
     )
-    return tpl.render_recipe_script(entry, recipe, data_rel=entry.path, stem="fig").script
+    return tpl.render_recipe_script(entry, recipe, data_rel=entry.path, stem="fig")
+
+
+def _script(*args, **kwargs):
+    return _rendered(*args, **kwargs).script
 
 
 PHASES_NAMES = ["sample", "anatase", "rutile", "brookite"]
@@ -216,9 +221,38 @@ def test_comparison_legend_keeps_the_unit_when_the_title_is_empty(tmp_path):
     )
     assert "YLABEL = ''" in text
     assert "YS_NAMES = ['anatase (%)', 'rutile (%)', 'brookite (%)']" in text
-    assert "enumerate(YS_NAMES)" in text
     named = ["anatase_mass_g", "rutile_mass_g", "brookite_mass_g"]
     sub = tmp_path / "named"
     sub.mkdir()
     text = _script(sub, ["sample", *named], [None, "g", "g", "g"], "comparison", "points", named)
     assert "YLABEL = 'mass (g)'" in text and "YS_NAMES" not in text
+
+
+@needs_worker
+def test_comparison_units_and_marker_keys_reach_the_rendered_legend(tmp_path):
+    # 直接核对落图的三个图例项，防止名称与标记配对时少一项、串色或丢失单位。
+    rendered = _rendered(
+        tmp_path, PHASES_NAMES, [None, "%", "%", "%"], "comparison", "points", PHASES_NAMES[1:]
+    )
+    actual = probe(
+        tmp_path,
+        rendered,
+        """
+from matplotlib.colors import to_rgba
+ax = fig.axes[0]
+legend = ax.get_legend()
+handles = legend.legend_handles
+points = [c for c in ax.collections if c.get_label().startswith("points")]
+result = dict(
+    labels=[t.get_text() for t in legend.get_texts()],
+    marks=[h.get_marker() for h in handles],
+    hollow=[h.get_markerfacecolor() == "none" for h in handles],
+    colors=[to_rgba(h.get_color()) for h in handles],
+    plotted=[list((c.get_facecolor() if len(c.get_facecolor()) else c.get_edgecolor())[0]) for c in points],
+)
+""",
+    )
+    assert actual["labels"] == ["anatase (%)", "rutile (%)", "brookite (%)"]
+    assert actual["marks"] == ["o", "o", "s"]
+    assert actual["hollow"] == [False, True, True]
+    assert actual["colors"] == actual["plotted"]
