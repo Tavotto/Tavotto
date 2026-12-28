@@ -252,6 +252,7 @@ def test_selected_validation_budget_precedes_renderer_allocation(tmp_path):
         pool.discard(worker)
 
 
+@pytest.mark.no_project_copy
 @needs_worker
 @pytest.mark.parametrize("change", ["after_save", "missing_parent_exception"])
 def test_source_validation_refuses_changed_scene_and_suppressed_exception(tmp_path, change):

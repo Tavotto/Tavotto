@@ -60,6 +60,7 @@ def stems_of(resp: dict) -> list[str]:
     return list(resp["stems"])
 
 
+@pytest.mark.no_project_copy
 @pytest.mark.parametrize(
     "source", [CLOSE_EACH, CLOSE_ALL_END, KEEP_OPEN], ids=["each", "all_end", "open"]
 )

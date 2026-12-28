@@ -180,6 +180,7 @@ class ProposeError(ValueError):
             raise ValueError(f"未登记的 ProposeError 码：{code}")
         super().__init__(f"{code}: {detail}" if detail else code)
         self.code = code
+        self.detail = detail
         self.params = dict(params or {})
 
 
@@ -345,6 +346,8 @@ class Session:
     style: dict | None = None
     #: 读的是「让 AI 整理数据」整理好的表（而不是项目里的某个文件）：`table` 是占位路径，提交时三样东西一起新建
     prepared: PreparedRef | None = None
+    #: 出备选实际读到的那份表拼出来的字样（`adf.names_of`）：Agent 入口的提交回包照它换名
+    names: frozenset = frozenset()
 
     def item(self, item_id: str) -> Item | None:
         return self.items.get(item_id)
@@ -352,7 +355,7 @@ class Session:
 
 _LOCK = threading.RLock()
 _SESSIONS: dict[str, Session] = {}
-_REQUESTS: dict[tuple[str, str, str], tuple[float, dict, str | None]] = {}
+_REQUESTS: dict[tuple[str, str, str], tuple[float, dict, str | None, frozenset]] = {}
 
 
 def _rmtree(path: Path) -> bool:
@@ -1047,6 +1050,33 @@ def dropped_entry(p: recipe_mod.Problem, roles: dict | None = None) -> dict:
             },
         }
     return {"reason_code": p.code}
+
+
+#: `ProposeError("propose_input_invalid", …)` 的细节：回答里点的列对不上读到的表，要重选
+NAMES_UNRESOLVED = "names_unresolved"
+
+
+def _check_neutral(values, ans: dict) -> None:
+    """读到的表里有拼出来的列名时，点名的列必须是它的列（原名或占位名）；占位名无论哪张表都一样。对不上不落回默认列。"""
+    if not (values.neutral_columns or values.neutral_cells):
+        return  # 普通表没有占位名：对不上的列照原来的处理
+    local = adf.local_names([values])
+    for key in ("x", "y", "group"):
+        got = ans.get(key)
+        for ref in [got] if isinstance(got, str) else list(got or ()):
+            if ref in ("none", "unsure") or ref in values.columns or ref in local:
+                continue
+            raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
+
+
+def _check_stale(values, said) -> None:
+    """换名之后还剩占位列名（别的表的、重启前发的）：同样让它重选，不当没说过。"""
+    if isinstance(said, str):
+        if said not in values.columns and re.search(r"· row \d|\bcondition \d", said):
+            raise ProposeError("propose_input_invalid", NAMES_UNRESOLVED)
+    elif isinstance(said, (dict, list, tuple)):
+        for part in [*said, *said.values()] if isinstance(said, dict) else said:
+            _check_stale(values, part)
 
 
 def parse_answers(answers) -> dict:
@@ -2422,6 +2452,7 @@ def _propose(
     understand=None,
     prepared: PreparedSource | None = None,
     region: str | None = None,
+    agent_names: set | None = None,
 ) -> dict:
     """出备选。返回三选一：`{"kind": "ask", question_code, options, unsure}` / `{"kind": "candidates", session, items, dropped}` /
     `{"kind": "nothing", reasons}`。数据读不了（文件夹不存在 / 不在项目内）抛 `DataSourceError`（app 转 400 + 稳定码）。
@@ -2519,6 +2550,8 @@ def _propose(
         with _LOCK:
             hit = _REQUESTS.get((project, client_request_id, digest))
         if hit is not None and (hit[2] is None or hit[2] in _SESSIONS):
+            if agent_names is not None:  # 缓存的回包不会再读表：名字跟回包一起存着
+                agent_names.update(hit[3])
             return hit[1]
 
     #: 「最近一次出图尝试记录」（ADR 0231）要的现场：读到的表与排第一的配方；循环里随读随记，`remember` 收口时一并交出
@@ -2535,7 +2568,14 @@ def _propose(
         _note_feedback(
             project, folder_rel_hint(), response, seen, prepared, tabs is not None, req_sig
         )
-        return _remember(project, client_request_id, response, session_id, digest)
+        named = adf.names_of(seen["values"]) if "values" in seen else set()
+        if agent_names is not None:
+            agent_names.update(named)
+        if session_id is not None:
+            with _LOCK:
+                if session_id in _SESSIONS:
+                    _SESSIONS[session_id].names = frozenset(named)
+        return _remember(project, client_request_id, response, session_id, digest, named)
 
     def folder_rel_hint() -> str:
         return seen.get("folder_rel") or folder or ""
@@ -2671,11 +2711,6 @@ def _propose(
         )
 
     for _round in range(MAX_AUTO_ROUNDS if auto else 1):
-        confirmed, picks = confirmed_from(ans)
-        if "design" not in ans and recipe_mod.said_paired(user_text):
-            picks["said_paired"] = True
-        if file_group is not None and "group" not in picks:
-            picks["group"] = file_group
         chosen = recipe_mod.pick_table(profile, table, sheet, hint)
         if isinstance(chosen, recipe_mod.NeedsChoice):
             if auto and chosen.options:  # 懒模式：不问，用第一张（发现遍历的顺序）
@@ -2698,6 +2733,30 @@ def _propose(
             )
             values_key = (chosen.path, chosen.sheet)
             seen["chosen"], seen["values"], seen["folder_rel"] = chosen, values, folder_rel
+        if agent_names is not None:
+            # AI 按占位名点列：照实际读到的这张表换回本机列名。换不出来（指不清是哪张表的、这张表没有）就让它重选
+            agent_names.update(adf.names_of(values))  # 之后的报错也按它换名
+            _check_neutral(values, asked)  # 只核调用方给的；下面自动补的「不确定」不是列名
+            back = adf.local_names([values])
+            ans = adf.rename_text(ans, back)
+            asked = adf.rename_text(asked, back)
+            x_named, y_named = ans.get("x", x_named), ans.get("y", y_named)
+            x_named, y_named = adf.rename_text([x_named, y_named], back)
+            hint = adf.rename_text(hint, back)
+            if values.neutral_columns or values.neutral_cells:
+                _check_stale(values, [asked, hint])
+            # `answers.cells` 按列名记规则（值是规则对象，上面的换名进不去）
+            rules = {
+                back.get(name, name): replace(rule, column=back.get(name, name))
+                for name, rule in rules.items()
+            }
+            if "cells" in ans:
+                ans["cells"] = dict(rules)
+        confirmed, picks = confirmed_from(ans)
+        if "design" not in ans and recipe_mod.said_paired(user_text):
+            picks["said_paired"] = True
+        if file_group is not None and "group" not in picks:
+            picks["group"] = file_group
         if "group_keep" in ans:
             _check_group_keep(ans, values)
         if rules:
@@ -3226,11 +3285,17 @@ def _answers_digest(ans: dict) -> dict:
 
 
 def _remember(
-    project: str, rid: str | None, response: dict, session_id: str | None, digest: str
+    project: str,
+    rid: str | None,
+    response: dict,
+    session_id: str | None,
+    digest: str,
+    names: set,
 ) -> dict:
     if rid is not None:
         with _LOCK:
-            _REQUESTS[(project, rid, digest)] = (time.time(), response, session_id)
+            key = (project, rid, digest)
+            _REQUESTS[key] = (time.time(), response, session_id, frozenset(names))
     return response
 
 

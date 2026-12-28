@@ -382,11 +382,13 @@ def test_restoring_a_candidate_never_makes_it_vanish_for_pollers(project, monkey
         workdir.forget(figs)
 
 
-def _busy_replace(monkeypatch, *, times):
+def _busy_replace(monkeypatch, root, *, times):
     """`os.replace` 到每个目标的前 `times` 次报 WinError 5（别的句柄正开着目标），之后放行。回每个目标的尝试次数。"""
     real, tries = os.replace, {}
 
     def replace(src, dst, **kw):
+        if Path(root).name not in Path(dst).parts:  # 别的线程也在替换自己的文件
+            return real(src, dst, **kw)
         name = os.path.basename(os.fspath(dst))
         tries[name] = tries.get(name, 0) + 1
         if tries[name] <= times:
@@ -409,7 +411,7 @@ def test_restoring_a_candidate_survives_a_reader_holding_the_target(tmp_path, mo
         (d / "fig_matplotlib.py").write_text(body)
         (d / ai_convert.META_NAME).write_text(json.dumps({"v": body}))
     (cdir / "stray.txt").write_text("left by the failed realign")
-    tries = _busy_replace(monkeypatch, times=1)
+    tries = _busy_replace(monkeypatch, tmp_path, times=1)
     ai_convert._restore_candidate(src, cdir)
     assert tries == {"fig_matplotlib.py": 2, ai_convert.META_NAME: 2}
     assert (cdir / "fig_matplotlib.py").read_text() == "old"
@@ -423,11 +425,12 @@ def test_a_restore_that_cannot_finish_never_lets_the_wrong_script_be_adopted(pro
         project, monkeypatch, "this is not python (\n"
     )
     real_restore = ai_convert._restore_candidate
+    tries: list[dict] = []
 
     def blocked(src, dst):
         (dst / "fig_matplotlib.py").write_text("half restored\n")
         with monkeypatch.context() as m:
-            _busy_replace(m, times=99)
+            tries.append(_busy_replace(m, dst, times=99))
             real_restore(src, dst)
 
     monkeypatch.setattr(ai_convert, "_restore_candidate", blocked)
@@ -435,6 +438,7 @@ def test_a_restore_that_cannot_finish_never_lets_the_wrong_script_be_adopted(pro
         before = sorted(p.name for p in figs.rglob("*.py"))
         assert client.post(f"/api/ai/convert/{sid}/realign").status_code == 202
         _wait_idle(client, sid)
+        assert tries and any(tries), "没有真的撞上被占用的文件"
         r = client.post(f"/api/ai/convert/{sid}/adopt")
         assert r.status_code == 409, r.get_json()
         assert sorted(p.name for p in figs.rglob("*.py")) == before

@@ -69,18 +69,34 @@ const shortName = (path: string) =>
 
 export const keptAsideOwner = (pj: string | null | undefined, key: string) => `${LOCKED_WRITE_OWNER_PREFIX}aside:${pj ?? ''}:${key}`
 
-/** 同一枚胶囊、同一套「只提醒一次」，只是换一句话 */
+/** 该放文件夹的地方有用户的同名文件：脚本的整个文件夹另存。回 [那个文件, 另存的文件夹]；不是这种情况回 null */
+function movedFolder(row: KeptAside): [string, string] | null {
+  const from = row.file.split('/')
+  const to = row.saved_as.split('/')
+  const i = from.findIndex((part, k) => part !== to[k])
+  return i >= 0 && i < from.length - 1 && i < to.length - 1 ? [from[i], to[i]] : null
+}
+
+/** 同一枚胶囊、同一套「只提醒一次」，只是换一句话。改了同一个文件、文件夹被挡住各说各的 */
 export function noticeKeptAside(owner: string, kept: readonly KeptAside[] | null | undefined, deps: LockedWriteNoticeDeps): void {
   const rows = (kept ?? []).filter((r) => r && r.file && r.saved_as)
+  const edited = rows.filter((r) => !movedFolder(r))
+  const moved = rows.map(movedFolder).filter((m) => m !== null)
   say(
     owner,
-    rows.map((r) => r.saved_as),
+    edited.map((r) => r.saved_as),
     () =>
       msg(
-        rows.length === 1 ? 'engine.keptAside' : 'engine.keptAsideMany',
-        { file: shortName(rows[0].file), saved: shortName(rows[0].saved_as), n: rows.length },
+        edited.length === 1 ? 'engine.keptAside' : 'engine.keptAsideMany',
+        { file: shortName(edited[0].file), saved: shortName(edited[0].saved_as), n: edited.length },
         'errors',
       ),
+    deps,
+  )
+  say(
+    `${owner}:folder`,
+    moved.map(([, to]) => to),
+    () => msg('engine.keptAsideFolder', { file: shortName(moved[0][0]), saved: shortName(moved[0][1]) }, 'errors'),
     deps,
   )
 }

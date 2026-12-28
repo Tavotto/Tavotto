@@ -4,12 +4,15 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from support import nativekit
 from test_execution_fallback_e2e import ENV, _create, _run, _settled, sidecar_app
 
 pytestmark = nativekit.needs_user_python
 
 
+@pytest.mark.no_project_copy
 def test_linked_safe_input_then_native_missing_input_preserves_both_failure_facts(tmp_path):
     project = tmp_path / "project"
     project.mkdir()
