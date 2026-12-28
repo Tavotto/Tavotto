@@ -6605,6 +6605,8 @@ def _resolve_roles_raw(
         )
     ):
         xs = [c for c in xs if c not in owned or c == picks.get("x") or c in named]
+    # 记录的属性列（摆放位置、各自的计数）：默认不当横轴；点名的照旧，下拉里照旧列得出
+    xs = [c for c in xs if c not in s.attributes or c == picks.get("x") or c in named]
     x_rejected: list[tuple[str, str]] = []
     px0 = picks.get("x")
     if isinstance(px0, str) and px0 not in ys and (r0 := x_rejection(s, px0, s.constant)):

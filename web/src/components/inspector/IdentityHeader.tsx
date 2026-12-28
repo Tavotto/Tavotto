@@ -20,7 +20,7 @@ import {
 import { ICON_SIZE, IconSlot } from '@/components/ui/Icon'
 import { msg, t as translate } from '@/i18n'
 import { isCopyGid } from '@/lib/figureElementCopy'
-import { overrideCounts } from '@/lib/overrideCounts'
+import { overrideCounts, sourceOverridesOf } from '@/lib/overrideCounts'
 import { switchKindOf, switchTargets } from '@/lib/shapeSwitch'
 import { combo, MOD } from '@/lib/utils'
 import { deleteSelected, duplicateSelected, hideElement, selectedUnits, updateObjects } from '@/store/actions'
@@ -220,8 +220,8 @@ function ElementIdentity({ panel }: { panel: PanelObject }) {
   const modified = selGroup || multi
     ? 0
     : el
-      ? overrideCounts(panel.overrides, el.gid).element
-      : overrideCounts(panel.overrides, null).figure
+      ? overrideCounts(panel.overrides, el.gid, sourceOverridesOf(panel)).element
+      : overrideCounts(panel.overrides, null, sourceOverridesOf(panel)).figure
   const RoleIcon = multi ? Layers : roleIcon(el?.role ?? (selGroup ? 'group' : 'figure'))
   // 混选了画布标注：数的是「对象」（元素 + 标注）
   const name = multi && annotations > 0

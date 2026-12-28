@@ -1244,6 +1244,13 @@ def projection_widths(
     return out
 
 
+def tick_distances(p: Rect, q: Rect, i: int) -> tuple[float, float]:
+    """相邻文字的实际中心距，以及两端再留出 0.3 mm 读数间隙所需的中心距。"""
+    dist = abs(p[i] + p[i + 2] - q[i] - q[i + 2]) / 2
+    need = (p[i + 2] - p[i] + q[i + 2] - q[i]) / 2 + 0.3
+    return dist, need
+
+
 def tick_minimums(
     a: Analysis, manifest: dict, pairs, *, vertical: bool = False
 ) -> dict[str, float]:
@@ -1266,8 +1273,7 @@ def tick_minimums(
             continue
         p, q = bounds.get(left), bounds.get(right)
         if p and q:
-            dist = abs(p[i] + p[i + 2] - q[i] - q[i + 2]) / 2
-            need = (p[i + 2] - p[i] + q[i + 2] - q[i]) / 2 + 0.3
+            dist, need = tick_distances(p, q, i)
             if 0 < dist < need:
                 for gid in owners[g]:
                     if gid in lengths:
@@ -1316,6 +1322,7 @@ def check(
     opposed: bool = False,
     label_grid: bool = False,
     subrows: list[list[str]] | None = None,
+    tiers: list[list[MainAxes]] | None = None,
 ) -> list[dict]:
     """ADR 0199 §十二 的验收（轴这一级），版式从**最终几何**认（`layout_of`），不信求解器的网格：
 
@@ -1357,10 +1364,16 @@ def check(
             _union([m.ink for m in children]),
             all(m.equal for m in children),
         )
-    rows = layout_of(list(by_gid.values()))
-    for r in rows:
-        spread([c[0].plot[1] for c in r if not c[0].equal], "align_top")
-        spread([c[-1].plot[3] for c in r if not c[-1].equal], "align_bottom")
+    if tiers:
+        # layoutflow 已按实测外沿还原分层，不能按投影重叠率误合并两排。
+        rows = [[[m] for m in row] for row in tiers]
+    else:
+        rows = layout_of(list(by_gid.values()))
+    for i, r in enumerate(rows):
+        if not tiers or i == 0:
+            spread([c[0].plot[1] for c in r if not c[0].equal], "align_top")
+        if not tiers or i == 1:
+            spread([c[-1].plot[3] for c in r if not c[-1].equal], "align_bottom")
     spread([m.plot[0] for r in rows for m in r[0] if not m.equal], "align_left")
     if opposed and classes:
         # 只允许中间的分隔线移动。按最终绘图区验收，不接受参照图反而更宽。
@@ -1400,7 +1413,10 @@ def check(
     for upper, lower in zip(rows, rows[1:]):
         for p in (m for c in upper for m in c):
             for q in (m for c in lower for m in c):
-                if _span_overlap(p.ink[0], p.ink[2], q.ink[0], q.ink[2]) > 0:
+                if tiers:
+                    # 相邻两栏的内分隔可以错开，需同时检查斜对面的上下两图。
+                    need(max(q.ink[1] - p.ink[3], q.ink[0] - p.ink[2], p.ink[0] - q.ink[2]), p, q)
+                elif _span_overlap(p.ink[0], p.ink[2], q.ink[0], q.ink[2]) > 0:
                     need(q.ink[1] - p.ink[3], p, q)
     things: list[tuple[str, Rect]] = [(m.gid, m.ink) for m in a.mains]
     things += [(c.gid, c.ink) for c in a.colorbars]

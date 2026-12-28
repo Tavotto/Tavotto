@@ -19,6 +19,7 @@ import { literal } from '@/i18n'
 import type { EditableField, ManifestElement } from '@/lib/api'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { runUndoRedo } from '@/hooks/useKeyboard'
+import { setSourceOverrides } from '@/lib/overrideCounts'
 import { useDocumentStore } from '@/store/documentStore'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { SpineFrameCard } from './controls/SpineFrameCard'
@@ -155,5 +156,39 @@ describe('联动行的颜色与线宽各自可恢复（Codex #829 P2）', () => 
     expect(linkedOverrides()).toEqual([prop === 'spine_color' ? 'spine_linewidth' : 'spine_color'])
     // 逐边那两条不受牵连
     expect(sideOverrides()).toEqual(['spine_left_color', 'spine_left_linewidth'])
+  })
+})
+
+describe('带来源样式（原图逐边给了值）', () => {
+  const source = panel.overrides
+  const seed = (overrides = source) =>
+    act(async () => {
+      useDocumentStore.getState().commit(literal('来源'), (d) => {
+        const p = d.objects[0] as PanelObject
+        setSourceOverrides(p, structuredClone(source))
+        p.overrides = structuredClone(overrides)
+      })
+    })
+
+  it('改「全部」线宽：原图的逐边值要腾掉，否则盖住联动值', async () => {
+    await seed()
+    const input = host.querySelector<HTMLInputElement>('[data-prop="spine_linewidth"] input')!
+    await act(async () => input.focus())
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '3')
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => {
+      input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+    })
+    expect(sideOverrides()).toEqual(['spine_left_color'])
+  })
+
+  it('恢复联动行：写入时腾掉的原图逐边值一起找回来', async () => {
+    await seed([{ gid: 'axes_0', prop: 'spine_color', value: '#00ff00' }])
+    const resets = [...host.querySelectorAll<HTMLButtonElement>('[data-spine-frame] [data-reset-prop]')]
+    await act(async () => resets.find((b) => b.getAttribute('aria-label') === '恢复边框颜色')!.click())
+    expect(livePanel().overrides).toContainEqual(source[0])
+    expect(livePanel().overrides.some((o) => o.prop === 'spine_color')).toBe(false)
   })
 })

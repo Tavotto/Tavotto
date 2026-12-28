@@ -469,6 +469,31 @@ def test_repeat_reuse_only_if_all_axes_are_pinned_and_have_comparable_demands():
     assert not q._pinned_compound(p, p.base, reuse=True)
 
 
+def test_tidy_leaves_a_repeated_pinned_image_group_alone(monkeypatch):
+    # 上次排版写下的位置原样带回来时，收尾不能再在更紧的内框里重排一遍。
+    p = with_data(panel(pair=True), levels=(5, 4))
+    for m in fig.analyze(p.manifest).mains:
+        p.base.append(dict(gid=m.gid, prop="position", value=fig.position_value(m.plot, p.size_mm)))
+    p.patches = deepcopy(p.base)
+    monkeypatch.setattr(q, "_layout_inside", lambda *_, **__: pytest.fail("不应重排"))
+    assert not q._tidy_insides(
+        [p],
+        [],
+        {"p": {}},
+        tw=130,
+        gap_mm=3,
+        padding=2,
+        profile={},
+        label_pt=8,
+        page_h=None,
+        solver=None,
+        bind=None,
+        clearance={},
+        automatic=True,
+    )
+    assert p.patches == p.base
+
+
 @pytest.mark.parametrize(
     "alter",
     [

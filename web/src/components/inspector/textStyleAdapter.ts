@@ -1,3 +1,4 @@
+import { isEdited } from '@/lib/overrideCounts'
 import { useMemo } from 'react'
 import type { EditableField, ManifestElement } from '@/lib/api'
 import { msg, t as translate, type UiMessage } from '@/i18n'
@@ -140,9 +141,7 @@ export function useTextStyleAdapter(
     endGesture: gesture.end,
     overrideStateOf: (prop) => overrideStateOf(panel, elements, prop),
     reset: (prop) => {
-      const hit = elements.filter((e) =>
-        panel.overrides.some((o) => o.gid === e.gid && o.prop === prop),
-      )
+      const hit = elements.filter((e) => isEdited(panel, e.gid, prop))
       if (!hit.length) return
       if (hit.length === 1 && count === 1) {
         clearOverride(panel.id, hit[0].gid, prop)

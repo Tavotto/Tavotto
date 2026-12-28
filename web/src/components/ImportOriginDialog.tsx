@@ -86,7 +86,7 @@ export function ImportOriginDialog() {
         ? ot('dialog.names')
         : ot('dialog.nothing')
       : unverified.length > 0
-        ? ot('dialog.confirmUnverified', { count: unverified.length })
+        ? ot('dialog.confirmUnverified', { count: unverified.length, product: PRODUCT_NAME })
         : ot('dialog.noDisclosure')
 
   const primary = running ? (
