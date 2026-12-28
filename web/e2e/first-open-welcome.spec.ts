@@ -59,7 +59,7 @@ test(
     })
     await page.goto(a.baseURL)
 
-    // 1. 欢迎状态：计数 9，待生成 6 个，列出的项数与「以及另外 N 张」之和恒等于 9
+    // 1. 欢迎状态：计数 9，待生成 6 个，列出的项数与「查看另外 N 张 ›」之和恒等于 9
     const title = page.locator('[data-welcome-title]')
     await expect(title).toBeVisible({ timeout: 60_000 })
     const root = page.locator('[data-empty-pick]')
@@ -253,7 +253,10 @@ test(
     await expect(page.locator('[data-welcome-title]')).toBeVisible({ timeout: 60_000 })
     await page.locator('[data-welcome-primary="add-all"]').click()
     await expect(objects(page)).toHaveCount(2, { timeout: 240_000 })
-    await expect(toast(page, '已添加 2 张图；1 张需要先确认数据位置')).toBeVisible({ timeout: 60_000 })
+    // 只有一张没加上：主句只说张数，原因在第二行（就是它那张准备卡的那一句）
+    const notice = toast(page, '已添加 2 张图；1 张需要处理')
+    await expect(notice).toBeVisible({ timeout: 60_000 })
+    await expect(notice.locator('[data-toast-subline]')).toHaveText('在哪个目录运行？')
     const before = await figureBoxes(page)
 
     await page.getByRole('button', { name: '去处理' }).click()
