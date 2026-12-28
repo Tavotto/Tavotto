@@ -40,7 +40,6 @@ from contextlib import contextmanager
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING
 
 from flask import (
     Flask,
@@ -263,10 +262,6 @@ from .engine.agent_runner import media as engine_media
 # 内置改图助手按需取的各组工具在这里登记（只由装配层引，见该模块说明）
 from .engine.agenttools import builtin_groups as _agent_builtin_groups  # noqa: F401
 from .rendercore.epscontainer import SceneEPSError as _SceneEPSError
-
-if TYPE_CHECKING:
-    pass
-
 
 PKG_ROOT = Path(__file__).resolve().parent  # 只读：包自带资源（前端构建产物）
 DATA_ROOT = engine_config.data_dir()  # 可写：运行时产物（装成包后 site-packages 不可写）

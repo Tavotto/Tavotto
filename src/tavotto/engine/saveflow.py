@@ -95,7 +95,7 @@ def refused_save(host: Host, code: str, status: int, params: dict | None = None)
 
 def pixels_match(host, shown: str, saved: str) -> bool:
     host.cache_dir.mkdir(parents=True, exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="origin-verify-", dir=host.cache_dir) as temp:
+    with tempfile.TemporaryDirectory(prefix="save-verify-", dir=host.cache_dir) as temp:
         return pdfbackend.compare_svg_preview_pixels(shown, saved, host.replay_width, Path(temp))
 
 
@@ -198,7 +198,7 @@ def save_with_notes(writer, host, pages, original):
             index = getattr(exc, "origin_index", None)
             if index is None or index in left_out or len(left_out) + 1 == len(pages):
                 raise
-            LOG.warning("Origin copy leaves out a page it cannot redraw", exc_info=True)
+            LOG.warning("Saved copy leaves out a page it cannot redraw", exc_info=True)
             left_out.add(index)
 
 
@@ -327,7 +327,7 @@ def save_pages(writer, host, pages, original, left_out):
             return twice(index, body, read)
         except probing as exc:
             raise_redraw_failure(exc, writer.page_of(body))
-            LOG.warning("Origin copy page cannot be read again", exc_info=True)
+            LOG.warning("Saved copy page cannot be read again", exc_info=True)
             return None
 
     combined = writer.new_edits()
@@ -440,7 +440,7 @@ def save_pages(writer, host, pages, original, left_out):
                 if reason := writer.conflict_reason(exc):
                     return None, reason
                 raise_redraw_failure(exc, name)
-                LOG.info("Origin copy attempt refused: %s", type(exc).__name__, exc_info=True)
+                LOG.info("Saved copy attempt refused: %s", type(exc).__name__, exc_info=True)
                 named = [
                     ("style", back.get(gid, gid), prop) for gid, prop in getattr(exc, "items", ())
                 ]
@@ -487,7 +487,7 @@ def save_pages(writer, host, pages, original, left_out):
                 raise ValueError("Edited project exceeds the Origin import size limit")
         except probing:
             # A thumbnail is a convenience; the edited records are the file.
-            LOG.warning("Origin copy keeps its stored thumbnails", exc_info=True)
+            LOG.warning("Saved copy keeps its stored thumbnails", exc_info=True)
             candidate = combined.apply(original)
             previews = dict.fromkeys((p.name for p in plans), "retained")
 
@@ -515,7 +515,7 @@ def save_pages(writer, host, pages, original, left_out):
             )
         except probing as exc:
             raise_redraw_failure(exc, name)
-            LOG.warning("Origin copy page cannot be compared", exc_info=True)
+            LOG.warning("Saved copy page cannot be compared", exc_info=True)
             return True
 
     def reached(index):
@@ -541,14 +541,14 @@ def save_pages(writer, host, pages, original, left_out):
             )
         except probing as exc:
             raise_redraw_failure(exc, writer.page_of(body))
-            LOG.warning("Origin copy page cannot be compared", exc_info=True)
+            LOG.warning("Saved copy page cannot be compared", exc_info=True)
             return True
 
     # One page's records can reach another. Then nothing is written at all.
     if candidate != original and (
         any(damaged(*outcome) for outcome in outcomes) or any(map(reached, left_out))
     ):
-        LOG.warning("Origin copy keeps the original bytes: a page would be damaged")
+        LOG.warning("Saved copy keeps the original bytes: a page would be damaged")
         candidate, plans, sibling_previews = original, [], {}
         previews = {}
         outcomes = [
@@ -573,7 +573,7 @@ def save_pages(writer, host, pages, original, left_out):
         except probing as exc:
             raise_redraw_failure(exc, name)
             # The page itself cannot be reread: every change of it is unsaved.
-            LOG.warning("Origin copy page cannot be compared", exc_info=True)
+            LOG.warning("Saved copy page cannot be compared", exc_info=True)
             dropped = asked
             differences = [originsoftsave.appearance()]
         if asked and set(asked) <= set(dropped):
@@ -679,7 +679,7 @@ def plan_copy(writer, pages, read_original, host, *, digest, batch) -> Copy | Sa
         try:
             soft = save_with_notes(writer, host, pages, read_original())
         except (*failures, KeyError, IndexError, TypeError, MemoryError) as broke:
-            LOG.warning("Origin copy could not be saved with notes", exc_info=True)
+            LOG.warning("Saved copy could not be saved with notes", exc_info=True)
             if redraw_failed(broke):
                 page = getattr(broke, "origin_page", None) or writer.page_of(pages[0])
                 return refused_save(
