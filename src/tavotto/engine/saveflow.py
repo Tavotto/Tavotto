@@ -434,14 +434,8 @@ def save_pages(writer, host, pages, original, left_out):
             accepted[tuple(dropped)] = (manifest, dataset, captions), clamped, mapping
             return (plan, trial), None
 
-        answers: dict = {}
-
-        def probe(dropped, index=index, body=body, attempt=attempt, tried=answers):
-            # The search can ask for one set of changes twice.
-            key = frozenset(dropped)
-            if key not in tried:
-                tried[key] = twice(index, body, functools.partial(attempt, dropped))
-            return tried[key]
+        def probe(dropped, index=index, body=body, attempt=attempt):
+            return twice(index, body, functools.partial(attempt, dropped))
 
         result, _ = probe([])
         dropped, reasons, mapping = [], {}, {}
