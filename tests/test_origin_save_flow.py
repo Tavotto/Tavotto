@@ -307,3 +307,47 @@ def test_a_drawing_the_chart_itself_refuses_is_listed_as_before(project, monkeyp
     listed = {(e["gid"], e["prop"]) for e in result["not_saved"]}
     assert ("axes_0.lines_1", "color") in listed
     assert not result["pages_not_updated"]
+
+
+def test_a_worker_that_will_not_start_once_during_the_search_loses_no_change(project, monkeypatch):
+    client, _ = project
+    body = _recoloured_body(client)
+    probed = []
+
+    class Isolation(originsoftsave.Isolation):
+        def __init__(self, items, probe):
+            def recorded(dropped):
+                result = probe(dropped)
+                probed.append((list(dropped), result[1]))
+                return result
+
+            super().__init__(items, recorded)
+
+    monkeypatch.setattr(originsoftsave, "Isolation", Isolation)
+
+    def save():
+        saveflow.PROMPTS.clear()
+        probed.clear()
+        return _saved(client.post("/api/assets/origin-copy", json=body)), list(probed)
+
+    expected = save()
+    plan, acquire = originsave._plan_origin_page, pool.acquire_chart
+    armed, broken = [], []
+
+    def planning(host, request, project):
+        # Armed while the first trial that keeps the recolouring is being planned.
+        if _is_trial_of_the_recolouring(request):
+            armed.append(True)
+        return plan(host, request, project)
+
+    def refusing_to_start(figures_dir):
+        if armed and not broken:
+            broken.append(True)
+            raise pool.WorkerError("could not start", code="spawn_failed")
+        return acquire(figures_dir)
+
+    monkeypatch.setattr(originsave, "_plan_origin_page", planning)
+    monkeypatch.setattr(pool, "acquire_chart", refusing_to_start)
+    # The same copy, and the search hears the same verdicts: none of them is the fault's.
+    assert save() == expected
+    assert broken and expected[1]

@@ -23,6 +23,7 @@ def _error(code, *, cause=None, chart_error=False):
         "protocol_mismatch",
         "workerd_dead",
         "workerd_unavailable",
+        "environment_changed",
     ],
 )
 def test_a_lost_environment_may_be_asked_again(code):
@@ -34,10 +35,11 @@ def test_a_lost_environment_may_be_asked_again(code):
     [
         _error("worker_timeout"),
         _error("handshake_timeout"),
+        _error("worker_build_timeout"),
         _error("svg_scaffold_timeout", cause="worker_timeout"),
         _error("chart_engine_unavailable", cause="worker_timeout"),
     ],
-    ids=["request", "handshake", "drawing", "probe"],
+    ids=["request", "handshake", "build", "drawing", "probe"],
 )
 def test_a_timeout_is_told_apart(error):
     assert pool.chart_execution_fault(error) == "timeout"
@@ -50,11 +52,9 @@ def test_a_timeout_is_told_apart(error):
         _error("svg_resource_limit"),
         _error("svg_scaffold_invalid"),
         _error("chart_engine_unavailable"),
-        _error("worker_build_timeout"),
-        _error("preview_poisoned"),
         _error("session_dead", chart_error=True),
     ],
-    ids=["request", "limit", "drawing", "engine", "build", "preview", "chart-error"],
+    ids=["request", "limit", "drawing", "engine", "chart-error"],
 )
 def test_a_verdict_on_the_drawing_is_not_a_fault(error):
     assert pool.chart_execution_fault(error) == ""

@@ -162,7 +162,7 @@ def redraw_failed(exc) -> bool:
     from . import pool
 
     if isinstance(exc, pool.WorkerError):
-        return bool(pool.chart_execution_fault(exc))
+        return bool(_chart_fault(exc))
     if isinstance(exc, RenderChildError):
         return exc.code in {
             "render_child_died",
@@ -177,7 +177,14 @@ def timed_out(exc) -> bool:
     """A chart draw that used its whole time: asking again would wait as long once more."""
     from . import pool
 
-    return isinstance(exc, pool.WorkerError) and pool.chart_execution_fault(exc) == "timeout"
+    return isinstance(exc, pool.WorkerError) and _chart_fault(exc) == "timeout"
+
+
+def _chart_fault(exc) -> str:
+    """``pool.chart_execution_fault``, plus the chart channel's own name for a drawing timeout."""
+    from . import pool
+
+    return "timeout" if exc.code == "svg_scaffold_timeout" else pool.chart_execution_fault(exc)
 
 
 def raise_redraw_failure(exc, page) -> None:
