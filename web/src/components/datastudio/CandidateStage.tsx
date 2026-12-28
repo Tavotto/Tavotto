@@ -5,13 +5,15 @@ import { ICON_SIZE } from '@/components/ui/Icon'
 import { Check, ChevronRight, Sparkles } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 import { basisOf, groupBasisOf, joinBasisSentences, isTrendCode, xScaleOf, yScaleOf, type BasisSentence } from '@/lib/dataBasis'
-import type { AiDataGroupLevels, AiDataPreparedInfo, AiDataWide } from '@/lib/api'
+import type { AiDataGroupLevels, AiDataPreparedInfo, AiDataWhyNotCode, AiDataWide } from '@/lib/api'
 import { previewOf, type Candidate, type ThumbState } from '@/lib/dataFigureAdapter'
 import { reducedNumbers } from '@/lib/dataFigure'
 import { OptionGrid } from '@/components/inspector/controls/OptionGrid'
 import { useDataFigureStore } from '@/store/dataFigureStore'
 import { DataFeedbackLink } from './DataFeedbackLink'
 import { FigureThumb } from './FigureThumb'
+import { useWhyNotTexts } from './useWhyNotTexts'
+import { currentLocale } from '@/i18n'
 
 const KNOWN_CANDIDATES = [
   'field_map', 'heatmap', 'heatmap_corr', 'heatmap_square', 'forest', 'bubble', 'event_raster', 'beeswarm', 'signal_stack', 'ridgeline', 'radar', 'sankey', 'network', 'pie', 'curves_3d', 'ridges_3d', 'shap_dashboard', 'tauc', 'offset_lines', 'volcano', 'peak_fit', 'peak_fit_raised', 'ranking_dots', 'ranking_points', 'ranking_bar',
@@ -172,6 +174,12 @@ export function CandidateStage({
   const { t, i18n } = useTranslation('ai')
   // 「依据」一行默认收起，点说明末尾的「依据 ›」展开（内容不变，只是默认不占位）
   const [basisOpen, setBasisOpen] = useState(false)
+  // 「为什么不是这张」：有线上文字用线上的（ADR 0257），没有就用应用里的译文
+  const online = useWhyNotTexts(currentLocale())
+  const whyNot = (code: AiDataWhyNotCode) => {
+    const purpose = purposeCode ? t(`dataFigureV2.purpose.${purposeCode}`) : ''
+    return online[code]?.replaceAll('{{purpose}}', () => purpose) ?? t(`dataFigureV2.whyNot.${code}`, { purpose })
+  }
   const known = (c: string) => KNOWN_CANDIDATES.includes(c)
   // 依据里的一句：多个误差列各加引号（写法随语言，在 `basis.colQuote`），两列用「和」（`basis.colAnd`）、更多用顿号（`basis.colJoin`）相连；多个系列的数量用 `basis.countJoin` 相连
   const sentenceText = (b: BasisSentence) =>
@@ -184,6 +192,8 @@ export function CandidateStage({
           : b.values,
     )
   const title = (c: string) => (known(c) ? t(`dataFigureV2.candidate.${c}.title`) : t('dataFigureV2.candidate.other.title'))
+  // 指标、误差来源或坐标编号取自原表。主图、缩略图和读屏名称都要能区分它们。
+  const optionName = (it: Candidate) => [title(it.title_code), it.quantity].filter(Boolean).join(' · ')
   // 带误差线 / 误差带的画法：说明里写的是这张图**实际**画的那一种（用户在「需要你确认」里改过就跟着变），没有这一项的按默认的标准差说
   // 取自表里现成误差列的两种画法（`points_err` / `line_err`）说明里写列名（用户数据，只当文本），不写误差种类（`unknown` 时没法写）
   const why = (c: string, error?: string | null, column?: string, multi = false, barPoints = false) =>
@@ -192,7 +202,7 @@ export function CandidateStage({
   // 换回去的那一张：纵轴只有一列就写出它（与「第一列是结果」同一种说法），多列才说「恢复初始选列」
   const readingText = (it: Candidate) => {
     const ys = it.values?.y
-    const y = it.reading?.code === 'first_result' ? it.reading.answers.y : it.reading?.code === 'columns' && Array.isArray(ys) && ys.length === 1 ? String(ys[0]) : null
+    const y = it.reading?.code === 'first_result' ? it.reading.answers.y : it.reading?.code === 'columns' && !it.reading.answers.sem && Array.isArray(ys) && ys.length === 1 ? String(ys[0]) : null
     return y ? t('dataFigureV2.reading.first_result', { column: y }) : t(`dataFigureV2.reading.${it.reading!.code}`)
   }
   // 大表的候选带 `reduced`（整表行数 / 画出的点数）：安静的一小段灰字 + 悬停说明；没少画（小表 / kept ≥ rows）就没有
@@ -255,7 +265,7 @@ export function CandidateStage({
     <div data-candidate-stage className="mx-auto flex w-full min-w-0 max-w-[860px] flex-col gap-3">
       <div>
         <div className="flex items-center gap-2">
-          <span data-candidate-title className="min-w-0 text-base font-medium text-ink">{title(sel.title_code)}</span>
+          <span data-candidate-title className="min-w-0 truncate text-base font-medium text-ink" title={optionName(sel)}>{optionName(sel)}</span>
           {sel.id === items[0]?.id && <span className="type-meta text-ink-2">{t(byReference ? 'dataFigureV2.reference.tag' : 'dataFigureV2.pick.recommended')}</span>}
           <span className="flex-1" />
           {red && (
@@ -275,7 +285,9 @@ export function CandidateStage({
       <div>
         <div className="flex items-baseline gap-3.5">
           <p className="min-w-0 flex-1 text-sm text-ink-2">
-            <span data-candidate-why>{why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1, sel.bar_points)}</span>
+            <span data-candidate-why>{sel.why_code === 'trend_facets' && Array.isArray(sel.values?.pairs) && sel.values.pairs.length > 1
+              ? t('dataFigureV2.candidate.trend_facets.why_pairs')
+              : why(sel.why_code, sel.error, sel.error_column, Array.isArray(sel.values?.y) && sel.values.y.length > 1, sel.bar_points)}</span>
             {hasBasisLine && !basisMustShow && (
               <button
                 type="button"
@@ -380,7 +392,7 @@ export function CandidateStage({
         {/* 为什么不是这张：只有当前预览的这张带 `why_not` 才出现，独立一行、不带开头、同样的小灰字；没有就不占位 */}
         {sel.why_not && (
           <p data-candidate-whynot={sel.why_not.code} className="mt-1 text-xs text-ink-3">
-            {t(`dataFigureV2.whyNot.${sel.why_not.code}`, { purpose: purposeCode ? t(`dataFigureV2.purpose.${purposeCode}`) : '' })}
+            {whyNot(sel.why_not.code)}
           </p>
         )}
       </div>
@@ -405,13 +417,14 @@ export function CandidateStage({
             }}
             options={items.map((it) => ({
               value: it.id,
-              label: title(it.title_code),
+              label: optionName(it),
               // 图没到的项不可选：选了也没有东西可看；出图期间整排不可选
               disabled: busy || thumbs[it.id] !== 'ready',
               preview: (
                 <>
                   <FigureThumb src={it.thumb} alt="" onSettled={(ok) => onThumb(it.id, ok)} className="aspect-16/10" />
                   <span className="truncate">{title(it.title_code)}</span>
+                  {it.quantity && <span data-candidate-quantity className="truncate text-xs font-normal text-ink-3">{it.quantity}</span>}
                   {it.reading && (
                     <span data-candidate-reading={it.reading.code} className="truncate text-xs font-normal text-ink-3" title={readingText(it)}>
                       {readingText(it)}

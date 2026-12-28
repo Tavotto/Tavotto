@@ -718,6 +718,7 @@
     "reading": {
       "groups": "Jede Spalte ist eine Gruppe",
       "first_result": "„{{column}}“ als y-Achse",
+      "sem_error": "SEM als Standardfehler",
       "columns": "Ursprüngliche Spalten"
     },
     "variant": {
@@ -809,6 +810,7 @@
         "why": "Die Messwerte jedes Messobjekts unter beiden Bedingungen werden durch eine Linie verbunden; so wird die Veränderung jedes einzelnen sichtbar."
       },
       "trend_facets": {
+        "why_pairs": "Jedes Teilbild zeigt die x- und y-Spalten mit demselben Index. Die Skalen können sich unterscheiden.",
         "title": "Übereinander angeordnete Liniendiagramme",
         "why": "Die Darstellung ist nach Gruppen oder Messgrößen in Felder unterteilt. Die gleiche Skalierung der horizontalen Achsen erleichtert den Vergleich der Verläufe."
       },

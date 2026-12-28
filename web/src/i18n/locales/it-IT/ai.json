@@ -733,6 +733,7 @@
     "reading": {
       "groups": "Ogni colonna è un gruppo",
       "first_result": "“{{column}}” come asse y",
+      "sem_error": "SEM come errore standard",
       "columns": "Colonne iniziali"
     },
     "variant": {
@@ -824,6 +825,7 @@
         "why": "Le misure di ciascun soggetto nelle due condizioni sono unite da una linea, per mostrare come è cambiato ogni soggetto."
       },
       "trend_facets": {
+        "why_pairs": "Ogni pannello abbina le colonne x e y con lo stesso indice. Le scale possono variare tra i pannelli.",
         "title": "Linee in riquadri sovrapposti",
         "why": "I riquadri sono suddivisi per gruppo o misura e usano la stessa scala orizzontale per facilitare il confronto degli andamenti."
       },

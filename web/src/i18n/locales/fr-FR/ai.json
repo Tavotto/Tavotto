@@ -733,6 +733,7 @@
     "reading": {
       "groups": "Chaque colonne est un groupe",
       "first_result": "« {{column}} » en ordonnée",
+      "sem_error": "SEM = erreur type",
       "columns": "Colonnes initiales"
     },
     "variant": {
@@ -824,6 +825,7 @@
         "why": "Les mesures de chaque sujet dans les deux conditions sont reliées par un segment, ce qui montre l’évolution de chacun."
       },
       "trend_facets": {
+        "why_pairs": "Chaque panneau associe les colonnes x et y de même indice. Les échelles peuvent varier selon le panneau.",
         "title": "Courbes en panneaux superposés",
         "why": "Les panneaux sont répartis par groupe ou par mesure et leurs axes horizontaux ont la même échelle pour faciliter la comparaison des tendances."
       },

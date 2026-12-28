@@ -1,0 +1,487 @@
+{
+  "books": {
+    "journal.pbio.3002655.s010.xlsx": "3cdd41c72645ec599ffd6081d640ec909aeba6519e8aa173bbc95b80f810a67b",
+    "41467_2025_62446_MOESM3_ESM.xlsx": "7d7029024feaa09396b2c8bf49e02625afe291f4d9a344b96128efed9a626add",
+    "elife-93125-fig1-figsupp1-data1-v1.xlsx": "96334afd25015dc5b78ad53720ec5b7d36901e58de33d15ce63ba870c2857141",
+    "elife-64776-fig1-data1-v2.xlsx": "313f1e2a56108686cee37d2e609e20326d5571f8d2ba0945dd30f2101c927b5b",
+    "journal.pone.0268018.s001.xlsx": "12ceeb01a7bfa9eadf78002e4cab02fa00a0d56bbba7f1515ed949ab928b5628",
+    "zenodo-20756377.xlsx": "699fd8fd2522c665ebd8988e4e5d758c70cf2146470065a0637910ef0d0fe251",
+    "pone.0337694.s013.xlsx": "c4500f253d87009fa7a4575f28159d81f31207a81df0de2b667e28a2d871eb38"
+  },
+  "requests": [
+    {
+      "id": "C01",
+      "file": "journal.pbio.3002655.s010.xlsx",
+      "sheet": "Figure 3C",
+      "region": "A1:D7",
+      "check": "samples",
+      "action": "plot",
+      "stack": [
+        "WT/DTA",
+        "Cre/DTA"
+      ],
+      "n": [
+        5,
+        4
+      ],
+      "quantity": "Density of CC1 pos GFP pos Cells in CC - Center (#Cells x 10^4/mm3)",
+      "menu": "Center"
+    },
+    {
+      "id": "C02",
+      "file": "journal.pbio.3002655.s010.xlsx",
+      "sheet": "Figure 3C",
+      "region": "A1:D11",
+      "check": "samples",
+      "action": "plot",
+      "stack": [
+        "WT/DTA",
+        "Cre/DTA"
+      ],
+      "n": [
+        5,
+        4
+      ],
+      "quantity": "Density of CC1 pos GFP pos Cells in CC - Center (#Cells x 10^4/mm3)",
+      "menu": null
+    },
+    {
+      "id": "C03",
+      "file": "journal.pbio.3002655.s010.xlsx",
+      "sheet": "Figure 3C",
+      "region": "B9:D11",
+      "check": "totals",
+      "action": "abstain"
+    },
+    {
+      "id": "C04",
+      "file": "journal.pbio.3002655.s010.xlsx",
+      "sheet": "Figure 3C",
+      "region": "A15:D25",
+      "check": "samples",
+      "action": "plot",
+      "stack": [
+        "WT/DTA",
+        "Cre/DTA"
+      ],
+      "n": [
+        5,
+        4
+      ],
+      "quantity": "Density of CC1 pos GFP pos Cells in CC - Lateral (#Cells x 10^4/mm3)",
+      "menu": null
+    },
+    {
+      "id": "C05",
+      "file": "journal.pbio.3002655.s010.xlsx",
+      "sheet": "Figure 3C",
+      "region": "A15:D21",
+      "check": "samples",
+      "action": "plot",
+      "stack": [
+        "WT/DTA",
+        "Cre/DTA"
+      ],
+      "n": [
+        5,
+        4
+      ],
+      "quantity": "Density of CC1 pos GFP pos Cells in CC - Lateral (#Cells x 10^4/mm3)",
+      "menu": "Lateral"
+    },
+    {
+      "id": "C06",
+      "file": "journal.pbio.3002655.s010.xlsx",
+      "sheet": "Figure 3C",
+      "region": "B23:D25",
+      "check": "totals",
+      "action": "abstain"
+    },
+    {
+      "id": "C07",
+      "file": "journal.pbio.3002655.s010.xlsx",
+      "sheet": "Figure 3C",
+      "region": "A29:D39",
+      "check": "samples",
+      "action": "plot",
+      "stack": [
+        "WT/DTA",
+        "Cre/DTA"
+      ],
+      "n": [
+        5,
+        4
+      ],
+      "quantity": "Density of CC1 pos GFP pos Cells in Cortex (#Cells x 10^4/mm3)",
+      "menu": null
+    },
+    {
+      "id": "C08",
+      "file": "journal.pbio.3002655.s010.xlsx",
+      "sheet": "Figure 3C",
+      "region": "A29:D35",
+      "check": "samples",
+      "action": "plot",
+      "stack": [
+        "WT/DTA",
+        "Cre/DTA"
+      ],
+      "n": [
+        5,
+        4
+      ],
+      "quantity": "Density of CC1 pos GFP pos Cells in Cortex (#Cells x 10^4/mm3)",
+      "menu": "Cortex"
+    },
+    {
+      "id": "C09",
+      "file": "journal.pbio.3002655.s010.xlsx",
+      "sheet": "Figure 3C",
+      "region": "B37:D39",
+      "check": "totals",
+      "action": "abstain"
+    },
+    {
+      "id": "C10",
+      "file": "41467_2025_62446_MOESM3_ESM.xlsx",
+      "sheet": "Figure S2",
+      "region": "A3:C187",
+      "check": "sites",
+      "action": "plot",
+      "menu": "C. wuellerstorfi",
+      "x": "Δ[CO32-]",
+      "y": [
+        "B/Ca"
+      ],
+      "labels": [
+        "Δ[CO$_{3}^{2-}$] (μmol/kg)",
+        "B/Ca (μmol/mol)"
+      ],
+      "count": 164,
+      "omitted": [
+        {
+          "row": 171,
+          "column": "B/Ca",
+          "reason": "y_missing"
+        },
+        {
+          "row": 172,
+          "column": "B/Ca",
+          "reason": "y_missing"
+        },
+        {
+          "row": 173,
+          "column": "B/Ca",
+          "reason": "y_missing"
+        },
+        {
+          "row": 174,
+          "column": "B/Ca",
+          "reason": "y_missing"
+        },
+        {
+          "row": 175,
+          "column": "B/Ca",
+          "reason": "y_missing"
+        },
+        {
+          "row": 176,
+          "column": "B/Ca",
+          "reason": "y_missing"
+        },
+        {
+          "row": 181,
+          "column": "Δ[CO32-]",
+          "reason": "x_not_a_value"
+        }
+      ],
+      "sources": [
+        "Yu et al., 2007",
+        "Rae et al., 2011"
+      ]
+    },
+    {
+      "id": "C11",
+      "file": "41467_2025_62446_MOESM3_ESM.xlsx",
+      "sheet": "Figure S2",
+      "region": "F3:I96",
+      "check": "sites",
+      "action": "plot",
+      "menu": "Other epifaunal",
+      "x": "Δ[CO32-]",
+      "y": [
+        "B/Ca"
+      ],
+      "labels": [
+        "Δ[CO$_{3}^{2-}$] (μmol/kg)",
+        "B/Ca (μmol/mol)"
+      ],
+      "count": 79,
+      "omitted": [
+        {
+          "row": 28,
+          "column": "B/Ca",
+          "reason": "y_missing"
+        }
+      ],
+      "sources": [
+        "Rae et al., 2011",
+        "Yu et al., 2007"
+      ]
+    },
+    {
+      "id": "C12",
+      "file": "41467_2025_62446_MOESM3_ESM.xlsx",
+      "sheet": "Figure S2",
+      "region": "L3:O81",
+      "check": "sites",
+      "action": "plot",
+      "menu": "Infaunal",
+      "x": "Δ[CO32-]",
+      "y": [
+        "B/Ca"
+      ],
+      "labels": [
+        "Δ[CO$_{3}^{2-}$] (μmol/kg)",
+        "B/Ca (μmol/mol)"
+      ],
+      "count": 53,
+      "omitted": [
+        {
+          "row": 11,
+          "column": "B/Ca",
+          "reason": "y_missing"
+        },
+        {
+          "row": 17,
+          "column": "B/Ca",
+          "reason": "y_missing"
+        }
+      ],
+      "sources": [
+        "Rae et al., 2011",
+        "Yu et al., 2007"
+      ]
+    },
+    {
+      "id": "C13",
+      "file": "elife-93125-fig1-figsupp1-data1-v1.xlsx",
+      "sheet": "Sheet1",
+      "region": "B2:D8",
+      "check": "samples",
+      "action": "plot",
+      "stack": [
+        "UI",
+        "STM"
+      ],
+      "n": [
+        2,
+        4
+      ],
+      "quantity": "Sirt1",
+      "menu": "C · Sirt1"
+    },
+    {
+      "id": "C14",
+      "file": "elife-93125-fig1-figsupp1-data1-v1.xlsx",
+      "sheet": "Sheet1",
+      "region": "F3:G8",
+      "check": "samples",
+      "action": "plot",
+      "stack": [
+        "UI",
+        "STM"
+      ],
+      "n": [
+        4,
+        4
+      ],
+      "quantity": "Sirt3",
+      "menu": "C · Sirt3"
+    },
+    {
+      "id": "C15",
+      "file": "elife-93125-fig1-figsupp1-data1-v1.xlsx",
+      "sheet": "Sheet1",
+      "region": "I3:K8",
+      "check": "samples",
+      "action": "confirm",
+      "stack": [
+        "UI",
+        "STM"
+      ],
+      "n": [
+        2,
+        2
+      ],
+      "quantity": "Sirt1",
+      "menu": "D · Sirt1"
+    },
+    {
+      "id": "C16",
+      "file": "elife-93125-fig1-figsupp1-data1-v1.xlsx",
+      "sheet": "Sheet1",
+      "region": "M3:N8",
+      "check": "samples",
+      "action": "plot",
+      "stack": [
+        "UI",
+        "STM"
+      ],
+      "n": [
+        3,
+        3
+      ],
+      "quantity": "Sirt3",
+      "menu": "D · Sirt3"
+    },
+    {
+      "id": "C17",
+      "file": "elife-64776-fig1-data1-v2.xlsx",
+      "sheet": "data",
+      "region": "K6:P81",
+      "check": "clocks",
+      "action": "plot",
+      "menu": "Figure 1h",
+      "x": "time h",
+      "series": [
+        {
+          "name": "eGFP.OR3",
+          "columns": [
+            "L",
+            "M"
+          ],
+          "count": 70
+        },
+        {
+          "name": "ddPCR 2-LTR",
+          "columns": [
+            "N",
+            "O",
+            "P"
+          ],
+          "count": 5
+        }
+      ],
+      "xlabel": "time (h)"
+    },
+    {
+      "id": "C18",
+      "file": "journal.pone.0268018.s001.xlsx",
+      "sheet": "Sheet3",
+      "region": null,
+      "check": "format",
+      "action": "plot",
+      "plot": "scatter",
+      "x": "NDVI (F)",
+      "y": [
+        "V · (cm3) (E)"
+      ],
+      "labels": [
+        "NDVI (F)",
+        "V · (cm$^{3}$) (E)"
+      ]
+    },
+    {
+      "id": "C19",
+      "file": "41467_2025_62446_MOESM3_ESM.xlsx",
+      "sheet": "Figure 5",
+      "region": "B4:G101",
+      "check": "format",
+      "action": "plot",
+      "plot": "points_err",
+      "x": "Age",
+      "y": [
+        "δ18Osw"
+      ],
+      "labels": [
+        "Age (ka BP)",
+        "δ$^{18}$Osw (‰)"
+      ],
+      "error": "δ18Osw-uncertainty",
+      "index": 1
+    },
+    {
+      "id": "C20",
+      "file": "zenodo-20756377.xlsx",
+      "sheet": "降水（逐月）",
+      "region": null,
+      "check": "format",
+      "action": "plot",
+      "plot": "scatter_fit",
+      "x": "δ18O",
+      "y": [
+        "δ2H"
+      ],
+      "labels": [
+        "δ$^{18}$O",
+        "δ$^{2}$H"
+      ],
+      "hint": "降水 δ2H 和 δ18O 的关系"
+    },
+    {
+      "id": "C21",
+      "file": "pone.0337694.s013.xlsx",
+      "sheet": "XRD",
+      "region": null,
+      "check": "format",
+      "action": "plot",
+      "plot": "line_points",
+      "x": "2Theta(deg.)",
+      "y": [
+        "Intensity(a.u.) OF Polystyrene",
+        "Intensity(a.u.) OF PS-Fe3O4",
+        "Intensity(a.u.) OF PS-Fe3O4-SiO2",
+        "Intensity(a.u.) OF Hollow Fe3O4-SiO2",
+        "Intensity(a.u.) OF Hollow Fe3O4-SiO2-Chitosan"
+      ],
+      "labels": [
+        "2θ(deg.)",
+        "Intensity(a.u.)",
+        "Polystyrene",
+        "PS-Fe$_{3}$O$_{4}$",
+        "PS-Fe$_{3}$O$_{4}$-SiO$_{2}$",
+        "Hollow Fe$_{3}$O$_{4}$-SiO$_{2}$",
+        "Hollow Fe$_{3}$O$_{4}$-SiO$_{2}$-Chitosan"
+      ],
+      "rows": 1392,
+      "alternative": "offset_lines"
+    },
+    {
+      "id": "C22",
+      "file": "zenodo-20756377.xlsx",
+      "sheet": "降水（逐月）",
+      "region": null,
+      "check": "control",
+      "action": "plot",
+      "plot": "line_band",
+      "x": "month",
+      "y": [
+        "P"
+      ],
+      "labels": [
+        "month",
+        "P"
+      ]
+    },
+    {
+      "id": "C23",
+      "file": "41467_2025_62446_MOESM3_ESM.xlsx",
+      "sheet": "Figure 5",
+      "region": "B4:G101",
+      "check": "control",
+      "action": "plot",
+      "plot": "points_err",
+      "x": "Age",
+      "y": [
+        "BWT"
+      ],
+      "labels": [
+        "Age (ka BP)",
+        "BWT (℃)"
+      ],
+      "hint": "bottom water temperature (BWT) through time",
+      "error": "BWT-uncertainty"
+    }
+  ]
+}

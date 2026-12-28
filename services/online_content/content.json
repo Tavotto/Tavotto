@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "kind": "tavotto-online-content",
-  "rev": 1,
-  "issued": "2026-12-27",
+  "rev": 2,
+  "issued": "2026-12-28",
   "pro_list": [
     {
       "id": "agent",
@@ -362,5 +362,95 @@
         }
       }
     }
-  ]
+  ],
+  "recommend": {
+    "order": {
+      "compare_groups": [
+        [
+          "box_points",
+          "points_err",
+          "points_mean",
+          "ranking_points",
+          "violin_points"
+        ]
+      ],
+      "trend": [
+        [
+          "line_band",
+          "line_err",
+          "line_points",
+          "line_units",
+          "trend_facets"
+        ]
+      ],
+      "relationship": [
+        [
+          "field_map",
+          "scatter",
+          "scatter_fit",
+          "scatter_identity"
+        ]
+      ],
+      "distribution": [
+        [
+          "box_points",
+          "violin_points"
+        ]
+      ]
+    },
+    "why_not": {
+      "summary_hides_spread": {
+        "de-DE": "Säulen und Fehlerbalken stehen meist nur für Mittelwert und Streuung; einzelne Beobachtungen werden nicht gezeigt.",
+        "en-US": "Bars and error bars usually stand for the mean and spread only; individual observations are not shown.",
+        "es-ES": "Las barras y las barras de error suelen representar solo la media y la dispersión; no se muestran las observaciones individuales.",
+        "fr-FR": "Les barres et les barres d’erreur ne représentent généralement que la moyenne et la dispersion ; les observations individuelles ne sont pas affichées.",
+        "it-IT": "Barre e barre di errore di solito rappresentano solo la media e la dispersione; le singole osservazioni non vengono mostrate.",
+        "ja-JP": "棒グラフとエラーバーは通常、平均値とばらつきのみを表し、個々の観測値は表示されません。",
+        "ko-KR": "막대와 오차 막대는 보통 평균과 분산만 나타내며 개별 관측값은 표시하지 않습니다.",
+        "pt-BR": "Barras e barras de erro geralmente representam apenas a média e a dispersão; as observações individuais não são exibidas.",
+        "ru-RU": "Столбцы и планки погрешностей обычно показывают только среднее и разброс; отдельные наблюдения не видны.",
+        "zh-CN": "柱和误差棒通常只代表均值与离散程度，不显示每个观测值。",
+        "zh-TW": "長條與誤差線通常只代表平均值與離散程度，不會顯示個別觀測值。"
+      },
+      "line_needs_order": {
+        "de-DE": "Eine Verbindungslinie steht meist für eine Größe, die sich kontinuierlich ändert.",
+        "en-US": "A connecting line usually stands for a quantity that changes continuously.",
+        "es-ES": "Una línea de unión suele representar una magnitud que cambia de forma continua.",
+        "fr-FR": "Une ligne de liaison représente généralement une grandeur qui varie de façon continue.",
+        "it-IT": "Una linea di collegamento di solito rappresenta una grandezza che varia in modo continuo.",
+        "ja-JP": "データ点を結ぶ線は通常、連続的に変化する量を表します。",
+        "ko-KR": "점을 잇는 선은 보통 연속적으로 변하는 양을 나타냅니다.",
+        "pt-BR": "Uma linha de ligação geralmente representa uma grandeza que varia de forma contínua.",
+        "ru-RU": "Соединительная линия обычно обозначает величину, которая меняется непрерывно.",
+        "zh-CN": "连线通常代表连续变化的量。",
+        "zh-TW": "連接線通常代表連續變化的量。"
+      },
+      "order_prefers_line": {
+        "de-DE": "Die x-Achse ist geordnet, daher zeigt eine Linie den Trend besser.",
+        "en-US": "The x axis has an order, so a line shows the trend better.",
+        "es-ES": "El eje x tiene un orden, por lo que una línea muestra mejor la tendencia.",
+        "fr-FR": "L’axe des x est ordonné ; une courbe met mieux en évidence la tendance.",
+        "it-IT": "L’asse x ha un ordine, quindi una linea mostra meglio l’andamento.",
+        "ja-JP": "x 軸に順序があるため、折れ線のほうが傾向を把握しやすくなります。",
+        "ko-KR": "x축에 순서가 있으므로 선으로 이으면 추세가 더 잘 드러납니다.",
+        "pt-BR": "O eixo x tem uma ordem, por isso uma linha mostra melhor a tendência.",
+        "ru-RU": "Значения по оси X упорядочены, поэтому линия лучше показывает тенденцию.",
+        "zh-CN": "横轴有顺序，连线更能看出走势。",
+        "zh-TW": "x 軸具有順序，因此折線更能呈現趨勢。"
+      },
+      "answers_other_purpose": {
+        "de-DE": "Sie haben „{{purpose}}“ gewählt; diese Darstellung beantwortet eine andere Frage.",
+        "en-US": "You chose “{{purpose}}”; this one answers a different question.",
+        "es-ES": "Eligió “{{purpose}}”; este gráfico responde a otra pregunta.",
+        "fr-FR": "Vous avez choisi « {{purpose}} » ; ce graphique répond à une autre question.",
+        "it-IT": "Hai scelto “{{purpose}}”; questo grafico risponde a una domanda diversa.",
+        "ja-JP": "「{{purpose}}」が選択されています。この図は別の目的に対応するものです。",
+        "ko-KR": "선택한 목적은 ‘{{purpose}}’이지만 이 그래프는 다른 질문에 답합니다.",
+        "pt-BR": "Você escolheu “{{purpose}}”; esta opção responde a outra pergunta.",
+        "ru-RU": "Вы выбрали «{{purpose}}», а этот вариант отвечает на другой вопрос.",
+        "zh-CN": "你选的是「{{purpose}}」，这张回答的是另一个问题。",
+        "zh-TW": "您選擇的是「{{purpose}}」；此圖回答的是另一個問題。"
+      }
+    }
+  }
 }

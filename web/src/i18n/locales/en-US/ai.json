@@ -718,6 +718,7 @@
     "reading": {
       "groups": "Each column is a group",
       "first_result": "“{{column}}” as the y-axis",
+      "sem_error": "SEM as standard error",
       "columns": "Restore initial columns"
     },
     "variant": {
@@ -809,6 +810,7 @@
         "why": "Each subject's measurements under the two conditions are joined by a line, showing how each subject changed."
       },
       "trend_facets": {
+        "why_pairs": "Each panel pairs x and y columns by index. Scales may differ across panels.",
         "title": "Stacked line panels",
         "why": "Panels are split by group or measure and share the same horizontal scale, making trends easier to compare."
       },

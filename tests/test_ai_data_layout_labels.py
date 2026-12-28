@@ -507,6 +507,32 @@ def test_seven_treatments_and_sample_counts_clear_one_another(tmp_path):
     assert min(m["tick_size"]) >= 5.0
 
 
+def test_sample_count_line_can_keep_medium_length_group_labels_legible(tmp_path):
+    """把样本量拼到较长的组名后面会占掉一半以上的图高。量实际生成的图。"""
+    names = [
+        "Dry control",
+        "Wet control",
+        "Dry treated set A",
+        "Wet treated set A",
+        "Dry treated set B",
+        "Wet treated set B",
+    ]
+    rows = [[name, (j * 7 + i * 5) % 121] for i, name in enumerate(names) for j in range(101 + i)]
+    scripts = _scripts(
+        tmp_path,
+        ["Condition", "Weight"],
+        rows,
+        answers={"group": "Condition", "y": "Weight", "x": "none"},
+    )
+    m = _measure(scripts["points_mean"], tmp_path)
+    assert m["inside_ticks"] and not m["clash"] and m["model_err"] < 3, m
+    assert m["axes_h"] >= 0.45 * m["canvas"][1]
+    assert {" ".join(s.split()) for s in m["ticks"]} == {
+        f"{name} (n = {101 + i})" for i, name in enumerate(names)
+    }
+    assert min(m["tick_size"]) >= 8, m
+
+
 def test_joining_sample_size_keeps_wrapped_names_when_they_still_fit():
     """多行的长名字只需并入样本量。并成一长行会逼着刻度降到小号字。"""
     pytest.importorskip("matplotlib")

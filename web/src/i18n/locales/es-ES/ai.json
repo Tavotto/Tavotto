@@ -733,6 +733,7 @@
     "reading": {
       "groups": "Cada columna es un grupo",
       "first_result": "“{{column}}” como eje y",
+      "sem_error": "SEM como error estándar",
       "columns": "Columnas iniciales"
     },
     "variant": {
@@ -824,6 +825,7 @@
         "why": "Las medidas de cada sujeto en las dos condiciones se unen con una línea para mostrar cómo cambió cada sujeto."
       },
       "trend_facets": {
+        "why_pairs": "Cada panel empareja las columnas x e y por índice. Las escalas pueden variar entre paneles.",
         "title": "Paneles de líneas apilados",
         "why": "Los paneles se separan por grupo o variable y usan la misma escala horizontal para facilitar la comparación de tendencias."
       },
