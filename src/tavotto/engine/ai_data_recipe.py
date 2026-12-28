@@ -5939,10 +5939,7 @@ def _resolve_roles_raw(
         return "value_column_mixed" if mixed else "no_numeric_column"
     named = adf._mentioned(hint, cols) if hint else []
     # 宽表的第一列：约定是横轴，其余数值列是系列（y 的挑法照旧只看它）；它整列同一个取值时当不了横轴（`wide_x`），但仍不是系列
-    # 第一列本身是记录属性（摆放位置、计数）时不按这个约定读；点名要它当横轴就照约定读，系列不能跟着换掉
-    first_ok = cols[0] not in s.attributes or cols[0] == picks.get("x") or cols[0] in named
-    wide = s.layout == "wide" and first_ok
-    wide_first = cols[0] if wide and cols[0] in (nums + dates) else None
+    wide_first = cols[0] if s.layout == "wide" and cols[0] in (nums + dates) else None
     wide_x = None if wide_first is not None and single_valued(s, wide_first) else wide_first
     # 默认纵轴只从「像测量」的列里挑（`DataSummary.design` 里没有、也不是整数编码的类别列）；一个都没有就保持现有行为。只影响**默认**：用户 / 模型点名、下拉选项都不变
     dz = _effective_design(s)

@@ -6270,7 +6270,7 @@ def _summarize(
         row_index=row_index,
         constant=constant_columns(header, rows, per, parse, date_of),
         design=design,
-        attributes=attribute_columns(header, rows, design, groups),
+        attributes=attribute_columns(header, rows, design, groups, layout),
         grid=grid_columns(header, rows, per, id_like, row_index) if parse is parse_cell else [],
         repeats=repeats,
         row_count=None if keep_rows else len(rows),
@@ -7531,12 +7531,13 @@ TALLY_MIN_LEVELS = 3
 TALLY_SKEW = 4
 
 
-def attribute_columns(header, rows, design, groups) -> list[str]:
+def attribute_columns(header, rows, design, groups, layout) -> list[str]:
     """`levels`（无序的重复取值）里不是实验条件的列：摆放位置（看列名），或每条记录各自的计数（列名像计数，且从 0 / 1 起的整数、各取值条数很不均衡）。
-    带轴的位置（`pos_x`、`位置X`）分不清是孔板位置还是扫描坐标：表里另有文字分组可比时才算摆放位置，否则它可能就是自变量。"""
+    带轴的位置（`pos_x`、`位置X`）分不清是孔板位置还是扫描坐标：表里另有文字分组可比时才算摆放位置，否则它可能就是自变量。
+    宽表的第一列不判：它按约定是横轴、其余是系列，去掉它只会剩下系列互画。"""
     out = []
     for j, h in enumerate(header):
-        if design.get(h) != "levels":
+        if design.get(h) != "levels" or (layout == "wide" and j == 0):
             continue
         words = {w for w in re.split(r"[\W_\d]+", h.lower()) if w}
         place = words & _PLACE_WORDS and words <= _PLACE_WORDS | _PLACE_AXES
