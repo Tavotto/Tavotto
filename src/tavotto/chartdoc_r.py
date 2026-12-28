@@ -25,6 +25,7 @@ from tavotto.engine import chartmodel, chartpage, chartprofile, rlocate
 
 _R = Path(__file__).parent / "resources" / "chart_r"
 _SVG = "{http://www.w3.org/2000/svg}"
+TOLERANCE_PT = 0.5
 
 
 class Refusal(ValueError):
@@ -565,7 +566,8 @@ def display(svg: str) -> list:
         if node in defined:
             continue
         if node.tag == _SVG + "text":
-            found.append(dict(_text(node), kind="text"))
+            if "".join(node.itertext()).strip():
+                found.append(dict(_text(node), kind="text"))
             continue
         shift, shape = (0.0, 0.0), node
         if node.tag == _SVG + "use":
@@ -680,7 +682,7 @@ def _overlap(one: dict, other: dict, depth: float = 0.25) -> bool:
     return True
 
 
-def _apart(want: dict, got: dict):
+def _apart(want: dict, got: dict, within: float = TOLERANCE_PT):
     """How far two marks of one look are from each other; None when they are not one."""
     if want["kind"] != got["kind"]:
         return None
@@ -692,7 +694,7 @@ def _apart(want: dict, got: dict):
         same = same and abs(want["size"] - got["size"]) <= 0.05
         same = same and abs((got["angle"] - want["angle"] + 180) % 360 - 180) <= 0.1
         off = max(abs(got["x"] - want["x"]), abs(got["y"] - want["y"]))
-        return off if same and off <= TOLERANCE_PT else None
+        return off if same and off <= within else None
     if want["paint"] != got["paint"]:
         return None
     off = max(abs(x - y) for x, y in zip(want["box"], got["box"]))
@@ -702,17 +704,20 @@ def _apart(want: dict, got: dict):
         ends = not (want["corner"] or got["corner"]) and want["cap"] != got["cap"]
         if abs(across[0] - across[1]) > 0.1 or ends:
             return None
-    return off if off <= TOLERANCE_PT else None
+    return off if off <= within else None
 
 
-def _compare(theirs: list, mine: list) -> list[dict]:
-    """Every mark against its counterpart, then the order of those that overlap."""
+def _compare(theirs: list, mine: list, within: float = TOLERANCE_PT) -> list[dict]:
+    """Every mark against its counterpart, then the order of those that overlap.
+
+    With ``within`` unbounded only the looks are compared, wherever the marks are.
+    """
     taken, pairs, lost = set(), [], []
     for i, want in enumerate(theirs):
         near = [
             (off, j)
             for j, got in enumerate(mine)
-            if j not in taken and (off := _apart(want, got)) is not None
+            if j not in taken and (off := _apart(want, got, within)) is not None
         ]
         if not near:
             lost.append(want)
@@ -727,6 +732,8 @@ def _compare(theirs: list, mine: list) -> list[dict]:
             what = sorted({f"{m['kind']} {m.get('text') or m['paint']}" for m in marks})
             wrong.append(_diff(name, count=len(marks), what=what[:5]))
     swapped = []
+    if within == math.inf:  # what overlaps depends on where things are
+        return wrong
     for n, (i, j) in enumerate(pairs):
         for k, m in pairs[n + 1 :]:
             one, other = theirs[i], theirs[k]
@@ -1220,9 +1227,6 @@ def build(facts: dict, source: str) -> dict:
     )
 
 
-TOLERANCE_PT = 0.5
-
-
 def calibrate(found: dict, render, passes: int = 3) -> dict:
     """Fit padding and offsets by drawing: ``render(draft) -> svg``.
 
@@ -1460,7 +1464,8 @@ def open_source(path: Path, engine: dict, home: str = "") -> dict:
         fitted = calibrate(found, render)
         wrong = verify(fitted, render(fitted))
     _need(not wrong, "r_picture_mismatch", differences=wrong)
-    return {**_parts(fitted, engine), "notices": _notices(found["source_texts"])}
+    notices = _notices(found["source_texts"])
+    return {**_parts(fitted, engine), "notices": notices, "source_marks": found["source_marks"]}
 
 
 _PRINT = re.compile(r"^\s*print\(\s*([A-Za-z.][A-Za-z0-9._]*)\s*\)\s*(#.*)?$")
@@ -1585,9 +1590,13 @@ def _literal(value) -> str:
     return "NULL" if value is None else json.dumps(value, ensure_ascii=False)
 
 
-def picture_differs(one: bytes, other: bytes) -> bool:
-    """Whether two drawings paint other marks, or in another order."""
-    return bool(_compare(display(one.decode("utf-8")), display(other.decode("utf-8"))))
+def picture_change(theirs: list, preview: bytes) -> str:
+    """How the preview differs from the marks R drew: "" not at all, "layout" when
+    only places and sizes differ, "look" when something else is painted."""
+    mine = display(preview.decode("utf-8"))
+    if not _compare(theirs, mine):
+        return ""
+    return "look" if _compare(theirs, mine, math.inf) else "layout"
 
 
 def write(document: dict, records: list[dict], out_path: Path) -> None:

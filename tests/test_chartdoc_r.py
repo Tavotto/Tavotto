@@ -868,14 +868,14 @@ def test_a_copy_that_is_not_what_the_preview_shows_is_not_saved(tmp_path, monkey
     _ok(chartdoc.edit(tmp_path / "d.json", edit, tmp_path / "e.json"))
     real = chartdoc._check_copy
 
-    def spoiled(document, adapter, copied, home):
+    def spoiled(document, records, adapter, copied, home):
         lines = copied.read_text("utf-8").rstrip("\n").split("\n")
         if code == "r_copy_differs":
             lines = [wrong(line) for line in lines]
         else:
             lines[-1] = wrong("p <- p") + "\n" + lines[-1]
         copied.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return real(document, adapter, copied, home)
+        return real(document, records, adapter, copied, home)
 
     monkeypatch.setattr(chartdoc, "_check_copy", spoiled)
     got = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
@@ -925,3 +925,29 @@ def test_a_legend_key_with_its_own_outline_is_drawn_and_follows_the_group(tmp_pa
     _ok(chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R"))
     preview = _previewed(tmp_path, tmp_path / "e.json")
     assert chartdoc_r._compare(_redrawn(tmp_path, tmp_path / "copy.R"), preview) == []
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        # no field of the document says these: only the two drawings can tell
+        "ggplot2::theme(legend.position = 'bottom')",
+        "ggplot2::theme(panel.grid.major = ggplot2::element_line(colour = 'red'))",
+    ],
+)
+def test_a_change_the_fields_do_not_name_is_not_saved(tmp_path, monkeypatch, extra):
+    chartdoc.open_source(_script(tmp_path), tmp_path / "d.json")
+    edit = [dict(object=_BAR, prop="facecolor", value="#22AA44")]
+    _ok(chartdoc.edit(tmp_path / "d.json", edit, tmp_path / "e.json"))
+    real = chartdoc._check_copy
+
+    def spoiled(document, records, adapter, copied, home):
+        lines = copied.read_text("utf-8").rstrip("\\n").split("\\n")
+        lines.insert(-1, f"p <- p + {extra}")
+        copied.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        return real(document, records, adapter, copied, home)
+
+    monkeypatch.setattr(chartdoc, "_check_copy", spoiled)
+    got = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
+    assert not got["ok"] and got["code"].startswith("r_copy_"), _said(got)
+    assert not (tmp_path / "copy.R").exists()

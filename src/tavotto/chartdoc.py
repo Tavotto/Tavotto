@@ -571,10 +571,13 @@ def _looks(document: dict) -> dict:
     return found
 
 
-def _check_copy(document: dict, adapter, copied: Path, home: str) -> list[dict]:
+def _check_copy(
+    document: dict, records: list[dict], adapter, copied: Path, home: str
+) -> list[dict]:
     """副本要能重新打开，画出来和预览一致；返回值是写成了但要让用户知道的事。
 
-    样式逐项相同；来源自己重排版面（标题变大、变成两行，绘图区让出地方）只说明、不拒绝。
+    样式逐项相同。只有改了标题类文字的内容或字号、标题区高度随之改变引起的平移和缩放
+    只说明、不拒绝；别的改动画出来位置不同，或画的东西不同，都不保存。
     """
     try:
         parts = adapter.open_source(copied, engine_identity(), home)
@@ -592,9 +595,16 @@ def _check_copy(document: dict, adapter, copied: Path, home: str) -> list[dict]:
     ]
     if differing:
         raise ChartDocError("副本和预览不一致", "r_copy_differs", fields=differing)
-    mine, theirs = (_draw(d, effective_overrides(d))[0] for d in (document, again))
-    moved = adapter.picture_differs(theirs, mine)
-    return [dict(code="r_layout_reflowed", params={})] if moved else []
+    preview = _draw(document, effective_overrides(document))[0]
+    change = adapter.picture_change(parts["source_marks"], preview)
+    if not change:
+        return []
+    resized = any(
+        r["object"].startswith("fig.texts_") and r["prop"] in ("text", "fontsize") for r in records
+    )
+    if change != "layout" or not resized:
+        raise ChartDocError("副本画出来和预览不一致", "r_copy_differs", fields=[])
+    return [dict(code="r_layout_reflowed", params={})]
 
 
 def write_copy(doc_path, out_path) -> dict:
@@ -623,7 +633,7 @@ def write_copy(doc_path, out_path) -> dict:
                     adapter.write(document, records, staged)
                     if source["kind"] == "r-script":
                         home = str(Path(source["path"]).parent)
-                        notices = _check_copy(document, adapter, staged, home)
+                        notices = _check_copy(document, records, adapter, staged, home)
                 except ValueError as refused:
                     _say_which(records, refused)
                     raise
