@@ -19,6 +19,7 @@ import { literal } from '@/i18n'
 import type { EditableField, ManifestElement } from '@/lib/api'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { runUndoRedo } from '@/hooks/useKeyboard'
+import { setSourceOverrides } from '@/lib/overrideCounts'
 import { useDocumentStore } from '@/store/documentStore'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { SpineFrameCard } from './controls/SpineFrameCard'
@@ -164,7 +165,7 @@ describe('带来源样式（原图逐边给了值）', () => {
     act(async () => {
       useDocumentStore.getState().commit(literal('来源'), (d) => {
         const p = d.objects[0] as PanelObject
-        p.sourceOverrides = structuredClone(source)
+        setSourceOverrides(p, structuredClone(source))
         p.overrides = structuredClone(overrides)
       })
     })

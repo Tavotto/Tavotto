@@ -343,7 +343,7 @@ describe('共享坐标轴：任何一格都看得到「已修改」', () => {
   it('带来源样式：与原图相同不算；改了以后共用的两格都算', async () => {
     await seed([EDIT], SHARED)
     const source = (value: unknown) => useDocumentStore.setState((s) => ({
-      doc: { ...s.doc, objects: [{ ...(s.doc.objects[0] as PanelObject), sourceOverrides: [{ ...EDIT, value }] }] },
+      doc: { ...s.doc, objects: [{ ...(s.doc.objects[0] as PanelObject), sourceStyles: { of: { fileId: (s.doc.objects[0] as PanelObject).fileId }, overrides: [{ ...EDIT, value }] } }] },
     }))
     source([0, 5])
     expect([at('axes_0'), at('axes_1')]).toEqual([false, false])

@@ -1,7 +1,7 @@
 import type { Manifest } from '@/lib/api'
 import { COPY_PROP, isCopyGid } from '@/lib/figureElementCopy'
 import { isEffectiveOverrideAt } from '@/lib/effectiveOverride'
-import { userEditCount, userEdits } from '@/lib/overrideCounts'
+import { sourceOverridesOf, userEditCount, userEdits } from '@/lib/overrideCounts'
 import { isStaleIdentityOverride } from '@/lib/overrideIdentity'
 import { pagePtLens, PAGE_PT_PROPS } from '@/lib/stylePresets'
 import type { ChangeValue } from '@/lib/vectorChanges'
@@ -63,7 +63,7 @@ export function editGroups(panel: PanelObject, manifest: Manifest | null): EditG
   const seriesOf = (gid: string) => byGid.get(/^(.+)\.bar_\d+$/.exec(gid)?.[1] ?? '')
   const unlisted = new Set(manifest?.unlisted_override_gids ?? [])
   const groups = new Map<string, EditGroup>()
-  const source = panel.sourceOverrides
+  const source = sourceOverridesOf(panel)
   const list = source ? userEdits(panel.overrides, source) : panel.overrides
   list.forEach((o) => {
     const i = panel.overrides.indexOf(o)

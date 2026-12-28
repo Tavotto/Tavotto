@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest'
-import { editsToCarry, followedSource, isEdited, isFontPartEdited, overrideCounts, restoredOverrides, userEdits } from '@/lib/overrideCounts'
+import {
+  editsToCarry, followedSource, isEdited, isFontPartEdited, overrideCounts, restoredOverrides, setSourceOverrides,
+  sourceOverridesOf, userEditCount, userEdits,
+} from '@/lib/overrideCounts'
 import { clearOverrides, resetOverrides, setFigureFontChoice, restoreElementEdits, setOverrides, unhideElement } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { renderKeyOf, useRenderStore } from '@/store/renderStore'
@@ -9,19 +12,38 @@ import { emptyProject, type PanelObject, type PanelOverride } from '@/types/docu
 const o = (gid: string, prop: string, value: unknown): PanelOverride => ({ gid, prop, value })
 const SOURCE = [o('a', 'color', '#111111'), o('a', 'linewidth', 2), o('b', 'fontsize', 9)]
 
+/** 只看样式差别的用例用的最小面板 */
+const sourced = (overrides: PanelOverride[], source?: PanelOverride[]) => {
+  const p = { fileId: 'iris.svg', overrides } as PanelObject
+  if (source) setSourceOverrides(p, source)
+  return p
+}
+
 describe('来源样式与用户修改', () => {
   it('刚导入不算修改；改值、新增、去掉来源项都算', () => {
     expect(userEdits(SOURCE, SOURCE)).toEqual([])
     const now = [o('a', 'color', '#ff0000'), o('b', 'fontsize', 9), o('b', 'color', '#000000')]
     expect(userEdits(now, SOURCE)).toEqual([now[0], now[2], SOURCE[1]])
-    expect(isEdited({ overrides: now, sourceOverrides: SOURCE }, 'a', 'linewidth')).toBe(true)
-    expect(isEdited({ overrides: now, sourceOverrides: SOURCE }, 'b', 'fontsize')).toBe(false)
+    expect(isEdited(sourced(now, SOURCE), 'a', 'linewidth')).toBe(true)
+    expect(isEdited(sourced(now, SOURCE), 'b', 'fontsize')).toBe(false)
   })
 
   it('带出去的修改（发给 AI、同步到别的图）不含原图样式；没有来源样式时是原来那份列表', () => {
     const now = [o('a', 'color', '#ff0000'), SOURCE[2]]
-    expect(editsToCarry({ overrides: now, sourceOverrides: SOURCE })).toEqual([now[0]])
-    expect(editsToCarry({ overrides: now })).toBe(now)
+    expect(editsToCarry(sourced(now, SOURCE))).toEqual([now[0]])
+    expect(editsToCarry(sourced(now))).toBe(now)
+  })
+
+  it('同一地址有重复项：只看最后生效的那条，计数、状态点、带出去的修改三处一致', () => {
+    const red = o('a', 'color', '#ff0000')
+    const same = [red, ...SOURCE]
+    expect(userEditCount(same, SOURCE)).toBe(0)
+    expect(isEdited(sourced(same, SOURCE), 'a', 'color')).toBe(false)
+    expect(editsToCarry(sourced(same, SOURCE))).toEqual([])
+    const changed = [...SOURCE, o('a', 'color', '#00ff00'), red]
+    expect(editsToCarry(sourced(changed, SOURCE))).toEqual([red])
+    expect(userEditCount([], [red, ...SOURCE])).toBe(SOURCE.length)
+    expect(restoredOverrides(changed, SOURCE, [red])).toEqual(SOURCE)
   })
 
   it('没有来源样式时与从前一样：列表里有就是改过', () => {
@@ -105,7 +127,7 @@ globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof f
 
 const FROM = [o('a', 'color', '#111111'), o('a', 'visible', false), o('b', 'fontsize', 9)]
 const panel = () => useDocumentStore.getState().doc.objects[0] as PanelObject
-const state = () => JSON.stringify([panel().overrides, panel().sourceOverrides])
+const state = () => JSON.stringify([panel().overrides, sourceOverridesOf(panel())])
 const undo = () => useDocumentStore.getState().undo()
 const steps = () => useDocumentStore.getState().past.length
 
@@ -114,7 +136,7 @@ async function boot(overrides = FROM) {
   useDocumentStore.getState().commit({ key: 'test' } as never, (d) => {
     d.objects.push({
       id: 'p1', type: 'panel', x: 0, y: 0, w: 100, h: 75, fileId: 'iris.svg', fileKind: 'svg',
-      nativeW: 100, nativeH: 75, overrides, sourceOverrides: FROM,
+      nativeW: 100, nativeH: 75, overrides, sourceStyles: { of: { fileId: 'iris.svg' }, overrides: FROM },
     } as unknown as PanelObject)
   })
 }
@@ -132,7 +154,7 @@ describe('带来源样式的面板：恢复与撤销', () => {
     const n = steps()
     run()
     expect(steps()).toBe(n + 1)
-    expect(overrideCounts(panel().overrides, null, panel().sourceOverrides).figure).toBe(left)
+    expect(overrideCounts(panel().overrides, null, sourceOverridesOf(panel())).figure).toBe(left)
     if (!left) expect(panel().overrides.filter((x) => !x.prop.startsWith('text_box'))).toEqual(FROM)
     undo()
     expect(state()).toBe(before)
@@ -145,7 +167,7 @@ describe('带来源样式的面板：恢复与撤销', () => {
     const edited = state()
     setOverrides('p1', { key: 'y' } as never, [{ gid: 'b', prop: 'fontsize', value: 14 }], false, [])
     const previewed = state()
-    expect(userEdits(panel().overrides, panel().sourceOverrides)).toEqual([o('b', 'fontsize', 14)])
+    expect(userEdits(panel().overrides, sourceOverridesOf(panel()))).toEqual([o('b', 'fontsize', 14)])
     undo()
     expect(state()).toBe(edited)
     useDocumentStore.getState().redo()
@@ -173,8 +195,8 @@ describe('带来源样式的面板：恢复与撤销', () => {
     await boot()
     const before = state()
     setOverrides('p1', { key: 'x' } as never, [{ gid: 'b', prop: 'fontsize', value: 11 }], false, [{ gid: 'b', prop: 'fontsize' }])
-    expect(panel().sourceOverrides).toContainEqual(o('b', 'fontsize', 11))
-    expect(userEdits(panel().overrides, panel().sourceOverrides)).toEqual([])
+    expect(sourceOverridesOf(panel())).toContainEqual(o('b', 'fontsize', 11))
+    expect(userEdits(panel().overrides, sourceOverridesOf(panel()))).toEqual([])
     undo()
     expect(state()).toBe(before)
   })
@@ -217,7 +239,7 @@ describe('原图只给了字体的英文那半', () => {
   it('刚导入两半都不算改过；只改中文那半只算一半，恢复后与原图逐字相同', async () => {
     await boot(FONT)
     useDocumentStore.getState().commit({ key: 'test' } as never, (d) => {
-      (d.objects[0] as PanelObject).sourceOverrides = structuredClone(FONT)
+      setSourceOverrides(d.objects[0] as PanelObject, structuredClone(FONT))
     })
     expect(parts()).toEqual([false, false])
     setFigureFontChoice('p1', ['t'], 'fallback', 'SimSun', { key: 'x' } as never)

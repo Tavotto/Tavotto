@@ -1,4 +1,4 @@
-import { userEdits } from '@/lib/overrideCounts'
+import { sourceOverridesOf, userEdits } from '@/lib/overrideCounts'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { msg, t as translate } from '@/i18n'
@@ -369,7 +369,8 @@ function ElementQuick({
     close()
   }
   // 「恢复此元素修改」：与属性页同一个 action、同一条历史标签，一次 commit
-  const changed = panel.sourceOverrides ? userEdits(panel.overrides, panel.sourceOverrides) : panel.overrides
+  const source = sourceOverridesOf(panel)
+  const changed = source ? userEdits(panel.overrides, source) : panel.overrides
   const own = isCopy ? copyStyleOverrides(changed, el.gid) : changed.filter((o) => o.gid === el.gid)
   const resetElement = () => {
     restoreElementEdits(panel.id, el.gid)

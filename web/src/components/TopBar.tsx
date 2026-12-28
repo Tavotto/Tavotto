@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { current } from 'immer'
-import { followedSource } from '@/lib/overrideCounts'
+import { followedSource, setSourceOverrides, sourceOverridesOf } from '@/lib/overrideCounts'
 import { useTranslation } from 'react-i18next'
 import {
   BookOpen,
@@ -365,7 +365,8 @@ function SaveOriginCopyItem() {
           store.commit(label, d => {
             const target = d.objects.find(o => o.id === owner.id)
             if (target?.type === 'panel' && chart) {
-              const before = target.sourceOverrides && [...current(target.overrides)]
+              const source = sourceOverridesOf(target)
+              const from = source && { styles: current(source), overrides: [...current(target.overrides)] }
               const angles = originGuideRotationResets(cause, owner.chart, chart, owner.overrides)
               if (angles.size) target.overrides = target.overrides.filter(p => p.prop !== 'rotation' || !angles.has(p.gid))
               target.chart = chart
@@ -379,7 +380,7 @@ function SaveOriginCopyItem() {
                 target.overrides = target.overrides.filter(p => p.prop !== 'loc_frac' || !reset.has(p.gid))
               }
               if (patches) upsertOverrides(target, patches)
-              if (before) target.sourceOverrides = followedSource(current(target.sourceOverrides!), before, target.overrides, originPreviewOriginals(cause))
+              if (from) setSourceOverrides(target, followedSource(from.styles, from.overrides, target.overrides, originPreviewOriginals(cause)))
             }
           })
         } } : feedbackAction(),

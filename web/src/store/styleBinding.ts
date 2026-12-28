@@ -51,7 +51,7 @@
  *    ——期间被挡下的触发不会丢。
  */
 import { current } from 'immer'
-import { isEdited, restoredOverrides, userEdits } from '@/lib/overrideCounts'
+import { isEdited, restoredOverrides, sourceOverridesOf, userEdits } from '@/lib/overrideCounts'
 import { writeCanvasText } from '@/lib/typography'
 import { msg, t, type UiMessage } from '@/i18n'
 import type { Manifest, ProfileRecord } from '@/lib/api'
@@ -155,7 +155,7 @@ const panelsOf = (doc: FigureDocument): PanelObject[] =>
 
 /** 「恢复原样」管的图：有脚本的，加上带来源样式的（Origin 导入图没有脚本，「原样」就是来源样式） */
 const restorePanelsOf = (doc: FigureDocument): PanelObject[] =>
-  doc.objects.filter((o): o is PanelObject => o.type === 'panel' && (!!o.script || !!o.sourceOverrides))
+  doc.objects.filter((o): o is PanelObject => o.type === 'panel' && (!!o.script || !!sourceOverridesOf(o)))
 
 /**
  * 画布从快照 `prev` 走到新内容 `next` 要落下去的变化量。
@@ -925,7 +925,8 @@ export function restoreCanvasStyle(): boolean {
  * 一张图上「恢复原样」管得到的地址。带来源样式的图只算与来源的差别：原图本来的样子不清、不计数。
  */
 export function restorableTargets(panel: PanelObject, manifest: Manifest) {
-  const overrides = panel.sourceOverrides ? userEdits(panel.overrides, panel.sourceOverrides) : panel.overrides
+  const source = sourceOverridesOf(panel)
+  const overrides = source ? userEdits(panel.overrides, source) : panel.overrides
   return styleOverrideTargets({ ...panel, overrides }, manifest)
 }
 
@@ -959,9 +960,10 @@ function dropTargets(d: FigureDocument, targets: Target[]) {
   for (const o of d.objects) {
     if (o.type !== 'panel' || !targets.some((x) => x.panelId === o.id)) continue
     // 有来源样式的图回到来源值，没有的删掉
+    const source = sourceOverridesOf(o)
     o.overrides = restoredOverrides(
       o.overrides,
-      o.sourceOverrides && current(o.sourceOverrides),
+      source && current(source),
       targets.filter((x) => x.panelId === o.id),
     )
   }

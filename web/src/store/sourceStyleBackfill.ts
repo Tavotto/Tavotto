@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { chartSourceStyles } from '@/lib/chartApi'
+import { setSourceOverrides, sourceOverridesOf } from '@/lib/overrideCounts'
 import { currentProjectId } from '@/lib/session'
 import { applyDerivedUpdate, useDocumentStore } from '@/store/documentStore'
 import type { PanelObject, PanelOverride } from '@/types/document'
@@ -11,12 +12,12 @@ const failedAt = new Map<string, number>()
 export const BACKFILL_RETRY_MS = 30_000
 
 /**
- * 给没有 `sourceOverrides` 的旧 Origin 面板补来源样式。读的是面板引用的冻结输入（导入时那一份），
+ * 给没有来源样式的旧 Origin 面板补来源样式。读的是面板引用的冻结输入（导入时那一份），
  * 拿不到就保持现状。由文件内容反推、不是用户的修改：走 `applyDerivedUpdate`，不进历史，也不把排版标成「未保存」。
  */
 export function backfillSourceStyles(panel: PanelObject): void {
   const { chart, chartSource } = panel
-  if (panel.sourceOverrides || !panel.originProject || !chart || !chartSource) return
+  if (sourceOverridesOf(panel) || !panel.originProject || !chart || !chartSource) return
   const pj = currentProjectId()
   const key = JSON.stringify([pj, panel.fileId, chartSource.bytesSha256, chart])
   if (Date.now() - (failedAt.get(key) ?? -Infinity) < BACKFILL_RETRY_MS) return
@@ -27,9 +28,10 @@ export function backfillSourceStyles(panel: PanelObject): void {
       if (!overrides || currentProjectId() !== pj) return
       const { doc } = useDocumentStore.getState()
       const target = doc.objects.find((o) => o.id === panel.id)
-      if (target?.type !== 'panel' || target.sourceOverrides ||
+      if (target?.type !== 'panel' || sourceOverridesOf(target) || target.fileId !== panel.fileId ||
         target.chartSource?.bytesSha256 !== chartSource.bytesSha256) return
-      const filled = { ...target, sourceOverrides: structuredClone(overrides) }
+      const filled = { ...target }
+      setSourceOverrides(filled, structuredClone(overrides))
       applyDerivedUpdate({ doc: { ...doc, objects: doc.objects.map((o) => (o === target ? filled : o)) } })
     },
     // 不记成「没有」，也不提示：过了间隔，下一次文档变动（或下次打开）再问
