@@ -1543,7 +1543,8 @@ jobs:
     # #919 的 windows-latest 2 在 60:16 被取消（run 38044245065），重跑才过。合并队列的
     # check_response_timeout 是 180 分钟（线上值，仓库里 scripts/ci/merge_queue_ruleset.py 已同步，
     # 测试要求与 job 上限差 ≥30 分钟），90 仍在其内；拆片 / 重平衡权重（#636）做完再收回。
-    timeout-minutes: 90
+    # 2026-12-28 抬到 105：macOS 会话上限 75→90 分钟（理由见 pytest 步骤），Gate 关键路径 110→125，仍在 180-30 之内。
+    timeout-minutes: 105
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -1585,13 +1586,15 @@ jobs:
       # 机制与合同：tests/support/hang_watchdog.py、tests/test_hang_watchdog.py。
       # 整片上限（#3057，理由与数据见 backend-fast 同名步骤）。最近 15 个成功合并组：Windows 591 个分片
       # pytest 步骤 p50 30 / p99 43 / 最大 46 分钟 → 会话上限 60 分钟（+30%）；macOS 285 个 p50 49 / p99 60 /
-      # 最大 63 分钟 → 75 分钟（+19%）。step 超时 = 会话上限 + 3 分钟兜底。job 级 90 不动（macOS 单片整 job 最长
-      # 64 分钟，Gate 关键路径 110 分钟不变；job 级 timeout-minutes 必须是纯数字，`merge_queue_ruleset.py` 按数字读）。
+      # 最大 63 分钟 → 75 分钟（+19%）。step 超时 = 会话上限 + 3 分钟兜底（job 级 timeout-minutes 必须是纯数字，
+      # `merge_queue_ruleset.py` 按数字读）。
+      # 2026-12-28 macOS 75 → 90 分钟：套件变长后成功组的 macOS 分片平均 60–66、最大 74 分钟，#3714、#3666 各有一组
+      # 只因第 3 片到 75 分钟被掐断、没有用例失败而被踢出。单条用例 900 秒的挂死上限不变。
       - name: pytest
-        timeout-minutes: ${{ matrix.os == 'macos-latest' && 78 || 63 }}
+        timeout-minutes: ${{ matrix.os == 'macos-latest' && 93 || 63 }}
         env:
           TAVOTTO_TEST_HANG_SECONDS: "900"
-          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '4500' || '3600' }}
+          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '5400' || '3600' }}
           TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
           python -m pytest --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 10 || 20 }}
