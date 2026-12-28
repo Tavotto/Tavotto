@@ -193,3 +193,34 @@ def test_a_sample_follows_the_line_of_the_face_its_name_is_set_in():
     assert line == pytest.approx(1.164, abs=0.001)
     em = 22
     assert height("DejaVu Sans") == pytest.approx(1.09 * line / 1.33 * em, abs=0.2)
+
+
+@pytest.mark.parametrize(
+    ("name", "page"), [("LogLog.opju", "Graph2"), ("glStackedLineSymb.opju", "Graph1")]
+)
+def test_a_row_box_that_paints_nothing_takes_no_margin(name, page):
+    # The record asks for a margin, but neither pen nor brush draws a box.
+    legend, edits = _legend(name, page)
+    assert "frame_outset" not in legend
+    assert {e["value"] for e in edits if e["prop"] == "frameon"} == {False}
+    saved, _ = _legend(name, page, native_bare_keys=False)
+    assert saved["frame_outset"] == 0.125
+
+
+@pytest.mark.parametrize("current", [True, False])
+@pytest.mark.parametrize(
+    ("name", "page"), [("LogLog.opju", "Graph2"), ("ColumnLine.opju", "Graph1")]
+)
+def test_a_saved_bare_key_is_reread_the_way_it_was_saved(name, page, current):
+    options = {} if current else dict(native_bare_keys=False)
+    result = originchart.import_page((FIXTURES / name).read_bytes(), ENGINE, page=page, **options)
+    chart = next(part for part in result if isinstance(part, dict) and "model" in part)
+    reread = originchart.import_page(
+        (FIXTURES / name).read_bytes(),
+        ENGINE,
+        page=page,
+        **originreplay.archive_options(chart, chart["model"]),
+    )
+    again = next(part for part in reread if isinstance(part, dict) and "model" in part)
+    assert again["binding"]["legend"] == chart["binding"]["legend"]
+    assert reread[2] == result[2]

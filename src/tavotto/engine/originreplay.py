@@ -113,6 +113,7 @@ class _Standalone:
     native_symbols: bool = True
     native_pen_floor: bool = True
     native_key_margins: bool = True
+    native_bare_keys: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -565,6 +566,12 @@ def archive_options(embedded, displayed):
         native_cartesian_scale=True,
         # Text legends always had their margin; other keys gained it later.
         native_key_margins=any(
+            leg.get("frame_outset") and "label_metrics" not in leg
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # A saved margin may sit on a legend with no box, which newer reads leave
+        # out; reread such panels the way they were saved.
+        native_bare_keys=not any(
             leg.get("frame_outset") and "label_metrics" not in leg
             for leg in embedded["binding"].get("legend", ())
         ),

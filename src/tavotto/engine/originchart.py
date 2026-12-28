@@ -7972,6 +7972,17 @@ def _read_layer(
                 frame_on = False
                 spacing.update(origintext.LEGEND_FRAME_DEFAULTS)
             patch("axes_0.legend", "frameon", frame_on)
+            # A row box draws its rows inside the painted margin. With no box
+            # there is no margin: the rows stay where the saved rectangle puts them.
+            if (
+                not frame_on
+                and reader.native_bare_keys
+                and spacing.get("handlelength") == ROW_BOX_SAMPLE
+                and legends[-1].get("frame_outset")
+            ):
+                del legends[-1]["frame_outset"]
+                if layout is not None and "legend" in layout:
+                    layout["legend"] = replace(layout["legend"], margin_em=0.0)
         patch("axes_0.legend", "fontsize", size)
         for prop, value in spacing.items():
             patch("axes_0.legend", prop, value)
