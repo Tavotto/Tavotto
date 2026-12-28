@@ -37,6 +37,7 @@ ORDER = (
     "unmarked_arms",
     "upright_right_title",
     "grid_on_top_alone",
+    "scale_seams",
 )
 
 _applied: set[str] = set()

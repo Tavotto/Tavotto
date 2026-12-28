@@ -1861,6 +1861,11 @@ def _scaffold_fragment(
                 scale_title_gaps[cbar.ax] = title["gap"], pen
             elif scale.get("colorbar_title") and cbar.orientation == "horizontal":
                 scale_title_gaps[cbar.ax] = None, None
+            # 只补 Origin 导入的色条；脚本图的色条存过排版的要照旧画。
+            if "colorbar_rect" in (spec or {}):
+                from . import chartcells
+
+                chartcells.seal_scale(cbar, render_scale)
             edges = scale.get("colorbar_style", {}).get("edges")
             if edges:
                 independent_scale_edges[cbar.ax] = edges

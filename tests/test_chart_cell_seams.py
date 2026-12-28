@@ -66,6 +66,25 @@ def test_other_cells_keep_their_own_pen(style, gaps):
     assert cells.touching == (style.get("alpha") == 0.5)
 
 
+@pytest.mark.parametrize("alpha", [None, 0.5])
+def test_colour_scale_blocks_meet_without_a_seam(alpha):
+    figure = Figure()
+    ax = figure.add_axes((0, 0, 0.5, 1))
+    image = ax.imshow([[1.0, 2.0]], alpha=alpha)
+    cbar = figure.colorbar(image, cax=figure.add_axes((0.7, 0.1, 0.1, 0.8)))
+    # 与产品一样保持矢量色段；matplotlib 默认超过 50 段就栅格化。
+    cbar.n_rasterize = 1000
+    cbar.solids.set_rasterized(False)
+    chartcells.seal_scale(cbar, 1)
+    assert cbar.solids.touching
+    # 改色表、重建色段之后仍要补；半透明叠细线会变深，只关抗锯齿。
+    image.set_clim(0, 5)
+    out = io.BytesIO()
+    figure.savefig(out, format="svg")
+    assert cbar.solids.touching
+    assert ("stroke-width: 0.25" in out.getvalue().decode()) == (alpha is None)
+
+
 def test_the_preview_asks_for_hard_edges_on_an_origin_heatmap(tmp_path):
     from tavotto import app
 
@@ -74,7 +93,7 @@ def test_the_preview_asks_for_hard_edges_on_an_origin_heatmap(tmp_path):
     raw = (Path(__file__).parent / "fixtures/origin/origin104/default-matrix.opju").read_bytes()
     with app.app.test_request_context():
         svg = app._origin_render(raw, None, "Heatmap")[4]
-    assert svg.count(b'shape-rendering="crispEdges"') == 1
+    assert svg.count(b'shape-rendering="crispEdges"') == 2  # 格子与色条
 
 
 def _cell_paths(pdf_path):
@@ -146,7 +165,7 @@ def test_an_exported_origin_heatmap_strokes_each_cell_in_its_own_colour(tmp_path
     assert exported.status_code == 200 and result["status"] == "done", result
     paths = _cell_paths(Path(result["export_dir"]) / result["outputs"][0]["name"])
     sealed = [(fill, stroke) for fill, stroke, width in paths if width == 0.25]
-    assert len(sealed) == 36
+    assert len(sealed) == 36 + 72  # 36 个格子，色条 72 段
     assert all(fill == stroke for fill, stroke in sealed)
 
 
@@ -175,7 +194,9 @@ def test_a_panel_saved_before_the_seams_were_closed_opens_edits_and_saves(
         former.setattr(
             app,
             "_chart_scaffold_via_worker",
-            lambda *args, **kwargs: producer(*args, **{**kwargs, "former_looks": ["cell_seams"]}),
+            lambda *args, **kwargs: producer(
+                *args, **{**kwargs, "former_looks": ["cell_seams", "scale_seams"]}
+            ),
         )
         page = "Heatmap" if sample.endswith("matrix") else "Graph1"
         panel = _open(client, raw, "former", page)

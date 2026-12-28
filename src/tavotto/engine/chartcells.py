@@ -89,6 +89,33 @@ def draw_sectors(ax, values, extent, cmap, norm, style):
 _SEAL_PT = 0.25
 
 
+def seal_scale(cbar, render_scale):
+    """色条的相邻色段也是贴着画的小格，与格子图同样补缝。
+
+    改色表、改级数时 matplotlib 会重建色段，所以挂在重建处，不是只改一次。
+    """
+    build = cbar._add_solids
+
+    def seal():
+        mesh = cbar.solids
+        if mesh is None or not chartlooks.applies("scale_seams"):
+            return
+        # SVG 端让查看器别对色段抗锯齿；PDF 没有这个开关，靠同色细线盖住缝。
+        mesh.touching = True
+        alpha = mesh.get_alpha()
+        # 半透明的色段叠了细线会印得更深，只关抗锯齿。
+        if (alpha is None or alpha == 1) and (mesh.to_rgba(mesh.get_array())[..., 3] == 1).all():
+            mesh.set_edgecolor("face")
+            mesh.set_linewidth(_SEAL_PT / render_scale)
+
+    def add(*args, **kwargs):
+        build(*args, **kwargs)
+        seal()
+
+    cbar._add_solids = add
+    seal()
+
+
 def draw(
     ax, values, extent, groups, cmap, norm, style, *, columns=None, cell_gaps=None, render_scale=1
 ):

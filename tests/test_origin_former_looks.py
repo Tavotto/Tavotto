@@ -40,6 +40,10 @@ def test_a_grid_drawn_on_top_before_it_was_layered_opens_again(project, monkeypa
     _reopens(project[0], monkeypatch, "gLineSymbol", ["grid_on_top_alone"], grid_on_top)
 
 
+def test_a_colour_scale_drawn_before_its_seams_were_closed_opens_again(project, monkeypatch):
+    _reopens(project[0], monkeypatch, "csunburst", ["scale_seams"])
+
+
 def _reopens(client, monkeypatch, name, lacking, change=None):
     """Save a panel as a version without ``lacking`` drew it, then open it."""
     data = (SOURCES / f"{name}.opju").read_bytes()
