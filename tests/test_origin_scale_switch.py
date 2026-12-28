@@ -4,8 +4,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from tavotto import app
-from tavotto.engine import opju, originchart
+from tavotto.engine import opju, originchart, originsave
 from test_chart_native_api import _element, _values, project as _native_project
 from test_origin_chart import ENGINE
 from test_origin_plot_visibility import IRIS, _open, _save, _view
@@ -123,10 +122,10 @@ def test_before_scale_support_an_archived_panel_can_still_save_other_edits(
 ):
     client, _ = project
     with monkeypatch.context() as mp:
-        read = app._origin_render
+        read = originsave.origin_render
         mp.setattr(
-            app,
-            "_origin_render",
+            originsave,
+            "origin_render",
             lambda *a, **kw: read(*a, **{**kw, "native_numeric_scales": False}),
         )
         old = _open(client, path.read_bytes(), "archived")

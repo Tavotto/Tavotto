@@ -6,8 +6,14 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from support.origin_http import post_origin_binding, worksheet_tsv
-from tavotto import app
-from tavotto.engine import opju, originchart, originplotorder, originreports, originwrite
+from tavotto.engine import (
+    opju,
+    originchart,
+    originplotorder,
+    originreports,
+    originsave,
+    originwrite,
+)
 from test_chart_native_api import _element, _values, project as _native_project
 from test_origin_chart import ENGINE
 from test_origin_plot_visibility import IRIS, _open, _save, _view
@@ -144,9 +150,11 @@ def test_pre_rank_panels_keep_their_original_pixels_when_saving_other_fields(
     client, _ = project
     raw = IRIS.with_name(file + ".opju").read_bytes()
     with monkeypatch.context() as mp:
-        read = app._origin_render
+        read = originsave.origin_render
         mp.setattr(
-            app, "_origin_render", lambda *a, **k: read(*a, **{**k, "native_plot_order": False})
+            originsave,
+            "origin_render",
+            lambda *a, **k: read(*a, **{**k, "native_plot_order": False}),
         )
         old = _open(client, raw, "archived")
     assert "series_order" not in old["chart"]["model"]["axes"][0]

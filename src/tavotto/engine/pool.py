@@ -6092,6 +6092,27 @@ def set_cold_acquire_observer(observer: Callable[[str, str], None] | None) -> No
 #: 起会话时检测出的解释器与记录已不是同一个（别的脚本在两次解析之间换了共享的项目记录）。
 ENVIRONMENT_CHANGED = "environment_changed"
 
+#: 图表画图遇到超时类：同一张图再画一次多半还要等满一遍。
+_CHART_TIMEOUTS = frozenset({"worker_timeout", "handshake_timeout", BUILD_TIMEOUT_CODE})
+#: 图表画图遇到这些是执行环境坏了或换了（进程或 supervisor 没了、起不来、协议错乱、解释器变了），
+#: 换个会话可能就好。取 `_FATAL_CODES` 加 `unknown_session` 与 `ENVIRONMENT_CHANGED`。
+#: 其中 build 超时与预览失效在图表请求上走不到（图表会话不 build、不写预览产物），不特意排除。
+_CHART_LOST = (_FATAL_CODES | {"unknown_session", ENVIRONMENT_CHANGED}) - _CHART_TIMEOUTS
+
+
+def chart_execution_fault(error: WorkerError) -> str:
+    """``"timeout"`` / ``"lost"``：图表请求因执行环境失败；``""``：这份请求本身画不出来。
+
+    图表通道会把超时改写成自己的码、把恢复失败另起一个错（`chartprocess.run_request`），
+    原因链上的那个 `WorkerError` 才是执行环境的码。
+    """
+    cause = error.__cause__ if isinstance(error.__cause__, WorkerError) else error
+    if error.extra.get("chart_error") or cause.extra.get("chart_error"):
+        return ""
+    if cause.code in _CHART_TIMEOUTS:
+        return "timeout"
+    return "lost" if cause.code in _CHART_LOST else ""
+
 
 @dataclass(frozen=True)
 class EnvironmentDecision:

@@ -35,6 +35,7 @@ from tavotto.engine import (
     originpack,
     originreplay,
     originrowgroups,
+    originsave,
     originwrite,
 )
 from test_chart_native_api import (
@@ -112,9 +113,11 @@ def test_scatter_break_preserves_the_worksheet_and_both_endpoints(
     raw = _with_y_scale(grouped_worksheet_scatter, scale + opju.encode_varint(len(row)) + row)
     with monkeypatch.context() as old:
         if archived:
-            read = m._origin_render
+            read = originsave.origin_render
             old.setattr(
-                m, "_origin_render", lambda *a, **kw: read(*a, **kw, native_axis_breaks=False)
+                originsave,
+                "origin_render",
+                lambda *a, **kw: read(*a, **kw, native_axis_breaks=False),
             )
         file, panel = import_origin_page(client, "scatter.opju", raw)
     chart = panel["chart"]
@@ -723,9 +726,11 @@ def test_archived_group_shape_repreviews_before_recoloring(
     with monkeypatch.context() as old:
         old.setitem(origingroupstyle.GROUP_SYMBOLS, 6, "+")
         # That reader did not measure the inks of solid grouped symbols either.
-        read = m._origin_render
+        read = originsave.origin_render
         old.setattr(
-            m, "_origin_render", lambda *a, **kw: read(*a, **kw, archived_scatter_defaults=True)
+            originsave,
+            "origin_render",
+            lambda *a, **kw: read(*a, **kw, archived_scatter_defaults=True),
         )
         file, page = import_origin_page(client, "old.opju", raw)
     chart = page["chart"]
@@ -763,8 +768,10 @@ def test_archived_scatter_group_keeps_live_cells_and_pens(
 ):
     client, _ = project
     with monkeypatch.context() as old:
-        read = m._origin_render
-        old.setattr(m, "_origin_render", lambda *a, **kw: read(*a, **kw, native_group_pens=False))
+        read = originsave.origin_render
+        old.setattr(
+            originsave, "origin_render", lambda *a, **kw: read(*a, **kw, native_group_pens=False)
+        )
         read_without_sample_drawing(old)
         file, panel = import_origin_page(client, "old.opju", grouped_worksheet_scatter)
     assert "style_sources" not in panel["chart"]["model"]["series"][1]
@@ -850,8 +857,8 @@ def test_archived_scatter_page_owns_caption_mode_and_group_head_owns_pens(
     client, _ = project
     raw = _scatter_labels(grouped_worksheet_scatter, independent)
     with monkeypatch.context() as old:
-        read = m._origin_render
-        old.setattr(m, "_origin_render", partial(read, archived_scatter_defaults=True))
+        read = originsave.origin_render
+        old.setattr(originsave, "origin_render", partial(read, archived_scatter_defaults=True))
         file, panel = import_origin_page(client, "prior.opju", raw)
 
     def caption(chart):
@@ -903,10 +910,10 @@ def test_archived_line_page_adopts_its_drawings_before_saving(project, monkeypat
         parts.insert(0, _line_drawing(2, [8, 4], [125, 520], tip=(2500, 5000)))
     raw = _with_drawings(*parts)
     with monkeypatch.context() as old:
-        read = m._origin_render
+        read = originsave.origin_render
         old.setattr(
-            m,
-            "_origin_render",
+            originsave,
+            "origin_render",
             lambda *a, **kw: read(
                 *a,
                 **kw,
@@ -961,9 +968,11 @@ def test_source_preview_remeasures_new_legend_text_without_moving_a_drag(
     body = originwrite._rewrite_text(raw[a:z], {(0, len(label)): caption})
     raw = originwrite._assemble(raw, {(a, z): body})
     with monkeypatch.context() as old:
-        read = m._origin_render
+        read = originsave.origin_render
         old.setattr(
-            m, "_origin_render", lambda *a, **kw: read(*a, **kw, saved_segments={"axis": 0})
+            originsave,
+            "origin_render",
+            lambda *a, **kw: read(*a, **kw, saved_segments={"axis": 0}),
         )
         old.setattr(origintext, "inline_caption", lambda *_: None)
         file, panel = import_origin_page(client, "archive.opju", raw)
@@ -1951,8 +1960,10 @@ def test_old_origin_line_group_still_saves_compatible_edits(project, monkeypatch
     client, _ = project
     original = (Path(__file__).parent / "fixtures/origin/originlab" / (name + ".opju")).read_bytes()
     with monkeypatch.context() as patch:
-        read = m._origin_render
-        patch.setattr(m, "_origin_render", lambda *a, **kw: read(*a, **kw, native_group_pens=False))
+        read = originsave.origin_render
+        patch.setattr(
+            originsave, "origin_render", lambda *a, **kw: read(*a, **kw, native_group_pens=False)
+        )
         old = client.post("/api/assets/import?name=Group.opju", data=original).get_json()
     page = old["imported_chart"]
     assert all("style_sources" not in s for s in page["chart"]["model"]["series"])

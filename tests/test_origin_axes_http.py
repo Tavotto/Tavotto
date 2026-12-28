@@ -21,7 +21,7 @@ from support.origin_http import (
 )
 from support.originbins import manual_bins
 from tavotto import app as m
-from tavotto.engine import opju, originaxisstyle, originchart, originpack, originwrite
+from tavotto.engine import opju, originaxisstyle, originchart, originpack, originsave, originwrite
 from test_chart_native_api import (
     NS,
     NUMBER,
@@ -292,10 +292,10 @@ def test_archived_cartesian_captions_keep_style_edits_on_native_save(project, mo
     client, _ = project
     raw = (Path(__file__).parent / "fixtures/origin/originlab/BarStyle.opju").read_bytes()
     with monkeypatch.context() as old:
-        read = m._origin_render
+        read = originsave.origin_render
         old.setattr(
-            m,
-            "_origin_render",
+            originsave,
+            "origin_render",
             lambda *args, **kw: read(*args, **{**kw, "native_cartesian_captions": False}),
         )
         response = client.post("/api/assets/import?name=Archived.opju", data=raw)
@@ -804,9 +804,11 @@ def test_hidden_origin_axis_title_retains_its_text_and_worksheet_reference(
     legacy = action == "old-layout"
     with monkeypatch.context() as mp:
         if legacy:
-            render = m._origin_render
+            render = originsave.origin_render
             mp.setattr(
-                m, "_origin_render", lambda *a, **kw: render(*a, **kw, omit_hidden_titles={gid})
+                originsave,
+                "origin_render",
+                lambda *a, **kw: render(*a, **kw, omit_hidden_titles={gid}),
             )
         opened = client.post("/api/assets/import?name=hidden-title.opju", data=hidden).get_json()
     panel = opened["imported_chart"]
@@ -1122,10 +1124,10 @@ def test_independent_minor_length_reopens_and_stays_fixed_after_a_major_edit(
     raw = (Path(__file__).parent / "fixtures" / "origin" / "iris.opju").read_bytes()
     with monkeypatch.context() as mp:
         if legacy:
-            render = m._origin_render
+            render = originsave.origin_render
             mp.setattr(
-                m,
-                "_origin_render",
+                originsave,
+                "origin_render",
                 lambda *args, **kwargs: render(*args, **kwargs, native_tick_marks=False),
             )
         first = client.post("/api/assets/import?name=length.opju", data=raw).get_json()
@@ -1222,10 +1224,10 @@ def test_iris_axis_title_angles_and_dragged_annotation_reopen_and_reset(
         with monkeypatch.context() as mp:
             use_cache = older_panel and anchor == [0.39, 0.4473]
             if use_cache:
-                read = m._origin_render
+                read = originsave.origin_render
                 mp.setattr(
-                    m,
-                    "_origin_render",
+                    originsave,
+                    "origin_render",
                     lambda *args, **kw: read(*args, **kw, saved_note_positions=cached),
                 )
             asset = client.post(
@@ -1502,10 +1504,10 @@ def test_legacy_log_ticks_save_the_powers_visible_in_the_old_panel(project, monk
     client, _ = project
     source = (Path(__file__).parent / "fixtures/origin/originlab/LogLog.opju").read_bytes()
     with monkeypatch.context() as mp:
-        render = m._origin_render
+        render = originsave.origin_render
         mp.setattr(
-            m,
-            "_origin_render",
+            originsave,
+            "origin_render",
             lambda *a, **kw: render(*a, **kw, decimal_axes=(), log_tick_axes=()),
         )
         asset = client.post("/api/assets/import?name=legacy.opju", data=source).get_json()

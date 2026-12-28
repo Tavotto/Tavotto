@@ -25,6 +25,7 @@ from tavotto.engine import (
     chartprofile,
     opju,
     originchart,
+    originsave,
     origintext,
     originwrite,
 )
@@ -46,7 +47,7 @@ def test_iris_worksheet_captions_survive_data_edits_and_older_project_saves(proj
 
     client, root = project
     raw = (Path(__file__).parent / "fixtures/origin/iris.opju").read_bytes()
-    original_render = m._origin_render
+    original_render = originsave.origin_render
 
     def previous_reader(*args, **kwargs):
         parsed = original_render(*args, **{**kwargs, "native_curve_gaps": False})
@@ -54,7 +55,7 @@ def test_iris_worksheet_captions_survive_data_edits_and_older_project_saves(proj
         return parsed
 
     with monkeypatch.context() as mp:
-        mp.setattr(m, "_origin_render", previous_reader)
+        mp.setattr(originsave, "origin_render", previous_reader)
         result = client.post("/api/assets/import?name=old-iris.opju", data=raw)
         assert result.status_code == 201
     asset = result.get_json()
@@ -1053,9 +1054,11 @@ def test_origin_data_note_follows_the_axis_after_drag_save_and_reopen(project, m
             source, *_ = originchart.import_page(original, m._chart_engine_identity())
             node = ET.fromstring(source).find(".//*[@id='note1']")
             cached = {"note1": (float(node.attrib["x"]), float(node.attrib["y"]))}
-            render = m._origin_render
+            render = originsave.origin_render
             mp.setattr(
-                m, "_origin_render", lambda *a, **kw: render(*a, **kw, saved_note_positions=cached)
+                originsave,
+                "origin_render",
+                lambda *a, **kw: render(*a, **kw, saved_note_positions=cached),
             )
         asset = client.post("/api/assets/import?name=scale.opju", data=original).get_json()
     panel = asset["imported_chart"]
