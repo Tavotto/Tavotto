@@ -296,7 +296,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 生成脚本重读时再核一遍表头、区域外占位与按记录计数的字段；认不准就停下。
 #: 问卷回答对改成公共模块里的 `ANSWER_PAIRS`，读表与外发遮盖共用。
 #: 区域记号的正则给长度上限（与 `_REGION_RE` 同一上限）。
-PINNED_RUNTIME_NAME = "tavotto_plot_127d70b4.py"
+#: 分格图的图例挪到上方时，停在格名之上（`build_legend`）。
+PINNED_RUNTIME_NAME = "tavotto_plot_feedc4ca.py"
 
 
 # =========================================================================== 接口
