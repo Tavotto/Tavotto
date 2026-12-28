@@ -304,10 +304,13 @@ LEGEND_KEYS = (
     "title_align",
     "title_gap",
     "key_background",
+    "plot_align",
     "sample_ink",
     "row_offset",
     "sample_box",
 )
+# plot_align [0, 1]：页面文字让位、绘图区变高变矮时图例按什么比例跟着走——0 贴绘图区上端，
+# 0.5 居中（缺省），1 贴下端。
 # title_align / title_gap：图例标题的对齐与到首行的间距；key_background：示意框底色。
 LEGEND_KEY_BACKGROUND_KEYS = ("color", "inset", "rise")
 # label：条目文字，也是 worksheet_label 取不到列名时的兜底（带 comment_separator 时不兜底）；仅当

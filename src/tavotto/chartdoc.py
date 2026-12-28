@@ -52,6 +52,7 @@ _DOCUMENT_KEYS = {
 _SOURCE_KEYS = {"kind", "path", "sha256", "page"}
 _SUFFIX_KINDS = {".r": "r-script", ".opju": "opju", ".opj": "opju"}
 # 数据单位的属性清单里保留六位小数，按原值核；其余长度类只保留两位，按同样的舍入核。
+_OFF_PAGE = 0.002  # 页面宽高的比例，约半磅
 _DATA_UNITS = {"minor_step", "major_step", "major_values", "xlim", "ylim", "pos_data"}
 # 只有开关打开时才生效的属性：回读得到请求值也不算生效，要连开关一起核。
 _GATED = {
@@ -472,32 +473,72 @@ def edit(doc_path, edits, doc_out) -> dict:
         document["overrides"] = [
             e for e in document["overrides"] if (e["gid"], e["prop"]) not in changed
         ] + [{"gid": gid, "prop": prop, "value": value} for (gid, prop), value in changed.items()]
-        notices = _layout_notices(document)
-        _checked(document)
+        _page_bands(document)
+        svg, result = _checked(document)
+        notices = _off_page_notices(document, result)
         records = _plan(document)
         _save(document, doc_out)
+        copy = _answer(functools.partial(_try_copy, document, records))
         records = [r for r in records if (r["object"], r["prop"]) in changed]
-        return {"records": records, "notices": notices}
+        return {"records": records, "notices": notices, "copy": copy}
 
     return {"records": [], "notices": [], **_answer(action)}
 
 
-def _layout_notices(document: dict) -> list[dict]:
-    """页面文字让位后的版面里，编辑时就要告诉用户的事。让不出位置时直接按原因拒绝。"""
+def _page_bands(document: dict) -> None:
+    """页面文字让不出位置时按原因拒绝：在本进程里先算一遍，机器码不经画图进程转手。"""
     from .engine import chartmodel
 
     chart = document["chart"]
-    model = chart["model"]
     keys = chart["binding"].get("legend", ())
-    drawn, _ = chartmodel.reflow_page_bands(model, effective_overrides(document), keys)
-    if drawn is model:
+    chartmodel.reflow_page_bands(chart["model"], effective_overrides(document), keys)
+
+
+def _off_page(result: dict) -> dict:
+    """各处页面文字与图例超出页面的量（占页面宽高的比例）。"""
+    over = {}
+    for element in result["manifest"]["elements"]:
+        gid = element["gid"]
+        if (gid.startswith("fig.texts_") or gid.endswith(".legend")) and "bbox" in element:
+            x, y, width, height = element["bbox"]
+            over[gid] = max(-x, -y, x + width - 1, y + height - 1, 0.0)
+    return over
+
+
+def _off_page_notices(document: dict, result: dict) -> list[dict]:
+    """改了之后有文字伸出页面、会被裁掉：只说明，不拦。打开时就在页外的不算。"""
+    over = _off_page(result)
+    if not any(over.values()):
         return []
-    plot = min(axes["rect"][3] for axes in drawn["axes"])
-    # 图例的矩形只含各行，标题另占约一行。比绘图区还高时，存出的脚本再打开会对不上。
-    taller = any(
-        key["rect"][3] * (1 + 1 / len(key["entries"])) > plot for key in keys if "rect" in key
-    )
-    return [dict(code="chart_legend_taller_than_plot", params={})] if taller else []
+    before = _off_page(_draw(document, document["source_overrides"])[1])
+    out = [gid for gid, value in over.items() if value > before.get(gid, 0.0) + _OFF_PAGE]
+    return [dict(code="chart_text_off_page", params={"objects": out})] if out else []
+
+
+def _try_copy(document: dict, records: list[dict]) -> None:
+    """编辑当下就按存回的做法写一份试试，结论与存回一致；试写的文件随手删掉。"""
+    if not records:
+        return
+    with tempfile.TemporaryDirectory() as folder:
+        _make_copy(document, records, Path(folder) / Path(document["source"]["path"]).name)
+
+
+def _make_copy(document: dict, records: list[dict], staged: Path) -> None:
+    """写出副本并核对。存回和编辑时的预判共用这一个判断。"""
+    source = document["source"]
+    if _sha256(source["path"]) != source["sha256"]:
+        raise ChartDocError("原文件在打开之后变过了")
+    if blocked := [r for r in records if not r["writable"]]:
+        raise ChartDocError("；".join(f"{r['object']}.{r['prop']}：{r['reason']}" for r in blocked))
+    adapter = _adapter(source["kind"])
+    with _adapting("chart_write_failed"):
+        try:
+            adapter.write(document, records, staged)
+            if source["kind"] == "r-script":
+                _check_copy(document, adapter, staged, str(Path(source["path"]).parent))
+        except ValueError as refused:
+            _say_which(records, refused)
+            raise
 
 
 def reset(doc_path, object_id, doc_out) -> dict:
@@ -585,7 +626,7 @@ def _looks(document: dict) -> dict:
     for gid, fields in values(document).items():
         part = gid
         if at := re.fullmatch(r"fig\.texts_(\d+)", gid):
-            if fields.get("text") == "":
+            if isinstance(fields.get("text"), str) and not fields["text"].strip():
                 continue
             part = "text:" + ids[int(at[1])]
         unlined = fields.get("linewidth") == 0 or fields.get("edgecolor") == "none"
@@ -627,28 +668,13 @@ def write_copy(doc_path, out_path) -> dict:
     def action():
         document = _read(doc_path)
         _checked(document)
-        source, out = document["source"], Path(out_path)
-        if _sha256(source["path"]) != source["sha256"]:
-            raise ChartDocError("原文件在打开之后变过了")
+        out = Path(out_path)
         if out.exists():
             raise ChartDocError("目标文件已经存在")
-        adapter = _adapter(source["kind"])
         records.extend(_plan(document))
-        if blocked := [r for r in records if not r["writable"]]:
-            raise ChartDocError(
-                "；".join(f"{r['object']}.{r['prop']}：{r['reason']}" for r in blocked)
-            )
         with tempfile.TemporaryDirectory(dir=out.parent) as folder:
             staged = Path(folder) / out.name
-            with _adapting("chart_write_failed"):
-                try:
-                    adapter.write(document, records, staged)
-                    if source["kind"] == "r-script":
-                        home = str(Path(source["path"]).parent)
-                        _check_copy(document, adapter, staged, home)
-                except ValueError as refused:
-                    _say_which(records, refused)
-                    raise
+            _make_copy(document, records, staged)
             os.replace(staged, out)
         return {"notices": []}
 

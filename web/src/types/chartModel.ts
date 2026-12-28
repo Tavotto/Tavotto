@@ -743,6 +743,8 @@ export interface ChartLegendBinding {
   title_align?: 'left' | 'center' | 'right'
   /** Space between the title and the first entry, in font units. */
   title_gap?: number
+  /** How the legend follows the plot when page texts resize it: 0 its top, 1 its bottom. */
+  plot_align?: number
   /** A swatch behind every patch key; the key itself is drawn smaller by `inset`. */
   key_background?: { color: string; inset: number; rise?: number }
   anchor?: 'upper left' | 'upper right' | 'lower left' | 'lower right'
@@ -3457,6 +3459,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
       if ('follow_visibility' in item && typeof item.follow_visibility !== 'boolean') return invalid()
       if ('frame_over_keys' in item && typeof item.frame_over_keys !== 'boolean') return invalid()
       if ('title_align' in item && !oneOf(contract.LEGEND_TITLE_ALIGN_VALUES, item.title_align)) return invalid()
+      if ('plot_align' in item && !(isFiniteNumber(item.plot_align) && item.plot_align >= 0 && item.plot_align <= 1)) return invalid()
       if ('title_gap' in item && (!isFiniteNumber(item.title_gap) || item.title_gap < -1 || item.title_gap > 10)) return invalid()
       if ('key_background' in item) {
         const backing = item.key_background as Record<string, unknown>

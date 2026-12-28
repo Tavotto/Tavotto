@@ -767,6 +767,7 @@ def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
             elif not (panel and _holds(box, panel)):  # the page and the panel are no bars
                 edge = _edge(node, _default_stroke(root))
                 bars.append((fill, x0, y0, x1, y1, edge if edge != "NONE" else None))
+    texts = [m for m in texts if m["text"]]  # a blank line is written but draws nothing
     return dict(texts=texts, keys=keys, bars=sorted(bars), key_edges=edges)
 
 
@@ -1059,37 +1060,38 @@ def build(facts: dict, source: str) -> dict:
             x0=cell["x0"] - 0.5, y0=cell["y0"] - 0.5, x1=cell["x1"] + 0.5, y1=cell["y1"] + 0.5
         )
         drawn_lines = sorted((m for m in marks["texts"] if _inside(m, room)), key=lambda m: m["y"])
+        # R draws nothing for a blank line but still gives it its height
+        lines = [t.strip() for t in title["text"].split("\n")]
+        inked = [i for i, line in enumerate(lines) if line]
         _need(
-            [m["text"] for m in drawn_lines] == [t.strip() for t in title["text"].split("\n")],
+            [m["text"] for m in drawn_lines] == [lines[i] for i in inked],
             "r_text_unrecognised",
             text=title["text"],
         )
         titled += drawn_lines
-        if len(drawn_lines) > 1:
-            own_steps.append(_line_step(drawn_lines))
+        size = title["size"]
         # R's device spaces lines 1.2 font sizes apart, times the theme's line height
         step = title["lineheight"] * 1.2
-        head = drawn_lines[0]["y"] - cell["y0"] - title["margin_top"]
+        # doubling a text of n lines also adds its n - 1 line steps
+        em = (title["doubled"] - cell["y1"] + cell["y0"]) / size - (len(lines) - 1) * step
+        if len(drawn_lines) > 1 and inked[-1] - inked[0] == len(inked) - 1:
+            own_steps.append(_line_step(drawn_lines))
+        first = drawn_lines[0]["y"] - inked[0] * step * size  # the baseline of the first line
         # A page text is placed by the baseline of its last line and reads no math.
         texts.append(
             dict(
                 id=title["name"],
                 node=title["name"],
                 x=drawn_lines[0]["x"],
-                y=drawn_lines[-1]["y"],
+                y=round(first + (len(lines) - 1) * step * size, 4),
                 text=_plain(title["text"]),
-                fontsize=title["size"],
+                fontsize=size,
                 color=title["color"],
                 line_step=round(step, 4),
                 band=dict(
                     edge="bottom" if title["name"] == "caption" else "top",
-                    # doubling a text of n lines also adds its n - 1 line steps
-                    em=round(
-                        (title["doubled"] - cell["y1"] + cell["y0"]) / title["size"]
-                        - (len(drawn_lines) - 1) * step,
-                        5,
-                    ),
-                    baseline_em=round(head / title["size"], 5),
+                    em=round(em, 5),
+                    baseline_em=round((first - cell["y0"] - title["margin_top"]) / size, 5),
                 ),
             )
         )
@@ -1169,6 +1171,7 @@ def build(facts: dict, source: str) -> dict:
                 anchor="upper left",
                 handle_height=handle,
                 title_align="left",
+                plot_align=round(1 - facts["legend_align"], 5),
                 title_gap=spacing,
                 key_background=dict(
                     # the colour alone; verify still compares how opaque it is

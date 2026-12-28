@@ -3529,7 +3529,8 @@ def reflow_page_bands(model, patches, legends=()):
     """带 ``band`` 的页面文字改了字号或行数时，按新高度让出绘图区。
 
     返回画图用的 ``(model, legends)``；没有条带或高度没变时两样都原样返回。上边的文字由页面上沿往下排，
-    下边的由下沿往上排；绘图区（所有坐标轴）的那一边随总高移动，图例跟着绘图区中心走。
+    下边的由下沿往上排；绘图区（所有坐标轴）的那一边随总高移动，图例按各自的 ``plot_align``
+    跟着绘图区走。
     用户自己摆过位置的覆盖项在画图时照常套用，压在这里算出的位置之上。
     """
     texts = model.get("texts", [])
@@ -3590,13 +3591,15 @@ def reflow_page_bands(model, patches, legends=()):
         }
         for ax in axes
     ]
-    shift = (taken["top"] - taken["bottom"]) / 2
-    legends = [
-        {**key, "rect": [key["rect"][0], key["rect"][1] + shift, *key["rect"][2:]]}
-        if "rect" in key
-        else key
-        for key in legends
-    ]
+
+    def follow(key):
+        if "rect" not in key:
+            return key
+        align = key.get("plot_align", 0.5)
+        x, y, *size = key["rect"]
+        return {**key, "rect": [x, y + (1 - align) * taken["top"] - align * taken["bottom"], *size]}
+
+    legends = [follow(key) for key in legends]
     return result, legends
 
 
@@ -6995,6 +6998,8 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             chartfields.LEGEND_TITLE_ALIGN_VALUES
         ):
             raise ChartModelError("chart_model_invalid", "invalid legend title alignment")
+        if "plot_align" in item and not 0 <= _finite(item["plot_align"], "legend align") <= 1:
+            raise ChartModelError("chart_model_invalid", "invalid legend alignment in the plot")
         if "title_gap" in item and not -1 <= _finite(item["title_gap"], "legend title gap") <= 10:
             raise ChartModelError("chart_model_invalid", "invalid legend title gap")
         if "key_background" in item:

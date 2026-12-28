@@ -89,6 +89,9 @@ for (name in c("axis.text.x.bottom", "axis.text.y.left")) {
   need((prop(e, "face") %||% "plain") == "plain", "r_styled_ticks")
 }
 if (length(levels_shown)) {
+  hidden <- function(guide) identical(guide, "none") || isFALSE(guide) || inherits(guide, "GuideNone")
+  need(!identical(el("legend.position"), "none") && !hidden(p$guides$guides$fill) && !hidden(fill_scale$guide),
+       "r_legend_hidden")
   need((el("legend.position") %||% "right") == "right", "r_legend_position")
   shown_labels <- fill_scale$get_labels(fill_scale$get_breaks())
   need(!is.language(shown_labels) && !any(vapply(shown_labels, is.language, TRUE)), "r_legend_formula_text")
@@ -193,7 +196,8 @@ edge <- function(name) {
 titles <- list()
 for (name in c("title", "subtitle", "caption")) {
   e <- el(paste0("plot.", name))
-  if (is.null(labels[[name]]) || !nzchar(labels[[name]]) || blank(e)) next
+  # 只有空行的标题不画字，和空串一样不记
+  if (is.null(labels[[name]]) || !nzchar(trimws(labels[[name]])) || blank(e)) next
   hjust <- prop(e, "hjust") %||% 0
   need(hjust %in% c(0, 0.5, 1), "r_title_align")
   titles[[length(titles) + 1L]] <- list(name = name, text = labels[[name]], size = prop(e, "size"),
@@ -205,8 +209,18 @@ background <- el("panel.background")
 page <- el("plot.background")
 need(blank(page) || hex(prop(page, "fill")) %in% c("#FFFFFF", "none"), "r_page_background")
 
+# 图例在它那一段版面里的竖向对齐比例（0 靠下、1 靠上），由 ggplot 按主题算好放在图例的视口上
+legend_align <- NULL
+box <- which(grepl("^guide-box-right|^guide-box$", gt$layout$name) & !vapply(gt$grobs, inherits, TRUE, "zeroGrob"))
+if (length(box) == 1L) {
+  height <- gt$grobs[[box]]$vp$y
+  need(!is.null(height) && identical(unitType(height), "npc"), "r_legend_position")
+  legend_align <- as.numeric(height)
+}
+
 finish(list(
   page = list(width_pt = W, height_pt = H),
+  legend_align = legend_align,
   cells = cells,
   xlim = as.numeric(params$x$continuous_range %||% params$x.range),
   ylim = as.numeric(params$y$continuous_range %||% params$y.range),

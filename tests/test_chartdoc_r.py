@@ -238,6 +238,9 @@ def test_half_an_outline_cannot_be_written(tmp_path, gid, half):
         (" + coord_fixed()", "r_fixed_aspect"),
         (" + theme(aspect.ratio = 1)", "r_fixed_aspect"),
         (' + theme(legend.key.size = unit(3, "cm"))', "r_legend_key_size"),
+        (' + guides(fill = "none")', "r_legend_hidden"),
+        (' + scale_fill_discrete(guide = "none")', "r_legend_hidden"),
+        (' + theme(legend.position = "none")', "r_legend_hidden"),
         (' + scale_fill_manual(values = c("red", "red"))', "r_shared_group_colour"),
         (' + scale_fill_discrete(breaks = c("treat", "ctrl"))', "r_legend_subset"),
         (" + theme_void()", "r_hidden_ticks"),
@@ -862,6 +865,10 @@ _TITLE_EDITS = {
     "title and subtitle": [(0, "fontsize", 22.0), (1, "text", "a\nb")],
     "all three": [(0, "text", "x\ny"), (1, "fontsize", 16.0), (2, "text", "m\nn")],
     "very large": [(0, "fontsize", 72.0), (2, "fontsize", 48.0)],
+    "title after a blank line": [(0, "text", "\nT")],
+    "title before a blank line": [(0, "text", "T\n")],
+    "subtitle around a blank line": [(1, "text", "a\n\nb")],
+    "title of blank lines only": [(0, "text", "\n")],
 }
 
 
@@ -931,14 +938,82 @@ def test_a_placement_by_the_user_stays_on_top_of_the_room_made(tmp_path, gid, pr
     assert _previewed(tmp_path, tmp_path / "undone.json") == moved
 
 
-def test_a_legend_taller_than_the_plot_is_said_while_editing(tmp_path):
+@pytest.mark.parametrize(
+    "theme",
+    [
+        'legend.justification = "top"',
+        'legend.justification = "bottom"',
+        'legend.justification = "left"',
+        'legend.justification.right = "right"',
+        "legend.justification = c(0, 0.2)",
+        'legend.justification.right = "top"',
+        'legend.location = "plot", legend.justification = "top"',
+    ],
+)
+def test_the_legend_follows_the_plot_by_its_own_alignment(tmp_path, theme):
+    source = _script(tmp_path, _THREE + f" + theme({theme})")
+    _ok(chartdoc.open_source(source, tmp_path / "d.json"))
+    _preview_copy_and_reopened_agree(tmp_path, [(0, "fontsize", 24.0), (2, "text", "a\nb\nc")])
+
+
+@pytest.mark.parametrize("value", ['"\\nT"', '"T\\n"', '"a\\n\\nb"'])
+def test_a_script_with_blank_lines_in_a_title_opens(tmp_path, value):
+    source = _script(tmp_path, f" + labs(title = {value})")
+    _ok(chartdoc.open_source(source, tmp_path / "d.json"))
+
+
+@pytest.mark.parametrize(
+    "edits",
+    [
+        [(0, "fontsize", 20.0)],
+        [(2, "text", "A caption that says much more than fits " * 4)],
+        [(1, "text", "\n".join("abcdefgh")), (0, "text", "\n".join("abcdefg"))],
+    ],
+)
+def test_the_edit_says_what_saving_would_say(tmp_path, edits):
     _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
-    tall = [_title(0, "text", "\n".join("abcdefgh")), _title(1, "text", "\n".join("abcdefg"))]
-    edited = _ok(chartdoc.edit(tmp_path / "d.json", tall, tmp_path / "e.json"))
-    assert [n["code"] for n in edited["notices"]] == ["chart_legend_taller_than_plot"]
+    changes = [_title(*edit) for edit in edits]
+    edited = _ok(chartdoc.edit(tmp_path / "d.json", changes, tmp_path / "e.json"))
     saved = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
-    assert (saved["ok"], saved["code"]) == (False, "r_copy_not_reopenable"), _said(saved)
-    assert not (tmp_path / "copy.R").exists()
+    assert (edited["copy"]["ok"], edited["copy"].get("code")) == (saved["ok"], saved.get("code"))
+    assert saved["ok"] == (tmp_path / "copy.R").exists()
+
+
+@pytest.mark.parametrize(
+    ("extra", "edit", "gone"),
+    [
+        ("", (0, "text", "A very long title " * 6), ["fig.texts_0"]),
+        ("", (1, "text", "A very long subtitle " * 6), ["fig.texts_1"]),
+        ("", (2, "text", "A very long caption " * 6), ["fig.texts_2"]),  # out on the left
+        (
+            " + theme(plot.title = element_text(hjust = 0.5))",
+            (0, "text", "A very long centred title " * 4),
+            ["fig.texts_0"],
+        ),
+        ("", (0, "text", "Short"), []),
+        # already past the page when opened, and not made worse
+        (
+            ' + labs(title = paste(rep("A very long title", 6), collapse = " "))',
+            (2, "text", "x"),
+            [],
+        ),
+    ],
+)
+def test_a_text_that_an_edit_pushes_off_the_page_is_said(tmp_path, extra, edit, gone):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE + extra), tmp_path / "d.json"))
+    edited = _ok(chartdoc.edit(tmp_path / "d.json", [_title(*edit)], tmp_path / "e.json"))
+    found = {n["code"]: n["params"]["objects"] for n in edited["notices"]}
+    assert found == ({"chart_text_off_page": gone} if gone else {})
+    assert edited["copy"]["ok"], edited["copy"]  # only said: the copy is still written
+
+
+@pytest.mark.parametrize(
+    "box",
+    [[-0.1, 0.5, 0.2, 0.1], [0.5, -0.1, 0.2, 0.1], [0.9, 0.5, 0.2, 0.1], [0.5, 0.95, 0.2, 0.1]],
+)
+def test_each_side_of_the_page_counts(box):
+    result = {"manifest": {"elements": [{"gid": "fig.texts_0", "bbox": box}]}}
+    assert chartdoc._off_page(result)["fig.texts_0"] > chartdoc._OFF_PAGE
 
 
 def test_texts_that_leave_no_room_for_the_plot_are_refused_by_name(tmp_path):
