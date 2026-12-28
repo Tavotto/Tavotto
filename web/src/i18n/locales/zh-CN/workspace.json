@@ -1553,9 +1553,9 @@
       "aiEditBroke": "AI 修改之后运行失败",
       "depsCancelled": "安装已停止",
       "attention": "还有一件事要处理",
-      "originConfirm_other": "有 {{count}} 个库要你确认包名",
+      "originConfirm_other": "脚本缺少 {{count}} 个库，确认名称后即可安装",
       "originUnknown_other": "有 {{count}} 个库的来源暂时无法确定",
-      "originConfirmNamed_other": "运行前请确认 {{names}} 的安装包名",
+      "originConfirmNamed_other": "脚本缺少 {{names}}，确认名称后即可安装",
       "pythonChange": "正在换成 Python {{version}}…",
       "pythonChangeDownload": "正在换成 Python {{version}}（下载约 {{size}} MB）…",
       "copyAsk": "脚本要从 {{path}} 读数据",
@@ -1609,7 +1609,7 @@
       "sendUs": "发送问题报告",
       "revertAiEdit": "回滚 AI 的修改",
       "cancelScan": "取消检查",
-      "confirmOrigins": "确认包名",
+      "confirmOrigins": "核对名称",
       "copyRun": "复制过去再运行",
       "otherData": "换一份数据",
       "grantCopy": "授权后复制",
@@ -1801,7 +1801,7 @@
       "noFigure": "运行完成，没有图",
       "cancelled": "已停止",
       "attention": "需要处理",
-      "originConfirm": "待确认包名",
+      "originConfirm": "待确认名称",
       "originUnknown": "来源待定"
     },
     "origin": {
@@ -1817,11 +1817,11 @@
         "alternatives": "有几个包都能提供它，先按 {{distribution}} 装；想换别的，请改用你自己的 Python 环境。"
       },
       "dialog": {
-        "heading": "确认安装包名",
-        "headingConfirm": "确认安装来源",
-        "names": "请确认要安装的包名，可以修改；下一步确认后才开始安装。",
+        "heading": "核对安装名称",
+        "headingConfirm": "确认安装",
+        "names": "请确认要安装的名称，可以修改；下一步确认后才开始安装。",
         "nothing": "现在没有需要你确认的包名。",
-        "confirmUnverified_other": "这 {{count}} 个包是你指定的，未经可信来源核实；确认后才会安装。",
+        "confirmUnverified_other": "名称由你填写，{{product}} 未能核实，请确认无误。",
         "noDisclosure": "没能读到这些包的来源说明，所以先不安装。",
         "placeholder": "包名，可加版本，如 name>=1.0"
       },

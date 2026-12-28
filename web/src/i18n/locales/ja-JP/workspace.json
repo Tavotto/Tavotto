@@ -1505,8 +1505,8 @@
       "aiEditBroke": "AI による変更の後、実行に失敗しました",
       "depsCancelled": "インストールを停止しました",
       "attention": "対応が必要な項目があと 1 つあります",
-      "originConfirm_other": "{{count}} 個のライブラリについて、パッケージ名の確認が必要です",
-      "originConfirmNamed_other": "実行する前に、{{names}} のパッケージ名を確認してください",
+      "originConfirm_other": "スクリプトに必要なライブラリが {{count}} 件ありません。名前を確かめるとインストールできます",
+      "originConfirmNamed_other": "スクリプトに {{names}} がありません。名前を確かめるとインストールできます",
       "originUnknown_other": "{{count}} 個のライブラリの入手元を特定できません",
       "pythonChange": "Python {{version}} に切り替え中…",
       "pythonChangeDownload": "Python {{version}} に切り替え中（約 {{size}} MB をダウンロード）…",
@@ -1561,7 +1561,7 @@
       "sendUs": "問題レポートを送信",
       "revertAiEdit": "AI による変更を元に戻す",
       "cancelScan": "確認をキャンセル",
-      "confirmOrigins": "パッケージを確認",
+      "confirmOrigins": "名前を確かめる",
       "copyRun": "コピーして実行",
       "otherData": "別のデータを使用",
       "grantCopy": "許可してコピー",
@@ -1753,7 +1753,7 @@
       "noFigure": "完了（図なし）",
       "cancelled": "停止済み",
       "attention": "要対応",
-      "originConfirm": "パッケージの確認待ち",
+      "originConfirm": "名前の確認待ち",
       "originUnknown": "入手元が不明"
     },
     "origin": {
@@ -1769,11 +1769,11 @@
         "alternatives": "このライブラリを提供するパッケージは複数あります。まず {{distribution}} をインストールします。別のパッケージを使用するには、独自の Python 環境に切り替えてください。"
       },
       "dialog": {
-        "heading": "パッケージを確認",
-        "headingConfirm": "入手元の確認",
+        "heading": "インストール名の確認",
+        "headingConfirm": "インストールの確認",
         "names": "下の各ライブラリについて、インストールするパッケージを確認するか、変更してください。",
         "nothing": "現在、確認が必要なパッケージ名はありません。",
-        "confirmUnverified_other": "これらの {{count}} 個のパッケージは手動で指定されたもので、信頼できる入手元による検証を受けていません。確認後にのみインストールされます。",
+        "confirmUnverified_other": "この名前はご入力いただいたもので、{{product}} では検証できていません。誤りがないかご確認ください。",
         "noDisclosure": "これらのパッケージの入手元を表示できなかったため、何もインストールされません。",
         "placeholder": "パッケージ名（バージョン指定も可。例：name>=1.0）"
       },

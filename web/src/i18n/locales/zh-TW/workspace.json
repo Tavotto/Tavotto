@@ -1505,8 +1505,8 @@
       "aiEditBroke": "AI 修改後執行失敗",
       "depsCancelled": "已停止安裝",
       "attention": "還有一件事需要處理",
-      "originConfirm_other": "有 {{count}} 個程式庫需要您確認套件名稱",
-      "originConfirmNamed_other": "執行前請確認 {{names}} 的套件名稱",
+      "originConfirm_other": "指令稿缺少 {{count}} 個函式庫，確認名稱後即可安裝",
+      "originConfirmNamed_other": "指令稿缺少 {{names}}，確認名稱後即可安裝",
       "originUnknown_other": "無法判斷 {{count}} 個程式庫的來源",
       "pythonChange": "正在切換至 Python {{version}}…",
       "pythonChangeDownload": "正在切換至 Python {{version}}（需下載約 {{size}} MB）…",
@@ -1561,7 +1561,7 @@
       "sendUs": "傳送問題報告",
       "revertAiEdit": "還原 AI 的修改",
       "cancelScan": "取消檢查",
-      "confirmOrigins": "確認套件",
+      "confirmOrigins": "核對名稱",
       "copyRun": "複製到該處並執行",
       "otherData": "使用其他資料",
       "grantCopy": "允許後複製",
@@ -1753,7 +1753,7 @@
       "noFigure": "已完成，未產生圖",
       "cancelled": "已停止",
       "attention": "需要處理",
-      "originConfirm": "待確認套件",
+      "originConfirm": "待確認名稱",
       "originUnknown": "來源不明"
     },
     "origin": {
@@ -1769,11 +1769,11 @@
         "alternatives": "有多個套件可提供此模組；系統會先安裝 {{distribution}}。若要改用其他套件，請切換至您自己的 Python 環境。"
       },
       "dialog": {
-        "heading": "確認套件",
-        "headingConfirm": "確認套件來源",
+        "heading": "核對安裝名稱",
+        "headingConfirm": "確認安裝",
         "names": "請確認下列每個程式庫應安裝的套件，或加以修改。",
         "nothing": "目前沒有需要確認的套件名稱。",
-        "confirmUnverified_other": "這 {{count}} 個套件由您指定，未經可信任的來源驗證；需經您確認後才會安裝。",
+        "confirmUnverified_other": "名稱由你填寫，{{product}} 未能核實，請確認無誤。",
         "noDisclosure": "無法顯示這些套件的來源，因此不會安裝任何項目。",
         "placeholder": "套件名稱，可加上版本，例如 name>=1.0"
       },
