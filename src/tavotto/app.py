@@ -102,6 +102,7 @@ from .engine import (
     buildchannel as engine_buildchannel,
     capabilities as engine_capabilities,
     changeplan as engine_changeplan,
+    chartprocess as engine_chartprocess,
     cli as engine_cli,
     cmykexport as engine_cmykexport,
     config as engine_config,
@@ -3931,6 +3932,7 @@ def _save_origin_pages(pages, original, left_out):
 
 
 @app.post("/api/assets/origin-copy")
+@engine_chartprocess.reuse_drawings()
 def api_origin_copy():
     """Verify every submitted panel against the same final native file, then publish one copy."""
     if not engine_config.origin_projects_enabled():
