@@ -1,4 +1,3 @@
-import { isEdited } from '@/lib/overrideCounts'
 import { fieldVisible } from './presentation/registry'
 import { useCallback, useEffect, useRef } from 'react'
 import { beginElementPreview, commitElementPreview } from '@/canvas/elementPreview'
@@ -7,7 +6,7 @@ import type { EditableField, ManifestElement } from '@/lib/api'
 import { pagePtLens } from '@/lib/stylePresets'
 import { canPreviewStyle } from '@/lib/svgStyle'
 import { msg, t, type UiMessage } from '@/i18n'
-import { readPanelOverride, setOverride } from '@/store/actions'
+import { isSharedValueEdited, readPanelOverride, setOverride } from '@/store/actions'
 import { useDocumentStore } from '@/store/documentStore'
 import { registerGesture } from '@/store/gestureCoordinator'
 import { markerFollows } from '@/lib/markerFollows'
@@ -184,7 +183,7 @@ export function useElementWriter(panel: PanelObject, element: ManifestElement): 
       !!rawField(prop) &&
       fieldVisible(role, prop, {
         read,
-        isOverridden: (p) => isEdited(panel, gid, p),
+        isOverridden: (p) => isSharedValueEdited(panel, gid, p),
         field: rawField,
       }),
     write,

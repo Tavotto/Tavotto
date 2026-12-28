@@ -2481,6 +2481,13 @@ export function readPanelOverride(panel: PanelObject, gid: string, prop: string)
   )
 }
 
+/** 这个量是不是用户改过，连同与它共用一个值的地址（共享坐标轴只在其中一格留记录） */
+export function isSharedValueEdited(panel: PanelObject, gid: string, prop: string): boolean {
+  if (!panel.sourceOverrides) return !!readPanelOverride(panel, gid, prop)
+  const manifest = structuralPanelManifest(useRenderStore.getState(), panel)
+  return sharedOverrideAddresses(manifest, [{ gid, prop }]).some((at) => isEdited(panel, at.gid, at.prop))
+}
+
 export function upsertOverrides(
   panel: PanelObject,
   patches: { gid: string; prop: string; value: unknown }[],

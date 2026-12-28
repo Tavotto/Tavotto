@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { chartSourceStyles } from '@/lib/chartApi'
 import { currentProjectId } from '@/lib/session'
-import { useDocumentStore } from '@/store/documentStore'
+import { applyDerivedUpdate, useDocumentStore } from '@/store/documentStore'
 import type { PanelObject, PanelOverride } from '@/types/document'
 
 /** 问过的请求与结果：同一张旧排版重新打开时直接用上次的回答，不再请求 */
@@ -12,7 +12,7 @@ export const BACKFILL_RETRY_MS = 30_000
 
 /**
  * 给没有 `sourceOverrides` 的旧 Origin 面板补来源样式。读的是面板引用的冻结输入（导入时那一份），
- * 拿不到就保持现状。由文件内容反推、不是用户的修改，走 `silent` 不进历史。
+ * 拿不到就保持现状。由文件内容反推、不是用户的修改：走 `applyDerivedUpdate`，不进历史，也不把排版标成「未保存」。
  */
 export function backfillSourceStyles(panel: PanelObject): void {
   const { chart, chartSource } = panel
@@ -25,12 +25,12 @@ export function backfillSourceStyles(panel: PanelObject): void {
   void styles.then(
     (overrides) => {
       if (!overrides || currentProjectId() !== pj) return
-      useDocumentStore.getState().silent((d) => {
-        const target = d.objects.find((o) => o.id === panel.id)
-        if (target?.type !== 'panel' || target.sourceOverrides ||
-          target.chartSource?.bytesSha256 !== chartSource.bytesSha256) return
-        target.sourceOverrides = structuredClone(overrides)
-      })
+      const { doc } = useDocumentStore.getState()
+      const target = doc.objects.find((o) => o.id === panel.id)
+      if (target?.type !== 'panel' || target.sourceOverrides ||
+        target.chartSource?.bytesSha256 !== chartSource.bytesSha256) return
+      const filled = { ...target, sourceOverrides: structuredClone(overrides) }
+      applyDerivedUpdate({ doc: { ...doc, objects: doc.objects.map((o) => (o === target ? filled : o)) } })
     },
     // 不记成「没有」，也不提示：过了间隔，下一次文档变动（或下次打开）再问
     () => {

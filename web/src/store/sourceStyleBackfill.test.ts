@@ -38,6 +38,24 @@ describe('旧 Origin 面板补来源样式', () => {
     expect(chartSourceStyles).toHaveBeenCalledTimes(1)
   })
 
+  it('补来源样式不是用户的编辑：保存状态、历史都不动', async () => {
+    await open(old('derived', { originProject: undefined }))
+    useDocumentStore.setState((s) => ({
+      saveState: 'saved', past: [],
+      doc: { ...s.doc, objects: [old('derived')] },
+    }))
+    const before = useDocumentStore.getState()
+    const saveState = before.saveState
+    backfillSourceStyles(panel())
+    await Promise.resolve()
+    await Promise.resolve()
+    const after = useDocumentStore.getState()
+    expect(panel().sourceOverrides).toEqual(SOURCE)
+    expect(after.derivedSeq).toBe(before.derivedSeq + 1)
+    expect(after.saveState).toBe(saveState)
+    expect(after.past).toHaveLength(0)
+  })
+
   it('拿不到就保持现状；非 Origin 面板不请求', async () => {
     vi.mocked(chartSourceStyles).mockResolvedValue(null)
     await open(old('two'))

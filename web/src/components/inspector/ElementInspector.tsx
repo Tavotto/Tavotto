@@ -59,6 +59,7 @@ import {
 import {
   applyTickSidePlan,
   resolveArtifactBackground,
+  isSharedValueEdited,
   readPanelOverride,
   clearOverride,
   clearOverrides,
@@ -1409,7 +1410,7 @@ function AxesRangeCard({
   const scale = AXES_SCALE_PROPS.map(fieldOf).filter((f): f is EditableField => !!f)
   const invert = AXES_INVERT_PROPS.filter((p) => !!fieldOf(p))
   const aspect = fieldOf('aspect')
-  const overridden = (p: string) => isEdited(panel, element.gid, p)
+  const overridden = (p: string) => isSharedValueEdited(panel, element.gid, p)
   const foldOpen = useInspectorPrefs((s) => s.foldOpen)
   const setFoldOpen = useInspectorPrefs((s) => s.setFoldOpen)
   useLocateReveal(
@@ -2386,8 +2387,8 @@ function FieldRow({
       : null
   const groupMode = !!barGroups && barGroups.length >= 2
   const overridden = groupMode
-    ? barGroups.flat().some((gid) => isEdited(panel, gid, 'facecolor'))
-    : ownedProps.some((prop) => isEdited(panel, element.gid, prop))
+    ? barGroups.flat().some((gid) => isSharedValueEdited(panel, gid, 'facecolor'))
+    : ownedProps.some((prop) => isSharedValueEdited(panel, element.gid, prop))
   /** 恢复到脚本：这个控件拥有的**全部** override 进同一次修改（一条历史、一次渲染） */
   const resettable = !(element.gid === 'figure' && field.prop === 'transparent' &&
     backgroundOriginal !== undefined && value === backgroundOriginal)
