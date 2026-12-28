@@ -15,6 +15,7 @@ L3 的「这次修改新引入的版式问题」只复用 `interference.detect` 
 
 from __future__ import annotations
 
+import hashlib
 import math
 import re
 
@@ -568,6 +569,22 @@ def data_unchanged(after: dict, before: dict, *, stage: str = "postcommit") -> l
     return out
 
 
+def _errorbar_identity(label: str) -> str:
+    """ADR 0083。与 worker 的 overrides.artist_identity 对拍，不在父进程引入 matplotlib。"""
+    return "l1:" + hashlib.sha256(label.encode("utf-8")).hexdigest()[:16]
+
+
+def _errorbar_index(man: dict) -> dict[tuple[str | None, str | None], list[dict]]:
+    """按分面与显式身份找容器。保留同名的全部命中，供调用方拒绝歧义。"""
+    index: dict[tuple[str | None, str | None], list[dict]] = {}
+    for el in man.get("elements") or []:
+        if not isinstance(el, dict) or el.get("role") != "errorbar":
+            continue
+        m = re.fullmatch(r"axes_(\d+)\.errorbar_\d+", str(el.get("gid")))
+        index.setdefault((m[1] if m else None, _identity_of(el)), []).append(el)
+    return index
+
+
 def data_matches_expected(
     man: dict, expected: list[dict], *, stage: str = "postcommit"
 ) -> list[CheckResult]:
@@ -577,21 +594,24 @@ def data_matches_expected(
     没量（over_budget / unavailable）→ unknown。
 
     可选的 `gid` 键：存在且非空时按 manifest 元素的 gid 精确匹配（label 只作检查 id），
-    用于 label 是展示文案、会撞车或缺失的图表元素；没有 gid 的旧项逐字走上面的 label 路径。"""
+    用于 label 是展示文案、会撞车或缺失的图表元素。模板的误差棒提供 errorbar_axes 和显式 label，
+    由容器的初始身份与坐标区共同认领。容器序号会随着柱组、空组等改变，不能拿它推断系列。"""
     out: list[CheckResult] = []
     elements = _elements(man)
+    n_expected = sum("errorbar_axes" in e for e in expected)
+    bars = _errorbar_index(man) if n_expected else {}
+    n_drawn = sum(map(len, bars.values()))
     for e in expected:
         label = e.get("label")
         gid = e.get("gid")
         key = label if label is not None else gid
-        base = {
-            "id": f"data.{key}",
-            "layer": "L2",
-            "stage": stage,
-            "role": "preserve",
-            "method": "data_fingerprint",
-        }
-        if isinstance(gid, str) and gid:
+        if "errorbar_axes" in e:
+            # 检查记录不再带入分组 / 分面单元格里的名字。
+            identity = _errorbar_identity(label)
+            key = f"errorbar.{e['errorbar_axes']}.{identity}"
+            # 同一条图元不能同时给两个期望作证。
+            hits = bars.pop((str(e["errorbar_axes"]), identity), [])
+        elif isinstance(gid, str) and gid:
             el = elements.get(gid)
             hits = [el] if el is not None and isinstance(el.get("data_fingerprint"), dict) else []
         elif label is None:
@@ -602,6 +622,13 @@ def data_matches_expected(
                 for el in elements.values()
                 if isinstance(el.get("data_fingerprint"), dict) and _label_of(el) == label
             ]
+        base = {
+            "id": f"data.{key}",
+            "layer": "L2",
+            "stage": stage,
+            "role": "preserve",
+            "method": "data_fingerprint",
+        }
         if len(hits) != 1:
             observed = {"matches": len(hits)}
             if isinstance(gid, str) and gid:
@@ -630,6 +657,20 @@ def data_matches_expected(
                 verdict=FAILED,
                 reason_code="data_mismatch",
                 observed={"shape": got.get("shape"), "expected_shape": want.get("shape")},
+            )
+        )
+    # 相同身份的重复容器在上面报不唯一。这里还要拦住多画出的另一组误差。
+    if n_drawn > n_expected:
+        out.append(
+            CheckResult(
+                id="data.errorbar.count",
+                layer="L2",
+                stage=stage,
+                role="preserve",
+                method="data_fingerprint",
+                verdict=FAILED,
+                reason_code="data_mismatch",
+                observed={"count": n_drawn, "expected_count": n_expected},
             )
         )
     return out
