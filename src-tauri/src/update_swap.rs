@@ -52,7 +52,7 @@ fn count_resume(work: &Path) -> bool {
 
 /// 接不下去时退回旧版，让应用照常打开，再由后台改下整包。主程序是最后换的：
 /// * 它还没换 → 把旧引擎目录放回去，旧版完整；
-/// * 它已换 → 引擎也早换好了，新版的文件是完整的，不用动。
+/// * 它已换 → 引擎也早换好了，只差两份许可文件，顺手换上，新版完整。
 ///
 /// 改名失败就留着 `swapping`，下次启动再来；绝不删 `old`——那可能是唯一一份能用的引擎。
 #[cfg(any(windows, test))]
@@ -72,6 +72,13 @@ fn roll_back(dir: &Path, work: &Path) -> std::io::Result<()> {
             std::fs::rename(&live, back.join("Tavotto"))?;
         }
         std::fs::rename(&old, &live)?;
+    } else if !shell_is_old {
+        for name in ["LICENSE.txt", "THIRD_PARTY_NOTICES.txt"] {
+            let from = work.join("new").join(name);
+            if from.exists() {
+                std::fs::rename(from, dir.join(name))?;
+            }
+        }
     }
     std::fs::rename(work.join("swapping"), work.join("failed"))
 }
@@ -222,7 +229,11 @@ mod tests {
             if step <= 3 {
                 std::fs::write(work.join("new").join(exe), "new shell").unwrap();
             }
+            std::fs::write(tmp.0.join("LICENSE.txt"), "old").unwrap();
+            std::fs::write(work.join("new").join("LICENSE.txt"), "new").unwrap();
             roll_back(&tmp.0, &work).unwrap();
+            let licence = std::fs::read_to_string(tmp.0.join("LICENSE.txt")).unwrap();
+            assert_eq!(licence, want, "停在第 {step} 步");
             let got = std::fs::read_to_string(live.join("engine.txt")).unwrap();
             assert_eq!(got, want, "停在第 {step} 步");
             assert_eq!(left_behind(&work), Left::Junk, "退回之后只剩清理");
