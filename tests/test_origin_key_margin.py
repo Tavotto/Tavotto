@@ -114,8 +114,8 @@ def test_an_attached_key_keeps_its_margin_inside_the_attached_corner():
         # A line or symbol row sits on the font's whole line.
         ("ErrorRectangle.opju", "Graph2", True, None),
         ("Tripartite.opju", "Graph1", True, None),
-        # Rectangles already fill their rows.
-        ("ColumnLine.opju", "Graph1", False, None),
+        # Names stand on the same line beside the smaller keys of mixed columns.
+        ("ColumnLine.opju", "Graph1", True, None),
         ("StackedBarMap.opju", "Graph1", True, None),
         # A sample beside a name is as high as the font's line, not the row.
         ("StackedColMultiP.opju", "Graph1", False, originchart._SAMPLE_INK),
@@ -207,12 +207,21 @@ def test_a_row_box_that_paints_nothing_takes_no_margin(name, page):
     assert saved["frame_outset"] == 0.125
 
 
+def test_names_beside_mixed_column_keys_stand_on_the_same_line_of_the_font():
+    legend, _ = _legend("ColumnLine.opju", "Graph1")
+    assert legend["row_offset"] == list(originchart._ROW_BOX_OFFSET)
+    # Their smaller sample has no rule of its own yet.
+    assert "sample_box" not in legend
+    saved, _ = _legend("ColumnLine.opju", "Graph1", native_mixed_rows=False, native_bare_keys=False)
+    assert "row_offset" not in saved and saved["frame_outset"] == 0.125
+
+
 @pytest.mark.parametrize("current", [True, False])
 @pytest.mark.parametrize(
     ("name", "page"), [("LogLog.opju", "Graph2"), ("ColumnLine.opju", "Graph1")]
 )
 def test_a_saved_bare_key_is_reread_the_way_it_was_saved(name, page, current):
-    options = {} if current else dict(native_bare_keys=False)
+    options = {} if current else dict(native_bare_keys=False, native_mixed_rows=False)
     result = originchart.import_page((FIXTURES / name).read_bytes(), ENGINE, page=page, **options)
     chart = next(part for part in result if isinstance(part, dict) and "model" in part)
     reread = originchart.import_page(
@@ -224,3 +233,16 @@ def test_a_saved_bare_key_is_reread_the_way_it_was_saved(name, page, current):
     again = next(part for part in reread if isinstance(part, dict) and "model" in part)
     assert again["binding"]["legend"] == chart["binding"]["legend"]
     assert reread[2] == result[2]
+
+
+def test_a_box_drawn_unscaled_is_its_saved_rectangle_over_the_scale():
+    legend, edits = _legend("Delaunay.opju", "Graph2")
+    font = next(
+        e["value"] for e in edits if e["gid"] == "axes_0.legend" and e["prop"] == "fontsize"
+    )
+    # Layer scale 1.4; one row of the record's own 13 pt is 1.117 em high.
+    top = legend["row_padding"]["painted"][1]
+    assert top == pytest.approx(legend["rect"][3] / 1.4 / font - originchart._LP_ROW_EM, abs=1e-4)
+    assert 0.15 < top < 0.25
+    saved, _ = _legend("Delaunay.opju", "Graph2", native_unscaled_box=False)
+    assert "row_padding" not in saved

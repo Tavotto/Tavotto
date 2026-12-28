@@ -191,6 +191,8 @@ def _key_margins(raw, record):
 # on Viewer exports, which fit a 1.33 em line (Segoe UI, inferred from the ratio);
 # the sample itself is drawn for Arial (1.149 em).
 _SAMPLE_INK = 1.149 / 1.33
+# The plot library makes a one-line row as high as "lp" (Arial).
+_LP_ROW_EM = 0.716 + 0.207
 # Origin centres a row on the font's whole line (Arial .905 up, .212 down). The plot
 # library centres it on the extent of "lp" (.716, .207): this far higher, in em.
 # Names also start a little further from their keys than the fitted gap puts them.
@@ -7919,12 +7921,14 @@ def _read_layer(
                 remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
             kinds = {s["id"]: s["kind"] for s in series}
             keys = {kinds.get(item.get("series")) for item in items}
-            # Columns sharing a layer with another plot type draw a smaller key,
-            # by a rule not read from the record: leave their rows as they were.
-            if "bar" not in keys or len(plot_types) == 1:
+            # Where a row's name stands follows from the font alone. Columns
+            # sharing a layer with another plot type draw a smaller key, by a
+            # rule not read from the record: leave their samples as they were.
+            mixed = "bar" in keys and len(plot_types) > 1
+            if not mixed or reader.native_mixed_rows:
                 legends[-1]["row_offset"] = list(_ROW_BOX_OFFSET)
-                if keys <= {"line", "scatter"} or keys == {"bar"}:
-                    legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
+            if not mixed and (keys <= {"line", "scatter"} or keys == {"bar"}):
+                legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
             if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
                 legends[-1]["frame_outset"] = 0.125
             if layout is not None:
@@ -7944,6 +7948,13 @@ def _read_layer(
             spacing["handletextpad"] = originlegend.SPACE_EM
             if layout is not None:
                 layout["legend"] = replace(layout["legend"], stale_scale=native_scale)
+            # The box is the saved rectangle over the scale it never took: one
+            # row is that high, so what exceeds a Matplotlib row goes above it.
+            if reader.native_unscaled_box and len(legends[-1]["entries"]) == 1:
+                top = legrect[3] / native_scale / size - _LP_ROW_EM
+                if top > 0:
+                    edges = [0, round(top, 4), 0, 0]
+                    legends[-1]["row_padding"] = dict(clear=edges, painted=list(edges))
             # Drawn unscaled, the text is the record's own size.
             if fields is not None and ("axes_0.legend", "fontsize") not in fields:
                 remember("axes_0.legend", "fontsize", legend_payload, 4, "legend_size")
@@ -8858,6 +8869,10 @@ def _fit_legend_box(legend, edits, measure_legends, frame, legend_box, gid):
     if stale or outgrown:
         # Only the saved top left corner still stands; the rows measure themselves.
         kept = {"loc_frac": [left / w, top / h + measured[3]]}
+        if stale and "row_padding" in legend:
+            # The unscaled box also has a width: the saved one over that scale.
+            spare = width / legend_box.stale_scale - measured[2] * w
+            kept["handletextpad"] = own["handletextpad"] + max(0.0, spare) / font
         if outgrown:
             kept["handletextpad"] = originlegend.SPACE_EM
         return [
