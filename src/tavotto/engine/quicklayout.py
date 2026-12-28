@@ -21,6 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
+from itertools import combinations
 
 from . import (
     interference,
@@ -214,6 +215,8 @@ class Shape:
     area: float
     height: float
     clashes: int
+    #: 原稿里等宽 / 等高、这一版里不再相等的子图对数
+    unequal: int = 0
 
 
 def _crossed_legends(manifest: dict) -> int:
@@ -231,23 +234,52 @@ def _crossed_legends(manifest: dict) -> int:
     return out
 
 
-def _shape(panels: list[Panel], out: dict) -> Shape:
-    """按落位后的实际渲染量最小的主绘图区与重叠数。同时把各图留在这一版结果上。"""
+#: 实测绘图区的宽或高差在这以内算相等（mm）
+SAME_PLOT_MM = 0.1
+
+
+def _plot_sizes(manifest: dict, scale: float = 1.0) -> dict[str, tuple[float, float]]:
+    width, height = manifest["size_mm"]
+    return {
+        a["gid"]: (a["bbox"][2] * width * scale, a["bbox"][3] * height * scale)
+        for a in _main_axes(manifest)
+    }
+
+
+def _equal_pairs(panel: Panel) -> list[tuple[str, str, int]]:
+    """原稿（不带任何覆盖）里等宽（0）或等高（1）的主绘图区对。"""
+    probe = replace(panel, patches=[])
+    _render(probe, [])
+    sizes = _plot_sizes(probe.manifest or {})
+    return [
+        (a, b, d)
+        for a, b in combinations(sorted(sizes), 2)
+        for d in (0, 1)
+        if abs(sizes[a][d] - sizes[b][d]) <= SAME_PLOT_MM
+    ]
+
+
+def _shape(panels: list[Panel], out: dict, equal: dict[str, list] | None = None) -> Shape:
+    """按落位后的实际渲染量最小的主绘图区、重叠数与没保住的等大子图。同时把各图留在这一版结果上。"""
     by_key = {e["key"]: e for e in out["panels"]}
-    sides, areas, clashes = [], [], 0
+    sides, areas, clashes, unequal = [], [], 0, 0
     for p in panels:
         if p.key not in by_key:
             continue
         _render(p, list(by_key[p.key]["patches"]))
         manifest = p.manifest or {}
-        width, height = manifest["size_mm"]
-        scale = by_key[p.key]["box"][2] / width
-        for axis in _main_axes(manifest):
-            w, h = axis["bbox"][2] * width * scale, axis["bbox"][3] * height * scale
+        sizes = _plot_sizes(manifest, by_key[p.key]["box"][2] / manifest["size_mm"][0])
+        for w, h in sizes.values():
             sides.append(min(w, h))
             areas.append(w * h)
+        unequal += sum(
+            a in sizes and b in sizes and abs(sizes[a][d] - sizes[b][d]) > SAME_PLOT_MM
+            for a, b, d in (equal or {}).get(p.key, ())
+        )
         clashes += len(_clashes(manifest)) + _crossed_legends(manifest)
-    return Shape(min(sides, default=0.0), min(areas, default=0.0), out["page"]["h"], clashes)
+    return Shape(
+        min(sides, default=0.0), min(areas, default=0.0), out["page"]["h"], clashes, unequal
+    )
 
 
 def worse(new: Shape, old: Shape) -> bool:
@@ -256,6 +288,9 @@ def worse(new: Shape, old: Shape) -> bool:
         return True
     if new.clashes < old.clashes:
         return False
+    # 原稿等大、旧结果保住了，新结果不许拉出大小
+    if new.unequal > old.unequal:
+        return True
     if new.side < GATE_KEEP * old.side or new.area < GATE_KEEP * old.area:
         return True
     return (
@@ -320,7 +355,8 @@ def guarded(
         return new
     try:
         old = solve(spare, BASELINE_CAPS)
-        old_shape = _shape(spare, old)
+        equal = {p.key: _equal_pairs(p) for p in spare_inputs}
+        old_shape = _shape(spare, old, equal)
     except QuickLayoutError:
         if new is None:
             raise error from None
@@ -330,7 +366,7 @@ def guarded(
     new_shape = None
     if old is not None and new is not None:
         try:
-            new_shape = _shape(panels, new)
+            new_shape = _shape(panels, new, equal)
         except QuickLayoutError as exc:
             reason = f"现行解法量取失败 {exc.code}"
     if new_shape is not None:
@@ -338,7 +374,7 @@ def guarded(
         # 连点两次不能挪动版面：上次用的是哪一版，没有多出重叠就还用它
         if rest_new != rest_old:
             keep_new = (
-                new_shape.clashes <= old_shape.clashes
+                new_shape.clashes <= old_shape.clashes and new_shape.unequal <= old_shape.unequal
                 if rest_new
                 else new_shape.clashes < old_shape.clashes
             )

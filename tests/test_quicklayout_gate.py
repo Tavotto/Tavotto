@@ -99,12 +99,33 @@ def test_a_current_result_that_cannot_be_measured_falls_back(monkeypatch):
     p, _ = panel()
     real = q._shape
 
-    def shape(panels, out):
+    def shape(panels, out, equal=None):
         if out["panels"][0]["patches"][0]["value"] == 0.4:
             raise q.QuickLayoutError("render_failed")
-        return real(panels, out)
+        return real(panels, out, equal)
 
     monkeypatch.setattr(q, "_shape", shape)
     out = q.guarded([p], solver(answer(0.4), answer(0.3)), NEW_CAPS)
     assert out["panels"][0]["patches"][0]["value"] == 0.3
     assert p.patches[0]["value"] == 0.3
+
+
+def test_plots_authored_equal_must_stay_equal():
+    """原稿两张子图等大、旧结果保住了，新结果拉成一大一小就不用它，即使最小的那张更大。"""
+
+    def render(patches):
+        sides = next((p["value"] for p in patches if p["prop"] == "side"), (0.3, 0.3))
+        return {
+            "manifest": {
+                "size_mm": [100.0, 100.0],
+                "elements": [
+                    dict(gid="figure", role="figure", bbox=[0, 0, 1, 1]),
+                    dict(gid="axes_0", role="axes", bbox=[0.05, 0.05, sides[0], sides[0]]),
+                    dict(gid="axes_1", role="axes", bbox=[0.55, 0.05, sides[1], sides[1]]),
+                ],
+            }
+        }
+
+    p = q.Panel(key="k", rel_id="a.pdf", base=[], box=[0.0, 0.0, 100.0, 100.0], render=render)
+    out = q.guarded([p], solver(answer((0.45, 0.35)), answer((0.3, 0.3))), NEW_CAPS)
+    assert out["panels"][0]["patches"][0]["value"] == (0.3, 0.3)
