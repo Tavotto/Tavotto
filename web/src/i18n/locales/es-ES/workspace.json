@@ -1051,6 +1051,7 @@
     "welcomeMore_many": "y {{count}} más",
     "welcomeMore_other": "y {{count}} más",
     "pendingFigure": "Aún no generada",
+    "welcomePendingAdd": "Añadir al lienzo (ejecuta {{script}})",
     "welcomePendingNote": "Las figuras seleccionadas se generan y se colocan en el lienzo al añadirlas.",
     "batchProgress_one": "Generando {{count}} figura…",
     "batchProgress_many": "Generando {{count}} figuras…",

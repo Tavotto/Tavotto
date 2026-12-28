@@ -1051,6 +1051,7 @@
     "welcomeMore_many": "e altre {{count}}",
     "welcomeMore_other": "e altre {{count}}",
     "pendingFigure": "Non ancora generata",
+    "welcomePendingAdd": "Aggiungi alla tela (esegue {{script}})",
     "welcomePendingNote": "Le figure selezionate vengono generate e collocate sulla tela quando le aggiungi.",
     "batchProgress_one": "Generazione di {{count}} figura…",
     "batchProgress_many": "Generazione di {{count}} figure…",

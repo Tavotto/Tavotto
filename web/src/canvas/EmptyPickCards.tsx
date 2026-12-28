@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils'
 import { pendingCount, welcomeItemKey, type WelcomeItem } from '@/lib/welcomeItems'
 import { addFigureToLayout } from '@/store/workspace'
 import { addWelcomeItems, openWelcomeSingle } from '@/store/welcomeActions'
-import type { BatchItem } from '@/store/batchPrepareStore'
+import { useBatchPrepareStore, type BatchItem } from '@/store/batchPrepareStore'
 
 /** 一张卡的宽（px）：要完整放下「PDF · 7.3 × 5.8 cm」 */
 export const CARD_W = 136
@@ -96,7 +96,7 @@ export function EmptyPickCards({ items, paperW, paperH }: { items: readonly Welc
               }}
             />
           ) : (
-            <PendingCard key={welcomeItemKey(it)} script={it.script} index={i} />
+            <PendingCard key={welcomeItemKey(it)} script={it.script} index={i} onAdd={() => addPendingScript(it)} />
           ),
         )}
       </div>}
@@ -125,9 +125,48 @@ export function EmptyPickCards({ items, paperW, paperH }: { items: readonly Welc
   )
 }
 
-/** 尚未生成的图：脚本图标 + 脚本名 + 「待生成」；只是清单里的一项，点它不运行任何东西（要运行用「全部添加到画布」或「选择要添加的图…」） */
-function PendingCard({ script, index, meta, width = CARD_W }: { script: string; index: number; meta?: string; width?: number }) {
+/**
+ * 单击一张脚本卡 = 只选了这一张的「全部添加到画布」：同一个 `addWelcomeItems`，运行许可、安全档位与要回答的事一样不少。
+ * 本批已经在跑时不再发起（连点两下只运行一次）。
+ */
+function addPendingScript(item: WelcomeItem): void {
+  if (useBatchPrepareStore.getState().active) return
+  addWelcomeItems([item])
+}
+
+/**
+ * 尚未生成的图：脚本图标 + 脚本名。给了 `onAdd`（欢迎状态）时与已有图的卡同样可点：点一下只把这一张交给
+ * 「全部添加到画布」的同一条路（`addWelcomeItems`，后台运行这个脚本）。不给（批量生成进度卡）只是状态展示。
+ */
+function PendingCard({
+  script,
+  index,
+  meta,
+  onAdd,
+  width = CARD_W,
+}: {
+  script: string
+  index: number
+  meta?: string
+  onAdd?: () => void
+  width?: number
+}) {
   const name = script.split('/').pop() ?? script
+  const body = (
+    <>
+      <CardPreview empty>
+        <FileCodeCorner size={ICON_SIZE.lg} className="text-ink-3" aria-hidden />
+      </CardPreview>
+      {/* 批量生成里的卡：状态直接落在名字右侧（卡片尺寸不变；元数据平时只进 title） */}
+      <CardMeta
+        name={name}
+        selected={false}
+        parts={[meta ?? pk('pendingFigure')]}
+        used={0}
+        marker={meta ? <span className="shrink-0 pr-1.5 text-xs text-ink-3" data-pending-status>{meta}</span> : undefined}
+      />
+    </>
+  )
   return (
     <div
       data-pick-slot
@@ -135,20 +174,20 @@ function PendingCard({ script, index, meta, width = CARD_W }: { script: string; 
       className="min-w-0 shrink-0 motion-safe:animate-rise-in"
       style={{ width, animationDelay: `${index * 70}ms`, animationFillMode: 'both' }}
     >
-      <Card appearance="raised" padding="none" className="overflow-hidden">
-        <div title={script}>
-          <CardPreview empty>
-            <FileCodeCorner size={ICON_SIZE.lg} className="text-ink-3" aria-hidden />
-          </CardPreview>
-          {/* 批量生成里的卡：状态直接落在名字右侧（卡片尺寸不变；元数据平时只进 title） */}
-          <CardMeta
-            name={name}
-            selected={false}
-            parts={[meta ?? pk('pendingFigure')]}
-            used={0}
-            marker={meta ? <span className="shrink-0 pr-1.5 text-xs text-ink-3" data-pending-status>{meta}</span> : undefined}
-          />
-        </div>
+      <Card appearance="raised" padding="none" interactive={!!onAdd} className="overflow-hidden">
+        {onAdd ? (
+          <button
+            type="button"
+            data-pick-script={script}
+            title={pk('welcomePendingAdd', { script })}
+            onClick={onAdd}
+            className="block w-full min-w-0 text-left outline-none"
+          >
+            {body}
+          </button>
+        ) : (
+          <div title={script}>{body}</div>
+        )}
       </Card>
     </div>
   )

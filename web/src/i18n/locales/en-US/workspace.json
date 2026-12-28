@@ -1023,6 +1023,7 @@
     "welcomeMore_one": "and {{count}} more",
     "welcomeMore_other": "and {{count}} more",
     "pendingFigure": "Generated when added",
+    "welcomePendingAdd": "Add to canvas (runs {{script}})",
     "welcomePendingNote": "Selected figures are generated and placed on the canvas when added.",
     "batchProgress_one": "Generating {{count}} figure…",
     "batchProgress_other": "Generating {{count}} figures…",

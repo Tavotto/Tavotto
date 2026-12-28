@@ -971,6 +971,7 @@
     "welcomeAddChosen": "加入所選項目",
     "welcomeMore_other": "及其他 {{count}} 張",
     "pendingFigure": "加入後自動產生",
+    "welcomePendingAdd": "加到畫布（將執行 {{script}}）",
     "welcomePendingNote": "所選圖將在加入後自動產生並放入畫布",
     "batchProgress_other": "正在產生 {{count}} 張圖…",
     "batchProgressDone_other": "已放入 {{done}} 張，還有 {{count}} 張正在產生…",

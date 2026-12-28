@@ -1051,6 +1051,7 @@
     "welcomeMore_many": "et {{count}} autres",
     "welcomeMore_other": "et {{count}} autres",
     "pendingFigure": "Pas encore générée",
+    "welcomePendingAdd": "Ajouter au canevas (exécute {{script}})",
     "welcomePendingNote": "Les figures sélectionnées sont générées et placées sur le canevas lors de leur ajout.",
     "batchProgress_one": "Génération de {{count}} figure…",
     "batchProgress_many": "Génération de {{count}} figures…",

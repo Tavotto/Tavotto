@@ -982,6 +982,7 @@
     "welcomeAddChosen": "添加所选图",
     "welcomeMore_other": "以及另外 {{count}} 张",
     "pendingFigure": "添加后自动生成",
+    "welcomePendingAdd": "单击将运行 {{script}} 并添加到画布",
     "welcomePendingNote": "所选图将在添加后自动生成并放入画布",
     "batchProgress_other": "正在生成 {{count}} 张图…",
     "batchProgressDone_other": "已放入 {{done}} 张，还有 {{count}} 张正在生成…",

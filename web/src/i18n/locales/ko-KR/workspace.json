@@ -971,6 +971,7 @@
     "welcomeAddChosen": "선택 항목 추가",
     "welcomeMore_other": "외 {{count}}개",
     "pendingFigure": "아직 생성되지 않음",
+    "welcomePendingAdd": "캔버스에 추가({{script}} 실행)",
     "welcomePendingNote": "선택한 그림은 추가하면 생성되어 캔버스에 배치됩니다.",
     "batchProgress_other": "그림 {{count}}개 생성 중…",
     "batchProgressDone_other": "{{done}}개 배치됨, {{count}}개 더 생성 중…",

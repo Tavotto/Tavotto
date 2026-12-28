@@ -11021,6 +11021,7 @@ export default interface Resources {
       "welcomeMore_other": "以及另外 {{count}} 张",
       "welcomeNote_other": "尚未生成的 {{count}} 张图将在后台绘制。",
       "welcomeOpen": "打开",
+      "welcomePendingAdd": "单击将运行 {{script}} 并添加到画布",
       "welcomePendingNote": "所选图将在添加后自动生成并放入画布",
       "welcomeTitle_other": "此文件夹包含 {{count}} 张图"
     },

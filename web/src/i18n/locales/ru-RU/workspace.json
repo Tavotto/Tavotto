@@ -1091,6 +1091,7 @@
     "welcomeMore_many": "и ещё {{count}}",
     "welcomeMore_other": "и ещё {{count}}",
     "pendingFigure": "Ещё не создан",
+    "welcomePendingAdd": "Добавить на холст (запустит {{script}})",
     "welcomePendingNote": "Выбранные рисунки при добавлении создаются и размещаются на холсте.",
     "batchProgress_one": "Создание {{count}} рисунка…",
     "batchProgress_few": "Создание {{count}} рисунков…",

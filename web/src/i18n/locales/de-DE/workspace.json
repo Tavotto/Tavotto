@@ -1011,6 +1011,7 @@
     "welcomeMore_one": "und {{count}} weitere",
     "welcomeMore_other": "und {{count}} weitere",
     "pendingFigure": "Noch nicht erzeugt",
+    "welcomePendingAdd": "Zur Leinwand hinzufügen (führt {{script}} aus)",
     "welcomePendingNote": "Ausgewählte Abbildungen werden beim Hinzufügen erzeugt und auf der Zeichenfläche platziert.",
     "batchProgress_one": "{{count}} Abbildung wird erzeugt …",
     "batchProgress_other": "{{count}} Abbildungen werden erzeugt …",
