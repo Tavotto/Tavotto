@@ -4060,6 +4060,8 @@ def _arrange_figure(
                 raise QuickLayoutError("not_converged", "flow_geometry")
         tiers = flow.tiers(a) if paired else None
         if tiers and sent_mode == "canvas" and not layoutflow.labels_match(tiers, canvas_xy):
+            if accepted is not None:
+                break
             raise QuickLayoutError("not_converged", "flow_numbering")
         bad = quicklayoutfig.check(
             a,
