@@ -1244,6 +1244,13 @@ def projection_widths(
     return out
 
 
+def tick_distances(p: Rect, q: Rect, i: int) -> tuple[float, float]:
+    """相邻文字的实际中心距，以及两端再留出 0.3 mm 读数间隙所需的中心距。"""
+    dist = abs(p[i] + p[i + 2] - q[i] - q[i + 2]) / 2
+    need = (p[i + 2] - p[i] + q[i + 2] - q[i]) / 2 + 0.3
+    return dist, need
+
+
 def tick_minimums(
     a: Analysis, manifest: dict, pairs, *, vertical: bool = False
 ) -> dict[str, float]:
@@ -1266,8 +1273,7 @@ def tick_minimums(
             continue
         p, q = bounds.get(left), bounds.get(right)
         if p and q:
-            dist = abs(p[i] + p[i + 2] - q[i] - q[i + 2]) / 2
-            need = (p[i + 2] - p[i] + q[i + 2] - q[i]) / 2 + 0.3
+            dist, need = tick_distances(p, q, i)
             if 0 < dist < need:
                 for gid in owners[g]:
                     if gid in lengths:
