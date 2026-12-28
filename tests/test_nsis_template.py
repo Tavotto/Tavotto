@@ -975,6 +975,8 @@ def test_a_full_install_or_uninstall_drops_an_unfinished_delta_update():
     drop = 'RMDir /r "$INSTDIR\\.tu"'
     assert full.index(drop) < full.index("File ")
     assert drop in _uninstall_code()
+    # 壳清暂存时先改成这个名字再慢慢删
+    assert 'RMDir /r "$INSTDIR\\.tu.old"' in _uninstall_code()
 
 
 def test_the_swap_never_touches_anything_but_the_engine_and_the_shell():

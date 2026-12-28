@@ -1216,6 +1216,7 @@ Section Uninstall
 
   ; TAVOTTO PATCH: 差异更新的暂存（ADR 0258）
   RMDir /r "$INSTDIR\.tu"
+  RMDir /r "$INSTDIR\.tu.old"
 
   ; Delete the app directory and its content from disk
   ; Copy main executable
