@@ -93,10 +93,34 @@ def scan(root: Path) -> dict[str, dict]:
     return dict(sorted(out.items()))
 
 
-def _zstd(*args: object) -> None:
-    r = subprocess.run(["zstd", "-q", "-f", *map(str, args)], capture_output=True)
-    if r.returncode:
-        raise RuntimeError(r.stderr.decode(errors="replace")[:300])
+def _zstd(work: Path, tag: str, flags: list[str], base: Path | None, src: Path, dst: Path) -> None:
+    """在 `work` 里跑一次 zstd。Windows 上的命令行版按本机代码页读参数，打不开中文路径：
+    名字不全是 ASCII 的文件先在 `work` 里换成 `tag` 开头的名字，`work` 自己用相对名。"""
+    made: list[Path] = []
+
+    def name(path: Path, role: str, *, read: bool = True) -> str:
+        if path.parent == work and path.name.isascii():
+            return path.name
+        if str(path.absolute()).isascii():
+            return str(path.absolute())
+        near = work / f"{tag}.{role}"
+        made.append(near)
+        if read:
+            shutil.copyfile(path, near)
+        return near.name
+
+    try:
+        args = [f"--patch-from={name(base, 'base')}"] if base else []
+        out = name(dst, "out", read=False)
+        cmd = ["zstd", "-q", "-f", *flags, *args, name(src, "in"), "-o", out]
+        r = subprocess.run(cmd, capture_output=True, cwd=work)
+        if r.returncode:
+            raise RuntimeError(r.stderr.decode(errors="replace")[:300])
+        if (work / out) != dst and not Path(out).is_absolute():
+            shutil.move(work / out, dst)
+    finally:
+        for p in made:
+            p.unlink(missing_ok=True)
 
 
 def plan(old: dict[str, dict], new: dict[str, dict]) -> dict[str, dict]:
@@ -145,8 +169,8 @@ def build(
 
         def one(item: tuple[str, dict]) -> None:
             k, e = item
-            base = [f"--patch-from={old / e['base']}"] if "base" in e else []
-            _zstd("-19", *base, new / k, "-o", work / e["blob"])
+            base = old / e["base"] if "base" in e else None
+            _zstd(work, e["blob"], ["-19"], base, new / k, work / e["blob"])
 
         # 大的先做，省得最后只剩一个大文件独占
         todo = sorted((i for i in files.items() if "blob" in i[1]), key=lambda i: -i[1]["size"])
@@ -200,8 +224,8 @@ def restore(old: Path, delta: Path, out: Path, jobs: int = 4) -> dict:
             if "copy" in e:
                 shutil.copyfile(old / _safe(e["copy"]), target)
             else:
-                base = [f"--patch-from={old / _safe(e['base'])}"] if "base" in e else []
-                _zstd("-d", "--long=31", *base, work / e["blob"], "-o", target)
+                base = old / _safe(e["base"]) if "base" in e else None
+                _zstd(work, e["blob"], ["-d", "--long=31"], base, work / e["blob"], target)
             if _sha(target) != e["sha256"]:
                 raise ValueError(f"还原出来的内容不对：{k}")
             os.chmod(target, e["mode"])
