@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import sys
 import argparse
 import csv
 import hashlib
 import json
 import os
 import shutil
+import sys
 import tempfile
 from collections import Counter
 from pathlib import Path
