@@ -61,6 +61,7 @@ from . import (
     datalink,
     figcapture,
     figureverify,
+    onlinecontent,
     pool,
     probe,
 )
@@ -348,6 +349,8 @@ class Session:
     prepared: PreparedRef | None = None
     #: 出备选实际读到的那份表拼出来的字样（`adf.names_of`）：Agent 入口的提交回包照它换名
     names: frozenset = frozenset()
+    #: 备选按线上内容的哪一版顺序排的（`ai_data_purpose.Resolved.order_rev`）；提交时记进任务结论
+    order_rev: int | None = None
 
     def item(self, item_id: str) -> Item | None:
         return self.items.get(item_id)
@@ -1889,7 +1892,14 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
     res = _with_asked_error(res, ans)
     # 看图目的：只重排（纯排列，不新增 / 不复活备选）；没点 `answers.purpose` 时是恒等，只多响应里的 `purpose` 一项
     # 没点时看那句话里有没有明说（目前只认「看分布」，`said_purpose`）；明说的与点选同一档
-    purpose = purpose_mod.resolve(res.items, ans.get("purpose") or purpose_mod.said_purpose(hint))
+    # 排前面的是哪几种画法可以来自线上内容（ADR 0257）；能动什么由 `usable_order` 把关
+    online = onlinecontent.recommend_order()
+    order = purpose_mod.usable_order(online[1]) if online else purpose_mod.BUILTIN_ORDER
+    purpose = purpose_mod.resolve(
+        res.items, ans.get("purpose") or purpose_mod.said_purpose(hint), order
+    )
+    if online and purpose.source == "user":
+        purpose = replace(purpose, order_rev=online[0])
     res = replace(res, items=purpose.items)
     # 话里明说热图 / 矩阵：热图排第一（ADR 0178 修订 2026-12-15），由那句话推出的看图目的不再把它挤下去（Codex #2963）；
     # 用户在界面上点选的目的更晚、更明确，仍按点选的排
@@ -1914,7 +1924,7 @@ def _as_asked(res: recipe_mod.Candidates, ans: dict, hint: str, profile, values)
         if purpose.source == "user" and looked["matched"]:
             # 给了参考图之后又点了看图目的（前端加图时会去掉旧的目的）：目的更晚，按它排；第一张因此换了就不再说「按参考图画」
             first = res.items[0]
-            res = replace(res, items=purpose_mod.reorder(res.items, purpose.code))
+            res = replace(res, items=purpose_mod.reorder(res.items, purpose.code, order))
             if res.items[0] is not first:
                 looked = {**looked, "matched": False, "unmet": ["chart"]}
     return res, purpose, looked
@@ -3067,6 +3077,7 @@ def _propose(
         root=Path(root),
         lazy=auto,
         large=values.large is not None,
+        order_rev=purpose.order_rev if purpose is not None else None,
         style=style,
         prepared=(
             PreparedRef(

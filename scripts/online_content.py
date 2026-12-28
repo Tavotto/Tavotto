@@ -3,7 +3,8 @@
     python scripts/online_content.py check
     python scripts/online_content.py sign --key <私钥文件> --key-id prod-1 --out content.signed.json
 
-内容源是 `services/online_content/content.json`。改内容 = 改它并把 `rev` 加一。签完用应用自己的
+内容源是 `services/online_content/content.json`。改内容 = 改它并把 `rev` 加一；动了 `recommend.order` 要先过推荐考卷
+（`pytest tests/test_ai_data_purpose.py`，它会按待上线的顺序再考一遍）。签完用应用自己的
 `onlinecontent.parse` 重新验一遍才落盘：公钥对不上、内容不合格都不产出文件。
 """
 
