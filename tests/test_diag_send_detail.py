@@ -2552,6 +2552,8 @@ class TestProbeDirectoryCleanup:
         real = shutil.rmtree
 
         def flaky(path, *a, **k):
+            if path != d:  # 别的线程也在删自己的目录（项目副本的后台清理）
+                return real(path, *a, **k)
             calls["n"] += 1
             if calls["n"] < 3:
                 raise PermissionError("busy")  # Windows：杀软 / 索引器短暂占着

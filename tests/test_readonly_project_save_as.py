@@ -437,6 +437,7 @@ def _run(root: Path, action: str):
 
 @_no_chmod
 @needs_worker
+@pytest.mark.no_project_copy
 def test_script_writing_into_a_read_only_folder_gets_the_stable_code(safe_project):
     out = safe_project / "out"
     out.mkdir()
@@ -502,6 +503,7 @@ def test_reading_an_input_inside_an_untraversable_folder_is_not_an_output_failur
 
 @_no_chmod
 @needs_worker
+@pytest.mark.no_project_copy
 def test_write_intent_is_captured_for_os_open_flags_too(safe_project):
     out = safe_project / "out"
     out.mkdir()
@@ -539,6 +541,7 @@ def test_eacces_needs_a_recorded_write_attempt_for_that_exact_path(tmp_path):
 
 @_no_chmod
 @needs_worker
+@pytest.mark.no_project_copy
 def test_chdir_into_a_read_only_folder_and_back_is_still_an_output_failure(safe_project):
     """脚本临时 chdir 进只读目录写、异常展开时 chdir 回来：相对文件名在分类时会指到可写目录。
     绝对路径要在写发生那一刻记下（py3.10 没有 contextlib.chdir，手写 try/finally）。"""

@@ -18,6 +18,7 @@ import ntpath
 import os
 import posixpath
 import subprocess
+import threading
 from pathlib import Path
 
 import pytest
@@ -679,9 +680,11 @@ def _forbid_following_all(monkeypatch, root: Path, touched: list[str]) -> None:
 def _record_lstat(monkeypatch) -> list[str]:
     seen: list[str] = []
     real = os.lstat
+    me = threading.get_ident()  # 只记本线程的：项目副本的后台清理也会 lstat
 
     def spy(path, *a, **k):
-        seen.append(os.fspath(path))
+        if threading.get_ident() == me:
+            seen.append(os.fspath(path))
         return real(path, *a, **k)
 
     monkeypatch.setattr(os, "lstat", spy)

@@ -804,6 +804,8 @@ def test_preview_retries_only_the_blocked_part_before_switching(tmp_path, monkey
     moves = []
 
     def blocked_once(src, dst):
+        if tmp_path.name not in Path(dst).parts:  # 别的线程也在替换自己的文件
+            return replace(src, dst)
         name = Path(dst).name
         moves.append(name)
         if name == f"fig{suffix}" and moves.count(name) == 1:
