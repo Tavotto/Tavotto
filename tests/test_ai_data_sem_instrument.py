@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import time
+
 import pytest
 
 from tavotto.engine import ai_data_figure as adf, ai_data_propose as P, ai_data_recipe as R
@@ -121,19 +123,6 @@ def test_a_category_table_keeps_the_choice_too(project):
     assert recipes(out)[out["items"].index(alt)].err == "SEM thickness"
 
 
-@pytest.mark.parametrize(
-    "hint, want",
-    [
-        ("with error bars", True),
-        ("误差线用标准误", True),
-        ("不要误差线", False),
-        ("SEM depth", False),
-    ],
-)
-def test_said_sem_error(hint, want):
-    assert R.said_sem_error(hint) is want
-
-
 def timed(figs, header, *columns):
     rows = [["Time (h)", *header]] + [[i, *cells] for i, cells in enumerate(zip(*columns))]
     put(figs, "data/table.csv", rows)
@@ -231,6 +220,10 @@ def test_chinese_means_with_the_mean_word_on_both_sides_keep_their_error(project
 @pytest.mark.parametrize(
     "hint, want",
     [
+        ("with error bars", True),
+        ("误差线用标准误", True),
+        ("不要误差线", False),
+        ("SEM depth", False),
         ("看看测量误差", False),
         ("评估误差", False),
         ("不同时间的膜厚，带误差棒", True),
@@ -255,10 +248,42 @@ def test_chinese_means_with_the_mean_word_on_both_sides_keep_their_error(project
         ("别加任何误差线", False),
         ("without any error bars", False),
         ("no legend or error bars", False),
+        ("不是标准误", False),
+        ("并非标准误", False),
+        ("是测量值而不是标准误", False),
+        ("它不是误差棒", False),
+        ("not a standard error", False),
+        ("it isn't an error bar", False),
+        ("误差棒就不必了", False),
+        ("不想要误差棒", False),
+        ("不用画什么误差棒", False),
+        ("误差棒去除", False),
+        ("隐藏误差棒", False),
+        ("关掉误差棒", False),
+        ("turn off error bars", False),
+        ("leave out error bars", False),
+        ("exclude error bars", False),
+        ("skip the error bars", False),
+        ("disable error bars", False),
+        ("error bars off", False),
+        ("按组别加误差棒", True),
+        ("不能没有误差棒", False),
+        ("no need to remove error bars", False),
+        ("do not omit error bars", False),
     ],
 )
-def test_said_sem_error_needs_a_clear_phrase(hint, want):
+def test_said_sem_error(hint, want):
     assert R.said_sem_error(hint) is want
+
+
+@pytest.mark.parametrize(
+    "unit", ["加上", "画出", "给它", "在图上", "在上", "什么 ", "add ", "不要", "  ", "别", "no "]
+)
+def test_said_sem_error_stays_fast_on_long_input(unit):
+    for lead in ("不要", "不是", "no ", "误差棒"):
+        started = time.perf_counter()
+        R.said_sem_error(lead + unit * 4000 + "x 误差棒")
+        assert time.perf_counter() - started < 2, (lead, unit)
 
 
 def test_error_bars_from_words_can_be_switched_back(project):
