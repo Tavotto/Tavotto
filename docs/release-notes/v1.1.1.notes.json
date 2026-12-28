@@ -300,6 +300,32 @@
       }
     },
     {
+      "id": "quick-layout-canvas-order",
+      "level": "fix",
+      "area": "pro",
+      "title": {
+        "en": "Auto layout keeps figures in the order you placed them",
+        "zh-CN": "一键排版保持您摆放的先后顺序"
+      },
+      "body": {
+        "en": "When figures in a row differed in height or were a few millimetres out of line, auto layout could swap them, so the figure on the left was no longer labelled a. Figures now keep the order you see on the canvas, from left to right and top to bottom.",
+        "zh-CN": "同一排的图高矮不同，或上下错开几毫米时，一键排版可能会调换它们的位置，左边的图不再是 a。现在会按画布上看到的顺序排列：从左到右，从上到下。"
+      }
+    },
+    {
+      "id": "quick-layout-first-click-pdf",
+      "level": "fix",
+      "area": "pro",
+      "title": {
+        "en": "Auto layout works on the first click right after opening a PDF figure",
+        "zh-CN": "刚打开 PDF 图就一键排版，第一次点击即可完成"
+      },
+      "body": {
+        "en": "If you clicked auto layout just after opening a script-drawn PDF figure for editing, the first click could do nothing and report that the figure had changed. The layout now waits for the figure to finish loading and is applied on the first click.",
+        "zh-CN": "刚打开由脚本绘制的 PDF 图进行编辑，随即点击一键排版时，第一次点击可能没有效果，并提示图已改动。现在会等图准备好后再排版，点击一次即可完成。"
+      }
+    },
+    {
       "id": "r-write-styles-multibyte",
       "level": "fix",
       "area": "r",
