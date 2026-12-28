@@ -36,6 +36,108 @@ def test_slightly_crooked_rows_are_still_meant_to_line_up():
     assert set(qf.column_classes(_analysis(SLOPPY)).values()) == {0}
 
 
+GRID = [[15, 10, 80, 50], [100, 10, 165, 50], [15, 60, 80, 100], [100, 60, 165, 100]]
+
+
+def _opposed(a, grades=(1, 5, 4, 2), widths=(75,) * 4):
+    scores = {f"axes_{i}": level for i, level in enumerate(grades)}
+    sizes = {f"axes_{i}": [w, 45] for i, w in enumerate(widths)}
+    return qf.opposing_columns(a, sizes, scores)
+
+
+def test_independent_diagonal_splits_stay_attached_to_the_same_data():
+    a = _analysis(GRID)
+    expected = {"axes_0": 1, "axes_1": 1, "axes_2": 0, "axes_3": 0}
+    assert _opposed(a) == expected
+    a.mains.reverse()
+    assert _opposed(a) == expected
+    a = _analysis([GRID[2], GRID[3], GRID[0], GRID[1]])
+    assert _opposed(a) == expected
+    assert _opposed(a, (5, 1, 1, 5)) == {k: 1 - v for k, v in expected.items()}
+    assert _opposed(_analysis(MOSAIC), (5, 1, 1, 5)) == {k: 1 - v for k, v in expected.items()}
+
+
+def test_no_automatic_split_of_authored_or_incomplete_comparisons():
+    a = _analysis(GRID)
+    for grades in ((), (1, 5, 5), (3, 4, 4, 3), (1, 5, 1, 5), (5, 5, 4, 1)):
+        assert _opposed(a, grades) is None
+    for widths in ((75, 75), (74, 20, 74, 20), (82, 68, 68, 82)):
+        assert _opposed(a, widths=widths) is None
+    assert _opposed(_analysis(GRID[:3])) is None
+    for attr in ("equal", "projected", "twins", "row_peers"):
+        a = _analysis(GRID)
+        setattr(a.mains[1], attr, True)
+        assert _opposed(a) is None
+    for attr in ("shared", "obstacles", "colorbars", "insets", "locked"):
+        a = _analysis(GRID)
+        setattr(a, attr, True)
+        assert _opposed(a) is None
+    a = _analysis(GRID)
+    a.group_of["axes_3"] = "axes_2"
+    assert _opposed(a) is None
+
+
+def test_diagonal_alignment_keeps_outside_edges_and_rejects_a_reversed_focus():
+    a = _analysis([[15, 10, 89, 50], [108, 10, 165, 50], [15, 60, 72, 100], [91, 60, 165, 100]])
+    kw = dict(gap=1.5, padding=2.0, classes=_opposed(a, (5, 1, 1, 5)), opposed=True)
+    assert qf.check(a, **kw) == []
+    # 强弱方向都对，但两列的分隔带已消失。原稿自己给定的分栏则不受此限。
+    assert "row_focus" in [issue["metric"] for issue in qf.check(_analysis(MOSAIC), **kw)]
+    assert qf.check(_analysis(MOSAIC), **(kw | {"opposed": False})) == []
+    a.mains[-1].plot[2] -= 1
+    assert "align_right" in [issue["metric"] for issue in qf.check(a, **kw)]
+    kw.update(classes=_opposed(a))
+    assert "row_focus" in [issue["metric"] for issue in qf.check(a, **kw)]
+    assert qf.check(_analysis(GRID), **kw) == []
+
+
+def _matplotlib_boxes(rects, scale=1):
+    return {"figure": [0, 0, 180 * scale, 120 * scale]} | {
+        f"axes_{i}": [
+            x * scale,
+            (120 - bottom) * scale,
+            (right - x) * scale,
+            (bottom - y) * scale,
+        ]
+        for i, (x, y, right, bottom) in enumerate(rects)
+    }
+
+
+def test_equal_aspect_repeat_does_not_merge_originally_distinct_columns():
+    a = _analysis(SLOPPY)
+    a.mains[0].equal = True
+    # 第一行等比例轴用满高度后，相邻边界恰巧接近第二行。再排不能凭此改变组别。
+    before = [(m.gid, tuple(m.plot)) for m in a.mains]
+    for k in (0.25, 1, 3):
+        sources = _matplotlib_boxes(MOSAIC, k)
+        classes = qf.column_classes(a, sources)
+        assert classes == qf.column_classes(_analysis(MOSAIC))
+        assert [e["col_class"] for e in qf.solver_input(a, _refs(a), 0, classes)] == [0, 0, 1, 1]
+    assert [(m.gid, tuple(m.plot)) for m in a.mains] == before
+
+
+def test_column_history_requires_a_complete_matching_grid():
+    a = _analysis(SLOPPY)
+    sources = _matplotlib_boxes(MOSAIC)
+    # 普通轴按眼前的摆放。少原值、原图顺序已变或用户移动过一格均不倒回去。
+    assert qf.column_classes(a, sources) == qf.column_classes(a)
+    a.mains[0].equal = True
+    for missing in sources:
+        incomplete = {k: v for k, v in sources.items() if k != missing}
+        assert qf.column_classes(a, incomplete) == qf.column_classes(a)
+    moved = dict(sources)
+    moved["axes_2"], moved["axes_3"] = moved["axes_3"], moved["axes_2"]
+    assert qf.column_classes(a, moved) == qf.column_classes(a)
+    swapped = _matplotlib_boxes(MOSAIC[2:] + MOSAIC[:2])
+    assert qf.column_classes(a, swapped) == qf.column_classes(a)
+
+
+def test_do_not_use_history_to_force_an_authored_split_together():
+    a = _analysis(MOSAIC)
+    a.mains[0].equal = True
+    assert qf.column_classes(a, _matplotlib_boxes(SLOPPY)) == qf.column_classes(a)
+
+
 def test_check_compares_columns_only_inside_a_class():
     a = _analysis(MOSAIC)
     kw = {"gap": 1.5, "padding": 2.0}
@@ -74,9 +176,6 @@ def test_downscale_stops_at_body_text_size_and_leaves_normal_figures_alone():
 # ---------------------------------------------------------------------------
 # 整图共用的标题、序号对齐、加重的重叠、避让固定的东西（2026-12-26 复核补的）
 # ---------------------------------------------------------------------------
-GRID = [[15, 10, 80, 50], [100, 10, 165, 50], [15, 60, 80, 100], [100, 60, 165, 100]]
-
-
 def _mains():
     return _analysis(GRID).mains
 

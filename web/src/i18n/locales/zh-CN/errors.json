@@ -36,6 +36,7 @@
   },
   "originRefusal": {
     "automaticBins": "直方图使用了自动分箱，暂时无法打开。在 Origin 中指定箱宽并保存后，可再次尝试。",
+    "automaticBinsLayer": "直方图使用了自动分箱。在 Origin 中指定箱宽并保存后，可再次尝试。",
     "resettable": "这份 Origin 工程暂时无法打开。在 Origin 中将{{items}}恢复为默认后，可再次尝试。",
     "pair": "{{first}}、{{second}}",
     "remedy": "在 Origin 中将{{items}}恢复为默认后，可再次尝试。"
@@ -477,6 +478,7 @@
     "origin_copy_page_failed": "图页 {{page}} 未能保存。",
     "origin_copy_document_changed": "排版刚有改动，请再保存一次。",
     "origin_copy_shared_conflict": "两张图对同一工程数据做了不同修改，请统一后再保存。",
+    "origin_copy_page_failed_render": "图页 {{page}} 无法渲染，请重试后再保存。",
     "origin_copy_page_unready": "图页 {{page}} 还在绘制，请稍后再保存。",
     "origin_copy_layer_scope": "此项修改涉及其他图层，请切至整页后再保存。",
     "origin_layer_required": "请选择 {{page}} 中可编辑的图层。",

@@ -10,10 +10,13 @@ from pathlib import Path
 import pytest
 
 from support.origin_http import (
+    assert_saved_or_listed,
     import_origin_page,
+    noted_origin_copy,
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
+    untouched_origin_copy,
     worksheet_tsv,
 )
 from tavotto import app as m
@@ -98,7 +101,7 @@ def test_iris_worksheet_captions_survive_data_edits_and_older_project_saves(proj
         rejected = post_origin_copy(
             client, asset["id"], panel, chart=changed, patches=panel["overrides"], render=hot
         )
-        assert rejected.status_code == 409, rejected.get_json()
+        noted_origin_copy(rejected, ("Book2_I", "label", "mismatch"))
         assert set(m.project_export_dir().glob("*.opju")) == exports
     assert (root / "old-iris.svg").read_bytes() == original_asset
 
@@ -351,7 +354,7 @@ def test_iris_missing_rows_use_one_artist_per_curve_and_preserve_native_cells(pr
     rejected = post_origin_copy(
         client, file, panel, chart=stripped, patches=panel["overrides"], render=hot
     )
-    assert rejected.status_code == 409
+    untouched_origin_copy(rejected, raw)
     original = panel["chart"]["model"]["dataset"]["columns"]
     binding = panel["chart"]["binding"]
     edits = {
@@ -1297,7 +1300,7 @@ def test_report_box_outliers_are_drawn_hollow_and_written_back(project):
     counts = [len(chartmodel.series_coordinates(s, values)[0]) for s in outliers(panel["chart"])]
     assert len(counts) == 5 and counts[0] == counts[1] == 0 and min(counts[2:]) > 0
 
-    hot = _render(client, panel["chart"], panel["overrides"], file=asset)
+    base = hot = _render(client, panel["chart"], panel["overrides"], file=asset)
     ring = _values(_element(hot, "axes_0.lines_6"))
     assert (ring["marker"], ring["markerfacecolor"], ring["markeredgecolor"]) == (
         "o",
@@ -1309,8 +1312,32 @@ def test_report_box_outliers_are_drawn_hollow_and_written_back(project):
     edits = [*panel["overrides"], dict(gid="axes_0.lines_6", prop="markersize", value=9)]
     hot = _render(client, panel["chart"], edits, file=asset)
     reply = post_origin_copy(client, asset, panel, chart=panel["chart"], patches=edits, render=hot)
-    assert reply.status_code == 409, reply.get_json()
-    assert "markersize" in reply.get_json()["params"]["detail"]
+    assert reply.status_code == 201, reply.get_json()
+    result = reply.get_json()
+    # One size is shared by every outlier and mean marker of the report, so the one
+    # edit moves ten markers: the refused one and nine that only follow it.
+    others = (7, 14, 15, 22, 23, 30, 31, 38, 39)
+    refused = sorted(
+        [("axes_0.lines_6", "markersize", "unsupported")]
+        + [(f"axes_0.lines_{n}", "markersize", "follows") for n in others]
+    )
+    listed = sorted((e["gid"], e["prop"], e["reason"]) for e in result["not_saved"])
+    assert listed == refused
+    assert result["nothing_written"] is True
+    assert read_origin_copy(result) == raw
+
+    # Another change on the same page is still written beside the refused size.
+    title = dict(gid="axes_0.xlabel", prop="color", value="#985691")
+    both = [*edits, title]
+    hot = _render(client, panel["chart"], both, file=asset)
+    reply = post_origin_copy(client, asset, panel, chart=panel["chart"], patches=both, render=hot)
+    assert reply.status_code == 201, reply.get_json()
+    result = reply.get_json()
+    assert "nothing_written" not in result
+    copy, opened = import_origin_page(client, "Title.opju", read_origin_copy(result))
+    cold = _render(client, opened["chart"], opened["overrides"], file=copy)
+    assert assert_saved_or_listed(hot, base, cold, result["not_saved"]) == refused
+    assert _values(_element(cold, "axes_0.xlabel"))["color"] == "#985691"
 
     # The outlier takes its group's color, which the box, whiskers and mean share.
     edits = [*panel["overrides"], dict(gid="axes_0.lines_6", prop="color", value="#FF0000")]

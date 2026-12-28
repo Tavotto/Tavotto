@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "Le script s’est exécuté sans tracer de graphique ggplot. Enregistrez le graphique dans une variable, par exemple p <- ggplot(...), puis réessayez.",
     "reserved_name": "Ce nom est réservé par {{product}}. Choisissez-en un autre.",
     "figure_snapshot_invalid": "La source de modification de cette figure n’est pas valide ; elle n’a donc pas été enregistrée.",
-    "schema_too_new": "Cette mise en page utilise des fonctionnalités d’une version plus récente de {{product}}. Mettez à jour l’application, puis rouvrez-la."
+    "schema_too_new": "Cette mise en page utilise des fonctionnalités d’une version plus récente de {{product}}. Mettez à jour l’application, puis rouvrez-la.",
+    "origin_copy_page_failed_render": "Impossible d’effectuer le rendu de la page graphique {{page}}. Réessayez, puis enregistrez à nouveau."
   },
   "engine": {
     "apply": "Appliquer",

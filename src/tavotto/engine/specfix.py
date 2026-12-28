@@ -333,6 +333,11 @@ def _font_bounds(entry: dict, profile: dict) -> tuple[float, float | None]:
     return lo, hi
 
 
+def axis_font_bounds(profile: dict) -> tuple[float, float | None]:
+    """页面上的刻度、轴标题共用正文上下限。图例的独立限制不用于坐标轴。"""
+    return _font_bounds({"role": "ticks", "prop": "fontsize"}, profile)
+
+
 def _plan_fonts(
     manifest: dict, profile: dict, scale: float, targets: dict[str, list[str]]
 ) -> list[dict]:
