@@ -29,6 +29,7 @@ import json
 import logging
 import math
 import os
+import re
 import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -544,6 +545,58 @@ def set_bins(doc_path, series_id, step, doc_out) -> dict:
     return _answer(action)
 
 
+# 只说来源版面把部件放在哪里、不说部件长什么样的字段
+_LAYOUT = {"position", "loc_anchor"}
+
+
+def _looks(document: dict) -> dict:
+    """{(部件, 字段): (对象, 值)}：画面上除版面以外的一切。
+
+    页面文字按它是什么（标题、副标题、图注）认；清空的与没有是一回事。
+    """
+    ids = [t["id"] for t in document["chart"]["model"].get("texts", [])]
+    found = {}
+    for gid, fields in values(document).items():
+        part = gid
+        if at := re.fullmatch(r"fig\.texts_(\d+)", gid):
+            if fields.get("text") == "":
+                continue
+            part = "text:" + ids[int(at[1])]
+        unlined = fields.get("linewidth") == 0 or fields.get("edgecolor") == "none"
+        for name, value in fields.items():
+            if unlined and name in ("edgecolor", "linewidth"):
+                continue  # 没有描边时，两项里另一项写什么都一样
+            if name not in _LAYOUT:  # 美元号写成 ``\\$`` 显示的仍是美元号
+                found[part, name] = (gid, _shown(value) if isinstance(value, str) else value)
+    return found
+
+
+def _check_copy(document: dict, adapter, copied: Path, home: str) -> list[dict]:
+    """副本要能重新打开，画出来和预览一致；返回值是写成了但要让用户知道的事。
+
+    样式逐项相同；来源自己重排版面（标题变大、变成两行，绘图区让出地方）只说明、不拒绝。
+    """
+    try:
+        parts = adapter.open_source(copied, engine_identity(), home)
+    except Exception as exc:
+        if code := getattr(exc, "reason_code", ""):
+            refused = ChartDocError("副本打不开", "r_copy_not_reopenable", why=code)
+            raise refused from exc
+        raise
+    again = new_document(document["source"]["kind"], copied, parts)
+    want, got = _looks(document), _looks(again)
+    differing = [
+        dict(object=(want.get(key) or got[key])[0], prop=key[1])
+        for key in sorted(set(want) | set(got))
+        if key not in want or key not in got or not _same(got[key][1], want[key][1], key[1])
+    ]
+    if differing:
+        raise ChartDocError("副本和预览不一致", "r_copy_differs", fields=differing)
+    mine, theirs = (_draw(d, effective_overrides(d))[0] for d in (document, again))
+    moved = adapter.picture_differs(theirs, mine)
+    return [dict(code="r_layout_reflowed", params={})] if moved else []
+
+
 def write_copy(doc_path, out_path) -> dict:
     """写原生副本：原件没变、每条记录都可写才动笔；任何一步失败都不留下 ``out_path``。"""
     records: list[dict] = []
@@ -567,7 +620,10 @@ def write_copy(doc_path, out_path) -> dict:
             staged = Path(folder) / out.name
             with _adapting("chart_write_failed"):
                 try:
-                    notices = adapter.write(document, records, staged) or []
+                    adapter.write(document, records, staged)
+                    if source["kind"] == "r-script":
+                        home = str(Path(source["path"]).parent)
+                        notices = _check_copy(document, adapter, staged, home)
                 except ValueError as refused:
                     _say_which(records, refused)
                     raise

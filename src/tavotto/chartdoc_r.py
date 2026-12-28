@@ -1585,70 +1585,13 @@ def _literal(value) -> str:
     return "NULL" if value is None else json.dumps(value, ensure_ascii=False)
 
 
-# Fields that say where R's own layout put a part, not what the part looks like.
-_LAYOUT = {"position", "loc_anchor"}
+def picture_differs(one: bytes, other: bytes) -> bool:
+    """Whether two drawings paint other marks, or in another order."""
+    return bool(_compare(display(one.decode("utf-8")), display(other.decode("utf-8"))))
 
 
-def _looks(document: dict) -> dict:
-    """{(part, field): (object, value)} of everything a drawing shows but its layout.
-
-    Page texts are told apart by what they are (title, subtitle, caption), and an
-    empty one is the same as none.
-    """
-    from tavotto import chartdoc
-
-    ids = [t["id"] for t in document["chart"]["model"].get("texts", [])]
-    found = {}
-    for gid, fields in chartdoc.values(document).items():
-        part = gid
-        if at := _TITLE.fullmatch(gid):
-            if fields.get("text") == "":
-                continue
-            part = "text:" + ids[int(at[1])]
-        unlined = fields.get("linewidth") == 0 or fields.get("edgecolor") == "none"
-        for name, value in fields.items():
-            if unlined and name in ("edgecolor", "linewidth"):
-                continue  # no outline is drawn, whatever the other of the two says
-            if name not in _LAYOUT:  # a dollar sign may be written ``\$`` and shows alone
-                shown = chartdoc._shown(value) if isinstance(value, str) else value
-                found[part, name] = (gid, shown)
-    return found
-
-
-def _check_copy(document: dict, copied: Path, home: str) -> list[dict]:
-    """The copy must open again and show what the preview shows.
-
-    Every look has to be the same; where R lays the parts out anew (a bigger or
-    second line of a title takes room from the panel) that is said, not refused.
-    """
-    from tavotto import chartdoc
-
-    engine = chartdoc.engine_identity()
-    try:
-        parts = open_source(copied, engine, home)
-    except Refusal as refused:
-        raise Refusal("r_copy_not_reopenable", why=refused.reason_code) from refused
-    again = chartdoc.new_document("r-script", copied, parts)
-    want, got = _looks(document), _looks(again)
-    differing = [
-        dict(object=(want.get(key) or got[key])[0], prop=key[1])
-        for key in sorted(set(want) | set(got))
-        if key not in want
-        or key not in got
-        or not chartdoc._same(got[key][1], want[key][1], key[1])
-    ]
-    _need(not differing, "r_copy_differs", fields=differing)
-    mine = chartdoc._draw(document, chartdoc.effective_overrides(document))[0]
-    theirs = chartdoc._draw(again, chartdoc.effective_overrides(again))[0]
-    moved = _compare(display(theirs.decode("utf-8")), display(mine.decode("utf-8")))
-    return [dict(code="r_layout_reflowed", params={})] if moved else []
-
-
-def write(document: dict, records: list[dict], out_path: Path) -> list[dict]:
-    """Copy the script and add one call per record just before its closing ``print``.
-
-    Returns what the user should know about a copy that was written.
-    """
+def write(document: dict, records: list[dict], out_path: Path) -> None:
+    """Copy the script and add one call per record just before its closing ``print``."""
     script = Path(document["source"]["path"])
     lines = script.read_text(encoding="utf-8").split("\n")
     code = [i for i, t in enumerate(lines) if t.strip() and not t.lstrip().startswith("#")]
@@ -1690,6 +1633,4 @@ def write(document: dict, records: list[dict], out_path: Path) -> list[dict]:
         copied.write_text(text, encoding="utf-8")
         # It must still run next to the original's files and stay expressible.
         _run(copied, Path(tmp), home=str(script.parent))
-        notices = _check_copy(document, copied, str(script.parent))
     Path(out_path).write_text(text, encoding="utf-8")
-    return notices

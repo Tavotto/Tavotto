@@ -866,18 +866,18 @@ def test_a_copy_that_is_not_what_the_preview_shows_is_not_saved(tmp_path, monkey
     chartdoc.open_source(source, tmp_path / "d.json")
     edit = [dict(object=_BAR, prop="facecolor", value="#22AA44")]
     _ok(chartdoc.edit(tmp_path / "d.json", edit, tmp_path / "e.json"))
-    real = chartdoc_r._check_copy
+    real = chartdoc._check_copy
 
-    def spoiled(document, copied, home):
+    def spoiled(document, adapter, copied, home):
         lines = copied.read_text("utf-8").rstrip("\n").split("\n")
         if code == "r_copy_differs":
             lines = [wrong(line) for line in lines]
         else:
             lines[-1] = wrong("p <- p") + "\n" + lines[-1]
         copied.write_text("\n".join(lines) + "\n", encoding="utf-8")
-        return real(document, copied, home)
+        return real(document, adapter, copied, home)
 
-    monkeypatch.setattr(chartdoc_r, "_check_copy", spoiled)
+    monkeypatch.setattr(chartdoc, "_check_copy", spoiled)
     got = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
     assert (got["ok"], got["code"]) == (False, code), _said(got)
     assert [(r["writable"], r["reason"]) for r in got["records"]] == [(False, code)]
