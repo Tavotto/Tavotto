@@ -691,7 +691,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
     profile,
     label_pt: canvasTextDefaults().sizePt,
     fix_spec: fixSpec,
-    ...(fixSpec && run.matchAxisText && solvable.length > 1 ? { match_axis_text: true } : {}),
+    ...(fixSpec && run.matchAxisText ? { match_axis_text: true } : {}),
     columns,
     canvas: canvasMode,
     ...(run.ratios ? { ratios: run.ratios } : {}),

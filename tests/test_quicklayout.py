@@ -425,7 +425,8 @@ def test_wider_letters_from_page_numbering_are_checked_before_success(licensed, 
     """(a) 换成更宽的 (m) 之后才撞上别的文字、或伸出图外：编号在最终验收之前做，照样减一列；指定了列数的说明排不成。"""
     monkeypatch.setattr(quicklayout, "_inner_widths", lambda _m: {"axes_0": 1.0, "axes_1": 1.0})
 
-    def number(panels, _labels, _grid, _used=None):
+    def number(panels, _labels, _grid, _used=None, *, column_major=False):
+        assert not column_major
         for p in panels:
             p.manifest["renumbered"] = True
         return {p.key: 12 + i for i, p in enumerate(panels)}
@@ -894,7 +895,7 @@ def _roomy_solver(asked):
 def _legend_needs(monkeypatch, height):
     """图 a 的图例要图高到 `height` mm 才不压数据（别的图没有图例）。"""
 
-    def issues(manifest):
+    def issues(manifest, *, avoid_notes=False):
         w, h = manifest["size_mm"]
         crowded = manifest.get("tag") == "a" and h < height
         return [{"legend": "axes_0.legend", "kind": "data"}] if crowded else []

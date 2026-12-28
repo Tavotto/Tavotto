@@ -1209,7 +1209,7 @@
     "quickLayoutFailed": "本次排版未能完成，图形未作改动，请稍后重试。",
     "quickLayoutRenderFailed": "「{{name}}」暂时无法生成，修复后即可排版。",
     "quickLayoutCrowded": "「{{name}}」的文字较多，当前宽度放不下，建议选用更宽的版面或减少列数。",
-    "quickLayoutNoteCrowded": "「{{name}}」的文字略显拥挤，建议选用更宽的版面或减少列数。",
+    "quickLayoutNoteCrowded": "「{{name}}」中仍有文字拥挤或遮挡。请检查标注，或尝试加宽版面、减少列数。",
     "quickLayoutLegendOverlap": "「{{name}}」的图例压住了图中的数据或刻度，自动避让后仍有重叠，本次未作改动。",
     "quickLayoutUnavailable": "{{pro}} 组件暂时没有响应，请稍后重试。",
     "quickLayoutShowFigure": "查看该图",
@@ -2410,7 +2410,7 @@
     "gapLabel": "图间距",
     "gap": "{{mm}} mm",
     "fixSpec": "同时按规范修文字和线条",
-    "matchAxisText": "协调多图坐标字号",
+    "matchAxisText": "按对象类型协调字号",
     "columnsLabel": "排列",
     "columns": {
       "auto": "按摆放位置",

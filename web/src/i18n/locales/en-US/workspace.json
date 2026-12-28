@@ -1284,7 +1284,7 @@
     "quickLayoutFailed": "The layout could not be completed. Nothing was changed. Please try again later.",
     "quickLayoutRenderFailed": "“{{name}}” cannot be generated right now. Repair it, then run the layout again.",
     "quickLayoutCrowded": "“{{name}}” has too much text for this width. Try a wider layout or fewer columns.",
-    "quickLayoutNoteCrowded": "The text in “{{name}}” is crowded. Try a wider layout or fewer columns.",
+    "quickLayoutNoteCrowded": "Some text in “{{name}}” is crowded or overlaps other content. Check the annotations or try a wider layout with fewer columns.",
     "quickLayoutLegendOverlap": "The legend in “{{name}}” still overlaps its data or tick labels after being moved, so nothing was changed.",
     "quickLayoutUnavailable": "The {{pro}} component is not responding. Please try again later.",
     "quickLayoutShowFigure": "Show figure",
@@ -2511,7 +2511,7 @@
     "gapLabel": "Gap",
     "gap": "{{mm}} mm",
     "fixSpec": "Also fix text and lines to the spec",
-    "matchAxisText": "Match axis text sizes",
+    "matchAxisText": "Match font sizes by element type",
     "columnsLabel": "Arrangement",
     "columns": {
       "auto": "By current position",

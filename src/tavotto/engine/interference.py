@@ -355,6 +355,13 @@ def detect(
         and parent != gid
         and by_gid.get(parent, {}).get("role") == "legend"
     }
+    # Matplotlib 图例标题没有 parent_gid。只排除与自己外框的重叠，标题仍会与
+    # 条目和其他文字逐对比较。不要用普通轴的 title 或同名的图级文字猜归属。
+    for gid, el in by_gid.items():
+        if el.get("role") == "legend_text" and gid.endswith(".title"):
+            owner = gid.removesuffix(".title")
+            if by_gid.get(owner, {}).get("role") == "legend":
+                legend_parents.setdefault(gid, owner)
     elements = [
         el for el in elements if el.get("role") != "legend" or el.get("gid") not in legend_parents
     ]

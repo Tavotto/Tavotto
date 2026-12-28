@@ -1,8 +1,4 @@
-"""自动排版时，让不同脚本的坐标文字使用接近的字号。
-
-只处理各自内部已经一致、相互差别很大的组。每张图一票。依照同一个比例
-缩小该图的刻度与轴标题，保留脚本中的层级。标题、数据标注和图例另有用途。
-"""
+"""自动排版中按对象类型协调字号。旧组件仍只按比例缩小离群的坐标文字。"""
 
 from __future__ import annotations
 
@@ -10,7 +6,7 @@ import math
 from dataclasses import dataclass
 from statistics import median_low
 
-from . import interference, specfix
+from . import interference, preflight, specfix
 
 # 与大图幅缩小共用的阅读下限。出版配置要求更大的字时还要向上取整。
 BODY_PT = 7.0
@@ -148,5 +144,185 @@ def applied(manifest, targets):
             size = _size(el)
             if size is None or abs(size - targets[gid]) > 0.01:
                 return False
+            if el.get("role") == "legend":
+                sizes = preflight.legend_entry_sizes(manifest).get(gid, [])
+                if not sizes or any(abs(v - targets[gid]) > 0.01 for v in sizes):
+                    return False
             remaining.remove(gid)
     return not remaining
+
+
+# 同一脚本中字号不同的同类文字保留作者意图。不同类单独投票，不能让一篇有
+# 二十个刻度的小图比另一篇只有一幅图的稿件多二十票。
+def _categories(manifest, mains):
+    if not mains or any(
+        not _visible(m) or m.get("position_locked") or m.get("role") != "axes" for m in mains
+    ):
+        return {}
+    main = {m["gid"] for m in mains}
+    elements = manifest.get("elements") or []
+    bars = {
+        e["gid"]
+        for e in elements
+        if e.get("is_colorbar") and e.get("role") == "axes" and _visible(e)
+    }
+    allowed = main | bars
+    legend_sizes = preflight.legend_entry_sizes(manifest)
+    hidden = interference.hidden_legends(elements)
+    ticks = {
+        str(e["gid"]).partition("ticklabels_")[0] + "ticks"
+        for e in elements
+        if e.get("role") == "ticklabel"
+        and _visible(e)
+        and str(_field(e, "text").get("value") or "").strip()
+    }
+    groups = {}
+    by_axis = {}
+    skip = set()
+    for e in elements:
+        role = e.get("role")
+        gid = str(e.get("gid") or "")
+        owner = interference.owner_axes(gid)
+        if not gid or not _visible(e) or (owner and owner not in allowed):
+            continue
+        if role == "ticks":
+            if gid not in ticks:
+                continue
+            kind = "bar_tick" if owner in bars else "tick"
+        elif role == "legend":
+            # 读图例条目本身。容器的 fontsize 是一个写入口，未必等于图上每一行。
+            if not legend_sizes.get(gid):
+                continue
+            if len(set(legend_sizes[gid])) != 1:
+                skip.add("legend")
+                continue
+            kind = "legend"
+        else:
+            if not str(_field(e, "text").get("value") or "").strip():
+                continue
+            if role == "legend_text" and gid.endswith(".title"):
+                if gid.removesuffix(".title") in hidden:
+                    continue
+                kind = "legend_title"
+            elif role == "axis_label" and owner:
+                kind = "bar_label" if owner in bars else "label"
+            elif role == "title" and owner:
+                kind = "title" if gid.endswith(".title") else gid.rpartition(".")[2]
+            elif role == "text" and e.get("figure_label") in ("suptitle", "supxlabel", "supylabel"):
+                kind = "suptitle" if e["figure_label"] == "suptitle" else "superlabel"
+            elif (
+                role == "text"
+                and owner
+                and e.get("offset_pt") is not None
+                and not e.get("is_callout")
+            ):
+                kind = "annotation"
+            else:
+                continue
+        size = _size(e)
+        current = groups.setdefault(kind, {})
+        if size is None or gid in current or size < 0.5 * BODY_PT:
+            skip.add(kind)
+            continue
+        if kind == "legend" and abs(size - legend_sizes[gid][0]) > 0.01:
+            skip.add(kind)
+        # 同一坐标轴上刻意区分的横纵标题等不参与协调。不同主轴可以
+        # 各有统一但彼此不同的字号，预先组好的单份脚本尤其常见。
+        if by_axis.setdefault((owner, kind), size) != size:
+            skip.add(kind)
+        current[gid] = size
+    return {k: g for k, g in groups.items() if k not in skip}
+
+
+def _common(sizes, floor, ceiling):
+    if ceiling is not None and ceiling < floor:
+        return None
+    # 统一到最小的可读字号。只因字号不同就放大较小稿件，可能压住原本清楚的线。
+    target = min(sizes)
+    if ceiling is not None:
+        target = min(target, ceiling)
+    return max(floor, target)
+
+
+def _hierarchy(groups, chosen):
+    """逐轴保护原来的字号层次。撤回某一项后，邻近项也须再次核对。"""
+    by_axis = {}
+    for kind, entries in groups.items():
+        for gid, size in entries.items():
+            by_axis.setdefault(interference.owner_axes(gid), {})[kind] = size
+    title = next(iter(groups.get("suptitle", {}).values()), None)
+    if title is not None:
+        for current in by_axis.values():
+            current["suptitle"] = title
+    while chosen:
+        count = len(chosen)
+        for current in by_axis.values():
+            for minor, major in (
+                ("tick", "label"),
+                ("bar_tick", "bar_label"),
+                ("legend", "legend_title"),
+                ("label", "title"),
+                ("label", "title_left"),
+                ("label", "title_right"),
+                ("title", "suptitle"),
+            ):
+                if minor not in current or major not in current:
+                    continue
+                a, b = current[minor], current[major]
+                x, y = chosen.get(minor, a), chosen.get(major, b)
+                if (b >= a and y < x) or (b < a and y > x):
+                    chosen.pop(major, None)
+                    chosen.pop(minor, None)
+        if len(chosen) == count:
+            break
+
+
+def match_roles(figures, profile, protected):
+    """在各份脚本内及脚本之间协调同类可见对象，按整张稿件回读和撤销。"""
+    if sum(len(axes) for _, axes in figures.values()) < 2:
+        return {}
+    by_panel = {k: _categories(m, axes) for k, (m, axes) in figures.items()}
+    votes = {}
+    for groups in by_panel.values():
+        for kind, entries in groups.items():
+            votes.setdefault(kind, []).extend(set(entries.values()))
+    targets = {}
+    for kind, sizes in votes.items():
+        if len(sizes) < 2:
+            continue
+        lo, hi = specfix.font_bounds("legend" if kind == "legend" else "ticks", profile)
+        floor = max(lo, BODY_PT)
+        target = _common(sizes, floor, hi)
+        if target is not None:
+            targets[kind] = target
+    # 只有一张稿带图例时，别让演示稿的字号给一整排图撑出一条空白。
+    # 仅在已经有跨稿共识、且图例显著大于对应正文时向下协调。
+    for kind, peer in (("legend", "label"), ("legend_title", "title")):
+        sizes = votes.get(kind, ())
+        if len(sizes) != 1 or peer not in targets or sizes[0] <= targets[peer] + 1:
+            continue
+        lo, hi = specfix.font_bounds("legend" if kind == "legend" else "ticks", profile)
+        target = _common([targets[peer]], max(lo, BODY_PT), hi)
+        if target is not None and target < sizes[0]:
+            targets[kind] = target
+    result = {}
+    for key, groups in by_panel.items():
+        if key in protected:
+            continue
+        proposal = {}
+        current = {k: min(g.values()) for k, g in groups.items()}
+        chosen = {}
+        for kind, goal in targets.items():
+            if kind not in current:
+                continue
+            # 放大时只允许一档。更大的跳变交给期刊下限和实测的规范修正。
+            if goal <= current[kind] + 1:
+                chosen[kind] = goal
+        _hierarchy(groups, chosen)
+        for kind, goal in chosen.items():
+            for gid, size in groups[kind].items():
+                if abs(goal - size) > 0.01:
+                    proposal[gid] = goal
+        if proposal:
+            result[key] = proposal
+    return result

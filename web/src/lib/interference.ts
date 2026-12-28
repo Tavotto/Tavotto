@@ -398,6 +398,10 @@ export function detectInterference(
     const parent = el.parent_gid
     if (typeof parent === 'string' && parent !== gid && byGid.get(parent)?.role === 'legend') {
       legendParents.set(gid, parent)
+    } else if (el.role === 'legend_text' && gid.endsWith('.title')) {
+      // 图例标题属于自己的框，仍要和条目及其他图例比较。
+      const owner = gid.slice(0, -'.title'.length)
+      if (byGid.get(owner)?.role === 'legend') legendParents.set(gid, owner)
     }
   }
   const elements = manifestElements.filter((el) => el.role !== 'legend' || !legendParents.has(gidOf(el)))

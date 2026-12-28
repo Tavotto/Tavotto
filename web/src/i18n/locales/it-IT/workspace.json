@@ -1349,7 +1349,7 @@
     "quickLayoutFailed": "Impossibile completare il layout. Non è stato modificato nulla. Riprova più tardi.",
     "quickLayoutRenderFailed": "Al momento non è possibile generare “{{name}}”. Correggi la figura, poi esegui di nuovo il layout.",
     "quickLayoutCrowded": "“{{name}}” contiene troppo testo per questa larghezza. Prova un layout più largo o meno colonne.",
-    "quickLayoutNoteCrowded": "Il testo di «{{name}}» è fitto. Prova un layout più largo o meno colonne.",
+    "quickLayoutNoteCrowded": "In «{{name}}» il testo è troppo fitto o si sovrappone ad altri elementi. Controlla le annotazioni o prova un layout più largo con meno colonne.",
     "quickLayoutLegendOverlap": "La legenda di “{{name}}” si sovrappone ancora ai dati o alle etichette delle tacche anche dopo essere stata spostata, quindi non è stato modificato nulla.",
     "quickLayoutUnavailable": "Il componente {{pro}} non risponde. Riprova più tardi.",
     "quickLayoutShowFigure": "Mostra figura",
@@ -2585,7 +2585,7 @@
     "gapLabel": "Spaziatura",
     "gap": "{{mm}} mm",
     "fixSpec": "Correggi anche testo e linee secondo il profilo",
-    "matchAxisText": "Uniforma la dimensione del testo degli assi",
+    "matchAxisText": "Uniforma le dimensioni del testo per tipo di elemento",
     "columnsLabel": "Disposizione",
     "columns": {
       "auto": "Secondo la posizione attuale",

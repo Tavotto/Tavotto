@@ -542,6 +542,8 @@ describe('应用', () => {
     expect(await runQuickLayout('single', 3)).toBe('applied')
     expect(s().past.length).toBe(depth + 1)
     expect(s().doc.page).toMatchObject({ w: 85, h: 64 })
+    // 一份脚本也可能画出多幅子图，主轴数由宿主从渲染结果识别。
+    expect(lastRequest().match_axis_text).toBe(true)
     expect(texts().map((t) => t.text)).toEqual(['note'])
     expect(s().doc.quickLayout).toBeUndefined()
     s().undo()
@@ -820,7 +822,7 @@ describe('等待期间与失败', () => {
     const plan = okPlan() as Extract<QuickLayoutResponse, { ok: true }>
     quickLayoutPlan.mockResolvedValueOnce({ ...plan, notes: [{ code: 'crowded', ref: 'p2' }] })
     expect(await runQuickLayout('double', 3)).toBe('applied')
-    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('「f_p2」的文字略显拥挤')
+    expect(formatMessage(useUiStore.getState().statusSubline)).toContain('「f_p2」中仍有文字拥挤或遮挡')
   })
 
   it('画布放不下：「自动调整画布」按内容重排一次；自动减了列数会说一句', async () => {

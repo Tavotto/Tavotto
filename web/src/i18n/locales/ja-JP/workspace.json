@@ -1199,7 +1199,7 @@
     "quickLayoutFailed": "レイアウトを完了できませんでした。図は変更されていません。しばらくしてからもう一度お試しください。",
     "quickLayoutRenderFailed": "“{{name}}”を現在生成できません。修正してから、もう一度レイアウトを実行してください。",
     "quickLayoutCrowded": "“{{name}}”はテキストが多く、この幅には収まりません。幅の広いレイアウトにするか、列数を減らしてください。",
-    "quickLayoutNoteCrowded": "「{{name}}」の文字がやや混み合っています。幅の広いレイアウトにするか、列数を減らしてください。",
+    "quickLayoutNoteCrowded": "「{{name}}」に文字の密集や重なりがあります。注釈を確認するか、幅を広げる、列数を減らすなどの調整をしてください。",
     "quickLayoutLegendOverlap": "“{{name}}”の凡例を移動しても、データまたは目盛りラベルとの重なりが解消されないため、変更していません。",
     "quickLayoutUnavailable": "{{pro}} コンポーネントが応答していません。しばらくしてからもう一度お試しください。",
     "quickLayoutShowFigure": "図を表示",
@@ -2383,7 +2383,7 @@
     "gapLabel": "間隔",
     "gap": "{{mm}} mm",
     "fixSpec": "テキストと線も規定に合わせて修正",
-    "matchAxisText": "各図の軸の文字サイズを揃える",
+    "matchAxisText": "要素の種類ごとに文字サイズを揃える",
     "columnsLabel": "配置",
     "columns": {
       "auto": "現在の位置に基づく",

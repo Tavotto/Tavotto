@@ -333,9 +333,14 @@ def _font_bounds(entry: dict, profile: dict) -> tuple[float, float | None]:
     return lo, hi
 
 
+def font_bounds(role: str, profile: dict) -> tuple[float, float | None]:
+    """按与规范修正相同的规则给出页面字号区间。"""
+    return _font_bounds({"role": role, "prop": "fontsize"}, profile)
+
+
 def axis_font_bounds(profile: dict) -> tuple[float, float | None]:
     """页面上的刻度、轴标题共用正文上下限。图例的独立限制不用于坐标轴。"""
-    return _font_bounds({"role": "ticks", "prop": "fontsize"}, profile)
+    return font_bounds("ticks", profile)
 
 
 def _plan_fonts(

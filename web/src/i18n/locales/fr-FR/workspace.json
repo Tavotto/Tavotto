@@ -1349,7 +1349,7 @@
     "quickLayoutFailed": "Impossible de terminer la mise en page. Aucune modification n’a été apportée. Réessayez plus tard.",
     "quickLayoutRenderFailed": "Impossible de générer « {{name}} » pour le moment. Corrigez la figure, puis relancez la mise en page.",
     "quickLayoutCrowded": "« {{name}} » contient trop de texte pour cette largeur. Essayez une mise en page plus large ou moins de colonnes.",
-    "quickLayoutNoteCrowded": "Le texte de « {{name}} » est serré. Essayez une mise en page plus large ou moins de colonnes.",
+    "quickLayoutNoteCrowded": "Du texte reste serré ou se superpose à d’autres éléments dans « {{name}} ». Vérifiez les annotations ou essayez une mise en page plus large avec moins de colonnes.",
     "quickLayoutLegendOverlap": "Même après déplacement, la légende de « {{name}} » chevauche encore les données ou les étiquettes de graduation ; aucune modification n’a été apportée.",
     "quickLayoutUnavailable": "Le composant {{pro}} ne répond pas. Réessayez plus tard.",
     "quickLayoutShowFigure": "Afficher la figure",
@@ -2585,7 +2585,7 @@
     "gapLabel": "Espacement",
     "gap": "{{mm}} mm",
     "fixSpec": "Corriger aussi le texte et les traits selon les exigences",
-    "matchAxisText": "Harmoniser la taille du texte des axes",
+    "matchAxisText": "Harmoniser les tailles de police par type d’élément",
     "columnsLabel": "Disposition",
     "columns": {
       "auto": "Selon la position actuelle",

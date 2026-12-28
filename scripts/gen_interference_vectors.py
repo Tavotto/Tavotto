@@ -181,6 +181,14 @@ def cases() -> list[dict]:
             _el("axes_1.legend_2.texts_0", "legend_text", [0.25, 0.25, 0.125, 0.0625]),
         ),
     )
+    add(
+        "legend-title-belongs-to-frame-but-can-occlude-entry",
+        _m(
+            _el("axes_0.legend", "legend", [0.25, 0.25, 0.5, 0.25]),
+            _el("axes_0.legend.title", "legend_text", [0.25, 0.25, 0.25, 0.0625]),
+            _el("axes_0.legend.texts_0", "legend_text", [0.25, 0.28125, 0.125, 0.0625]),
+        ),
+    )
     # 隐藏的元素不参与；整体藏起来的图例的条目（条目自己仍报 visible=True）也不参与
     add(
         "text-overlap-invisible-and-hidden-legend",

@@ -39,7 +39,7 @@ export interface QuickLayoutPrefs {
   gapMm: number
   /** 排版时顺手把文字和线条按当前规范修好（默认开；缺 / 坏 = 开） */
   fixSpec: boolean
-  /** 多图按规范修正时，缩小明显偏大的坐标字号。关闭规范修正不清除偏好。 */
+  /** 按规范修正时协调子图和稿件中同类文字的字号。关闭规范修正不清除偏好。 */
   matchAxisText: boolean
   /** 排列：null = 按摆放位置 */
   columns: QuickLayoutColumns

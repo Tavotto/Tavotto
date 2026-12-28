@@ -1199,7 +1199,7 @@
     "quickLayoutFailed": "無法完成排版，未做任何變更。請稍後再試一次。",
     "quickLayoutRenderFailed": "目前無法產生「{{name}}」。請修正後再重新排版。",
     "quickLayoutCrowded": "「{{name}}」的文字過多，目前的寬度容納不下。請改用較寬的版面，或減少欄數。",
-    "quickLayoutNoteCrowded": "「{{name}}」的文字略顯擁擠，建議改用較寬的版面，或減少欄數。",
+    "quickLayoutNoteCrowded": "「{{name}}」中仍有文字擁擠或遮擋。請檢查標註，或嘗試加寬版面、減少欄數。",
     "quickLayoutLegendOverlap": "「{{name}}」的圖例移動後仍與資料或刻度標籤重疊，因此未做任何變更。",
     "quickLayoutUnavailable": "{{pro}} 元件沒有回應。請稍後再試一次。",
     "quickLayoutShowFigure": "顯示圖",
@@ -2383,7 +2383,7 @@
     "gapLabel": "間距",
     "gap": "{{mm}} mm",
     "fixSpec": "同時依規範修正文字與線條",
-    "matchAxisText": "協調多圖座標字級",
+    "matchAxisText": "依物件類型協調字級",
     "columnsLabel": "排列方式",
     "columns": {
       "auto": "依目前位置",

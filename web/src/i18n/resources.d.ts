@@ -10660,7 +10660,7 @@ export default interface Resources {
       "gapLabel": "图间距",
       "gutterTip": "拖动调整比例",
       "learnPro": "了解 {{pro}}",
-      "matchAxisText": "协调多图坐标字号",
+      "matchAxisText": "按对象类型协调字号",
       "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
       "previewTitle": "一键排版",
       "target": {
@@ -11101,7 +11101,7 @@ export default interface Resources {
       "quickLayoutLegendOverlap": "「{{name}}」的图例压住了图中的数据或刻度，自动避让后仍有重叠，本次未作改动。",
       "quickLayoutNoAxes": "请添加至少一张带坐标轴的可编辑脚本图。",
       "quickLayoutNoteColumns_other": "为避免内容重叠，已改为 {{count}} 列排版",
-      "quickLayoutNoteCrowded": "「{{name}}」的文字略显拥挤，建议选用更宽的版面或减少列数。",
+      "quickLayoutNoteCrowded": "「{{name}}」中仍有文字拥挤或遮挡。请检查标注，或尝试加宽版面、减少列数。",
       "quickLayoutNoteEqualAspect": "图 {{label}} 是等比例坐标，没参与轴线对齐",
       "quickLayoutNoteHeight": "图高 {{height}} mm，建议不超过 {{limit}} mm。可调整栏宽后重排。",
       "quickLayoutNoteInFigure": "这次排的是图内子图",

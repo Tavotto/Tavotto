@@ -483,6 +483,6 @@ def test_outer_panel_carries_only_mm_for_the_unmoved_side_legend(monkeypatch):
     figure_key["bbox"] = [0.4, 0.02, 0.2, 0.1]
     assert quicklayout._panel_input("p1", p)["edge_clearance_mm"] == [0, 7.5, 0, 0]
     monkeypatch.setattr(
-        quicklayout, "legend_issues", lambda _: [{"legend": "fig.legend_0", "kind": "axes"}]
+        quicklayout, "legend_issues", lambda _, **kw: [{"legend": "fig.legend_0", "kind": "axes"}]
     )
     assert not quicklayout._fix_legends(p)

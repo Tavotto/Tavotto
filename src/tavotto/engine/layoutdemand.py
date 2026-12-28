@@ -207,7 +207,18 @@ def _points(el, box):
     if not 2 <= len(data) <= 384:
         return []
     x, y, w, h = box
-    return [((u - x) / w, (v - y) / h) for u, v in data]
+
+    # 轴左端、宽、路径顶点都保留五位图幅分数。最右一列相减会叠加三处
+    # 取整误差，不能让贴边的置信带在改变图幅后变成轴外数据。
+    def local(value, origin, span):
+        d = value - origin
+        if abs(d) <= 1.5e-5:
+            return 0.0
+        if abs(d - span) <= 1.5e-5:
+            return 1.0
+        return d / span
+
+    return [(local(u, x, w), local(v, y, h)) for u, v in data]
 
 
 def _close_turns(points):

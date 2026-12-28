@@ -501,6 +501,91 @@
    ]
   },
   {
+   "name": "legend-title-belongs-to-frame-but-can-occlude-entry",
+   "profile_id": "lab-publication-v1",
+   "panel_id": "p1",
+   "manifest": {
+    "stem": "Fig1",
+    "size_mm": [
+     128.0,
+     64.0
+    ],
+    "elements": [
+     {
+      "gid": "axes_0.legend",
+      "role": "legend",
+      "label": "axes_0.legend",
+      "draggable": false,
+      "bbox": [
+       0.25,
+       0.25,
+       0.5,
+       0.25
+      ]
+     },
+     {
+      "gid": "axes_0.legend.title",
+      "role": "legend_text",
+      "label": "axes_0.legend.title",
+      "draggable": false,
+      "bbox": [
+       0.25,
+       0.25,
+       0.25,
+       0.0625
+      ]
+     },
+     {
+      "gid": "axes_0.legend.texts_0",
+      "role": "legend_text",
+      "label": "axes_0.legend.texts_0",
+      "draggable": false,
+      "bbox": [
+       0.25,
+       0.28125,
+       0.125,
+       0.0625
+      ]
+     }
+    ]
+   },
+   "expected": [
+    {
+     "id": "text-overlap",
+     "severity": "warn",
+     "message": {
+      "key": "textOverlap",
+      "params": {
+       "a": "axes_0.legend.texts_0",
+       "b": "axes_0.legend.title",
+       "w": "16.0",
+       "h": "2.0"
+      }
+     },
+     "object_ids": [
+      "p1"
+     ],
+     "gids": [
+      "axes_0.legend.texts_0",
+      "axes_0.legend.title"
+     ],
+     "detail": {
+      "overlap_mm": [
+       16.0,
+       2.0
+      ],
+      "overlap_mm2": 32.0,
+      "certain": true,
+      "basis": "bbox",
+      "roles": [
+       "legend_text",
+       "legend_text"
+      ]
+     }
+    }
+   ]
+  },
+  {
    "name": "text-overlap-invisible-and-hidden-legend",
    "profile_id": "lab-publication-v1",
    "panel_id": "p1",

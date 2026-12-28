@@ -1349,7 +1349,7 @@
     "quickLayoutFailed": "No se pudo completar la disposición y no se cambió nada. Vuelva a intentarlo más tarde.",
     "quickLayoutRenderFailed": "Ahora no se puede generar “{{name}}”. Corríjalo y vuelva a ejecutar la disposición.",
     "quickLayoutCrowded": "“{{name}}” tiene demasiado texto para este ancho. Pruebe con una disposición más ancha o con menos columnas.",
-    "quickLayoutNoteCrowded": "El texto de «{{name}}» está apretado. Prueba un diseño más ancho o menos columnas.",
+    "quickLayoutNoteCrowded": "En «{{name}}» hay texto apretado o superpuesto. Revisa las anotaciones o prueba un diseño más ancho con menos columnas.",
     "quickLayoutLegendOverlap": "La leyenda de “{{name}}” sigue superponiéndose a los datos o a las etiquetas de las marcas después de moverla, por lo que no se cambió nada.",
     "quickLayoutUnavailable": "El componente {{pro}} no responde. Vuelva a intentarlo más tarde.",
     "quickLayoutShowFigure": "Mostrar figura",
@@ -2585,7 +2585,7 @@
     "gapLabel": "Separación",
     "gap": "{{mm}} mm",
     "fixSpec": "Ajustar también el texto y las líneas al perfil",
-    "matchAxisText": "Igualar el tamaño del texto de los ejes",
+    "matchAxisText": "Igualar el tamaño de letra por tipo de elemento",
     "columnsLabel": "Distribución",
     "columns": {
       "auto": "Según la posición actual",
