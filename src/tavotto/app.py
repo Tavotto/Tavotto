@@ -1544,16 +1544,15 @@ def api_origin_copy():
 
     from .engine import originsave, saveflow
 
-    try:
-        planned = originsave.plan_copy(
-            pages,
-            lambda: _read_origin_archive(_origin_archive(digest), digest),
-            _origin_host(),
-            digest=digest,
-            batch=batch,
-        )
-    except saveflow.SaveRefused as refused:
-        return _import_error(refused.code, refused.status, refused.params)
+    planned = originsave.plan_copy(
+        pages,
+        lambda: _read_origin_archive(_origin_archive(digest), digest),
+        _origin_host(),
+        digest=digest,
+        batch=batch,
+    )
+    if isinstance(planned, saveflow.SaveRefused):
+        return _import_error(planned.code, planned.status, planned.params)
     candidate, plans, notes = planned.candidate, planned.plans, planned.notes
     previews, sibling_previews = planned.previews, planned.sibling_previews
     first = pages[0]["origin_source"].get("page") if notes is not None else plans[0].name

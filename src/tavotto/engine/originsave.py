@@ -4,7 +4,7 @@ Where each field lands in the project's records, how one page is planned, redraw
 verified, and which bytes are written. The steps every source needs are in ``saveflow``.
 Nothing here reads a request, builds a response or publishes a file: ``plan_copy`` takes
 the request's ``pages`` and the archived bytes, borrows rendering from a ``Host`` and
-raises ``SaveRefused`` when no copy can be made.
+returns ``SaveRefused`` when no copy can be made.
 """
 
 from __future__ import annotations
@@ -2007,6 +2007,6 @@ class OriginWriter:
 WRITER = OriginWriter()
 
 
-def plan_copy(pages, read_original, host, *, digest, batch) -> Copy:
+def plan_copy(pages, read_original, host, *, digest, batch) -> Copy | SaveRefused:
     """``saveflow.plan_copy`` with the Origin writer."""
     return saveflow.plan_copy(WRITER, pages, read_original, host, digest=digest, batch=batch)

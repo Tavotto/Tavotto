@@ -16,7 +16,7 @@ format; a *writer* (``originsave.WRITER``) supplies that:
 * ``conflict_reason(exc)``, ``refusal(host, exc)``.
 
 A plan carries ``name``, ``hot``, ``edits``, ``dataset``, ``rounded``, ``widened``,
-``reopen(candidate)`` and ``verify(candidate)`` (``None`` or the ``SaveRefused`` to raise).
+``reopen(candidate)`` and ``verify(candidate)`` (``None`` or the ``SaveRefused`` to return).
 """
 
 from __future__ import annotations
@@ -56,14 +56,17 @@ class Host:
     wire: Callable[[dict], dict]
 
 
-class SaveRefused(Exception):
-    """No copy: what the interface is told, or the preview it is asked to accept first."""
+@dataclasses.dataclass(frozen=True)
+class SaveRefused:
+    """No copy: what the interface is told, or the preview it is asked to accept first.
 
-    def __init__(self, code: str, status: int, params: dict):
-        super().__init__(code)
-        self.code = code
-        self.status = status
-        self.params = params
+    Returned, not raised: a raised refusal held in a local of the frame it passed
+    through keeps that frame, and the project's bytes in it, until a collection.
+    """
+
+    code: str
+    status: int
+    params: dict
 
 
 @dataclasses.dataclass
@@ -601,11 +604,11 @@ def save_pages(writer, host, pages, original, left_out):
     return candidate, plans, previews, sibling_previews, notes
 
 
-def plan_copy(writer, pages, read_original, host, *, digest, batch) -> Copy:
+def plan_copy(writer, pages, read_original, host, *, digest, batch) -> Copy | SaveRefused:
     """The bytes of one edited copy of the archived project, checked but not yet published.
 
     ``read_original()`` returns the archived bytes; ``digest`` is their SHA-256 and
-    ``batch`` says the request named several pages. Raises ``SaveRefused``.
+    ``batch`` says the request named several pages.
     """
     from ..rendercore.renderhost import RenderChildError
 
@@ -635,7 +638,7 @@ def plan_copy(writer, pages, read_original, host, *, digest, batch) -> Copy:
             if not writer.is_plan(plan):
                 if prompt_repeats(writer, host, digest, item, plan):
                     raise ValueError("The preview suggestion was accepted and is asked again")
-                raise page_error(plan)
+                return page_error(plan)
             combined.include(plan.edits)
             plans.append(plan)
         name = None
@@ -650,7 +653,7 @@ def plan_copy(writer, pages, read_original, host, *, digest, batch) -> Copy:
             name = plan.name
             failure = plan.verify(candidate)
             if failure is not None:
-                raise page_error(failure)
+                return page_error(failure)
         for plan in plans:
             name = plan.name
             host.assert_source(plan.hot.path, plan.hot.source_sha256)
@@ -667,12 +670,12 @@ def plan_copy(writer, pages, read_original, host, *, digest, batch) -> Copy:
             LOG.warning("Origin copy could not be saved with notes", exc_info=True)
             if redraw_failed(broke):
                 page = getattr(broke, "origin_page", None) or writer.page_of(pages[0])
-                raise refused_save(
+                return refused_save(
                     host,
                     writer.PAGE_FAILED_RENDER,
                     409,
                     {"page": page or Path(pages[0]["id"]).stem},
                 )
-            raise page_error(refusal)
+            return page_error(refusal)
         candidate, plans, previews, sibling_previews, notes = soft
     return Copy(candidate, plans, previews, sibling_previews, notes)
