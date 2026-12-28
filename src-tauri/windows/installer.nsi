@@ -159,7 +159,7 @@ Var SwapOk
   System::Call 'kernel32::MoveFileExW(w "${FROM}", w "${TO}", i 9) i .s'
   Pop $SwapOk
 !macroend
-; 旧版完好时才用：把记号改成 failed（壳下次启动据此清掉暂存、这一版改走整包），照常把应用拉起来，然后退出
+; 旧版完好时才用：把记号改成 failed（壳下次启动不再接着装，只清暂存），照常把应用拉起来，然后退出
 !macro SwapGiveUp CODE
   !insertmacro SwapMove "$SwapDir\swapping" "$SwapDir\failed"
   SetErrorLevel ${CODE}

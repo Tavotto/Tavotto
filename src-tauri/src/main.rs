@@ -2552,7 +2552,11 @@ async fn update_download(
     );
     if update_delta::ENABLED {
         if let Some(mut place) = update_delta::Place::of_this_app(app.path().app_cache_dir().ok()) {
-            place.skip = update_swap::version_to_skip(app.path().app_config_dir().ok().as_deref());
+            place.tried = app
+                .path()
+                .app_config_dir()
+                .ok()
+                .map(|d| update_swap::tried_file(&d));
             let _ = state.delta.set(place);
         }
     }
@@ -2874,7 +2878,7 @@ fn main() {
             if let Some(place) =
                 update_delta::Place::of_this_app(handle.path().app_cache_dir().ok())
             {
-                update_swap::tidy(place.work, handle.path().app_config_dir().ok().as_deref());
+                update_swap::tidy(place.work);
             }
             // 单实例、语言和退出标记已经就绪。先启动引擎，建窗完成之后才交出导航权。
             let window_ready = spawn_sidecar_and_navigate(handle.clone());

@@ -102,8 +102,8 @@ pub struct Place {
     pub installed: PathBuf,
     /// 工作目录，整个归这里管：开工前清空，失败时删掉
     pub work: PathBuf,
-    /// 上次用差异包换不上的那一版（`update_swap`）：它改走整包
-    pub skip: Option<String>,
+    /// 记着「已交给安装程序的是哪一版」的文件（`update_swap`）。还在提示更新到那一版 = 没换成，改走整包
+    pub tried: Option<PathBuf>,
 }
 
 impl Place {
@@ -114,7 +114,7 @@ impl Place {
             let installed = exe.parent()?.to_path_buf();
             Some(Self {
                 work: installed.join(WORK_DIR),
-                skip: None,
+                tried: None,
                 installed,
             })
         } else {
@@ -123,7 +123,7 @@ impl Place {
             Some(Self {
                 installed,
                 work: cache?.join("update-delta"),
-                skip: None,
+                tried: None,
             })
         }
     }
@@ -409,7 +409,7 @@ pub mod tests {
         Place {
             installed,
             work: tmp.0.join("work"),
-            skip: None,
+            tried: None,
         }
     }
 

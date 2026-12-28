@@ -1007,6 +1007,6 @@ def test_the_shell_and_the_installer_agree_on_the_names():
     (work,) = re.findall(r'WORK_DIR: &str = "([^"]+)"', rust)
     assert rf'StrCpy $SwapDir "$INSTDIR\{work}"' in CODE
     assert 'work.join("ready")' in rust
-    for marker in ("swapping", "failed"):
+    for marker in ("swapping",):
         assert f'work.join("{marker}")' in swap_rs
         assert rf"$SwapDir\{marker}" in CODE

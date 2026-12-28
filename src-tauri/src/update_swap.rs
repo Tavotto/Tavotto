@@ -3,8 +3,9 @@
 //! 小安装程序（`windows/installer.nsi` 的 `TAVOTTO_SWAP` 一支）在安装目录的 `.tu` 里留记号：
 //! * `swapping`：动过手、还没做完。最糟的时刻是旧引擎目录已挪走、新的还没放进来——主程序打得开、项目打不开。
 //!   壳一启动就再运行一次 `.tu` 里留着的小安装程序，重跑从任何一步都接得上；
-//! * `failed`：换不上、已退回旧版。清掉暂存，这一版改走整包；
-//! * 都没有：下好了却没装（比如直接关机），清掉即可，下次重新下。
+//! * 别的（`failed` = 换不上、已退回旧版；`ready` = 下好了却没装）：清掉即可。
+//!
+//! 交给安装程序之前把版本记下来（[`remember`]）：下次还在提示更新到同一版，就说明没换成，不论原因，这一版改走整包。
 //!
 //! 与差异更新的开关无关：换到一半时主程序可能已经是新版，新版即使关着开关也要把剩下的做完。
 
@@ -17,14 +18,11 @@ use crate::update_delta::WORK_DIR;
 /// 接着装最多试几次：一直不成就照常启动，由救援页引导重新安装，不能让应用反复弹安装进度
 #[cfg(any(windows, test))]
 const MAX_RESUMES: usize = 3;
-const SKIP_FILE: &str = "update-delta-skip";
 
 #[derive(Debug, PartialEq, Eq)]
 enum Left {
     Nothing,
     Resume,
-    /// 退回了旧版：清掉，并记住这一版
-    Failed,
     Junk,
 }
 
@@ -38,8 +36,6 @@ fn left_behind(work: &Path) -> Left {
         } else {
             Left::Junk
         }
-    } else if work.join("failed").exists() {
-        Left::Failed
     } else {
         Left::Junk
     }
@@ -67,6 +63,7 @@ pub fn resume_if_interrupted() {}
 
 #[cfg(windows)]
 pub fn resume_if_interrupted() {
+    use std::os::windows::process::CommandExt;
     let Some(dir) = std::env::current_exe()
         .ok()
         .and_then(|e| e.parent().map(Path::to_path_buf))
@@ -86,6 +83,8 @@ pub fn resume_if_interrupted() {
     let started = std::fs::copy(work.join(SETUP), &exe).and_then(|_| {
         std::process::Command::new(&exe)
             .args(["/P", "/R", "/UPDATE"])
+            // 就装在这个目录，不靠注册表里记的位置；NSIS 要求 /D= 在最后、不带引号
+            .raw_arg(format!("/D={}", dir.display()))
             .env_remove(crate::app_update::NO_RELAUNCH_ENV)
             .spawn()
     });
@@ -95,18 +94,11 @@ pub fn resume_if_interrupted() {
     }
 }
 
-/// 单实例确立之后调用一次：清掉用不着的暂存（几百 MB，放后台删），换不上的那一版记进配置目录。
+/// 单实例确立之后调用一次：清掉用不着的暂存（几百 MB，放后台删）。
 /// 先改名再删：后台下载随时可能重新建 `.tu`，不能删到它的。
-pub fn tidy(work: PathBuf, config_dir: Option<&Path>) {
-    let left = left_behind(&work);
-    if left == Left::Failed {
-        // 记号由 `ready` 改名而来，内容就是那一版的版本号
-        if let (Ok(version), Some(dir)) = (std::fs::read(work.join("failed")), config_dir) {
-            let _ = std::fs::write(dir.join(SKIP_FILE), version);
-        }
-    }
+pub fn tidy(work: PathBuf) {
     let junk = work.with_extension("old");
-    if matches!(left, Left::Failed | Left::Junk) {
+    if left_behind(&work) == Left::Junk {
         let _ = std::fs::rename(&work, &junk);
     }
     if junk.exists() {
@@ -116,11 +108,22 @@ pub fn tidy(work: PathBuf, config_dir: Option<&Path>) {
     }
 }
 
-/// 上次用差异包换不上的那一版：它改走整包
-pub fn version_to_skip(config_dir: Option<&Path>) -> Option<String> {
-    let raw = std::fs::read_to_string(config_dir?.join(SKIP_FILE)).ok()?;
-    let v = raw.trim();
-    (!v.is_empty()).then(|| v.to_string())
+pub fn tried_file(config_dir: &Path) -> PathBuf {
+    config_dir.join("update-delta-tried")
+}
+
+/// 即将把 `version` 交给安装程序。记不下来不拦更新
+pub fn remember(file: &Path, version: &str) {
+    if let Some(dir) = file.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    let _ = std::fs::write(file, version);
+}
+
+/// `version` 已经用差异包装过一次（而现在还在提示更新到它）
+pub fn tried(file: Option<&Path>, version: &str) -> bool {
+    file.and_then(|f| std::fs::read_to_string(f).ok())
+        .is_some_and(|v| v.trim() == version)
 }
 
 #[cfg(test)]
@@ -145,7 +148,7 @@ mod tests {
             (&[("swapping", "2"), (SETUP, "MZ")][..], Left::Resume),
             (&[("swapping", "2")], Left::Junk),
             (&[("ready", "2"), (SETUP, "MZ")], Left::Junk),
-            (&[("failed", "2"), (SETUP, "MZ")], Left::Failed),
+            (&[("failed", "2"), (SETUP, "MZ")], Left::Junk),
             (&[], Left::Junk),
         ] {
             assert_eq!(left_behind(&staged(files).1), want, "{files:?}");
@@ -172,23 +175,23 @@ mod tests {
 
     #[test]
     fn leftovers_are_removed_but_an_unfinished_swap_is_kept() {
-        let (tmp, work) = staged(&[("ready", "9.9.9")]);
-        tidy(work.clone(), Some(&tmp.0));
+        let (_tmp, work) = staged(&[("ready", "9.9.9")]);
+        tidy(work.clone());
         assert!(!work.exists(), "名字要立刻让出来");
         wait_gone(&work.with_extension("old"));
-        assert_eq!(version_to_skip(Some(&tmp.0)), None);
 
-        let (tmp, work) = staged(&[("swapping", "9.9.9"), (SETUP, "MZ")]);
-        tidy(work.clone(), Some(&tmp.0));
+        let (_tmp, work) = staged(&[("swapping", "9.9.9"), (SETUP, "MZ")]);
+        tidy(work.clone());
         assert!(work.join("swapping").exists() && work.join(SETUP).exists());
     }
 
     #[test]
-    fn a_version_that_could_not_be_swapped_in_is_remembered() {
-        let (tmp, work) = staged(&[("failed", "9.9.9")]);
-        tidy(work.clone(), Some(&tmp.0));
-        assert!(!work.exists());
-        assert_eq!(version_to_skip(Some(&tmp.0)).as_deref(), Some("9.9.9"));
-        assert_eq!(version_to_skip(None), None);
+    fn the_version_handed_to_the_installer_is_remembered() {
+        let tmp = Tmp::new();
+        let file = tried_file(&tmp.0.join("not-yet"));
+        assert!(!tried(Some(&file), "9.9.9"));
+        remember(&file, "9.9.9");
+        assert!(tried(Some(&file), "9.9.9"));
+        assert!(!tried(Some(&file), "9.9.10") && !tried(None, "9.9.9"));
     }
 }

@@ -2719,7 +2719,7 @@ async fn in_the_mainland_a_missing_delta_changes_nothing_about_sources() {
     }
 }
 
-/// 上次用差异包换不上的那一版不再试差异包，直接整包
+/// 已用差异包装过却没换成的那一版不再试差异包，直接整包
 #[tokio::test]
 async fn a_version_that_failed_to_swap_in_goes_straight_to_the_full_package() {
     let good = delta::sample().1;
@@ -2734,7 +2734,9 @@ async fn a_version_that_failed_to_swap_in_goes_straight_to_the_full_package() {
     .await;
     let tmp = delta::Tmp::new();
     let mut place = delta::place(&tmp);
-    place.skip = Some("9.9.9".into());
+    let file = crate::update_swap::tried_file(&tmp.0);
+    crate::update_swap::remember(&file, "9.9.9");
+    place.tried = Some(file);
     let state = UpdateState::default();
     state.delta.set(place).unwrap();
     run_check(&rig.make(), &rig.endpoints(), &state, &WORLD, &limits())
