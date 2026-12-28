@@ -50,6 +50,8 @@
  * 3. **队列非空时同步器不动手**；队列排空的那一刻统一补跑一次 `followLibrary` + `alignNewFigures`
  *    ——期间被挡下的触发不会丢。
  */
+import { current } from 'immer'
+import { isEdited, restoredOverrides, sourceOverridesOf, userEdits } from '@/lib/overrideCounts'
 import { writeCanvasText } from '@/lib/typography'
 import { msg, t, type UiMessage } from '@/i18n'
 import type { Manifest, ProfileRecord } from '@/lib/api'
@@ -150,6 +152,10 @@ export function bindingName(binding: DocumentStyle): string {
 
 const panelsOf = (doc: FigureDocument): PanelObject[] =>
   doc.objects.filter((o): o is PanelObject => o.type === 'panel' && !!o.script)
+
+/** 「恢复原样」管的图：有脚本的，加上带来源样式的（Origin 导入图没有脚本，「原样」就是来源样式） */
+const restorePanelsOf = (doc: FigureDocument): PanelObject[] =>
+  doc.objects.filter((o): o is PanelObject => o.type === 'panel' && (!!o.script || !!sourceOverridesOf(o)))
 
 /**
  * 画布从快照 `prev` 走到新内容 `next` 要落下去的变化量。
@@ -899,11 +905,11 @@ export function restoreCanvasStyle(): boolean {
   if (!restoreReady(doc)) return false
   // 此刻 manifest 上样式管得到的 + 登记为样式写的（含 manifest 里已经没有的孤儿，Codex #547 P1）
   const targets = [
-    ...panelsOf(doc).flatMap((p) => {
+    ...restorePanelsOf(doc).flatMap((p) => {
       const m = manifestOf(p)
-      return m ? styleOverrideTargets(p, m).map((x) => ({ panelId: p.id, ...x })) : []
+      return m ? restorableTargets(p, m).map((x) => ({ panelId: p.id, ...x })) : []
     }),
-    ...ownedTargets(doc, () => true),
+    ...ownedTargets(doc, (p, gid, prop) => isEdited(p, gid, prop)),
   ]
   if (!targets.length && !doc.style) return false
   // 欠账不清：撤销恢复原样会把绑定带回来，它那几张还没对齐的图仍然要补（同解绑，Codex #547 P1）
@@ -913,6 +919,15 @@ export function restoreCanvasStyle(): boolean {
   }, null)
   rerenderTargets(targets)
   return true
+}
+
+/**
+ * 一张图上「恢复原样」管得到的地址。带来源样式的图只算与来源的差别：原图本来的样子不清、不计数。
+ */
+export function restorableTargets(panel: PanelObject, manifest: Manifest) {
+  const source = sourceOverridesOf(panel)
+  const overrides = source ? userEdits(panel.overrides, source) : panel.overrides
+  return styleOverrideTargets({ ...panel, overrides }, manifest)
 }
 
 type Target = { panelId: string; gid: string; prop: string }
@@ -944,8 +959,12 @@ function dropTargets(d: FigureDocument, targets: Target[]) {
   if (!targets.length) return
   for (const o of d.objects) {
     if (o.type !== 'panel' || !targets.some((x) => x.panelId === o.id)) continue
-    o.overrides = o.overrides.filter(
-      (ov) => !targets.some((x) => x.panelId === o.id && x.gid === ov.gid && x.prop === ov.prop),
+    // 有来源样式的图回到来源值，没有的删掉
+    const source = sourceOverridesOf(o)
+    o.overrides = restoredOverrides(
+      o.overrides,
+      source && current(source),
+      targets.filter((x) => x.panelId === o.id),
     )
   }
 }
@@ -964,7 +983,7 @@ function adoptedAnywhere(styleId: string): boolean {
 
 /** 恢复原样此刻做得了吗：每一张带 override 的图都有 manifest（界面按它置灰那颗钮并说原因） */
 export const restoreReady = (doc: FigureDocument = docNow()): boolean =>
-  panelsOf(doc).every((p) => !p.overrides.length || !!manifestOf(p))
+  restorePanelsOf(doc).every((p) => !p.overrides.length || !!manifestOf(p))
 
 /* ------------------------------- 跟随 -------------------------------------- */
 

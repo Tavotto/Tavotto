@@ -154,6 +154,7 @@ export interface StatusEntry {
   statusCopyDetail: string | null
   statusSubline: UiMessage | null
   statusSublinePath: string | null
+  statusList: string[] | null
 }
 
 const NO_STATUS = {
@@ -168,6 +169,7 @@ const NO_STATUS = {
   statusCopyDetail: null,
   statusSubline: null,
   statusSublinePath: null,
+  statusList: null,
 }
 
 /** 常驻：错误，或声明了 `sticky` 的提醒——只有用户关掉或它的主人撤掉才走 */
@@ -187,6 +189,7 @@ const entryOf = (s: StatusEntry | (Omit<StatusEntry, 'status'> & { status: null 
         statusCopyDetail: s.statusCopyDetail,
         statusSubline: s.statusSubline,
         statusSublinePath: s.statusSublinePath,
+        statusList: s.statusList,
       }
     : null
 
@@ -442,6 +445,7 @@ interface UiState extends Persisted {
   statusSubline: UiMessage | null
   /** 第二行里的路径（`setStatus` 的 `sublinePath`）：显示串，嵌进 `subline` 句子的 `{{dir}}` 位置并做中间省略；null = 没有 */
   statusSublinePath: string | null
+  statusList: string[] | null
   /** 这条是常驻提醒（`setStatus` 的 `sticky`）：不是错误也不自己走 */
   statusSticky: boolean
   /** 被最新一条挤开、仍留在轨上的那一条（见 `besideAfter`）；null = 没有 */
@@ -637,6 +641,8 @@ interface UiState extends Persisted {
       subline?: UiMessage
       /** 给了它，`subline` 句子里的 `{{dir}}` 由这条路径占位，宽度不够时中间省略（头尾都在） */
       sublinePath?: string
+      /** 第二行只点得下前几项时的整张清单（已翻好的名字）：通知上多一个「详情」，点开后同一张卡里一项一行 */
+      list?: string[]
       /**
        * 带动作却仍自己走的那种（导出成功的「已导出 … · 在文件夹中显示」）：给了它就按这个毫秒数收起，
        * 指针停在上面 / 焦点在它的按钮上照样不走表（`statusDismissTimer`）。错误语气不受它影响，仍常驻。
@@ -779,6 +785,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   statusCopyDetail: null,
   statusSubline: null,
   statusSublinePath: null,
+  statusList: null,
   statusSecondaryAction: null,
   editingTextId: null,
   cropTargetId: null,
@@ -992,6 +999,7 @@ export const useUiStore = create<UiState>((set, get) => ({
       statusCopyDetail: opts?.copyDetail ?? null,
       statusSubline: opts?.subline ?? null,
       statusSublinePath: opts?.sublinePath ?? null,
+      statusList: opts?.list ?? null,
     }
     set({ ...next, statusBeside: besideAfter(entryOf(s), s.statusBeside, next) })
     // 普通状态短暂即逝；错误、`sticky` 与带动作的保留到用户处理（toast 上有关闭键）——带动作但声明了 `dismissMs` 的例外

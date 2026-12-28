@@ -81,6 +81,7 @@ plt.show()
 )
 
 
+@pytest.mark.no_project_copy  # 核对的是项目里的脚本路径；用副本时脚本在副本里跑
 def test_spawn_uses_the_launch_identity_and_real_file_semantics(tmp_path):
     """指定的 argv / cwd / env 原样到脚本里；savefig 真写盘、`os.replace` 值为 2（AC-02/03）。
 

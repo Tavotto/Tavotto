@@ -80,6 +80,23 @@ describe('脚本与用户同时改了一个文件（ADR 0255）', () => {
   })
 })
 
+describe('该放文件夹的地方有用户的同名文件（ADR 0255）', () => {
+  it('不说「你的修改」：点名那个文件和另存的文件夹；与同时改动各说各的', async () => {
+    await i18n.changeLanguage('zh-CN')
+    const d = deps()
+    const moved = [
+      { file: 'out/results/a.csv', saved_as: 'out/results_script/a.csv' },
+      { file: 'out/results/b.csv', saved_as: 'out/results_script/b_script.csv' },
+    ]
+    noticeKeptAside('o', moved, d)
+    expect(d.ui.setStatus).toHaveBeenCalledTimes(1)
+    expect(text(d)).toBe('已有同名文件 results，脚本结果另存到 results_script 文件夹')
+    noticeKeptAside('o', [...moved, { file: 'out/fit.csv', saved_as: 'out/fit_script.csv' }], d)
+    expect(d.ui.setStatus).toHaveBeenCalledTimes(2)
+    expect(text(d, 1)).toBe('已保留你对 fit.csv 的修改，脚本结果另存为 fit_script.csv')
+  })
+})
+
 describe('结果没能存进项目（ADR 0255）', () => {
   it('点名文件；多个给总数；只提醒一次，下次存进去了就撤掉', async () => {
     await i18n.changeLanguage('zh-CN')

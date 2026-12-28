@@ -617,7 +617,7 @@
     "understanding_connection_unavailable": "Impossible de joindre ce modèle. Essayez-en un autre.",
     "trend_too_few_x": "Moins de 3 valeurs x distinctes ; aucune tendance ne peut être tracée.",
     "paired_incomplete": "Des données appariées nécessitent deux conditions, avec une valeur par sujet dans chacune.",
-    "matrix_too_large": "La matrice est trop grande (60 lignes et 40 colonnes au maximum).",
+    "matrix_too_large": "La matrice est trop grande (200 lignes et 40 colonnes au maximum).",
     "composition_negative": "Certaines valeurs sont négatives et ne peuvent pas être représentées comme parties d’un tout.",
     "composition_total_not_positive": "À l’une des positions, la somme des parties n’est pas positive.",
     "composition_too_many_parts": "Trop de parties (8 au maximum).",
@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "Le script s’est exécuté sans tracer de graphique ggplot. Enregistrez le graphique dans une variable, par exemple p <- ggplot(...), puis réessayez.",
     "reserved_name": "Ce nom est réservé par {{product}}. Choisissez-en un autre.",
     "figure_snapshot_invalid": "La source de modification de cette figure n’est pas valide ; elle n’a donc pas été enregistrée.",
-    "schema_too_new": "Cette mise en page utilise des fonctionnalités d’une version plus récente de {{product}}. Mettez à jour l’application, puis rouvrez-la."
+    "schema_too_new": "Cette mise en page utilise des fonctionnalités d’une version plus récente de {{product}}. Mettez à jour l’application, puis rouvrez-la.",
+    "origin_copy_page_failed_render": "Impossible d’effectuer le rendu de la page graphique {{page}}. Réessayez, puis enregistrez à nouveau."
   },
   "engine": {
     "apply": "Appliquer",
@@ -876,6 +877,7 @@
     "lockedWriteSkippedMany": "{{n}} fichiers, dont {{file}}, sont en cours d’utilisation ou en lecture seule ; ils n’ont pas été écrits cette fois-ci",
     "keptAside": "Vos modifications de {{file}} ont été conservées ; le résultat du script a été enregistré sous {{saved}}",
     "keptAsideMany": "Vos modifications de {{n}} fichiers, dont {{file}}, ont été conservées ; les résultats du script ont été enregistrés dans le même dossier",
+    "keptAsideFolder": "Un fichier nommé {{file}} existe déjà ; les résultats du script ont été enregistrés dans le dossier {{saved}}",
     "notSaved": "{{file}} n’a pas pu être enregistré dans le projet",
     "notSavedMany": "{{n}} fichiers, dont {{file}}, n’ont pas pu être enregistrés dans le projet",
     "workdirHintEmptyFigure": "Il manque peut-être des données à cette figure : {{script}} cherche des données absentes du bac à sable, mais présentes dans le dossier du script.",
@@ -915,7 +917,7 @@
     "workdirOptionFoundNone": "Aucun des fichiers lus par le script ne se trouve ici",
     "workdirOptionHint_project": "Les chemins relatifs partent du dossier du script.",
     "workdirOptionHint_project_root": "Les chemins relatifs (comme data/x.csv) partent de la racine du projet.",
-    "workdirOptionHint_sandbox": "Exécution dans le bac à sable : les données lues avec open se rabattent sur le dossier du script (contrairement aux vérifications comme exists ou glob), et les fichiers écrits n’affectent jamais le projet.",
+    "workdirOptionHint_sandbox": "Les chemins relatifs partent du dossier du script. Les fichiers écrits ne sont pas enregistrés dans le projet.",
     "workdirRecommended": "Recommandé",
     "workdirRootConfirmBody": "Le script s’exécute à la racine du projet et y trouve les données par chemin relatif ; les fichiers qu’il écrit avec un chemin relatif sont enregistrés dans le dossier du projet et remplacent les fichiers de même nom. Les appels à savefig du script n’écrivent aucun fichier image ; la suppression, le changement de nom et le déplacement de fichiers du projet sont bloqués. Ce réglage s’applique uniquement à ce projet.",
     "workdirRootConfirmOk": "Exécuter à la racine du projet",

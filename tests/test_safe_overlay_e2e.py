@@ -16,6 +16,8 @@ from __future__ import annotations
 import json
 import time
 
+import pytest
+
 from support import nativekit
 from test_execution_fallback_e2e import ENV, _create, _run, _settled, sidecar_app
 
@@ -99,6 +101,7 @@ def test_the_issue_script_succeeds_in_one_safe_attempt_and_leaves_the_project_un
     assert not (root / "cache.tmp").exists(), "临时文件没有落进项目"
 
 
+@pytest.mark.no_project_copy
 def test_an_uncovered_readback_still_blocks_and_falls_back(tmp_path):
     """覆盖层够不着 `os.stat`：safe 照旧判 blocked，native 里 `os.replace` 真实发生（回退路径不受影响）。"""
     root, out, missing_dir = _world(tmp_path, extra="os.stat(final)")

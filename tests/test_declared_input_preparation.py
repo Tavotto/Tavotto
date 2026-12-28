@@ -542,6 +542,7 @@ def test_real_safe_execution_uses_one_capture_and_success_record_without_rebuild
         actual_worker.force_kill()
 
 
+@pytest.mark.no_project_copy
 @nativekit.needs_user_python
 def test_real_native_preparation_result_keeps_actual_capture_in_success_record(world, monkeypatch):
     monkeypatch.setattr(

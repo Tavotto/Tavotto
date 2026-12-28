@@ -188,6 +188,10 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "矢量方案的拒绝原因：修改方案卡自己有文案（`ai:changePlan.*`，changePlanModel 路由）",
         ["selection_too_large", "too_many_steps"],
     ),
+    "engine/drawdetail.py": (
+        "方案卡「未改动」清单里的一行，不是错误体：文案在 `ai:changePlan.unhandled.vector.detail_missing_*`（changePlanModel 按码挑）",
+        ["detail_missing"],
+    ),
     "engine/mechanism.py": (
         "已撤掉的图元清单：只回给还在用旧插件的宿主（catalog_view），不上界面",
         ["retired"],

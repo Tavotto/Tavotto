@@ -179,6 +179,7 @@ def test_reading_back_a_saved_figure_succeeds_once_in_safe_and_stays_editable(tm
         assert (proj / "stage.png").read_bytes() == b"previous"
 
 
+@pytest.mark.no_project_copy
 def test_tmp_write_replace_then_read_is_gated_to_safe_and_falls_back_to_native(tmp_path):
     """伤害闸门（ADR 0133）：含守卫操作（`os.replace`）的脚本运行前不直达 native；safe 被拦后由 0127 同会话静默回退，
     `os.replace` 最终在 native 里真实发生。"""
@@ -197,6 +198,7 @@ def test_tmp_write_replace_then_read_is_gated_to_safe_and_falls_back_to_native(t
         ).exists()
 
 
+@pytest.mark.no_project_copy
 def test_a_dynamic_path_runs_safe_first_then_falls_back_to_native(tmp_path):
     proj, log = _project(tmp_path, DYNAMIC)
     with sidecar_app(proj, tmp_path / "work", env_overrides=NO_OVERLAY) as app:
@@ -211,6 +213,7 @@ def test_a_dynamic_path_runs_safe_first_then_falls_back_to_native(tmp_path):
         assert final["attempt_history"][0]["code"] == "safe_file_operation_blocked"
 
 
+@pytest.mark.no_project_copy
 def test_a_safe_only_project_never_goes_native(tmp_path, monkeypatch):
     proj, log = _project(tmp_path, READBACK)
     work = tmp_path / "work"
@@ -235,6 +238,7 @@ def _wait_runs(log, n: int, timeout: float = 150.0) -> None:
     time.sleep(3)  # 给「偷偷再跑」留出发生的时间
 
 
+@pytest.mark.no_project_copy
 def test_a_native_success_with_observed_inputs_is_reused_until_a_helper_or_data_file_changes(
     tmp_path,
 ):
@@ -277,6 +281,7 @@ def test_a_native_success_with_observed_inputs_is_reused_until_a_helper_or_data_
         assert _reopen(app)["plan"]["route"]["reason"] == "ordinary_plot"
 
 
+@pytest.mark.no_project_copy
 def test_a_native_success_settled_at_a_show_barrier_is_reusable_only_after_the_script_finished(
     tmp_path,
 ):
@@ -311,6 +316,7 @@ def test_a_native_success_settled_at_a_show_barrier_is_reusable_only_after_the_s
         assert (route["execution"], route["reason"]) == ("native", "previous_successful_profile")
 
 
+@pytest.mark.no_project_copy
 def test_a_browser_mode_session_is_never_routed_to_native(tmp_path):
     """非桌面来源（这里：浏览器模式的服务，无桌面窗口 cookie）不能被路由到 native：授权边界与回退一致。"""
     proj, log = _project(tmp_path, READBACK)

@@ -28,11 +28,14 @@ DIST = (
 )
 
 
-def run(project, text, hint=None, **answers):
+def run(project, text, hint=None, *, spec=None, **answers):
     _m, client, figs, _state = project
     (figs / "data").mkdir(exist_ok=True)
     (figs / "data" / "t.csv").write_text(text, encoding="utf-8")
-    return propose(client, render="lazy", understand=False, hint=hint, answers=answers).get_json()
+    kw = {"spec": spec} if spec else {}
+    return propose(
+        client, render="lazy", understand=False, hint=hint, answers=answers, **kw
+    ).get_json()
 
 
 def codes(out):
@@ -118,8 +121,8 @@ def test_columns_follow_the_row_order_so_the_diagonal_stays_on_the_diagonal(tmp_
     assert R.square_matrix(adf.inspect_data_source(p, v2=True)) == ("var", ("a", "b", "c"), "corr")
 
 
-def cell_texts(project, out, monkeypatch):
-    """跑生成的脚本，取画出来的图上坐标区里的文字（格内的数值）。"""
+def _rendered_matrix(project, out, monkeypatch):
+    """运行生成脚本，检查实际图宽与格内标注。"""
     import runpy
     import sys
 
@@ -140,6 +143,11 @@ def cell_texts(project, out, monkeypatch):
     with matplotlib.rc_context():
         runpy.run_path(str(script), run_name="__main__")
     (fig,) = seen
+    return fig
+
+
+def cell_texts(project, out, monkeypatch):
+    fig = _rendered_matrix(project, out, monkeypatch)
     return [t.get_text() for t in fig.axes[0].texts]
 
 
@@ -192,3 +200,26 @@ def test_small_nonzero_values_are_never_written_as_zero(project, monkeypatch):
     texts = cell_texts(project, out, monkeypatch)
     assert len(texts) == 28 and "1.3e\u221206" in texts
     assert all(float(t.replace("\u2212", "-")) != 0 for t in texts)
+
+
+@pytest.mark.parametrize("double", [False, True])
+def test_close_measurements_use_the_available_width_but_respect_journal_limits(
+    project, monkeypatch, double
+):
+    """共同基数较大时保留差异。若刊物只提供单栏且放不下，各格都不写数字。"""
+    from tests.test_ai_data_spec import col, journal_spec
+
+    columns = [col("single", 72.0)]
+    if double:
+        columns.append(col("double", 177.0))
+    spec = journal_spec(page_columns=columns, min_effective_font_size_pt=7.0)
+    rows = [[f"{3200 + (7 * i + 3 * j) % 29 / 10:.1f}" for j in range(8)] for i in range(6)]
+    text = "name,A,B,C,D,E,F,G,H\n" + "".join(
+        f"sample{i}," + ",".join(row) + "\n" for i, row in enumerate(rows)
+    )
+    out = run(project, text, "画个热图", spec=spec)
+    assert "spec_fallback" not in out and codes(out)[0] == "heatmap"
+    fig = _rendered_matrix(project, out, monkeypatch)
+    assert fig.get_figwidth() * 25.4 == pytest.approx(columns[-1]["width_mm"])
+    annotations = [t.get_text() for t in fig.axes[0].texts]
+    assert annotations == ([v for row in rows for v in row] if double else [])

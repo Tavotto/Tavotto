@@ -787,6 +787,8 @@ def test_pinning_is_all_or_nothing_when_the_second_file_fails(tmp_path, monkeypa
     calls = {"n": 0}
 
     def flaky(src, dst, *a, **kw):
+        if not Path(dst).is_relative_to(plugin):  # 后台线程换别的文件，不算
+            return real_replace(src, dst, *a, **kw)
         calls["n"] += 1
         if calls["n"] == 2:  # 第二份的那一次 rename
             raise OSError(28, "No space left on device")

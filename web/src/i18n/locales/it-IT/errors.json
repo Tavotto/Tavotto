@@ -617,7 +617,7 @@
     "understanding_connection_unavailable": "Impossibile raggiungere questo modello. Provane un altro.",
     "trend_too_few_x": "Meno di 3 valori x distinti, quindi non è possibile disegnare un andamento.",
     "paired_incomplete": "I dati appaiati richiedono due condizioni, con un valore per soggetto in ciascuna.",
-    "matrix_too_large": "La matrice è troppo grande (al massimo 60 righe e 40 colonne).",
+    "matrix_too_large": "La matrice è troppo grande (al massimo 200 righe e 40 colonne).",
     "composition_negative": "Sono presenti valori negativi, che non possono essere rappresentati come parti di un totale.",
     "composition_total_not_positive": "In una posizione la somma delle parti non dà un totale positivo.",
     "composition_too_many_parts": "Troppe parti (al massimo 8).",
@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "Lo script è terminato senza disegnare un grafico ggplot. Salva il grafico in una variabile, ad esempio p <- ggplot(...), e riprova.",
     "reserved_name": "Questo nome è riservato a {{product}}. Scegline un altro.",
     "figure_snapshot_invalid": "L’origine delle modifiche di questa figura non è valida, perciò la figura non è stata salvata.",
-    "schema_too_new": "Questo layout usa funzionalità di una versione più recente di {{product}}. Aggiorna l’app, poi riaprilo."
+    "schema_too_new": "Questo layout usa funzionalità di una versione più recente di {{product}}. Aggiorna l’app, poi riaprilo.",
+    "origin_copy_page_failed_render": "Impossibile eseguire il rendering della pagina del grafico {{page}}. Riprova, quindi salva di nuovo."
   },
   "engine": {
     "apply": "Applica",
@@ -876,6 +877,7 @@
     "lockedWriteSkippedMany": "{{n}} file, tra cui {{file}}, sono in uso o in sola lettura e questa volta non sono stati scritti",
     "keptAside": "Le modifiche a {{file}} sono state mantenute; il risultato dello script è stato salvato come {{saved}}",
     "keptAsideMany": "Le modifiche a {{n}} file, tra cui {{file}}, sono state mantenute; i risultati dello script sono stati salvati nella stessa cartella",
+    "keptAsideFolder": "Esiste già un file denominato {{file}}; i risultati dello script sono stati salvati nella cartella {{saved}}",
     "notSaved": "Impossibile salvare {{file}} nel progetto",
     "notSavedMany": "Impossibile salvare nel progetto {{n}} file, tra cui {{file}}",
     "workdirHintEmptyFigure": "In questa figura potrebbero mancare dati: {{script}} cerca dati che non si trovano nella sandbox, ma nella cartella dello script.",
@@ -915,7 +917,7 @@
     "workdirOptionFoundNone": "Nessuno dei file letti dallo script si trova qui",
     "workdirOptionHint_project": "I percorsi relativi partono dalla cartella dello script.",
     "workdirOptionHint_project_root": "I percorsi relativi (come data/x.csv) partono dalla cartella principale del progetto.",
-    "workdirOptionHint_sandbox": "Esecuzione nella sandbox: i dati letti con open vengono cercati anche nella cartella dello script (i controlli come exists o glob no) e i file scritti non toccano mai il progetto.",
+    "workdirOptionHint_sandbox": "I percorsi relativi partono dalla cartella dello script. I file scritti non vengono salvati nel progetto.",
     "workdirRecommended": "Consigliata",
     "workdirRootConfirmBody": "Lo script viene eseguito nella cartella principale del progetto e da lì trova i dati tramite percorsi relativi; i file che scrive con percorsi relativi finiscono nella cartella del progetto e sovrascrivono i file con lo stesso nome. Le chiamate a savefig nello script non scrivono file di immagine; l’eliminazione, la ridenominazione e lo spostamento dei file del progetto vengono bloccati. Vale solo per questo progetto.",
     "workdirRootConfirmOk": "Esegui nella cartella principale",

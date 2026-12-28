@@ -1,4 +1,5 @@
 import { PRODUCT_NAME } from './brand'
+import type { OriginNotSaved } from '@/lib/originNotSaved'
 import { unknownMathSymbol } from './mathError'
 import { effectiveOverride } from './effectiveOverride'
 import type { ChartSourceReceipt } from './chartSourceReceipts'
@@ -391,6 +392,13 @@ function originResettable(params: Record<string, unknown> | undefined): UiMessag
 function originAutomaticBins(params: Record<string, unknown> | undefined): boolean {
   const reasons = params?.reasons
   return Array.isArray(reasons) && reasons.length > 0 && reasons.every((r) => r === 'origin_automatic_bins')
+}
+
+/** 图层弹窗里说另几层为什么打不开；没有专句的原因返回空。 */
+export function originLayerReason(params: Record<string, unknown> | undefined): UiMessage | undefined {
+  if (originAutomaticBins(params)) return msg('originRefusal.automaticBinsLayer', undefined, 'errors')
+  const items = originResettable(params)
+  return items ? msg('originRefusal.remedy', { items }, 'errors') : undefined
 }
 
 /** 打不开的 Origin 工程在提示条第二行放什么：能恢复默认的只放做法（第一行已经说了没放进去），否则放通用句。 */
@@ -3258,9 +3266,13 @@ export interface ImportedChart {
   presentation?: ChartPresentation
   chart_source?: ChartSourceRef
   origin_source?: PanelObject['originProject']
+  /** `overrides` 是原图自带的样式（Origin 导入），不是用户改的 */
+  from_origin?: boolean
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
+  /** 只打开了一个图层时，页面里没打开的层数。 */
+  hidden_layers?: number
 }
 
 export interface ImportedAsset {
@@ -3400,6 +3412,12 @@ function originAxisLegends({ model, binding }: PanelChartState) {
     if (owner && !result.has(owner)) result.set(owner, key)
   }
   return result
+}
+
+/** 预览补丁里哪些地址给的是原图自己读出来的值（其余是按用户修改算出来的） */
+export function originPreviewOriginals(err: unknown): { gid: string; prop: string }[] {
+  const list = err instanceof ApiError ? (err.body.params as { original?: unknown } | null)?.original : null
+  return Array.isArray(list) ? list.filter((p) => typeof p?.gid === 'string' && typeof p.prop === 'string') : []
 }
 
 export function originSourceLayoutEdit(err: unknown, fileId: string, previous?: PanelChartState): {
@@ -4081,6 +4099,14 @@ type OriginCopyReceipt = {
   sibling_previews?: Record<string, OriginPreviewStatus>
   widened_columns?: string[]
   pages?: string[]
+  /** 没有照预览写进副本的项（数据在前）；全部写成时没有这个字段 */
+  not_saved?: OriginNotSaved[]
+  /** 副本与原工程逐字节相同：这次的改动一项都没写进去 */
+  nothing_written?: boolean
+  /** 多页保存时，改动一项都没写进去的图页 */
+  unwritten_pages?: string[]
+  /** 核对用的重画一直出错、保持原样没写的图页 */
+  pages_not_updated?: string[]
 }
 
 function originPageEdits(panel: PanelObject, revision: string) {
@@ -6474,6 +6500,8 @@ export interface VectorEditUnhandled {
   /** `too_many_steps`：没收下的步数与上限；`selection_too_large`：选中但没处理的对象数 */
   count?: number
   max?: number
+  /** `detail_missing`：没画出来的部件名 */
+  names?: string[]
   /** `add` 的错误：需要确认 / 不收的那个条目名（卡上「按我说的加」点名它）与被丢掉的整条补丁（点了之后补进补丁再算） */
   field?: string
   op?: unknown
@@ -8481,6 +8509,8 @@ export interface AiDataOverview {
   preview_rows: { line: number; cells: string[] }[]
   /** 附着在测量值上下、读表时去掉的汇总行（均值 / 标准误 / 样本量……）；行号不知道时为 0；没有就没有这一项 */
   stat_rows?: { name: string; line: number }[]
+  /** 预览是分类汇总时的原始表格尺寸 */
+  frequency?: { rows: number; columns: number; region?: string }
   /** 大表（流式读 + 缩减）；小表没有这一项 */
   large?: boolean
   truncated: boolean
@@ -8569,7 +8599,7 @@ export interface AiDataProposeItem {
   variant?: { kind: 'split'; column: string } | { kind: 'by_file' } | null
   /** 横轴 / 纵轴是规则猜的时，按另一种理解画的那一张：点它 = 换成 `answers` 重新出图（`columns` 是换回规则默认）；其余没有这一项 */
   reading?: AiDataReading | null
-  /** 几个指标分开画时这一张画的是哪个指标（同一个 `title_code`，靠它分开）；其余没有这个键。用户数据里的表头文字，只进候选身份 */
+  /** 几个指标分开画时这一张画的是哪个指标（同一个 `title_code`，靠它分开）；其余没有这个键。表头文字、误差来源或编号范围，只按原文显示 */
   quantity?: string
   /** 这张图是按什么数出来的（「依据」那句话的素材）：表里的行数、画进去的行数、组数、每组观测数范围、不同横轴取值个数；大表 / 把列当分组时没有这一项 */
   facts?: AiDataFacts
@@ -8581,6 +8611,8 @@ export interface AiDataProposeItem {
   error_source?: 'column' | 'computed'
   /** 取自表里现成的列时，那一列的名字（用户数据：只当文本渲染） */
   error_column?: string
+  /** 与正偏差 error_column 配对的负偏差列，两者都来自原表 */
+  error_lower_column?: string
   /** 多个 y、各配各的现成误差列时的逐列事实（这时没有 `error_column` / `error_stated`；顶层 `error` 只在各列种类一致时才有）；单个 y 没有这个键 */
   error_columns?: { y: string; column: string; kind: AiDataErrorKind; stated: boolean }[]
   /** 误差线的种类是列名自己说明的（如列名叫 sd） */
@@ -8702,6 +8734,8 @@ export interface AiDataRoles {
   /** 纵轴刻度（`answers.y_scale`；模型在 `finish(plot.y_scale)` 里建议对数、或用户在依据行上改过）：趋势图此刻用的刻度；画出来的纵轴含 0 / 负数时回 `linear` 并带 `y_scale_note: 'nonpositive'` */
   y_scale?: 'log' | 'linear'
   y_scale_note?: 'nonpositive'
+  /** 备选一张画一列、排不下时：已画几列、共几个数值列 */
+  columns_left?: { shown: number; total: number }
   /** 平面分布图（`values.color`）：每个位置的数值量所在的列；`x` / `y[0]` 是两个位置坐标。不是场图 = 没有 */
   color?: string | null
   /** 真 = 此刻这套角色是平面分布图的：右栏多一行「颜色」 */
@@ -13344,6 +13378,23 @@ export interface LicenseUsage {
   day_reset_at?: number
 }
 export const fetchLicenseUsage = () => jsonFetch<LicenseUsage>('/api/license/usage')
+
+/** Pro 页功能列表里的一项（线上内容，后端已验签并滤掉这一版没有的功能）。`text` 为 null = 没有这种语言 */
+export interface OnlineProItem {
+  id: string
+  feature: string
+  icon: string
+  demo: string | null
+  text: { name: string; line: string } | null
+  fallback: { name: string; line: string }
+}
+/** `items: null` = 没有可用的线上内容，用内置列表。`refresh` 才联网（后端一天最多一次） */
+export const fetchOnlineProList = (locale: string, refresh: boolean) =>
+  jsonFetch<{ items: OnlineProItem[] | null }>('/api/online-content/pro-list', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ locale, refresh }),
+  })
 
 /* ------------------- 让 AI 整理数据（ADR 0215 接线第 1 期） ------------------- */
 

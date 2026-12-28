@@ -108,13 +108,16 @@ def test_window_refuses_binary_or_split_start(toolbox):
 
 
 def test_window_discards_bytes_if_open_file_changes(toolbox, monkeypatch):
-    _root, ts = toolbox
+    root, ts = toolbox
     fstat, count = os.fstat, 0
+    figure = os.stat(root / "figure.py")
 
     def changed(fd):
         nonlocal count
-        count += 1
         st = fstat(fd)
+        if not os.path.samestat(st, figure):  # 后台线程开着的别的文件，不算
+            return st
+        count += 1
         if count == 2:
             return SimpleNamespace(
                 **{

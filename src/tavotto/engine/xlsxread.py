@@ -290,6 +290,88 @@ def _text_of(si: ET.Element) -> str:
     return "".join(out)
 
 
+# 物理网格的「列」是横坐标取值。只在有坐标标记、能展开为完整三列点集的专用读法上适用。
+_GRID_X = re.compile(r"(?i)\s*x\s*(?:axis|轴)\s*[=→>\-]*\s*")
+_GRID_Y = re.compile(r"(?i)\s*y\s*(?:axis|轴)\s*[|↓v]*\s*")
+_GRID_COLUMNS = 2048
+_GRID_CELLS = 100_000
+
+
+def _spatial_table(table):
+    """显式 X、Y 坐标围成的数值网格。返回三个量，按原行序展开，每格一条，不补值、不挪动坐标。"""
+
+    def reject():
+        raise XlsxError("data_too_wide")
+
+    if len(table) < 5 or len(table[0]) <= MAX_COLUMNS:
+        reject()
+    width = len(table[0])
+    # X 标记在横坐标的起点上方，Y 标记紧挨首个纵坐标。表头前只收文字说明，不跨过另一张表。
+    start = next((i for i, r in enumerate(table[:4]) if _GRID_X.fullmatch(r[2])), None)
+    if start is None or len(table) < start + 5:
+        reject()
+    marker, axis = table[start : start + 2]
+    body = table[start + 2 :]
+    if (
+        any(v for i, v in enumerate(marker) if i != 2)
+        or any(axis[:2])
+        or not _GRID_Y.fullmatch(body[0][0])
+    ):
+        reject()
+    if any(not re.fullmatch(r"[\s|↓vV]*", r[0]) for r in body[1:]):
+        reject()
+
+    def number(value):
+        # 不猜千分位、百分数格式、无穷大、缺失或非数。
+        if (
+            type(value) is not str
+            or len(value) > 128
+            or not re.fullmatch(r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[Ee][+-]?\d+)?", value.strip())
+        ):
+            reject()
+        n = float(value)
+        if not math.isfinite(n):
+            reject()
+        return n
+
+    xs = axis[2:]
+    ys = [r[1] for r in body]
+    for coords in (xs, ys):
+        ordered = [number(a) for a in coords]
+        # 渲染器按九位有效数字对齐浮点噪声；两格若会落在同一个位置，就不自动画。
+        if len({f"{n:.9g}" for n in ordered}) != len(coords) or not (
+            all(a < b for a, b in zip(ordered, ordered[1:]))
+            or all(a > b for a, b in zip(ordered, ordered[1:]))
+        ):
+            reject()
+    notes = [v.strip() for row in table[:start] for v in row if v.strip()]
+    if len(notes) > 6 or any(re.fullmatch(r"[+\-\d.eE]+", v) or len(v) > 180 for v in notes):
+        reject()
+    # 仅取说明里明写的一个长度单位、一个以百分数计的量名。没有证据就沿用中性名字。
+    units = {
+        m[1]
+        for v in notes
+        if (
+            m := re.search(
+                r"(?i)\b(?:in|axes|coordinates|positions?)\s*[(（]?([nµμucm]?m)[)）]?\s*$", v
+            )
+        )
+    }
+    names = {
+        m[1] for v in notes if (m := re.search(r"\b([A-Z][A-Z0-9_]{1,15})\s*[(（]?%[)）]?\s*$", v))
+    }
+    unit = f" ({next(iter(units))})" if len(units) == 1 else ""
+    value = f"{next(iter(names))} (%)" if len(names) == 1 else "Value"
+    result = []
+    for y, row in zip(ys, body):
+        if len(row) != width:
+            reject()
+        for x, z in zip(xs, row[2:]):
+            number(z)
+            result.append([x, y, z])
+    return [f"X{unit}", f"Y{unit}", value], result
+
+
 class XlsxBook:
     """打开一个 xlsx：校验压缩包、读工作表清单；共享字符串 / 样式第一次取值时才读。`close()` 或 `with` 用完关。"""
 
@@ -462,6 +544,21 @@ class XlsxBook:
         """一张表的格子 → 行列表（全空行丢掉；每行补齐到「最右一个非空格」的宽度）。格子数（行数 × 已见到的最宽一行）超
         `max_cells()` → `data_xlsx_too_large`；非空格子落在第 `max_columns` 列（默认 `MAX_COLUMNS`）之后 → `data_too_wide`（**在补齐之前**判：稀疏表里一个远在
         XFD 列的格子会把每一行撑到 16384 列，几十 KB 的文件就能吃光内存）。"""
+        return self._sheet_rows(sheet, percent_cell, self.max_columns, max_cells())
+
+    def read_spatial(self, sheet, *, percent_cell=None):
+        """只返回已验证的三列坐标表。为长表和绘图数组留出预算，先限格子数再补齐。"""
+        budget = min(_GRID_CELLS, max_cells() // 4)
+        raw = self._sheet_rows(sheet, percent_cell, _GRID_COLUMNS, budget, grid=True)
+        if (
+            not raw
+            or any(b != a + 1 for a, b in zip(self.row_numbers, self.row_numbers[1:]))
+            or any(n >= self.row_numbers[0] + 2 for n, _a, _b in self.merges)
+        ):
+            raise XlsxError("data_too_wide")
+        return _spatial_table(raw)
+
+    def _sheet_rows(self, sheet, percent_cell, limit, budget, *, grid=False):
         info = self.resolve(sheet)
         data = self._read(self._sheet_member[info.index])
         sst = self._shared_strings()
@@ -474,8 +571,8 @@ class XlsxBook:
         next_col = 0
         merges: list[tuple[int, int, int]] = []
         down: list[tuple[int, int, int]] = []
-        budget = max_cells()
         width = 0
+        grid_header = False
         for ev, el in _iter_xml(data):
             tag = _local(el.tag)
             if tag == "mergeCell" and ev == "end":
@@ -503,7 +600,13 @@ class XlsxBook:
                 next_col = col + 1
                 val = self._cell_text(el, sst, number_xf, percent_cell)
                 if val != "":
-                    if col >= self.max_columns:
+                    if grid and col >= MAX_COLUMNS and not grid_header:
+                        grid_header = 1 <= len(rows) <= 4 and bool(
+                            _GRID_X.fullmatch(rows[-1].get(2, ""))
+                        )
+                        if not grid_header:
+                            raise XlsxError("data_too_wide")
+                    if col >= limit:
                         raise XlsxError("data_too_wide", str(col + 1))
                     cur[col] = val
                 el.clear()

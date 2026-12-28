@@ -25,9 +25,12 @@ export function SwapText({
   text,
   className,
   textClassName,
+  keep,
   ...rest
 }: {
   text: string
+  /** 句中要整体换行的一段（文件名）：放得下一行就整段挪到下一行，比一行还长才从中间断。字符不变 */
+  keep?: string
   className?: string
   textClassName?: string
 } & Omit<HTMLAttributes<HTMLSpanElement>, 'children' | 'className'>) {
@@ -49,10 +52,20 @@ export function SwapText({
     return () => el.removeEventListener('animationend', done)
   }, [])
 
+  const at = keep ? pair.text.indexOf(keep) : -1
+
   return (
     <span ref={box} className={cn('swap-text', className)} data-ghost={pair.ghost ?? undefined}>
       <span key={pair.text} className={textClassName} {...rest}>
-        {pair.text}
+        {at < 0 ? (
+          pair.text
+        ) : (
+          <>
+            {pair.text.slice(0, at)}
+            <span data-keep="" className="inline-block max-w-full align-top [overflow-wrap:anywhere]">{keep}</span>
+            {pair.text.slice(at + keep!.length)}
+          </>
+        )}
       </span>
     </span>
   )

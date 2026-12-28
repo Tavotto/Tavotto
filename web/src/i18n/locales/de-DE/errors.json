@@ -617,7 +617,7 @@
     "understanding_connection_unavailable": "Dieses Modell ist nicht erreichbar. Versuchen Sie bitte ein anderes.",
     "trend_too_few_x": "Weniger als 3 verschiedene x-Werte, daher kann kein Trend gezeichnet werden.",
     "paired_incomplete": "Gepaarte Daten benötigen zwei Bedingungen mit je einem Wert pro Individuum.",
-    "matrix_too_large": "Die Matrix ist zu groß (höchstens 60 Zeilen und 40 Spalten).",
+    "matrix_too_large": "Die Matrix ist zu groß (höchstens 200 Zeilen und 40 Spalten).",
     "composition_negative": "Es gibt negative Werte, die nicht als Anteile eines Ganzen dargestellt werden können.",
     "composition_total_not_positive": "An einer Position ergeben die Anteile zusammen keine positive Summe.",
     "composition_too_many_parts": "Zu viele Anteile (höchstens 8).",
@@ -669,7 +669,8 @@
     "r_no_plot_drawn": "Das Skript wurde ausgeführt, hat aber kein ggplot-Diagramm gezeichnet. Speichern Sie den Plot in einer Variablen, z. B. p <- ggplot(...), und versuchen Sie es erneut.",
     "reserved_name": "Dieser Name ist für {{product}} reserviert. Wählen Sie bitte einen anderen.",
     "figure_snapshot_invalid": "Die Bearbeitungsquelle dieser Abbildung ist ungültig, daher wurde sie nicht gespeichert.",
-    "schema_too_new": "Dieses Layout verwendet Funktionen einer neueren Version von {{product}}. Aktualisieren Sie die App bitte und öffnen Sie das Layout dann erneut."
+    "schema_too_new": "Dieses Layout verwendet Funktionen einer neueren Version von {{product}}. Aktualisieren Sie die App bitte und öffnen Sie das Layout dann erneut.",
+    "origin_copy_page_failed_render": "Die Diagrammseite {{page}} konnte nicht gerendert werden. Versuchen Sie es erneut und speichern Sie dann noch einmal."
   },
   "engine": {
     "apply": "Anwenden",
@@ -876,6 +877,7 @@
     "lockedWriteSkippedMany": "{{n}} Dateien, darunter {{file}}, werden verwendet oder sind schreibgeschützt und wurden diesmal nicht geschrieben",
     "keptAside": "Ihre Änderungen an {{file}} wurden beibehalten; das Skriptergebnis wurde als {{saved}} gespeichert",
     "keptAsideMany": "Ihre Änderungen an {{n}} Dateien, darunter {{file}}, wurden beibehalten; die Skriptergebnisse wurden im selben Ordner gespeichert",
+    "keptAsideFolder": "Eine Datei namens {{file}} ist bereits vorhanden; die Skriptergebnisse wurden im Ordner {{saved}} gespeichert",
     "notSaved": "{{file}} konnte nicht im Projekt gespeichert werden",
     "notSavedMany": "{{n}} Dateien, darunter {{file}}, konnten nicht im Projekt gespeichert werden",
     "workdirHintEmptyFigure": "Dieser Abbildung fehlen möglicherweise Daten: {{script}} sucht Daten, die nicht in der Sandbox, aber im Ordner des Skripts liegen.",
@@ -912,7 +914,7 @@
     "workdirOptionFoundNone": "Keine der vom Skript gelesenen Dateien ist hier vorhanden",
     "workdirOptionHint_project": "Relative Pfade werden vom Ordner des Skripts aus aufgelöst.",
     "workdirOptionHint_project_root": "Relative Pfade (wie data/x.csv) werden vom Projektstammordner aus aufgelöst.",
-    "workdirOptionHint_sandbox": "Ausführung in der Sandbox: Mit open gelesene Daten werden ersatzweise im Skriptordner gesucht (Prüfungen wie exists oder glob jedoch nicht), und geschriebene Dateien wirken sich nie auf das Projekt aus.",
+    "workdirOptionHint_sandbox": "Relative Pfade werden vom Ordner des Skripts aus aufgelöst. Geschriebene Dateien werden nicht im Projekt gespeichert.",
     "workdirRecommended": "Empfohlen",
     "workdirRootConfirmBody": "Das Skript wird im Projektstammordner ausgeführt und findet Daten über relative Pfade von dort aus. Dateien, die es über relative Pfade schreibt, landen im Projektordner und überschreiben gleichnamige Dateien. Aufrufe von savefig im Skript erzeugen keine Bilddateien; das Löschen, Umbenennen und Verschieben von Dateien im Projekt wird blockiert. Gilt nur für dieses Projekt.",
     "workdirRootConfirmOk": "Im Projektstammordner ausführen",

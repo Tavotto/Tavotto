@@ -389,6 +389,7 @@ def test_missing_capture_resource_degrades_the_owned_launch_without_stale(projec
             session.cancel_owned()
 
 
+@pytest.mark.no_project_copy
 @nativekit.needs_user_python
 @pytest.mark.parametrize("change", [False, True])
 def test_real_owned_launch_ack_barriers_and_receipts(project, change):

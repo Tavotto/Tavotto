@@ -168,6 +168,8 @@ class Panel:
     legacy: bool = False
     # 仅记录本轮确实收紧了间距的图例。退出横排时手动设定仍须保留。
     compact_legends: set = field(default_factory=set)
+    # 关掉了规范修正：标注和图例不做新的避让，只做排版本来就要做的那些。
+    keep_content: bool = False
 
 
 def _modern(pro_caps: frozenset[str] | None, solver: Callable | None) -> bool:
@@ -1236,7 +1238,7 @@ def _untangle_ticks(p: Panel, had: dict, *, spec: tuple[dict, dict] | None = Non
 def _clear_notes(p: Panel):
     """只试移数据锚定的普通标注。在同一张图上合并候选，重画一次验证全部改动。"""
     m = p.manifest or {}
-    hits, offsets = layoutink.inspect(m, (*p.base, *p.patches), plan=True)
+    hits, offsets = layoutink.inspect(m, (*p.base, *p.patches), plan=not p.keep_content)
     if not offsets or not (view := layoutframe.data_view(m)):
         return hits
     patches = p.patches + [
@@ -1414,7 +1416,8 @@ def _fix_legends(
             )
         }
     protected = {x.get("gid") for x in p.base if x.get("prop") in POS_PROPS}
-    issues = legend_issues(p.manifest, avoid_notes=not p.legacy)
+    finer = not (p.legacy or p.keep_content)
+    issues = legend_issues(p.manifest, avoid_notes=finer)
     for gid in sorted({b["legend"] for b in issues} | set(force) | hugging):
         before = p.manifest or {}
         custom = None
@@ -1422,9 +1425,7 @@ def _fix_legends(
         def clear(gid: str = gid) -> bool:
             return not any(
                 b["legend"] == gid
-                for b in legend_issues(
-                    p.manifest, avoid_notes=not p.legacy and gid not in protected
-                )
+                for b in legend_issues(p.manifest, avoid_notes=finer and gid not in protected)
             ) and (
                 _legend_inside_figure(p.manifest, gid, above_ok=grow)
                 and not (grow and _legend_hugs_title(p.manifest, gid))
@@ -1451,7 +1452,7 @@ def _fix_legends(
         if gid in force:
             cands = [force[gid], *cands]
         elif (
-            not p.legacy
+            finer
             and gid not in p.legend_cols
             and gid not in protected
             and (estimate := layoutink.legend_space(p.manifest or {}, gid, LEGEND_INSIDE))
@@ -1928,11 +1929,8 @@ def _spec_with_fonts(p: Panel, profile: dict, targets: dict, had: dict) -> None:
         _spec_fix(p, profile)
         return
     previous = p.patches
-    p.patches = [
-        patch
-        for patch in previous
-        if patch.get("prop") != "fontsize" or patch.get("gid") not in targets
-    ] + [{"gid": k, "prop": "fontsize", "value": v} for k, v in targets.items()]
+    for gid, size in targets.items():
+        p.patches = _upsert(p.patches, gid, "fontsize", size)
     _spec_fix(p, profile)
     if p.specfix_ok and layoutfonts.applied(p.manifest or {}, targets):
         fresh = _fresh(_clashes(p.manifest), had)
@@ -1947,6 +1945,21 @@ def _spec_with_fonts(p: Panel, profile: dict, targets: dict, had: dict) -> None:
             and layoutfonts.applied(p.manifest or {}, targets)
             and not _fresh(_clashes(p.manifest), had)
         ):
+            return
+        # 图例放大后放不下，只退回图例那一项。整组丢掉的话，刻度和轴名要再点一次
+        # 才到位，同一页也对不齐。
+        legends = {
+            gid
+            for _, pair in fresh
+            for gid in targets
+            if gid.endswith(".legend") and any(str(k).startswith(gid) for k in pair)
+        }
+        kept = {
+            gid: size for gid, size in targets.items() if gid.removesuffix(".title") not in legends
+        }
+        if legends and kept:
+            p.patches = previous
+            _spec_with_fonts(p, profile, kept, had)
             return
     p.patches = previous
     _spec_fix(p, profile)
@@ -2567,6 +2580,7 @@ def _try_inside(
         equal_aspect=p.equal_aspect,
         initial_plots=p.initial_plots,
         legacy=p.legacy,
+        keep_content=p.keep_content,
         svg_path=p.svg_path,
     )
     if extra:
@@ -2984,6 +2998,7 @@ def _try_assembly(
             svg_path=p.svg_path,
             size_mm=list(p.size_mm),
             equal_aspect=p.equal_aspect,
+            keep_content=p.keep_content,
         )
     if not any(s.flow for s in sources.values()):
         return None
@@ -3252,6 +3267,7 @@ def plan(
     modern = _modern(pro_caps, solver)
     for p in panels:
         p.legacy = not modern
+        p.keep_content = not fix_spec
 
     def first_render(p: Panel) -> set[str]:
         phase_of[id(p)] = "b0"
@@ -4316,6 +4332,7 @@ def plan_figure(
             except prohost.ProUnavailable as exc:
                 raise QuickLayoutError("unavailable", exc.code) from None
         panel.legacy = not _modern(pro_caps, solver)
+        panel.keep_content = not fix_spec
     if not inside or panel.manifest is None:
         _render(panel, panel.patches)
     a = quicklayoutfig.analyze(panel.manifest or {})
@@ -4591,6 +4608,14 @@ def _arrange_figure(
     varied = False
     last_failure = None
     accepted = None
+
+    def view_kept() -> bool:
+        """当前这一帧的轴限与原稿一致；标题收紧过的按收紧后的预期核对。"""
+        end = panel.manifest or {}
+        if title_padding:
+            return title_padding.view == title_view and title_padding.matches(end)
+        return layoutframe.data_view(end) == title_view
+
     projection_growth = False
     clearance: dict[str, list[float]] = {}
     title_padding = None
@@ -4900,13 +4925,9 @@ def _arrange_figure(
         if verify_titles:
             # 原稿的轴限始终是核对基准。首轮规范修正、后几轮挪动和标题
             # 收紧均可能触发重画，不能改用中途某一帧的轴限。
-            if title_padding:
-                valid = title_padding.view == title_view and title_padding.matches(
-                    panel.manifest or {}
-                )
-            else:
-                valid = layoutframe.data_view(panel.manifest or {}) == title_view
-            if not valid:
+            if not view_kept():
+                if accepted is not None:
+                    break
                 raise QuickLayoutError("not_converged", "axis_view")
         a = quicklayoutfig.analyze(panel.manifest or {})
         fresh = _new_overlaps(panel, had)
@@ -4937,6 +4958,9 @@ def _arrange_figure(
             if checked_classes is None or (
                 height_limit and a.size[1] > height_limit + WIDTH_TOL_MM
             ):
+                # 复核没通过不等于排不下：前一轮验收过的分栏还在，退回那一份
+                if accepted is not None:
+                    break
                 raise QuickLayoutError("not_converged", "flow_geometry")
         if (
             matched
@@ -4953,6 +4977,8 @@ def _arrange_figure(
             else (flow.tiers(a) if paired else None)
         )
         if tiers and sent_mode == "canvas" and not layoutflow.labels_match(tiers, canvas_xy):
+            if accepted is not None:
+                break
             raise QuickLayoutError("not_converged", "flow_numbering")
         bad = quicklayoutfig.check(
             a,
@@ -5105,6 +5131,11 @@ def _arrange_figure(
         if patches != panel.patches:
             panel.patches = patches
             _render(panel, patches)
+        reflowed = flow_trial.source if flow_trial else None
+        if (verify_titles and not view_kept()) or (
+            reflowed and layoutframe.data_view(panel.manifest or {}) != reflowed.view
+        ):
+            raise QuickLayoutError("not_converged", "axis_view")
         a = quicklayoutfig.analyze(panel.manifest or {})
         bad, varied = [], False
     LOG.info("图内排版 总 %.2fs：%s", time.perf_counter() - started, bad or "ok")

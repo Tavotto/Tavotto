@@ -10,7 +10,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from support.origin_http import read_origin_copy
+from support.origin_http import noted_origin_copy, read_origin_copy
 from tavotto import app
 from tavotto.engine import chartmodel, opju, originchart, originscaleaxis, originwrite
 from test_chart_native_api import (
@@ -679,7 +679,7 @@ def test_scale_title_drag_previews_device_rounding_and_rejects_excessive_offsets
     assert nearest["value"] == pytest.approx([1483 / 6049, 395 / 2749])
     drag["value"] = [0.95, 395 / 2749]
     _, res = _save(client, body)
-    assert res.status_code == 409 and res.json["code"] == "origin_copy_unavailable", res.json
+    noted_origin_copy(res, ("axes_1.title", "pos_frac", "unsupported"))
     assert not list(app.project_export_dir().glob("*.opju"))
     body["patches"].append(nearest)
     hot, res = _save(client, body)
@@ -929,7 +929,7 @@ def test_archived_scale_bold_face_requires_preview_and_unknown_font_never_publis
     body["patches"].extend(res.json["params"]["patches"])
     unknown = dict(gid="axes_1.yticks", prop="fontfamily", value="DejaVu Sans")
     _, res = _save(client, {**body, "patches": [*body["patches"], unknown]})
-    assert res.status_code == 409 and res.json["code"] == "origin_copy_unavailable", res.json
+    noted_origin_copy(res, ("axes_1.yticks", "fontfamily", "unsupported"))
     assert not list(app.project_export_dir().glob("*.opju"))
     hot, res = _save(client, body)
     _copy(res)
@@ -1084,7 +1084,7 @@ def test_nonrepresentable_strip_width_previews_before_copy_and_invalid_bounds_ne
     cold = _import(client, copy, "Graph2")
     cold["patches"].append(dict(gid="axes_1", prop="position", value=[6, 0.3, 0.05, 0.5]))
     _, error = _save(client, cold)
-    assert error.status_code == 409 and error.json["code"] == "origin_copy_unavailable"
+    noted_origin_copy(error, ("axes_1", "position", "unsupported"))
     assert [p.read_bytes() for p in app.project_export_dir().glob("*.opju")] == [copy]
 
 
@@ -1353,8 +1353,9 @@ def test_unused_colour_break_must_survive_native_replay(project, monkeypatch):
 
     monkeypatch.setattr(originmatrix.PaletteTable, "set_levels", shift_an_unused_break)
     _, res = _save(client, body)
-    assert res.status_code == 409, res.json
-    assert res.json["params"]["detail"] == "Colour intervals differ after replay"
+    noted_origin_copy(
+        res, ("axes_1.colorbar", "vmin", "unsupported"), ("axes_1.colorbar", "vmax", "unsupported")
+    )
     assert not list(app.project_export_dir().glob("*.opju"))
 
 
@@ -1603,7 +1604,7 @@ def test_scale_tick_step_excludes_invisible_ticks_and_rejects_collisions(project
                 "patches": [*body["patches"], dict(gid=gid, prop="major_values", value=values)],
             },
         )
-        assert res.status_code == 409 and res.json["code"] == "origin_copy_unavailable", res.json
+        noted_origin_copy(res, (gid, "major_values", "unsupported"))
     _, res = _save(
         client,
         {
@@ -1827,7 +1828,7 @@ def test_scale_number_format_does_not_approximate_scientific_notation(project):
     body = _import(client, (FIXTURES / "ColormapLine.opju").read_bytes())
     body["patches"].append(dict(gid="axes_1.yticks", prop="format", value="sci"))
     _, res = _save(client, body)
-    assert res.status_code == 409 and res.json["code"] == "origin_copy_unavailable", res.json
+    noted_origin_copy(res, ("axes_1.yticks", "format", "unsupported"))
     assert not list(app.project_export_dir().glob("*.opju"))
 
 
@@ -1848,7 +1849,11 @@ def test_scale_tick_text_survives_fixed_positions_and_range_redraw(project):
     assert [t.text for t in axis.iter(NS + "text")] == ["−2.000", "Low", "High", "2.000"]
     # Arbitrary text is editable in the shared panel. Neither the selection
     # mask nor the numeric scale count can store those replacement strings.
-    assert res.status_code == 409 and res.json["code"] == "origin_copy_unavailable", res.json
+    noted_origin_copy(
+        res,
+        ("axes_1.yticklabels_1", "text", "unsupported"),
+        ("axes_1.yticklabels_2", "text", "unsupported"),
+    )
     assert not list(app.project_export_dir().glob("*.opju"))
 
 

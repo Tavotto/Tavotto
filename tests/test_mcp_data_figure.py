@@ -15,6 +15,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "codex-plugin" / "mcp"))
 
 from tavotto.engine import (  # noqa: E402
+    ai_data_figure,
     ai_data_propose as P,
     ai_data_recipe,
     ai_data_task,
@@ -64,6 +65,8 @@ def _env(tmp_path, monkeypatch, gate):
     monkeypatch.setattr(bridge, "_app_reachable", lambda port, http: False)
     (tmp_path / "work").mkdir()
     bridge.reset_root_authority()
+    ai_data_figure.reset_neutral_numbers()
+    monkeypatch.setattr(ai_data_figure.secrets, "randbelow", lambda _n: 0)
     yield
     P.reset_for_tests()
     bridge.shutdown_all()
@@ -381,3 +384,61 @@ def test_oversized_result_keeps_its_handles():
     assert out["structuredContent"]["session"] == "s" * 24
     assert out["structuredContent"]["items"] == [{"id": "c1"}]
     assert "thumbnails" in out["structuredContent"]["elided"]
+
+
+def test_commit_reply_carries_no_body_row_name(tmp_path, monkeypatch):
+    """提交回包里的系列名（拟合、缩减、格子计数）与出备选同一套换名。"""
+    from tavotto.engine import ai_data_service as svc
+    from tests.test_ai_data_bins import profiles
+    from tests.test_ai_data_xlsx_layers import book
+
+    project = tmp_path / "work" / "proj"
+    project.mkdir(parents=True)
+    book(project, profiles(), ["B1:D1", "B9:G9"])
+    monkeypatch.setattr(
+        svc.ai_data_propose.tpl,
+        "fit_report",
+        lambda *_a: [{"series": "Readings 1 · A before"}],
+    )
+    srv = _srv()
+    args = {"project_path": str(project), "table": "t.xlsx", "include_thumbnails": False}
+    proposed = _call(srv, "tavotto_data_propose", args)["structuredContent"]
+    assert "session" in proposed, proposed
+    args = {
+        "project_path": str(project),
+        "session": proposed["session"],
+        "id": proposed["items"][0]["id"],
+    }
+    out = _call(srv, "tavotto_data_commit", args)["structuredContent"]
+    assert out["ok"], out
+    assert out["fits"] == [{"series": "Readings 1 · row 1"}]
+
+
+def test_commit_reply_names_no_measured_condition_in_its_fits(tmp_path):
+    """按初始浓度分组的动力学表：真实提交算出的拟合带组名，组名里是数据行的值。"""
+    from tests.test_ai_data_kinetic_sections import measurements
+    from tests.test_ai_data_xlsx_layers import book
+
+    project = tmp_path / "work" / "proj"
+    project.mkdir(parents=True)
+    book(project, [*measurements(137.25), [], *measurements(211.5)])
+    srv = _srv()
+    proposed = _call(
+        srv,
+        "tavotto_data_propose",
+        {
+            "project_path": str(project),
+            "table": "t.xlsx",
+            "reading": {"region": "A1:G17"},
+            "include_thumbnails": False,
+        },
+    )["structuredContent"]
+    assert "session" in proposed, proposed
+    assert "137.25" not in json.dumps(proposed, ensure_ascii=False)
+    replies = []
+    for item in proposed["items"]:
+        args = {"project_path": str(project), "session": proposed["session"], "id": item["id"]}
+        replies.append(_call(srv, "tavotto_data_commit", args)["structuredContent"])
+    text = json.dumps(replies, ensure_ascii=False)
+    assert any(r.get("fits") for r in replies), replies
+    assert "level 1" in text and "= 137.25" not in text and "= 211.5" not in text, text[:1500]
