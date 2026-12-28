@@ -1590,11 +1590,13 @@ jobs:
       # `merge_queue_ruleset.py` 按数字读）。
       # 2026-12-28 macOS 75 → 90 分钟：套件变长后成功组的 macOS 分片平均 60–66、最大 74 分钟，#3714、#3666 各有一组
       # 只因第 3 片到 75 分钟被掐断、没有用例失败而被踢出。单条用例 900 秒的挂死上限不变。
+      # 2026-12-28 Windows 60 → 75 分钟：最近几组成功的 Windows 分片已多次到 56–58 分钟（整个 job），#3717 那组的第 16 片在慢机器上
+      # 跑到 60 分钟、2714 条只剩 2 条时被掐断，没有用例失败却被踢出。仍短于 macOS 的 90 分钟，Gate 关键路径与 job 上限不变。
       - name: pytest
-        timeout-minutes: ${{ matrix.os == 'macos-latest' && 93 || 63 }}
+        timeout-minutes: ${{ matrix.os == 'macos-latest' && 93 || 78 }}
         env:
           TAVOTTO_TEST_HANG_SECONDS: "900"
-          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '5400' || '3600' }}
+          TAVOTTO_TEST_SESSION_SECONDS: ${{ matrix.os == 'macos-latest' && '5400' || '4500' }}
           TAVOTTO_TEST_EVIDENCE_DIR: ${{ runner.temp }}
         run: >-
           python -m pytest --shard=${{ matrix.shard }}/${{ matrix.os == 'macos-latest' && 10 || 20 }}
