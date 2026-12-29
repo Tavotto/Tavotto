@@ -9177,6 +9177,8 @@ export const startConvert = (
     source_language?: Exclude<ConvertSourceLanguage, 'python'>
     reference_files?: string[]
     path?: string | null
+    /** 连接 id：后端直接解析到这条连接，优先于旧的 `agent` */
+    connection?: string
     agent?: string
     model?: string | null
     effort?: string | null

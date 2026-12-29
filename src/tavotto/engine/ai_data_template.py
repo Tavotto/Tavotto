@@ -1199,18 +1199,24 @@ def paired_cells(d):
 
 # ---- 平面分布图（relationship 族的 field_map：两个坐标是位置，颜色表示每个位置的数值）
 def field_data(header, rows, x, y, c):
-    """三列都是有限数的行（行序）：`{xs, ys, cs}`；任何一列是空 / NaN / 文字的行不画（缺失就是缺失，不补、不插值）。"""
+    """三列都是有限数的行（行序）：`{xs, ys, cs}`；任何一列是空 / NaN / 文字的行不画（缺失就是缺失，不补、不插值）。
+    位置写了、数值空着的行另记在 `{gap_xs, gap_ys}`：那里没有测到，网格要把它留白（`field_grid`）。"""
     xi, yi, ci = header.index(x), header.index(y), header.index(c)
-    xs, ys, cs = [], [], []
+    xs, ys, cs, gap_xs, gap_ys = [], [], [], [], []
     for r in rows:
         kx, vx = parse_cell(r[xi])
         ky, vy = parse_cell(r[yi])
         kc, vc = parse_cell(r[ci])
-        if kx == "numeric" and ky == "numeric" and kc == "numeric":
+        if kx != "numeric" or ky != "numeric":
+            continue
+        if kc == "numeric":
             xs.append(vx)
             ys.append(vy)
             cs.append(vc)
-    return {"xs": xs, "ys": ys, "cs": cs}
+        else:
+            gap_xs.append(vx)
+            gap_ys.append(vy)
+    return {"xs": xs, "ys": ys, "cs": cs, "gap_xs": gap_xs, "gap_ys": gap_ys}
 
 
 def field_key(v):
@@ -1218,22 +1224,49 @@ def field_key(v):
     return float(f"{v:.9g}")
 
 
-def field_grid(xs, ys, cs):
-    """点恰好铺满一张完整的规则网格（横坐标的取值 × 纵坐标的取值，每个组合恰好一行）时回 `{x, y, z}`（`z[纵][横]`，原值，不插值）；
-    否则（交错的晶格、缺格点、同一位置多行、行数对不上）回 None，调用方改画按点距定大小的散点。"""
-    ux = sorted({field_key(v) for v in xs})
-    uy = sorted({field_key(v) for v in ys})
-    if len(ux) < 2 or len(uy) < 2 or len(ux) * len(uy) != len(xs):
+def field_edges(centers):
+    """一条轴上各格的边界（`len + 1` 个）；间距看不出规则时回 None。格子会涂满到边界，所以只有两种间距这样画：
+
+    * 差不多均匀：至少 3 个位置，相邻两段间距相差不超过 1.5 倍，边界取中点、两端各外推半格
+      （均匀网格里整行整列没测，那一段至少是旁边的 2 倍；时间戳抖动仍算均匀）；
+    * 等比（1、2、4、8…，稀释系列）：至少 4 个正数，每一步的倍数都不小于 1.5、彼此相差不超过 1.3 倍（容得下 1、3、10 与 1、2、5、10
+      这类取整），边界取几何中点；缺一步，那一步的倍数就是旁边的平方。前面可以多一个 0（不加药），它的格子到第一个剂量的下边界为止。"""
+    steps = [b - a for a, b in zip(centers, centers[1:])]
+    if len(steps) >= 2 and all(max(p, q) <= 1.5 * min(p, q) for p, q in zip(steps, steps[1:])):
+        mids = [a + d / 2 for a, d in zip(centers, steps)]
+        return [centers[0] - steps[0] / 2, *mids, centers[-1] + steps[-1] / 2]
+    doses = centers[1:] if centers[0] == 0 else centers
+    if len(doses) < 4 or doses[0] <= 0:
         return None
-    ix = {v: i for i, v in enumerate(ux)}
-    iy = {v: i for i, v in enumerate(uy)}
-    z = [[None] * len(ux) for _ in uy]
+    folds = [b / a for a, b in zip(doses, doses[1:])]
+    if min(folds) < 1.5 or max(folds) > 1.3 * min(folds):
+        return None
+    mids = [a * math.sqrt(f) for a, f in zip(doses, folds)]
+    low = doses[0] / math.sqrt(folds[0])
+    return [*([-low] if centers[0] == 0 else []), low, *mids, doses[-1] * math.sqrt(folds[-1])]
+
+
+def field_grid(xs, ys, cs, gap_xs=(), gap_ys=()):
+    """位置恰好铺满一张规则网格（横坐标的取值 × 纵坐标的取值，每个组合恰好一个值，两个方向间距都规则）时回
+    `{x, y, x_edges, y_edges, z}`（`z[纵][横]`，原值，不插值；`gap_xs` / `gap_ys` 是写了位置但没有数值的格子，记 NaN、留白）；
+    否则（交错的晶格、缺格点、同一位置多行、间距不规则）回 None，调用方改画按点距定大小的散点，不把色块涂到没测的地方。"""
+    cells = {}
     for x, y, c in zip(xs, ys, cs):
-        row, col = iy[field_key(y)], ix[field_key(x)]
-        if z[row][col] is not None:
+        key = (field_key(x), field_key(y))
+        if key in cells:
             return None
-        z[row][col] = c
-    return {"x": ux, "y": uy, "z": z}
+        cells[key] = c
+    for x, y in zip(gap_xs, gap_ys):
+        cells.setdefault((field_key(x), field_key(y)), math.nan)
+    ux = sorted({x for x, _y in cells})
+    uy = sorted({y for _x, y in cells})
+    if len(ux) * len(uy) != len(cells):
+        return None
+    x_edges, y_edges = field_edges(ux), field_edges(uy)
+    if x_edges is None or y_edges is None:
+        return None
+    z = [[cells[x, y] for x in ux] for y in uy]
+    return {"x": ux, "y": uy, "x_edges": x_edges, "y_edges": y_edges, "z": z}
 
 
 def field_limits(cs):
@@ -2912,6 +2945,7 @@ RUNTIME_FUNCTIONS = (
     *special_mod.SPECIAL_FUNCTIONS,
     constant_value,
     field_key,
+    field_edges,
     field_grid,
     field_limits,
     field_spacing,
@@ -5100,8 +5134,8 @@ FIELD_DIVERGING_CMAP = "RdBu_r"
 
 
 def _render_field(entry, recipe, data_rel, stem, style) -> str:
-    """平面分布图：两个坐标是位置、颜色表示数值，带色条。**不插值、不平滑**：完整的规则网格画 `pcolormesh`（每格一个值），
-    交错的晶格 / 缺格点画按点距定大小的散点（`fit_field_markers`）；高度类有正有负的量用以 0 为中心的发散色图，否则用感知均匀的顺序色图。"""
+    """平面分布图：两个坐标是位置、颜色表示数值，带色条。**不插值、不平滑**：间距规则的网格画 `pcolormesh`（每格一个值，没测的格子留白），
+    交错的晶格 / 缺格点 / 间距不规则的画按点距定大小的散点（`fit_field_markers`）；高度类有正有负的量用以 0 为中心的发散色图，否则用感知均匀的顺序色图。"""
     is_xlsx = _is_xlsx(entry)
     x, y, c = recipe.x, recipe.y[0], recipe.color
     L = _header(entry, recipe, data_rel, "平面分布图", is_xlsx)
@@ -5129,7 +5163,7 @@ def _render_field(entry, recipe, data_rel, stem, style) -> str:
     L += [
         "    d = field_data(header, rows, X, Y, COLOR)",
         '    xs, ys, cs = d["xs"], d["ys"], d["cs"]',
-        "    grid = field_grid(xs, ys, cs)",
+        '    grid = field_grid(xs, ys, cs, d["gap_xs"], d["gap_ys"])  # 没测的格子留白；间距不规则时改画散点',
         "    vmin, vmax, diverging = field_limits(cs)",
         "    cmap = DIVERGING_CMAP if diverging else SEQUENTIAL_CMAP",
         "    raster = len(cs) > RASTER_ABOVE",
@@ -5139,10 +5173,13 @@ def _render_field(entry, recipe, data_rel, stem, style) -> str:
         '    plt.rcParams["savefig.dpi"] = RASTER_DPI',
         f"    fig, ax = plt.subplots(figsize={_figsize(style, '1')})",
         "    if EQUAL_AXES:",
-        "        fig.set_size_inches(*field_figsize(xs, ys, *fig.get_size_inches()))",
+        '        span = (grid["x"], grid["y"]) if grid else (xs, ys)',
+        "        fig.set_size_inches(*field_figsize(*span, *fig.get_size_inches()))",
         "    if grid:",
         "        art = ax.pcolormesh(",
-        '            grid["x"], grid["y"], grid["z"], shading="nearest", cmap=cmap, vmin=vmin, vmax=vmax,',
+        '            grid["x_edges"], grid["y_edges"], grid["z"], cmap=cmap, vmin=vmin, vmax=vmax,',
+        # 边界数组比 z 大一圈：不写明 flat，用户的 `pcolor.shading: nearest / gouraud` 会让脚本直接报错
+        '            shading="flat",',
         f'            edgecolors="face", linewidth=0, rasterized=raster, label=make_label({tag!r}),',
         "        )",
         "    else:",
@@ -5197,6 +5234,8 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
         '        d["z"], cmap=CMAP, vmin=d["lo"], vmax=d["hi"], edgecolors="face", linewidth=0,'
         if recipe.matrix_kind != "corr"
         else '        d["z"], cmap=CMAP, vmin=-1.0, vmax=1.0, edgecolors="face", linewidth=0,',
+        # 同上：nearest / gouraud 下只给 C 会让色块与刻度错开半格
+        '        shading="flat",',
         f"        rasterized=True, label=make_label({tag!r}),",
         "    )",
         *(["    ax.set_aspect('equal')  # 行与列是同一组：正方格"] if recipe.matrix_kind else []),
@@ -6677,16 +6716,20 @@ def _expected_comparison(values, recipe) -> list[dict]:
 
 
 def _expected_field(values, recipe) -> list[dict]:
-    """平面分布图画出来的数据：规则网格 = 色阵（纵 × 横，原值）；否则散点的位置（N × 2）与颜色值（N）。与脚本调用同一批函数。"""
+    """平面分布图画出来的数据：规则网格 = 色阵（纵 × 横，原值，没测的格子是 NaN）+ 各格的边界；否则散点的位置（N × 2）与颜色值（N）。与脚本调用同一批函数。"""
     d = field_data(values.columns, values.rows, recipe.x, recipe.y[0], recipe.color)
     xs, ys, cs = d["xs"], d["ys"], d["cs"]
     lab = make_label(_layer_tags(recipe)[0])
     if not cs:
         return []
-    grid = field_grid(xs, ys, cs)
+    grid = field_grid(xs, ys, cs, d["gap_xs"], d["gap_ys"])
     if grid is not None:
         flat = [v for row in grid["z"] for v in row]
-        return [_entry(lab, "array", flat, (len(grid["z"]), len(grid["x"])))]
+        edges = [*grid["x_edges"], *grid["y_edges"]]
+        return [
+            _entry(lab, "array", flat, (len(grid["z"]), len(grid["x"]))),
+            _entry(lab, "edges", edges, (len(edges),)),
+        ]
     return [
         _entry(lab, "offsets", _interleave(xs, ys), (len(cs), 2)),
         _entry(lab, "array", list(cs), (len(cs),)),
