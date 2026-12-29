@@ -8,7 +8,11 @@ tavotto_range <- function(plot, layer, part, field, value) {
     ggplot2::ggproto(NULL, item, geom_params = params)
   }
   paint <- function(data, original, built) {
-    if (part == "data") data[[field]] <- value
+    if (field == "size") {
+      fatten <- built$plot$layers[[layer]]$computed_geom_params$fatten
+      pen <- data$stroke * ggplot2::.stroke / 2
+      data$size <- (value / .75 - pen) / ggplot2::.pt / fatten
+    } else if (part == "data") data[[field]] <- value
     data
   }
   tavotto_layer(plot, layer, paint, prepare)

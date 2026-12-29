@@ -6,7 +6,7 @@ import re
 
 from tavotto.engine.chartmodel import interval_segments
 
-from . import _diff, _literal, _need, axes, bars, svg
+from . import _diff, _literal, _need, axes, bars, markers, svg
 from .lines import dash_style, stroke
 
 OBJECT = re.compile(r"axes_0\.(lines|barseries)_(\d+)(?:\.bar_(\d+))?")
@@ -14,7 +14,7 @@ OBJECT = re.compile(r"axes_0\.(lines|barseries)_(\d+)(?:\.bar_(\d+))?")
 
 def objects(item):
     box = [("containers", "barseries", 1)] if item["scale"]["box"] else []
-    return [*box, ("lines", "lines", 1)]
+    return [*box, ("lines", "lines", 2 if item["scale"]["point"] else 1)]
 
 
 def keys(layer):
@@ -22,7 +22,7 @@ def keys(layer):
 
 
 def readers():
-    return svg.polyline, svg.rectangle, svg.polygon
+    return svg.polyline, svg.rectangle, svg.polygon, svg.circle
 
 
 def translucent(layer):
@@ -47,6 +47,10 @@ def _horizontal(layer):
     return layer.scale["horizontal"] != bool(layer.scale["box"])
 
 
+def _stroke(layer):
+    return layer.series[1 if layer.scale["box"] else 0]
+
+
 def measure(layer, panel):
     def points(segment):
         return tuple(
@@ -61,7 +65,11 @@ def measure(layer, panel):
             expected.append(svg.Primitive("rect", area, style, layer.series[0].gid))
     style = (layer.scale["line"]["color"],)
     for segment in interval_segments(**layer.data, horizontal=_horizontal(layer)):
-        expected.append(svg.Primitive("line", points(segment), style, layer.series[-1].gid))
+        expected.append(svg.Primitive("line", points(segment), style, _stroke(layer).gid))
+    if point := layer.scale["point"]:
+        for row in layer.rows:
+            xy = (row["y"], row["x"]) if _horizontal(layer) else (row["x"], row["y"])
+            expected.extend(markers.measure(point, *points(xy), layer.series[-1].gid))
     return expected
 
 
@@ -74,7 +82,7 @@ def verify(original, drawn):
 
 
 def _interval(layer):
-    key = layer.series[-1].id
+    key = _stroke(layer).id
     return {name: f"{'position' if name == 'center' else name}_{key}" for name in layer.data}
 
 
@@ -84,9 +92,12 @@ def data_records(layer):
         for name, field in (("position", "x"), ("baseline", "ymin"), ("end", "ymax")):
             yield box, f"{name}_{box.id}", [row[field] for row in layer.rows]
         yield box, f"width_{box.id}", [row["xmax"] - row["xmin"] for row in layer.rows]
-    line = layer.series[-1]
+    line = _stroke(layer)
     for name, column in _interval(layer).items():
         yield line, column, layer.data[name]
+    if layer.scale["point"]:
+        point = layer.series[-1]
+        yield point, f"value_{point.id}", [r["y"] for r in layer.rows]
 
 
 def build(layer, sections, marks, names, put):
@@ -114,7 +125,7 @@ def build(layer, sections, marks, names, put):
         if opacity < 1 and box["fill"] != "none":
             item["style"]["fill_opacity"] = opacity
         sections["series"].append(item)
-    key = layer.series[-1].id
+    key = _stroke(layer).id
     interval = _interval(layer)
     linetype = layer.scale["linetype"]
     line = dict(
@@ -133,6 +144,26 @@ def build(layer, sections, marks, names, put):
     if not box and opacity < 1:
         line["style"]["alpha"] = opacity
     sections["series"].append(line)
+    if point := layer.scale["point"]:
+        symbol = layer.series[-1].id
+        style = markers.style(point)
+        _need(style.pop("color") == line["style"]["color"], "r_interval_style", part="point")
+        x, y = interval["center"], f"value_{symbol}"
+        if _horizontal(layer):
+            x, y = y, x
+        sections["series"].append(
+            dict(
+                kind="scatter",
+                id=symbol,
+                node=symbol,
+                axes="panel",
+                x=x,
+                y=y,
+                style=style,
+                style_sources={"color": key},
+                marker_geometry=markers.profiles(point),
+            )
+        )
     for _, column, _ in data_records(layer):
         metadata[column] = {"result": True}
 
@@ -144,6 +175,9 @@ def plan(layer, level, record, at, given):
         if at[1] == "barseries"
         else ("color", "linewidth", "linestyle")
     )
+    point = layer.scale["point"]
+    if point and level == 2:
+        props = ("color", "markersize")
     if at[3] is not None or prop not in props or (prop == "linewidth" and record["after"] == 0):
         record["reason"] = "r_write_interval_style"
         return
@@ -153,12 +187,18 @@ def plan(layer, level, record, at, given):
             record["reason"] = "r_line_style"
             return
         record["linetype"] = patterns[record["after"]]
+    elif prop == "markersize":
+        if bars.invalid_pen("linewidth", record["after"]) or record["after"] <= markers.pen(point):
+            record["reason"] = "r_width_unrecognised"
+            return
     elif reason := bars.invalid_pen(prop, record["after"]):
         record["reason"] = reason
         return
     part = "data"
     if layer.scale["box"] and prop != "facecolor":
         part = "box_gp" if at[1] == "barseries" else "middle_gp"
+    if point and prop == "color":
+        record["affected"] = [s.gid for s in layer.series]
     record.update(writable=True, locators=[dict(part=part)])
 
 
@@ -170,6 +210,8 @@ def calls(name, record, at):
     part = record["locators"][0]["part"]
     if "linetype" in record:
         field, value = "linetype", _literal(record["linetype"])
+    elif record["prop"] == "markersize":
+        field, value = "size", _literal(record["after"])
     else:
         field, value = bars.pen(record["prop"], record["after"])
     return [

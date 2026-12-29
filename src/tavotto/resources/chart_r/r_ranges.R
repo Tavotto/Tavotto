@@ -5,7 +5,8 @@ read_ranges <- function(data, painted, scale, layer) {
   need(nrow(d) > 0L, "r_missing_values")
   cross <- inherits(layer$geom, "GeomCrossbar")
   capped <- inherits(layer$geom, "GeomErrorbar")
-  fields <- c("x", "ymin", "ymax", if (cross) "y", if (cross || capped) c("xmin", "xmax"))
+  point <- inherits(layer$geom, "GeomPointrange") && !is.null(d$y)
+  fields <- c("x", "ymin", "ymax", if (cross || point) "y", if (cross || capped) c("xmin", "xmax"))
   need(all(vapply(d[fields], function(v) all(is.finite(v)), TRUE)), "r_missing_values")
   # ggplot2 的横杠与外框分别取 middle_gp、box_gp，未指定时才继承图层的笔。
   one <- function(values, part) {
@@ -24,9 +25,19 @@ read_ranges <- function(data, painted, scale, layer) {
                   "r_interval_style", part = "linetype")
   box <- if (cross) c(pen(params$box_gp), list(fill = hex(one(d$fill, "fill"))))
   line <- if (cross) pen(params$middle_gp, params$fatten) else pen(NULL)
+  # GeomPointrange 先画线，再由 GeomPoint 画 size * fatten 的点。
+  # 没有观测值时只画线，不能拿区间中点冒充一个观测值。
+  symbol <- if (point) {
+    d$.level <- 1L
+    d$shape <- point_shapes(d$shape)
+    d$size <- d$size * params$fatten
+    need(all(is.finite(d$size) & d$size > 0), "r_interval_style", part = "point")
+    marks <- trace_marks(list(data = d, point = TRUE))
+    one(lapply(marks, function(m) m[setdiff(names(m), c("x", "y", "level"))]), "point")[[1L]]
+  }
   linetype <- as.character(one(params$middle_gp$linetype %||% d$linetype, "linetype"))
   need(line$color != "none", "r_interval_style", part = "colour")
-  style <- list(horizontal = any(d$flipped_aes), capped = capped, box = box,
+  style <- list(horizontal = any(d$flipped_aes), capped = capped, box = box, point = symbol,
                 line = line, linetype = linetype, cap = params$lineend %||% "butt",
                 join = params$linejoin %||% "round",
                 opacity = round(255 * opacity) / 255)
@@ -34,7 +45,7 @@ read_ranges <- function(data, painted, scale, layer) {
 }
 
 range_reader <- list(
-  name = "ranges", geoms = c("GeomErrorbar", "GeomLinerange", "GeomCrossbar"),
+  name = "ranges", geoms = c("GeomErrorbar", "GeomLinerange", "GeomCrossbar", "GeomPointrange"),
   x = c("category", "linear"), y = c("category", "linear"), flip = TRUE,
   check = function(layer) NULL,
   check_data = function(d) need(nrow(d) > 0L, "r_missing_values"),

@@ -9,6 +9,7 @@ from tests.test_chartdoc_r_bars import _GROUP, _paint, _plot
 from tests.test_chartdoc_r_multilayer import _round_trip
 
 _LINE = "axes_0.lines_0"
+_POINT = "axes_0.lines_1"
 _BOX = "axes_0.barseries_1"
 _DATA = 'arm=c("p","q","r"),v=c(4,-2,3)'
 _PLOT = "aes(arm,v)) + geom_col() + "
@@ -75,6 +76,84 @@ def test_interval_dash_changes_keep_ggplot_pen_lengths(tmp_path):
     )
 
 
+@pytest.mark.parametrize("flip", [False, True], ids=["vertical", "flipped"])
+def test_pointrange_colour_is_shared_but_size_and_linewidth_are_independent(tmp_path, flip):
+    source = _plot(
+        tmp_path,
+        _DATA,
+        _PLOT
+        + f'geom_pointrange({_ENDS},size=.68,linewidth=.62,colour="navy")'
+        + (" + coord_flip()" if flip else ""),
+    )
+    selected = _POINT if flip else _LINE
+    pen = (
+        dict(object=_LINE, prop="linewidth", value=1.35)
+        if flip
+        else dict(object=_POINT, prop="markersize", value=7.5)
+    )
+    check = (
+        "all(abs(d$linewidth * .75 * ggplot2::.pt - 1.35) < .0001), all(d$size == .68)"
+        if flip
+        else "all(abs((d$size * 4 * ggplot2::.pt + d$stroke * ggplot2::.stroke / 2) * .75 - 7.5) < .0001), all(d$linewidth == .62)"
+    )
+    opened, records = _round_trip(
+        source,
+        [dict(object=selected, prop="color", value="#2A7368"), pen],
+        'd <- ggplot_build(printed[[1]])$data[[2]]\nstopifnot(all(d$colour=="#2A7368"),'
+        + check
+        + ")",
+    )
+    model = opened["chart"]["model"]
+    _, interval, point = model["series"]
+    assert point["kind"] == "scatter" and point["style_sources"] == {"color": interval["id"]}
+    assert point["y" if flip else "x"] == interval["interval"]["center"]
+    assert model["dataset"]["columns"][point["x" if flip else "y"]] == [4, -2, 3]
+    colour = next(r for r in records if r["prop"] == "color")
+    assert colour["layer"] == 2 and colour["affected"] == [_LINE, _POINT]
+
+
+def test_pointrange_without_a_point_estimate_leaves_the_interval_alone(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA,
+        _PLOT + "geom_pointrange(aes(x=arm,ymin=v-.25,ymax=v+.5),inherit.aes=FALSE)",
+    )
+    opened, _ = _round_trip(source, [dict(object=_LINE, prop="color", value="#83524B")])
+    _, line = opened["chart"]["model"]["series"]
+    assert line["kind"] == "line" and set(line["interval"]) == {"center", "low", "high"}
+
+
+def test_point_overlay_above_a_bar_and_interval_writes_only_its_layer(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA,
+        _PLOT + f"geom_errorbar({_ENDS},width=.17) + geom_point(aes(y=v-.25),size=2.7)",
+    )
+    opened, records = _round_trip(
+        source,
+        [_paint(_GROUP + ".bar_2"), dict(object=_POINT, prop="color", value="#A83843")],
+        """d <- ggplot_build(printed[[1]])$data
+stopifnot(all(d[[2]]$colour == "black"), all(d[[3]]$colour == "#A83843"))""",
+    )
+    assert [s["kind"] for s in opened["chart"]["model"]["series"]] == ["bar", "line", "scatter"]
+    assert {r["layer"] for r in records} == {1, 3}
+
+
+def test_flipped_overlay_uses_the_point_layers_own_rows(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA,
+        _PLOT + 'geom_point(data=data.frame(arm=c("p","r","p","q"),v=c(2.1,1.8,2.9,NA)),'
+        'na.rm=TRUE,colour="navy",size=2.3) + coord_flip()',
+    )
+    opened, records = _round_trip(source, [dict(object=_LINE, prop="color", value="#239654")])
+    model = opened["chart"]["model"]
+    _, point = model["series"]
+    assert model["dataset"]["columns"][point["x"]] == [2.1, 1.8, 2.9]
+    assert model["dataset"]["columns"][point["y"]] == [1, 3, 1]
+    assert records[0]["geometry"] == "points" and records[0]["layer"] == 2
+
+
 def test_crossbar_box_and_middle_pen_are_independent(tmp_path):
     source = _plot(
         tmp_path,
@@ -106,6 +185,7 @@ stopifnot(gp$box_gp$colour=="#4183A1", gp$middle_gp$colour=="#B0348F")""",
         (f"geom_linerange({_ENDS},linewidth=c(1,.4,.6))", "linewidth"),
         (f"geom_crossbar({_ENDS},width=0)", "width"),
         ("geom_linerange(aes(ymin=v+1,ymax=v-1))", "bounds"),
+        (f"geom_pointrange({_ENDS},size=c(.5,.7,.8))", "point"),
     ],
 )
 def test_interval_style_refusal_preserves_the_source(tmp_path, geom, part):

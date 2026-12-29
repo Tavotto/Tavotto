@@ -26,7 +26,7 @@ layer_readers <- function(layers) {
   kinds <- vapply(readers, function(r) r$name, "")
   if (any(kinds %in% c("bars", "ranges", "labels"))) {
     # 图内文字由最后一批文字对象绘制，不能盖住本应画在它上面的图层。
-    need(kinds[1L] == "bars" && all(kinds %in% c("bars", "ranges", "labels")) &&
+    need(kinds[1L] == "bars" && all(kinds %in% c("bars", "ranges", "points", "labels")) &&
          !is.unsorted(kinds == "labels"), "r_layer_count")
   }
   readers
