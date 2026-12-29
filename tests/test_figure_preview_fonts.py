@@ -14,6 +14,10 @@ pytest.importorskip("matplotlib")
 ROOT = Path(__file__).resolve().parents[1]
 
 
+#: 只有较新的 matplotlib 才带的字体：旧版里缺席时接口回 404，预览用替代字体
+NEWER_ONLY = {"cmti10.ttf"}
+
+
 def _frontend_table() -> list[tuple[str, str, str, bool]]:
     text = (ROOT / "web/src/lib/sourceFontCache.ts").read_text(encoding="utf-8")
     block = text.split("export const FIGURE_FONTS", 1)[1].split("\n]\n", 1)[0]
@@ -33,7 +37,11 @@ def test_frontend_table_matches_the_backend_set_and_the_font_files():
 
     table = _frontend_table()
     assert {row[0] for row in table} == appmod.FIGURE_FONT_FILES
+    missing = {row[0] for row in table if not (_bundled_dir() / row[0]).is_file()}
+    assert missing <= NEWER_ONLY
     for name, family, weight, italic in table:
+        if name in missing:
+            continue
         entry = font_manager.ttfFontProperty(FT2Font(str(_bundled_dir() / name)))
         assert (entry.name, str(entry.weight), entry.style != "normal") == (family, weight, italic)
 
@@ -73,3 +81,9 @@ def test_bundled_font_bytes_are_served_by_name_only():
     assert res.data[:4] == b"\x00\x01\x00\x00"
     for other in ("LICENSE_DEJAVU", "LastResortHE-Regular.ttf", "..%2FDejaVuSans.ttf"):
         assert client.get(f"/api/source-fonts/matplotlib/{other}").status_code == 404
+
+
+def test_listed_font_absent_from_disk_is_a_plain_404(monkeypatch, tmp_path):
+    monkeypatch.setattr(appmod, "_matplotlib_font_dirs", lambda: [tmp_path])
+    res = appmod.app.test_client().get("/api/source-fonts/matplotlib/cmti10.ttf")
+    assert res.status_code == 404 and res.get_json() == {"ok": False, "error": "unknown_font"}
