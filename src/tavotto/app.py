@@ -17010,21 +17010,26 @@ def _pro_recorded(kind: str):
 
 
 def _quick_layout_letters(item: dict) -> list[int]:
-    """一键排版里固定不动的那张图脚本自带的序号（按它此刻的样子渲一次，只读）。读不到 = 当它没有，不拦排版。"""
+    """一键排版里固定不动的那张图脚本自带的序号。读不到 = 当它没有，不拦排版。"""
+    return engine_quicklayout.own_letters(_quick_layout_read(item))
+
+
+def _quick_layout_read(item: dict) -> dict | None:
+    """按这张图此刻的样子渲一次、只读它的清单；读不到回 None。"""
     rel_id, patches = str(item.get("id") or ""), item.get("patches")
     if not rel_id or not isinstance(patches, list):
-        return []
+        return None
     try:
         if _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
-            return []
+            return None
         worker, stem = _engine_worker(rel_id, safe_only=True)
         _wk, _st, resp = _engine_attempt(
             rel_id, worker, stem, lambda w, s: w.override(s, patches, None), safe_only=True
         )
-        return engine_quicklayout.own_letters(resp.get("manifest"))
+        return resp.get("manifest")
     except Exception:  # noqa: BLE001 — 见上
-        LOG.info("一键排版：读不到固定图自带的序号", exc_info=True)
-        return []
+        LOG.info("一键排版：读不到不重排的那张图", exc_info=True)
+        return None
 
 
 def _quick_layout_redrawable(rel_id: str) -> bool:
@@ -17065,8 +17070,11 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
             if rigid:
                 item["patches"] = raw["patches"]
                 item["layout_aspects"] = raw.get("layout_aspects")
-                if Path(rel_id).suffix.lower() not in IMG_EXT and _quick_layout_redrawable(rel_id):
-                    item["letters"] = _quick_layout_letters(raw)
+                item["rigid_script"] = Path(rel_id).suffix.lower() not in IMG_EXT
+                if item["rigid_script"] and _quick_layout_redrawable(rel_id):
+                    item["manifest"] = _quick_layout_read(raw)
+                    item["letters"] = engine_quicklayout.own_letters(item["manifest"])
+                    item["view"] = raw.get("view")
             rasters.append(item)
             continue
         # 格子版：重画不了的图只当固定盒子，不起任何 worker

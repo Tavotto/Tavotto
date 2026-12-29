@@ -17,6 +17,7 @@ from tavotto.engine import (
     profiles,
     prohost,
     quicklayout,
+    quicklayoutfig,
     quicklayoutgrid as grid,
 )
 
@@ -1332,6 +1333,7 @@ EIGHT = """    fig, axs = plt.subplots(1, 8, figsize=(19.2, 2.4), layout="constr
     for k, ax in enumerate(axs):
         im = ax.imshow(np.arange(100).reshape(10, 10) % (k + 3))
         ax.set_title(f"Dose {k + 1}"); ax.set_xlabel("Position")
+    axs[0].set_ylabel("Depth")
     fig.colorbar(im, ax=axs, label="Intensity")"""
 
 
@@ -1406,6 +1408,24 @@ def test_a_group_with_one_shared_colorbar_folds(spawn, monkeypatch, placed):
     plots = [r for r in boxes if r[2] - r[0] > 10]
     assert len(plots) == 8 and len({round(r[1]) for r in plots}) == 2
     assert all(abs((r[2] - r[0]) - 25.0) < 0.5 for r in plots)
+    # 共用纵轴：每行最左一格有刻度数字和纵轴名称（字与第一行一样），别的格没有
+    drawn = {e["gid"]: e for e in manifest["elements"]}
+    numbered = {g.partition(".")[0] for g in drawn if ".yticklabels_" in g}
+    assert {"axes_0", "axes_4"} <= numbered and not {"axes_1", "axes_5"} & numbered
+    named = grid._rect(drawn["axes_0.ylabel"], [w, h])
+    copy = grid._rect(drawn["axes_4.copy_qlylabel"], [w, h])
+    assert abs((named[0] + named[2]) - (copy[0] + copy[2])) / 2 < 0.5
+    assert abs((copy[1] + copy[3]) / 2 - (boxes[4][1] + boxes[4][3]) / 2) < 0.5
+    for prop in ("fontsize", "fontfamily"):
+        value = quicklayoutfig._editable
+        assert value(drawn["axes_4.copy_qlylabel"], prop) == value(drawn["axes_0.ylabel"], prop)
+    # 色条收成常见的间距与宽度
+    (spec,) = job.payload["panels"][0]["shared_bars"]
+    assert 1.5 <= spec["gap_mm"] <= 2.5 and 2.5 <= spec["size_mm"] <= 3.5
+    # 拆开排的组图不跟着整图宽度缩字
+    title = quicklayoutfig._editable(drawn["axes_0.title"], "fontsize")
+    before = {e["gid"]: e for e in renders["a"]([])["manifest"]["elements"]}
+    assert title == quicklayoutfig._editable(before["axes_0.title"], "fontsize")
 
 
 @pytest.mark.parametrize(
@@ -1449,3 +1469,97 @@ def test_integer_ticks_stay_integers(now, expected):
     p.manifest, p.size_mm = manifest(now), [60.0, 40.0]
     grid._integer_ticks(p, manifest([0.0, 2.0, 4.0, 6.0, 8.0, 10.0]))
     assert next((q["value"] for q in p.patches if q["prop"] == "major_values"), None) == expected
+
+
+def test_crowded_ticks_on_a_narrow_axis_are_thinned(spawn):
+    body = """    fig = plt.figure(figsize=(0.9, 1.6))
+    ax = fig.add_axes([0.3, 0.2, 0.45, 0.7])
+    ax.imshow(np.eye(4), extent=(0, 0.5, 0, 1), aspect="auto")
+    ax.set_xticks([0, 0.1, 0.2, 0.3, 0.4, 0.5])"""
+    render = spawn(_script(body))
+    got = render([])
+    p = quicklayout.Panel("a", "a.pdf", [], [0, 0, *got["manifest"]["size_mm"]], render)
+    p.manifest, p.size_mm, p.svg_path = got["manifest"], got["manifest"]["size_mm"], got["svg_path"]
+    assert grid._crowded_axis(p.manifest, p.size_mm) == ("axes_0", "x")
+    grid._spread_ticks(p)
+    assert grid._crowded_axis(p.manifest, p.size_mm) is None
+
+
+# ---------------------------------------------------------------------------
+# 旋转 / 裁剪过的脚本图：按图处理，不按照片
+# ---------------------------------------------------------------------------
+def _turned(view, box=(30.0, 60.0), **more):
+    def field(prop, value):
+        return {"prop": prop, "value": value}
+
+    manifest = {
+        "size_mm": [120.0, 60.0],
+        "elements": [
+            {"gid": "axes_0", "role": "axes", "bbox": [0.2, 0.1, 0.7, 0.7]},
+            {"gid": "axes_0.xticks", "role": "ticks", "editable": [field("fontsize", 8.0)]},
+            {"gid": "axes_0.title", "role": "title", "editable": [field("fontsize", 10.0)]},
+        ],
+    }
+    item = {"key": "a", "id": "a.pdf", "box": [0, 0, *box], "manifest": manifest, "view": view}
+    return grid._raster(item | more).plots[0].entry
+
+
+def test_a_turned_script_figure_is_not_sized_like_a_photo():
+    # 原图 120 mm 宽、画布上显示 60 mm（一半），转 90 度：可见框 30 x 60
+    entry = _turned({"rotation": 90, "crop": None}, rigid_script=True)
+    assert entry["rigid"] is True
+    assert entry["min_w_mm"] == pytest.approx(30 * 5 / (8 * 0.5))
+    assert entry["inner"] == [0.7, 0.7]
+    # 裁掉左半：可见部分对应整图的一半宽
+    entry = _turned(
+        {"rotation": 0, "crop": {"x": 0.5, "y": 0, "w": 0.5, "h": 1}},
+        (30.0, 30.0),
+        rigid_script=True,
+    )
+    assert entry["min_w_mm"] == pytest.approx(30 * 5 / (8 * 0.5))
+    assert entry["inner"] == [0.8, 0.7]
+    # 读不出取景 / 清单：只标 rigid；位图什么都不标
+    assert {"min_w_mm", "inner"}.isdisjoint(_turned(None, rigid_script=True))
+    assert {"rigid", "min_w_mm", "inner"}.isdisjoint(_turned({"rotation": 90}))
+
+
+@pytest.mark.parametrize(
+    "start, kept", [([0.0, 0.1, 0.2, 0.3, 0.4, 0.5], [0.0, 0.4]), ([0.0, 0.25, 0.5], [0.0, 0.5])]
+)
+def test_crowded_ticks_keep_at_least_the_two_ends(monkeypatch, start, kept):
+    p = quicklayout.Panel("a", "a.pdf", [], [0, 0, 10, 10], lambda _p: {})
+    p.size_mm = [10.0, 10.0]
+
+    def manifest(values):
+        def field(prop, value):
+            return {"prop": prop, "value": value}
+
+        return {
+            "elements": [
+                {"gid": "axes_0", "editable": [field("xlim", [0.0, 0.5])]},
+                {"gid": "axes_0.xticks", "editable": [field("major_values", values)]},
+            ]
+        }
+
+    def render(panel, patches):
+        panel.manifest = manifest(patches[-1]["value"])
+
+    p.manifest = manifest(start)
+    monkeypatch.setattr(quicklayout, "_render", render)
+    monkeypatch.setattr(  # 两个以上就还挤
+        grid, "_crowded_axis", lambda m, _s: ("axes_0", "x") if len(_values(m)) > 2 else None
+    )
+    grid._spread_ticks(p)
+    assert _values(p.manifest) == kept
+
+
+def _values(manifest):
+    return manifest["elements"][1]["editable"][0]["value"]
+
+
+def test_polar_angle_labels_are_not_thinned(spawn):
+    body = """    fig = plt.figure(figsize=(1.8, 1.8))
+    ax = fig.add_axes([0.15, 0.15, 0.7, 0.7], projection="polar")
+    ax.plot(np.linspace(0, 6.3, 50), np.ones(50))"""
+    got = spawn(_script(body))([])["manifest"]
+    assert grid._crowded_axis(got, got["size_mm"]) is None
