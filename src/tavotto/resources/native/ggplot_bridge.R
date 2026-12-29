@@ -127,9 +127,11 @@ ggplot_serve <- function(spec, token, plot_for) {
     writeLines(text, control, useBytes = TRUE)
     flush(control)
   }
+  language_version <- paste(R.version$major, R.version$minor, sep = ".")
   if (spec$console) {
     rscript <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
     hello <- list(bridge_hello = 1L, protocol_version = 1L, token = token, pid = Sys.getpid(),
+                  language_version = language_version,
                   interpreter = normalizePath(rscript, winslash = "/", mustWork = TRUE))
     replay <- c(hello, list(cwd = getwd(), libraries = as.list(.libPaths())))
     message <- jsonlite::toJSON(replay, auto_unbox = TRUE)
@@ -139,7 +141,8 @@ ggplot_serve <- function(spec, token, plot_for) {
     send_raw(message)
     rm(hello, replay, message)
   } else {
-    send_raw(sprintf('{"bridge_hello":1,"protocol_version":1,"token":"%s","pid":%d}', token, Sys.getpid()))
+    send_raw(sprintf('{"bridge_hello":1,"protocol_version":1,"token":"%s","pid":%d,"language_version":"%s"}',
+                     token, Sys.getpid(), language_version))
   }
   rm(token)
   fail_before_json <- function(message, code, packages = NULL) {
@@ -229,7 +232,10 @@ ggplot_serve <- function(spec, token, plot_for) {
       script_error$code <- "r_package_missing"
       script_error$params <- list(package = error$package[[1L]])
     }
-    send(list(bridge_event = "exit", code = 1L, figures = 0L, script_error = script_error))
+    send(list(bridge_event = "exit", code = 1L, figures = 0L, script_error = script_error,
+              # The parent works out from this which file is missing (ADR 0259).
+              failure = list(report = substr(message, 1L, 8000L), cwd = getwd(),
+                             writing = any(grepl("\"[wa][bt+]*\"", deparse(conditionCall(error)))))))
     NULL
   })
   if (is.null(captured)) return(1L)

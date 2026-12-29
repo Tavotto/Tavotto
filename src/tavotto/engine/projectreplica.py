@@ -101,6 +101,10 @@ class ReplicaUnavailable(Exception):
 Identity = tuple[int, int, int, int]
 
 
+#: 指认的数据拷到一半时的暂存
+INCOMING_FILE = "incoming"
+
+
 def _identity(st: os.stat_result, changed: int | None = None) -> Identity:
     return (st.st_size, st.st_mtime_ns, changed or st.st_ctime_ns, st.st_ino)
 
@@ -226,7 +230,8 @@ class Replica:
     project: Path
     root: Path
     #: 同步完那一刻的 `{相对路径: (源身份, 副本身份)}`：下次增量同步的对账表，也是第三期放回时的基线
-    synced: dict[str, tuple[Identity, Identity]] = field(repr=False)
+    #: 源身份为 None = 项目里没有，是 `provide` 替用户放进来的
+    synced: dict[str, tuple[Identity | None, Identity]] = field(repr=False)
     #: 建它时的副本总目录。删除前拿它核对，不现算：数据目录中途换了也只删自己建的那份
     home: Path = field(repr=False)
     #: 同步完那一刻的目录（相对路径）
@@ -239,6 +244,8 @@ class Replica:
     unsaved: dict[str, Identity | None] = field(default_factory=dict, init=False, repr=False)
     #: 它们没放成那一刻在副本里的身份：之后又变了，就不再是跑完时的那份
     unsaved_as: dict[str, Identity] = field(default_factory=dict, init=False, repr=False)
+    #: 这次运行里算脚本源码的后缀：项目里已有的，不拿副本里的去改（正在编辑它的是用户）
+    sources: tuple[str, ...] = field(default=(".py",), init=False, repr=False)
     #: 看不清的那几处（空串 = 整个都没看成），说不准里面还有没有没放回的：同样不许删
     unread: list[str] = field(default_factory=list, init=False, repr=False)
 
@@ -381,13 +388,47 @@ class Replica:
         """记下在里面跑的进程：Tavotto 崩了它可能还在跑，`sweep` 要等它结束。写不下就抛，调用方必须停掉那个进程。"""
         (self.holder / CHILD_FILE).write_text(str(pid), encoding="ascii")
 
+    def provide(self, source: str | os.PathLike, rel: str) -> None:
+        """开跑之前把用户指认的数据放到副本的 `rel`，登记成「项目里没有、这里原本就是这样」。放不成就抛。
+
+        登记过的内容没变就不放回项目，下次同步也会清掉；脚本改写了它才算脚本的结果。先在副本外面拷完整再放进去：
+        拷到一半的数据脚本照样读得出，会画出少了数据的图。`source` 要是真实文件，不能是链接。"""
+        check_owned(self)
+        top = os.path.realpath(self.root)
+        placed = Path(top, os.path.normpath(rel))
+        folder = os.path.realpath(placed.parent)
+        if os.path.commonpath([top, folder]) != top or os.path.lexists(longpath.long(placed)):
+            raise ReplicaUnavailable(REASON_FAILED)
+        before = os.stat(longpath.long(source), follow_symlinks=False)
+        if not stat.S_ISREG(before.st_mode):
+            raise ReplicaUnavailable(REASON_FAILED)
+        if shutil.disk_usage(top).free < before.st_size + FREE_MARGIN:
+            raise ReplicaUnavailable(REASON_NO_SPACE)
+        whole = self.holder / INCOMING_FILE
+        try:
+            _copy_file(longpath.long(source), longpath.long(whole))
+            after = os.stat(longpath.long(source), follow_symlinks=False)
+            size = os.stat(longpath.long(whole)).st_size
+            if _identity(after)[:2] != _identity(before)[:2] or size != before.st_size:
+                raise ReplicaUnavailable(REASON_CHANGED)
+            os.makedirs(longpath.long(folder), exist_ok=True)
+            os.rename(longpath.long(whole), longpath.long(placed))
+        finally:
+            with suppress(OSError):
+                whole.unlink(missing_ok=True)
+        now = os.stat(longpath.long(placed), follow_symlinks=False)
+        landed = Path(folder, placed.name).relative_to(top)
+        copied = _identity(now, winchangetime.of_file(longpath.long(placed)))
+        self.synced[str(landed)] = (None, copied)
+        self.dirs = self.dirs | {str(p) for p in landed.parents if p != Path(".")}
+
     def is_current(self) -> bool:
         """原项目是否还和备好它时一样。"""
         try:
             _, files = scan(longpath.long(self.project))
         except ReplicaUnavailable:
             return False
-        return _content(files) == {rel: pair[0][:2] for rel, pair in self.synced.items()}
+        return _content(files) == _baseline(self)
 
     def discard(self) -> None:
         """删掉这一份。删不掉就抛，由调用方留待下次 `sweep`。"""
@@ -575,6 +616,10 @@ def _content(files: dict[str, Identity]) -> dict[str, tuple[int, int]]:
     return {rel: ident[:2] for rel, ident in files.items()}
 
 
+def _baseline(replica: Replica) -> dict[str, tuple[int, int]]:
+    return {rel: pair[0][:2] for rel, pair in replica.synced.items() if pair[0] is not None}
+
+
 def _remove_file(path: str) -> None:
     try:
         os.unlink(path)
@@ -759,9 +804,7 @@ def _with_baseline(replica: Replica) -> Replica:
     # 上次重跑没用掉的标记也不能留：下一次运行会一上来就不报存图的错
     (path.parent / figcapture.COPY_RESTORED_FILE).unlink(missing_ok=True)
     try:
-        path.write_text(
-            json.dumps({rel: pair[0][:2] for rel, pair in replica.synced.items()}), encoding="utf-8"
-        )
+        path.write_text(json.dumps(_baseline(replica)), encoding="utf-8")
     except OSError:
         pass
     return replica

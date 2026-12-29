@@ -219,6 +219,10 @@
           "title": "先检查再自己报找不到：弹框指认数据所在文件夹 → 重跑按那份数据出图"
         },
         {
+          "spec": "missing-input.spec.ts",
+          "title": "R 脚本找不到数据：弹同一个框；选「稍后」后仍能从提示里再指认"
+        },
+        {
           "spec": "project-move-remap.spec.ts",
           "title": "整夹挪走后重跑：指认过的数据随项目迁过来，不再弹缺数据卡（relative）"
         },

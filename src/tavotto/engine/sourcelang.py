@@ -25,6 +25,16 @@ MATLAB = "matlab"
 LANGUAGES = (PYTHON, R, MATLAB)
 #: 需要内容复核 / 走“转写”路径的来源语言（非 Python）
 FOREIGN = (R, MATLAB)
+#: 登记一种语言时交的事实，各语言共用的流程只查这两张表（ADR 0259）
+SUFFIXES = {PYTHON: (".py",), R: (".r",), MATLAB: (".m",)}
+LINE_COMMENT = {PYTHON: "#", R: "#", MATLAB: "%"}
+
+
+def by_suffix(name: str) -> str | None:
+    """已经选定要运行的脚本是哪种语言。要排除同后缀的别种文件用 `detect`。"""
+    low = name.lower()
+    return next((lang for lang, ends in SUFFIXES.items() if low.endswith(ends)), None)
+
 
 #: 内容体积上限：更大的“脚本”基本不是人写的绘图脚本，也撑不住一次提示词
 MAX_BYTES = 1024 * 1024
