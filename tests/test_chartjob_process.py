@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 
 from tavotto import chartjob, chartrender
-from tavotto.engine import pool
+from tavotto.engine import pool, rlocate
 
 
 def _worker():
@@ -102,3 +102,96 @@ def test_no_drawing_process_outlives_the_application(tmp_path, ending):
     (line,) = [x for x in done.stdout.splitlines() if x.startswith("PID")]
     pids = [int(x) for x in line.split()[1:]]
     assert pids and _until(lambda: not any(_alive(p) for p in pids)), pids
+
+
+# ---- 跑用户脚本的进程 --------------------------------------------------------
+
+# 再起一个孙进程（脚本里的 system()），两个都写下自己的号然后一直不结束
+_STUCK = (
+    "import os, subprocess, sys, time\n"
+    "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(600)'])\n"
+    "open(sys.argv[1] + '.part', 'w').write(f'{os.getpid()} {child.pid}')\n"
+    "os.replace(sys.argv[1] + '.part', sys.argv[1])\n"
+    "time.sleep(600)\n"
+)
+
+
+def _gone(pids: list[int]) -> bool:
+    return _until(lambda: not any(_alive(p) for p in pids))
+
+
+@pytest.mark.skipif(os.name == "nt", reason="os.kill(pid, 0) 在 Windows 上会结束进程")
+@pytest.mark.parametrize("ending", ["pass", "os.kill(os.getpid(), signal.SIGKILL)"])
+def test_a_script_still_running_ends_with_the_application(tmp_path, ending):
+    """后台核对线程正等着一个死循环脚本时应用退出或崩溃。"""
+    pids = tmp_path / "pids"
+    program = tmp_path / "app.py"
+    program.write_text(
+        "import os, signal, sys, threading, time\n"
+        "from tavotto import chartjob\n"
+        f"argv = [sys.executable, '-c', {_STUCK!r}, {str(pids)!r}]\n"
+        "threading.Thread(target=chartjob.run_owned, args=(argv,),\n"
+        "                 kwargs=dict(timeout=600, env=dict(os.environ)), daemon=True).start()\n"
+        f"while not os.path.exists({str(pids)!r}):\n"
+        "    time.sleep(0.05)\n"
+        f"{ending}\n",
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        [sys.executable, str(program)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=180,
+        env=dict(os.environ, PYTHONPATH=str(Path(chartjob.__file__).parents[1])),
+    )
+    assert done.returncode == (0 if ending == "pass" else -signal.SIGKILL), done.stderr
+    assert _gone([int(x) for x in pids.read_text(encoding="utf-8").split()])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="os.kill(pid, 0) 在 Windows 上会结束进程")
+def test_a_script_past_its_time_ends_with_everything_it_started(tmp_path):
+    pids = tmp_path / "pids"
+    argv = [sys.executable, "-c", _STUCK, str(pids)]
+    with pytest.raises(subprocess.TimeoutExpired):
+        chartjob.run_owned(argv, timeout=5, env=dict(os.environ))
+    assert _gone([int(x) for x in pids.read_text(encoding="utf-8").split()])
+
+
+def test_a_script_that_finishes_answers_as_before(tmp_path):
+    said = "import sys; print('out'); print('err', file=sys.stderr); sys.exit(3)"
+    done = chartjob.run_owned([sys.executable, "-c", said], timeout=60, env=dict(os.environ))
+    assert (done.returncode, done.stdout.strip(), done.stderr.strip()) == (3, "out", "err")
+
+
+@pytest.mark.skipif(os.name == "nt", reason="os.kill(pid, 0) 在 Windows 上会结束进程")
+@pytest.mark.skipif(not rlocate.find_rscript(), reason="没有 R")
+def test_a_hanging_r_script_ends_with_the_application(tmp_path):
+    script = tmp_path / "stuck.R"
+    pid = tmp_path / "pid"
+    script.write_text(
+        'writeLines(as.character(Sys.getpid()), "pid.part")\n'
+        'invisible(file.rename("pid.part", "pid"))\nrepeat Sys.sleep(1)\n',
+        encoding="utf-8",
+    )
+    program = tmp_path / "app.py"
+    program.write_text(
+        "import os, threading, time\n"
+        "from pathlib import Path\n"
+        "from tavotto import chartdoc_r\n"
+        f"threading.Thread(target=chartdoc_r._run, args=(Path({str(script)!r}), "
+        f"Path({str(tmp_path)!r})), daemon=True).start()\n"
+        f"while not os.path.exists({str(pid)!r}):\n"
+        "    time.sleep(0.05)\n",
+        encoding="utf-8",
+    )
+    done = subprocess.run(
+        [sys.executable, str(program)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=180,
+        env=dict(os.environ, PYTHONPATH=str(Path(chartjob.__file__).parents[1])),
+    )
+    assert done.returncode == 0, done.stderr
+    assert _gone([int(pid.read_text(encoding="utf-8"))])
