@@ -5509,7 +5509,7 @@ export async function engineSpecfix(
 /** 一键排版（ADR 0199）的请求体；字段形状与 `app.api_pro_quick_layout_plan` 一一对应 */
 export interface QuickLayoutRequest {
   /** `key` = 画布上的面板对象 id；`id` = `panel.fileId`（与 engineSpecfix 同一个 id）；`patches` = 此刻的全量覆盖列表（B0） */
-  panels: { key: string; id: string; patches: unknown[]; box: [number, number, number, number]; layout_aspects?: string[] }[]
+  panels: { key: string; id: string; patches: unknown[]; box: [number, number, number, number]; layout_aspects?: string[]; rigid?: boolean }[]
   /** 不能改图幅的面板（非图、旋转 / 翻转、位图）：只当障碍物 / 固定盒子 */
   /** `id` / `patches`：那张图可能自带 (a)(b)，后端渲一次读出占用的字母（不改它） */
   fixed: { key: string; box: [number, number, number, number]; id?: string; patches?: unknown[] }[]
@@ -5617,7 +5617,7 @@ export type QuickLayoutSpecChange =
 export type QuickLayoutResponse =
   | {
       ok: true
-      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number]; index?: number; layout_aspects?: string[] }[]
+      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number]; index?: number; layout_aspects?: string[]; rigid?: boolean }[]
       /** `index`：整页连续编号时这个标签是第几个字母（0 = a）；缺席 = 按数组顺序。`panels[].index` = 这张图的第一个字母 */
       labels: { key: string; x: number; y: number; index?: number }[]
       notes: { code: QuickLayoutNoteCode; ref: string; count?: number }[]

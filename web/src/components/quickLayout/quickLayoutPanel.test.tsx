@@ -584,3 +584,42 @@ describe('排法代号与位图', () => {
     expect(body.fixed).toEqual([])
   })
 })
+
+describe('旋转 / 翻转 / 裁剪过的图整块参排', () => {
+  const panels = () => doc().objects.filter((o): o is PanelObject => o.type === 'panel')
+  const size = [{ gid: 'figure', prop: 'size_mm', value: [90, 70] }]
+  const crop = { x: 0, y: 0, w: 0.5, h: 1 }
+
+  it('按页面上看得见的框带 rigid 发出；应用只挪框，改动与变换不动，撤销一次还原', async () => {
+    useDocumentStore.getState().commit(literal('变换'), (d) => {
+      const [a, b] = d.objects as PanelObject[]
+      Object.assign(a, { rotation: 90, w: 60, h: 80, overrides: size })
+      Object.assign(b, { crop, flipH: true, w: 40 })
+    })
+    const before = structuredClone(panels())
+    gridCandidate.mockImplementation(async (_job, id) => {
+      const res = resultOf(id)
+      if (res.ok && res.result.ok) {
+        res.result.panels = [
+          { key: 'p1', patches: size, box: [2, 2, 45, 60] },
+          { key: 'p2', patches: [], box: [50, 2, 30, 45] },
+        ]
+      }
+      return res
+    })
+    await open()
+    const body = gridList.mock.calls[0][0] as { panels: { box: number[]; rigid?: boolean }[]; fixed: unknown[] }
+    expect(body.panels.map((p) => [p.box, p.rigid])).toEqual([
+      [[10, 10, 60, 80], true],
+      [[100, 10, 40, 60], true],
+    ])
+    expect(body.fixed).toEqual([])
+
+    await act(async () => apply().click())
+    const [a, b] = panels()
+    expect([a.x, a.y, a.w, a.h, a.rotation, a.overrides]).toEqual([2, 2, 45, 60, 90, size])
+    expect([b.x, b.y, b.w, b.h, b.crop, b.flipH, b.overrides]).toEqual([50, 2, 30, 45, crop, true, []])
+    await act(async () => runUndoRedo(false))
+    expect(panels()).toEqual(before)
+  })
+})

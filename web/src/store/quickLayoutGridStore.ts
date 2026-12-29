@@ -28,6 +28,7 @@ import {
   applyPlanToDoc,
   contextNow,
   gridEligible,
+  isRigid,
   inFigureScope,
   involvedPanels,
   landPlan,
@@ -163,7 +164,8 @@ export function previewDocOf(doc: FigureDocument, result: Plan): FigureDocument 
   applyPlanToDoc(after, result, undefined)
   for (const p of result.panels) {
     const o = after.objects.find((x) => x.id === p.key)
-    if (o?.type !== 'panel') continue
+    // 整块参排的图 `applyPlanToDoc` 已经摆好
+    if (o?.type !== 'panel' || p.rigid) continue
     // 渲染存档只对得上出图时那一份改动：改动换了还带着它，导出管线会拒绝（图内改过字的图就带着存档）
     const was = doc.objects.find((x) => x.id === p.key)
     if (was?.type === 'panel' && JSON.stringify(was.overrides) !== JSON.stringify(o.overrides)) delete o.figureSnapshot
@@ -200,6 +202,7 @@ async function refresh(keepPick: boolean, retried = false): Promise<void> {
   const planRun: PlanRun = {
     involved: involvedPanels(doc),
     eligible: gridEligible,
+    rigid: isRigid,
     target: options.target,
     gapMm: options.gapMm,
     columns: options.columns,
@@ -269,10 +272,13 @@ async function refresh(keepPick: boolean, retried = false): Promise<void> {
           return refused(prepared, res, true, retried)
         failure ??= res
       } else {
-        const after = previewDocOf(useDocumentStore.getState().doc, res.result)
+        // 按发出去的那份记下哪些是整块参排的：落地与预览据此只挪框
+        const rigid = new Set(prepared.body.panels.filter((p) => p.rigid).map((p) => p.key))
+        const result = { ...res.result, panels: res.result.panels.map((p) => (rigid.has(p.key) ? { ...p, rigid: true } : p)) }
+        const after = previewDocOf(useDocumentStore.getState().doc, result)
         const png = await fetchLayoutPreviewPng(canvasSegmentOf(after), me.abort.signal, undefined, PREVIEW_EDGE)
         if (!live()) return
-        ready = { result: res.result, url: URL.createObjectURL(png), page: { w: after.page.w, h: after.page.h } }
+        ready = { result, url: URL.createObjectURL(png), page: { w: after.page.w, h: after.page.h } }
         // 「推荐」是整张清单里定的，单个出图回包不改它
         final = { ...res.candidate, recommended: meta.recommended }
       }
@@ -311,7 +317,7 @@ function refused(
 async function classic(me: NonNullable<typeof run>, planRun: PlanRun, none: () => void): Promise<void> {
   const live = () => run === me && !me.abort.signal.aborted
   if (!planRun.involved.some(resizable)) return none()
-  const prepared = preparePlan({ ...planRun, eligible: resizable })
+  const prepared = preparePlan({ ...planRun, eligible: resizable, rigid: undefined })
   if (typeof prepared === 'string') return closeQuickLayoutGrid()
   me.prepared = prepared
 

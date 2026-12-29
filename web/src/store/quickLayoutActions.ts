@@ -154,13 +154,21 @@ export function resizable(p: PanelObject): boolean {
   return p.fileKind !== 'raster' && !!p.script && placeable(p)
 }
 
-/** 格子版面板多认位图照片：占一格、保持原比例，只移动和等比缩放 */
+/** 格子版面板多认位图照片和旋转 / 翻转过的图：占一格，不重画的那些只移动和等比缩放 */
 export function gridEligible(p: PanelObject): boolean {
-  return p.fileKind === 'raster' ? placeable(p) : resizable(p)
+  return (p.fileKind === 'raster' || !!p.script) && usable(p)
+}
+
+/** 格子版里整块参排（`rigid`）的图：旋转 / 翻转 / 裁剪过。页面上看得见的框原样发、原样收 */
+export function isRigid(p: PanelObject): boolean {
+  return panelRotation(p) !== 0 || !!p.flipH || !!p.flipV || !!p.crop
 }
 
 function placeable(p: PanelObject): boolean {
-  if (panelRotation(p) !== 0 || p.flipH || p.flipV) return false
+  return panelRotation(p) === 0 && !p.flipH && !p.flipV && usable(p)
+}
+
+function usable(p: PanelObject): boolean {
   if (!p.fileId) return false
   if (useRuntimeAssetStore.getState().byId[p.fileId]?.profile === 'native') return false
   try {
@@ -630,6 +638,8 @@ export async function runQuickLayoutRatios(
 export interface PlanRun {
   /** 哪些图参与求解；缺省 `resizable`（格子版面板另认位图照片） */
   eligible?: (p: PanelObject) => boolean
+  /** 哪些图整块参排（只有格子版传，见 `isRigid`） */
+  rigid?: (p: PanelObject) => boolean
   involved: PanelObject[]
   target: QuickLayoutTarget
   gapMm: number
@@ -747,10 +757,14 @@ export function preparePlan(run: PlanRun): PreparedPlan | QuickLayoutOutcome {
   const profile = currentSpec()
 
   const body: QuickLayoutRequest = {
-    panels: solvable.map((p) => ({
-      key: p.id, id: p.fileId, patches: p.overrides, box: fullBoxOf(p),
-      ...(p.layoutAspects?.length ? { layout_aspects: p.layoutAspects } : {}),
-    })),
+    panels: solvable.map((p) => {
+      const rigid = !!run.rigid?.(p)
+      return {
+        key: p.id, id: p.fileId, patches: p.overrides, box: rigid ? boxOf(p) : fullBoxOf(p),
+        ...(p.layoutAspects?.length ? { layout_aspects: p.layoutAspects } : {}),
+        ...(rigid ? { rigid: true } : {}),
+      }
+    }),
     fixed: obstacles,
     page_labels: pageLabels,
     page: { w: run.pageW ?? docAtStart.page.w, h: docAtStart.page.h, margin: docAtStart.page.margin ?? 0 },
@@ -828,7 +842,9 @@ export function landPlan(prepared: PreparedPlan, res: QuickLayoutResponse): Quic
   }
 
   // 页面上落的是可见框（被裁剪的图 = 整图框按 crop 取一块）；网格记忆 / 跟手层也都按页面上的框记
-  const cropOf = new Map(involved.map((p) => [p.id, p.crop] as const))
+  // 整块参排的图回来的就是页面上的框，不再按 crop 换算
+  const rigidKeys = new Set(res.panels.filter((p) => p.rigid).map((p) => p.key))
+  const cropOf = new Map(involved.filter((p) => !rigidKeys.has(p.id)).map((p) => [p.id, p.crop] as const))
   const shown = (key: string, b: Box): Box => visibleBox(cropOf.get(key), [...b] as Box)
   const memo = memoOf(res, sentKeys, run, canvasMode, fixed, shown)
   const okRes = res
@@ -1083,7 +1099,7 @@ export function landsUnchanged(
   const near = (a: number, b: number) => Math.abs(a - b) <= SAME_MM
   for (const p of res.panels) {
     const o = doc.objects.find((x) => x.id === p.key)
-    if (o?.type !== 'panel' || !fullBoxOf(o).every((v, i) => near(v, p.box[i]))) return false
+    if (o?.type !== 'panel' || !(p.rigid ? boxOf(o) : fullBoxOf(o)).every((v, i) => near(v, p.box[i]))) return false
   }
   const after = structuredClone(doc)
   applyPlanToDoc(after, res, memo)
@@ -1106,7 +1122,7 @@ export function applyPlanToDoc(
   const labelled = new Set(res.labels.map((l) => l.key))
   const before = d.objects
     .filter((o): o is PanelObject => o.type === 'panel' && labelled.has(o.id))
-    .map(fullBoxOf)
+    .map((o) => (res.panels.some((p) => p.key === o.id && p.rigid) ? boxOf(o) : fullBoxOf(o)))
   // 落在没参与排版的图里的序号是那张图的，不因为挨得近就换掉
   const placed = new Set(res.panels.map((p) => p.key))
   const others = d.objects.filter((o): o is PanelObject => o.type === 'panel' && !o.hidden && !placed.has(o.id)).map(boxOf)
@@ -1137,6 +1153,11 @@ export function applyPlanToDoc(
   for (const p of res.panels) {
     const obj = d.objects.find((o) => o.id === p.key)
     if (obj?.type !== 'panel') continue
+    if (p.rigid) {
+      // 只挪位置、等比缩放：改动、旋转、翻转、裁剪都不动
+      ;[obj.x, obj.y, obj.w, obj.h] = p.box
+      continue
+    }
     landPanelResult(d, obj, p.patches, p.box)
     // 排版替这张图放开过比例的轴（格子版才回）：整份覆盖写回，空 = 去掉
     if (p.layout_aspects?.length) obj.layoutAspects = [...p.layout_aspects]
