@@ -352,6 +352,18 @@ def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None,
 _FACES = {"mathrm": {}, "mathit": {"style": "italic"}, "mathbf": {"weight": "bold"}}
 _CHARS = r"[A-Za-z0-9+\-.,' ()=/:]"
 _FACED = re.compile(r"\\(mathrm|mathit|mathbf)\{((?:%s)*)\}" % _CHARS)
+# 希腊字母与符号（来源适配量过的那些）；小写希腊字母排斜体
+_SYMBOLS = dict(
+    zip(
+        (
+            "alpha beta gamma delta epsilon theta lambda mu pi rho sigma tau phi chi omega "
+            "Gamma Delta Theta Lambda Pi Sigma Phi Omega times pm cdot leftarrow rightarrow "
+            "leq geq approx infty partial circ"
+        ).split(),
+        "αβγδϵθλμπρστϕχωΓΔΘΛΠΣΦΩ×±·←→≤≥≈∞∂°",
+    )
+)
+_SYMBOL = re.compile(r"\\([A-Za-z]+)")
 _SCRIPT = re.compile(r"([\^_])\{(?:([0-9+\-.,]+)|\\(mathrm|mathit|mathbf)\{((?:%s)*)\})\}" % _CHARS)
 
 
@@ -417,6 +429,10 @@ def math_runs(text: str, scale: float, shift: float) -> list | None:
                         run["over"] = True
                     runs.append(run)
                     previous = "" if previous else m[1]
+                elif (m := _SYMBOL.match(body, i)) and m[1] in _SYMBOLS:
+                    char = _SYMBOLS[m[1]]
+                    runs.append({"text": char, **({"style": "italic"} if char.islower() else {})})
+                    previous = ""
                 else:
                     return None
                 i = m.end()
