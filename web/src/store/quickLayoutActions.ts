@@ -762,7 +762,8 @@ export function preparePlan(run: PlanRun): PreparedPlan | QuickLayoutOutcome {
       return {
         key: p.id, id: p.fileId, patches: p.overrides, box: rigid ? boxOf(p) : fullBoxOf(p),
         ...(p.layoutAspects?.length ? { layout_aspects: p.layoutAspects } : {}),
-        ...(rigid ? { rigid: true } : {}),
+        // `view`：宿主据此算最小字宽度和绘图区比例
+        ...(rigid ? { rigid: true, view: { rotation: panelRotation(p), crop: p.crop ?? null } } : {}),
       }
     }),
     fixed: obstacles,

@@ -663,7 +663,11 @@ describe('旋转 / 翻转 / 裁剪过的图整块参排', () => {
       return res
     })
     await open()
-    const body = gridList.mock.calls[0][0] as { panels: { box: number[]; rigid?: boolean }[]; fixed: unknown[] }
+    const body = gridList.mock.calls[0][0] as { panels: { box: number[]; rigid?: boolean; view?: unknown }[]; fixed: unknown[] }
+    expect(body.panels.map((p) => p.view)).toEqual([
+      { rotation: 90, crop: null },
+      { rotation: 0, crop },
+    ])
     expect(body.panels.map((p) => [p.box, p.rigid])).toEqual([
       [[10, 10, 60, 80], true],
       [[100, 10, 40, 60], true],
