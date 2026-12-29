@@ -28,12 +28,10 @@ if numel(ax.YAxis) ~= 1 || ~plain(ax.XAxis) || ~plain(ax.YAxis)
     end
     return
 end
-if strcmp(ax.DataAspectRatioMode, 'manual') || strcmp(ax.PlotBoxAspectRatioMode, 'manual')
-    tavotto_rx.refuse(bag, 'fixed aspect ratio');   % InnerPosition 不再是绘图框
-end
 if ~isempty(ax.Subtitle.String), tavotto_rx.refuse(bag, 'subtitle'); end
 
 rect = tavotto_rx.place(ax) .* [stretch stretch];
+rect = plotBox(ax, rect);
 % 色条落点要在下面改版面量刻度之前读：改过坐标区位置后色条会挪一个像素
 barRect = [];
 if isprop(ax, 'Colorbar') && ~isempty(ax.Colorbar), barRect = tavotto_rx.place(ax.Colorbar) .* [stretch stretch]; end
@@ -416,6 +414,22 @@ end
 style.rotation = angle;
 style.va = 'baseline';
 if angle > 0, style.ha = 'right'; else, style.ha = 'left'; end
+end
+
+function rect = plotBox(ax, rect)
+% 固定纵横比（axis square / equal、daspect、pbaspect）：绘图框是 InnerPosition 里居中放得下的
+% 最大矩形
+if strcmp(ax.DataAspectRatioMode, 'manual')
+    units = ax.DataAspectRatio;
+    ratio = (diff(double(ruler2num(ax.XLim, ax.XAxis))) / units(1)) / (diff(double(ruler2num(ax.YLim, ax.YAxis))) / units(2));
+elseif strcmp(ax.PlotBoxAspectRatioMode, 'manual')
+    shape = ax.PlotBoxAspectRatio;
+    ratio = shape(1) / shape(2);
+else
+    return
+end
+if ratio > rect(3) / rect(4), fitted = [rect(3), rect(3) / ratio]; else, fitted = [rect(4) * ratio, rect(4)]; end
+rect = [rect(1:2) + (rect(3:4) - fitted) / 2, fitted];
 end
 
 function restoreLabels(ax, handles, strings, mode, value, outer, position)
