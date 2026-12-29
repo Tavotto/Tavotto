@@ -4279,6 +4279,53 @@ def _legend_cases(good, binding):
         entry = dict(index=0, label="pair", series="s1", overlay=overlay)
         keys = dict(key_background=backing) if with_key else {}
         yield legend_case("legend-overlay-" + name, paired, [legend_item([entry], **keys)], verdict)
+    bars = copy.deepcopy(paired)
+    bars["series"][0].update(kind="bar", style=dict(facecolor="#326296"))
+    overlay = dict(index=0, label="pair", series="s1", overlay=["s2"])
+    swatch = dict(overlay, sample="series_style")
+    # Both endpoints of a floating bar share one colour but use distinct markers.
+    linked = copy.deepcopy(bars)
+    linked["dataset"]["columns"].update(low=[-1, 0, 2], widths=[0.4, 0.5, 0.6])
+    linked["data_digest"] = cm.digest_of(linked["dataset"])
+    bar, high = linked["series"]
+    bar.update(
+        orientation="horizontal", x="y1", y="x", baseline_column="low", width_column="widths"
+    )
+    high.update(x="y1", y="x", style=dict(marker="o", color="#3A6149"))
+    linked["series"].append(
+        dict(
+            high,
+            id="s3",
+            node="line2d_15",
+            x="low",
+            style=dict(marker="s"),
+            style_sources=dict(color="s2"),
+            marker_geometry=[dict(shape="s", width=1, height=1, offset_y=0)],
+        )
+    )
+    ends = dict(swatch, overlay=["s2", "s3"])
+    yield legend_case("legend-bar-overlay-endpoints", linked, [legend_item([ends])], "ok")
+    error = copy.deepcopy(bars)
+    error["series"][0]["yerr"] = "x"
+    curve = copy.deepcopy(bars)
+    curve["series"][1].update(kind="line", style=dict(linewidth=1))
+    other_axis = copy.deepcopy(bars)
+    other_axis["axes"].append(dict(bars["axes"][0], id="ax2", rect=[51.5, 220.1, 297.6, 182.1]))
+    other_axis["series"][1]["axes"] = "ax2"
+    for name, model, key, verdict in (
+        ("scatter", bars, swatch, "ok"),
+        ("no-swatch", bars, overlay, "binding:chart_model_invalid"),
+        ("line-source", paired, swatch, "binding:chart_model_invalid"),
+        ("error", error, swatch, "binding:chart_model_invalid"),
+        ("curve", curve, swatch, "binding:chart_model_invalid"),
+        ("different-axis", other_axis, swatch, "binding:chart_model_invalid"),
+    ):
+        yield legend_case(
+            "legend-bar-overlay-" + name,
+            model,
+            [legend_item([key], key_background=backing)],
+            verdict,
+        )
     for name, change, verdict in (
         ("centred", dict(title_align="center"), "ok"),
         ("right", dict(title_align="right"), "ok"),

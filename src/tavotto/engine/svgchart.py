@@ -4058,8 +4058,9 @@ def _keyed_legend(background: str, inset: float, rise: float):
     return HandlerPatch(patch_func=patch, update_func=update), KeyPatch
 
 
-def _line_key(backing, overlay):
-    """Sample a line or scatter artist in a sized key cell, centred on its label."""
+def _line_key(backing, overlay, source_visible):
+    """Centre the lines and points in one cell, above the optional bar swatch."""
+    from matplotlib.container import BarContainer
     from matplotlib.legend_handler import HandlerLine2D
     from matplotlib.patches import Rectangle
 
@@ -4076,7 +4077,17 @@ def _line_key(backing, overlay):
                     )
                 )
             samples = []
-            for source in (orig_handle, *overlay):
+            if isinstance(orig_handle, BarContainer):
+                # The cell has already drawn its background. The returned
+                # sample is the patch that follows the whole series' style.
+                handler, _ = _keyed_legend("none", backing["inset"], backing.get("rise", 0))
+                patch = handler.legend_artist(legend, orig_handle, fontsize, handlebox)
+                patch.set_visible(source_visible(orig_handle))
+                samples.append(patch)
+                sources = overlay
+            else:
+                sources = (orig_handle, *overlay)
+            for source in sources:
                 line = self.create_artists(
                     legend,
                     source,
@@ -4224,7 +4235,7 @@ def _scaffold_legends(
                 handles.append(
                     source[0] if isinstance(source, list) and len(source) == 1 else source
                 )
-                if entry.get("sample") == "series_style":
+                if entry.get("sample") == "series_style" and "overlay" not in entry:
                     series_roles.append({"series_style": role})
                 else:
                     series_roles.append(
@@ -4290,10 +4301,12 @@ def _scaffold_legends(
             # of its bars when one bar is edited, unless that object has its own handler.
             kwargs.setdefault("handler_map", {}).update({BarContainer: handler, key_class: handler})
         for entry, handle in zip(entries, handles):
-            if isinstance(handle, Line2D) and ("key_background" in item or "overlay" in entry):
+            if "overlay" in entry or isinstance(handle, Line2D) and "key_background" in item:
                 backing = item.get("key_background", {"color": "none", "inset": 0})
                 overlay = [ownership[f"series:{sid}"][0] for sid in entry.get("overlay", ())]
-                kwargs.setdefault("handler_map", {})[handle] = _line_key(backing, overlay)
+                kwargs.setdefault("handler_map", {})[handle] = _line_key(
+                    backing, overlay, legendmodel.source_visible
+                )
         if "title_align" in item:
             kwargs["alignment"] = item["title_align"]
         for entry in entries:

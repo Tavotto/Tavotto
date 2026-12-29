@@ -712,7 +712,7 @@ export interface ChartLegendEntry {
   label: string
   /** 缺席 = custom（保持脚本原样示意）；在场 = follow_source（模型 series id）。 */
   series?: string
-  /** 与首个示意叠放的系列，按图中绘制次序。 */
+  /** 与首个示意叠放的系列，按图中绘制次序。普通柱的 series_style 色块上只叠同轴散点。 */
   overlay?: string[]
   /** none 只占位；colormap 画图像系列色标条。 */
   sample?: (typeof contract.LEGEND_SAMPLE_VALUES)[number]
@@ -3571,14 +3571,17 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         if ('overlay' in le) {
           const others = le.overlay
-          if (!sourceSeries || 'sample' in le || 'when_hidden' in le
+          const swatch = le.sample === 'series_style'
+          if (!sourceSeries || ('sample' in le && !swatch) || 'when_hidden' in le
             || !Array.isArray(others) || !others.length || others.length > 255 || !others.every(id => typeof id === 'string')
             || new Set([le.series, ...others]).size !== others.length + 1
             || items.filter(entry => entry?.series === le.series).length !== 1) return invalid()
-          for (const id of [sourceSeries.id, ...others]) {
+          if (swatch && (sourceSeries.kind !== 'bar' || !keysAllowed(sourceSeries, contract.PLAIN_BAR_SERIES_KEYS))) return invalid()
+          for (const id of swatch ? others : [sourceSeries.id, ...others]) {
             const member = seriesById.get(id)
             if (!member || member.axes !== sourceSeries.axes || !['line', 'scatter'].includes(member.kind)
               || 'row_groups' in member || 'point_scale' in member || 'stroke_scale' in member) return invalid()
+            if (swatch && (member.kind !== 'scatter' || !keysAllowed(member, contract.BAR_OVERLAY_POINT_KEYS))) return invalid()
           }
         }
         if ('worksheet_label' in le) {

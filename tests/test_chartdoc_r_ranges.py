@@ -399,3 +399,34 @@ def test_invisible_marker_fill_cannot_make_a_hidden_point_appear_on_save(tmp_pat
     copy = tmp_path / "bad.R"
     assert not chartdoc.write_copy(edited, copy)["ok"]
     assert not copy.exists() and source.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "bars,points,coord",
+    [("", "", ""), ("alpha=.5,", "shape=21,size=2.5,", " + coord_flip()")],
+    ids=["default-dot", "translucent-flip"],
+)
+def test_a_dodged_point_over_a_bar_uses_the_same_key_cell(tmp_path, bars, points, coord):
+    source = _plot(
+        tmp_path,
+        'x=rep(letters[1:3],2),y=c(3,-2,6,1,4,-3),g=rep(c("a","b"),each=3)',
+        f'aes(x,y,fill=g)) + geom_col({bars}position="dodge") + '
+        f"geom_point({points}position=position_dodge(.9)){coord}",
+    )
+    opened, records = _round_trip(
+        source,
+        [
+            _paint(),
+            _paint(_GROUP + ".bar_0", "#BA5633"),
+            dict(object=_LINE, prop="color", value="#7B2890"),
+        ],
+        """d <- ggplot_build(printed[[1]])$data
+stopifnot(identical(d[[1]]$fill[1:3], c("#BA5633","#34785B","#34785B")),
+          all(d[[2]]$colour[1:3] == "#7B2890"), all(d[[2]]$colour[4:6] != "#7B2890"))""",
+    )
+    keys = opened["chart"]["binding"]["legend"][0]["entries"]
+    assert [(k["series"], k["sample"], k["overlay"]) for k in keys] == [
+        ("g1", "series_style", ["l2_g1"]),
+        ("g2", "series_style", ["l2_g2"]),
+    ]
+    assert [r["layer"] for r in records] == [1, 1, 2]

@@ -7258,9 +7258,10 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             )
             if "overlay" in entry:
                 others = entry["overlay"]
+                swatch = entry.get("sample") == "series_style"
                 if (
                     not source
-                    or "sample" in entry
+                    or ("sample" in entry and not swatch)
                     or "when_hidden" in entry
                     or not isinstance(others, list)
                     or not 1 <= len(others) <= 255
@@ -7269,17 +7270,23 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                     or sum(isinstance(e, dict) and e.get("series") == sid for e in entries) != 1
                 ):
                     raise ChartModelError("chart_model_invalid", "invalid overlaid legend key")
-                for name in [sid, *others]:
+                if swatch:
+                    if source["kind"] != "bar":
+                        raise ChartModelError("chart_model_invalid", "overlay needs a bar swatch")
+                    _keys(source, chartfields.PLAIN_BAR_SERIES_KEYS, "bar swatch")
+                for name in others if swatch else [sid, *others]:
                     member = series_by_id.get(name)
                     if (
                         not member
                         or member["axes"] != source["axes"]
-                        or member["kind"] not in ("line", "scatter")
+                        or member["kind"] not in (("scatter",) if swatch else ("line", "scatter"))
                         or any(k in member for k in ("row_groups", "point_scale", "stroke_scale"))
                     ):
                         raise ChartModelError(
                             "chart_model_invalid", "invalid legend overlay source"
                         )
+                    if swatch:
+                        _keys(member, chartfields.BAR_OVERLAY_POINT_KEYS, "bar overlay")
             if grouped or "member" in entry or "group_label" in entry:
                 if (
                     (not grouped and (source is None or source["kind"] != "pie"))

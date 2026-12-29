@@ -90,7 +90,14 @@ def build(facts: dict, source: str) -> dict:
     # The cell edge and a legend's own box share a coordinate up to rounding.
     left = box["x0"] - 0.5 if box else float("inf")
     keys = legend.collect(entries, facts["legend_key"])
-    marks = landmarks(source, left, {color for samples in keys for _, color in samples})
+    # An overlaid point shares the bar's cell instead of locating a second key.
+    cells_to_find = {
+        color
+        for samples in keys
+        for _, color in samples
+        if isinstance(color, str) or isinstance(samples[0][1], tuple)
+    }
+    marks = landmarks(source, left, cells_to_find)
     measured = layers.measure(entries, source, left, facts)
     family = theme.font(marks)
     overrides = []

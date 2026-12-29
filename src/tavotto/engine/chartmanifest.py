@@ -360,6 +360,8 @@ def _apply_legend_follow_contract(
                 series_role = series_role["series_style"]
                 model.styled_by_series.add(j)
             elif isinstance(series_role, dict) and "overlay" in series_role:
+                if series_role.get("sample") == "series_style":
+                    model.styled_by_series.add(j)
                 model.overlays[j] = [ownership["series:" + sid] for sid in series_role["overlay"]]
                 series_role = "series:" + series_role["series"]
             elif isinstance(series_role, dict):

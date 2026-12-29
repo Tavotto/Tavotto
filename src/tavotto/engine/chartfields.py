@@ -330,7 +330,7 @@ LEGEND_ITEM_KEYS = (
     "index",
     "sample",
     "series",
-    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。
+    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。普通柱色块上只叠散点。
     "label",
     "member",
     "group_label",
@@ -1188,14 +1188,9 @@ GROUPED_INTERVAL_BARS_KEYS = (
     "row_label_colors",
     "row_labels_visible",
 )
-FLOATING_BAR_SERIES_KEYS = (
-    *BASE_SERIES_KEYS,
-    "orientation",
-    "baseline_column",
-    "width_column",
-    "bar_volume",
-    "grouped_intervals",
-)
+PLAIN_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "baseline_column", "width_column")
+BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry")
+FLOATING_BAR_SERIES_KEYS = (*PLAIN_BAR_SERIES_KEYS, "bar_volume", "grouped_intervals")
 # region：闭合雷达多边形，x 为辐列，y 是各辐上的半径。
 RADAR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "region")
 # shape 须为 radar_polygon。
