@@ -356,6 +356,8 @@ describe('打开与出图', () => {
     const body = plan.mock.calls[0][0] as { panels: { key: string }[]; fixed: { key: string }[] }
     expect(body.panels.map((p) => p.key)).toEqual(['p1', 'p2'])
     expect(body.fixed.map((p) => p.key)).toEqual(['photo'])
+    // 宿主据此知道这是格子版的退回路径（看不清时回失败）
+    expect((body as { grid?: boolean }).grid).toBe(true)
     expect(JSON.stringify(doc())).toBe(before)
     await act(async () => apply().click())
     expect(useQuickLayoutGridStore.getState().open).toBe(false)

@@ -5508,6 +5508,8 @@ export async function engineSpecfix(
 
 /** 一键排版（ADR 0199）的请求体；字段形状与 `app.api_pro_quick_layout_plan` 一一对应 */
 export interface QuickLayoutRequest {
+  /** 只有格子版面板退回原有排法时带（工具条直接排不带） */
+  grid?: true
   /** `key` = 画布上的面板对象 id；`id` = `panel.fileId`（与 engineSpecfix 同一个 id）；`patches` = 此刻的全量覆盖列表（B0） */
   panels: { key: string; id: string; patches: unknown[]; box: [number, number, number, number]; layout_aspects?: string[]; rigid?: boolean }[]
   /** 不能改图幅的面板（非图、旋转 / 翻转、位图）：只当障碍物 / 固定盒子 */

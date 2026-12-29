@@ -336,7 +336,8 @@ async function classic(me: NonNullable<typeof run>, planRun: PlanRun, none: () =
 
   let res: QuickLayoutResponse
   try {
-    res = await quickLayoutPlan(prepared.body)
+    // `grid`：告诉宿主这是格子版的退回路径——版面小到看不清时回失败（走空状态），不照给
+    res = await quickLayoutPlan({ ...prepared.body, grid: true })
   } catch {
     res = { ok: false, code: 'unavailable', replay_required: true }
   }
