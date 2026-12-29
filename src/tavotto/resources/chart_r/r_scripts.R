@@ -114,26 +114,43 @@ run_script <- function(code, edit = NULL, capture = NULL, size = c(5, 4), destin
   split <- FALSE
   state <- function(x) if (is.environment(x)) as.list.environment(x, all.names = TRUE) else x
   values <- function(vars, env) mget(vars, envir = env, inherits = TRUE, ifnotfound = list(NULL))
-  # 映射及它调用的自定义函数可以读脚本中的变量。只取依赖的值，不额外运行表达式。
+  # 自定义函数的外部输入也会变化。只读取函数体与默认参数涉及的名字，
+  # 不求值标签或映射，不把无关的脚本变量算作变化。互相调用的函数只走一次。
+  dependency <- function(x, seen = list()) {
+    if (!is.function(x) || is.primitive(x)) return(state(x))
+    env <- environment(x)
+    while (!identical(env, user)) {
+      if (isNamespace(env) || identical(env, globalenv()) || identical(env, emptyenv())) return(x)
+      env <- parent.env(env)
+    }
+    if (any(vapply(seen, identical, TRUE, y = x))) return(x)
+    code <- as.expression(c(as.list(formals(x)), list(body(x))))
+    free <- setdiff(all.vars(code, functions = TRUE), names(formals(x)))
+    list(x, lapply(values(free, environment(x)), dependency, seen = c(seen, list(x))))
+  }
   dependencies <- function(mapping, data) lapply(mapping, function(q) {
     if (!inherits(q, "quosure")) return(NULL)
     vars <- all.vars(q, functions = TRUE)
     if (!".env" %in% vars) vars <- setdiff(vars, names(data))
-    lapply(values(vars, environment(q)), function(x) {
-      if (!is.function(x) || is.primitive(x) || isNamespace(environment(x))) return(state(x))
-      free <- setdiff(all.vars(body(x)), names(formals(x)))
-      list(x, lapply(values(free, environment(x)), state))
-    })
+    lapply(values(vars, environment(q)), dependency)
   })
+  scale_inputs <- function(scale) {
+    # 离散比例尺可能把 labels、breaks、limits 等留在父级。取原函数，避开 ggproto 方法包装。
+    fields <- as.list(scale, inherit = TRUE)
+    callbacks <- vapply(fields, is.function, TRUE)
+    fields[callbacks] <- lapply(fields[callbacks], dependency)
+    fields
+  }
   identify <- function(x, requested) {
     # ggproto 按引用更新，保留当时的输入，避开绘制时写入的 computed_* 缓存。
     inputs <- lapply(x$layers, function(l) {
-      data <- if (is.data.frame(l$data)) l$data else x$data
-      list(l$geom$default_aes, l$data, l$mapping, l$aes_params, l$geom_params, l$stat_params,
+      source <- as.list(l)$data
+      data <- if (is.data.frame(source)) source else x$data
+      list(l$geom$default_aes, dependency(source), l$mapping, l$aes_params, l$geom_params, l$stat_params,
            state(l$position), dependencies(l$mapping, data))
     })
     key <- list(x, ggplot2::theme_get(), inputs, dependencies(x$mapping, x$data),
-                lapply(x$scales$scales, state), state(x$coordinates))
+                lapply(x$scales$scales, scale_inputs), state(x$coordinates))
     same <- which(vapply(objects, identical, TRUE, y = key))
     for (i in same) {
       if (is.null(requested)) return(i)

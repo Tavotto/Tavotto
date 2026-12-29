@@ -465,6 +465,58 @@ print(p)
     _standalone(copy)
 
 
+def test_scale_callbacks_can_change_between_display_and_save(tmp_path):
+    source = tmp_path / "plot.R"
+    source.write_text(
+        _SCRIPT
+        + """pdf.options(compress = FALSE)
+prefix <- "prior"
+p <- p + scale_x_discrete(labels = function(x) paste(prefix, x))
+print(p)
+prefix <- "later"
+ggsave("saved.svg", plot = p, width = 5, height = 4)
+unrelated <- 42
+ggsave("again.svg", plot = p, width = 5, height = 4)
+""",
+        encoding="utf-8",
+    )
+    assert _choices(source) == [dict(index=i, title="Samples") for i in (1, 2)]
+    before = {i: _drawn(source, i) for i in (1, 2)}
+    assert any(mark.get("text") == "prior A" for mark in before[1][1])
+    assert any(mark.get("text") == "later A" for mark in before[2][1])
+    for i in (1, 2):
+        copy = tmp_path / f"edited-{i}.R"
+        preview = _round_trip(source, copy, figure=i, edits=[_title(0, "text", "ZZZZ")])
+        assert _drawn(copy, 3 - i) == before[3 - i]
+        _standalone(copy)
+        output = tmp_path / f"edited-{i}_figures"
+        assert (b"ZZZZ" in (output / "Rplots.pdf").read_bytes()) == (i == 1)
+        for name in ("saved.svg", "again.svg"):
+            expected = preview if i == 2 else before[2][1]
+            assert not chartdoc_r._compare(_marks(output / name), expected)
+
+
+@pytest.mark.parametrize(
+    "update",
+    [
+        """label <- function(x, pre = tag) paste(pre, x)
+p <- p + scale_x_discrete(labels = function(x) label(x))""",
+        "p <- p + scale_y_continuous(breaks = ~seq(0, 8, by = 2 * tag))",
+        "p <- p + scale_y_continuous(limits = function(x) c(0, 9 * tag))",
+        """p <- ggplot(samples, aes(group, value)) +
+  geom_col(data = function(x) transform(x, value = value * tag)) + labs(title = "Samples")""",
+    ],
+)
+def test_callbacks_follow_helpers_defaults_and_formulas(tmp_path, update):
+    source = tmp_path / "plot.R"
+    source.write_text(
+        _SCRIPT + f"tag <- 1\n{update}\nprint(p)\nunrelated <- 42\nprint(p)\ntag <- 2\nprint(p)",
+        encoding="utf-8",
+    )
+    assert _choices(source) == [dict(index=i, title="Samples") for i in (1, 2)]
+    assert _drawn(source, 1) != _drawn(source, 2)
+
+
 def test_an_unselected_plot_must_still_draw_in_r(tmp_path):
     source = tmp_path / "plot.R"
     data = (
