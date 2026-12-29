@@ -8,6 +8,7 @@ re-read and checked against the complete binding before writing a copy.
 from __future__ import annotations
 
 import copy
+import math
 import re
 from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
@@ -26,6 +27,9 @@ from . import (
 
 # 只决定怎么画、后来才记进模型的字段；旧归档没有它们。
 DRAWING_KEYS = ("default_fontfamily", "long_minus", "tick_label_arms")
+
+#: 名字在色条下方的图像图例：色条连同行框的高（em）。
+TALL_IMAGE_KEY_EM = 1.01
 
 
 def drawn_like(chart, like):
@@ -124,6 +128,7 @@ class _Standalone:
     native_bare_keys: bool = True
     native_mixed_rows: bool = True
     native_unscaled_box: bool = True
+    native_tall_image_key: bool = True
     native_plain_keys: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
@@ -594,6 +599,11 @@ def archive_options(embedded, displayed):
         # 无框图例的柱色块后来才按标准样本读；旧面板的图例不带样本尺寸。
         native_plain_keys=any(
             {"handle_height", "sample_ink"} & leg.keys()
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # 名字在色条下方的图像图例后来加高；旧面板存的是 0.9 em 那一档。
+        native_tall_image_key=not any(
+            math.isclose(leg.get("handle_height", 0), (0.9 - 0.35 * 0.7) / 0.65)
             for leg in embedded["binding"].get("legend", ())
         ),
         # Unscaled one-row boxes took their saved size later.

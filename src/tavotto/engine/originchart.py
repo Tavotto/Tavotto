@@ -7629,7 +7629,8 @@ def _read_layer(
             # A strip 0.9 em high, or 1.01 em over its name as Origin 2027
             # draws it in Arial. Its own line box also keeps the generic
             # text-box fit away: that fit would close the gap before the name.
-            high = 1.01 if image_key_under else 0.9
+            tall = image_key_under and reader.native_tall_image_key
+            high = originreplay.TALL_IMAGE_KEY_EM if tall else 0.9
             placement["handle_height"] = (high - 0.35 * 0.7) / 0.65
             # Viewer centres the strip in the text line; the shared legend
             # stands it on the baseline, a quarter of the font size higher.
@@ -7784,7 +7785,7 @@ def _read_layer(
             # 色条长度随默认字体走。名字在下时对照过 Origin 2027 的 Arial 导出，
             # 取与柱形样本同样的 2.21 字号；名字在旁时换行位置仍按 2 字号推算。
             spacing.update(
-                handlelength=2.21 if image_key_under else 2,
+                handlelength=2.21 if tall else 2,
                 handletextpad=0.55,
                 borderpad=0,
             )

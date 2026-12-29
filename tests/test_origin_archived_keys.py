@@ -37,3 +37,13 @@ def test_a_panel_saved_before_the_plain_column_key_is_reread_without_it():
     saved = {**chart, "binding": {**chart["binding"], "legend": old}}
     options = originreplay.archive_options(saved, saved["model"])
     assert _read("tips.opju", "Graph7", **options)["binding"]["legend"] == old
+
+
+def test_a_panel_saved_with_the_lower_image_key_is_reread_at_that_height():
+    chart = _read("origin104/image-key.opju", "ImageKey")
+    old = [
+        {**leg, "handle_height": (0.9 - 0.35 * 0.7) / 0.65} for leg in chart["binding"]["legend"]
+    ]
+    saved = {**chart, "binding": {**chart["binding"], "legend": old}}
+    options = originreplay.archive_options(saved, saved["model"])
+    assert _read("origin104/image-key.opju", "ImageKey", **options)["binding"]["legend"] == old
