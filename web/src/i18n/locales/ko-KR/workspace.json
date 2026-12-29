@@ -2457,7 +2457,58 @@
     "previewBody": "그림을 배열하고 축을 정렬하며 글꼴 크기를 통일합니다.",
     "learnPro": "{{pro}} 알아보기",
     "widthLockedTip": "캔버스 크기를 유지하면 너비는 캔버스를 따릅니다",
-    "gutterTip": "드래그하여 비율 조절"
+    "gutterTip": "드래그하여 비율 조절",
+    "panel": {
+      "recommended": "추천",
+      "relabeled": "번호 다시 매김",
+      "arrangement": "배치 방식",
+      "page": "판면",
+      "textLines": "글자와 선",
+      "viewLarger": "크게 보기",
+      "back": "돌아가기",
+      "apply": "적용",
+      "undoTip": "실행 취소 한 번이면 원래 배치로 돌아갑니다",
+      "noFit": "이 너비에는 그림이 들어가지 않습니다. 2단으로 바꿔 보세요",
+      "useDouble": "2단으로 바꾸기",
+      "sameSize": "같은 종류의 그림은 같은 크기",
+      "groupAdjacent": "같은 종류의 그림은 가까이",
+      "groupAdjacentTip": "그림 순서는 그대로입니다",
+      "innerReorder": "복합 그림 내부 재배치 허용",
+      "pageHeight": "페이지 높이 {{mm}} mm",
+      "labelSep": ", ",
+      "canvasShort": {
+        "auto": "자동",
+        "keep": "유지",
+        "fit": "내용 맞춤"
+      },
+      "columnsByPosition": "위치 순",
+      "name": {
+        "columns": {
+          "2": "2열",
+          "3": "3열",
+          "4": "4열",
+          "5": "5열",
+          "other": "{{n}}열"
+        },
+        "rows": {
+          "2": "2행",
+          "3": "3행",
+          "4": "4행",
+          "5": "5행",
+          "other": "{{n}}행"
+        },
+        "one_row": {
+          "2": "그림 2개 한 줄",
+          "3": "그림 3개 한 줄",
+          "4": "그림 4개 한 줄",
+          "5": "그림 5개 한 줄",
+          "other": "그림 {{n}}개 한 줄"
+        },
+        "composite_right": "복합 그림을 오른쪽에",
+        "fill": "판면 채우기",
+        "grouped": "같은 종류끼리 모으기"
+      }
+    }
   },
   "svgImport": {
     "reason": {

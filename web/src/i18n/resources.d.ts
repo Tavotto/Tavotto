@@ -10689,6 +10689,57 @@ export default interface Resources {
       "gutterTip": "拖动调整比例",
       "learnPro": "了解 {{pro}}",
       "matchAxisText": "协调多图坐标轴字号",
+      "panel": {
+        "apply": "应用",
+        "arrangement": "排法",
+        "back": "返回",
+        "canvasShort": {
+          "auto": "自动",
+          "fit": "随内容",
+          "keep": "保持"
+        },
+        "columnsByPosition": "按位置",
+        "groupAdjacent": "同类图尽量相邻",
+        "groupAdjacentTip": "图的先后不变",
+        "innerReorder": "允许重排组图内部",
+        "labelSep": "，",
+        "name": {
+          "columns": {
+            "2": "两列",
+            "3": "三列",
+            "4": "四列",
+            "5": "五列",
+            "other": "{{n}} 列"
+          },
+          "composite_right": "组图靠右",
+          "fill": "填满版面",
+          "grouped": "同类图放一起",
+          "one_row": {
+            "2": "两图一行",
+            "3": "三图一行",
+            "4": "四图一行",
+            "5": "五图一行",
+            "other": "{{n}} 图一行"
+          },
+          "rows": {
+            "2": "两行",
+            "3": "三行",
+            "4": "四行",
+            "5": "五行",
+            "other": "{{n}} 行"
+          }
+        },
+        "noFit": "当前宽度排不下这些图，可改用双栏",
+        "page": "版面",
+        "pageHeight": "页面高 {{mm}} mm",
+        "recommended": "推荐",
+        "relabeled": "重编序号",
+        "sameSize": "同类图同样大小",
+        "textLines": "文字和线条",
+        "undoTip": "应用后撤销一次即可还原",
+        "useDouble": "改用双栏",
+        "viewLarger": "查看大图"
+      },
       "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
       "previewTitle": "一键排版",
       "target": {

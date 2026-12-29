@@ -2669,7 +2669,58 @@
     "previewBody": "Dispone le figure, ne allinea gli assi e uniforma le dimensioni dei font.",
     "learnPro": "Scopri {{pro}}",
     "widthLockedTip": "Se mantieni le dimensioni della tela, la larghezza segue quella della tela",
-    "gutterTip": "Trascina per regolare le proporzioni"
+    "gutterTip": "Trascina per regolare le proporzioni",
+    "panel": {
+      "recommended": "Consigliata",
+      "relabeled": "Rinumerata",
+      "arrangement": "Disposizione",
+      "page": "Pagina",
+      "textLines": "Testo e linee",
+      "viewLarger": "Ingrandisci",
+      "back": "Indietro",
+      "apply": "Applica",
+      "undoTip": "Con un solo «Annulla» torna il layout precedente",
+      "noFit": "Queste figure non stanno in questa larghezza. Prova la doppia colonna.",
+      "useDouble": "Usa doppia colonna",
+      "sameSize": "Stessa dimensione per figure simili",
+      "groupAdjacent": "Tieni vicine le figure simili",
+      "groupAdjacentTip": "L’ordine delle figure non cambia",
+      "innerReorder": "Riorganizza l’interno delle figure composte",
+      "pageHeight": "Altezza pagina {{mm}} mm",
+      "labelSep": ", ",
+      "canvasShort": {
+        "auto": "Auto",
+        "keep": "Mantieni",
+        "fit": "Adatta"
+      },
+      "columnsByPosition": "Per posizione",
+      "name": {
+        "columns": {
+          "2": "Due colonne",
+          "3": "Tre colonne",
+          "4": "Quattro colonne",
+          "5": "Cinque colonne",
+          "other": "{{n}} colonne"
+        },
+        "rows": {
+          "2": "Due righe",
+          "3": "Tre righe",
+          "4": "Quattro righe",
+          "5": "Cinque righe",
+          "other": "{{n}} righe"
+        },
+        "one_row": {
+          "2": "Una riga da due",
+          "3": "Una riga da tre",
+          "4": "Una riga da quattro",
+          "5": "Una riga da cinque",
+          "other": "Una riga da {{n}}"
+        },
+        "composite_right": "Figura composta a destra",
+        "fill": "Riempi la pagina",
+        "grouped": "Figure simili insieme"
+      }
+    }
   },
   "svgImport": {
     "reason": {

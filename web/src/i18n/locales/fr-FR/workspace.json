@@ -2669,7 +2669,58 @@
     "previewBody": "Dispose les figures, aligne leurs axes et harmonise les tailles de police.",
     "learnPro": "Découvrir {{pro}}",
     "widthLockedTip": "La largeur suit celle du canevas lorsque sa taille est conservée",
-    "gutterTip": "Faites glisser pour ajuster les proportions"
+    "gutterTip": "Faites glisser pour ajuster les proportions",
+    "panel": {
+      "recommended": "Recommandée",
+      "relabeled": "Renumérotée",
+      "arrangement": "Agencement",
+      "page": "Page",
+      "textLines": "Texte et traits",
+      "viewLarger": "Agrandir",
+      "back": "Retour",
+      "apply": "Appliquer",
+      "undoTip": "Une seule annulation rétablit votre mise en page",
+      "noFit": "Ces figures ne tiennent pas dans cette largeur. Essayez la double colonne.",
+      "useDouble": "Passer en double colonne",
+      "sameSize": "Même taille pour les figures similaires",
+      "groupAdjacent": "Rapprocher les figures similaires",
+      "groupAdjacentTip": "L’ordre des figures reste le même",
+      "innerReorder": "Réagencer l’intérieur des figures composées",
+      "pageHeight": "Hauteur de page {{mm}} mm",
+      "labelSep": ", ",
+      "canvasShort": {
+        "auto": "Auto",
+        "keep": "Conserver",
+        "fit": "Ajuster"
+      },
+      "columnsByPosition": "Par position",
+      "name": {
+        "columns": {
+          "2": "Deux colonnes",
+          "3": "Trois colonnes",
+          "4": "Quatre colonnes",
+          "5": "Cinq colonnes",
+          "other": "{{n}} colonnes"
+        },
+        "rows": {
+          "2": "Deux lignes",
+          "3": "Trois lignes",
+          "4": "Quatre lignes",
+          "5": "Cinq lignes",
+          "other": "{{n}} lignes"
+        },
+        "one_row": {
+          "2": "Une ligne de deux",
+          "3": "Une ligne de trois",
+          "4": "Une ligne de quatre",
+          "5": "Une ligne de cinq",
+          "other": "Une ligne de {{n}}"
+        },
+        "composite_right": "Figure composée à droite",
+        "fill": "Remplir la page",
+        "grouped": "Figures similaires regroupées"
+      }
+    }
   },
   "svgImport": {
     "reason": {

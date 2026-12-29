@@ -2563,7 +2563,58 @@
     "previewBody": "Ordnet die Abbildungen an, richtet ihre Achsen aus und vereinheitlicht die Schriftgrößen.",
     "learnPro": "Mehr über {{pro}}",
     "widthLockedTip": "Beim Beibehalten der Größe richtet sich die Breite nach der Zeichenfläche",
-    "gutterTip": "Ziehen, um die Proportionen anzupassen"
+    "gutterTip": "Ziehen, um die Proportionen anzupassen",
+    "panel": {
+      "recommended": "Empfohlen",
+      "relabeled": "Neu nummeriert",
+      "arrangement": "Anordnung",
+      "page": "Seite",
+      "textLines": "Text und Linien",
+      "viewLarger": "Größer ansehen",
+      "back": "Zurück",
+      "apply": "Anwenden",
+      "undoTip": "Einmal „Widerrufen“ stellt Ihr Layout wieder her",
+      "noFit": "Diese Abbildungen passen nicht in diese Breite. Versuchen Sie zwei Spalten.",
+      "useDouble": "Zwei Spalten verwenden",
+      "sameSize": "Ähnliche Abbildungen gleich groß",
+      "groupAdjacent": "Ähnliche Abbildungen zusammenhalten",
+      "groupAdjacentTip": "Die Reihenfolge der Abbildungen bleibt",
+      "innerReorder": "Zusammengesetzte Abbildungen innen neu anordnen",
+      "pageHeight": "Seitenhöhe {{mm}} mm",
+      "labelSep": ", ",
+      "canvasShort": {
+        "auto": "Auto",
+        "keep": "Beibehalten",
+        "fit": "Anpassen"
+      },
+      "columnsByPosition": "Nach Position",
+      "name": {
+        "columns": {
+          "2": "Zwei Spalten",
+          "3": "Drei Spalten",
+          "4": "Vier Spalten",
+          "5": "Fünf Spalten",
+          "other": "{{n}} Spalten"
+        },
+        "rows": {
+          "2": "Zwei Zeilen",
+          "3": "Drei Zeilen",
+          "4": "Vier Zeilen",
+          "5": "Fünf Zeilen",
+          "other": "{{n}} Zeilen"
+        },
+        "one_row": {
+          "2": "Eine Zeile mit zwei",
+          "3": "Eine Zeile mit drei",
+          "4": "Eine Zeile mit vier",
+          "5": "Eine Zeile mit fünf",
+          "other": "Eine Zeile mit {{n}}"
+        },
+        "composite_right": "Verbundabbildung rechts",
+        "fill": "Seite ausfüllen",
+        "grouped": "Ähnliche Abbildungen gruppiert"
+      }
+    }
   },
   "svgImport": {
     "reason": {
