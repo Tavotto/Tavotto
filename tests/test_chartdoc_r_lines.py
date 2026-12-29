@@ -458,3 +458,32 @@ p <- ggplot(data.frame(x=1:3, y=c(2,3,1)), aes(x,y)) + geom_line() +
     ticks = opened["chart"]["model"]["axes"][0]["named_ticks"]
     assert [t["label"] for t in ticks["x"]] == ["One", "NA", "Three"]
     assert [t["label"] for t in ticks["y"]] == ["NA", "Two", "Three"]
+
+
+def _strokes(path, ink):
+    from xml.etree import ElementTree as ET
+
+    paths = ET.parse(path).findall(".//{*}path")
+    return [p.get("d") for p in paths if "stroke: " + ink in p.get("style", "")]
+
+
+def test_cross_marks_keep_both_coats_of_ink_at_the_intersection(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:2, y=1:2, code=c(3,4))
+p <- ggplot(d, aes(x,y,group=1)) +
+    geom_point(aes(shape=I(code)), colour="#EE3344", alpha=.5, stroke=2, size=8)
+""",
+    )
+    _round_trip(
+        source,
+        [_edit(0, "marker", "x"), _edit(1, "markersize", 18)],
+        """
+points <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(points$shape == 4), all(points$alpha == .5))
+""",
+    )
+    for name in ("a.svg", "b.svg", "c.svg"):
+        strokes = _strokes(tmp_path / name, "#ee3344")
+        assert [d.count("L") for d in strokes] == [1, 1, 1, 1]

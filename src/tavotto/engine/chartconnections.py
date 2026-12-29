@@ -427,6 +427,9 @@ def set_group_shape(line, marker, *, native_stroke=False):
     if decorated:
         shape = _marked_interior(shape, marker["interior"])
     line.set_marker(shape)
+    # A cross is two independent strokes, including where they intersect.
+    if "stroke_cap" in marker and marker["shape"] in ("+", "x") and 0 < (line.get_alpha() or 1) < 1:
+        separate_strokes(line)
     if custom or decorated:
         # The inspector needs both the actual path and the choice that regenerates it.
         line._tavotto_marker_choice = (line.get_marker(), marker["shape"])
@@ -584,3 +587,34 @@ def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False):
                 pen.restore()
 
     artist.set_path_effects([DashStroke()])
+
+
+def separate_strokes(artist):
+    """Let translucent subpaths composite independently while keeping one editable line."""
+    from itertools import pairwise
+
+    from matplotlib.patheffects import Normal
+
+    effects = artist.get_path_effects() or [Normal()]
+    if any(getattr(effect, "_separate_strokes", False) for effect in effects):
+        return
+
+    class SeparateStrokes(Normal):
+        _separate_strokes = True
+
+        def draw_path(self, renderer, gc, tpath, affine, rgbFace=None):
+            # An SVG stroke covers the union of its subpaths once. Each source
+            # stroke must paint its own joins and crossings exactly once.
+            paths = (tpath,)
+            ink = gc.get_rgb()
+            unfilled = rgbFace is None or (len(rgbFace) == 4 and rgbFace[3] == 0)
+            if unfilled and len(ink) == 4 and 0 < ink[3] < 1:
+                clean = tpath.cleaned(remove_nans=True, curves=True)
+                cuts = np.flatnonzero((clean.codes == Path.MOVETO) | (clean.codes == Path.STOP))
+                if len(cuts) > 2:
+                    paths = (Path(clean.vertices[i:j], clean.codes[i:j]) for i, j in pairwise(cuts))
+            for path in paths:
+                for effect in effects:
+                    effect.draw_path(renderer, gc, path, affine, rgbFace)
+
+    artist.set_path_effects([SeparateStrokes()])
