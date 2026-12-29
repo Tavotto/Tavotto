@@ -662,6 +662,8 @@ class NativeSession:
                     self.figure_facts = list(facts)
             script_error = frame.get("script_error")
             if frame.get("reason") == "script_end":
+                if self.ggplot_target is not None:
+                    self.ggplot_target = self.ggplot_target.captured_as(frame.get("frame_pt"))
                 self._put_back(completed=not script_error)  # 先放回再宣布可以编辑
             category = executionfact.valid_exception_category(
                 script_error.get("exception_category") if isinstance(script_error, dict) else None

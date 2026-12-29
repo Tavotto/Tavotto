@@ -13009,6 +13009,8 @@ export interface NativeGgplotLaunch {
   script: string
   object: string
   frame_pt: [number, number]
+  /** 用户没手填宽高：以脚本运行时实际存图的尺寸为准，`frame_pt` 只在它没存过图时用 */
+  frame_auto?: boolean
   rscript?: string
   library?: string
 }

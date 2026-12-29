@@ -14827,6 +14827,7 @@ def api_native_ggplot2_start():
         "script",
         "object",
         "frame_pt",
+        "frame_auto",
         "rscript",
         "library",
     }:
@@ -14842,7 +14843,10 @@ def api_native_ggplot2_start():
         return _native_error(exc)
     try:
         target = nativeggplot.GgplotTarget(
-            body.get("object"), tuple(body.get("frame_pt") or ()), body.get("library")
+            body.get("object"),
+            tuple(body.get("frame_pt") or ()),
+            body.get("library"),
+            body.get("frame_auto", False),
         )
         spec = engine_execspec.desktop_native_spec(
             script, interpreter=interpreter, cwd=os.fspath(Path(script).parent), project_root=root

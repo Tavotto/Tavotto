@@ -334,6 +334,7 @@ describe('默认图幅跟规范的单栏宽走', () => {
     const [w, h] = vi.mocked(startNativeGgplot).mock.calls[0]![0].frame_pt
     expect(mm(w)).toBe(80)
     expect(mm(h)).toBe(53.3)
+    expect(vi.mocked(startNativeGgplot).mock.calls[0]![0].frame_auto, '脚本实际存过图就按实际的').toBe(true)
   })
 
   it('手填的宽高照旧优先', async () => {
@@ -348,6 +349,7 @@ describe('默认图幅跟规范的单栏宽走', () => {
     await click('运行并捕获')
     const [w, h] = vi.mocked(startNativeGgplot).mock.calls[0]![0].frame_pt
     expect([mm(w), mm(h)]).toEqual([120, 70])
+    expect(vi.mocked(startNativeGgplot).mock.calls[0]![0].frame_auto, '手填的不许被脚本盖掉').toBeUndefined()
   })
 })
 

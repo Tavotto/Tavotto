@@ -137,6 +137,7 @@ export function NativeGgplotDialog({
       script,
       object: name,
       frame_pt: frame,
+      ...(typedWidth === null && typedHeight === null ? { frame_auto: true } : {}),
       ...(rscript.trim() ? { rscript: rscript.trim() } : {}),
       ...(library.trim() ? { library: library.trim() } : {}),
     })
