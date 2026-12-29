@@ -1234,3 +1234,88 @@ def test_a_legend_wider_than_the_figure_still_gets_the_spec_fixes(spawn, monkeyp
     _entries, _manifests, result = _preview(spawn, monkeypatch, {"wide": body, "b": body})
     props = {x["prop"] for x in result["panels"][0]["patches"]}
     assert "direction" in props  # 刻度朝内这类规范修正没有整张回退
+
+
+# ---------------------------------------------------------------------------
+# 带 grid 的请求退回原排法：看不清的版面不给
+# ---------------------------------------------------------------------------
+def _read(*elements, size=(60.0, 40.0), box=(0.0, 0.0), key="a"):
+    p = quicklayout.Panel(key, f"{key}.pdf", [], [*box, *size], lambda _p: {})
+    p.manifest = {"size_mm": list(size), "elements": list(elements)}
+    return p
+
+
+def test_unreadable_layouts_are_named():
+    plot = _axes("axes_0", [0.15, 0.1, 0.8, 0.7])
+
+    def text(gid, *bbox):
+        return {"gid": gid, "role": "ticklabel", "bbox": list(bbox)}
+
+    fine = _read(plot, text("axes_0.xticklabels_0", 0.2, 0.85, 0.1, 0.08))
+    assert grid.unreadable([fine], {}) == []
+    pressed = [
+        plot,
+        text("axes_0.xticklabels_0", 0.2, 0.85, 0.2, 0.08),
+        text("axes_0.xticklabels_1", 0.3, 0.85, 0.2, 0.08),
+    ]
+    assert grid.unreadable([_read(*pressed)], {}) == ["a"]
+    # 原图里本来就相压的不算
+    assert grid.unreadable([_read(*pressed)], {"a": _read(*pressed).manifest}) == []
+    cut = _read(plot, text("axes_0.xticklabels_0", 0.95, 0.85, 0.1, 0.08))
+    assert grid.unreadable([cut], {}) == ["a"]
+    short = _read(_axes("axes_0", [0.15, 0.1, 0.8, 0.3]))  # 绘图区 12 mm
+    assert grid.unreadable([short], {}) == ["a"]
+    near = text("axes_0.xticklabels_0", 0.9, 0.5, 0.1, 0.08)
+    over = text("axes_0.xticklabels_0", 0.0, 0.5, 0.1, 0.08)
+    pair = [_read(plot, near), _read(plot, over, box=(58.0, 0.0), key="b")]
+    assert grid.unreadable(pair, {}) == ["a", "b"]
+
+
+@pytest.mark.parametrize("flag", [False, True])
+def test_the_plan_route_gates_only_grid_fallbacks(worker, monkeypatch, tmp_path, flag):
+    from types import SimpleNamespace
+
+    from tavotto import app as m
+
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    monkeypatch.setattr(m, "_require_route_unchanged", lambda _id: None)
+    monkeypatch.setattr(m, "_retire_hot_worker", lambda _w: True)
+    path = worker([])["svg_path"]
+    handle = SimpleNamespace(svg_path=lambda _stem: path)
+    monkeypatch.setattr(m, "_engine_worker", lambda rel, **_k: (handle, "s"))
+
+    def attempt(rel, wk, st, do, **_k):
+        seen: list = []
+        do(SimpleNamespace(override=lambda _stem, patches, *_a: seen.append(patches)), "s")
+        return wk, st, worker(seen[0])
+
+    monkeypatch.setattr(m, "_engine_attempt", attempt)
+    figures = tmp_path / "w" / "figures"
+    for name in ("a.pdf", "b.pdf"):
+        (figures / name).write_bytes(b"%PDF-1.4\n")
+    monkeypatch.setattr(m, "_disk_panel", lambda p: (p.stem, {"script": "fig.py"}))
+    monkeypatch.setattr(m, "_specfix_profile", lambda _rel: "safe")
+    m.open_project(str(figures))
+    size = worker([])["manifest"]["size_mm"]
+    panels = [quicklayout.Panel(k, f"{k}.pdf", [], [0, 0, *size], worker) for k in ("a", "b")]
+
+    def plan(got, *_a, **_k):  # 排版本身不在这里考：每张图画一次就算排好
+        for p in got:
+            p.manifest = p.render(p.patches)["manifest"]
+        return {"ok": True, "panels": [], "labels": [], "notes": []}
+
+    monkeypatch.setattr(quicklayout, "plan", plan)
+    monkeypatch.setattr(grid, "unreadable", lambda got, originals: ["a"] if originals else [])
+    body = {
+        "panels": [{"key": p.key, "id": p.rel_id, "patches": [], "box": p.box} for p in panels],
+        "fixed": [],
+        "page": {"w": 180, "h": 120, "margin": 0},
+        "profile": profiles.load(),
+    }
+    if flag:
+        body["grid"] = True
+    got = m.app.test_client().post("/api/pro/quick-layout/plan", json=body).get_json()
+    if flag:
+        assert got["ok"] is False and got["code"] == "not_converged" and got["why"] == "unreadable"
+    else:
+        assert got["ok"] is True

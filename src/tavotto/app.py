@@ -17199,6 +17199,11 @@ def api_pro_quick_layout_plan():
     used = engine_quicklayout.used_letters([list(p.box) for p in panels], fixed, page_labels)
     rollback = functools.partial(_quick_layout_rollback, states, panels)
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
+    # `grid: true` = 格子版退回到这条路：结果还得看得清才给（不带它的请求一切照旧）
+    originals: dict[str, dict] = {}
+    if body.get("grid") is True:
+        for p in panels:
+            p.render = engine_quicklayoutgrid.remember_first(p.render, p.key, originals)
     _pro_note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
         feature="quick_layout_figure" if len(panels) == 1 else "quick_layout_multi",
         figures=len(panels),
@@ -17243,6 +17248,12 @@ def api_pro_quick_layout_plan():
             )
         for st in states:
             _require_route_unchanged(st["id"])
+        if body.get("grid") is True and (
+            bad := engine_quicklayoutgrid.unreadable(panels, originals)
+        ):
+            raise engine_quicklayout.QuickLayoutError(
+                "not_converged", "unreadable", tuple(bad), why="unreadable"
+            )
     except engine_quicklayout.QuickLayoutError as exc:
         _pro_note_error(exc)  # 匿名统计：只供闭表读 not_converged 的指标类
         LOG.info("一键排版没有排好: %s", exc)
