@@ -18,6 +18,7 @@ import io
 import math
 import struct
 from functools import lru_cache
+from types import SimpleNamespace
 
 from . import chartlooks
 from .manifest_fields import bar_paint_fields, bar_width_field, layer_order_field, visibility_field
@@ -1430,6 +1431,9 @@ def render_scaffold(
     range_views=(),
     shared_x_ranges=(),
     translated_range=None,
+    axis_links=None,
+    locked_ranges=(),
+    linked_scales: bool = True,
     hidden_data_artists=(),
     empty_bars=(),
     hidden_scales=None,
@@ -1476,6 +1480,23 @@ def render_scaffold(
     opposite_spines = {}
     if anchored_edges:
         directions = {(p["gid"], p["prop"]): p["value"] for p in canonical}
+        if axis_links:
+            from .chartregions import axis_link_edits
+
+            # 联动带着翻转的那一层，框线与刻度也要照翻转后的样子摆。
+            # 这时 Axes 还没有 gid，按它们在图里的次序给出同一套编号。
+            order = ordered_axes(fig)[0]
+            names = {
+                key: SimpleNamespace(
+                    get_gid=lambda i=order.index(ax): f"axes_{i}",
+                    xaxis_inverted=ax.xaxis_inverted,
+                    yaxis_inverted=ax.yaxis_inverted,
+                )
+                for key, ax in axis_links[1].items()
+                if ax in order
+            }
+            linked_turns = axis_link_edits(axis_links[0], names, canonical)
+            directions.update({(p["gid"], p["prop"]): p["value"] for p in linked_turns})
         for index, ax in enumerate(ordered_axes(fig)[0]):
             for dim, pens in anchored_edges.get(ax, {}).items():
                 near, far, other = ("bottom", "top", "y") if dim == "x" else ("left", "right", "x")
@@ -1601,6 +1622,13 @@ def render_scaffold(
             ):
                 edits[i] = with_patch_value(edit, opacity_level(value, steps) / steps)
     range_edits = []
+    if axis_links:
+        from .chartregions import axis_link_edits
+
+        # 新模型的联动表说得全；两项旧字段留给旧归档。
+        translated_range, shared_x_ranges = None, ()
+        range_edits = axis_link_edits(*axis_links, edits, scales=linked_scales)
+        edits.extend(range_edits)
     if translated_range:
         from .chartregions import translated_range_edits
 
@@ -2165,6 +2193,16 @@ def render_scaffold(
                 series_fields[key] = visibility_field(value)
             else:
                 (series_fields[key],) = bar_paint_fields({prop: runtime.overrides.to_hex(value)})
+    if locked_ranges:
+        for el in manifest["elements"]:
+            held = {
+                prop
+                for axis, dim in locked_ranges
+                if el["gid"] == axis.get_gid()
+                for prop in (dim + "lim", dim + "scale", "invert_" + dim)
+            }
+            if held:
+                el["editable"] = [f for f in el["editable"] if f["prop"] not in held]
     if series_fields or width_fields or inactive:
         for el in manifest["elements"]:
             if blocked := inactive.get(gid_roles.get(el["gid"])):

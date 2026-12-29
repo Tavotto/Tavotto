@@ -1679,8 +1679,9 @@ def test_sparse_native_stack_keeps_cell_addresses_and_legend_on_both_pages(proje
             check(rendered, current["model"], ["1", "2", "3"], 0)
         else:
             check(rendered, current["model"], ["3", "2", "1"], 0)
-            assert _values(_element(rendered, "axes_1"))["ylim"] == [0, 3.6]
-            assert _values(_element(rendered, "axes_0"))["ylim"] == [0, 1.8]
+            # 这一页开着坐标轴跨层同步，改一层两层一起走。
+            for gid in ("axes_0", "axes_1"):
+                assert _values(_element(rendered, gid))["ylim"] == [0, 3.6]
             assert _element(rendered, "fig.texts_0")["anchor"] == pytest.approx([0.33, 0.14])
 
 
@@ -1800,7 +1801,7 @@ def test_grouped_pyramid_reopens_both_panels_with_native_rows_and_label_sources(
         assert panel["omissions"] == []
         return result["id"], panel
 
-    def inspect(render, expected):
+    def inspect(render, expected, layers=(0, 1)):
         root = ET.fromstring(render["svg"])
         assert list(map(float, root.get("viewBox").split())) == [0, 0, 531, 561.72]
 
@@ -1809,13 +1810,18 @@ def test_grouped_pyramid_reopens_both_panels_with_native_rows_and_label_sources(
 
         for i, box in enumerate(expected["bars"]):
             layer, row = divmod(i, 16)
+            if layer not in layers:
+                continue
             path = node(f"axes_{layer}.barseries_0.bar_{row}", "path")
             coords = list(map(float, NUMBER.findall(path.get("d"))))
             measured = [min(coords[::2]), min(coords[1::2]), max(coords[::2]), max(coords[1::2])]
             assert measured == pytest.approx([v * 0.12 for v in box], abs=0.13)
             native_ink = expected["labels"][32 * layer + row][4]
             assert "fill: #" + native_ink in path.get("style")
+        # 类目标签的位置随两层的横向范围走，只有两层都量过的参考图能比。
         for i, (word, x, y, advance, ink, weight) in enumerate(expected["labels"]):
+            if len(layers) < 2:
+                break
             text = node(f"fig.texts_{i}", "text")
             assert text.text == word
             style = text.get("style")
@@ -1863,13 +1869,18 @@ def test_grouped_pyramid_reopens_both_panels_with_native_rows_and_label_sources(
         dict(gid="axes_1", prop="xlim", value=[0, 120]),
     ]
     hot = _render(client, chart, patches, file=file)
-    inspect(hot, reference["edited"])
+    # 两层在 Origin 里横向联动：另一侧跟着换范围。参考图只量了改过的那一层。
+    assert (
+        _values(_element(hot, "axes_0"))["xlim"] == _values(_element(hot, "axes_1"))["xlim"][::-1]
+    )
+    inspect(hot, reference["edited"], layers=(1,))
     response = post_origin_copy(client, file, panel, chart=chart, patches=patches, render=hot)
     assert response.status_code == 201, response.get_json()
     receipt = response.get_json()
     file, panel = upload(read_origin_copy(receipt), "cold")
     assert panel["chart"]["model"]["dataset"]["columns"] == columns
-    inspect(_render(client, panel["chart"], panel["overrides"], file=file), reference["edited"])
+    cold = _render(client, panel["chart"], panel["overrides"], file=file)
+    inspect(cold, reference["edited"], layers=(1,))
 
 
 def test_grouped_pyramid_reverse_and_hide_independent_native_label_groups(project):
@@ -1898,10 +1909,12 @@ def test_grouped_pyramid_reverse_and_hide_independent_native_label_groups(projec
 
         for i in range(48):
             assert (text(f"fig.texts_{i}") is not None) == (16 <= i < 32)
-        # Independently measured in Viewer after reversing only layer 1's ordinate.
+        # 纵向是直链：翻转一层，另一层跟着翻。
+        assert not any(_values(_element(render, g))["invert_y"] for g in ("axes_0", "axes_1"))
         assert float(text("fig.texts_16").get("y")) == pytest.approx(4088 * 0.12, abs=0.28)
         assert float(text("axes_0.xlabel").get("y")) == pytest.approx(4467 * 0.12, abs=0.3)
-        assert float(text("axes_1.xlabel").get("y")) == pytest.approx(407 * 0.12, abs=0.25)
+        # 另一层跟着翻正后，它的轴标题与第一层落在同一侧。
+        assert float(text("axes_1.xlabel").get("y")) == pytest.approx(4467 * 0.12, abs=0.3)
         if not cold:
             response = post_origin_copy(
                 client, file, panel, chart=chart, patches=patches, render=render

@@ -393,22 +393,52 @@ def scaffold_fragment(
         _measured_xheight(model),
     ):
         _apply_source_text_defaults(model)
-        result = _scaffold_fragment(
+        result = _without_unrenderable_logs(
+            partial(
+                _scaffold_fragment,
+                model,
+                frame,
+                salt=salt,
+                native=True,
+                outline_text=outline_text,
+                include_series_points=include_series_points,
+                **({"complete_frame": True} if profile == chartprofile.COMPLETE_PROFILE else {}),
+                **({"legend": list(legend)} if legend else {}),
+            ),
             model,
-            frame,
-            salt=salt,
-            native=True,
-            patches=edits,
-            outline_text=outline_text,
-            include_series_points=include_series_points,
-            **({"complete_frame": True} if profile == chartprofile.COMPLETE_PROFILE else {}),
-            **({"legend": list(legend)} if legend else {}),
+            edits,
         )
     if orders and archive_order is None:
         result["archive_orders"] = sorted(orders)
     if looks:
         result["archive_looks"] = chartlooks.former(looks)
     return result
+
+
+def _without_unrenderable_logs(draw, model, edits):
+    """对数刻度画不出来时照常出图：先不带联动的另一层，仍不行就不改刻度类型。
+
+    少掉的那一项与要求的不一致，存回时会照常列进未写入清单。
+    """
+    logs = [e for e in edits if e["prop"] in ("xscale", "yscale") and e["value"] == "log"]
+    if not logs:
+        return draw(patches=edits)
+    tries = [{"patches": edits}, {"patches": [e for e in edits if e not in logs]}]
+    if "axis_links" in model:
+        tries.insert(1, {"patches": edits, "linked_scales": False})
+    first, failure = None, None
+    for options in tries:
+        try:
+            result = draw(**options)
+        except Exception as error:  # 画图库与校验各抛各的错误类型
+            failure = failure or error
+            continue
+        if not result.get("warnings") and not result.get("unrestored"):
+            return result
+        first = first or result
+    if first is None:
+        raise failure
+    return first
 
 
 def _page_table(ax, item, data, axes_rect, scale_x, scale_y):
@@ -1360,6 +1390,7 @@ def _scaffold_fragment(
     legend=(),
     outline_text: bool = False,
     include_series_points: bool = True,
+    linked_scales: bool = True,
 ) -> dict:
     """模型 + 场景框 → ``{"fragment": bytes, "facts": {...}}``。
 
@@ -3034,6 +3065,11 @@ def _scaffold_fragment(
             else None,
             shared_x_ranges=[
                 [axes[key] for key in group] for group in model.get("shared_x_ranges", ())
+            ],
+            axis_links=(model["axis_links"], axes) if "axis_links" in model else None,
+            linked_scales=linked_scales,
+            locked_ranges=[
+                (axes[lock["axes"]], lock["dimension"]) for lock in model.get("locked_ranges", ())
             ],
             category_fills=category_fills,
             label_visibility_groups=task_label_groups.values(),

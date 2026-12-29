@@ -29,6 +29,8 @@ MODEL_KEYS = (
     "range_views",
     "shared_x_ranges",
     "translated_range",
+    "axis_links",
+    "locked_ranges",
     "scene_digest",
     "data_digest",
     "engine",
@@ -911,6 +913,8 @@ TEXT_DATA_ANCHOR_KEYS = ("axes", "x", "y", "space")
 # 的间隙（臂长倍数）。
 TOP_X_TITLE_KEYS = ("text", "fontfamily", "inward", "outward")
 TRANSLATED_RANGE_KEYS = ("parent", "child", "dimension", "offset")
+AXIS_LINK_KEYS = ("parent", "child", "dimension", "offset", "reciprocal", "reverse")
+LOCKED_RANGE_KEYS = ("axes", "dimension")
 RANGE_VIEW_KEYS = ("overview", "span", "detail", "date_caption", "resize_label")
 RANGE_PRESET_LABEL_KEYS = ("id", "text")
 # parameter：列名、单位、注释之外的附加表头值；depth_projection.source 可指它作曲线的深度（须为纯

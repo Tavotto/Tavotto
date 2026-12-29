@@ -4906,6 +4906,33 @@ def _spectra_cases(good, binding):
             dict(parent="ax1", child="ax2", dimension="y", offset=0.3) | changes
         )
         yield case("translated-range-" + name, model, verdict, binding)
+    link = dict(parent="ax1", child="ax2", dimension="x", offset=0.0, reciprocal=True, reverse=True)
+    for name, links, verdict in (
+        ("straight", [link, link | {"dimension": "y"}], "ok"),
+        ("offset", [link | {"offset": 0.3, "reciprocal": False}], "ok"),
+        ("empty", [], "chart_model_invalid"),
+        ("missing-axis", [link | {"child": "missing"}], "chart_model_invalid"),
+        ("self", [link | {"child": "ax1"}], "chart_model_invalid"),
+        ("unknown-dimension", [link | {"dimension": "z"}], "chart_model_invalid"),
+        ("bad-offset", [link | {"offset": "0.3"}], "chart_model_invalid"),
+        ("bad-reciprocal", [link | {"reciprocal": 1}], "chart_model_invalid"),
+        ("bad-reverse", [link | {"reverse": None}], "chart_model_invalid"),
+        ("two-parents", [link, link], "chart_model_invalid"),
+        ("chained", [link, link | {"parent": "ax2", "child": "ax1"}], "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"].append({**model["axes"][0], "id": "ax2"})
+        model["axis_links"] = links
+        yield case("axis-links-" + name, model, verdict, binding)
+    for name, locks, verdict in (
+        ("one", [dict(axes="ax1", dimension="x")], "ok"),
+        ("empty", [], "chart_model_invalid"),
+        ("missing-axis", [dict(axes="missing", dimension="x")], "chart_model_invalid"),
+        ("unknown-dimension", [dict(axes="ax1", dimension="z")], "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["locked_ranges"] = locks
+        yield case("locked-ranges-" + name, model, verdict, binding)
     for name, span, verdict in (
         ("baseline", {"axis": "y", "baseline": 0}, "ok"),
         ("two-origins", {"axis": "y", "baseline": 1, "length": 2}, "chart_model_invalid"),

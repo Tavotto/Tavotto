@@ -669,6 +669,8 @@ export interface ChartModel {
   axes: ChartAxes[]
   range_views?: { overview: string, span: number, detail: string, date_caption?: string, resize_label?: { id: string, text: string } }[]
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
+  axis_links?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number; reciprocal: boolean; reverse: boolean }[]
+  locked_ranges?: { axes: string; dimension: 'x' | 'y' }[]
   shared_x_ranges?: string[][]
   tables?: { id: string, node: string, axes?: string, number_format?: typeof contract.PAGE_TABLE_FORMAT, rect: number[], columns: string[], widths: number[], facecolor: string, merged_rows?: number[] }[]
   texts?: { id: string, node: string, text: string, x: number, y: number, fontsize: number, color: string, caption_parts?: (string | WorksheetCaptionPart)[], font_cell_edge?: 'top' | 'bottom', font_cell_anchor?: { axes: string; x: number; y: number }, base_tick_clearance?: { axes: string; unit_pt: number }, series_end?: string, end_at_right?: true, cell_value?: { column: string, row: number, number_format: WorksheetNumberFormat }, bar_value?: { series: string, row: number, end_label_column?: string, number_format?: WorksheetNumberFormat & { minus_sign?: '-' | '−' }, page_unit_pt?: number, at_end?: true, x_max_factor?: number }, data_anchor?: { axes: string, x: number, y: number, space?: 'axes' } | { axes: string, sample: string, percentile: number, y: number, axis_fraction?: true, decimal_places?: number } | { axes: string, row: number, x_column: string, y_column: string, text_column: string } }[]
@@ -1728,6 +1730,32 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
   }
 
+  if ('axis_links' in m) {
+    if (!Array.isArray(m.axis_links) || !m.axis_links.length || 'range_views' in m) return invalid()
+    const parents = new Set<string>(), children = new Set<string>()
+    for (const link of m.axis_links as Record<string, unknown>[]) {
+      if (!keysAllowed(link, contract.AXIS_LINK_KEYS) || !oneOf(contract.TRANSLATED_DIMENSION_VALUES, link.dimension)
+        || !isFiniteNumber(link.offset) || typeof link.reciprocal !== 'boolean' || typeof link.reverse !== 'boolean' || link.parent === link.child) return invalid()
+      for (const key of [link.parent, link.child]) {
+        if (typeof key !== 'string') return invalid()
+        const axis = axesById.get(key)
+        if (!axis || (axis.kind ?? 'numeric') !== 'numeric'
+          || (link.offset !== 0 && axis[link.dimension === 'x' ? 'xscale' : 'yscale'] !== 'linear')) return invalid()
+      }
+      const child = JSON.stringify([link.child, link.dimension])
+      if (children.has(child)) return invalid()
+      children.add(child)
+      parents.add(JSON.stringify([link.parent, link.dimension]))
+    }
+    if ([...parents].some(key => children.has(key))) return invalid()
+  }
+  if ('locked_ranges' in m) {
+    if (!Array.isArray(m.locked_ranges) || !m.locked_ranges.length) return invalid()
+    for (const lock of m.locked_ranges as Record<string, unknown>[]) {
+      if (!keysAllowed(lock, contract.LOCKED_RANGE_KEYS) || !oneOf(contract.TRANSLATED_DIMENSION_VALUES, lock.dimension)
+        || typeof lock.axes !== 'string' || !axesById.has(lock.axes)) return invalid()
+    }
+  }
   if ('translated_range' in m) {
     const link = m.translated_range as Record<string, unknown> | null
     if (!keysAllowed(link, contract.TRANSLATED_RANGE_KEYS) || !oneOf(contract.TRANSLATED_DIMENSION_VALUES, link.dimension)

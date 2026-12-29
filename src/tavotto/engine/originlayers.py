@@ -266,6 +266,118 @@ def _translated_range(formulas, axes, series):
     )
 
 
+def _link_offset(formulas, letter):
+    """读懂一根 Origin 坐标轴的联动式。
+
+    开关看第一端的对象在不在：取消联动后第二端的旧对象会留在文件里。返回
+    （偏移量，反向是否跟随），没有联动返回 None，读不出的式子返回空元组。
+    """
+    names = [letter + n for n in (b"1", b"2")]
+    ends = [formulas.get(name) for name in names]
+    if ends[0] is None:
+        return None
+    if ends[0] in (b"*", names[0]):
+        # 直链连反向一起走；写成恒等公式的只带范围和刻度类型。
+        return 0.0, ends[0] == b"*"
+    offsets = []
+    for name, value in zip(names, ends, strict=True):
+        match = re.fullmatch(name + rb"([+-](?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))", value or b"")
+        if not match:
+            return ()
+        offsets.append(float(match[1]))
+    if offsets[0] != offsets[1] or not math.isfinite(offsets[0]):
+        return ()
+    return offsets[0], False
+
+
+def _synced_layers(raw, page, first_layer, count):
+    """页级“坐标轴跨层同步”设置管到的图层下标；读不准返回 None。
+
+    它与图层链接无关，存在页头里的 ``__page_link_layers__`` 记录中。
+    """
+    window = raw.rfind(page.encode(), 0, first_layer)
+    at = raw.find(b"__page_link_layers__", max(window, 0), first_layer)
+    if window < 0 or at < 0:
+        return range(0)
+    record = re.search(
+        rb'<OriginStorage SynSettingVal="([0-9]+)" ExcludeLayer="([^"]*)"', raw[at : at + 512]
+    )
+    if not record:
+        return None
+    # Origin 2027 实测：两个位同时在才同步；名为 Exclude 的其实是参与图层的首:末。
+    if int(record[1]) & 0x1100000 != 0x1100000 or not record[2]:
+        return range(0)
+    span = re.fullmatch(rb"([0-9]+):([0-9]+)", record[2])
+    if not span:
+        return None
+    first, last = int(span[1]), int(span[2]) or count
+    return range(first - 1, min(last, count)) if 0 < first < last else range(0)
+
+
+def _axis_links(raw, page, bounds, layers):
+    """跟着别的层走的坐标轴，以及判不准、不许改范围的轴。
+
+    页级同步和直链两边互相带动，带偏移的自定义式只由父层带子层。
+    """
+    links, locked = [], []
+    names = [item["prefix"] + item["axis"]["id"] for item in layers]
+
+    def hold(indices):
+        locked.extend(dict(axes=names[i], dimension=d) for i in indices for d in ("x", "y"))
+
+    synced = _synced_layers(raw, page, bounds[0][0], len(layers))
+    if synced is None:
+        hold(range(len(layers)))
+        return links, locked
+    if len({layers[i]["layout"].get("exchanged_axes", False) for i in synced}) > 1:
+        hold(synced)
+        return links, locked
+    for index in synced[1:]:
+        links.extend(
+            dict(
+                parent=names[synced[0]],
+                child=names[index],
+                dimension=dim,
+                offset=0.0,
+                reciprocal=True,
+                reverse=True,
+            )
+            for dim in ("x", "y")
+        )
+    for index, (start, end) in enumerate(bounds[1:], start=1):
+        record = memoryview(raw)[start : opju.record_end(raw, start)]
+        host = opju.uint16(opju.sparse(record, 0, 173), 171)
+        if not 1 <= host <= len(layers) or host == index + 1:
+            continue
+        formulas = _axis_link_values(raw, start, end)
+        if formulas is None or index in synced:
+            continue
+        child = layers[index]
+        for letter, origin in ((b"X", "x"), (b"Y", "y")):
+            link = _link_offset(formulas, letter)
+            if link is None:
+                continue
+            # 公式里的 X / Y 是 Origin 的轴，交换过的图层在页面上正好换了方向。
+            exchanged = child["layout"].get("exchanged_axes", False)
+            dim = {"x": "y", "y": "x"}[origin] if exchanged else origin
+            # 只认一层父子；链到同步组成员的层读不准怎样传递。
+            if not link or host - 1 in synced[1:]:
+                hold((host - 1, index))
+                continue
+            offset, reverse = link
+            links.append(
+                dict(
+                    parent=names[host - 1],
+                    child=names[index],
+                    dimension=dim,
+                    offset=offset,
+                    reciprocal=not offset,
+                    reverse=reverse,
+                )
+            )
+    return links, locked
+
+
 def layer_prefix(number):
     return f"layer{number}_"
 
@@ -670,6 +782,11 @@ def read_page(
             and not (all("indexed_stack" in item for item in series) and endpoints == set())
         ):
             raise opju.OriginFormatError("Linked graph layers require native axis-link semantics")
+    links_of_axes, locked = ([], [])
+    if not view:
+        links_of_axes, locked = _axis_links(raw, page, bounds, layers)
+    if locked:
+        diagnostics.add("axis_format")
     if view:
         diagnostics.add("native_range_controls")
     return bound_page(
@@ -690,6 +807,8 @@ def read_page(
         range_views=[view] if view else None,
         translated_range=translated,
         shared_x_ranges=[[ax["id"] for ax in axes]] if shared_x else None,
+        axis_links=links_of_axes,
+        locked_ranges=locked,
     )
 
 
