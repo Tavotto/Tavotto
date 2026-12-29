@@ -7,109 +7,8 @@ run_script <- function(code, edit = NULL, capture = NULL, size = c(5, 4), destin
   outer <- attr(previous, "tavotto_evaluate")
   if (!is.null(outer)) return(outer(code, edit))
 
-  original <- grDevices::dev.list()
-  staging <- tempfile("plots-")
-  stopifnot(dir.create(staging))
-  close_devices <- function() {
-    for (i in setdiff(grDevices::dev.list(), original)) grDevices::dev.off(i)
-  }
-  display <- display_size <- saving <- NULL
-  pdf_size <- function() unlist(grDevices::pdf.options()[c("width", "height")], use.names = FALSE)
-  default <- pdf_size()
-  implicit <- function(...) {
-    dims <- pdf_size()
-    # 纯显示沿用文档的默认预览尺寸。设备本身保留 R 的实际大小，供后续 ggsave() 取用。
-    display_size <<- if (identical(dims, default)) size else dims
-    if (is.null(capture))
-      grDevices::pdf(route("Rplots.pdf"), width = dims[1L], height = dims[2L], ...)
-    else
-      svglite::svglite(route("Rplots.svg"), width = dims[1L], height = dims[2L], ...)
-    display <<- grDevices::dev.cur()
-  }
-  old <- options(device = implicit)
-  wd <- getwd()
-  on.exit({
-    options(old)
-    registerS3method("print", "ggplot2::ggplot", previous, envir = asNamespace("base"))
-    setwd(wd)
-    close_devices()
-    unlink(staging, recursive = TRUE, expand = FALSE)
-  })
-
-  # 所有图形文件先写临时目录，包括隐式设备和绝对路径。只在独立运行成功后发布。
-  paths <- character()
-  route <- function(file) {
-    if (is.null(file) || startsWith(file, paste0(staging, "/"))) return(file)
-    name <- basename(file)
-    stopifnot(nzchar(name), !name %in% c(".", ".."))
-    dir <- path.expand(dirname(file))
-    if (!grepl("^(/|[A-Za-z]:|\\\\)", dir)) dir <- file.path(getwd(), dir)
-    paths <<- c(paths, normalizePath(dir, winslash = "/", mustWork = FALSE))
-    folder <- file.path(staging, length(paths))
-    stopifnot(dir.create(folder))
-    file.path(folder, name)
-  }
-  device_proxy <- function(fn) {
-    key <- names(formals(fn))[1L]
-    open <- function(...) {
-      call <- match.call()
-      # pdf / postscript 在函数内部补 onefile 的默认值，而文件名依赖它。
-      if (!key %in% names(call) && !"onefile" %in% names(call)) {
-        if (identical(fn, grDevices::pdf)) onefile <- grDevices::pdf.options()$onefile
-        if (identical(fn, grDevices::postscript)) onefile <- grDevices::ps.options()$onefile
-      }
-      file <- get(key, inherits = FALSE)
-      call[[1L]] <- fn
-      call[key] <- list(route(file))
-      eval(call, parent.frame())
-      if (identical(display, grDevices::dev.cur())) display <<- NULL
-      invisible(NULL)
-    }
-    formals(open) <- formals(fn)
-    open
-  }
-  # 保留参数匹配、默认 plot、单位、scale 和 dpi 的实际 ggplot2 语义。
-  # 在设备把长度取整成像素前记尺寸，避免同一尺寸的 PNG 和 PDF 被分成两张。
-  save <- function(...) {
-    call <- match.call()
-    file <- route(if (is.null(path)) filename else file.path(path, filename))
-    dev <- ggplot2:::validate_device(device, file, dpi = ggplot2:::parse_dpi(dpi))
-    call[[1L]] <- ggplot2::ggsave
-    call$filename <- file
-    if ("path" %in% names(call)) call$path <- NULL
-    call$dpi <- dpi
-    call$device <- function(filename, width, height, ...) {
-      dev(filename = filename, width = width, height = height, ...)
-      saving <<- c(width, height)
-    }
-    before <- saving
-    on.exit(saving <<- before)
-    eval(call, parent.frame())
-  }
-  formals(save) <- formals(ggplot2::ggsave)
-  devices <- intersect(c("pdf", "png", "svg", "jpeg", "tiff", "bmp", "postscript", "cairo_pdf",
-                         "cairo_ps", "xfig", "pictex", "bitmap", "dev2bitmap", "win.metafile"),
-                       getNamespaceExports("grDevices"))
   proxies <- new.env(parent = globalenv())
   user <- new.env(parent = proxies)
-  # 顶层、source() 读进来的函数以及包名前缀写法都要走同一套设备。
-  proxies$source <- function(file, local = FALSE, ...) {
-    if (isTRUE(local)) local <- parent.frame()
-    if (isFALSE(local) || identical(local, globalenv())) local <- user
-    base::source(file, local = local, ...)
-  }
-  proxies$ggsave <- save
-  delayedAssign("svglite", device_proxy(svglite::svglite), assign.env = proxies)
-  for (name in devices) proxies[[name]] <- device_proxy(getExportedValue("grDevices", name))
-  proxies$"::" <- function(pkg, nm) {
-    package <- as.character(substitute(pkg))
-    name <- as.character(substitute(nm))
-    if ((package == "ggplot2" && name == "ggsave") || (package == "grDevices" && name %in% devices) ||
-        (package == "base" && name == "source") || (package == "svglite" && name == "svglite"))
-      return(proxies[[name]])
-    getExportedValue(package, name)
-  }
-
   objects <- sizes <- list()
   split <- FALSE
   state <- function(x) if (is.environment(x)) as.list.environment(x, all.names = TRUE) else x
@@ -206,49 +105,48 @@ run_script <- function(code, edit = NULL, capture = NULL, size = c(5, 4), destin
     sizes[i] <<- list(requested)
     i
   }
-  edits <- list()
-  evaluate <- function(expressions, change) {
-    if (!is.null(change)) {
-      edits <<- c(list(change), edits)
-      from <- setwd(change$home)
-      on.exit({
-        setwd(from)
-        edits <<- edits[-1L]
-      })
+  draw <- function(aliases, frame) {
+    edits <- list()
+    evaluate <- function(expressions, change) {
+      if (!is.null(change)) {
+        edits <<- c(list(change), edits)
+        from <- setwd(change$home)
+        on.exit({
+          setwd(from)
+          edits <<- edits[-1L]
+        })
+      }
+      for (statement in expressions) {
+        aliases(statement)
+        seen <- withVisible(eval(statement, user))
+        if (seen$visible && inherits(seen$value, "ggplot")) base::print(seen$value)
+      }
+      invisible(NULL)
     }
-    for (statement in expressions) {
-      seen <- withVisible(eval(statement, user))
-      if (seen$visible && inherits(seen$value, "ggplot")) base::print(seen$value)
+    show <- function(x, ...) {
+      # 修改只作用于本次绘制，不污染用户变量和下一个 ggsave() 的默认对象。
+      value <- x
+      on.exit(ggplot2::set_last_plot(x))
+      page <- frame()
+      i <- identify(x, page$requested)
+      # 原设备尺寸决定选图与文件输出。只有文档重画沿用保存的画布。
+      # 与场景的六位小数一致时保留原始精度（例如毫米换算的英寸）。
+      canvas <- if (is.null(sizes[[i]])) page$display else sizes[[i]]
+      for (change in edits) if (change$index == i) {
+        value <- change$apply(value)
+        if (!is.null(change$canvas_pt) && any(round(canvas * 72, 6) != change$canvas_pt))
+          canvas <- change$canvas_pt / 72
+      }
+      if (!is.null(capture)) capture(i, value, canvas)
+      # 未选中的图不必能转成图表模型，但脚本里的每张图都要能被 R 本身画出来。
+      previous(value, ...)
+      invisible(x)
     }
-    invisible(NULL)
+    attr(show, "tavotto_evaluate") <- evaluate
+    registerS3method("print", "ggplot2::ggplot", show, envir = asNamespace("base"))
+    on.exit(registerS3method("print", "ggplot2::ggplot", previous, envir = asNamespace("base")))
+    evaluate(code, edit)
+    split
   }
-  show <- function(x, ...) {
-    # 修改只作用于本次绘制，不污染用户变量和下一个 ggsave() 的默认对象。
-    value <- x
-    on.exit(ggplot2::set_last_plot(x))
-    if (grDevices::dev.cur() == 1L || grDevices::dev.cur() %in% original) implicit()
-    requested <- saving
-    if (is.null(requested) && !identical(display, grDevices::dev.cur()))
-      requested <- grDevices::dev.size("in")
-    i <- identify(x, requested)
-    # 原设备尺寸决定选图与文件输出。只有文档重画沿用保存的画布。
-    # 与场景的六位小数一致时保留原始精度（例如毫米换算的英寸）。
-    canvas <- if (is.null(sizes[[i]])) display_size else sizes[[i]]
-    for (change in edits) if (change$index == i) {
-      value <- change$apply(value)
-      if (!is.null(change$canvas_pt) && any(round(canvas * 72, 6) != change$canvas_pt))
-        canvas <- change$canvas_pt / 72
-    }
-    if (!is.null(capture)) capture(i, value, canvas)
-    # 未选中的图不必能转成图表模型，但脚本里的每张图都要能被 R 本身画出来。
-    previous(value, ...)
-    invisible(x)
-  }
-  attr(show, "tavotto_evaluate") <- evaluate
-  registerS3method("print", "ggplot2::ggplot", show, envir = asNamespace("base"))
-  if (!is.null(destination)) setwd(destination$home)
-  evaluate(code, edit)
-  close_devices()
-  if (!is.null(destination)) destination$publish(staging, paths)
-  invisible(split)
+  with_chart_devices(user, size, !is.null(capture), destination, draw)
 }

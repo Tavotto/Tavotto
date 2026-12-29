@@ -24,7 +24,8 @@ read_script <- function(script, home, size) {
       selected <<- unserialize(serialize(list(plot = x, theme = ggplot2::theme_get()), NULL))
     }
   }
-  split <- run_script(code, capture = capture, size = size)
+  split <- tryCatch(run_script(code, capture = capture, size = size),
+                    tavotto_unsupported_device = function(e) finish(list(unsupported_device = TRUE)))
   need(length(titles) > 0L, "r_print_count", count = 0L)
   if ((!nzchar(index) && length(titles) > 1L) || is.null(selected)) {
     finish(list(figures = lapply(seq_along(titles), function(i) {

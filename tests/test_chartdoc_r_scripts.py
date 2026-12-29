@@ -182,6 +182,17 @@ def test_encoding_line_endings_and_comments(tmp_path, codec, eol, last, mixed):
             (5, 3),
         ),
         ('grDevices::svg("result.svg", height = 4.5, width = 6)', "result.svg", (6, 4.5)),
+        (
+            "seen <- 0L\n pdf(onefile = { seen <- seen + 1L; TRUE }, width = 5, height = 4)"
+            "\n stopifnot(seen == 1L)",
+            "Rplots.pdf",
+            (5, 4),
+        ),
+        (
+            'options(device = "svg", width = 123)\n stopifnot(getOption("width") == 123)',
+            "Rplot001.svg",
+            (7, 7),
+        ),
     ],
 )
 def test_devices_inside_a_function(tmp_path, call, filename, inches):

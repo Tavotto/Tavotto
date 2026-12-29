@@ -22,7 +22,7 @@ need <- function(ok, code, ...) if (!isTRUE(ok)) refuse(code, ...)
   if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
   here <- dirname(normalizePath(file, mustWork = TRUE))
   modules <- new.env(parent = globalenv())
-  for (part in c("inputs", "scripts", "theme", "axes", "text", "legend", "bars", "layers")) {
+  for (part in c("inputs", "devices", "scripts", "theme", "axes", "text", "legend", "bars", "layers")) {
     sys.source(file.path(here, paste0("r_", part, ".R")), envir = modules)
   }
   modules

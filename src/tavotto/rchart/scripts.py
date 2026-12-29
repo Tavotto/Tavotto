@@ -32,6 +32,7 @@ def request(figure: int | None) -> str:
 
 def check_selection(facts: dict, figure: int | None) -> None:
     """R lists figures in draw order, before any geometry-specific checks."""
+    _need(not facts.get("unsupported_device"), code="r_graphics_device_unsupported")
     if "figures" in facts:
         _need(figure is None, code="r_figure_index")
         _need(False, code="r_figure_choice", figures=facts["figures"])
@@ -81,7 +82,8 @@ def copy_bytes(
         relative = os.path.relpath(path.parent, home)
     except ValueError:  # different Windows drives
         relative = str(path.parent)
-    modules = [(folder / name).read_text("utf-8") for name in ("r_outputs.R", "r_scripts.R")]
+    names = ("r_outputs.R", "r_devices.R", "r_scripts.R")
+    modules = [(folder / name).read_text("utf-8") for name in names]
     header = "\n".join(
         [
             "(function(.code) {",

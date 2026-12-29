@@ -26,8 +26,9 @@ as_root env DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-r
 as_root env PPM="https://packagemanager.posit.co/cran/__linux__/${VERSION_CODENAME}/latest" Rscript -e '
   options(repos = Sys.getenv("PPM"), HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(),
     paste(getRversion(), R.version$platform, R.version$arch, R.version$os)))
-  install.packages(c("ggplot2", "svglite", "jsonlite", "dplyr", "tidyr", "readr"), quiet = TRUE)
-  for (p in c("ggplot2", "svglite", "jsonlite", "dplyr", "tidyr", "readr")) stopifnot(requireNamespace(p, quietly = TRUE))'
+  packages <- c("ggplot2", "svglite", "jsonlite", "dplyr", "tidyr", "readr", "ragg", "Cairo")
+  install.packages(packages, quiet = TRUE)
+  for (p in packages) if (!requireNamespace(p, quietly = TRUE)) stop("无法载入测试需要的 R 包 ", p)'
 python -m pip install -q -e ".[dev,worker]"
 python scripts/fetch_fonts.py
 Rscript -e 'cat(R.version.string, "| ggplot2", as.character(packageVersion("ggplot2")), "| svglite", as.character(packageVersion("svglite")), "\n")'
