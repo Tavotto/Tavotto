@@ -7,9 +7,9 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import Refusal, _diff, _need, axes, bars, svg, text
+from . import Refusal, _diff, _need, axes, bars, lines, svg, text
 
-_GEOMETRIES = {"bars": bars}
+_GEOMETRIES = {"bars": bars, "lines": lines, "paths": lines, "steps": lines, "points": lines}
 
 
 class Facts(dict):

@@ -87,7 +87,7 @@ def build(facts: dict, source: str) -> dict:
     box = cells.get("legend")
     # The cell edge and a legend's own box share a coordinate up to rounding.
     left = box["x0"] - 0.5 if box else float("inf")
-    keys = legend.collect(entries)
+    keys = legend.collect(entries, facts["legend_key"])
     marks = landmarks(source, left, {color for samples in keys for _, color in samples})
     measured = layers.measure(entries, source, left, facts)
     family = theme.font(marks)

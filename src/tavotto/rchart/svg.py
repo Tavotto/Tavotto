@@ -447,6 +447,38 @@ def primitives(
     return result
 
 
+def _sample_boxes(root, left, samples):
+    """The centre of a legend cell is shared by all its sample artists, even
+    when the theme leaves the cell transparent. Keep their full paint for display().
+    """
+    _, width, height = samples[0]
+    centers = []
+    fill, edge = _default_fill(root), _default_stroke(root)
+    for _, node in _items(root):
+        if box := _box(node):
+            x0, y0, x1, y1 = box
+            if x1 - x0 > width + TOLERANCE_PT or y1 - y0 > height + TOLERANCE_PT:
+                continue
+            x, y = (x0 + x1) / 2, (y0 + y1) / 2
+        elif dot := circle(node, fill, edge):
+            x, y = dot.points[:2]
+        elif shape := polyline(node, fill, edge) or polygon(node, fill, edge):
+            if min(shape.points[::2]) < left:
+                continue
+            count = len(shape.points) // 2
+            x, y = (sum(shape.points[k::2]) / count for k in (0, 1))
+        else:
+            continue
+        if x >= left and not any(max(abs(x - u), abs(y - v)) < 0.05 for u, v in centers):
+            centers.append((x, y))
+    if len(centers) != len(samples):
+        return {}
+    return {
+        key: (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
+        for key, (x, y) in zip(samples, sorted(centers, key=lambda p: p[1]))
+    }
+
+
 def landmarks(svg: str, legend_left: float, fills) -> dict:
     """Where the texts and legend keys of one drawing sit (top-left origin, pt)."""
     root = ET.fromstring(svg.encode("utf-8"))
@@ -468,6 +500,8 @@ def landmarks(svg: str, legend_left: float, fills) -> dict:
                     width = float(_style(node, "stroke-width") or 0.75)
                     edges[fill] = (edge, width) if edge not in (None, "NONE") else None
     texts = [m for m in texts if m["text"]]  # a blank line is written but draws nothing
+    if samples := sorted(k for k in fills if isinstance(k, tuple)):
+        keys.update(_sample_boxes(root, legend_left, samples))
     return dict(texts=texts, keys=keys, key_edges=edges)
 
 

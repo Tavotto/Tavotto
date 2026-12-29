@@ -4023,6 +4023,44 @@ def _keyed_legend(background: str, inset: float, rise: float):
     return HandlerPatch(patch_func=patch, update_func=update), KeyPatch
 
 
+def _line_key(backing):
+    """Sample a line or scatter artist in a sized key cell, centred on its label."""
+    from matplotlib.legend_handler import HandlerLine2D
+    from matplotlib.patches import Rectangle
+
+    class LineKey(HandlerLine2D):
+        def legend_artist(self, legend, orig_handle, fontsize, handlebox):
+            width, height = handlebox.width, handlebox.height
+            left = -handlebox.xdescent
+            bottom = -handlebox.ydescent + backing.get("rise", 0) * fontsize
+            inset = backing["inset"] * fontsize
+            if backing["color"] != "none":
+                handlebox.add_artist(
+                    Rectangle(
+                        (left, bottom), width, height, facecolor=backing["color"], edgecolor="none"
+                    )
+                )
+            line = self.create_artists(
+                legend,
+                orig_handle,
+                -left,
+                -bottom,
+                width,
+                height,
+                fontsize,
+                handlebox.get_transform(),
+            )[0]
+            line.set_data(
+                [left + inset, left + width / 2, left + width - inset],
+                [bottom + height / 2] * 3,
+            )
+            line.set_markevery([1])
+            handlebox.add_artist(line)
+            return line
+
+    return LineKey()
+
+
 def _scaffold_legends(
     fig,
     main_ax,
@@ -4196,8 +4234,11 @@ def _scaffold_legends(
             from matplotlib.container import BarContainer
             from matplotlib.patches import Patch
 
-            if not all(isinstance(handle, (BarContainer, Patch)) for handle in handles):
-                raise ValueError("a key background only applies to patch keys")
+            for handle in handles:
+                if isinstance(handle, Line2D):
+                    kwargs.setdefault("handler_map", {})[handle] = _line_key(backing)
+                elif not isinstance(handle, (BarContainer, Patch)):
+                    raise ValueError("a key background requires a line or patch")
             # By type, never by object: a legend hands a bar group's key to another
             # of its bars when one bar is edited, unless that object has its own handler.
             kwargs.setdefault("handler_map", {}).update({BarContainer: handler, key_class: handler})

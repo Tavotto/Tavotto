@@ -12,21 +12,25 @@ from .svg import (
     _box,
     _default_fill,
     _default_stroke,
-    _defined,
     _edge,
     _fill,
     _inside,
+    _items,
     _look,
     _style,
 )
 from .text import _joined, _plain
 
 
-def collect(layers) -> list:
+def collect(layers, key_size=None) -> list:
     """One entry per (ggplot guide, scale value), retaining samples in layer order."""
     entries = {}
     for layer in layers:
         for key, sample in layer.geometry.keys(layer):
+            if key_size and isinstance(sample[1], int):
+                # Key order comes from the combined guide. Colour alone would
+                # conflate groups distinguished by shape or line type.
+                sample = sample[0], (sample[1], key_size["width"], key_size["height"])
             entries.setdefault(key, []).append(sample)
     return list(entries.values())
 
@@ -78,16 +82,16 @@ def paint(svg: str, left: float, guide=None) -> list:
     Covers key backgrounds, keys and a legend's own box.
     """
     root = ET.fromstring(svg.encode("utf-8"))
-    default, hidden = _default_stroke(root), _defined(root)
+    default = _default_stroke(root)
     unsaid = _default_fill(root)
     shared = {
         (r["color"], r["key"]): [color for _, color in r["samples"]]
         for r in (guide.rows if guide else ())
-        if len(r["samples"]) > 1
+        if isinstance(r["color"], str) and len(r["samples"]) > 1
     }
     found, seen = [], {}
-    for node in root.iter():
-        if node in hidden or node.tag not in (_SVG + "rect", _SVG + "path"):
+    for _, node in _items(root):
+        if node.tag not in (_SVG + "rect", _SVG + "path"):
             continue
         box = _box(node)
         if not box or box[0] < left:
@@ -190,14 +194,18 @@ def build(facts, guide: Guide | None, boxes, put, targets, steps) -> list:
                     # the colour alone; verify still compares how opaque it is
                     color=re.split("[~@]", backing[0][0])[0] if backing else "none",
                     rise=0.0,
-                    inset=max(0.0, (cell_w - (x1 - x0)) / 2 / size),
+                    inset=(
+                        0.1 * cell_w / size
+                        if isinstance(first["color"], tuple)
+                        else max(0.0, (cell_w - (x1 - x0)) / 2 / size)
+                    ),
                 ),
                 entries=[
                     dict(
                         index=i,
                         series=r["series"],
-                        sample="series_style",
                         label=names[r["series"]],
+                        **({"sample": "series_style"} if isinstance(r["color"], str) else {}),
                     )
                     for i, r in enumerate(rows)
                 ],
