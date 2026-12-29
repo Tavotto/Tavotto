@@ -1017,8 +1017,34 @@ def histogram_digest(values, groups, spec):
     )
 
 
+def interval_segments(center, low, high, cap=None, *, horizontal=False):
+    """Draw each interval at its observed position. Cap widths are in axis units."""
+
+    def segment(a, b, c, d):
+        return (b, a, d, c) if horizontal else (a, b, c, d)
+
+    for i, (x, start, end) in enumerate(zip(center, low, high, strict=True)):
+        if cap is None:
+            yield segment(x, start, x, end)
+        else:
+            left, right = x - cap[i] / 2, x + cap[i] / 2
+            yield segment(left, end, right, end)
+            yield segment(x, end, x, start)
+            yield segment(left, start, right, start)
+
+
 def series_coordinates(series, columns, axes=None):
     """Draw and measure the same projected centres while retaining all worksheet components."""
+    if interval := series.get("interval"):
+        data = {key: columns[name] for key, name in interval.items()}
+        xs, ys = [], []
+        for a, b, c, d in interval_segments(**data, horizontal="orientation" in series):
+            if xs:
+                xs.append(math.nan)
+                ys.append(math.nan)
+            xs.extend((a, c))
+            ys.extend((b, d))
+        return xs, ys
     xs, ys = columns[series["x"]], columns[series["y"]]
     if "row_x_start" in series:
         first = series["row_x_start"]
@@ -4802,7 +4828,7 @@ class _BarSources:
             raise ChartModelError("chart_data_invalid", "unaligned spatial bar coordinates")
 
     def layout(self, sr, axis, columns):
-        if "orientation" in sr:
+        if "orientation" in sr and "interval" not in sr:
             _keys(sr, chartfields.HORIZONTAL_BAR_SERIES_KEYS, "horizontal bar")
             if (
                 sr["orientation"] not in chartfields.SERIES_ORIENTATION_VALUES
@@ -5358,7 +5384,42 @@ def _validate_pie(sr, axis, columns, style, sole_series):
             _validate_sector_rows(policy, len(xs))
 
 
+def _validate_interval(sr, axis, columns):
+    _keys(sr, chartfields.INTERVAL_SERIES_KEYS, "interval series")
+    _keys(sr.get("style", {}), chartfields.INTERVAL_STYLE_KEYS, "interval style")
+    spec = sr["interval"]
+    _keys(spec, chartfields.INTERVAL_KEYS, "interval")
+    horizontal = "orientation" in sr
+    if (
+        sr["kind"] != "line"
+        or axis.get("kind", "numeric") != "numeric"
+        or axis["xscale"] != "linear"
+        or axis["yscale"] != "linear"
+        or "y_stack" in axis
+        or horizontal
+        and sr["orientation"] not in chartfields.SERIES_ORIENTATION_VALUES
+        or spec.get("center") != sr["y" if horizontal else "x"]
+        or spec.get("high") != sr["x" if horizontal else "y"]
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid interval coordinates")
+    _str(spec.get("low"), "interval lower bound")
+    n = len(columns[spec["center"]])
+    for name in spec.values():
+        values = columns.get(_str(name, "interval column"))
+        if not values or len(values) != n or any(isinstance(v, str) for v in values):
+            raise ChartModelError("chart_data_invalid", "unaligned interval columns")
+    if any(a > b for a, b in zip(columns[spec["low"]], columns[spec["high"]])):
+        raise ChartModelError("chart_data_invalid", "reversed interval")
+    if "cap" in spec and any(
+        w <= 0 or not math.isfinite(abs(x) + w / 2)
+        for x, w in zip(columns[spec["center"]], columns[spec["cap"]])
+    ):
+        raise ChartModelError("chart_data_invalid", "invalid interval cap width")
+
+
 def _validate_series_coordinates(sr, axis, columns, columns_with_gaps, grids, grid_widths):
+    if "interval" in sr:
+        _validate_interval(sr, axis, columns)
     if sr.get("kind") == "image":
         # 图像/网格系列：数据源是 grid，不是 x/y 列
         if "cell_groups" in sr.get("image_spec", {}):

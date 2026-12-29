@@ -503,6 +503,8 @@ interface ChartChord {
 
 export interface ChartSeries {
   orientation?: 'horizontal'
+  /** 每行一个区间，center 是位置，low、high 是两端，cap 为数据单位的端帽全宽。 */
+  interval?: { center: string; low: string; high: string; cap?: string }
   bar_gradient?: string[]
   /** 替换线型的段长与端帽。 */
   dash_stroke?: ChartDashStroke & { unit_pt?: number }
@@ -2413,7 +2415,22 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if (sr.kind !== 'image' && !('bar_volume' in sr) && axis.y_category_column
       && ((!('point_scale' in sr) && sr.orientation !== 'horizontal') || sr.y !== axis.y_category_column)) return reject('chart_data_invalid')
-    if ('orientation' in sr) {
+    if ('interval' in sr) {
+      const spec = sr.interval as ChartSeries['interval']
+      const horizontal = 'orientation' in sr
+      if (sr.kind !== 'line' || (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear' || axis.yscale !== 'linear' || 'y_stack' in axis
+        || !keysAllowed(sr, contract.INTERVAL_SERIES_KEYS) || ('style' in sr && !keysAllowed(sr.style, contract.INTERVAL_STYLE_KEYS))
+        || !keysAllowed(spec, contract.INTERVAL_KEYS) || (horizontal && !oneOf(contract.SERIES_ORIENTATION_VALUES, sr.orientation))
+        || spec.center !== (horizontal ? sr.y : sr.x) || spec.high !== (horizontal ? sr.x : sr.y)
+        || typeof spec.low !== 'string' || !spec.low || ('cap' in spec && (typeof spec.cap !== 'string' || !spec.cap))) return invalid()
+      const center = columns[spec.center], low = columns[spec.low], high = columns[spec.high]
+      if (!center?.length || !center.every(isFiniteNumber) || low?.length !== center.length || high?.length !== center.length
+        || !low.every(isFiniteNumber) || !high.every(isFiniteNumber) || low.some((v, i) => v > high[i])) return reject('chart_data_invalid')
+      if (spec.cap) {
+        const cap = columns[spec.cap]
+        if (cap?.length !== center.length || cap.some((w, i) => !isFiniteNumber(w) || w <= 0 || !Number.isFinite(Math.abs(center[i]) + w / 2))) return reject('chart_data_invalid')
+      }
+    } else if ('orientation' in sr) {
       if (!oneOf(contract.SERIES_ORIENTATION_VALUES, sr.orientation) || sr.kind !== 'bar' || (axis.kind ?? 'numeric') !== 'numeric'
         || axis.xscale !== 'linear' || axis.yscale !== 'linear'
         || !keysAllowed(sr, contract.HORIZONTAL_BAR_SERIES_KEYS)) return invalid()

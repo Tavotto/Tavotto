@@ -324,6 +324,7 @@ def build_vectors() -> list[dict]:
         *_grids_and_styles_cases(binding),
         *_legend_cases(good, binding),
         *_annotations_cases(good, binding, upper_ticks),
+        *_interval_cases(binding),
         *_box_and_error_cases(binding),
         *_spectra_cases(good, binding),
         *_spatial_cases(binding),
@@ -4794,6 +4795,48 @@ def _annotations_cases(good, binding, upper_ticks):
         errors = base_model()
         errors["series"][0].update(kind="errorbar", yerr="y1", style={"error_direction": direction})
         yield case(f"error-direction-{direction}", errors, expected, binding)
+
+
+def _interval_cases(binding):
+    vertical = base_model()
+    columns = vertical["dataset"]["columns"]
+    columns.update(lower=[-1, 0, 2], width=[0.25, 0.5, 0.8])
+    vertical["data_digest"] = cm.digest_of(vertical["dataset"])
+    vertical["series"][0]["interval"] = dict(center="x", low="lower", high="y1", cap="width")
+    yield case("interval-with-caps", vertical, "ok", binding)
+    horizontal = copy.deepcopy(vertical)
+    line = horizontal["series"][0]
+    line.update(orientation="horizontal", x="y1", y="x")
+    del line["interval"]["cap"]
+    yield case("interval-horizontal-uncapped", horizontal, "ok", binding)
+    for name, changes in (
+        ("wrong-kind", dict(kind="bar")),
+        ("wrong-orientation", dict(orientation="vertical")),
+        ("transposed-column", dict(x="y1")),
+        ("partial", dict(interval={"center": "x", "high": "y1"})),
+        ("marker", dict(style={"marker": "o"})),
+        ("row-policy", dict(missing_rows="break")),
+    ):
+        bad = copy.deepcopy(vertical)
+        bad["series"][0].update(changes)
+        yield case("invalid-interval-" + name, bad, "chart_model_invalid")
+    for name, column, values in (
+        ("missing", "lower", None),
+        ("length", "lower", [0]),
+        ("text", "lower", ["a", "b", "c"]),
+        ("reversed", "lower", [0, 2, 3]),
+        ("cap", "width", [0.1, -1, 2]),
+        ("empty-cap", "width", [0.1, 0, 2]),
+        ("text-cap", "width", [0.1, "2", 2]),
+    ):
+        bad = copy.deepcopy(vertical)
+        data = bad["dataset"]["columns"]
+        if values is None:
+            del data[column]
+        else:
+            data[column] = values
+        bad["data_digest"] = cm.digest_of(bad["dataset"])
+        yield case("invalid-interval-" + name, bad, "chart_data_invalid")
 
 
 def _box_and_error_cases(binding):

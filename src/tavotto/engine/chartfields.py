@@ -209,6 +209,8 @@ SERIES_KEYS = (
     "baseline_column",
     "radial_bars",
     "grouped_intervals",
+    # 每个区间一行。center 为区间线所在位置，low、high 为两端，cap 是数据单位的端帽全宽。
+    "interval",
     # dash_stroke：替换线型的段长与端帽。chord：弦图设置，x、y 是每条连接两端的类别。y_offset：整
     # 条线上移（数据单位，仅线，不用于 y_stack 轴）。yerr：非负误差列（y 单位，逐行对齐）。grid：
     # 图像系列用的 dataset.grids id（代替 x、y）。
@@ -338,6 +340,9 @@ VERTICAL_SIDES_KEYS = ("left", "right")
 HORIZONTAL_SIDES_KEYS = ("bottom", "top")
 SIDES_KEYS = (*VERTICAL_SIDES_KEYS, *HORIZONTAL_SIDES_KEYS)
 BASE_SERIES_KEYS = ("kind", "id", "axes", "node", "x", "y", "style")
+INTERVAL_KEYS = ("center", "low", "high", "cap")
+INTERVAL_SERIES_KEYS = (*BASE_SERIES_KEYS, "interval", "orientation", "dash_stroke")
+INTERVAL_STYLE_KEYS = ("color", "linewidth", "linestyle", "alpha", "alpha_steps", "label")
 
 # Common fields, scales and labels
 # 从 column 的表头取一段题注：没有列名时用 fallback；include_unit 追加括号单位；prefer_comment 优

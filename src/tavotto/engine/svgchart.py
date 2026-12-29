@@ -3211,7 +3211,13 @@ def _scaffold_fragment(
             ax_x, ax_y, ax_w_px, ax_h_px = configs[sr["axes"]]["rect"]
             ax_disp_left = ax_x - vb_x
             ax_disp_bottom = vb_h - (ax_y + ax_h_px - vb_y)
-        xs, ys = chartmodel.series_coordinates(sr, model["dataset"]["columns"], configs[sr["axes"]])
+        if "interval" in sr:
+            # One anchor per observation. Caps and pen lifts are only drawing instructions.
+            xs, ys = (model["dataset"]["columns"][sr[k]] for k in ("x", "y"))
+        else:
+            xs, ys = chartmodel.series_coordinates(
+                sr, model["dataset"]["columns"], configs[sr["axes"]]
+            )
         if cats:
             xs = list(range(len(cats)))  # 类别位置 = 序号（与绘制同一映射）
         elif sr["axes"] in series_x:
