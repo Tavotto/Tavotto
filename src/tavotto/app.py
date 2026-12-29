@@ -215,6 +215,7 @@ from .engine import (
     protelemetry as engine_protelemetry,
     prousage as engine_prousage,
     quicklayout as engine_quicklayout,
+    quicklayoutgrid as engine_quicklayoutgrid,
     rasterhint as engine_rasterhint,
     rasterkind as engine_rasterkind,
     readiness as engine_readiness,
@@ -17106,55 +17107,39 @@ def _pro_recorded(kind: str):
 
 
 def _quick_layout_letters(item: dict) -> list[int]:
-    """一键排版里固定不动的那张图脚本自带的序号（按它此刻的样子渲一次，只读）。读不到 = 当它没有，不拦排版。"""
+    """一键排版里固定不动的那张图脚本自带的序号。读不到 = 当它没有，不拦排版。"""
+    return engine_quicklayout.own_letters(_quick_layout_read(item))
+
+
+def _quick_layout_read(item: dict) -> dict | None:
+    """按这张图此刻的样子渲一次、只读它的清单；读不到回 None。"""
     rel_id, patches = str(item.get("id") or ""), item.get("patches")
     if not rel_id or not isinstance(patches, list):
-        return []
+        return None
     try:
         if _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
-            return []
+            return None
         worker, stem = _engine_worker(rel_id, safe_only=True)
         _wk, _st, resp = _engine_attempt(
             rel_id, worker, stem, lambda w, s: w.override(s, patches, None), safe_only=True
         )
-        return engine_quicklayout.own_letters(resp.get("manifest"))
+        return resp.get("manifest")
     except Exception:  # noqa: BLE001 — 见上
-        LOG.info("一键排版：读不到固定图自带的序号", exc_info=True)
-        return []
+        LOG.info("一键排版：读不到不重排的那张图", exc_info=True)
+        return None
 
 
-@app.post("/api/pro/quick-layout/plan")
-@_pro_recorded("quick_layout")
-def api_pro_quick_layout_plan():
-    """一键排版（ADR 0199，高级功能 `quick-layout`）。**只算不写**，照 `/api/engine/specfix`：
+def _quick_layout_redrawable(rel_id: str) -> bool:
+    """格子版能不能重画这张图：有 Python 脚本。R 图、没有脚本的矢量图不能，固定不动。"""
+    if engine_runtimeasset.is_runtime_id(rel_id):
+        info = _resolve_runtime_asset(rel_id)
+    else:
+        info = _disk_panel(safe_resolve(rel_id))[1]
+    return info is not None and Path(info["script"]).suffix.lower() != ".r"
 
-    请求：`{panels: [{key, id, patches, box}], fixed: [{key, box}], page: {w, h, margin}, target, gap_mm, profile, label_pt, fix_spec, columns?, canvas: keep|fit, ratios?: {cols, rows}, intent?: {order?, compare?, emphasis?}}`（`intent` = 多图排版助手的意图，面板用 key，ADR 0235；回包多一个 `intent: {applied, tier, reason?, dropped?}`）。成功时另回 `grid`（行列、每张图的格子、比例），前端画分隔线用。
-    `match_axis_text: true` 配合规范修正，允许多图排版协调不同脚本的坐标字号。未开启时不做跨图调整。
-    只有一张可排的图时做图内排版（`engine_quicklayout.plan_figure`，ADR 0199 §十二）：回的形状相同，另带 `mode: "figure"`、`grid: null`。
-    `fixed[]` 可带 `id` / `patches`（那张图可能自带序号，渲一次读出来，不改它），`page_labels: [{text, x, y}]` = 画布上的「(a)」形文字：
-    两样只用来知道哪些字母已被占用，新编的序号跳过它们。
-    `patches` 是每张图此刻的全量 override 列表（B0），`box` 是画布上的摆放（mm）。
-    成功回 `{ok: true, panels: [{key, patches, box}], labels: [{key, x, y}], notes}`，由前端一次 commit；
-    失败回 `{ok: false, code}`，每张图的 worker 回到 B0（或作废），**文档一个字不改**。
-    权益判断在 `engine/quicklayout.py`（本路由不判，`test_license_callsites` 看护）。
-    """
-    body = request.get_json(force=True) or {}
-    raw_panels = body.get("panels")
-    if not isinstance(raw_panels, list):
-        return jsonify({"error": "panels 必须是列表", "code": "invalid_panels"}), 400
-    profile = body.get("profile")
-    if not isinstance(profile, dict) or not isinstance(profile.get("severity"), dict):
-        return jsonify({"error": "profile 必须是一份完整的规范", "code": "invalid_profile"}), 400
-    page = body.get("page") if isinstance(body.get("page"), dict) else {}
-    try:
-        page = {k: float(page[k]) for k in ("w", "h")} | {"margin": float(page.get("margin") or 0)}
-        label_pt = float(body.get("label_pt") or 8.0)
-        gap_mm = float(body.get("gap_mm") if body.get("gap_mm") is not None else 3.0)
-    except (KeyError, TypeError, ValueError):
-        return jsonify({"error": "page / label_pt / gap_mm 不合规", "code": "invalid_options"}), 400
-    if not engine_quicklayout.licensed():
-        return jsonify({"ok": False, "code": "not_licensed"})
 
+def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = None):
+    """一键排版请求里的图 → `(渲染状态, 可排的 Panel, 固定盒子)`；某张图请求不合规或起不来时直接回响应。"""
     states: list[dict] = []
     panels: list = []
     fixed = [
@@ -17173,6 +17158,26 @@ def api_pro_quick_layout_plan():
         rel_id, box = str(raw.get("id") or ""), raw.get("box")
         if not (isinstance(box, list) and len(box) == 4):
             return jsonify({"error": "box 形状不对", "code": "invalid_panels"}), 400
+        # 只有格子版收：位图、画布上旋转 / 翻转 / 裁剪过的图（`rigid`）整块搬动，不写覆盖
+        rigid = raw.get("rigid") is True
+        if rasters is not None and (rigid or Path(rel_id).suffix.lower() in IMG_EXT):
+            if not engine_runtimeasset.is_runtime_id(rel_id):
+                safe_resolve(rel_id)
+            item = {"key": str(raw.get("key") or ""), "id": rel_id, "box": [float(v) for v in box]}
+            if rigid:
+                item["patches"] = raw["patches"]
+                item["layout_aspects"] = raw.get("layout_aspects")
+                item["rigid_script"] = Path(rel_id).suffix.lower() not in IMG_EXT
+                if item["rigid_script"] and _quick_layout_redrawable(rel_id):
+                    item["manifest"] = _quick_layout_read(raw)
+                    item["letters"] = engine_quicklayout.own_letters(item["manifest"])
+                    item["view"] = raw.get("view")
+            rasters.append(item)
+            continue
+        # 格子版：重画不了的图只当固定盒子，不起任何 worker
+        if rasters is not None and not _quick_layout_redrawable(rel_id):
+            fixed.append({"key": str(raw.get("key") or ""), "box": [float(v) for v in box]})
+            continue
         # 同一张图摆了两次、native 图：只当固定盒子参与排位（ADR 0199 §一 / §二）
         if rel_id in seen or _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
             fixed.append(
@@ -17236,19 +17241,60 @@ def api_pro_quick_layout_plan():
                 render=render,
             )
         )
+    return states, panels, fixed
 
-    def rollback() -> bool:
-        retired = False
-        for st in states:
-            if st["clean"]:
-                try:
-                    st_render = next(p.render for p in panels if p.rel_id == st["id"])
-                    st_render(st["base"])
-                except BaseException:  # noqa: BLE001 — 回不到 B0 就作废
-                    st["clean"] = False
-            if not st["clean"]:
-                retired = _retire_hot_worker(st["worker"]) or retired
-        return retired
+
+def _quick_layout_rollback(states: list[dict], panels: list) -> bool:
+    """每张图渲回发请求时的覆盖（B0），回不去的作废热会话。返回有没有作废的。"""
+    retired = False
+    for st in states:
+        if st["clean"]:
+            try:
+                st_render = next(p.render for p in panels if p.rel_id == st["id"])
+                st_render(st["base"])
+            except BaseException:  # noqa: BLE001 — 回不到 B0 就作废
+                st["clean"] = False
+        if not st["clean"]:
+            retired = _retire_hot_worker(st["worker"]) or retired
+    return retired
+
+
+@app.post("/api/pro/quick-layout/plan")
+@_pro_recorded("quick_layout")
+def api_pro_quick_layout_plan():
+    """一键排版（ADR 0199，高级功能 `quick-layout`）。**只算不写**，照 `/api/engine/specfix`：
+
+    请求：`{panels: [{key, id, patches, box}], fixed: [{key, box}], page: {w, h, margin}, target, gap_mm, profile, label_pt, fix_spec, columns?, canvas: keep|fit, ratios?: {cols, rows}, intent?: {order?, compare?, emphasis?}}`（`intent` = 多图排版助手的意图，面板用 key，ADR 0235；回包多一个 `intent: {applied, tier, reason?, dropped?}`）。成功时另回 `grid`（行列、每张图的格子、比例），前端画分隔线用。
+    `match_axis_text: true` 配合规范修正，允许多图排版协调不同脚本的坐标字号。未开启时不做跨图调整。
+    只有一张可排的图时做图内排版（`engine_quicklayout.plan_figure`，ADR 0199 §十二）：回的形状相同，另带 `mode: "figure"`、`grid: null`。
+    `fixed[]` 可带 `id` / `patches`（那张图可能自带序号，渲一次读出来，不改它），`page_labels: [{text, x, y}]` = 画布上的「(a)」形文字：
+    两样只用来知道哪些字母已被占用，新编的序号跳过它们。
+    `patches` 是每张图此刻的全量 override 列表（B0），`box` 是画布上的摆放（mm）。
+    成功回 `{ok: true, panels: [{key, patches, box}], labels: [{key, x, y}], notes}`，由前端一次 commit；
+    失败回 `{ok: false, code}`，每张图的 worker 回到 B0（或作废），**文档一个字不改**。
+    权益判断在 `engine/quicklayout.py`（本路由不判，`test_license_callsites` 看护）。
+    """
+    body = request.get_json(force=True) or {}
+    raw_panels = body.get("panels")
+    if not isinstance(raw_panels, list):
+        return jsonify({"error": "panels 必须是列表", "code": "invalid_panels"}), 400
+    profile = body.get("profile")
+    if not isinstance(profile, dict) or not isinstance(profile.get("severity"), dict):
+        return jsonify({"error": "profile 必须是一份完整的规范", "code": "invalid_profile"}), 400
+    page = body.get("page") if isinstance(body.get("page"), dict) else {}
+    try:
+        page = {k: float(page[k]) for k in ("w", "h")} | {"margin": float(page.get("margin") or 0)}
+        label_pt = float(body.get("label_pt") or 8.0)
+        gap_mm = float(body.get("gap_mm") if body.get("gap_mm") is not None else 3.0)
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"error": "page / label_pt / gap_mm 不合规", "code": "invalid_options"}), 400
+    if not engine_quicklayout.licensed():
+        return jsonify({"ok": False, "code": "not_licensed"})
+
+    setup = _quick_layout_setup(body, raw_panels)
+    if not (isinstance(setup, tuple) and len(setup) == 3):
+        return setup
+    states, panels, fixed = setup
 
     page_labels = [
         {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
@@ -17256,7 +17302,13 @@ def api_pro_quick_layout_plan():
         if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
     ]
     used = engine_quicklayout.used_letters([list(p.box) for p in panels], fixed, page_labels)
+    rollback = functools.partial(_quick_layout_rollback, states, panels)
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
+    # `grid: true` = 格子版退回到这条路：结果还得看得清才给（不带它的请求一切照旧）
+    originals: dict[str, dict] = {}
+    if body.get("grid") is True:
+        for p in panels:
+            p.render = engine_quicklayoutgrid.remember_first(p.render, p.key, originals)
     _pro_note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
         feature="quick_layout_figure" if len(panels) == 1 else "quick_layout_multi",
         figures=len(panels),
@@ -17301,6 +17353,12 @@ def api_pro_quick_layout_plan():
             )
         for st in states:
             _require_route_unchanged(st["id"])
+        if body.get("grid") is True and (
+            bad := engine_quicklayoutgrid.unreadable(panels, originals)
+        ):
+            raise engine_quicklayout.QuickLayoutError(
+                "not_converged", "unreadable", tuple(bad), why="unreadable"
+            )
     except engine_quicklayout.QuickLayoutError as exc:
         _pro_note_error(exc)  # 匿名统计：只供闭表读 not_converged 的指标类
         LOG.info("一键排版没有排好: %s", exc)
@@ -17330,6 +17388,153 @@ def api_pro_quick_layout_plan():
             retired = _retire_hot_worker(st["worker"]) or retired
     out["replay_required"] = retired
     return jsonify(out)
+
+
+@app.get("/api/pro/quick-layout/grid/available")
+def api_pro_quick_layout_grid_available():
+    """格子版能不能用（授权 + 组件声明 `layout_grid`）。`false` 时前端照旧走原来的按钮，不提示任何事。"""
+    return jsonify({"available": engine_quicklayoutgrid.available()})
+
+
+@app.post("/api/pro/quick-layout/grid")
+@_pro_recorded("quick_layout")
+def api_pro_quick_layout_grid():
+    """一键排版格子版第一步（ADR 0199 2026-12-29 修订）：量各图、向组件要候选。**只算不写**。
+
+    请求 = `/api/pro/quick-layout/plan` 的请求体，另带 `options: {same_size, group_adjacent, inner_reorder}` 与
+    `panels[].layout_aspects`（上一次排版替这张图加过 `aspect=auto` 的轴）。回 `{ok, job, candidates, ignored_options,
+    reason}`；候选只有几何摘要，真实渲染由下一步按候选取。返回前每张图的 worker 回到请求时的覆盖。
+    """
+    body = request.get_json(force=True) or {}
+    raw_panels = body.get("panels")
+    profile = body.get("profile")
+    if not isinstance(raw_panels, list) or not all(isinstance(r, dict) for r in raw_panels):
+        return jsonify({"error": "panels 必须是列表", "code": "invalid_panels"}), 400
+    if not isinstance(profile, dict) or not isinstance(profile.get("severity"), dict):
+        return jsonify({"error": "profile 必须是一份完整的规范", "code": "invalid_profile"}), 400
+    page = body.get("page") if isinstance(body.get("page"), dict) else {}
+    try:
+        page = {k: float(page[k]) for k in ("w", "h")} | {"margin": float(page.get("margin") or 0)}
+        gap_mm = float(body.get("gap_mm") if body.get("gap_mm") is not None else 3.0)
+    except (KeyError, TypeError, ValueError):
+        return jsonify({"error": "page / gap_mm 不合规", "code": "invalid_options"}), 400
+    if not engine_quicklayout.licensed():
+        return jsonify({"ok": False, "code": "not_licensed"})
+    try:
+        label_pt = float(body.get("label_pt") or 8.0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "label_pt 不合规", "code": "invalid_options"}), 400
+    rasters: list[dict] = []
+    setup = _quick_layout_setup(body, raw_panels, rasters)
+    if not (isinstance(setup, tuple) and len(setup) == 3):
+        return setup
+    states, panels, fixed = setup
+    if not panels and not rasters:
+        return _quick_layout_grid_failure(engine_quicklayout.QuickLayoutError("too_few"), [], [])
+    # 量之前先留一份原样的渲染闭包：回滚必须真画一次，不能撞上任务里的缓存
+    untouched = [dataclasses.replace(p) for p in panels]
+    page_labels = [
+        {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
+        for t in body.get("page_labels") or []
+        if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
+    ]
+    used = engine_quicklayout.used_letters(
+        [list(p.box) for p in panels] + [r["box"] for r in rasters], fixed, page_labels
+    )
+    _pro_note(feature="quick_layout_multi", figures=len(panels) + len(rasters))
+    job = engine_quicklayoutgrid.open_job(current_ctx().id)
+    columns = body.get("columns")
+    try:
+        out = engine_quicklayoutgrid.list_candidates(
+            job,
+            panels,
+            fixed,
+            page=page,
+            target=str(body.get("target") or "auto"),
+            gap_mm=gap_mm,
+            profile=profile,
+            fix_spec=body.get("fix_spec") is not False,
+            match_axis_text=body.get("match_axis_text") is True,
+            columns=columns if type(columns) is int else None,
+            canvas=str(body.get("canvas") or "fit"),
+            options=body.get("options") if isinstance(body.get("options"), dict) else None,
+            layout_aspects={
+                str(r.get("key") or ""): r["layout_aspects"]
+                for r in raw_panels
+                if isinstance(r.get("layout_aspects"), list)
+            },
+            taken=used,
+            rasters=rasters,
+            page_labels=page_labels,
+            label_pt=label_pt,
+        )
+    except BaseException as exc:
+        engine_quicklayoutgrid.close_job(job.id, job.project)
+        return _quick_layout_grid_failure(exc, states, untouched)
+    out["replay_required"] = _quick_layout_rollback(states, untouched)
+    return jsonify(out)
+
+
+def _quick_layout_grid_failure(exc: BaseException, states: list[dict], panels: list):
+    """格子版两步共用的失败收口：渲回原样，回闭集里的码；认不出的异常照抛。"""
+    retired = _quick_layout_rollback(states, panels)
+    if isinstance(exc, engine_quicklayout.QuickLayoutError):
+        _pro_note_error(exc)
+        LOG.info("一键排版（格子版）没有排好: %s", exc)
+        return jsonify(
+            {
+                "ok": False,
+                "code": exc.code,
+                "refs": list(exc.refs),
+                **({"why": exc.why} if exc.why else {}),
+                "replay_required": retired,
+            }
+        )
+    if isinstance(exc, (_SpecfixRouteChanged, NativeWorkerRefused, engine_pool.WorkerError)):
+        LOG.warning("一键排版（格子版）途中渲染失败: %s", exc)
+        failed = [p.key for st, p in zip(states, panels) if st.get("failed")]
+        return jsonify(
+            {"ok": False, "code": "render_failed", "refs": failed, "replay_required": retired}
+        )
+    raise exc
+
+
+@app.post("/api/pro/quick-layout/grid/<job_id>/candidates/<candidate_id>")
+def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
+    """格子版第二步：把一个候选真渲染、核验，回与 `/plan` 成功回包同形的 `result`。**只算不写**。"""
+    if not engine_quicklayout.licensed():
+        return jsonify({"ok": False, "code": "not_licensed"})
+    # 序号字号等一律按列候选时记下的那份（`job.options`），这一步不收任何版式参数
+    try:
+        job = engine_quicklayoutgrid.get_job(job_id, current_ctx().id)
+    except engine_quicklayout.QuickLayoutError as exc:
+        return jsonify({"ok": False, "code": exc.code})
+    raw_panels = [
+        {"key": pre.key, "id": pre.rel_id, "patches": list(pre.base), "box": list(pre.box)}
+        for pre in job.prepared
+        if not pre.raster
+    ]
+    setup = _quick_layout_setup({}, raw_panels)
+    if not (isinstance(setup, tuple) and len(setup) == 3):
+        return setup
+    states, panels, _fixed = setup
+    try:
+        out = engine_quicklayoutgrid.preview(job, candidate_id, {p.key: p.render for p in panels})
+        for st in states:
+            _require_route_unchanged(st["id"])
+    except BaseException as exc:
+        return _quick_layout_grid_failure(exc, states, panels)
+    out["replay_required"] = out["result"]["replay_required"] = _quick_layout_rollback(
+        states, panels
+    )
+    return jsonify(out)
+
+
+@app.delete("/api/pro/quick-layout/grid/<job_id>")
+def api_pro_quick_layout_grid_cancel(job_id: str):
+    """取消一个任务：没画完的在两次渲染之间停下，缓存一并丢掉。幂等。"""
+    engine_quicklayoutgrid.close_job(job_id, current_ctx().id)
+    return jsonify({"ok": True})
 
 
 @app.post("/api/pro/submission-check/export/start")

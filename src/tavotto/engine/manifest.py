@@ -5467,6 +5467,85 @@ def _scatter_detail(artist):
     return _occupied_cells(axis, axis.transData.transform(points[colored]))
 
 
+#: 脚本写没写明宽高比记在坐标轴实例上的属性名（同源对：`figcapture.ASPECT_EXPLICIT_ATTR`，测试钉相等）
+_ASPECT_EXPLICIT_ATTR = "_tavotto_aspect_explicit"
+#: 灰度色表名（去掉 `_r`）：用它画的二维图按照片处理
+_GRAY_CMAPS = frozenset(
+    "gray grey greys binary gist_gray gist_yarg gist_grey bone copper pink".split()
+)
+
+
+def _black_to_one_colour(cmap) -> bool:
+    """按色表采样认「黑到某一色」的单色渐变（荧光单通道一类；不看名字，正反向都认）。"""
+    got = [cmap(i / 16)[:3] for i in range(17)]
+    if max(got[0]) > max(got[-1]):
+        got.reverse()
+    end = got[-1]
+    if max(got[0]) > 0.06 or max(end) < 0.5:
+        return False
+    norm = sum(c * c for c in end)
+    last = 0.0
+    for rgb in got:
+        t = sum(a * b for a, b in zip(rgb, end)) / norm
+        if t < last - 0.02 or max(abs(a - t * b) for a, b in zip(rgb, end)) > 0.06:
+            return False
+        last = t
+    return True
+
+
+def _no_tick_numbers(ax) -> bool:
+    """坐标轴隐藏，或横竖都没有刻度文字（共享轴内侧格子看同组任一格）。要在画过一次之后调。"""
+    if not ax.axison:
+        return True
+
+    def shown(axis) -> bool:
+        return axis.get_visible() and any(
+            t.get_visible() and t.get_text() for t in axis.get_ticklabels()
+        )
+
+    return not any(shown(a.xaxis) for a in ax.get_shared_x_axes().get_siblings(ax)) and not any(
+        shown(a.yaxis) for a in ax.get_shared_y_axes().get_siblings(ax)
+    )
+
+
+def _layout_shape(ax) -> dict | None:
+    """一键排版要的形状事实（ADR 0199 格子版）：图像是照片还是数据图像、比例是不是脚本写明的。只读。
+
+    普通坐标轴（直角、比例自由、没有图像）回 `None`，清单逐字节不变。
+
+    - `image`：`"photo"` = RGB、灰度或单色渐变色表、或没有刻度数字；`"data"` = 其余带图像的轴。
+      `weak` = 只靠「没有刻度数字」判成照片（同图同色表的数据图可以把它带回数据图，由使用方判）。
+    - `explicit`：比例锁着时，脚本写没写明（`figcapture.install_aspect_capture`）。没记录 = 当它写明了。
+    - `datalim` / `box` / `projected`：框本来能任意形状 / 脚本定了框的形状 / 极坐标等投影轴。"""
+    out: dict = {}
+    if ax.name != "rectilinear":
+        out["projected"] = True
+    box = ax.get_box_aspect() is not None
+    if box:
+        out["box"] = True
+    if box or ax.get_aspect() != "auto":
+        out["explicit"] = bool(ax.__dict__.get(_ASPECT_EXPLICIT_ATTR, True))
+        if not box and ax.get_adjustable() == "datalim":
+            out["datalim"] = True
+    images = [a for a in ax.images if a.get_visible()]
+    if images:
+        try:
+            coloured = any(
+                getattr(im.get_array(), "ndim", 0) == 3
+                or im.get_cmap().name.lower().removesuffix("_r") in _GRAY_CMAPS
+                or _black_to_one_colour(im.get_cmap())
+                for im in images
+            )
+            bare = _no_tick_numbers(ax)
+            out["image"] = "photo" if coloured or bare else "data"
+            if out["image"] == "photo" and not coloured and ax.axison:
+                out["weak"] = True
+            out["cmap"] = str(images[0].get_cmap().name)
+        except Exception:  # noqa: BLE001 — 判不出就当照片（保持原比例）
+            out["image"] = "photo"
+    return out or None
+
+
 def _layout_detail(artist, role, centers=None):
     """只读的排版依据。几何退回外框的大点云、没有路径的位图不以文件大小判断。"""
     try:
@@ -7891,6 +7970,8 @@ def _measure_manifest(
                 entry.setdefault("unsupported_props", []).append(
                     {"prop": "loc_anchor", "reason": reason}
                 )
+        if el["role"] == "axes" and (shape := _layout_shape(artist)) is not None:
+            entry["layout_shape"] = shape
         if el["role"] in ("axes", "axes3d"):
             # 前端可拖动/缩放子图占比（override axes position）。子 axes 的
             # 落位归父级的 locator 管，给不了这个能力——`_axes_fields` 那边

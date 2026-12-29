@@ -5508,8 +5508,10 @@ export async function engineSpecfix(
 
 /** 一键排版（ADR 0199）的请求体；字段形状与 `app.api_pro_quick_layout_plan` 一一对应 */
 export interface QuickLayoutRequest {
+  /** 只有格子版面板退回原有排法时带（工具条直接排不带） */
+  grid?: true
   /** `key` = 画布上的面板对象 id；`id` = `panel.fileId`（与 engineSpecfix 同一个 id）；`patches` = 此刻的全量覆盖列表（B0） */
-  panels: { key: string; id: string; patches: unknown[]; box: [number, number, number, number] }[]
+  panels: { key: string; id: string; patches: unknown[]; box: [number, number, number, number]; layout_aspects?: string[]; rigid?: boolean; view?: { rotation: number; crop: { x: number; y: number; w: number; h: number } | null } }[]
   /** 不能改图幅的面板（非图、旋转 / 翻转、位图）：只当障碍物 / 固定盒子 */
   /** `id` / `patches`：那张图可能自带 (a)(b)，后端渲一次读出占用的字母（不改它） */
   fixed: { key: string; box: [number, number, number, number]; id?: string; patches?: unknown[] }[]
@@ -5570,6 +5572,9 @@ export type QuickLayoutFailureCode =
   | 'pro_outdated'
   /** 图内排版：图里有认不出归属、又挡路的元素 */
   | 'figure_obstacle'
+  /** 格子版面板：列候选的任务过期了（前端自动重列一次）/ 被后来的一轮取消了（静默） */
+  | 'expired'
+  | 'cancelled'
 
 /** 求解器回的网格：行列数、每张图（画布对象 id）在哪一格、行 / 列相对权重 */
 export interface QuickLayoutGrid {
@@ -5614,7 +5619,7 @@ export type QuickLayoutSpecChange =
 export type QuickLayoutResponse =
   | {
       ok: true
-      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number]; index?: number }[]
+      panels: { key: string; patches: { gid: string; prop: string; value: unknown }[]; box: [number, number, number, number]; index?: number; layout_aspects?: string[]; rigid?: boolean }[]
       /** `index`：整页连续编号时这个标签是第几个字母（0 = a）；缺席 = 按数组顺序。`panels[].index` = 这张图的第一个字母 */
       labels: { key: string; x: number; y: number; index?: number }[]
       notes: { code: QuickLayoutNoteCode; ref: string; count?: number }[]
@@ -5637,8 +5642,8 @@ export type QuickLayoutResponse =
       /** 请求带了 `intent` 才有 */
       intent?: QuickLayoutIntentResult
     }
-  /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席；`why`：同一个码下的具体原因（目前只有图例压住数据 / 刻度、自动避让后仍重叠） */
-  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap' | 'no_axes'; replay_required?: boolean }
+  /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席；`why`：同一个码下的具体原因（图例避让后仍压住数据 / 刻度、没有主坐标轴、退回版面小到看不清） */
+  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap' | 'no_axes' | 'unreadable'; replay_required?: boolean }
 
 const isBox = (v: unknown): v is [number, number, number, number] =>
   Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
@@ -5653,6 +5658,8 @@ const QUICK_LAYOUT_FAILURES: ReadonlySet<string> = new Set([
   'page_too_small',
   'pro_outdated',
   'figure_obstacle',
+  'expired',
+  'cancelled',
 ])
 const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied', 'columns_reduced', 'crowded'])
 const QUICK_LAYOUT_SPEC_CHANGES: ReadonlySet<string> = new Set([
@@ -5708,7 +5715,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
       isStr(body.code) &&
       QUICK_LAYOUT_FAILURES.has(body.code) &&
       (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr))) &&
-      (body.why === undefined || body.why === 'legend_overlap' || body.why === 'no_axes')
+      (body.why === undefined || body.why === 'legend_overlap' || body.why === 'no_axes' || body.why === 'unreadable')
     )
   return (
     body.ok === true &&
@@ -5728,6 +5735,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
         isStr(p.key) &&
         isBox(p.box) &&
         isLetterIndex(p.index) &&
+        (p.layout_aspects === undefined || (Array.isArray(p.layout_aspects) && p.layout_aspects.every(isStr))) &&
         Array.isArray(p.patches) &&
         p.patches.every((x) => isRec(x) && isStr(x.gid) && isStr(x.prop) && 'value' in x),
     ) &&
@@ -5774,6 +5782,104 @@ export async function quickLayoutPlan(body: QuickLayoutRequest): Promise<QuickLa
   }
   if (out.ok === true && out.grid === undefined) out.grid = null
   return out as unknown as QuickLayoutResponse
+}
+
+// --- 一键排版格子版：先列候选（只算几何），再逐个渲染核验；都只算不写 ---
+
+export interface QuickLayoutGridRequest extends QuickLayoutRequest {
+  options: { same_size: boolean; group_adjacent: boolean; inner_reorder: boolean }
+}
+
+export interface QuickLayoutCandidateMeta {
+  id: string
+  /** 不认识的代号照收：界面不给它起名 */
+  name_code: string
+  recommended: boolean
+  renumber: boolean
+  page: { w: number; h: number }
+  columns: number
+  rows: number
+}
+
+export type QuickLayoutGridList =
+  | { ok: true; job: string; candidates: QuickLayoutCandidateMeta[]; ignored_options: string[]; reason: 'no_fit' | 'no_fit_width' | null }
+  | Extract<QuickLayoutResponse, { ok: false }>
+
+export type QuickLayoutGridResult =
+  | { ok: true; candidate: QuickLayoutCandidateMeta; result: Extract<QuickLayoutResponse, { ok: true }> }
+  | Extract<QuickLayoutResponse, { ok: false }>
+
+/** 任务过期 / 被取消：非 200 也按普通回包交给面板处理，不当请求出错 */
+const QUICK_LAYOUT_GONE: ReadonlySet<string> = new Set(['expired', 'cancelled'])
+
+const isPage = (v: unknown): boolean =>
+  isRec(v) && typeof v.w === 'number' && Number.isFinite(v.w) && v.w > 0 && typeof v.h === 'number' && Number.isFinite(v.h) && v.h > 0
+
+const isCandidate = (c: unknown): boolean =>
+  isRec(c) &&
+  isStr(c.id) &&
+  isStr(c.name_code) &&
+  typeof c.recommended === 'boolean' &&
+  typeof c.renumber === 'boolean' &&
+  isPage(c.page) &&
+  isCount(c.columns) &&
+  isCount(c.rows)
+
+export async function quickLayoutGridAvailable(): Promise<boolean> {
+  const res = await fetch(apiUrl('/api/pro/quick-layout/grid/available'), withProject({}))
+  const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  return res.ok && out.available === true
+}
+
+async function postQuickLayoutGrid(path: string, body: unknown, signal: AbortSignal): Promise<Record<string, unknown>> {
+  const claim = projectClaim(currentProjectId(), signal)
+  const res = await fetch(apiUrl(path), withProject({
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+    signal,
+  }))
+  const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
+  if (!res.ok) noteProjectGone(res.status, out, claim)
+  if (out.ok === false && isStr(out.code) && QUICK_LAYOUT_GONE.has(out.code)) return { ok: false, code: out.code }
+  if (!res.ok) throw new EngineError(t('render.failed', { ns: 'errors', status: res.status }), '', (out.code as string) || '', '')
+  return out
+}
+
+const badShape = () => new EngineError(t('render.failed', { ns: 'errors', status: 200 }), '', 'bad_shape', '')
+
+export async function quickLayoutGridList(body: QuickLayoutGridRequest, signal: AbortSignal): Promise<QuickLayoutGridList> {
+  const out = await postQuickLayoutGrid('/api/pro/quick-layout/grid', body, signal)
+  const good =
+    out.ok === true
+      ? isStr(out.job) &&
+        Array.isArray(out.candidates) &&
+        out.candidates.every(isCandidate) &&
+        Array.isArray(out.ignored_options) &&
+        out.ignored_options.every(isStr)
+      : isStr(out.code)
+  if (!good) throw badShape()
+  return out as unknown as QuickLayoutGridList
+}
+
+export async function quickLayoutGridCandidate(job: string, id: string, signal: AbortSignal): Promise<QuickLayoutGridResult> {
+  const out = await postQuickLayoutGrid(
+    `/api/pro/quick-layout/grid/${encodeURIComponent(job)}/candidates/${encodeURIComponent(id)}`,
+    undefined,
+    signal,
+  )
+  const good =
+    out.ok === true
+      ? isCandidate(out.candidate) && isRec(out.result) && out.result.ok === true && isQuickLayoutResponse(out.result)
+      : isStr(out.code)
+  if (!good) throw badShape()
+  if (out.ok === true) (out.result as Record<string, unknown>).grid ??= null
+  return out as unknown as QuickLayoutGridResult
+}
+
+/** 丢掉一个任务（幂等）；发不出去就算了，服务端闲置会过期 */
+export function quickLayoutGridCancel(job: string): void {
+  void fetch(apiUrl(`/api/pro/quick-layout/grid/${encodeURIComponent(job)}`), withProject({ method: 'DELETE' })).catch(() => undefined)
 }
 
 // --- 投稿核对（ADR 0216，高级功能 `submission-pack`）：后端只算不写，前端逐块画布 commit ---
@@ -6474,6 +6580,8 @@ export async function fetchLayoutPreviewPng(
   canvas: { page_w_mm: number; page_h_mm: number; objects: unknown[] },
   signal?: AbortSignal,
   options?: { background: 'transparent'; pj: string | null },
+  /** PNG 长边像素（后端夹在 400–2400；不给 = 1600） */
+  longEdge?: number,
 ): Promise<Blob> {
   const pj = options ? options.pj : currentProjectId()
   const claim = projectClaim(pj, signal)
@@ -6481,7 +6589,7 @@ export async function fetchLayoutPreviewPng(
     apiUrlFor('/api/change-plans/layout-preview', pj),
     withProjectFor({
       method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ canvas, background: options?.background }), signal,
+      body: JSON.stringify({ canvas, background: options?.background, long_edge: longEdge }), signal,
     }, pj),
   )
   if (!res.ok) {

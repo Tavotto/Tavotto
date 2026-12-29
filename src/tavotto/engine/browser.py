@@ -53,6 +53,7 @@ import matplotlib
 from browser_imports import classify_imports  # noqa: F401 - 经 handle 的 classify 代理
 
 matplotlib.use("Agg")
+import matplotlib.axes as maxes  # noqa: E402
 import matplotlib.figure as mfigure  # noqa: E402
 import matplotlib.legend as mlegend  # noqa: E402
 import matplotlib.pyplot as plt  # noqa: E402
@@ -289,6 +290,7 @@ class BrowserSession:
         _ACTIVE = self
         mfigure.Figure.savefig = _patched_savefig
         figcapture.install_colorbar_capture(mfigure)
+        figcapture.install_aspect_capture(maxes)
         figcapture.install_legend_capture(mlegend)
         # Agg 的 show() 只会发一条 UserWarning，patch 成 no-op 让日志干净
         plt.show = lambda *a, **k: None

@@ -149,8 +149,26 @@ function visibleBox(crop: PanelObject['crop'], b: Box): Box {
  * 不是 artifact / 来源驱动的图。其余的只当固定盒子。判据只在这里，后端对 native / 重复图另有一道。
  */
 export function resizable(p: PanelObject): boolean {
-  if (p.fileKind === 'raster') return false
-  if (panelRotation(p) !== 0 || p.flipH || p.flipV) return false
+  // 有图内编辑入口（脚本出图，`obj.script`）就能排：渲染与几何由引擎在请求里自己做，
+  // 不要求前端此刻已有精确 manifest（没进过图内编辑的图前端本来就没有）
+  return p.fileKind !== 'raster' && !!p.script && placeable(p)
+}
+
+/** 格子版面板多认位图照片和旋转 / 翻转过的图：占一格，不重画的那些只移动和等比缩放 */
+export function gridEligible(p: PanelObject): boolean {
+  return (p.fileKind === 'raster' || !!p.script) && usable(p)
+}
+
+/** 格子版里整块参排（`rigid`）的图：旋转 / 翻转 / 裁剪过。页面上看得见的框原样发、原样收 */
+export function isRigid(p: PanelObject): boolean {
+  return panelRotation(p) !== 0 || !!p.flipH || !!p.flipV || !!p.crop
+}
+
+function placeable(p: PanelObject): boolean {
+  return panelRotation(p) === 0 && !p.flipH && !p.flipV && usable(p)
+}
+
+function usable(p: PanelObject): boolean {
   if (!p.fileId) return false
   if (useRuntimeAssetStore.getState().byId[p.fileId]?.profile === 'native') return false
   try {
@@ -159,9 +177,7 @@ export function resizable(p: PanelObject): boolean {
     if (err instanceof ArtifactValidationError) return false
     throw err
   }
-  // 有图内编辑入口（脚本出图，`obj.script`）就能排：渲染与几何由引擎在请求里自己做，
-  // 不要求前端此刻已有精确 manifest（没进过图内编辑的图前端本来就没有）
-  return !!p.script
+  return true
 }
 
 /**
@@ -175,7 +191,7 @@ export function unlocked(panels: readonly PanelObject[]): Set<string> {
 const allPanels = (doc: FigureDocument) => doc.objects.filter((o): o is PanelObject => o.type === 'panel')
 
 /** 选中 ≥ 2 张图就排选中的，否则排当前画布上的全部（ADR 0199 §一） */
-function involvedPanels(doc: FigureDocument): PanelObject[] {
+export function involvedPanels(doc: FigureDocument): PanelObject[] {
   const all = allPanels(doc)
   const ids = new Set(useSelectionStore.getState().ids)
   const picked = all.filter((p) => ids.has(p.id))
@@ -186,10 +202,10 @@ function involvedPanels(doc: FigureDocument): PanelObject[] {
  * 作用范围里只有一张可排的图（ADR 0199 §十二：按钮做「图内排版」，下拉里的列数不适用）。
  * 与 `runPlan` 用同一组判据（`involvedPanels` / `unlocked` / `resizable`）；主坐标轴数量由后端渲染后确定。
  */
-export function inFigureScope(doc: FigureDocument): boolean {
+export function inFigureScope(doc: FigureDocument, eligible = resizable): boolean {
   const involved = involvedPanels(doc)
   const free = unlocked(involved)
-  return involved.filter((p) => free.has(p.id) && resizable(p)).length === 1
+  return involved.filter((p) => free.has(p.id) && eligible(p)).length === 1
 }
 
 /** 子图标签字母：优先按返回的标签顺序（(a)(b)…），退到面板顺序 */
@@ -401,7 +417,7 @@ function waitForOriginal(ctx: OpContext, ready: Promise<boolean>): Promise<boole
   })
 }
 
-async function settleNewFigures(ctx: OpContext, scope = involvedPanels): Promise<boolean> {
+export async function settleNewFigures(ctx: OpContext, scope = involvedPanels): Promise<boolean> {
   const participating = () => scope(useDocumentStore.getState().doc)
   const started = performance.now()
   const initial = participating()
@@ -619,7 +635,11 @@ export async function runQuickLayoutRatios(
   })
 }
 
-interface PlanRun {
+export interface PlanRun {
+  /** 哪些图参与求解；缺省 `resizable`（格子版面板另认位图照片） */
+  eligible?: (p: PanelObject) => boolean
+  /** 哪些图整块参排（只有格子版传，见 `isRigid`） */
+  rigid?: (p: PanelObject) => boolean
   involved: PanelObject[]
   target: QuickLayoutTarget
   gapMm: number
@@ -667,8 +687,23 @@ function pageLetters(objects: CanvasObject[]) {
     .map((o) => ({ text: o.text.trim(), x: o.x, y: o.y }))
 }
 
-/** 发请求、回来核对、一次 commit：一键排版与拖分隔线重排共用这一处 */
-async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
+/** 一次请求出发时记下的东西：请求体与「回来后还是不是那一份」的判据。格子版面板与直接排版共用 */
+export interface PreparedPlan {
+  run: PlanRun
+  body: QuickLayoutRequest
+  involved: PanelObject[]
+  solvable: PanelObject[]
+  fixed: PanelObject[]
+  ctx: OpContext
+  profileLabel: string
+  sentKeys: Set<string>
+  isMoved: () => boolean
+  /** 把共享 worker 按这几张图**此刻**的列表重放（只在同一份载入的文档里做） */
+  replay: (ids: Iterable<string>) => void
+}
+
+/** 能发请求就给出 `PreparedPlan`；不能（已说过话）给结局 */
+export function preparePlan(run: PlanRun): PreparedPlan | QuickLayoutOutcome {
   const { involved, target, gapMm, columns, canvas: canvasMode, fixSpec } = run
   const start = useDocumentStore.getState()
   const docAtStart = start.doc
@@ -676,7 +711,8 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   if (!sameContext(ctx)) return 'stale'
 
   const free = unlocked(involved)
-  const solvable = involved.filter((p) => free.has(p.id) && resizable(p))
+  const eligible = run.eligible ?? resizable
+  const solvable = involved.filter((p) => free.has(p.id) && eligible(p))
   // 只有一张可排的图也发：后端渲出 B0 后区分单主轴与组图（ADR 0199 §十二）
   if (solvable.length < 1) {
     say(note('quickLayoutNoAxes'), 'info')
@@ -692,7 +728,7 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   // 组里一段普通文字被锁定，也会让未改动的图变成固定图。位置和覆盖相同仍须复核。
   const eligibilityChanged = () => {
     const movable = unlocked(involved)
-    return involved.some((p) => solvableIds.has(p.id) !== (movable.has(p.id) && resizable(p)))
+    return involved.some((p) => solvableIds.has(p.id) !== (movable.has(p.id) && eligible(p)))
   }
 
   // 只排选中的几张时，没选中的图原地不动：也要避开，不许盖住
@@ -721,7 +757,15 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
   const profile = currentSpec()
 
   const body: QuickLayoutRequest = {
-    panels: solvable.map((p) => ({ key: p.id, id: p.fileId, patches: p.overrides, box: fullBoxOf(p) })),
+    panels: solvable.map((p) => {
+      const rigid = !!run.rigid?.(p)
+      return {
+        key: p.id, id: p.fileId, patches: p.overrides, box: rigid ? boxOf(p) : fullBoxOf(p),
+        ...(p.layoutAspects?.length ? { layout_aspects: p.layoutAspects } : {}),
+        // `view`：宿主据此算最小字宽度和绘图区比例
+        ...(rigid ? { rigid: true, view: { rotation: panelRotation(p), crop: p.crop ?? null } } : {}),
+      }
+    }),
     fixed: obstacles,
     page_labels: pageLabels,
     page: { w: run.pageW ?? docAtStart.page.w, h: docAtStart.page.h, margin: docAtStart.page.margin ?? 0 },
@@ -737,108 +781,120 @@ async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
     ...(run.intent ? { intent: run.intent } : {}),
   }
 
+  const sentKeys = new Set(body.panels.map((p) => p.key))
+  const replay = (ids: Iterable<string>) => {
+    const now = useDocumentStore.getState()
+    if (now.loadSeq !== ctx.loadSeq || now.documentId !== ctx.documentId) return
+    for (const id of ids) {
+      const p = now.doc.objects.find((o) => o.id === id)
+      if (p?.type === 'panel' && p.fileKind !== 'raster') requestRender(p, true)
+    }
+  }
+  const isMoved = (): boolean => {
+    const cur = useDocumentStore.getState()
+    return (
+      cur.loadSeq !== ctx.loadSeq ||
+      cur.documentId !== ctx.documentId ||
+      cur.activeCanvasId !== ctx.canvasId ||
+      // 别的手势的事务开着：commit 会把整个排版并进那条事务（取消拖动就连排版一起丢），这次结果作废
+      cur.txn != null ||
+      same(cur.doc.page) !== pageAtStart ||
+      same(currentSpec()) !== specAtStart ||
+      same(pageLetters(cur.doc.objects)) !== labelsAtStart ||
+      bystandersKey(cur.doc.objects) !== bystandersAtStart ||
+      [...b0].some(([id, before]) => {
+        const o = cur.doc.objects.find((x) => x.id === id)
+        return !o || sameObject(o) !== before
+      }) ||
+      eligibilityChanged()
+    )
+  }
+  return { run, body, involved, solvable, fixed, ctx, profileLabel: profile.label, sentKeys, isMoved, replay }
+}
+
+/** 回来之后：这次用到的每一样输入都还是出发时那一份，才写（一次 commit） */
+export function landPlan(prepared: PreparedPlan, res: QuickLayoutResponse): QuickLayoutOutcome {
+  const { run, involved, solvable, fixed, ctx, sentKeys, isMoved, replay } = prepared
+  const canvasMode = run.canvas
+  if (!res.ok) {
+    if (res.replay_required) replay(sentKeys)
+    if (res.code === 'not_licensed') {
+      // 置灰只是画法；这里只悄悄刷新授权状态，不多说一句
+      void useLicenseStore.getState().load()
+      return 'not_licensed'
+    }
+    // 操作按钮只能回到发请求的那张画布，即便新画布上正好也有同名对象。
+    if (!sameContext(ctx)) return 'stale'
+    sayFailure(res, run, solvable, isMoved)
+    return res.code === 'too_few' ? 'too_few' : 'failed'
+  }
+
+  // 返回里出现没发过的图 = 方案不合规，整份作废（不做部分应用）
+  if (res.panels.some((p) => !sentKeys.has(p.key)) || res.labels.some((l) => !sentKeys.has(l.key))) {
+    replay(sentKeys)
+    say(note('quickLayoutFailed'), 'info')
+    return 'failed'
+  }
+
+  if (isMoved()) {
+    replay(sentKeys)
+    say(note('quickLayoutStale'), 'info')
+    return 'stale'
+  }
+
+  // 页面上落的是可见框（被裁剪的图 = 整图框按 crop 取一块）；网格记忆 / 跟手层也都按页面上的框记
+  // 整块参排的图回来的就是页面上的框，不再按 crop 换算
+  const rigidKeys = new Set(res.panels.filter((p) => p.rigid).map((p) => p.key))
+  const cropOf = new Map(involved.filter((p) => !rigidKeys.has(p.id)).map((p) => [p.id, p.crop] as const))
+  const shown = (key: string, b: Box): Box => visibleBox(cropOf.get(key), [...b] as Box)
+  const memo = memoOf(res, sentKeys, run, canvasMode, fixed, shown)
+  const okRes = res
+  /** 写文档（一次 commit）+ 重渲染 + 胶囊。直接落地与「应用」共用这一处 */
+  const land = (): QuickLayoutOutcome => {
+    if (run.announce && landsUnchanged(useDocumentStore.getState().doc, okRes, memo)) {
+      // 已经整齐：不写文档、不留历史与检查点；worker 停在候选上，重放回原来那份
+      replay(sentKeys)
+      const advice = sizeAdvice(okRes)
+      say(note('quickLayoutUnchanged'), 'info', { subline: advice ? literal(advice) : undefined, action: smallFigureAction(okRes) })
+      return 'unchanged'
+    }
+    // 排版时间线的自动检查点（ADR 0101 / 0199 §七）：快照同步取，落地之前；没排成、没改动就不留。失败不打扰
+    if (run.checkpoint) void takeCheckpoint({ auto: true }).catch(() => undefined)
+    commitPlan(okRes, run.label, memo)
+    run.onLanded?.(okRes)
+    run.observer?.onCommitted(Object.fromEntries(okRes.panels.map((p) => [p.key, shown(p.key, p.box)])))
+    // 重渲染：返回的每张图；后端说热态不干净时，其余发出去的也按全量列表重放一次
+    const rendered = new Set(okRes.panels.map((p) => p.key))
+    const after = useDocumentStore.getState()
+    for (const id of okRes.replay_required ? sentKeys : rendered) {
+      const p = after.doc.objects.find((o) => o.id === id)
+      // 位图只移动和缩放，没有可重渲染的脚本
+      if (p?.type === 'panel' && p.fileKind !== 'raster') requestRender(p, true)
+    }
+    return finishApplied(okRes, run, prepared.profileLabel)
+  }
+  return land()
+}
+
+/** 发请求、回来核对、一次 commit：一键排版与拖分隔线重排共用这一处 */
+async function runPlan(run: PlanRun): Promise<QuickLayoutOutcome> {
+  const prepared = preparePlan(run)
+  if (typeof prepared === 'string') return prepared
+
   useQuickLayoutStore.setState({ busy: true })
-  let res: QuickLayoutResponse | null = null
   try {
+    let res: QuickLayoutResponse | null = null
     try {
-      res = await quickLayoutPlan(body)
+      res = await quickLayoutPlan(prepared.body)
     } catch {
       res = null // 不知道：服务端可能已通过、worker 停在候选上，下面一律重放
     }
-
-    const now = useDocumentStore.getState()
-    const sameLoad = now.loadSeq === ctx.loadSeq && now.documentId === ctx.documentId
-    /** 把共享 worker 按这几张图**此刻**的列表重放（只在同一份载入的文档里做） */
-    const replay = (ids: Iterable<string>) => {
-      if (!sameLoad) return
-      for (const id of ids) {
-        const p = now.doc.objects.find((o) => o.id === id)
-        if (p?.type === 'panel') requestRender(p, true)
-      }
-    }
-    const sentKeys = new Set(body.panels.map((p) => p.key))
-
     if (!res) {
-      replay(sentKeys)
+      prepared.replay(prepared.sentKeys)
       say(note('quickLayoutFailed'), 'info')
       return 'failed'
     }
-    // ---- 回来之后：这次用到的每一样输入都还是出发时那一份，才写 ----
-    const isMoved = (): boolean => {
-      const cur = useDocumentStore.getState()
-      return (
-        cur.loadSeq !== ctx.loadSeq ||
-        cur.documentId !== ctx.documentId ||
-        cur.activeCanvasId !== ctx.canvasId ||
-        // 别的手势的事务开着：commit 会把整个排版并进那条事务（取消拖动就连排版一起丢），这次结果作废
-        cur.txn != null ||
-        same(cur.doc.page) !== pageAtStart ||
-        same(currentSpec()) !== specAtStart ||
-        same(pageLetters(cur.doc.objects)) !== labelsAtStart ||
-        bystandersKey(cur.doc.objects) !== bystandersAtStart ||
-        [...b0].some(([id, before]) => {
-          const o = cur.doc.objects.find((x) => x.id === id)
-          return !o || sameObject(o) !== before
-        }) ||
-        eligibilityChanged()
-      )
-    }
-    if (!res.ok) {
-      if (res.replay_required) replay(sentKeys)
-      if (res.code === 'not_licensed') {
-        // 置灰只是画法；这里只悄悄刷新授权状态，不多说一句
-        void useLicenseStore.getState().load()
-        return 'not_licensed'
-      }
-      // 操作按钮只能回到发请求的那张画布，即便新画布上正好也有同名对象。
-      if (!sameContext(ctx)) return 'stale'
-      sayFailure(res, run, solvable, isMoved)
-      return res.code === 'too_few' ? 'too_few' : 'failed'
-    }
-
-    // 返回里出现没发过的图 = 方案不合规，整份作废（不做部分应用）
-    if (res.panels.some((p) => !sentKeys.has(p.key)) || res.labels.some((l) => !sentKeys.has(l.key))) {
-      replay(sentKeys)
-      say(note('quickLayoutFailed'), 'info')
-      return 'failed'
-    }
-
-    if (isMoved()) {
-      replay(sentKeys)
-      say(note('quickLayoutStale'), 'info')
-      return 'stale'
-    }
-
-    // 页面上落的是可见框（被裁剪的图 = 整图框按 crop 取一块）；网格记忆 / 跟手层也都按页面上的框记
-    const cropOf = new Map(involved.map((p) => [p.id, p.crop] as const))
-    const shown = (key: string, b: Box): Box => visibleBox(cropOf.get(key), [...b] as Box)
-    const memo = memoOf(res, sentKeys, run, canvasMode, fixed, shown)
-    const okRes = res
-    /** 写文档（一次 commit）+ 重渲染 + 胶囊。直接落地与「应用」共用这一处 */
-    const land = (): QuickLayoutOutcome => {
-      if (run.announce && landsUnchanged(useDocumentStore.getState().doc, okRes, memo)) {
-        // 已经整齐：不写文档、不留历史与检查点；worker 停在候选上，重放回原来那份
-        replay(sentKeys)
-        const advice = sizeAdvice(okRes)
-        say(note('quickLayoutUnchanged'), 'info', { subline: advice ? literal(advice) : undefined, action: smallFigureAction(okRes) })
-        return 'unchanged'
-      }
-      // 排版时间线的自动检查点（ADR 0101 / 0199 §七）：快照同步取，落地之前；没排成、没改动就不留。失败不打扰
-      if (run.checkpoint) void takeCheckpoint({ auto: true }).catch(() => undefined)
-      commitPlan(okRes, run.label, memo)
-      run.onLanded?.(okRes)
-      run.observer?.onCommitted(Object.fromEntries(okRes.panels.map((p) => [p.key, shown(p.key, p.box)])))
-      // 重渲染：返回的每张图；后端说热态不干净时，其余发出去的也按全量列表重放一次
-      const rendered = new Set(okRes.panels.map((p) => p.key))
-      const after = useDocumentStore.getState()
-      for (const id of okRes.replay_required ? sentKeys : rendered) {
-        const p = after.doc.objects.find((o) => o.id === id)
-        if (p?.type === 'panel') requestRender(p, true)
-      }
-      return finishApplied(okRes, run, profile.label)
-    }
-
-    return land()
+    return landPlan(prepared, res)
   } finally {
     useQuickLayoutStore.setState({ busy: false, preview: null, live: null, drag: null })
   }
@@ -865,7 +921,7 @@ function nextLayoutWidth(run: PlanRun, pageWidth: number): number | undefined {
  * 固定画布放不下时允许按内容重排，已按内容排时允许试下一档宽度。都由用户点击才发请求。
  * 点得出是哪张图的 → 「查看该图」选中它（属性栏里有修复入口）。
  */
-function sayFailure(
+export function sayFailure(
   res: Extract<QuickLayoutResponse, { ok: false }>,
   run: PlanRun,
   solvable: PanelObject[],
@@ -1044,7 +1100,7 @@ export function landsUnchanged(
   const near = (a: number, b: number) => Math.abs(a - b) <= SAME_MM
   for (const p of res.panels) {
     const o = doc.objects.find((x) => x.id === p.key)
-    if (o?.type !== 'panel' || !fullBoxOf(o).every((v, i) => near(v, p.box[i]))) return false
+    if (o?.type !== 'panel' || !(p.rigid ? boxOf(o) : fullBoxOf(o)).every((v, i) => near(v, p.box[i]))) return false
   }
   const after = structuredClone(doc)
   applyPlanToDoc(after, res, memo)
@@ -1067,7 +1123,7 @@ export function applyPlanToDoc(
   const labelled = new Set(res.labels.map((l) => l.key))
   const before = d.objects
     .filter((o): o is PanelObject => o.type === 'panel' && labelled.has(o.id))
-    .map(fullBoxOf)
+    .map((o) => (res.panels.some((p) => p.key === o.id && p.rigid) ? boxOf(o) : fullBoxOf(o)))
   // 落在没参与排版的图里的序号是那张图的，不因为挨得近就换掉
   const placed = new Set(res.panels.map((p) => p.key))
   const others = d.objects.filter((o): o is PanelObject => o.type === 'panel' && !o.hidden && !placed.has(o.id)).map(boxOf)
@@ -1097,7 +1153,16 @@ export function applyPlanToDoc(
   }
   for (const p of res.panels) {
     const obj = d.objects.find((o) => o.id === p.key)
-    if (obj?.type === 'panel') landPanelResult(d, obj, p.patches, p.box)
+    if (obj?.type !== 'panel') continue
+    if (p.rigid) {
+      // 只挪位置、等比缩放：改动、旋转、翻转、裁剪都不动
+      ;[obj.x, obj.y, obj.w, obj.h] = p.box
+      continue
+    }
+    landPanelResult(d, obj, p.patches, p.box)
+    // 排版替这张图放开过比例的轴（格子版才回）：整份覆盖写回，空 = 去掉
+    if (p.layout_aspects?.length) obj.layoutAspects = [...p.layout_aspects]
+    else if (p.layout_aspects) delete obj.layoutAspects
   }
   // 预演传普通文档，提交传 Immer 草稿。合并期刊要求时要克隆规范快照，不能传代理。
   const binding = d.profile && isDraft(d.profile) ? current(d.profile) : d.profile

@@ -583,6 +583,22 @@
       ]
     },
     {
+      "id": "canvas.quick-layout-grid",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "一键排版面板：并排比较几种排法的真实预览，选一种应用，撤销一次还原（高级版）。",
+        "en-US": "Quick layout panel: compare real previews of several arrangements, apply one, and undo it in one step (Pro)."
+      },
+      "entry": "画布放两张以上的图 → 工具条「一键排版」→ 面板里选排法 → 应用（Pro）",
+      "e2e": [
+        {
+          "spec": "quick-layout-grid.spec.ts",
+          "title": "一键排版面板：换选项后重新列候选，应用另一种排法，撤销一次还原"
+        }
+      ]
+    },
+    {
       "id": "canvas.quick-menu",
       "status": "active",
       "platform": "both",

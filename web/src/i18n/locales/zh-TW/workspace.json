@@ -2457,7 +2457,61 @@
     "previewBody": "自動排列各圖、對齊座標軸並統一字型大小。",
     "learnPro": "瞭解 {{pro}}",
     "widthLockedTip": "保持畫布大小時，寬度會依畫布而定",
-    "gutterTip": "拖移以調整比例"
+    "gutterTip": "拖移以調整比例",
+    "panel": {
+      "recommended": "推薦",
+      "relabeled": "重編序號",
+      "arrangement": "排法",
+      "page": "版面",
+      "textLines": "文字和線條",
+      "viewLarger": "檢視大圖",
+      "back": "返回",
+      "apply": "套用",
+      "undoTip": "套用後復原一次即可還原",
+      "noFit": "目前寬度排不下這些圖，可改用雙欄",
+      "useDouble": "改用雙欄",
+      "noFitPage": "目前寬度排不下這些圖，可改用整頁",
+      "usePage": "改用整頁",
+      "noFitReduce": "目前設定排不下這些圖，請減少所選的圖後重試",
+      "sameSize": "同類圖同樣大小",
+      "groupAdjacent": "同類圖盡量相鄰",
+      "groupAdjacentTip": "圖的先後不變",
+      "innerReorder": "允許重排組圖內部",
+      "pageHeight": "頁面高 {{mm}} mm",
+      "labelSep": "，",
+      "canvasShort": {
+        "auto": "自動",
+        "keep": "保持",
+        "fit": "隨內容"
+      },
+      "columnsByPosition": "按位置",
+      "name": {
+        "columns": {
+          "2": "兩欄",
+          "3": "三欄",
+          "4": "四欄",
+          "5": "五欄",
+          "other": "{{n}} 欄"
+        },
+        "rows": {
+          "2": "兩列",
+          "3": "三列",
+          "4": "四列",
+          "5": "五列",
+          "other": "{{n}} 列"
+        },
+        "one_row": {
+          "2": "兩圖一列",
+          "3": "三圖一列",
+          "4": "四圖一列",
+          "5": "五圖一列",
+          "other": "{{n}} 圖一列"
+        },
+        "composite_right": "組圖靠右",
+        "fill": "填滿版面",
+        "grouped": "同類圖放一起"
+      }
+    }
   },
   "svgImport": {
     "reason": {

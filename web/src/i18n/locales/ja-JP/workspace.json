@@ -2457,7 +2457,61 @@
     "previewBody": "図を配置し、座標軸を揃えて、フォントサイズを統一します。",
     "learnPro": "{{pro}} の詳細を見る",
     "widthLockedTip": "キャンバスのサイズを保持する場合、幅はキャンバスに合わせられます",
-    "gutterTip": "ドラッグして比率を調整"
+    "gutterTip": "ドラッグして比率を調整",
+    "panel": {
+      "recommended": "おすすめ",
+      "relabeled": "番号を振り直し",
+      "arrangement": "並べ方",
+      "page": "版面",
+      "textLines": "文字と線",
+      "viewLarger": "大きく表示",
+      "back": "戻る",
+      "apply": "適用",
+      "undoTip": "「取り消す」1回で元のレイアウトに戻せます",
+      "noFit": "この幅には図が収まりません。2段組みをお試しください",
+      "useDouble": "2段組みにする",
+      "noFitPage": "この幅には図が収まりません。ページ全幅をお試しください",
+      "usePage": "ページ全幅にする",
+      "noFitReduce": "現在の設定では図が収まりません。選択する図を減らしてもう一度お試しください",
+      "sameSize": "同じ種類の図は同じ大きさ",
+      "groupAdjacent": "同じ種類の図はできるだけ隣に",
+      "groupAdjacentTip": "図の順序は変わりません",
+      "innerReorder": "複合図の中の並べ替えを許可",
+      "pageHeight": "ページの高さ {{mm}} mm",
+      "labelSep": "、",
+      "canvasShort": {
+        "auto": "自動",
+        "keep": "保持",
+        "fit": "内容に合わせる"
+      },
+      "columnsByPosition": "位置順",
+      "name": {
+        "columns": {
+          "2": "2列",
+          "3": "3列",
+          "4": "4列",
+          "5": "5列",
+          "other": "{{n}}列"
+        },
+        "rows": {
+          "2": "2行",
+          "3": "3行",
+          "4": "4行",
+          "5": "5行",
+          "other": "{{n}}行"
+        },
+        "one_row": {
+          "2": "2図を1行",
+          "3": "3図を1行",
+          "4": "4図を1行",
+          "5": "5図を1行",
+          "other": "{{n}}図を1行"
+        },
+        "composite_right": "複合図を右に",
+        "fill": "版面を埋める",
+        "grouped": "同じ種類の図をまとめる"
+      }
+    }
   },
   "svgImport": {
     "reason": {

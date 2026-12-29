@@ -206,6 +206,9 @@ def _install_savefig_hook(mfigure) -> None:
         return
     _REAL_SAVEFIG = mfigure.Figure.savefig
     figcapture.install_colorbar_capture(mfigure)
+    from matplotlib import axes as maxes
+
+    figcapture.install_aspect_capture(maxes)
     from matplotlib import legend as mlegend
 
     figcapture.install_legend_capture(mlegend)

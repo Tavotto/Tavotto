@@ -16,8 +16,9 @@ import {
   type QuickLayoutTarget,
 } from '@/lib/quickLayoutPrefs'
 import { useDocumentStore } from '@/store/documentStore'
-import { licenseVisible, useLicenseStore } from '@/store/licenseStore'
-import { inFigureScope, runQuickLayout, useQuickLayoutStore } from '@/store/quickLayoutActions'
+import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
+import { gridEligible, inFigureScope, useQuickLayoutStore } from '@/store/quickLayoutActions'
+import { loadQuickLayoutGridAvailable, startQuickLayout, useQuickLayoutGridStore } from '@/store/quickLayoutGridStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { PremiumLock } from './license/PremiumLock'
 import { QuickLayoutPreview } from './license/QuickLayoutPreview'
@@ -49,6 +50,19 @@ export function QuickLayoutButton({
   const busy = useQuickLayoutStore((s) => s.busy)
   const [prefs, setPrefs] = useState<QuickLayoutPrefs>(readQuickLayoutPrefs)
   const userSized = useDocumentStore((s) => s.doc.page.userSized)
+  // 格子版面板自己带全部选项：支持它、且这次会开面板时，旁边的小下拉不画
+  const unlocked = licenseHas(status, 'quick-layout')
+  useEffect(() => {
+    if (unlocked) void loadQuickLayoutGridAvailable()
+  }, [unlocked])
+  const available = useQuickLayoutGridStore((s) => s.available)
+  // 面板里改过的偏好，关掉后小下拉读同一份
+  const panelOpen = useQuickLayoutGridStore((s) => s.open)
+  useEffect(() => {
+    if (!panelOpen) setPrefs(readQuickLayoutPrefs())
+  }, [panelOpen])
+  const single = useFigureScope(gridEligible)
+  const panel = unlocked && available === true && !single
   if (!licenseVisible(status)) return null
 
   // 保持画布大小时页宽就是画布的宽度：「宽度」三档不起作用，置灰
@@ -70,15 +84,15 @@ export function QuickLayoutButton({
             loading={busy}
             disabled={busy}
             onMouseDown={noFocusOnPointer}
-            onClick={() => void runQuickLayout(prefs.target, prefs.gapMm)}
+            onClick={() => void startQuickLayout()}
             aria-label={t('topbar.quickLayout')}
-            className="rounded-r-none pr-2"
+            className={panel ? undefined : 'rounded-r-none pr-2'}
           >
             {!busy && <LayoutGrid size={ICON_SIZE.sm} />}
             {label(t('canvasTools.quickLayout'))}
           </Button>
         </Tip>
-        <Menu
+        {!panel && <Menu
           width={224}
           align="center"
           pointerKeepsFocus
@@ -149,18 +163,18 @@ export function QuickLayoutButton({
             {t('quickLayout.fixSpec')}
           </MenuCheckItem>
           {prefs.fixSpec && <AxisTextOption checked={prefs.matchAxisText} onSelect={() => update({ ...prefs, matchAxisText: !prefs.matchAxisText })} />}
-        </Menu>
+        </Menu>}
       </span>
     </PremiumLock>
   )
 }
 
 // 只在菜单展开时计算范围。图内排版不涉及外层列数和不同脚本的字号协调。
-function useFigureScope() {
+function useFigureScope(eligible?: typeof gridEligible) {
   const doc = useDocumentStore((s) => s.doc)
   // 选中 ≥ 2 张图时只排选中的，选区改变也要重算。
   useSelectionStore((s) => s.ids)
-  return inFigureScope(doc)
+  return inFigureScope(doc, eligible)
 }
 
 function AxisTextOption({ checked, onSelect }: { checked: boolean; onSelect: () => void }) {

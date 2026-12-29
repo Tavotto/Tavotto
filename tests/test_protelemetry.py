@@ -296,6 +296,7 @@ def test_every_pro_post_route_is_recorded_or_explicitly_exempt():
         "api_pro_submission_check_color_mode": "setup-page lookup of public journal facts, not a run",
         "api_pro_submission_check_folder": "name-clash query, not a run",
         "api_pro_submission_check_report": "report writing: not part of this event's feature list",
+        "api_pro_quick_layout_grid_candidate": "preview of a run the list request already recorded",
     }
     tree = ast.parse(APP.read_text(encoding="utf-8"))
     routes: dict[str, bool] = {}

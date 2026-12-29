@@ -2563,7 +2563,61 @@
     "previewBody": "Arranges the figures, aligns their axes and unifies font sizes.",
     "learnPro": "Learn about {{pro}}",
     "widthLockedTip": "Width follows the canvas when keeping its size",
-    "gutterTip": "Drag to adjust proportions"
+    "gutterTip": "Drag to adjust proportions",
+    "panel": {
+      "recommended": "Best",
+      "relabeled": "Relabeled",
+      "arrangement": "Arrangement",
+      "page": "Page",
+      "textLines": "Text and lines",
+      "viewLarger": "View larger",
+      "back": "Back",
+      "apply": "Apply",
+      "undoTip": "One Undo brings your layout back",
+      "noFit": "These figures don’t fit at this width. Try double column.",
+      "useDouble": "Use double column",
+      "noFitPage": "These figures don’t fit at this width. Try full page.",
+      "usePage": "Use full page",
+      "noFitReduce": "These figures don’t fit with these settings. Select fewer figures and try again.",
+      "sameSize": "Same size for similar figures",
+      "groupAdjacent": "Keep similar figures close",
+      "groupAdjacentTip": "The order of figures stays the same",
+      "innerReorder": "Rearrange inside composite figures",
+      "pageHeight": "Page height {{mm}} mm",
+      "labelSep": ", ",
+      "canvasShort": {
+        "auto": "Auto",
+        "keep": "Keep",
+        "fit": "Fit"
+      },
+      "columnsByPosition": "By position",
+      "name": {
+        "columns": {
+          "2": "Two columns",
+          "3": "Three columns",
+          "4": "Four columns",
+          "5": "Five columns",
+          "other": "{{n}} columns"
+        },
+        "rows": {
+          "2": "Two rows",
+          "3": "Three rows",
+          "4": "Four rows",
+          "5": "Five rows",
+          "other": "{{n}} rows"
+        },
+        "one_row": {
+          "2": "One row of two",
+          "3": "One row of three",
+          "4": "One row of four",
+          "5": "One row of five",
+          "other": "One row of {{n}}"
+        },
+        "composite_right": "Composite on the right",
+        "fill": "Fill the page",
+        "grouped": "Similar figures together"
+      }
+    }
   },
   "svgImport": {
     "reason": {

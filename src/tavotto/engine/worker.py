@@ -362,6 +362,7 @@ GUI_BACKENDS = bridgeboot.install_gui_backend_neutralizer(_log_gui_backend)
 GUI_BACKENDS.patch_matplotlib(matplotlib)
 with _macos_font_probe():
     import matplotlib.backends.backend_agg as backend_agg
+import matplotlib.axes as maxes  # noqa: E402
 import matplotlib.figure as mfigure  # noqa: E402
 import matplotlib.legend as mlegend  # noqa: E402
 from matplotlib.colors import is_color_like  # noqa: E402
@@ -2884,6 +2885,7 @@ class Worker(wireproto.V1Handler):
         mfigure.Figure.savefig = _patched_savefig
         _reset_saved_readers(self.script_source)
         figcapture.install_colorbar_capture(mfigure)
+        figcapture.install_aspect_capture(maxes)
         figcapture.install_legend_capture(mlegend)
         # 数据本身的含义（ADR 0219 §九）：只观察画图调用收到的变量名、与 pandas 读进来的列的摘要；每次 build 重置摘要账
         figcapture.install_data_meaning_capture()

@@ -56,6 +56,11 @@ describe('quickLayoutPlan 形状核对', () => {
     }
   })
 
+  it.each(['legend_overlap', 'no_axes', 'unreadable'])('失败体的 why=%s 认得，不当坏响应', async (why) => {
+    serve({ ok: false, code: 'not_converged', why })
+    await expect(quickLayoutPlan(req)).resolves.toMatchObject({ ok: false, why })
+  })
+
   it('页高建议只能是正的毫米数，旧响应可以不带', async () => {
     serve(okBody({ height_advice_mm: 210 }))
     const out = await quickLayoutPlan(req)

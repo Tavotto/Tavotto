@@ -2501,6 +2501,11 @@ export function upsertOverrides(
     const orders = structuralPanelManifest(useRenderStore.getState(), panel)?.series_orders
     if (orders) patches = seriesRankWrites(orders, panel.overrides, patches)
   }
+  // 用户自己写的绘图区比例归用户：下次一键排版不许把它当自己放开过的那条撤掉
+  if (panel.layoutAspects) {
+    const own = new Set(patches.filter((p) => p.prop === 'aspect').map((p) => p.gid))
+    if (own.size) panel.layoutAspects = panel.layoutAspects.filter((gid) => !own.has(gid))
+  }
   const clears = pendingAliasClears(panel, patches)
   if (clears.length) {
     panel.overrides = panel.overrides.filter((o) => !clears.some((c) => c.gid === o.gid && c.prop === o.prop))

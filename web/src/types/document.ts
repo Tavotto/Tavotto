@@ -349,6 +349,8 @@ export interface PanelObject extends ObjectBase {
    * 旧前端读到它会忽略——面板退化为静态 SVG 预览，不丢数据。
    */
   chart?: PanelChartState
+  /** 一键排版替这张图放开过绘图区比例的轴（gid）；下次排版前撤掉还是 `auto` 的那几条。缺省 = 没有 */
+  layoutAspects?: string[]
   originProject?: { sha256: string; page: string | null; layer?: number }
   /**
    * 导入图自带的来源样式（Origin 原图的样子）。`overrides` 仍是完整的生效列表；这一份只用来区分

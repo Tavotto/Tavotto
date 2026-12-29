@@ -2669,7 +2669,61 @@
     "previewBody": "Organiza as figuras, alinha os eixos e uniformiza os tamanhos de fonte.",
     "learnPro": "Saiba mais sobre o {{pro}}",
     "widthLockedTip": "Ao manter o tamanho da prancheta, a largura acompanha a prancheta",
-    "gutterTip": "Arraste para ajustar as proporções"
+    "gutterTip": "Arraste para ajustar as proporções",
+    "panel": {
+      "recommended": "Recomendada",
+      "relabeled": "Renumerada",
+      "arrangement": "Disposição",
+      "page": "Página",
+      "textLines": "Texto e linhas",
+      "viewLarger": "Ampliar",
+      "back": "Voltar",
+      "apply": "Aplicar",
+      "undoTip": "Um único “Desfazer” traz seu layout de volta",
+      "noFit": "Estas figuras não cabem nesta largura. Tente coluna dupla.",
+      "useDouble": "Usar coluna dupla",
+      "noFitPage": "Estas figuras não cabem nesta largura. Tente a página inteira.",
+      "usePage": "Usar página inteira",
+      "noFitReduce": "Estas figuras não cabem com estas configurações. Selecione menos figuras e tente novamente.",
+      "sameSize": "Mesmo tamanho para figuras semelhantes",
+      "groupAdjacent": "Manter figuras semelhantes próximas",
+      "groupAdjacentTip": "A ordem das figuras não muda",
+      "innerReorder": "Reorganizar o interior das figuras compostas",
+      "pageHeight": "Altura da página {{mm}} mm",
+      "labelSep": ", ",
+      "canvasShort": {
+        "auto": "Auto",
+        "keep": "Manter",
+        "fit": "Ajustar"
+      },
+      "columnsByPosition": "Por posição",
+      "name": {
+        "columns": {
+          "2": "Duas colunas",
+          "3": "Três colunas",
+          "4": "Quatro colunas",
+          "5": "Cinco colunas",
+          "other": "{{n}} colunas"
+        },
+        "rows": {
+          "2": "Duas linhas",
+          "3": "Três linhas",
+          "4": "Quatro linhas",
+          "5": "Cinco linhas",
+          "other": "{{n}} linhas"
+        },
+        "one_row": {
+          "2": "Uma linha de duas",
+          "3": "Uma linha de três",
+          "4": "Uma linha de quatro",
+          "5": "Uma linha de cinco",
+          "other": "Uma linha de {{n}}"
+        },
+        "composite_right": "Figura composta à direita",
+        "fill": "Preencher a página",
+        "grouped": "Figuras semelhantes juntas"
+      }
+    }
   },
   "svgImport": {
     "reason": {

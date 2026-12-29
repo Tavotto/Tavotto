@@ -1074,6 +1074,24 @@
       "key": "rowMenu :: <MenuItem disabled={!inSel || locked(r)}>",
       "count": 1,
       "reason": "右键菜单就开在被点的那一行旁边：没选上的行行尾没有 ✓（谈不上移出），正在作图的行行尾写着「排队中 / 作图中 / 已完成」。"
+    },
+    {
+      "file": "components/quickLayout/LayoutOptionsRail.tsx",
+      "key": "LayoutOptionsRail :: <Select disabled={keeping}>",
+      "count": 1,
+      "reason": "「宽度」只在「画布」为保持时置灰：紧邻的下一行就是这个选项，悬停本行另有「保持画布大小时用画布的宽度」"
+    },
+    {
+      "file": "components/quickLayout/LayoutOptionsRail.tsx",
+      "key": "LayoutOptionsRail :: <Check disabled={!o.fixSpec}>",
+      "count": 1,
+      "reason": "从属勾选项：紧邻的上一项「同时按规范修文字和线条」没勾"
+    },
+    {
+      "file": "components/quickLayout/QuickLayoutDialog.tsx",
+      "key": "QuickLayoutDialog :: <Button disabled={!ready}>",
+      "count": 1,
+      "reason": "选中的候选还在算：左侧是占位块或淡出的旧结果，出来即可点"
     }
   ]
 }
