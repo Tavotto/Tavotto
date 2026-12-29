@@ -1423,6 +1423,7 @@ def _plan_origin_page(host, body, project):
             "native_title_full_steps",
             "native_half_point_text",
             "native_tall_column_key",
+            "native_reduced_keys",
             "native_device_faces",
             "native_key_margins",
             "native_bare_keys",

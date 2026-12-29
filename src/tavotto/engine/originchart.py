@@ -215,6 +215,10 @@ _ROW_BOX_OFFSET = (0.08, ((0.905 - 0.212) - (0.716 - 0.207)) / 2)
 # any other name. Values: shift in em, length factor, rectangle height in em.
 _ROW_BOX_SAMPLE_BOX = (0.045, 1.1, 1.09 * _SAMPLE_INK)
 _SECTOR_KEY_HEIGHT = 1.09
+# 同层还有别的图型、且图例记录第 94 字节起的整数非零时，柱的色块按这个尺寸画：
+# 长 2 × 0.88 = 1.76 em、高 0.78 em。两页 Origin 2027 导出带这个值的柱形图例
+# （ColumnLine、2Ys_StackedCol）都是 1.76 em；该整数的单位没有解出。
+_REDUCED_KEY_FIELD = slice(94, 98)
 _SECTOR_BORDER_PAD = 0.025
 
 
@@ -8065,6 +8069,13 @@ def _read_layer(
                     legends[-1]["row_offset"] = list(_ROW_BOX_OFFSET)
                 if not mixed and (keys <= {"line", "scatter"} or keys == {"bar"}):
                     legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
+                elif (
+                    mixed
+                    and reader.native_reduced_keys
+                    and keys == {"bar"}
+                    and any(_title_style(raw, legend_payload)[_REDUCED_KEY_FIELD])
+                ):
+                    legends[-1]["sample_box"] = list(originreplay.REDUCED_KEY_SAMPLE_BOX)
             if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
                 legends[-1]["frame_outset"] = 0.125
             if layout is not None:

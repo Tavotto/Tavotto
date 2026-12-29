@@ -104,7 +104,7 @@ def test_the_preview_asks_for_hard_edges_on_an_origin_heatmap(tmp_path):
     raw = (Path(__file__).parent / "fixtures/origin/origin104/default-matrix.opju").read_bytes()
     with app.app.test_request_context():
         svg = originsave.origin_render(app._origin_host(), raw, None, "Heatmap")[4]
-    assert svg.count(b'shape-rendering="crispEdges"') == 2  # 格子与色条
+    assert svg.count(b'shape-rendering="crispEdges"') == 4  # 格子、色条与两端色块
 
 
 def _cell_paths(pdf_path):
@@ -206,7 +206,8 @@ def test_a_panel_saved_before_the_seams_were_closed_opens_edits_and_saves(
             app,
             "_chart_scaffold_via_worker",
             lambda *args, **kwargs: producer(
-                *args, **{**kwargs, "former_looks": ["cell_seams", "scale_seams"]}
+                *args,
+                **{**kwargs, "former_looks": ["cell_seams", "scale_seams", "scale_end_seams"]},
             ),
         )
         page = "Heatmap" if sample.endswith("matrix") else "Graph1"
@@ -345,3 +346,42 @@ def test_editing_opacity_reseals_and_saving_adds_nothing(project, name, page, ta
     saved = response.get_json()
     assert saved["preview"] == "unchanged" and not saved["widened_columns"]
     assert set(saved) == {"export_dir", "file", "preview", "sibling_previews", "widened_columns"}
+
+
+@pytest.mark.parametrize("orientation", ["vertical", "horizontal"])
+@pytest.mark.parametrize("cap", [True, False])
+def test_the_ends_of_a_colour_scale_meet_its_blocks(orientation, cap):
+    figure = Figure()
+    ax = figure.add_axes((0, 0, 0.5, 1))
+    image = ax.imshow([[1.0, 2.0]])
+    box = (0.7, 0.1, 0.1, 0.8) if orientation == "vertical" else (0.55, 0.45, 0.4, 0.1)
+    cbar = figure.colorbar(
+        image,
+        cax=figure.add_axes(box),
+        orientation=orientation,
+        extend="both",
+        extendrect=not cap,
+    )
+    cbar.n_rasterize = 1000
+    cbar.solids.set_rasterized(False)
+    chartcells.seal_scale(cbar, 1)
+    out = io.BytesIO()
+    figure.savefig(out, format="svg")
+    svg = out.getvalue().decode()
+    for index in range(2):
+        group = svg[svg.index(f'id="tavotto.colorbar.end_1_{index}"') :].split("</g>")[0]
+        assert "stroke-width: 0.25" in group
+    # 裁剪框的抗锯齿会在首末色段外缘透出白底。
+    blocks = svg[svg.index('id="QuadMesh') :].split("</g>")[0]
+    assert "clip-path" not in blocks
+    # 落笔之后属性照旧。
+    assert cbar.solids.get_clip_on()
+    assert all(patch.get_linewidth() == 0 for patch in cbar._extend_patches)
+
+
+def test_the_ends_of_an_imported_colour_scale_are_sealed(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/TriContourNoLine.opju").read_bytes()
+    svg = _view(client, _open(client, raw, "ends", "Graph1"))["svg"]
+    ends = re.findall(r'<g id="tavotto\.colorbar\.end_1_\d"[^>]*>', svg)
+    assert len(ends) == 2 and all('shape-rendering="crispEdges"' in g for g in ends)

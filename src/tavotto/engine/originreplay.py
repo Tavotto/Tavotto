@@ -107,6 +107,10 @@ def drawn_like(chart, like):
     return {**chart, "model": model}
 
 
+#: 混合图层里缩小的柱形色块：平移、长度倍数、高（em）。
+REDUCED_KEY_SAMPLE_BOX = (0.0, 0.88, 0.78)
+
+
 @dataclass(frozen=True, kw_only=True)
 class _Standalone:
     """Older readers applied these settings only to a standalone layer."""
@@ -132,6 +136,7 @@ class _Standalone:
     native_tall_image_key: bool = True
     native_plain_keys: bool = True
     native_tall_column_key: bool = True
+    native_reduced_keys: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -659,7 +664,9 @@ def archive_options(embedded, displayed):
         ),
         # Boxes mixing columns with other plots gained the row offset later.
         native_mixed_rows=any(
-            "row_offset" in leg and "sample_box" not in leg
+            "row_offset" in leg
+            # 混合图层里缩小的柱形色块自带 sample_box，其余带它的行框不是混合图层。
+            and leg.get("sample_box") in (None, list(REDUCED_KEY_SAMPLE_BOX))
             for leg in embedded["binding"].get("legend", ())
         ),
         # 无框图例的柱色块后来才按标准样本读；旧面板的图例不带样本尺寸。
@@ -675,6 +682,11 @@ def archive_options(embedded, displayed):
         # 带旧内距的单组柱图例后来读成与旧版本一样高；旧面板存的是矮的那一档。
         native_tall_column_key=not any(
             math.isclose(leg.get("handle_height", 0), (SHORT_COLUMN_KEY_EM - 0.35 * 0.7) / 0.65)
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # 缩小的柱色块是后来才按此尺寸画的；旧面板里没有它，重读时不能凭空多出来。
+        native_reduced_keys=any(
+            leg.get("sample_box") == list(REDUCED_KEY_SAMPLE_BOX)
             for leg in embedded["binding"].get("legend", ())
         ),
         # Unscaled one-row boxes took their saved size later.

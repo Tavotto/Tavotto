@@ -156,9 +156,8 @@ def test_a_shorter_sample_keeps_its_centre():
     [
         ("Tripartite.opju", "Graph1", True),
         ("StackedBarMap.opju", "Graph1", True),
-        # A region key keeps its symbol size; columns beside a line are not measured.
+        # A region key keeps its symbol size.
         ("ErrorRectangle.opju", "Graph2", False),
-        ("ColumnLine.opju", "Graph1", False),
     ],
 )
 def test_row_box_samples_are_drawn_at_the_native_size(name, page, boxed):
@@ -210,8 +209,8 @@ def test_a_row_box_that_paints_nothing_takes_no_margin(name, page):
 def test_names_beside_mixed_column_keys_stand_on_the_same_line_of_the_font():
     legend, _ = _legend("ColumnLine.opju", "Graph1")
     assert legend["row_offset"] == list(originchart._ROW_BOX_OFFSET)
-    # Their smaller sample has no rule of its own yet.
-    assert "sample_box" not in legend
+    # 记录里带缩小值的柱形色块按 Origin 2027 导出的尺寸画。
+    assert legend["sample_box"] == list(originreplay.REDUCED_KEY_SAMPLE_BOX)
     saved, _ = _legend("ColumnLine.opju", "Graph1", native_mixed_rows=False, native_bare_keys=False)
     assert "row_offset" not in saved and saved["frame_outset"] == 0.125
 
@@ -247,3 +246,48 @@ def test_a_box_drawn_unscaled_is_its_saved_rectangle_over_the_scale():
     assert legend["rect"][3] / 1.4 / font == pytest.approx(top + 0.716 + 0.207, abs=0.02)
     saved, _ = _legend("Delaunay.opju", "Graph2", native_unscaled_box=False)
     assert "row_padding" not in saved
+
+
+def test_reduced_column_keys_are_drawn_as_wide_and_high_as_origin_exports_them():
+    source, chart, edits, _ = originchart.import_page(
+        (FIXTURES / "ColumnLine.opju").read_bytes(), ENGINE, page="Graph1"
+    )
+    drawn = svgchart.scaffold_fragment(
+        chart["model"],
+        app._chart_source_frame(source, svgscene.scene_inventory(source)),
+        patches=edits,
+        render_profile=chartprofile.NATIVE_PROFILE,
+        legend=chart["binding"]["legend"],
+    )
+    group = ElementTree.fromstring(drawn["fragment"]).find(".//*[@id='axes_0.legend']")
+    path = group.findall(".//{*}path")[1].get("d")
+    points = [(float(x), float(y)) for x, y in re.findall(r"([-\d.]+) ([-\d.]+)", path)]
+    xs, ys = zip(*points, strict=True)
+    em = 22
+    assert max(xs) - min(xs) == pytest.approx(1.76 * em, abs=0.2)
+    assert max(ys) - min(ys) == pytest.approx(0.78 * em, abs=0.2)
+
+
+def test_a_panel_saved_with_the_larger_column_key_is_still_reread_as_mixed_rows():
+    result = originchart.import_page((FIXTURES / "ColumnLine.opju").read_bytes(), ENGINE)
+    chart = next(part for part in result if isinstance(part, dict) and "model" in part)
+    saved = {**chart, "binding": {**chart["binding"]}}
+    saved["binding"]["legend"] = [
+        {k: v for k, v in leg.items() if k != "sample_box"} for leg in chart["binding"]["legend"]
+    ]
+    for stored in (chart, saved):
+        assert originreplay.archive_options(stored, stored["model"])["native_mixed_rows"]
+
+
+def test_a_panel_saved_before_the_reduced_column_key_is_reread_without_it():
+    """旧面板的图例没有缩小色块尺寸；重读多出它，没改过的面板就存不回去。"""
+    raw = (FIXTURES / "ColumnLine.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE, page="Graph1")
+    legends = [
+        {k: v for k, v in leg.items() if k != "sample_box"} for leg in chart["binding"]["legend"]
+    ]
+    saved = {**chart, "binding": {**chart["binding"], "legend": legends}}
+    _, reread, _, _ = originchart.import_page(
+        raw, ENGINE, page="Graph1", **originreplay.archive_options(saved, saved["model"])
+    )
+    assert reread["binding"]["legend"] == legends

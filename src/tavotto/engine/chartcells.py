@@ -147,6 +147,61 @@ def seal_scale(cbar, render_scale):
 
     cbar._add_solids = add
     seal()
+    _seal_ends(cbar, SEAL_PT / render_scale)
+
+
+def _seal_ends(cbar, width):
+    """两端超出色阶范围的色块与首末色段也是贴着画的，不补就在端点刻度处露一条浅线。
+
+    matplotlib 在改刻度范围的回调里重建它们，所以挂在色条轴落笔处，逐个补上。
+    """
+    draw = cbar.ax.draw
+
+    def sealed(renderer):
+        for index, patch in enumerate(cbar._extend_patches):
+            if not hasattr(patch, "touching"):
+                # 尖头的斜边压着色条边框时看不出锯齿；没有边框就只盖细线。
+                outlined = cbar.outline.get_visible() and cbar.outline.get_linewidth() >= 0.5
+                place = cbar.ax.figure.axes.index(cbar.ax)
+                name = f"tavotto.colorbar.end_{place}_{index}"
+                _seal_patch(patch, name, width, hard_edges=cbar.extendrect or outlined)
+        mesh = cbar.solids
+        if mesh is None or not chartlooks.applies("scale_end_seams"):
+            return draw(renderer)
+        # 查看器给裁剪框的边抗锯齿，首末色段会透出白底；色段本就在轴内时不裁。
+        corners, view = mesh.get_coordinates().reshape(-1, 2), cbar.ax.viewLim
+        inside = (corners.min(0) >= view.min - 1e-9 * abs(view.size)).all() and (
+            corners.max(0) <= view.max + 1e-9 * abs(view.size)
+        ).all()
+        clipped = mesh.get_clip_on()
+        mesh.set_clip_on(clipped and not inside)
+        try:
+            return draw(renderer)
+        finally:
+            mesh.set_clip_on(clipped)
+
+    cbar.ax.draw = sealed
+
+
+def _seal_patch(patch, name, width, *, hard_edges):
+    draw = patch.draw
+    patch.touching = False
+
+    def sealed(renderer):
+        if not chartlooks.applies("scale_end_seams"):
+            return draw(renderer)
+        patch.touching = hard_edges
+        # 名字只在补缝时起：旧画法的图里色块仍按 matplotlib 的序号编。
+        patch.set_gid(name)
+        pen = patch._linewidth, patch._edgecolor
+        if patch.get_facecolor()[3] == 1:
+            patch._linewidth, patch._edgecolor = width, patch.get_facecolor()
+        try:
+            return draw(renderer)
+        finally:
+            patch._linewidth, patch._edgecolor = pen
+
+    patch.draw = sealed
 
 
 def draw(
