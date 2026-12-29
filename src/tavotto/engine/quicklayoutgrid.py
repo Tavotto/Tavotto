@@ -940,7 +940,15 @@ def _block_positions(manifest: dict, x: float, y: float, w: float, h: float) -> 
 def _overflow(manifest: dict, content: list) -> list[float]:
     """整块的图有文字伸出组件给的内容矩形（或画板边）时，四边各差多少 mm（l, t, r, b）。"""
     w, h = manifest["size_mm"]
-    x0, y0, x1, y1 = quicklayout._ink(manifest)  # noqa: SLF001
+    ink = quicklayout._ink(manifest)  # noqa: SLF001
+    # 整图墨迹框会漏字（matplotlib 3.10 的三维轴名就不在里面），文字逐个并进来
+    text = [
+        [r[0] / w, r[1] / h, r[2] / w, r[3] / h]
+        for e in manifest.get("elements") or []
+        if e.get("role") in TEXT_ROLES
+        if (r := _rect(e, [w, h])) is not None
+    ]
+    x0, y0, x1, y1 = _union([ink, *text])
     x, y, cw, ch = content
     pad = quicklayout.FRAME_PAD_MM
     return [
