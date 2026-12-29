@@ -17159,15 +17159,12 @@ def api_pro_quick_layout_plan():
         return setup
     states, panels, fixed = setup
 
-    used = engine_quicklayout.used_letters(
-        [list(p.box) for p in panels],
-        fixed,
-        [
-            {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
-            for t in body.get("page_labels") or []
-            if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
-        ],
-    )
+    page_labels = [
+        {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
+        for t in body.get("page_labels") or []
+        if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
+    ]
+    used = engine_quicklayout.used_letters([list(p.box) for p in panels], fixed, page_labels)
     rollback = functools.partial(_quick_layout_rollback, states, panels)
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
     _pro_note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
@@ -17210,6 +17207,7 @@ def api_pro_quick_layout_plan():
                 bind=(lambda: bound_project(ql_ctx)) if ql_ctx is not None else None,
                 intent=body.get("intent") if isinstance(body.get("intent"), dict) else None,
                 taken=used,
+                page_labels=page_labels,
             )
         for st in states:
             _require_route_unchanged(st["id"])
@@ -17283,14 +17281,13 @@ def api_pro_quick_layout_grid():
         return _quick_layout_grid_failure(engine_quicklayout.QuickLayoutError("too_few"), [], [])
     # 量之前先留一份原样的渲染闭包：回滚必须真画一次，不能撞上任务里的缓存
     untouched = [dataclasses.replace(p) for p in panels]
+    page_labels = [
+        {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
+        for t in body.get("page_labels") or []
+        if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
+    ]
     used = engine_quicklayout.used_letters(
-        [list(p.box) for p in panels] + [r["box"] for r in rasters],
-        fixed,
-        [
-            {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
-            for t in body.get("page_labels") or []
-            if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
-        ],
+        [list(p.box) for p in panels] + [r["box"] for r in rasters], fixed, page_labels
     )
     _pro_note(feature="quick_layout_multi", figures=len(panels) + len(rasters))
     job = engine_quicklayoutgrid.open_job(current_ctx().id)
@@ -17316,6 +17313,7 @@ def api_pro_quick_layout_grid():
             },
             taken=used,
             rasters=rasters,
+            page_labels=page_labels,
         )
     except BaseException as exc:
         engine_quicklayoutgrid.close_job(job.id, job.project)

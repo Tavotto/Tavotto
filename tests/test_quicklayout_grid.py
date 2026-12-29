@@ -627,3 +627,70 @@ def test_recorder_never_changes_what_the_script_produces():
     assert len(plain) == 3
     for mode in ("on", "broken", "overridden"):
         assert run(mode) == plain, mode
+
+
+# ---------------------------------------------------------------------------
+# 单图标题里自带的序号：与现有排版同一套整批判断
+# ---------------------------------------------------------------------------
+LETTERED = """    fig, ax = plt.subplots(figsize=(3.2, 2.4))
+    ax.plot([0, 1], [0, 1])
+    ax.set_title("({letter}) run")"""
+
+
+def _lettered(spawn, monkeypatch, solver):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    renders = {k: spawn(_script(LETTERED.format(letter=k)), k) for k in ("a", "b", "c")}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=solver,
+        )  # fmt: skip
+        numbered = [pre.numbered for pre in job.prepared]
+        return numbered, grid.preview(job, "g1", renders, label_pt=8, solver=solver)["result"]
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def _titles(result):
+    return {
+        p["key"]: [x["value"] for x in p["patches"] if x["prop"] == "text"]
+        for p in result["panels"]
+    }
+
+
+def test_lettered_titles_are_not_numbered_twice(spawn, monkeypatch):
+    def solver(payload):
+        got = _side_by_side(payload)
+        ops = got["candidates"][0]["ops"]
+        numbered = {p["ref"] for p in payload["panels"] if p["numbered"]}
+        got["candidates"][0]["ops"] = [
+            op for op in ops if not (op["op"] == "label.place" and op["ref"] in numbered)
+        ]
+        return got
+
+    numbered, result = _lettered(spawn, monkeypatch, solver)
+    assert numbered == [True, True, True] and result["labels"] == []
+    assert _titles(result) == {"a": [], "b": [], "c": []}  # 顺序没变，标题一个字不改
+
+
+def test_reordered_figures_get_their_title_letters_rewritten(spawn, monkeypatch):
+    def solver(payload):
+        got = _side_by_side(payload)
+        candidate = got["candidates"][0]
+        candidate["name_code"], candidate["renumber"] = "grouped", True
+        candidate["order"] = [candidate["order"][i] for i in (2, 0, 1)]
+        numbered = {p["ref"] for p in payload["panels"] if p["numbered"]}
+        candidate["ops"] = [
+            op
+            for op in candidate["ops"]
+            if not (op["op"] == "label.place" and op["ref"] in numbered)
+        ]
+        return got
+
+    _numbered, result = _lettered(spawn, monkeypatch, solver)
+    assert _titles(result) == {"c": ["(a) run"], "a": ["(b) run"], "b": ["(c) run"]}

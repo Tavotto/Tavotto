@@ -382,6 +382,7 @@ class Job:
     cache: dict = field(default_factory=dict)
     spec_changes: set = field(default_factory=set)
     used: set = field(default_factory=set)
+    titles: dict = field(default_factory=dict)  # 认定为序号的单图标题 {面板: gid}
     fixed: list = field(default_factory=list)
     cancelled: threading.Event = field(default_factory=threading.Event)
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -514,6 +515,7 @@ def list_candidates(
     layout_aspects: dict[str, list] | None = None,
     taken: set[int] | None = None,
     rasters: list[dict] | None = None,
+    page_labels: list[dict] | None = None,
     solver: Callable[[dict], dict] | None = None,
 ) -> dict:
     """`rasters` = `[{key, id, box}]`，参加排版的位图。返回 `{ok: True, job, candidates, ignored_options, reason}`；失败抛 `QuickLayoutError`。"""
@@ -556,6 +558,16 @@ def list_candidates(
         quicklayout._downscale(p, fit_width)  # noqa: SLF001
     if fix_spec and match_axis_text:
         font_targets = quicklayout._match_axis_fonts(ordered, profile)  # noqa: SLF001
+    # 单图标题里的序号要整批合起来认（判据唯一出处 `quicklayout._batch_titles`），只判这一次
+    originals = {key: states[key]["original"] for key in states}
+    originals |= {key: pre.manifest for key, pre in bitmaps.items()}
+    job.titles = quicklayout._batch_titles(  # noqa: SLF001
+        originals,
+        boxes,
+        [f["box"] for f in fixed],
+        page_labels or [],
+        set(taken or ()),
+    )
     prepared = []
     for p in ordered:
         state = states[p.key]
@@ -581,7 +593,7 @@ def list_candidates(
                 had=state["had"],
                 original=state["original"],
                 plots=measure(p.manifest, state["users"]),
-                numbered=quicklayout._has_own_labels(p.manifest),  # noqa: SLF001
+                numbered=quicklayout._has_own_labels(p.manifest, job.titles.get(p.key)),  # noqa: SLF001
                 specfix_ok=p.specfix_ok,
             )
         )
@@ -1025,7 +1037,7 @@ def _finish(job, chosen, candidate, payload, panels, labels, added, label_pt) ->
         key=lambda x: rank[x["key"]],
     )
     numbers = quicklayout._number_page(  # noqa: SLF001
-        ordered, labels, {"cells": rank}, job.used
+        ordered, labels, {"cells": rank}, job.used, job.titles
     )
     for p in (p for p in ordered if p.key not in bitmaps):
         quicklayout._clear_letters(p, had[p.key])  # noqa: SLF001
