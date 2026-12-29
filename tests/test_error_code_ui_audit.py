@@ -51,6 +51,10 @@ TEXT_ELSEWHERE: dict[str, str] = {
 
 #: 模块（相对 src/tavotto）→ (理由, [码])。理由写**为什么到不了界面**，不写「没人用」。
 INTERNAL: dict[str, tuple[str, list[str]]] = {
+    "rchart/layers.py": (
+        "R 通用分派器拒绝未登记的几何，图表文档尚无产品入口",
+        ["r_geometry_unrecognised"],
+    ),
     "chartdoc.py": (
         "统一图表文档（试验）：还没有界面与接口调用它，接产品时再配文案",
         ["chart_text_off_page"],

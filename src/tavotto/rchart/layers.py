@@ -1,82 +1,206 @@
-"""Route the R adapter's drawing and write-back operations through the same geometries."""
+"""A layer owns its series, its share of the drawing and its write-back calls."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from types import ModuleType
+import copy
+from collections import Counter
+from dataclasses import dataclass, replace
+from pathlib import Path
 
-from . import Refusal, _need, bars
+from . import Refusal, _diff, _need, bars, svg, text
 
-# The existing flat r.json identifies its single layer by a geometry field.
-# Each handler reads its own data and owns the object ids it can write back.
 _GEOMETRIES = {"bars": bars}
+
+
+class Facts(dict):
+    def __missing__(self, key):
+        # Read-only compatibility for the original cache test. Product code must
+        # use layers[] even for one layer. This alias is never stored or serialized.
+        layers = self.get("layers", ())
+        if key == "bars" and len(layers) == 1 and layers[0]["geometry"] == "bars":
+            return copy.deepcopy(layers[0]["data"])
+        raise KeyError(key)
+
+
+@dataclass(frozen=True)
+class Series:
+    id: str
+    gid: str
 
 
 @dataclass(frozen=True)
 class Layer:
-    field: str
-    geometry: ModuleType
+    index: int
+    kind: str
+    axes: dict
+    scale: dict
+    rows: list
     data: object
+    series: list[Series]
 
-
-def _fields(payload: dict, prefix: str = "") -> list[str]:
-    # Keep input order. The draft stores measurements under source_<field>.
-    # They never enter the saved chart model.
-    names = {prefix + field: field for field in _GEOMETRIES}
-    fields = [names[key] for key in payload if key in names]
-    _need(fields, "r_not_bar")
-    return fields
+    @property
+    def geometry(self):
+        return _GEOMETRIES[self.kind]
 
 
 def read(facts: dict) -> list[Layer]:
+    """Number model ids by layer, but object ids by the renderer's artist lists."""
     layers = []
-    for field in _fields(facts):
-        geometry = _GEOMETRIES[field]
-        layers.append(Layer(field, geometry, geometry.read(facts)))
+    offsets = Counter()
+    raw = facts["layers"]
+    _need(raw and all(type(item.get("index")) is int for item in raw), "r_layer_count")
+    for i, item in enumerate(sorted(raw, key=lambda item: item["index"]), 1):
+        _need(item["index"] == i, "r_layer_count")
+        kind = item["geometry"]
+        _need(kind in _GEOMETRIES, code="r_geometry_unrecognised")
+        geometry = _GEOMETRIES[kind]
+        data = geometry.read(item)
+        family, stem, count = geometry.objects(item)
+        prefix = "" if i == 1 else f"l{i}_"
+        series = [
+            Series(f"{prefix}g{j + 1}", f"axes_0.{stem}_{offsets[family] + j}")
+            for j in range(count)
+        ]
+        offsets[family] += count
+        layers.append(Layer(i, kind, facts["axes"], item["scale"], item["data"], data, series))
     return layers
 
 
-def measure(layers: list[Layer], source: str, left: float, panel: dict) -> dict:
+def _columns(layers: list[Layer]) -> dict:
+    """One declaration for both the model and the exact data check on save."""
     return {
-        f"source_{layer.field}": layer.geometry.measure(layer.data, source, left, panel)
+        name: (values, layer, series)
         for layer in layers
+        for series, name, values in layer.geometry.data_records(layer)
     }
 
 
-def build(layers: list[Layer], marks: dict, names: list, put) -> dict:
-    sections = dict(series=[], dataset={"columns": {}}, column_metadata={})
+def build(layers: list[Layer], marks: dict, names: dict, put) -> dict:
+    columns = {k: values for k, (values, _, _) in _columns(layers).items()}
+    sections = dict(series=[], dataset={"columns": columns}, column_metadata={})
     for layer in layers:
-        layer.geometry.build(layer.data, sections, marks, names, put)
+        layer.geometry.build(layer, sections, marks, names, put)
+        if len(layers) > 1:
+            # Equal zorder makes the renderer follow insertion order even when
+            # two geometries have different defaults (a line, then a bar).
+            for series in layer.series:
+                put(series.gid, zorder=2)
     return sections
 
 
-def verify(found: dict, svg: str, left: float) -> list[dict]:
-    wrong = []
-    for field in _fields(found, "source_"):
-        measured = found[f"source_{field}"]
-        wrong.extend(_GEOMETRIES[field].verify(measured, svg, left, found["panel"]))
+def _primitives(plan, source, left, panel, background, gids=(), frame=None):
+    readers = dict.fromkeys(reader for kind, _, _ in plan for reader in _GEOMETRIES[kind].readers())
+    return svg.primitives(source, left, panel, background, readers, gids, frame)
+
+
+def measure(layers: list[Layer], source: str, left: float, facts: dict) -> dict:
+    panel, background = facts["cells"]["panel"], facts["background"]
+    plan = [(layer.kind, layer.series, layer.geometry.measure(layer, panel)) for layer in layers]
+    return dict(
+        layer_plan=plan,
+        panel_fill=background,
+        source_primitives=_primitives(plan, source, left, panel, background, frame=facts["border"]),
+    )
+
+
+def verify(found: dict, drawing: str, left: float) -> list[dict]:
+    """Consume each node once, in layer order, including coincident or hidden shapes."""
+    plan, source = found["layer_plan"], found["source_primitives"]
+    series = [s for _, group, _ in plan for s in group]
+    counts = Counter(p.owner for _, _, expected in plan for p in expected)
+    ordered = [s.gid for s in series for _ in range(counts[s.gid])]
+    drawn = _primitives(plan, drawing, left, found["panel"], found["panel_fill"], set(ordered))
+    model_ids = [s["id"] for s in found["series"]]
+    if model_ids != [s.id for s in series] or [p.owner for p in drawn] != ordered:
+        # Per-geometry comparisons would now report changes against the wrong series.
+        return [_diff("layer_order")]
+    wrong, start = [], 0
+    for kind, _, expected in plan:
+        end = start + len(expected)
+        actual = source[start:end]
+        if (
+            len(actual) != len(expected)
+            or len(drawn) < end
+            or not all(a.matches(b) for a, b in zip(expected, actual))
+        ):
+            wrong.append(_diff(kind))
+        else:
+            # Bind each R mark to its series before the geometry reorders it for comparison.
+            claimed = [replace(a, owner=e.owner) for a, e in zip(actual, expected)]
+            wrong.extend(_GEOMETRIES[kind].verify(claimed, drawn[start:end]))
+        start = end
+    if len(source) > start or len(drawn) > start:
+        wrong.append(_diff("unclaimed_marks"))
     return wrong
 
 
 def data_records(layers: list[Layer], document: dict) -> list[dict]:
+    """Every change counts, including columns added to or removed from an old document."""
+    source = document["source"]
+    original = _columns(layers)
+    columns = document["chart"]["model"]["dataset"]["columns"]
     records = []
-    for layer in layers:
-        records.extend(layer.geometry.data_records(layer.data, document))
+    for name in dict.fromkeys([*original, *columns]):
+        was, layer, series = original.get(name, (None, None, None))
+        now = columns.get(name)
+        if was == now:
+            continue
+        record = dict(
+            source={"path": source["path"], "sha256": source["sha256"]},
+            object=f"series:{series.id}" if series else f"column:{name}",
+            prop="data",
+            before=was,
+            after=now,
+            locators=[dict(column=name)],
+            affected=[series.gid] if series else [],
+            writable=False,
+            reason="r_data_write_unsupported",
+        )
+        if layer and len(layers) > 1:
+            record.update(layer=layer.index, geometry=layer.kind)
+        records.append(record)
     return records
 
 
 def plan(layers: list[Layer], record: dict, given: set) -> None:
+    gid = record["object"]
     for layer in layers:
-        if at := layer.geometry.OBJECT.fullmatch(record["object"]):
-            layer.geometry.plan(layer.data, record, at, given)
-            return
+        if at := layer.geometry.OBJECT.fullmatch(gid):
+            for level, series in enumerate(layer.series, 1):
+                if gid == series.gid or gid.startswith(series.gid + "."):
+                    if len(layers) > 1 or layer.kind != "bars" or record.get("scoped"):
+                        record.update(layer=layer.index, geometry=layer.kind)
+                    layer.geometry.plan(layer, level, record, at, given)
+                    return
     record["reason"] = "r_write_only_bar_colours"
 
 
 def calls(name: str, record: dict) -> list[str]:
-    # The plan has already located each object. Use the same object ids to
-    # generate calls without running R again or changing the saved records.
-    for geometry in _GEOMETRIES.values():
-        if at := geometry.OBJECT.fullmatch(record["object"]):
-            return geometry.calls(name, record, at)
+    geometry = _GEOMETRIES[record.get("geometry", "bars")]
+    if at := geometry.OBJECT.fullmatch(record["object"]):
+        return geometry.calls(name, record, at)
     raise Refusal("r_write_only_bar_colours")
+
+
+def write(folder: Path, name: str, records: list[dict]) -> list[str]:
+    """Only include helpers for edited geometries. Keep the old single-bar block intact."""
+    scoped = any(r.get("scoped") or "layer" in r for r in records)
+    target = ".plot" if scoped else name
+    helpers, edits = {}, []
+    for record in records:
+        if text.TITLE.fullmatch(record["object"]):
+            edits.append(text.call(target, record))
+        else:
+            if scoped:
+                helpers["r_layer_helpers.R"] = None
+                helpers[_GEOMETRIES[record["geometry"]].helper()] = None
+            edits.extend(calls(target, record))
+    if not scoped:
+        helpers["r_chart_helpers.R"] = None
+    block = []
+    for path in helpers:
+        block.extend((folder / path).read_text(encoding="utf-8").rstrip("\n").split("\n"))
+    block.extend(edits)
+    if scoped:
+        return [f"{name} <- base::local({{", f".plot <- {name}", *block, ".plot", "})"]
+    return block
