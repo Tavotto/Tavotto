@@ -94,6 +94,7 @@ def test_no_drawing_process_outlives_the_application(tmp_path, ending):
         [sys.executable, str(program)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=180,
         env=dict(os.environ, PYTHONPATH=str(Path(chartjob.__file__).parents[1])),
     )
