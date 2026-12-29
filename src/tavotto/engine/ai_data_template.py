@@ -5179,6 +5179,8 @@ def _render_field(entry, recipe, data_rel, stem, style) -> str:
         "    if grid:",
         "        art = ax.pcolormesh(",
         '            grid["x_edges"], grid["y_edges"], grid["z"], cmap=cmap, vmin=vmin, vmax=vmax,',
+        # 边界数组比 z 大一圈：不写明 flat，用户的 `pcolor.shading: nearest / gouraud` 会让脚本直接报错
+        '            shading="flat",',
         f'            edgecolors="face", linewidth=0, rasterized=raster, label=make_label({tag!r}),',
         "        )",
         "    else:",
@@ -5233,6 +5235,8 @@ def _render_matrix(entry, recipe, data_rel, stem, style) -> str:
         '        d["z"], cmap=CMAP, vmin=d["lo"], vmax=d["hi"], edgecolors="face", linewidth=0,'
         if recipe.matrix_kind != "corr"
         else '        d["z"], cmap=CMAP, vmin=-1.0, vmax=1.0, edgecolors="face", linewidth=0,',
+        # 同上：nearest / gouraud 下只给 C 会让色块与刻度错开半格
+        '        shading="flat",',
         f"        rasterized=True, label=make_label({tag!r}),",
         "    )",
         *(["    ax.set_aspect('equal')  # 行与列是同一组：正方格"] if recipe.matrix_kind else []),
