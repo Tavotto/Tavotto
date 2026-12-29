@@ -37,6 +37,8 @@ LOCALES = ROOT / "web" / "src" / "i18n" / "locales"
 #: 要求它们有英文文案。
 _SOURCE_FILES = (
     "app.py",
+    # 声明式图表的脚手架与组合（从 app 挪出）：码由 app 的图表漏斗转成 JSON
+    "chartrender.py",
     "security.py",
     "desktop.py",
     "engine/ai_bridge.py",

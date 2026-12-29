@@ -51,6 +51,14 @@ TEXT_ELSEWHERE: dict[str, str] = {
 
 #: 模块（相对 src/tavotto）→ (理由, [码])。理由写**为什么到不了界面**，不写「没人用」。
 INTERNAL: dict[str, tuple[str, list[str]]] = {
+    "chartdoc.py": (
+        "统一图表文档（试验）：还没有界面与接口调用它，接产品时再配文案",
+        ["chart_text_off_page"],
+    ),
+    "chartdoc_r.py": (
+        "统一图表文档（试验）：还没有界面与接口调用它，接产品时再配文案",
+        ["r_font_unavailable"],
+    ),
     "engine/opju.py": (
         "Origin 导入拒绝的原因码：没有验证过「恢复默认即可打开」，界面走 origin_import_unsupported 通用句，英文原因进「详情」",
         ["origin_plot_settings"],
