@@ -127,11 +127,10 @@ def test_a_script_still_running_ends_with_the_application(tmp_path, ending):
     pids = tmp_path / "pids"
     program = tmp_path / "app.py"
     program.write_text(
-        "import os, signal, sys, threading, time\n"
+        "import os, signal, sys, time\n"
         "from tavotto import chartjob\n"
         f"argv = [sys.executable, '-c', {_STUCK!r}, {str(pids)!r}]\n"
-        "threading.Thread(target=chartjob.run_owned, args=(argv,),\n"
-        "                 kwargs=dict(timeout=600, env=dict(os.environ)), daemon=True).start()\n"
+        "chartjob.submit('doc', lambda: chartjob.run_owned(argv, timeout=600, env=dict(os.environ)))\n"
         f"while not os.path.exists({str(pids)!r}):\n"
         "    time.sleep(0.05)\n"
         f"{ending}\n",
@@ -147,6 +146,23 @@ def test_a_script_still_running_ends_with_the_application(tmp_path, ending):
     )
     assert done.returncode == (0 if ending == "pass" else -signal.SIGKILL), done.stderr
     assert _gone([int(x) for x in pids.read_text(encoding="utf-8").split()])
+
+
+@pytest.mark.skipif(os.name == "nt", reason="os.kill(pid, 0) 在 Windows 上会结束进程")
+def test_a_cancelled_check_ends_its_script_at_once(tmp_path):
+    pids = tmp_path / "pids"
+    argv = [sys.executable, "-c", _STUCK, str(pids)]
+    job = chartjob.submit(
+        str(tmp_path / "doc"),
+        lambda: chartjob.run_owned(argv, timeout=600, env=dict(os.environ)),
+    )
+    assert _until(pids.exists)
+    chartjob.forget(str(tmp_path / "doc"))
+    assert chartjob.status(job["seq"])["state"] == "superseded"
+    assert _gone([int(x) for x in pids.read_text(encoding="utf-8").split()])
+    # 后台线程没有被它拖住：下一次核对照常出结论
+    after = chartjob.submit(str(tmp_path / "next"), lambda: {"state": "ok"})
+    assert chartjob.status(after["seq"], wait=10)["state"] == "ok"
 
 
 @pytest.mark.skipif(os.name == "nt", reason="os.kill(pid, 0) 在 Windows 上会结束进程")
