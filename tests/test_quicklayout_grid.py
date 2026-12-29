@@ -1032,3 +1032,36 @@ def test_outside_legends_go_above_the_plot(spawn, labels, wide):
     assert "outside" not in fact.entry and ("above" in fact.entry) is wide
     if not wide:
         assert legend[2] <= plot[2] + 0.01
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_a_long_legend_above_the_plot_goes_in_two_rows(spawn, own):
+    """五项图例排成三列两行，从上到下是图例、标题、绘图区；这一行的序号放到行顶。
+    用户自己设过的间距不收紧（那就只排得下两列）。"""
+    body = """    fig, ax = plt.subplots(figsize=(3.6, 2.8))
+    for i in range(5):
+        ax.plot([0, 1], [i, i + 1], label=f"Sample {i + 1}")
+    ax.set_ylabel("Signal")
+    ax.set_title("Traces")
+    ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))"""
+    render = spawn(_script(body))  # 不用自动布局：绘图区像排版里一样是定死的
+    base = [{"gid": "axes_0.legend", "prop": "handlelength", "value": 2.0}] if own else []
+    got = render(base)
+    box = [0, 0, *got["manifest"]["size_mm"]]
+    p = quicklayout.Panel("a", "a.pdf", base, box, render, patches=list(base))
+    p.manifest, p.size_mm, p.svg_path = got["manifest"], got["manifest"]["size_mm"], got["svg_path"]
+    grid._legends_above(p)
+    values = {(q["gid"], q["prop"]): q["value"] for q in p.patches}
+    assert values["axes_0.legend", "ncol"] == (2 if own else 3)
+    assert values.get(("axes_0.legend", "handlelength")) == (
+        2.0 if own else grid.LEGEND_TIGHT["handlelength"]
+    )
+    by_gid = {e["gid"]: e["bbox"] for e in p.manifest["elements"]}
+    legend, title, plot = (by_gid[g] for g in ("axes_0.legend", "axes_0.title", "axes_0"))
+    assert legend[1] + legend[3] <= title[1] + 0.005
+    assert title[1] + title[3] <= plot[1] + 0.005
+    (fact,) = grid.measure(p.manifest)
+    assert fact.entry["label_blocked"] is True and "label_inline" not in fact.entry
+    again = list(p.patches)
+    grid._legends_above(p)
+    assert p.patches == again  # 重问之后再排一次，结果不变
