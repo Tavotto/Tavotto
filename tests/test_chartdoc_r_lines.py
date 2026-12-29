@@ -350,6 +350,29 @@ p <- ggplot(d,aes(x,y,colour=I(ink))) + geom_point() + geom_point(size=3)
 
 
 @pytest.mark.parametrize(
+    "x,y,scale,axis",
+    [
+        ("c(0,1,3,10)", "c(2,5,7,3)", "+ scale_x_log10()", "x"),
+        ("1:4", "c(1,2,Inf,4)", "", "y"),
+    ],
+)
+def test_infinite_coordinates_cannot_be_replaced_by_current_axis_limits(
+    tmp_path, x, y, scale, axis
+):
+    folder = tmp_path / "source"
+    folder.mkdir()
+    source = _plot(
+        folder,
+        f"p <- ggplot(data.frame(x={x},y={y}), aes(x,y)) + geom_point() {scale}",
+    )
+    original = source.read_bytes()
+    result = chartdoc.open_source(source, folder / "chart.json")
+    assert not result["ok"] and result["code"] == "r_nonfinite_coordinate"
+    assert result["params"] == {"axis": axis}
+    assert source.read_bytes() == original and list(folder.iterdir()) == [source]
+
+
+@pytest.mark.parametrize(
     "geom,code",
     [
         ("geom_point(aes(colour=g, size=I(x)))", "r_point_legend_style"),

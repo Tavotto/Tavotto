@@ -37,7 +37,13 @@ R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的�
 - `r_line_style`（SVG 检查可带 `what`）建议提示“目前无法还原这种线条样式。”包括带箭头、同一条线上笔样变化或未支持的线型。
 - `r_point_legend_style` 建议提示“同一个图例项内的点有多种样式，无法准确表示。”
 - `r_point_style_limit`（`limit`）建议提示“散点的样式分段超过 {limit} 段，无法打开。”
+- `r_nonfinite_coordinate`（`axis`）建议提示“{axis} 轴上有无法还原位置的坐标。”包括对数轴上的零。ggplot2 把无穷坐标压到面板边界，不能将当时的边界当作数据值。普通缺失值仍按几何规则处理。
 - `r_trace_style_unsupported` 是单项修改的写回说明，建议提示“暂时无法将这项线条或散点修改写回 R 脚本。”其他项分别判断。
+- `r_colour_unrecognised` 和 `r_width_unrecognised` 用于无法写回的颜色、尺寸或数值，建议分别提示“无法写回这个颜色。”和“无法写回这个尺寸或数值。”
+- `r_gradient_fill`（SVG 检查可带 `what`）建议提示“目前无法还原渐变或图案填充。”
+- `r_translucent_colour`（SVG 检查可带 `what`）建议提示“目前无法还原这种透明度组合。”例如同一个点的边和填充使用不同的非零透明度。
+- `r_multiple_legends` 建议提示“目前只能还原一个离散图例。”
+- `r_legend_colours_repeated`、`r_legend_subset` 和 `r_legend_unrecognised` 建议分别提示“不同图例项的样式无法区分。”“图例只包含部分分组。”和“无法确定图例项对应的数据系列。”
 - `r_data_write_unsupported`（无参数）建议提示“无法把数据改动写回 R 脚本。”经[复核确认](https://github.com/Tavotto/Tavotto/pull/3763#issuecomment-8179905363)，R0b 修正了原来漏报横坐标改动的问题。旧文档也逐列核对，缺失和额外的列同样列入不可写记录，样式改动单独判断。
 - `r_bar_position` 建议提示“目前无法还原这种柱子排列方式。”
 - `r_stacked_bars` 建议提示“目前不能打开堆叠柱形图。”

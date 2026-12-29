@@ -192,7 +192,15 @@ line_readers <- function() {
     read = read_trace, guide = function(...) trace_guide(..., reserve = reserve), fields = trace_marks,
     scale = function(g) list(groups = g$groups, cap = g$cap, join = g$join),
     locate = function(layer, axes) {
-      for (d in c("x", "y")) layer$data[[d]] <- axis_values(layer$data[[d]], axes[[d]]$kind)
+      for (d in c("x", "y")) {
+        kind <- axes[[d]]$kind
+        values <- axis_values(layer$data[[d]], kind)
+        # CoordCartesian pins infinities to the panel edge. Substituting that
+        # edge as a data value would move the point when the range changes.
+        invalid <- is.infinite(values) | (kind == "log" & values <= 0)
+        need(!any(invalid, na.rm = TRUE), "r_nonfinite_coordinate", axis = d)
+        layer$data[[d]] <- values
+      }
       layer
     }
   )
