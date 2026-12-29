@@ -206,6 +206,8 @@ class ReadOptions(_Standalone):
     native_calendar: bool = True
     # 旧读法把凹口箱线的均值槽位排在所有箱体之后，画面上盖住中位线。
     native_mean_slots: bool = True
+    # 旧读法的柱框线不随图层缩放。
+    native_column_edge_scale: bool = True
     native_y_stack: bool = True
     native_spatial_view: bool = True
     native_spatial_titles: bool = True
@@ -288,6 +290,17 @@ def means_painted_last(source_svg):
     """归档来源里均值槽位在中位线槽位之后。只有凹口箱线的读法看这一项。"""
     mean, median = (source_svg.find(f'id="plot1_{part}"'.encode()) for part in ("mean", "median"))
     return 0 <= median < mean
+
+
+def scaled_column_edges(displayed, today):
+    """归档的柱框线宽与今天读出的一致；``today`` 打不开时按今天的读法。"""
+    if today is None:
+        return True
+    old, new = (
+        [s.get("style", {}).get("linewidth") for s in m["series"] if s["kind"] == "bar"]
+        for m in (displayed, today)
+    )
+    return old == new
 
 
 def drawing_options(displayed, today):

@@ -81,3 +81,34 @@ def test_only_an_archive_that_painted_the_mean_last_is_read_that_way():
     current = originchart.import_page(raw, ENGINE)[1]["model"]
     assert current["series"] == chart["model"]["series"]
     assert current["dataset"] == chart["model"]["dataset"]
+
+
+def _copy(client, panel, view):
+    return client.post(
+        "/api/assets/origin-copy", json={**panel, "chart_revision": view["chart_revision"]}
+    )
+
+
+def test_stacked_column_edges_follow_the_layer_scale(project, monkeypatch):
+    client, _ = project
+    raw = (FIXTURES / "gStackedCol.opju").read_bytes()
+
+    def widths(**options):
+        _, chart, *_ = originchart.import_page(raw, ENGINE, page="Graph2", **options)
+        return chart["model"]["series"][0]["style"]["linewidth"]
+
+    # 图层缩放 83%：坐标轴线 1.5 → 1.245，柱框 1.0 → 0.83。
+    assert widths() == 0.83
+    assert widths(native_column_edge_scale=False) == 1.0
+
+    producer = originchart.import_view
+    with monkeypatch.context() as former:
+        former.setattr(
+            originchart,
+            "import_view",
+            lambda *a, **kw: producer(*a, **{**kw, "native_column_edge_scale": False}),
+        )
+        older = _panel(client, "gStackedCol", "Graph2")
+    before = _view(client, older)
+    copied = _copy(client, older, before)
+    assert copied.status_code == 201, copied.get_json()

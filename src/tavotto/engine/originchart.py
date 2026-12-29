@@ -6119,6 +6119,7 @@ def _read_layer(
                     remember,
                     shared_outline=shared_outline,
                     controls_visibility=reader.native_column_bodies and column_top,
+                    edge_scale=column_text_scale if reader.native_column_edge_scale else 1,
                 )
                 x_source = x if stacks[0].get("x_mode") == "data" else None
                 remember(
