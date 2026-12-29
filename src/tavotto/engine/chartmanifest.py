@@ -359,6 +359,9 @@ def _apply_legend_follow_contract(
             elif isinstance(series_role, dict) and "series_style" in series_role:
                 series_role = series_role["series_style"]
                 model.styled_by_series.add(j)
+            elif isinstance(series_role, dict) and "overlay" in series_role:
+                model.overlays[j] = [ownership["series:" + sid] for sid in series_role["overlay"]]
+                series_role = "series:" + series_role["series"]
             elif isinstance(series_role, dict):
                 # One mapped collection owns the data marks; each legend entry
                 # uses one of its categorical values rather than the whole cloud.

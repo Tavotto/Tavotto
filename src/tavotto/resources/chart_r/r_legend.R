@@ -1,6 +1,6 @@
 # 一张图只量一次键尺寸。只接受各层声明过的映射。
 check_guides <- function(built, layers) {
-  mapped <- vapply(layers, function(layer) layer$guide$aesthetic, "")
+  mapped <- unlist(lapply(layers, function(layer) layer$guide$mapped %||% layer$guide$aesthetic))
   others <- setdiff(names(Filter(function(s) !is.null(s), list(colour = built$plot$scales$get_scales("colour"),
     alpha = built$plot$scales$get_scales("alpha"), linetype = built$plot$scales$get_scales("linetype"),
     linewidth = built$plot$scales$get_scales("linewidth")))), mapped)

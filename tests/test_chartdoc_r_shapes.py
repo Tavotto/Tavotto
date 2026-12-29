@@ -2,8 +2,10 @@
 
 import subprocess
 
+import pytest
+
 from tavotto.engine import pool
-from tavotto.rchart import axes, drawing, svg
+from tavotto.rchart import Refusal, axes, drawing, svg
 
 _PANEL = dict(x0=0, y0=0, x1=72, y1=72)
 _LINES = """
@@ -125,3 +127,79 @@ def test_empty_rectangle_is_still_claimed_but_only_a_closed_path_paints_a_stroke
         assert drawing.painted(path, 80)
         assert drawing.display(rectangle) == []
         assert drawing._compare(drawing.display(rectangle), drawing.display(path))
+
+
+def test_zero_opacity_retains_the_mark_and_removes_its_ink():
+    original = _source(
+        '<circle cx="22" cy="18" r="3" style="stroke: #903220; fill: #34712A; '
+        'fill-opacity: 0; stroke-opacity: 0;"/>'
+        '<polyline points="16,8 28,8" style="stroke: #903220; stroke-opacity: 0;"/>'
+    )
+    marks = svg.primitives(original, 80, _PANEL, None, [svg.circle, svg.polyline], (), None)
+    assert [m.style for m in marks] == [("NONE", None), ("NONE",)]
+    assert drawing.segments(original, 80) == []
+    assert drawing.painted(original, 80) == []
+    assert drawing.display(original) == []
+    assert drawing.display(original.replace("stroke-opacity: 0", "stroke-opacity: 0.1"))
+
+
+def test_a_bevel_join_is_an_editable_data_style_and_checked_in_the_picture():
+    trace = '<polyline points="3,3 4,9 16,10" style="stroke-linejoin: bevel;"/>'
+    original = _source(trace)
+    assert svg._unread(original, data_shapes={"polyline"}) is None
+    rounded = _source(trace.replace("bevel", "round"))
+    assert drawing._compare(drawing.display(original), drawing.display(rounded))
+    odd = _source(trace.replace("bevel", "arcs"))
+    assert svg._unread(odd, data_shapes={"polyline"})[0] == "r_line_style"
+
+
+def test_separate_translucent_strokes_have_two_coats_where_they_cross():
+    style = "fill: none; stroke: #147B9A; stroke-opacity: 0.5; stroke-width: 4"
+    for first, second in (
+        ("M 1,3 L 5,3", "M 3,1 L 3,5"),
+        ("M 1,3 L 5,4", "M 1,3 L 5,4"),
+    ):
+        separate = _source("".join(f'<path d="{d}" style="{style}"/>' for d in (first, second)))
+        joined = _source(f'<path d="{first} {second}" style="{style}"/>')
+        a, b = drawing.display(separate), drawing.display(joined)
+        assert drawing._compare(a, b) == [dict(code="stroke_groups")]
+        assert drawing._compare(b, a) == [dict(code="stroke_groups")]
+        assert not drawing._compare(a, a) and not drawing._compare(b, b)
+        assert not drawing._compare(
+            drawing.display(separate.replace("0.5", "1")),
+            drawing.display(joined.replace("0.5", "1")),
+        )
+    apart = "M 10,12 L 15,12"
+    a = _source(f'<path d="M 1,1 L 5,1" style="{style}"/><path d="{apart}" style="{style}"/>')
+    b = _source(f'<path d="M 1,1 L 5,1 {apart}" style="{style}"/>')
+    assert not drawing._compare(drawing.display(a), drawing.display(b))
+
+
+def test_corner_labels_with_the_same_text_belong_to_their_own_axis_once():
+    facts = dict(
+        cells=dict(
+            axis_x=dict(x0=10, x1=50, y0=30, y1=40),
+            axis_y=dict(x0=0, x1=10, y0=0, y1=30),
+        ),
+        axes={d: dict(kind="linear", labels=["4", "6"], title="") for d in "xy"},
+        text={f"tick_{d}": dict(size=8) for d in "xy"},
+    )
+    x4 = dict(text="4", x=9.7, y=37.5, angle=0, align="center")
+    y4 = dict(text="4", x=6, y=31.5, angle=0, align="right")
+    x6, y6 = dict(x4, text="6", x=40), dict(y4, text="6", y=5)
+
+    def targets(*labels):
+        return axes.targets(facts, dict(texts=labels), [], None)[0]
+
+    assert targets(x4, y4, y6, x6) == dict(tick_x=[x4, x6], tick_y=[y4, y6])
+    assert targets(y4, y6, x6, x4) == targets(x4, y4, y6, x6)
+    for corner in (
+        [x4, y4, y4],  # surplus
+        [x4],  # missing
+        [x4, dict(y4, text="5")],  # wrong text
+        [dict(x4, x=6), y4],  # aligned with both
+        [y4, dict(x4, x=6)],
+    ):
+        with pytest.raises(Refusal) as exc:
+            targets(*corner, x6, y6)
+        assert exc.value.reason_code == "r_tick_text_rearranged"
