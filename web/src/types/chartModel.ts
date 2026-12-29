@@ -503,7 +503,8 @@ interface ChartChord {
 
 export interface ChartSeries {
   orientation?: 'horizontal'
-  /** 每行一个区间，center 是位置，low、high 是两端，cap 为数据单位的端帽全宽。 */
+  /** 每行一个区间。center 仅指主线所在位置，不代表均值。low、high 是两端，
+   * cap 为数据单位的端帽全宽。竖向 x、y 分别复用 center、high 两列，横向互换。 */
   interval?: { center: string; low: string; high: string; cap?: string }
   bar_gradient?: string[]
   /** 替换线型的段长与端帽。 */

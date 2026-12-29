@@ -209,7 +209,8 @@ SERIES_KEYS = (
     "baseline_column",
     "radial_bars",
     "grouped_intervals",
-    # 每个区间一行。center 为区间线所在位置，low、high 为两端，cap 是数据单位的端帽全宽。
+    # 每个区间一行。center 仅指主线所在位置，不代表均值。low、high 为两端，
+    # cap 是数据单位的端帽全宽。竖向 x、y 分别复用 center、high 两列，横向互换。
     "interval",
     # dash_stroke：替换线型的段长与端帽。chord：弦图设置，x、y 是每条连接两端的类别。y_offset：整
     # 条线上移（数据单位，仅线，不用于 y_stack 轴）。yerr：非负误差列（y 单位，逐行对齐）。grid：
