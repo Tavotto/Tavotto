@@ -132,7 +132,11 @@ def test_a_very_long_message_is_cut_after_it_is_cleaned():
     assert "Users" not in out and "Zhang" not in out
 
 
-@pytest.mark.parametrize("raw", ["'" * 60000, "a/" * 30000, "C:\\" * 20000, "a." * 30000])
+@pytest.mark.parametrize(
+    "raw",
+    ["'" * 60000, "a/" * 30000, "C:\\" * 20000, "a." * 30000],
+    ids=["quotes", "slashes", "drive", "dots"],  # 不给就拿整串当用例 id，Windows 上超长
+)
 def test_cleaning_stays_fast_on_hostile_text(raw):
     import time
 
