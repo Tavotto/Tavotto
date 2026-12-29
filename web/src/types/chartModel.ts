@@ -1680,7 +1680,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if ('box_fit' in item && !oneOf(contract.TEXT_BOX_FIT_VALUES, item.box_fit)) return invalid()
       if ('box_margins' in item) {
         const margins: unknown = item.box_margins
-        const [low, high] = contract.TEXT_BOX_MARGIN_RANGE_VALUES
+        const [low, high] = contract.TEXT_BOX_MARGIN_BOUNDS
         if (!('box_fit' in item) || !Array.isArray(margins) || margins.length !== 4
             || !margins.every(m => isFiniteNumber(m) && m >= low && m <= high)) return invalid()
       }

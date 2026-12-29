@@ -10,7 +10,7 @@ import re
 import struct
 
 from . import opju, origintext
-from .chartfields import TEXT_BOX_MARGIN_RANGE_VALUES
+from .chartfields import TEXT_BOX_MARGIN_BOUNDS
 from .opju import OriginFormatError
 from .patchspec import make_patch
 
@@ -80,7 +80,7 @@ def unequal_margins(style):
     if len(style) < MARGINS + 8:
         return None
     margins = [m / 1000 for m in struct.unpack_from("<4H", style, MARGINS)]
-    low, high = TEXT_BOX_MARGIN_RANGE_VALUES
+    low, high = TEXT_BOX_MARGIN_BOUNDS
     if len(set(margins)) == 1 or not all(low <= m <= high for m in margins):
         return None
     return margins

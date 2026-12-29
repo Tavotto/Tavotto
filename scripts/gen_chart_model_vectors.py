@@ -70,6 +70,7 @@ def typescript_contract() -> str:
         "STORED_BOX_SUMMARY_SIZES": chartfields.STORED_BOX_SUMMARY_SIZES,
         "BOX_CALCULATION": chartfields.BOX_CALCULATION,
         "PAGE_TABLE_FORMAT": chartfields.PAGE_TABLE_FORMAT,
+        "TEXT_BOX_MARGIN_BOUNDS": chartfields.TEXT_BOX_MARGIN_BOUNDS,
     }
     for name, keys in vars(chartfields).items():
         if not name.endswith(("_KEYS", "_VALUES")):

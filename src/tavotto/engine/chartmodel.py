@@ -3637,7 +3637,7 @@ def _validate_texts(model, axes_by_id):
             raise ChartModelError("chart_model_invalid", "unknown page text box fit")
         if "box_margins" in item:
             margins = item["box_margins"]
-            low, high = chartfields.TEXT_BOX_MARGIN_RANGE_VALUES
+            low, high = chartfields.TEXT_BOX_MARGIN_BOUNDS
             if (
                 "box_fit" not in item
                 or not isinstance(margins, list)
