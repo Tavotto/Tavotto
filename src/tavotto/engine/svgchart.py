@@ -2483,6 +2483,8 @@ def _scaffold_fragment(
                 chartconnections.apply_dash_stroke(
                     artists[0], stroke, unit=stroke.get("unit_pt", 0) / render_scale, curve=True
                 )
+            if "interval" in sr:
+                chartconnections.separate_strokes(artists[0])
             data_transform = ax.transData
             if offset := displacements[sr["id"]]:
                 from matplotlib.transforms import Affine2D
