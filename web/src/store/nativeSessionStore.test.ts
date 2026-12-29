@@ -1146,6 +1146,22 @@ describe('R 会话找不到数据（ADR 0259）', () => {
     expect(useEnvStore.getState().missingInput).toBeNull()
   })
 
+  it.each(['事件带失败先到', '回包先到', '两边都带着失败'])('%s：连原来那次一共只启动两次', async (order) => {
+    const failed = () => r('a', 'ended', 5, { missing_input: offer({ linked: true }) })
+    const running = () => r('a', 'running_script', 1)
+    vi.mocked(startNativeGgplot)
+      .mockImplementationOnce(async () => {
+        if (order === '事件带失败先到') store().applyEvent(failed())
+        if (order === '两边都带着失败') store().applyEvent(running())
+        return { session: order === '两边都带着失败' ? failed() : running() }
+      })
+      .mockImplementation(async () => ({ session: r('b', 'running_script', 1) }))
+    await store().startGgplot(launch)
+    if (order === '回包先到') store().applyEvent(failed())
+    await new Promise((done) => setTimeout(done, 0))
+    expect(startNativeGgplot).toHaveBeenCalledTimes(2)
+  })
+
   it('给一个脚本指认数据，不会把另一个失败的脚本也跑一遍', async () => {
     const other = { ...launch, script: 'other.R' }
     vi.mocked(startNativeGgplot)

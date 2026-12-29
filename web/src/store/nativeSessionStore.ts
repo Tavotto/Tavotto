@@ -88,6 +88,8 @@ const sessionProjects = new Map<string, string | null>()
 /** 已知位置接得上时自动再跑的次数，按脚本记；脚本每次都真的执行一遍，不能一直跑下去 */
 const autoReruns = new Map<string, number>()
 const MAX_AUTO_RERUNS = 5
+/** 自动恢复过的会话：事件与启动响应两条路都会走到，一次失败只许接一次 */
+const autoRecovered = new Set<string>()
 /** 指认弹窗正在替哪次运行问 */
 let askedFor: { offer: MissingInputOffer; sessionId: string } | null = null
 const nativeExecutionKey = (sessionId: string, executionId: string) => JSON.stringify([sessionId, executionId])
@@ -665,6 +667,10 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     const launch = get().ggplotLaunches[sessionId]
     // 没有启动参数就接不上重跑：等 `startGgplot` 记下它再来
     if (!offer || !launch || !isNativeTerminal(session.state)) return
+    if (auto) {
+      if (autoRecovered.has(sessionId)) return
+      autoRecovered.add(sessionId)
+    }
     if (auto && offer.linked) {
       const reruns = autoReruns.get(launch.script) ?? 0
       if (reruns >= MAX_AUTO_RERUNS) return // 停在卡片上，由用户决定要不要再指认
@@ -690,6 +696,7 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     baselineExecutions.clear()
     sessionProjects.clear()
     autoReruns.clear()
+    autoRecovered.clear()
     askedFor = null
     set((s) => ({
       epoch: s.epoch + 1,

@@ -490,6 +490,41 @@ def test_named_files_come_along_even_if_the_script_changes_folder(places, folder
     assert stage(replica, work, source, "r", rules) == ["data/input.csv", "data/ref.csv"]
 
 
+@pytest.mark.parametrize("miss", ["out/input.csv", "out/data/input.csv"])
+def test_optional_files_are_found_where_the_script_moved_to(places, miss):
+    """换目录之后才按条件读的：放少了脚本照样跑完，图是缺的。"""
+    project, _, _, kept = places
+    (kept.parent / "ref.xlsx").write_text("r", encoding="utf-8")
+    name = miss.removeprefix("out/")
+    (kept.parent / "data").mkdir()
+    for folder in (kept.parent, kept.parent / "data"):
+        (folder / "input.csv").write_text("x", encoding="utf-8")
+    source = (
+        f'setwd("out")\nread.csv("{name}")\nif (file.exists("ref.xlsx")) read_excel("ref.xlsx")'
+    )
+    rules = [{"kind": "prefix", "from": "out", "to": str(kept.parent)}]
+    got = missingdata.needed(project, project / "plots", source, "r", rules, [miss])
+    assert sorted(p.rel for p in got) == sorted([f"plots/{miss}", "plots/out/ref.xlsx"])
+
+
+@pytest.mark.parametrize(
+    "language, source",
+    [
+        ("r", 'setwd("out")\nif (file.exists("ref.xlsx")) read_excel("ref.xlsx")'),
+        ("r", 'd <- "out"\nsetwd(d)\nif (file.exists("ref.xlsx")) read_excel("ref.xlsx")'),
+        ("python", 'os.chdir("out")\nif os.path.isfile("ref.xlsx"): load("ref.xlsx")'),
+        ("matlab", "cd('out')\nif isfile('ref.xlsx'), readtable('ref.xlsx'), end"),
+    ],
+)
+def test_a_folder_the_script_names_is_searched_without_a_miss_there(places, language, source):
+    project, _, _, kept = places
+    (project / "plots" / "out").mkdir()
+    (kept.parent / "ref.xlsx").write_text("r", encoding="utf-8")
+    rules = [{"kind": "prefix", "from": "out", "to": str(kept.parent)}]
+    got = missingdata.needed(project, project / "plots", source, language, rules)
+    assert [p.rel for p in got] == ["plots/out/ref.xlsx"]
+
+
 def test_a_name_that_belongs_to_another_folder_is_not_added_here(places):
     _, replica, work, kept = places
     (kept.parent / "b.csv").write_text("b", encoding="utf-8")

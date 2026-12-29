@@ -299,7 +299,7 @@ def needed(
     """开跑之前：脚本要的、项目里没有的、改指表又接得上的，都是哪些。说不全就一个都不给，抛 `OverflowError`。
 
     `misses` 是以前失败时认出来的：路径是拼出来的、或脚本换过目录之后才要的，源码里查不到。
-    源码里写着的一律从运行目录算：改指表说的是「这个文件夹在那边」，多放一份脚本点名的文件，好过悄悄少一份。"""
+    源码里写着的从运行目录算，也从脚本可能换过去的文件夹算：改指表说的是「这个文件夹在那边」，多放一份脚本点名的文件，好过悄悄少一份。"""
     if not rules:
         return ()
     texts, misses = _texts(source, language), list(misses)
@@ -308,7 +308,17 @@ def needed(
     if _may_leave(source, language, home):
         return ()
     found: dict[str, Provided] = {}
-    queue = list(dict.fromkeys([*misses, *(t.value for t in texts if not t.written)]))
+    named = [t.value for t in texts if not t.written]
+    # 脚本可能换过目录再读：缺过的那几处上面的文件夹，和它写明的、项目里确实有的文件夹，点名的文件都找一遍
+    folders = dict.fromkeys(
+        "/".join(parts[:n]) for m in misses if (parts := _parts(m)) for n in range(1, len(parts))
+    )
+    for value in named:
+        rel = _join(home, value) if _relative(value) else None
+        if rel and os.path.isdir(os.path.join(top, rel)):
+            folders[value] = None
+    moved = [f"{folder}/{value}" for folder in folders for value in named if _relative(value)]
+    queue = list(dict.fromkeys([*misses, *named, *moved]))
     for name in queue:  # 边走边添同一个文件夹里的
         rel = _join(home, name) if _relative(name) else None
         target = figcapture.remap_target(rules, name) if rel else None
