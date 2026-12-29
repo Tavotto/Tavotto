@@ -1,0 +1,32 @@
+"""Shared units, refusals and literals for the R chart-document adapter."""
+
+from __future__ import annotations
+
+import json
+
+TOLERANCE_PT = 0.5
+
+
+class Refusal(ValueError):
+    """The figure or the edit cannot be expressed: a stable code and its parameters.
+
+    The words the user reads are chosen from the code by whoever shows them.
+    """
+
+    def __init__(self, reason_code: str, **params):
+        super().__init__(reason_code, params)
+        self.reason_code, self.params = reason_code, params
+
+
+def _need(condition, reason_code, **params):
+    if not condition:
+        raise Refusal(reason_code, **params)
+
+
+def _diff(reason_code: str, **params) -> dict:
+    """One way the redrawn picture differs from R's."""
+    return dict(code=reason_code, **params)
+
+
+def _literal(value) -> str:
+    return "NULL" if value is None else json.dumps(value, ensure_ascii=False)
