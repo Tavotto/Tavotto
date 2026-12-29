@@ -280,6 +280,19 @@ def independent_scatter_group(curves):
     )
 
 
+def _short_table(style):
+    """Whether the group has 10.4's own two or three word increment table.
+
+    A re-saved 23-list group also carries 31 lists, but keeps its long table.
+    """
+    at = 16
+    for _ in range(31):
+        _, at = _block(style, at)
+    _, at = _block(style, at)  # selectors
+    increments, _ = _block(style, at + 4)  # skip the native group flags
+    return len(increments) in (8, 12)
+
+
 def _short_scatter_group(raw, curves):
     """A 10.4 scatter group: every point set draws its head's symbol (black if automatic).
 
@@ -298,6 +311,9 @@ def _short_scatter_group(raw, curves):
     lists = _style_lists(raw, {uid}, streaming=True)
     style = lists[uid][1]
     if (_word(style, 4), _word(style, 12)) != (0x10004, 31):
+        return {}
+    if not _short_table(style):
+        opju.note_resaved_layout("long group table")
         return {}
     _sequential_slots(raw, curves, ((0,),), line_styles=lists)
     shape = opju.MARKERS.get(head[23])
@@ -473,6 +489,10 @@ def _selector_tail(size):
     return struct.pack("<5I", 0, 12 + size, 1, 2, size) + bytes(size)
 
 
+# What a re-save appends after a group block that had no trailer (version 0x10001).
+_RESAVE_TRAILER = struct.pack("<3I", 0, 4, 0)
+
+
 def _resaved_trailer(style, at):
     """Whether the block after the increment tables ends with a version 4 trailer."""
     _, at = _block(style, at + 4)  # increments
@@ -480,7 +500,7 @@ def _resaved_trailer(style, at):
     name, tail = _block(style, at)
     # The name is the group's own subgrouping text, such as "<auto>" or a size.
     return bytes(name[-1:]) == b"\0" and style[tail:] in (
-        struct.pack("<3I", 0, 4, 0),
+        _RESAVE_TRAILER,
         _selector_tail(0),
         _selector_tail(5),
         _selector_tail(8),
@@ -582,6 +602,7 @@ def _group_slots_with_mode(
         (version, count) == (0x10004, 31)
         and _word(style, at + 4) in (8, 12)
         and style[-len(_selector_tail(8)) :] == _selector_tail(8)
+        and active in ((0,), (0, 1))
     )
     # Origin 2027 re-saving an older project, against the 23-list form:
     #   +4   version 0x10004, +12 list count 31: lists 23..30 are appended
@@ -595,6 +616,15 @@ def _group_slots_with_mode(
         and _resaved_trailer(style, at)
         and all(i < 23 for i in active)
     )
+    # A block that ended with no trailer may now end with the appended one.
+    resaved_end = (b"", _RESAVE_TRAILER) if upgraded else (b"",)
+
+    def ends_with(at, expected):
+        tail = bytes(style[at:])
+        if upgraded and tail == expected + _RESAVE_TRAILER:
+            opju.note_resaved_layout("group block trailer")
+        return tail in [expected + extra for extra in resaved_end]
+
     if short:
         group_flags = 5
     elif upgraded:
@@ -622,8 +652,7 @@ def _group_slots_with_mode(
         # lists are never selected here, so their contents are not read.
         name, tail = _block(style, at)
         if (
-            active not in ((0,), (0, 1))
-            or outlined
+            outlined
             or waterfall
             or binned_fill
             or group_fill
@@ -729,7 +758,7 @@ def _group_slots_with_mode(
     elif (
         not short
         and (outlined or (column_group and active != (1,)))
-        and bytes(style[at:]) != b"\x01\0\0\0\0"
+        and not ends_with(at, b"\x01\0\0\0\0")
     ):
         raise OriginFormatError("Unsupported indexed column subgroup settings")
     if column_group and active == (1,) and not short:
@@ -750,7 +779,7 @@ def _group_slots_with_mode(
         single_stack = False
     if active == (18,) and len(subgroups) == 14 * 4 and len(increments) == 19 * 4:
         # Histogram palettes append fill properties to an older subgroup table.
-        if any(subgroups) or bytes(style[at:]) != bytes.fromhex("01000000 00"):
+        if any(subgroups) or not ends_with(at, bytes.fromhex("01000000 00")):
             raise OriginFormatError("Unsupported histogram palette grouping")
         subgroups = bytes(len(increments))
     if waterfall:
@@ -765,7 +794,7 @@ def _group_slots_with_mode(
             any(increments)
             or subgroups
             or name != b"<auto>\0"
-            or (not waterfall and tail != len(style))
+            or (not waterfall and not ends_with(tail, b""))
         ):
             raise OriginFormatError("Unresolved shared Origin group settings")
         return {}, flags
@@ -779,7 +808,7 @@ def _group_slots_with_mode(
         )
     ):
         raise OriginFormatError("Origin group requires non-sequential style increments")
-    if binned_fill and bytes(style[at:]) != b"\x07\0\0\0<auto>\0":
+    if binned_fill and not ends_with(at, b"\x07\0\0\0<auto>\0"):
         raise OriginFormatError("Unsupported binned fill palette")
     fields = {}
     head = curves[0][0]
@@ -883,6 +912,11 @@ def _group_slots_with_mode(
     return fields, flags
 
 
+def _note_group_fill(body, child):
+    if child is not None and opju.plot_style_version(body, child[0]) == 0x7C:
+        opju.note_resaved_layout("group fill settings")
+
+
 def linked_bands(raw, curves, locations, stop, *, stacked=False):
     """Resolve the fill target and increment lists owned by each filled-line group."""
     targets = {}
@@ -901,7 +935,8 @@ def linked_bands(raw, curves, locations, stop, *, stacked=False):
                 if not r[28]:
                     continue
                 _, body = opju.plot_settings(raw, locations[j][1], locations[j + 1][0])
-                child = opju.settings_child(body, len(body), 0x68)
+                child = opju.plot_settings_child(body, len(body), 0x68)
+                _note_group_fill(body, child)
                 if (
                     r[76] != 200
                     or r[28] != 2
@@ -927,7 +962,8 @@ def linked_bands(raw, curves, locations, stop, *, stacked=False):
                 raise OriginFormatError("Unsupported stacked fill group")
             stack_leader = opju.plot_settings(raw, locations[head][1], locations[head + 1][0])
             _, packet = stack_leader
-            child = opju.settings_child(packet, len(packet), 0x54)
+            child = opju.plot_settings_child(packet, len(packet), 0x54)
+            _note_group_fill(packet, child)
             if child is None or _word(packet, child[0] + 235):
                 raise OriginFormatError("Unsupported stacked fill destination")
             for i in range(len(members) - 1):
@@ -940,7 +976,8 @@ def linked_bands(raw, curves, locations, stop, *, stacked=False):
             raise OriginFormatError("Unsupported native fill group")
         limit = locations[head + 1][0] if head + 1 < len(curves) else stop
         _, body = opju.plot_settings(raw, locations[head][1], limit)
-        child = opju.settings_child(body, len(body), 0x74)
+        child = opju.plot_settings_child(body, len(body), 0x74)
+        _note_group_fill(body, child)
         if child is None:
             raise OriginFormatError("Unknown native group fill target settings")
         distance = _word(body, child[0] + 235)

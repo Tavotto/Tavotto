@@ -26,6 +26,7 @@ class ReferenceLine:
     record_count: int
     pen: dict
     style: dict
+    upgraded: bool = False  # read from the record version a re-save writes
 
     def edited_record(self, body, edits):
         first, start, end = self.record
@@ -42,6 +43,11 @@ def read(body, group, dimension, linestyles):
     """Resolve one whole-layer mean only when the record explicitly supplies its formula."""
     expression = f"Mean(plotdata(*, {dimension.upper()}))".encode("ascii")
     found = _one_formula(body, group, expression, b"\x0a\x04", linestyles)
+    if found is None:
+        # Origin 2027 upgrades the record without changing its fields.
+        found = _one_formula(body, group, expression, b"\x0d\x04", linestyles)
+        if found and found[1]:
+            found[1].upgraded = True
     return found[1] if found else None
 
 

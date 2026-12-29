@@ -45,7 +45,12 @@ def _saved_statistics(result):
         part, at = originboxstorage.section(result.stats, at)
         parts.append(part)
     description, _, values, levels, bounds = parts
-    if len(description) != 72 or len(bounds) < 72 or len(values) != len(levels) or len(values) % 8:
+    if (
+        not originboxstorage.is_description(description)
+        or len(bounds) < 72
+        or len(values) != len(levels)
+        or len(values) % 8
+    ):
         raise OriginFormatError("Incomplete I-shaped box statistics")
     ranks = {
         p: v

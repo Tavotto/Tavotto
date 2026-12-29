@@ -174,10 +174,16 @@ def scatter(raw, start, stop, ids, record):
     slot, count = color_list(members, 18, "Unresolved scatter colour list")
     # The Centroid tab stores its own bounded style object. A sibling template
     # with identical observations and palette selects ellipses instead of rays.
-    tag = bytes.fromhex("95111111 03000100")
+    # Origin 2027 writes version 4: the same 88 bytes, then more settings.
+    tags = [bytes.fromhex("95111111" + v + "0100") for v in ("0300", "0400")]
+    found = [tag for tag in tags if tag in body]
+    tag = found[0] if found else tags[0]
+    if tag == tags[1]:
+        opju.note_resaved_layout("scatter centroid")
     at = body.find(tag)
     if (
         at < 4
+        or len(found) != 1
         or body.find(tag, at + 1) >= 0
         or struct.unpack_from("<I", body, at - 4)[0] < 100
         or at + struct.unpack_from("<I", body, at - 4)[0] > len(body)

@@ -1212,7 +1212,11 @@ def read_colorbar(
     if edges := originscaleaxis.read(
         settings, layer_scale=layer_scale or 1, older=layer_scale is not None
     ):
-        if all(edge.version == b"\x0b\x04" for edge in edges.values()):
+        if all(e.version == b"\x0b\x04" for e in edges.values()) or any(
+            e.older_decimals() for e in edges.values()
+        ):
+            if any(e.version != b"\x0b\x04" for e in edges.values()):
+                opju.note_resaved_layout("colour scale edge")
             # This scale measures the strip and gap using ascent + descent.
             # The later axis format adds internal leading to the cell.
             style = scale["colorbar_style"]

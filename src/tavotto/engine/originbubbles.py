@@ -176,9 +176,12 @@ def radial(raw, headers, stop, record_end, ids, header, rect, use, first, last, 
         or header[23:27] != bytes.fromhex("02016500")
         or header[302:306] != bytes.fromhex("64000000")
         or header[310:313] != bytes.fromhex("ff0000")
-        or opju.uint16(header, 314) != 732
+        # 219 is what Origin 2027 writes back for the same bubbles.
+        or opju.uint16(header, 314) not in (732, 219)
     ):
         raise opju.OriginFormatError("Unresolved categorical bubble appearance")
+    if opju.uint16(header, 314) == 219:
+        opju.note_resaved_layout("bubble appearance")
     frame, body, slots = point_lists(bindings.packet, version)
     at, count = color_list(slots, 19, "Invalid categorical bubble palette")
     factor = struct.unpack_from("<f", header, 86)[0]

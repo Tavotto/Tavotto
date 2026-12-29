@@ -13,14 +13,15 @@ def _axis_packets(
     spans=None,
     *,
     near_offsets=None,
+    value_offsets=None,
     root_options=((), b""),
     version=b"\x0d\x04",
     side_counts=(2, 2),
 ):
-    pos = 0
+    pos = values_at = 0
 
     def packet():
-        nonlocal pos
+        nonlocal pos, values_at
         length, begin = opju.varint(body, pos)
         end = begin + length
         if end >= len(body) or body[end]:
@@ -28,13 +29,19 @@ def _axis_packets(
         pos = end + 1
         data = body[begin:end]
         if not data:
+            values_at = end
             return (), b""
-        if len(data) < 3 or data[:2] != version or 3 + data[2] > len(data):
+        if len(data) < 3 or data[:2] not in (version, b"\x0d\x04") or 3 + data[2] > len(data):
             raise opju.OriginFormatError("Unsupported polar axis property version")
         flags = opju.property_mask(data)
         if flags is None:
             raise opju.OriginFormatError("Invalid polar property mask")
-        return opju.property_bits(flags), data[3 + data[2] :]
+        values_at = begin + 3 + data[2]
+        bits, values = opju.property_bits(flags), data[3 + data[2] :]
+        if data[:2] != version:  # An older record that Origin 2027 wrote again.
+            opju.note_resaved_layout("polar axis version")
+            return opju.without_resaved_property(bits, values)
+        return bits, values
 
     def expect(value):
         nonlocal pos
@@ -50,13 +57,15 @@ def _axis_packets(
     for count in side_counts:
         length_at = pos
         axis = packet()
+        if value_offsets is not None:
+            value_offsets.append(values_at)
         if spans is not None:
             _, start = opju.varint(body, length_at)
             spans.append((length_at, start, pos - 1))
         expect(count)
         near = packet()
         if near_offsets is not None:
-            near_offsets.append(pos - 1 - len(near[1]))
+            near_offsets.append(values_at)
         axes.append((axis, near, packet() if count == 2 else None))
         expect(0)
     if body[pos:] != b"\0":
@@ -668,8 +677,8 @@ def radar_projection(raw, start, stop, layer, spoke_column, layout=None, *, refe
     obj = opju.layer_axis_object(raw, start, stop, b"\x19_polar_object\x05\x01")
     if obj is None:
         raise opju.OriginFormatError("Missing radar axis properties")
-    spans = []
-    angular, radial = _axis_packets(obj[-1], spans)
+    spans, value_offsets = [], []
+    angular, radial = _axis_packets(obj[-1], spans, value_offsets=value_offsets)
     x0, x1, xstep = struct.unpack_from("<3d", layer, 15)
     lo, hi, rstep = struct.unpack_from("<3d", layer, 58)
     left, top, right, bottom = opju.layer_bounds(layer)
@@ -711,7 +720,7 @@ def radar_projection(raw, start, stop, layer, spoke_column, layout=None, *, refe
         references["x"] = originreference.dormant_bounds(values, pos + size, opju.LINESTYLES)
         references["y"] = originreference.dormant_bounds(radial[0][1], 0, opju.LINESTYLES)
     if layout is not None:
-        offset = spans[0][2] - len(values)
+        offset = value_offsets[0]
         owner = SpokeExtent(
             opju.record_frame(raw, start),
             obj[:4],
@@ -1035,10 +1044,14 @@ def circular_bars(raw, start, stop, layer, plots, ids, records, fields, layout):
     originplotlabel.circular_mode(labels, 8)
     annotations = []
     for record, outside in ((bar, True), (label, False)):
-        if record[372] & ~16 != (3 if outside else 8) or record[130:134] != bytes.fromhex(
-            "01000000"
+        # Origin 2027 stores 3 in byte 132 of the same bar labels.
+        if record[372] & ~16 != (3 if outside else 8) or record[130:134] not in (
+            b"\x01\x00\x00\x00",
+            b"\x01\x00\x03\x00",
         ):
             raise opju.OriginFormatError("Unsupported circular bar label source")
+        if record[132] == 3:
+            opju.note_resaved_layout("circular bar labels")
         style, family = originplotlabel.row_label_style(record)
         size = style["fontsize"]
         ink = "#000000" if record[134:138] == opju.AUTO_COLOR else opju.color(record, 134)

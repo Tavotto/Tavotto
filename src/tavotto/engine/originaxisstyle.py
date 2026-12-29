@@ -1237,7 +1237,7 @@ def _compact_edge(version, mask, bits, values, start, end):
         if controls not in ({120}, {91, 120, 176}):
             return None
     # Origin 2027 re-saves an older short edge as version 13 without the extra group.
-    elif controls not in ({120}, {120, 165}, {91, 120, 165, 176}):
+    elif controls not in ({120}, {120, 165}, {91, 120, 176}, {91, 120, 165, 176}):
         return None
     # Without the extra group, version 13 is a re-saved older edge only when
     # nothing follows these controls; a longer record is read in full below.
@@ -1263,7 +1263,7 @@ def _compact_edge(version, mask, bits, values, start, end):
         level: (bit, 0, len(scalars.get(bit, b"")))
         for level, bit in (("major", 171), ("minor", 172))
     }
-    if version == b"\x0d\x04" and controls == {120}:
+    if version == b"\x0d\x04" and controls in ({120}, {91, 120, 176}):
         opju.note_resaved_layout("short axis record")
     return Edge(
         start,

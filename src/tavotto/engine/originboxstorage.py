@@ -20,6 +20,14 @@ def section(buf, pos):
     return buf[pos + 4 : end], end
 
 
+def is_description(buf):
+    """One box's descriptive statistics. Origin 2027 appends a zero double."""
+    if len(buf) == 80 and not any(buf[72:]):
+        opju.note_resaved_layout("box statistics")
+        return True
+    return len(buf) == 72
+
+
 def _framed(data):
     return struct.pack("<I", len(data)) + data
 
@@ -148,7 +156,11 @@ class Results:
         _, pos = section(self.stats, pos)
         values, pos = section(self.stats, pos)
         levels, _ = section(self.stats, pos)
-        if len(description) != 72 or not len(values) == len(levels) == 88 or len(observations) < 2:
+        if (
+            not is_description(description)
+            or not len(values) == len(levels) == 88
+            or len(observations) < 2
+        ):
             return False
         count, low, high, total = struct.unpack_from("<Q3d", description)
         ordered = sorted(observations)
@@ -172,7 +184,7 @@ class Results:
             parts.append(buf)
         description, _, values, percentiles, bounds = parts
         if (
-            len(description) != 72
+            not is_description(description)
             or len(bounds) != 104
             or len(values) != len(percentiles)
             or len(values) % 8
@@ -225,7 +237,8 @@ class Results:
         outer = [q3 + 2 * factor * (q3 - q1), q1 - 2 * factor * (q3 - q1)]
         if not all(map(math.isfinite, desc + ranges + outer + quantiles)):
             raise OriginFormatError("Non-finite box statistics")
-        head = bytes(self.stats[:8]) + _framed(struct.pack("<Q8d", len(ordered), *desc))
+        summary = struct.pack("<Q8d", len(ordered), *desc) + bytes(description[72:])
+        head = bytes(self.stats[:8]) + _framed(summary)
         extrema = (
             struct.pack("<2d", ordered[0], ordered[-1])
             if whisker_range == "density_only"

@@ -31,6 +31,9 @@ DRAWING_KEYS = ("default_fontfamily", "long_minus", "tick_label_arms")
 #: 名字在色条下方的图像图例：色条连同行框的高（em）。
 TALL_IMAGE_KEY_EM = 1.01
 
+#: 10.4 单组柱图例的色块高（em）。早先不看图例里的内距、一律按这一档。
+SHORT_COLUMN_KEY_EM = 0.95
+
 
 def drawn_like(chart, like):
     """按 ``like`` 那份归档的画法重读来源，否则重画结果对不上，旧图就写不回去了。"""
@@ -130,6 +133,7 @@ class _Standalone:
     native_unscaled_box: bool = True
     native_tall_image_key: bool = True
     native_plain_keys: bool = True
+    native_tall_column_key: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -146,6 +150,7 @@ class ReadOptions(_Standalone):
     native_column_widths: bool = True
     native_device_faces: bool = True
     native_title_share: bool = True
+    native_title_full_steps: bool = True
     native_row_positions: bool = True
     saved_column_pens: dict[str, tuple[bool, bool]] | None = None
     native_title_spacing: bool = True
@@ -277,6 +282,27 @@ def drawing_options(displayed, today):
     old = _archived_features(displayed)
     new = _archived_features(today) if today else dict.fromkeys(old, True)
     return {k: old[k] or not new[k] for k in old}
+
+
+def _title_offsets(model):
+    return {
+        (axis["id"], key): axis[key]["offset_pt"]
+        for axis in model["axes"]
+        for key in ("xlabel_tick_clearance", "left_ylabel_layout", "right_ylabel_layout")
+        if "offset_pt" in axis.get(key, {})
+    }
+
+
+def moved_titles(displayed, today):
+    """Titles that today's reading places elsewhere than the archived panel does."""
+    old, new = _title_offsets(displayed), _title_offsets(today)
+    return {k: old[k] for k in old.keys() & new.keys() if old[k] != new[k]}
+
+
+def whole_step_titles(moved, whole):
+    """Whether every such title sits where the reading by the counts alone puts it."""
+    offsets = _title_offsets(whole)
+    return bool(moved) and all(offsets.get(k) == v for k, v in moved.items())
 
 
 def annotation_options(model):
@@ -616,6 +642,11 @@ def archive_options(embedded, displayed):
         # 名字在色条下方的图像图例后来加高；旧面板存的是 0.9 em 那一档。
         native_tall_image_key=not any(
             math.isclose(leg.get("handle_height", 0), (0.9 - 0.35 * 0.7) / 0.65)
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # 带旧内距的单组柱图例后来读成与旧版本一样高；旧面板存的是矮的那一档。
+        native_tall_column_key=not any(
+            math.isclose(leg.get("handle_height", 0), (SHORT_COLUMN_KEY_EM - 0.35 * 0.7) / 0.65)
             for leg in embedded["binding"].get("legend", ())
         ),
         # Unscaled one-row boxes took their saved size later.

@@ -36,9 +36,11 @@ def add_layer(
         mean_frame, packet = opju.plot_settings(raw, locations[0][1], limit)
         # The group leader's counted symbol settings own every mean shape.
         tag = bytes.fromhex("8a000000 75111111 0c000100")
-        if packet.count(tag) != 1:
+        found = opju.component_symbols(packet, tag)
+        if found is None:
             raise opju.OriginFormatError("Unresolved raincloud mean symbol")
-        mean_offset = packet.index(tag) + 4 + 121
+        start, _, shift = found
+        mean_offset = start + 121 + shift
         if mean_offset >= len(packet) or packet[mean_offset] not in range(1, 6):
             raise opju.OriginFormatError("Unsupported raincloud mean symbol")
         mean_shape = opju.MARKERS[packet[mean_offset]]

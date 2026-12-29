@@ -6,6 +6,8 @@ from . import chartmodel, opju, originaxisstyle, originrowgroups, origintext
 
 _MAX_SEGMENTS = 256
 _ARROW_RECORD = bytes.fromhex("92111111 01000100")
+# Origin 2027 writes version 2: the same three words followed by a zero word.
+_ARROW_RECORD_104 = bytes.fromhex("92111111 02000100")
 
 
 def head_size(width, length):
@@ -124,6 +126,30 @@ def drops_to_next(header):
     return header[76] == 201 and header[28] == 1 and header[422] >> 4 == 3
 
 
+def _arrow_pair(settings):
+    """Offset of the second of the two framed arrow records, or None.
+
+    Each direction has its own record. The last two siblings are the horizontal
+    and vertical styles, even when the display axes are exchanged. They end the
+    settings, except that a re-save appends further records after them.
+    """
+    if (pos := len(settings) - 33) >= 36 and settings[pos : pos + 8] == _ARROW_RECORD:
+        tag, size, data = _ARROW_RECORD, 28, 12
+    else:
+        pos, tag, size, data = settings.rfind(_ARROW_RECORD_104), _ARROW_RECORD_104, 32, 16
+        opju.note_resaved_layout("arrow record")
+    first = pos - size - 4
+    if (
+        first < 4
+        or any(settings[at : at + 8] != tag for at in (first, pos))
+        or any(struct.unpack_from("<I", settings, at - 4)[0] != size for at in (first, pos))
+        or any(struct.unpack_from("<I", settings, at + 8)[0] != data for at in (first, pos))
+        or (data == 16 and any(settings[pos + 24 : pos + 28]))
+    ):
+        return None
+    return pos, first
+
+
 def add_series(raw, curves, spans, row_column, use, add, remember, *, stroked_heads=True):
     if len(curves) != 2:
         raise opju.OriginFormatError("Unresolved next-plot arrows")
@@ -143,18 +169,10 @@ def add_series(raw, curves, spans, row_column, use, add, remember, *, stroked_he
     ):
         raise opju.OriginFormatError("Unsupported next-plot column or symbol binding")
     _, settings = opju.plot_settings(raw, spans[0][1], spans[1][0])
-    # Each direction has its own framed arrow. The last two siblings are the
-    # horizontal and vertical styles, even when the display axes are exchanged.
-    pos = len(settings) - 33
-    if (
-        pos < 36
-        or settings[pos : pos + 8] != _ARROW_RECORD
-        or settings[pos - 32 : pos - 24] != _ARROW_RECORD
-        or any(struct.unpack_from("<I", settings, i)[0] != 28 for i in (pos - 36, pos - 4))
-        or settings[pos + 8 : pos + 12] != struct.pack("<I", 12)
-        or opju.settings_child(settings, pos - 32, 0x54) is None
-    ):
+    found = _arrow_pair(settings)
+    if found is None or opju.plot_settings_child(settings, found[1], 0x54) is None:
         raise opju.OriginFormatError("Unresolved next-plot arrow settings")
+    pos = found[0]
     shape, width, length = struct.unpack_from("<III", settings, pos + 12)
     if shape not in (0, 1):
         raise opju.OriginFormatError("Unsupported next-plot arrowhead")

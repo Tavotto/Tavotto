@@ -38,9 +38,15 @@ def add_layer(
     for i, ((_, _, key, first, last), record) in enumerate(zip(curves, locations, strict=True)):
         limit = locations[i + 1][0] if i + 1 < len(locations) else stop
         _, settings = opju.plot_settings(raw, record[1], limit)
-        if settings[653:665] != bytes.fromhex("75111111 09000100 54000000") or settings[
-            697:713
-        ] != bytes.fromhex("3c300000 00030000 0000803f 02010000"):
+        symbols = 653
+        if settings[symbols : symbols + 12] != bytes.fromhex("75111111 09000100 54000000"):
+            # Origin 2027 writes version 14, further into the settings.
+            resaved = bytes.fromhex("75111111 0e000100 6c000000")
+            symbols = settings.find(resaved) if settings.count(resaved) == 1 else len(settings)
+            opju.note_resaved_layout("component symbols")
+        if settings[symbols + 44 : symbols + 60] != bytes.fromhex(
+            "3c300000 00030000 0000803f 02010000"
+        ):
             raise opju.OriginFormatError("Unsupported histogram distribution settings")
         _, result = originbox._results(raw, record[1], limit, 0x54)
         sample = use(key, first, last, skip_missing=True)

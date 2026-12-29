@@ -336,6 +336,10 @@ class ScaleNumber:
         )
 
 
+# The decimal places selector of the older tick block.
+_OLDER_DECIMALS = bytes.fromhex("0000000000007ce0")
+
+
 @dataclass(frozen=True)
 class ScaleEdge:
     start: int
@@ -390,6 +394,10 @@ class ScaleEdge:
             "visible": bool(self.flags & (1 << 16)),
         }
 
+    def older_decimals(self):
+        """An older release's tick block, which Origin 2027 keeps when it upgrades it."""
+        return self.mask[4:12] == _OLDER_DECIMALS
+
     def number_format(self):
         # Properties 94/95 follow the pen and the optional axis controls. A
         # matching token elsewhere (in particular on the hidden edge) is not
@@ -403,10 +411,12 @@ class ScaleEdge:
                 return ScaleNumber(None, 1, f".{data[0]}".encode("ascii"), 0)
             return None
         if (
-            mask == bytes.fromhex("0000000000007ce0")
-            and self.version == b"\x0b\x04"
+            mask == _OLDER_DECIMALS
+            and self.version in (b"\x0b\x04", b"\x0d\x04")
             and re.fullmatch(rb"\x00{3}[\x00-\x09]\x00{2}\x02\*4\x00", data)
         ):
+            if self.version == b"\x0d\x04":
+                opju.note_resaved_layout("colour scale decimals")
             return ScaleNumber(None, 4, f".{data[3]}".encode("ascii"), 3)
         if mask == bytes.fromhex("100000000000bc68") and data.startswith(bytes(7)):
             # Selector present but no string. Adding property 95 shifts the
@@ -675,6 +685,10 @@ def nearest_tick_length(edges, value):
     return coarse.length_in_points(min(count, limit))
 
 
+_COUNT = bytes.fromhex("0a0409040000a00792010285")
+_RESAVED_COUNT = b"\x0d" + _COUNT[1:]
+
+
 def read(body, *, layer_scale=1, length_scale=1, older=False, numeric_scale=None, coordinates=None):
     """Walk the scale's root, X/Y groups and near/far edge records before reading its pen."""
     v4 = numeric_scale is not None and body[116:124] == bytes.fromhex("69111111 04000100")
@@ -696,10 +710,14 @@ def read(body, *, layer_scale=1, length_scale=1, older=False, numeric_scale=None
         end = start + length
         if data[end : end + len(trailer)] != trailer:
             return None
+        # Origin 2027 keeps a counted tick group when it upgrades the older block.
+        if slot == 4 and numeric_scale is not None and data[start : start + 12] == _RESAVED_COUNT:
+            opju.note_resaved_layout("colour scale axis")
+            v4 = True
         if v4 and slot == 4:
             record = data[start:end]
             # The Y group stores a step, start/end offsets, and the number of major ticks.
-            if record[:12] != bytes.fromhex("0a0409040000a00792010285"):
+            if record[:12] not in (_COUNT, _RESAVED_COUNT):
                 return None
             flags, p = opju.varint(record, 12)
             if flags != 1 << 22 or p >= len(record):

@@ -124,6 +124,15 @@ def signed_fill(raw, start, stop):
     return {"positive": opju.color(body, slot), "negative": opju.color(body, slot + 4)}, frame, slot
 
 
+# What follows the gradient in the style version Origin 2027 writes.
+_RESAVED_GRADIENT_TAIL = (
+    bytes(8)
+    + b"\x04"
+    + bytes(23)
+    + bytes.fromhex("01000000 00010000 00000000 00000000 00000100 00000000")
+)
+
+
 def gradient(raw, start, stop, record):
     """Variable-length RGB ramp in the active DataPlot's gradient brush."""
     version = 0x70 if record[76] == 242 else 0x67
@@ -146,8 +155,13 @@ def gradient(raw, start, stop, record):
     if (
         not 2 <= count <= 256
         or size != 16 + 4 * count
-        or (tail != bytes(8) + b"\x04" + bytes(12) if record[76] == 242 else len(tail) != 9)
+        or (
+            tail != _RESAVED_GRADIENT_TAIL
+            and (tail != bytes(8) + b"\x04" + bytes(12) if record[76] == 242 else len(tail) != 9)
+        )
     ):
         raise opju.OriginFormatError("Invalid bar gradient table")
+    if tail == _RESAVED_GRADIENT_TAIL:
+        opju.note_resaved_layout("gradient table")
     first = at + 12
     return [opju.color(body, first + 4 * i) for i in range(count)], frame, first

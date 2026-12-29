@@ -207,14 +207,18 @@ def _axis_layout(raw, start, end, heads):
         if not data:
             return {}
         mask, tail = _properties(data)
-        scalars = {}
-        for i, octet in enumerate(mask):
-            for bit in range(8):
-                if octet & (1 << bit):
-                    field = 8 * i + bit
-                    if field not in (120, 210, 253):
-                        return None
-                    scalars[field], tail = opju.varint(data, tail)
+        fields, data = opju.property_bits(mask), data[tail:]
+        # A re-save adds 212 beside the 210 stamp, where it has no value of its
+        # own or the usual fixed one. Alone it carries the stamp itself.
+        if 210 in fields or b"\x80\x80\x08" in data:
+            fields, data = opju.without_resaved_property(fields, data)
+        scalars, tail = {}, 0
+        for field in fields:
+            if field == 212:
+                opju.note_resaved_layout("added axis property")
+            if field not in (120, 210, 212, 253):
+                return None
+            scalars[field], tail = opju.varint(data, tail)
         return scalars if tail == len(data) else None
 
     root, pos = packet(0)
@@ -301,7 +305,8 @@ def phase_guides(raw, start, end, layer, box, root, unit, *, headers, component_
     if not layout or cyclic and (component_grid is None or not base_ticks or layer[45] & 8):
         raise opju.OriginFormatError("Unsupported ternary coordinate system or axis layout")
     blocks = []
-    for match in opju.AXIS_FORMAT.finditer(raw, start, end):
+    for match in opju.AXIS_GROUP_FORMAT.finditer(raw, start, end):
+        opju.note_axis_group(raw, match)
         size, p = opju.varint(raw, match.start() + 1)
         if p + size > end or len(blocks) == 18:
             raise opju.OriginFormatError("Incomplete ternary coordinate system")

@@ -1951,7 +1951,7 @@ def test_a_text_background_box_is_written_back(project, gid):
 @pytest.mark.parametrize("name", ["BoxHist", "MeanRef"])
 def test_a_boxed_note_is_still_read_after_saving(project, name):
     client, _ = project
-    path = next((IRIS.parent).parent.rglob(f"{name}.opju"))
+    path = IRIS.parent / "originlab" / f"{name}.opju"
     panel = _open(client, path.read_bytes(), name)
     notes = [
         e["gid"]

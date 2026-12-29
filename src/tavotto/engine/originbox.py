@@ -198,7 +198,7 @@ def _layer_kind(config, horizontal):
 
 def mean_sample(source, index, results, values):
     description, _ = originboxstorage.section(results.stats, 8)
-    if len(description) != 72:
+    if not originboxstorage.is_description(description):
         raise OriginFormatError("Incomplete box mean")
     stored = struct.unpack_from("<d", description, 32)[0]
     if not math.isfinite(stored) or opju.is_missing(stored):
@@ -257,8 +257,8 @@ def _results(raw, start, stop, version):
         raise OriginFormatError("Missing box plot storage")
     settings, at = _packet(raw, at, stop)
     prefix = opju.sparse(settings, 0, 246)
-    # 10.4 re-saves version 0x74 as 0x7C; the fields read here keep their places.
-    saved = (version, 0x7C) if version == 0x74 else (version,)
+    # 10.4 re-saves every version as 0x7C; the fields read here keep their places.
+    saved = (version, 0x7C)
     if prefix[148:156] not in [
         bytes.fromhex("51111111") + v.to_bytes(2, "little") + b"\x01\x00" for v in saved
     ]:

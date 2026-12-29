@@ -345,6 +345,14 @@ def _plan_origin_page(host, body, project):
     if today and _split_ticks(today["model"]) == _split_ticks(hot.chart["model"]):
         replay_options.update(saved_split_ticks=None, saved_tick_pad=False)
     drawing = originreplay.drawing_options(hot.chart["model"], today and today["model"])
+    moved = today and originreplay.moved_titles(hot.chart["model"], today["model"])
+    whole_steps = False
+    if moved:
+        _, whole, _, _ = originchart.import_view(
+            original, selected, engine, view=view, native_title_full_steps=False
+        )
+        whole_steps = originreplay.whole_step_titles(moved, whole["model"])
+    replay_options["native_title_full_steps"] = not whole_steps
     replay_options.update(drawing)
     baseline = read_base()
     # Static palette strips live in the source SVG, not in editable series.
@@ -1399,6 +1407,8 @@ def _plan_origin_page(host, body, project):
             "native_polar_scale",
             # A copy of an older panel is compared in the look that panel has.
             "native_title_share",
+            "native_title_full_steps",
+            "native_tall_column_key",
             "native_device_faces",
             "native_key_margins",
             "native_bare_keys",

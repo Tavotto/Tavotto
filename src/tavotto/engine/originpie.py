@@ -190,10 +190,12 @@ def read_labels(raw, record, notes, locations, fields, series, columns, template
 
 
 def _single_ring_geometry(body, directory, record):
-    found = opju.settings_child(body, directory, SINGLE_PIE_VERSIONS)
+    found = opju.plot_settings_child(body, directory, SINGLE_PIE_VERSIONS)
     if found is None:
         raise opju.OriginFormatError("Unknown pie settings version")
     child, _ = found
+    if opju.plot_style_version(body, child) == 0x7C:
+        opju.note_resaved_layout("pie settings")
     size = struct.unpack_from("<I", body, child + 8)[0]
     # The counted label template precedes fixed geometry controls. Use its
     # extent even when its contents resemble a native option tag.
@@ -354,9 +356,13 @@ def read(raw, plot, stop, ids, records, fields, layout):
 def _ring_template(record, packet, index, threshold, layout):
     frame, body = packet
     inherited = record[194:198] == INHERITED_FILL
-    child = opju.settings_child(body, len(body), GRADIENT_VERSION if inherited else MAPPED_VERSION)
+    child = opju.plot_settings_child(
+        body, len(body), GRADIENT_VERSION if inherited else MAPPED_VERSION
+    )
     if not child or record[146] & ~34 != 136 or record[147] not in ((1,) if inherited else (3, 11)):
         return None
+    if opju.plot_style_version(body, child[0]) == 0x7C:
+        opju.note_resaved_layout("pie ring settings")
     at = child[0] + 8
     length = struct.unpack_from("<I", body, at)[0]
     if not 1 <= length <= 8192 or at + 4 + length > len(body) or body[at + 3 + length] != 0:
@@ -401,9 +407,11 @@ def read_hierarchy(raw, plots, stop, ids, records, layout):
         raise opju.OriginFormatError("Unresolved number of inherited colour levels")
     for index, (record, _, end) in enumerate(plots):
         _, key, weight, first, last = opju.plot_columns(record, ids)
+        if record[6] & 1:
+            opju.note_resaved_layout("sector flags")
         if (
             record[76] != 122
-            or record[6] != (32 if not index else 16)
+            or record[6] & ~1 != (32 if not index else 16)  # 10.4 adds bit 0
             or key not in records
             or weight not in records
             or key == weight
