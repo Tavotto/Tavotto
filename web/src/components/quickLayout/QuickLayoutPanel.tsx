@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+import { formatMessage } from '@/i18n'
 import { pageColumns } from '@/lib/pageColumns'
 import { resolveCanvasMode } from '@/lib/quickLayoutPrefs'
 import { useDocumentStore } from '@/store/documentStore'
@@ -14,6 +16,7 @@ import { QuickLayoutDialog } from './QuickLayoutDialog'
 /** 面板接上控制器：常驻挂载，开合由 store 决定 */
 export function QuickLayoutPanel() {
   const s = useQuickLayoutGridStore()
+  useTranslation() // 换界面语言时跟着重渲染（`blocked` 在这里成句）
   const userSized = useDocumentStore((d) => d.doc.page.userSized)
   const pageW = useDocumentStore((d) => d.doc.page.w)
   // 能换到的更宽一档：按宽度实际多少 mm 判（自动 = 双栏；有的期刊两栏同宽、画布可能比双栏窄或宽），
@@ -50,6 +53,7 @@ export function QuickLayoutPanel() {
       ignored={s.ignored}
       userSized={userSized}
       widen={widen}
+      blocked={s.blocked ? formatMessage(s.blocked) : undefined}
       onWiden={(target) => setQuickLayoutGridOptions({ ...s.options, target })}
     />
   )

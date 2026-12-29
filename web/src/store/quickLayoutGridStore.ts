@@ -5,6 +5,7 @@
  * 应用之前文档与画布一个字不动：预览是在文档拷贝上落一遍方案，再走导出管线出图。
  * 组件不支持格子版（`available` 为假）时这里什么都不做，走原来的直接排版。
  */
+import { msg, type UiMessage } from '@/i18n'
 import { create } from 'zustand'
 import {
   fetchLayoutPreviewPng,
@@ -63,9 +64,11 @@ interface GridState {
   selected: string | null
   ignored: LayoutOptionKey[]
   reason: 'no_fit' | 'no_fit_width' | null
+  /** 空状态里换宽度 / 减图帮不上时要说的那句原因（被固定住的东西或画布大小挡住） */
+  blocked: UiMessage | null
 }
 
-const CLOSED = { open: false, entries: null, stale: false, selected: null, ignored: [] as LayoutOptionKey[], reason: null }
+const CLOSED = { open: false, entries: null, stale: false, selected: null, ignored: [] as LayoutOptionKey[], reason: null, blocked: null }
 
 export const useQuickLayoutGridStore = create<GridState>(() => ({ available: null, options: readQuickLayoutPrefs(), ...CLOSED }))
 
@@ -188,8 +191,11 @@ function fail(prepared: PreparedPlan, res: Extract<QuickLayoutResponse, { ok: fa
 /** 「这些图在这个版面里排不成」那一类失败：留在空状态让用户换宽度 / 减图，别的失败（服务不通、图起不来）照原样说原因 */
 const NO_FIT_CODES: readonly string[] = ['not_converged', 'invalid_plan', 'page_too_small', 'figure_obstacle']
 
-function showEmpty(): void {
-  replaceEntries([], { stale: false, selected: null, reason: 'no_fit_width' })
+function showEmpty(code: string, canvas: PlanRun['canvas']): void {
+  // 固定的图 / 图里挡路的元素、保持不变的画布放不下：换宽度和减图未必有用，照原来那句说
+  const key =
+    code === 'figure_obstacle' ? 'quickLayoutFigureObstacle' : code === 'page_too_small' && canvas === 'keep' ? 'quickLayoutPageTooSmall' : null
+  replaceEntries([], { stale: false, selected: null, reason: 'no_fit_width', blocked: key ? msg(`status.${key}`, undefined, 'workspace') : null })
 }
 
 /** `retried`：这一轮已经因为任务过期重列过一次 */
@@ -202,7 +208,7 @@ async function refresh(keepPick: boolean, retried = false): Promise<void> {
   const picked = keepPick ? old?.find((e) => e.meta.id === get().selected)?.meta : undefined
   // 旧结果留着淡出，等新的第一张出来才换下
   if (old?.length) set({ stale: true })
-  else replaceEntries(null, { stale: false, reason: null })
+  else replaceEntries(null, { stale: false, reason: null, blocked: null })
 
   const { options } = get()
   const doc = useDocumentStore.getState().doc
@@ -248,13 +254,13 @@ async function refresh(keepPick: boolean, retried = false): Promise<void> {
   me.job = list.job
   const ignored = list.ignored_options as LayoutOptionKey[]
   if (!list.candidates.length) {
-    const empty = () => replaceEntries([], { stale: false, selected: null, ignored, reason: list.reason })
+    const empty = () => replaceEntries([], { stale: false, selected: null, ignored, reason: list.reason, blocked: null })
     // 换个更宽的版面就能排：给空状态和「改用双栏」。哪个宽度都排不下：先按原来的排法试一次
     if (list.reason === 'no_fit_width') return empty()
     set({ ignored })
     return classic(me, planRun, empty)
   }
-  set({ ignored, reason: null })
+  set({ ignored, reason: null, blocked: null })
 
   let entries: GridEntry[] = list.candidates.map((meta) => ({ meta, ready: null }))
   const wanted = (picked && entries.find((e) => kind(e.meta) === kind(picked))?.meta.id) ?? entries[0].meta.id
@@ -301,7 +307,7 @@ async function refresh(keepPick: boolean, retried = false): Promise<void> {
   }
   if (!entries.length && failure) {
     const why = failure
-    await classic(me, planRun, () => (NO_FIT_CODES.includes(why.code) ? showEmpty() : fail(prepared, why)))
+    await classic(me, planRun, () => (NO_FIT_CODES.includes(why.code) ? showEmpty(why.code, planRun.canvas) : fail(prepared, why)))
   }
 }
 
@@ -337,7 +343,7 @@ async function classic(me: NonNullable<typeof run>, planRun: PlanRun, none: () =
   if (!res.ok) {
     if (live() && !NO_FIT_CODES.includes(res.code)) return fail(prepared, res)
     if (res.replay_required) prepared.replay(prepared.sentKeys)
-    if (live()) showEmpty()
+    if (live()) showEmpty(res.code, planRun.canvas)
     return
   }
   let ready: GridEntry['ready'] = null
@@ -363,7 +369,7 @@ async function classic(me: NonNullable<typeof run>, planRun: PlanRun, none: () =
     columns: res.grid?.cols ?? 1,
     rows: res.grid?.rows ?? 1,
   }
-  replaceEntries([{ meta, ready }], { stale: false, selected: meta.id, reason: null })
+  replaceEntries([{ meta, ready }], { stale: false, selected: meta.id, reason: null, blocked: null })
 }
 
 export function applyQuickLayoutCandidate(id: string): void {

@@ -493,6 +493,29 @@ describe('排不下', () => {
     expect(q('[data-layout-widen]')).toBeNull()
     expect(doc().objects).toEqual(before)
   })
+
+  it.each([
+    ['figure_obstacle', {}, '有元素放不下，未排版'],
+    ['page_too_small', { canvas: 'keep' }, '当前画布空间不足，请尝试更宽的版面或让画布随内容调整。'],
+  ])('%s：换宽度帮不上，面板留着说原来那句、不给按钮', async (code, prefs, line) => {
+    localStorage.setItem('tavotto.quickLayout', JSON.stringify({ v: 2, target: 'single', ...prefs }))
+    gridCandidate.mockResolvedValue({ ok: false, code } as QuickLayoutGridResult)
+    plan.mockResolvedValue({ ok: false, code })
+    useUiStore.setState({ status: null })
+    await open()
+    expect(text()).toContain(line)
+    expect(q('[data-layout-widen]')).toBeNull()
+    expect(q('[data-layout-apply]')).toBeNull()
+    expect(useUiStore.getState().status).toBeNull()
+  })
+
+  it('page_too_small 而画布随内容：是宽度不够，照常给更宽一档', async () => {
+    localStorage.setItem('tavotto.quickLayout', JSON.stringify({ v: 2, target: 'single' }))
+    gridCandidate.mockResolvedValue({ ok: false, code: 'page_too_small' })
+    plan.mockResolvedValue({ ok: false, code: 'page_too_small' })
+    await open()
+    expect(q('[data-layout-widen]')).not.toBeNull()
+  })
 })
 
 describe('键盘', () => {

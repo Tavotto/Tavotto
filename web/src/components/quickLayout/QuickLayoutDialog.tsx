@@ -13,6 +13,8 @@ export interface QuickLayoutDialogProps
   onClose: () => void
   /** 排不下时能换到的更宽一档；`null` = 没有更宽的可换（已是整页 / 保持画布），只说一句 */
   widen: 'double' | 'page' | null
+  /** 换宽度帮不上时的原因（已是当前语言）；有它就不给按钮 */
+  blocked?: string
   onWiden: (target: 'double' | 'page') => void
 }
 
@@ -43,7 +45,7 @@ export function QuickLayoutDialog(p: QuickLayoutDialogProps) {
           <CandidateArea {...p} zoom={zoom} onZoom={setZoom} />
           {empty && (
             <p role="status" className="absolute inset-0 m-0 flex items-center justify-center px-6 text-center text-base text-ink-2">
-              {t(`quickLayout.panel.${p.widen === 'double' ? 'noFit' : p.widen === 'page' ? 'noFitPage' : 'noFitReduce'}`)}
+              {p.blocked ?? t(`quickLayout.panel.${p.widen === 'double' ? 'noFit' : p.widen === 'page' ? 'noFitPage' : 'noFitReduce'}`)}
             </p>
           )}
         </div>
@@ -52,7 +54,7 @@ export function QuickLayoutDialog(p: QuickLayoutDialogProps) {
             <LayoutOptionsRail {...p} />
           </div>
           <div className="px-4 pb-4 pt-2 max-[819px]:border-t max-[819px]:border-border max-[819px]:pt-3">
-            {empty && p.widen ? (
+            {empty && p.widen && !p.blocked ? (
               <Button variant="primary" size="lg" className="w-full justify-center" data-layout-widen={p.widen} onClick={() => p.onWiden(p.widen!)}>
                 {t(p.widen === 'double' ? 'quickLayout.panel.useDouble' : 'quickLayout.panel.usePage')}
               </Button>
