@@ -5,7 +5,7 @@ read_ranges <- function(data, painted, scale, layer) {
   need(nrow(d) > 0L, "r_missing_values")
   cross <- inherits(layer$geom, "GeomCrossbar")
   capped <- inherits(layer$geom, "GeomErrorbar")
-  point <- inherits(layer$geom, "GeomPointrange") && !is.null(d$y)
+  point <- inherits(layer$geom, "GeomPointrange")
   fields <- c("x", "ymin", "ymax", if (cross || point) "y", if (cross || capped) c("xmin", "xmax"))
   need(all(vapply(d[fields], function(v) all(is.finite(v)), TRUE)), "r_missing_values")
   # ggplot2 的横杠与外框分别取 middle_gp、box_gp，未指定时才继承图层的笔。
@@ -26,7 +26,7 @@ read_ranges <- function(data, painted, scale, layer) {
   box <- if (cross) c(pen(params$box_gp), list(fill = hex(one(d$fill, "fill"))))
   line <- if (cross) pen(params$middle_gp, params$fatten) else pen(NULL)
   # GeomPointrange 先画线，再由 GeomPoint 画 size * fatten 的点。
-  # 没有观测值时只画线，不能拿区间中点冒充一个观测值。
+  # 缺失的观测值和对应线段一起由 handle_na 移除，不拿区间中点补值。
   symbol <- if (point) {
     d$.level <- 1L
     d$shape <- point_shapes(d$shape)

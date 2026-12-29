@@ -112,15 +112,47 @@ def test_pointrange_colour_is_shared_but_size_and_linewidth_are_independent(tmp_
     assert colour["layer"] == 2 and colour["affected"] == [_LINE, _POINT]
 
 
-def test_pointrange_without_a_point_estimate_leaves_the_interval_alone(tmp_path):
+def test_horizontal_pointrange_keeps_only_the_drawn_estimates_and_intervals(tmp_path):
     source = _plot(
         tmp_path,
         _DATA,
-        _PLOT + "geom_pointrange(aes(x=arm,ymin=v-.25,ymax=v+.5),inherit.aes=FALSE)",
+        'aes(v,arm)) + geom_col(orientation="y") + '
+        "geom_pointrange(aes(x=c(4,NA_real_,3),xmin=v-.25,xmax=v+.5),"
+        'orientation="y",shape=21,fill="white",colour="navy",na.rm=TRUE)',
     )
-    opened, _ = _round_trip(source, [dict(object=_LINE, prop="color", value="#83524B")])
-    _, line = opened["chart"]["model"]["series"]
-    assert line["kind"] == "line" and set(line["interval"]) == {"center", "low", "high"}
+    opened, _ = _round_trip(
+        source,
+        [dict(object=_LINE, prop="color", value="#83524B")],
+        """d <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(is.na(d$x[2]), all(d$colour == "#83524B"), all(d$fill == "white"))""",
+    )
+    model = opened["chart"]["model"]
+    _, line, point = model["series"]
+    assert line["orientation"] == "horizontal"
+    columns = model["dataset"]["columns"]
+    assert columns[line["interval"]["low"]] == [3.75, 2.75]
+    assert columns[point["x"]] == [4, 3] and columns[point["y"]] == [1, 3]
+
+
+def test_pointrange_colour_does_not_leak_to_a_same_colour_point_overlay(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA,
+        _PLOT
+        + f'geom_pointrange({_ENDS},colour="#274367") + '
+        + 'geom_point(aes(y=v/2),colour="#274367",size=2)',
+    )
+    opened, records = _round_trip(
+        source,
+        [dict(object=_POINT, prop="color", value="#B54E63")],
+        """d <- ggplot_build(printed[[1]])$data
+stopifnot(all(d[[2]]$colour == "#B54E63"), all(d[[3]]$colour == "#274367"))""",
+    )
+    _, line, point, overlay = opened["chart"]["model"]["series"]
+    assert point["style_sources"] == {"color": line["id"]}
+    assert "color" not in overlay.get("style_sources", {})
+    (record,) = records
+    assert record["layer"] == 2 and record["affected"] == [_LINE, _POINT]
 
 
 def test_point_overlay_above_a_bar_and_interval_writes_only_its_layer(tmp_path):

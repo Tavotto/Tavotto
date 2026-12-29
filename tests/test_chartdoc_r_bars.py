@@ -214,6 +214,17 @@ def test_translucent_histograms_keep_the_legend_and_fill_opacity_after_edits(tmp
     opened, _ = _round_trip(source, [_paint()])
     for series in opened["chart"]["model"]["series"]:
         assert series["style"]["fill_opacity"] == pytest.approx(128 / 255)
+    mixed = tmp_path / "mixed"
+    mixed.mkdir()
+    source = _plot(
+        mixed,
+        "x=letters[1:3],y=c(1,2,3)",
+        "aes(x,y)) + geom_col(alpha=c(.5,.4,.5))",
+    )
+    original = source.read_bytes()
+    result = chartdoc.open_source(source, mixed / "document.json")
+    assert not result["ok"] and result["code"] == "r_translucent_bars" and not result["params"]
+    assert list(mixed.iterdir()) == [source] and source.read_bytes() == original
 
 
 def test_empty_bin_remains_addressable_without_drawing_a_spurious_stroke(tmp_path):
