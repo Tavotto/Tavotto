@@ -335,3 +335,18 @@ def test_unsupported_interval_edit_is_reported_before_saving(tmp_path):
     (record,) = saved["records"]
     assert record["object"] == _GROUP and record["after"].upper() == "#34785B"
     assert source.read_bytes() == original
+
+
+@pytest.mark.parametrize("position", ["position_jitter(width=.1)", "position_jitterdodge()"])
+def test_random_interval_positions_fail_without_leaving_files(tmp_path, position):
+    source = _plot(
+        tmp_path,
+        'arm=rep(letters[1:3],each=2),v=c(1,2,2,3,4,3),g=rep(c("a","b"),3)',
+        'aes(arm,v,fill=g)) + geom_col(position="dodge") + '
+        f"geom_errorbar({_ENDS},width=.2,position={position})",
+    )
+    original = source.read_bytes()
+    result = chartdoc.open_source(source, tmp_path / "document.json")
+    assert not result["ok"] and result["code"] == "r_geometry_unrecognised"
+    assert not result["params"] and source.read_bytes() == original
+    assert list(tmp_path.iterdir()) == [source]

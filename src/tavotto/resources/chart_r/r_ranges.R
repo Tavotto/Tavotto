@@ -47,7 +47,8 @@ read_ranges <- function(data, painted, scale, layer) {
 range_reader <- list(
   name = "ranges", geoms = c("GeomErrorbar", "GeomLinerange", "GeomCrossbar", "GeomPointrange"),
   x = c("category", "linear"), y = c("category", "linear"), flip = TRUE,
-  check = function(layer) NULL,
+  check = function(layer) need(!inherits(layer$position, c("PositionJitter", "PositionJitterdodge")),
+                               "r_geometry_unrecognised"),
   check_data = function(d) need(nrow(d) > 0L, "r_missing_values"),
   read = read_ranges, locate = function(layer, axes) layer,
   fields = function(layer) layer$data, scale = function(guide) guide$style
