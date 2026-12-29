@@ -92,6 +92,16 @@ Tavotto 的图内编辑原来只认 Matplotlib。用 R／ggplot2 的人只能把
 
 装好后前端用同一组启动参数（store 里按会话记着）自动重新运行；重启后拿不到参数就给「重新运行」打开对话框。
 
+## 默认图幅：先用脚本自己写的尺寸（2026-12-29 修订）
+
+「用 R 运行」对话框的宽高初值依次取：用户手填 → 脚本里写死的尺寸 → 当前规范单栏宽、3:2（#2904）。
+只按单栏宽预填时，按 12.2 × 6.5 英寸设计的图会被画在 80 × 53.3 mm 里，文字把绘图区挤没（诊断包 TVD-87FG）。
+
+- 读法：`engine/foreignoutputs.r_figure_sizes`，只读源码、不运行；经 `GET /api/native/ggplot2/runtime` 的 `sizes` 交给对话框。
+- 先看这个图形对象自己的 `ggsave`，再看全脚本唯一的那一种；没有 `ggsave` 才看 `pdf()` / `png()` 等设备。
+- 只认写死的数与乘除换算；变量、读不懂的单位、只写一边、超过 50 英寸都当作没写，退回单栏宽，不猜。
+- 比页面大的图由既有的自动缩放等比放进页面，不另做处理。
+
 ## Windows 重放：共用一份只读 R 副本（2026-12-12 修订，**已采纳：用户当日裁决，进 1.0**）
 
 关联：#2775。取代「已知不足」第一条。POSIX 不变。实现在 `engine/nativeggplot_runtime.py` 与 `fixtools/winappcontainer.py`，看护 `tests/test_nativeggplot_runtime.py`。

@@ -4,6 +4,7 @@ import { captureProjectEpoch } from '@/lib/projectEpoch'
 import {
   ApiError,
   NATIVE_GGPLOT_LAST_PLOT,
+  type RScriptSizes,
   backendErrorText,
   fetchGgplotRuntime,
   findNativeGgplotObjects,
@@ -13,7 +14,7 @@ import {
 import { pickAnyFile, pickDirectory } from '@/lib/desktop'
 import { t as translate } from '@/i18n'
 import { resolvePageColumns } from '@/lib/pageColumns'
-import { rRunDefaultSizeMm } from '@/lib/rRunSize'
+import { rRunDefaultSizeMm, rScriptSizeMm } from '@/lib/rRunSize'
 import { useDocumentStore } from '@/store/documentStore'
 import { toCatalog, useProfileStore } from '@/store/profileStore'
 import { rInstallCommand, useNativeSessionStore } from '@/store/nativeSessionStore'
@@ -33,6 +34,9 @@ const sc = (key: string, values?: Record<string, unknown>) =>
 
 /** 对话框的四屏：填表 / 脚本里有多张图时选一张 / 一张都没找到 / R 起不来时的 AI 修复（ADR 0221 修订 §十二-1，第 15 期） */
 type View = 'form' | 'pick' | 'none' | 'fix'
+
+const framePt = (width: string, height: string): [number, number] =>
+  [Number(width) * 72 / 25.4, Number(height) * 72 / 25.4]
 
 /** 对话框里发起的 R 修复在 aiFixStore 里的键：还没有会话卡，按脚本记 */
 const rDialogFixKey = (script: string) => `r-dialog:${script}`
@@ -55,7 +59,10 @@ export function NativeGgplotDialog({
   const [object, setObject] = useState('')
   const [rscript, setRscript] = useState('')
   const [library, setLibrary] = useState('')
-  // 初值跟当前画布规范的单栏宽走（抓进来就是 100%）；用户手填的值（非 null）照旧优先
+  // 初值先用脚本自己写的尺寸（ggsave 等）：字号是按它配的，换小图幅会把绘图区挤没；读不出才跟当前画布规范的
+  // 单栏宽走（抓进来就是 100%）。用户手填的值（非 null）照旧优先
+  const [sizes, setSizes] = useState<RScriptSizes | null>(null)
+  const sizesRead = useRef<Promise<RScriptSizes | null>>(Promise.resolve(null))
   const binding = useDocumentStore((s) => s.doc.profile)
   const specs = useProfileStore((s) => s.specs)
   const specsLoaded = useProfileStore((s) => s.loaded)
@@ -65,8 +72,14 @@ export function NativeGgplotDialog({
   )
   const [typedWidth, setWidth] = useState<string | null>(null)
   const [typedHeight, setHeight] = useState<string | null>(null)
-  const width = typedWidth ?? String(suggested?.width ?? 152.4)
-  const height = typedHeight ?? String(suggested?.height ?? 101.6)
+  const sizeFor = (name: string, from: RScriptSizes | null) => {
+    const initial = rScriptSizeMm(from, name) ?? suggested
+    return {
+      width: typedWidth ?? String(initial?.width ?? 152.4),
+      height: typedHeight ?? String(initial?.height ?? 101.6),
+    }
+  }
+  const { width, height } = sizeFor(object.trim(), sizes)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [mode, setMode] = useState<'run' | 'connect'>('run')
@@ -93,9 +106,12 @@ export function NativeGgplotDialog({
   // 修复 AI 为这个脚本记住过 Rscript / 包库（用户在卡上确认过）：预填出来，看得见、改得了；用户已经填了的不覆盖
   useEffect(() => {
     let live = true
-    fetchGgplotRuntime(script)
+    const read = fetchGgplotRuntime(script)
+    sizesRead.current = read.then((saved) => saved.sizes ?? null, () => null)
+    read
       .then((saved) => {
         if (!live || !owner.still()) return
+        setSizes(saved.sizes ?? null)
         if (saved.rscript) setRscript((cur) => cur || saved.rscript || '')
         if (saved.library) setLibrary((cur) => cur || saved.library || '')
       })
@@ -104,16 +120,23 @@ export function NativeGgplotDialog({
       live = false
     }
   }, [script, owner])
-  const dimensions = [Number(width) * 72 / 25.4, Number(height) * 72 / 25.4] as [number, number]
+  const dimensions = framePt(width, height)
+  /** 真正交出去的图幅：点得比预填快时等它读完；自动找到的对象按它自己的尺寸 */
+  const frameFor = async (name: string) => {
+    const size = sizeFor(name, await sizesRead.current)
+    return framePt(size.width, size.height)
+  }
   // 运行脚本时对象名可以留空（自动找）；连接已有 R 会话时仍要写明
   const ready =
     (mode === 'run' || !!object.trim()) && dimensions.every((value) => Number.isFinite(value) && value > 0)
 
   const launch = async (name: string) => {
+    const frame = await frameFor(name)
+    if (!owner.still()) return
     await useNativeSessionStore.getState().startGgplot({
       script,
       object: name,
-      frame_pt: dimensions,
+      frame_pt: frame,
       ...(rscript.trim() ? { rscript: rscript.trim() } : {}),
       ...(library.trim() ? { library: library.trim() } : {}),
     })
@@ -130,7 +153,9 @@ export function NativeGgplotDialog({
     setMissing([])
     try {
       if (mode === 'connect') {
-        const offer = await inviteNativeGgplot({ script, object: object.trim(), frame_pt: dimensions })
+        const frame = await frameFor(object.trim())
+        if (!owner.still()) return
+        const offer = await inviteNativeGgplot({ script, object: object.trim(), frame_pt: frame })
         if (owner.still()) setInvitation(offer)
         return
       }
