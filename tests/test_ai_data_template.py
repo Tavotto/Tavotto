@@ -1123,6 +1123,45 @@ def test_only_paint_that_is_drawn_counts_against_a_legend(tmp_path, restyle, ver
     assert [c.verdict for c in checks] == [verdict] * 2
 
 
+@needs_worker
+@pytest.mark.parametrize(
+    ("legend", "verdicts"),
+    [
+        # 自动图例：误差线的示意清单说不出样子，不能拿文字的黑色当它的颜色（#3766 独立评审）
+        ("ax.legend(bars + [ref], ['a', 'b', 'Threshold'])", ""),
+        ("ax.legend([bars[0], ref], ['a', 'Threshold'])", ""),
+        # 示意换成说得出颜色的线：照常判，对调了仍拦下
+        ("ax.legend([b[0] for b in bars] + [ref], ['a', 'b', 'Threshold'])", "vv"),
+        ("ax.legend([b[0] for b in bars[::-1]] + [ref], ['a', 'b', 'Threshold'])", "ff"),
+    ],
+)
+def test_a_legend_key_the_manifest_cannot_describe_is_not_judged(tmp_path, legend, verdicts):
+    names = [T.make_label("errorbar", g) for g in "ab"]
+    script = f"""import matplotlib.pyplot as plt
+
+
+def main():
+    fig, ax = plt.subplots()
+    bars = [
+        ax.errorbar([0, 1], [k, k + 1], yerr=0.2, color=c, fmt="o-", label=n)
+        for k, (n, c) in enumerate(zip({names!r}, {[RED, BLUE]!r}))
+    ]
+    ref = ax.axhline(3, color="#009e73", ls="--")
+    {legend}
+    fig.savefig("fig.pdf")
+
+
+if __name__ == "__main__":
+    main()
+"""
+    drawn, _ = _bar_figure(tmp_path)
+    man = run_in_worker(tmp_path, replace(drawn, script=script), "fig")
+    painted = {el.get("identity") for el in man["elements"] if el.get("data_fingerprint")}
+    assert {figureverify._errorbar_identity(n) for n in names} <= painted  # 图元认得出，不是空判
+    checks = figureverify._legend_checks(man, [{"label": n} for n in names], "precommit")
+    assert "".join(c.verdict[0] for c in checks) == verdicts, checks
+
+
 def test_one_collection_with_its_own_and_a_foreign_colour_is_refused():
     label = T.make_label("points", "a")
     other = T.make_label("points", "b")

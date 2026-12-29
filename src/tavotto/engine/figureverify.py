@@ -708,12 +708,14 @@ def _others_colours(legend: list, entry_of: dict[int, str]) -> set[str]:
 def _legend_checks(man: dict, expected: list[dict], stage: str) -> list[CheckResult]:
     """图例写着某个组名时，画这一组的图元要是那一项的颜色。带着别的组的颜色（哪怕同时也有自己的），或一个图元都不是图例上的颜色 → failed。
 
-    只判图例文字就是组名的（换行、标点、后面补的单位或 n 不计）；文字改写过、对不上组名的不判，也不出检查项。
+    只判图例文字就是组名的（换行、标点、后面补的单位或 n 不计）；文字改写过、对不上组名的，以及清单说不出示意颜色的，
+    不判，也不出检查项。
     图例上只有一种颜色时颜色不分组，不判。哪些颜色算别的组的，见 `_others_colours`；画不出来的描边与填充不算（`_drawn_colours`）。"""
     elements = [e for e in man.get("elements") or [] if isinstance(e, dict)]
     legend = []
     for el in elements:
-        if el.get("role") == "legend_text" and _has_field(el, "text"):
+        # 没有 `glyph` = 清单说不出示意长什么样（误差线、元组句柄）；文字自己的颜色不是示意的颜色
+        if el.get("role") == "legend_text" and el.get("glyph") and _has_field(el, "text"):
             text = " ".join(str(_field(el, "text")).split())
             if text and (colours := _drawn_colours(el)):
                 legend.append((text, colours))
