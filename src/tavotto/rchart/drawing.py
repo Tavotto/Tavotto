@@ -1,4 +1,4 @@
-"""Visible paint, individual marks and their stacking order."""
+"""Compare visible paint, individual marks and their stacking order, regardless of geometry."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from . import TOLERANCE_PT, _diff
 from .svg import (
     _SVG,
     _box,
+    _corners,
     _default_fill,
     _default_stroke,
     _defined,
@@ -18,6 +19,7 @@ from .svg import (
     _numbers,
     _style,
     _text,
+    background,
 )
 from .text import _placed
 
@@ -466,4 +468,32 @@ def _compare(theirs: list, mine: list) -> list[dict]:
                 swapped.append([f"{a['kind']} {a.get('text') or a['paint']}" for a in (one, other)])
     if swapped:
         wrong.append(_diff("paint_order", count=len(swapped), what=swapped[:5]))
+    return wrong
+
+
+def verify(found: dict, svg: str, left: float) -> list[dict]:
+    """Check every mark, including ones that no model field names."""
+    wrong = []
+
+    def alike(a, b):
+        return (
+            a[:2] == b[:2]
+            and max(abs(x - y) for x, y in zip(a[2:5], b[2:5])) <= TOLERANCE_PT
+            and abs(a[5] - b[5]) <= 0.1
+        )
+
+    theirs, mine = found["source_segments"], segments(svg, left)
+    for one, other, name in ((theirs, mine, "strokes_missing"), (mine, theirs, "strokes_extra")):
+        missed = [a for a in one if not any(alike(a, b) for b in other)]
+        if missed:
+            colors = sorted({m[0] for m in missed})
+            wrong.append(_diff(name, count=len(missed), colors=colors))
+    if unlike := _unlike(found["source_areas"], painted(svg, left)):
+        want, got, x, y = unlike[0]
+        where = [round(x, 2), round(y, 2)]
+        wrong.append(_diff("paint", count=len(unlike), want=want, got=got, at_pt=where))
+    wrong += _compare(found["source_marks"], display(svg))
+    paper = background(svg, _corners(found["panel"]))
+    if paper != found["source_background"]:
+        wrong.append(_diff("background", got=paper, want=found["source_background"]))
     return wrong
