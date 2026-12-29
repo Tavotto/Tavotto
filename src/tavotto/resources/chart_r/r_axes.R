@@ -70,9 +70,13 @@ axis_fields <- function(params, scales, labels) {
       selected <- order(positions, na.last = NA)
       # Bar locators address all categories, including levels with no tick.
       if (!identical(positions[selected], centres)) fields$category_breaks <- as.list(positions[selected])
+      # grid draws an NA label as "NA". Keep the actual category missing:
+      # it can coexist with a different level whose value is the string "NA".
+      tick_labels <- as.character(scale$get_labels(breaks)[selected])
+      tick_labels[is.na(tick_labels)] <- "NA"
       return(c(fields, list(categories = as.list(as.character(values)),
                             major = as.list(centres), minor = list(),
-                            labels = as.list(as.character(scale$get_labels(breaks)[selected])))))
+                            labels = as.list(tick_labels))))
     }
     breaks <- axis_values(panel$get_breaks(), kind)
     selected <- order(breaks, na.last = NA)

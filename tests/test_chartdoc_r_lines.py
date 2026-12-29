@@ -417,3 +417,29 @@ def test_blocked_line_edits_leave_colour_writable_and_never_write_a_partial_copy
     out = tmp_path / "other.R"
     assert not chartdoc.write_copy(changed, out)["ok"]
     assert source.read_bytes() == original and not out.exists()
+
+
+def test_missing_category_and_literal_na_keep_distinct_positions_and_the_same_label(tmp_path):
+    from tavotto import chartdoc_r
+
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(site=c(NA, "NA", "A", "B"), y=c(3,1,4,6))
+p <- ggplot(d, aes(site,y)) + geom_point()
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_edit(0, "color", "#435821")],
+        """
+sites <- printed[[1]]$data$site
+stopifnot(is.na(sites[1]), identical(sites[2], "NA"))
+""",
+    )
+    scale = chartdoc_r._facts(source)["axes"]["x"]
+    assert scale["categories"] == ["A", "B", "NA", None]
+    assert scale["labels"] == ["A", "B", "NA", "NA"]
+    model = opened["chart"]["model"]
+    assert model["dataset"]["columns"]["x_g1"] == [4, 3, 1, 2]
+    assert [t["label"] for t in model["axes"][0]["named_ticks"]["x"]] == scale["labels"]
