@@ -366,3 +366,35 @@ def test_a_band_moved_missing_or_extra_is_not_verified():
         assert ("failed", "series_missing") in verdicts(observed([want], *elements))
     extra = verdicts(observed([want], drawn(want), drawn(want, label="band | b")))
     assert extra == [("verified", None), ("failed", "data_mismatch")]
+
+
+def test_a_box_with_a_wrong_missing_or_repeated_line_is_not_verified():
+    """箱线的线没有名字：同一坐标区里一条不少、一条不重复才算对；别的无名线（显著性标记）不影响。"""
+    vals = [1.0, 2.0, 3.0, 4.0, 5.0, 40.0]
+    want = template._box_entry("box | a", 0, [1.0], [template.box_stats(vals)], 0.48)
+    assert [d["shape"][0] for d in want["digests"]] == [5, 2, 2, 2, 2, 2, 1]
+
+    def lines(digests, axes=0, **over):
+        return [
+            {
+                "role": "line",
+                "gid": f"axes_{axes}.lines_{i}",
+                "editable": [],
+                "data_fingerprint": {"status": "ok", "parts": {"xy": d}},
+                **over,
+            }
+            for i, d in enumerate(digests)
+        ]
+
+    good = want["digests"]
+    trimmed = template._box_entry("box | a", 0, [1.0], [template.box_stats(vals[:-1])], 0.48)
+    moved = template._box_entry("box | a", 0, [2.0], [template.box_stats(vals)], 0.48)
+    bracket = {"sha256": "0" * 64, "shape": [4, 2]}
+    assert verdicts(observed([want], *lines([bracket, *good]))) == [("verified", None)]
+    for bad in (good[:-1], trimmed["digests"], moved["digests"], [*good, good[0]], []):
+        assert verdicts(observed([want], *lines(bad))) == [("failed", "data_mismatch")]
+    assert verdicts(observed([want], *lines(good, axes=1))) == [("failed", "data_mismatch")]
+    late = lines(good[:-1]) + [
+        {"role": "line", "gid": "axes_0.lines_9", "data_fingerprint": {"status": "over_budget"}}
+    ]
+    assert verdicts(observed([want], *late)) == [("unknown", "not_measured")]

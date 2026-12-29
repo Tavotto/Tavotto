@@ -19,7 +19,7 @@
 manifest 给指纹的是 Line2D（`xy`）、Collection（`offsets` / `paths`）、柱组（`bars` = 底 + 高）、误差棒（`points` / `bars`），
 散点、线和柱组按 label 唯一匹配。模板画出的误差棒虽没有可编辑的 label，容器仍保存了初始 label 的身份摘要（ADR 0083）。
 将它与坐标区一起核对，逐条比两个端点。误差带与分峰的填充用同样的办法找到，逐个顶点核对。
-box、violin 仍不核（见 fingerprint_coverage），不折算成 verified。
+box 与 violin 也核（`_box_entry`、`_fill_entry`）；通用脚手架里的仍不核，不折算成 verified。
 同一图元以不同 role 叠两层时 label 写成 `图元@role`（`_layer_tags`），保证整张图里每个可核层的 label 唯一。
 """
 
@@ -6194,7 +6194,7 @@ class Coverage:
 _UNCHECKED = {
     "errorbar": "errorbar_has_no_label",  # 脚手架不承诺模板的容器身份，仍不可核
     "band": "fill_has_no_label",  # 同上；趋势图模板的误差带按容器身份核（`_fill_entry`）
-    "box": "matplotlib_derived",  # 箱线由 matplotlib 的 bxp 拼成多条无 label 的线
+    "box": "matplotlib_derived",  # 同上；模板的箱线整批核（`_box_entry`），小提琴按填充核
     "violin": "fill_has_no_label",
 }
 #: 公开别名：图表桥接层按图元查不可核原因；行为与 `_UNCHECKED` 完全相同。
@@ -6226,11 +6226,14 @@ def fingerprint_coverage(
         if m == "errorbar" and recipe.family != "interval":
             out.append(errors(i, tag))
             continue
-        if m == "band" and recipe.family == "trend":
+        if (m == "band" and recipe.family == "trend") or (
+            m in ("box", "violin") and recipe.family in ("comparison", "distribution")
+        ):
+            kind = "box_axes" if m == "box" else "fill_axes"
             drawn = expected is None or any(
-                "fill_axes" in e and e["label"].partition(" | ")[0] == tag for e in expected
+                kind in e and e["label"].partition(" | ")[0] == tag for e in expected
             )
-            out.append(LayerCoverage(i, m, drawn, "" if drawn else "band_not_drawn"))
+            out.append(LayerCoverage(i, m, drawn, "" if drawn else f"{m}_not_drawn"))
             continue
         if (
             m in _UNCHECKED and recipe.family != "interval"
@@ -6278,8 +6281,31 @@ def _errorbar_entry(
     return {**_entry(label, "bars", flat, (len(flat) // 2, 2)), "errorbar_axes": axes}
 
 
-def _fill_entry(label, axes, xs, lower, upper) -> dict:
-    """`fill_between(xs, lower, upper)` 填出来的多边形，逐个顶点。
+def _box_entry(label, axes, positions, stats, width) -> dict:
+    """一次 `ax.bxp` 画出来的全部线：箱体、两根须、两个帽、中位线，有离群点时再加一条。
+
+    这些线没有名字（起了名字会多出图例项），所以整批列出，由验证器在同一坐标区的无名线里逐条找。坐标照 matplotlib 的浮点算法。"""
+    lines = []
+    for x, s in zip(positions, stats, strict=True):
+        left, right = x - width * 0.5, x + width * 0.5
+        cap = [x - 0.5 * width * 0.5, x + 0.5 * width * 0.5]
+        q1, q3, low, high = s["q1"], s["q3"], s["whislo"], s["whishi"]
+        lines += [
+            ([left, right, right, left, left], [q1, q1, q3, q3, q1]),
+            ([x, x], [q1, low]),
+            ([x, x], [q3, high]),
+            (cap, [low, low]),
+            (cap, [high, high]),
+            ([left, right], [s["med"], s["med"]]),
+        ]
+        if s["fliers"]:
+            lines.append(([x] * len(s["fliers"]), s["fliers"]))
+    digests = [adf.digest(_interleave(xs, ys), (len(xs), 2)) for xs, ys in lines]
+    return {"label": label, "part": "xy", "box_axes": axes, "digests": digests}
+
+
+def _fill_entry(label, axes, xs, lower, upper, *, sideways=False) -> dict:
+    """`fill_between(xs, lower, upper)` 填出来的多边形，逐个顶点；`sideways` 是 `fill_betweenx`（小提琴），坐标对调。
 
     三个数有一个缺就断开成两块；每一块从下边界的头走到尾，再沿上边界走回来，头尾各多记一次上边界的端点
     （matplotlib 的顶点次序），最后补上第一个顶点闭合。"""
@@ -6294,7 +6320,7 @@ def _fill_entry(label, axes, xs, lower, upper) -> dict:
             ring += [(last[0], last[2]), *((x, b) for x, _a, b in reversed(run))]
             pts += [*ring, ring[0]]
             run = []
-    flat = [v for pt in pts for v in pt]
+    flat = [v for pt in pts for v in (reversed(pt) if sideways else pt)]
     return {**_entry(label, "paths", flat, (len(pts), 2)), "fill_axes": axes}
 
 
@@ -6695,6 +6721,16 @@ def _expected_comparison(values, recipe) -> list[dict]:
                     pos, centers, lower, upper = comparison_errors(cells, gi, ng, s)
                     if pos:
                         out.append(_errorbar_entry(lab, pi, pos, centers, lower, upper))
+                elif m == "box":
+                    pos, stats = comparison_boxes(cells, gi, ng)
+                    if stats:
+                        out.append(_box_entry(lab, pi, pos, stats, (0.8 / ng) * 0.6))
+                elif m == "violin":
+                    half = (0.8 / ng) * 0.45
+                    for ci, x, grid, dens in comparison_violins(cells, gi, ng):
+                        left, right = [x - half * v for v in dens], [x + half * v for v in dens]
+                        name = make_label(tag, g, p, d["cats"][ci])
+                        out.append(_fill_entry(name, pi, grid, left, right, sideways=True))
                 elif m == "bar":
                     _, heights = comparison_bars(cells, gi, ng, s)
                     if heights:

@@ -21,7 +21,7 @@ from tavotto.engine import ai_data_figure as adf, ai_data_template as T
 from tests.test_ai_data_template import WORKER_PY, mk, needs_worker, write_rendered
 
 SEEDS = range(8)
-KINDS = ("lines", "band", "bars", "stacked", "heatmap", "field")
+KINDS = ("lines", "band", "bars", "stacked", "heatmap", "field", "box", "violin")
 
 #: 跑完一批脚本，把画出来的东西原样倒出来（只认图元，不认产品的标签以外的任何约定）
 PROBE = r"""
@@ -94,6 +94,12 @@ def table(kind, seed):
         order = r.choice(["as_given", "value_asc", "value_desc"])
         rec = mk("t.csv", "comparison", [("bar", "mean_sd")], ["v"], x="arm", order=order)
         return ["arm", "v"], rows, rec
+    if kind in ("box", "violin"):
+        rows = [[c, value(3, 6)] for c in ("wt", "ko", "resc") for _ in range(r.randint(8, 14))]
+        rows += [[c, value(20, 30)] for c in r.sample(("wt", "ko", "resc"), 2)]  # 离群点
+        rows += [["ko", ""]]
+        r.shuffle(rows)
+        return ["arm", "v"], rows, mk("t.csv", "comparison", [kind], ["v"], x="arm")
     if kind == "stacked":
         rows = [[f"site{i}", value(), value(), value()] for i in range(r.randint(3, 6))]
         r.shuffle(rows)
@@ -262,6 +268,72 @@ def test_each_bar_stands_over_its_own_name(drawn, seed):
     assert set(got) == set(want)
     for name, (bottom, top) in got.items():
         assert bottom == 0 and close(top, statistics.fmean(want[name])), name
+
+
+def by_arm(path):
+    want = {}
+    for row in raw(path):
+        if row["v"]:
+            want.setdefault(row["arm"], []).append(float(row["v"]))
+    return want
+
+
+@needs_worker
+@each
+def test_each_box_shows_its_own_quartiles_whiskers_and_every_outlier(drawn, seed):
+    path, d = drawn[f"box-{seed}"]
+    want = by_arm(path)
+    outliers = 0
+    lines = [pts for _label, pts in d["lines"]]
+    boxes = [pts for pts in lines if len(pts) == 5 and pts[0] == pts[-1]]
+    assert len(boxes) == len(want)
+    for box in boxes:
+        lo, hi = min(x for x, _ in box), max(x for x, _ in box)
+        vals = want.pop(named_tick(d["xticks"], lo, hi))
+        q1, med, q3 = statistics.quantiles(vals, n=4, method="inclusive")
+        assert close(min(y for _, y in box), q1) and close(max(y for _, y in box), q3)
+        reach = 1.5 * (q3 - q1)
+        inside = [v for v in vals if q1 - reach <= v <= q3 + reach]
+        out = sorted(set(vals) - set(inside))
+        outliers += len(out)
+        mine = [pts for pts in lines if pts is not box and pts and lo <= pts[0][0] <= hi]
+        flat = [pts[0][1] for pts in mine if len(pts) == 2 and pts[0][1] == pts[1][1]]
+        assert len(flat) == 3 and all(
+            close(a, b) for a, b in zip(sorted(flat), (min(inside), med, max(inside)))
+        )
+        # 竖着的两条是须，从箱体的边走到箱内最远的读数
+        whiskers = sorted(
+            [y for _, y in pts]
+            for pts in mine
+            if len(pts) == 2 and pts[0][0] == pts[1][0] and not {y for _, y in pts} <= set(out)
+        )
+        assert len(whiskers) == 2
+        for got, ends in zip(whiskers, ((q1, min(inside)), (q3, max(inside)))):
+            assert all(close(a, b) for a, b in zip(got, ends))
+        rest = [pts for pts in mine if {y for _, y in pts} <= set(out)]
+        assert sorted(y for pts in rest for _, y in pts) == out
+    assert not want and outliers >= 2
+
+
+@needs_worker
+@each
+def test_each_violin_follows_the_density_of_its_own_readings(drawn, seed):
+    path, d = drawn[f"violin-{seed}"]
+    want = by_arm(path)
+    assert len(d["fills"]) == len(want)
+    for _label, (ring,) in d["fills"]:
+        lo, hi = min(x for x, _ in ring), max(x for x, _ in ring)
+        vals = want.pop(named_tick(d["xticks"], lo, hi))
+        sides = {}
+        for x, y in ring:
+            sides.setdefault(y, []).append(x)
+        assert close(min(sides), min(vals)) and close(max(sides), max(vals))
+        bw = statistics.stdev(vals) * len(vals) ** -0.2
+        dens = {y: sum(math.exp(-(((y - v) / bw) ** 2) / 2) for v in vals) for y in sides}
+        top = max(dens.values())
+        for y, xs in sides.items():
+            assert math.isclose((max(xs) - min(xs)) / (hi - lo), dens[y] / top, abs_tol=1e-9), y
+    assert not want
 
 
 @needs_worker

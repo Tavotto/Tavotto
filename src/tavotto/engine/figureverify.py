@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from collections import Counter
 
 from . import interference, preflight, profiles
 from .ai_tasks import FAILED, NOT_APPLICABLE, UNKNOWN, VERIFIED, CheckResult
@@ -585,6 +586,63 @@ def _container_index(man: dict, role: str) -> dict[tuple[str | None, str | None]
     return index
 
 
+def _unnamed_lines(man: dict) -> tuple[dict[str, Counter], set[str]]:
+    """每个坐标区里没有名字的线：`(坐标区 → 各线指纹的个数, 有线没量到的坐标区)`。"""
+    lines: dict[str, Counter] = {}
+    unmeasured = set()
+    for el in man.get("elements") or []:
+        if not isinstance(el, dict) or _identity_of(el) is not None:
+            continue
+        m = re.fullmatch(r"axes_(\d+)\.lines_\d+", str(el.get("gid")))
+        if m is None:
+            continue
+        try:
+            lines.setdefault(m[1], Counter())[_digest_key(_fingerprint_part(el, "xy"))] += 1
+        except _Unobservable:
+            unmeasured.add(m[1])
+    return lines, unmeasured
+
+
+def _digest_key(digest: dict) -> tuple:
+    return digest.get("sha256"), tuple(digest.get("shape") or ())
+
+
+def _box_checks(man: dict, boxes: list[dict], stage: str) -> list[CheckResult]:
+    """箱线：每一项列出的线（`digests`）都要在同一坐标区的无名线里找到，个数也要一样（多一条相同的 = 画了两遍）。"""
+    if not boxes:
+        return []
+    lines, unmeasured = _unnamed_lines(man)
+    want: dict[str, Counter] = {}
+    for e in boxes:
+        want.setdefault(str(e["box_axes"]), Counter()).update(map(_digest_key, e["digests"]))
+    out = []
+    for e in boxes:
+        axes = str(e["box_axes"])
+        drawn = lines.get(axes, Counter())
+        keys = {_digest_key(d) for d in e["digests"]}
+        missing = sum(drawn[k] < want[axes][k] for k in keys)
+        twice = sum(drawn[k] > want[axes][k] for k in keys)
+        verdict, reason, seen = VERIFIED, None, None
+        if missing and axes in unmeasured:
+            verdict, reason = UNKNOWN, "not_measured"
+        elif missing or twice:
+            verdict, reason = FAILED, "data_mismatch"
+            seen = {"missing": missing, "drawn_twice": twice, "expected_count": len(e["digests"])}
+        out.append(
+            CheckResult(
+                id=f"data.box.{axes}.{_errorbar_identity(e['label'])}",
+                layer="L2",
+                stage=stage,
+                role="preserve",
+                method="data_fingerprint",
+                verdict=verdict,
+                **({"reason_code": reason} if reason else {}),
+                **({"observed": seen} if seen else {}),
+            )
+        )
+    return out
+
+
 def data_matches_expected(
     man: dict, expected: list[dict], *, stage: str = "postcommit"
 ) -> list[CheckResult]:
@@ -595,8 +653,10 @@ def data_matches_expected(
 
     可选的 `gid` 键：存在且非空时按 manifest 元素的 gid 精确匹配（label 只作检查 id），
     用于 label 是展示文案、会撞车或缺失的图表元素。模板的误差棒提供 errorbar_axes 和显式 label，
-    由容器的初始身份与坐标区共同认领。容器序号会随着柱组、空组等改变，不能拿它推断系列。"""
-    out: list[CheckResult] = []
+    由容器的初始身份与坐标区共同认领。容器序号会随着柱组、空组等改变，不能拿它推断系列。
+    `box_axes` 是箱线，线都没有名字，见 `_box_checks`。"""
+    out = _box_checks(man, [e for e in expected if "box_axes" in e], stage)
+    expected = [e for e in expected if "box_axes" not in e]
     elements = _elements(man)
     # 误差棒与填充（误差带、分峰）没有可编辑的 label，按坐标区和容器身份找
     n_expected = {role: sum(f"{role}_axes" in e for e in expected) for role in ("errorbar", "fill")}

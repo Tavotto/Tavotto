@@ -1992,3 +1992,5 @@ LC-09（三对应力／应变列）6 次 + 3 次一次没套上：模型把 stra
 看护 `tests/test_ai_data_field_map.py`（随机挖空的网格里，写明没测的位置都不落在有颜色的格子中）、`tests/test_figure_verifier.py`。
 
 **同日续：误差带逐个顶点核对，另立一份原始文件对照。** 趋势图的误差带与分峰填充原先不核对，现在按坐标区与容器身份找到，逐个顶点比（`_fill_entry`，`fill_axes`），一块都没画出来时如实记 `band_not_drawn`。分峰填充的 label 由 `_peak` 改为 `peak | …`，否则没有身份可认。期望值与脚本同源这一点不变，所以另用 `tests/test_ai_data_drawn_facts.py` 从原始 CSV 独立另算，与真正画出来的图元比。各图元核对到哪一步、还缺什么，列在 `docs/sciviz/data-figure-checks.md`。
+
+**同日再续：箱线与小提琴也核对。** 小提琴的轮廓与误差带同一套。箱线由 matplotlib 拼成若干条无名线；给它们起名会多出图例项，也会改变元素列表，所以脚本不动，改为整批比：同一坐标区的无名线里，该有的箱体、须、帽、中位线与离群点一条不少、没有画两遍（`_box_entry`、`figureverify._box_checks`）。同一坐标区里还有别的无名线时不报错，因此多画一条不相干的线查不出来。

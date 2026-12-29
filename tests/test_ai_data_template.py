@@ -29,6 +29,7 @@ from tavotto.engine import (
     ai_data_recipe as R,
     ai_data_template as T,
     ai_prompt_pack,
+    figureverify,
     pool,
     xlsxread,
 )
@@ -825,7 +826,12 @@ def test_worker_draws_exactly_the_expected_data(case, worker_results):
     script, man, expected = worker_results[cid]
     got = labelled(man)
     assert expected, f"{cid}：没有任何期望指纹（这张图的数据没法核）"
+    boxes = [e for e in expected if "box_axes" in e]
+    checks = figureverify.data_matches_expected(man, boxes)
+    assert [c.verdict for c in checks] == ["verified"] * len(boxes), (cid, checks)
     for e in expected:
+        if "box_axes" in e:
+            continue
         if role := next((r for r in ("errorbar", "fill") if f"{r}_axes" in e), None):
             # 与运行时实际写进 manifest 的容器身份、分面和两端坐标对拍。
             import hashlib
@@ -881,14 +887,13 @@ def test_labels_in_a_figure_are_unique_among_data_artists(worker_results):
 
 @needs_worker
 def test_unchecked_layers_are_not_counted_as_verified():
-    r = mk("x.csv", "comparison", ["box", ("errorbar", "mean_sd", Q)], ["v"], x="g")
-    cov = T.fingerprint_coverage(r)
-    assert cov.any_checked and not cov.raw_checked
-    assert {c.mark: c.reason for c in cov.layers} == {
-        "box": "matplotlib_derived",
-        "errorbar": "",
-    }
-    assert not T.fingerprint_coverage(mk("x.csv", "comparison", ["box"], ["v"], x="g")).any_checked
+    # 箱线、小提琴逐条核对，但画的是统计量，不算核过原始数据；没画出来时不算已核
+    for mark in ("box", "violin"):
+        r = mk("x.csv", "comparison", [mark, ("errorbar", "mean_sd", Q)], ["v"], x="g")
+        cov = T.fingerprint_coverage(r)
+        assert [c.checked for c in cov.layers] == [True, True] and not cov.raw_checked
+        cov = T.fingerprint_coverage(r, expected=[])
+        assert cov.layers[0].reason == f"{mark}_not_drawn" and not cov.any_checked
     # 误差带逐个顶点核对，但它是派生量，不算核过原始数据；一块都没画出来时也不算已核
     band = mk("x.csv", "trend", [("band", "mean_sd")], ["v"], x="t")
     cov = T.fingerprint_coverage(band)
@@ -1945,10 +1950,9 @@ def test_coverage_for_the_new_marks():
     cov = T.fingerprint_coverage(
         mk("x.csv", "distribution", ["violin", ("points", "none", Q)], ["v"])
     )
-    assert [c.checked for c in cov.layers] == [False, True] and cov.raw_checked
-    assert not T.fingerprint_coverage(
-        mk("x.csv", "distribution", ["box"], ["v"], x="g")
-    ).any_checked
+    assert [c.checked for c in cov.layers] == [True, True] and cov.raw_checked
+    cov = T.fingerprint_coverage(mk("x.csv", "distribution", ["box"], ["v"], x="g"))
+    assert cov.any_checked and not cov.raw_checked  # 箱线画的是统计量
     cov = T.fingerprint_coverage(
         mk("x.csv", "relationship", ["points", ("fit_line", "none", Q)], ["v"], x="u")
     )
