@@ -2525,6 +2525,30 @@ def _grouped_series_cases(binding):
         marker_geometry=[dict(shape="*", width=1.16, height=1.16, offset_y=0, stroke_width=0.08)],
     )
     yield case("line-with-measured-symbol", curve, "ok", binding)
+    for name, fields, verdict in (
+        ("ok", dict(default_fontfamily="Arial", fallback_fontfamilies=["SimSun"]), "ok"),
+        ("without-default", dict(fallback_fontfamilies=["SimSun"]), "chart_model_invalid"),
+        (
+            "empty",
+            dict(default_fontfamily="Arial", fallback_fontfamilies=[]),
+            "chart_model_invalid",
+        ),
+        (
+            "blank",
+            dict(default_fontfamily="Arial", fallback_fontfamilies=[""]),
+            "chart_model_invalid",
+        ),
+        (
+            "too-many",
+            dict(default_fontfamily="Arial", fallback_fontfamilies=["SimSun"] * 9),
+            "chart_model_invalid",
+        ),
+    ):
+        fallback = base_model()
+        fallback.update(fields)
+        yield case(
+            f"fallback-fonts-{name}", fallback, verdict, binding if verdict == "ok" else None
+        )
     flush = copy.deepcopy(curve)
     flush["series"][0]["line_cap"] = "butt"
     yield case("line-with-measured-symbol-and-flush-ends", flush, "ok", binding)

@@ -16,7 +16,7 @@ from __future__ import annotations
 import io
 import math
 import re
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from decimal import Decimal
 from functools import partial
 
@@ -92,6 +92,18 @@ def _measured_xheight(model):
     finally:
         owner.get_xheight = original
         forget()
+
+
+def _fallback_families(model):
+    """``fallback_fontfamilies`` 里认得的名字换成批准脸；没有这个键什么都不动。"""
+    if not (names := model.get("fallback_fontfamilies")):
+        return nullcontext()
+    from tavotto.rendercore.svgfonts import APPROVED_FAMILIES, cjk_substitute
+
+    from .bridgeboot import load_render_modules
+
+    faces = {APPROVED_FAMILIES[f]: f for f in map(cjk_substitute, names) if f}
+    return load_render_modules().overrides.chart_fallback_families(faces)
 
 
 def _apply_source_text_defaults(model):
@@ -469,6 +481,7 @@ def scaffold_fragment(
         matplotlib.rc_context(drawing),
         chartlooks.without(former_looks) as looks,
         _measured_xheight(model),
+        _fallback_families(model),
     ):
         _apply_source_text_defaults(model)
         result = _scaffold_fragment(

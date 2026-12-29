@@ -16,6 +16,8 @@ MODEL_KEYS = (
     "rev",
     "metric_compatible_fonts",
     "default_fontfamily",
+    # fallback_fontfamilies：来源里正文族缺字时接手的族（照记来源名，1–8 个，须同时有 default_fontfamily）。
+    "fallback_fontfamilies",
     "long_minus",
     "line_step",
     "tick_label_arms",

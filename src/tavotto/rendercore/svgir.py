@@ -21,6 +21,7 @@ from tavotto import svgcoord
 from tavotto.rendercore import ir, typography
 from tavotto.rendercore.fonts import FontsUnavailable
 from tavotto.rendercore.svgcheck import SVGBudget, parse_svg, strip_matplotlib_doctype
+from tavotto.rendercore.svgfonts import cjk_substitute
 
 XLINK_HREF = "{http://www.w3.org/1999/xlink}href"
 XML_SPACE = "{http://www.w3.org/XML/1998/namespace}space"
@@ -410,6 +411,19 @@ def _transformed_segments(segments, matrix):
     )
 
 
+def _listed_cjk(candidates: list[str]) -> str | None:
+    """族名链里在 DejaVu 之前点名了批准中文脸（图表的 ``fallback_fontfamilies``）：按它的衬线与否挑中文脸。
+
+    只认这种写法：回退尾巴里的中文字体都排在 DejaVu 之后；正文自己就是中文字体时照旧随正文。
+    """
+    if "dejavu sans" not in candidates or cjk_substitute(candidates[0]):
+        return None
+    for name in candidates[1 : candidates.index("dejavu sans")]:
+        if name in ("noto serif sc", "noto sans sc"):
+            return "serif" if "serif" in name else "sans-serif"
+    return None
+
+
 @dataclass(slots=True)
 class _TextCharacter:
     char: str
@@ -454,7 +468,7 @@ class _Translator:
         self.root, self.w_pt, self.h_pt, self.fonts, self.files = root, w_pt, h_pt, fonts, files
         self.compact_path_instances = compact_path_instances
         self.resources, self.faces, self.font_cache, self.notes = {}, {}, {}, []
-        self.cjk_faces = {}
+        self.cjk_faces, self.cjk_cache = {}, {}
         budget = SVGBudget()
         self.pattern_elements_left = budget.max_expanded_elements
         self.pattern_attributes_left = budget.max_attribute_chars
@@ -961,6 +975,7 @@ class _Translator:
         cache = family, bold, italic
         if cache in self.font_cache:
             key = self.font_cache[cache]
+            self.cjk_faces[key] = self.cjk_cache[cache]
             return key, self.faces[key]
         candidates = [p.strip().strip("'\"").lower() for p in family.split(",")]
         mapped = [self._FAMILY_MAP.get(p, p) for p in candidates]
@@ -976,7 +991,9 @@ class _Translator:
             self.notes.append(f"font '{candidates[0]}' mapped to {candidate}")
         key = f"font:{face.resource.face_id}"
         self.resources[key], self.faces[key], self.font_cache[cache] = face.resource, face, key
-        self.cjk_faces[key] = self.fonts.cjk_face(candidate, bold)
+        self.cjk_faces[key] = self.cjk_cache[cache] = self.fonts.cjk_face(
+            _listed_cjk(candidates) or candidate, bold
+        )
         return key, face
 
     def _text(self, el, st):
@@ -1084,9 +1101,10 @@ class _Translator:
                 size = _number(chars[index].style.get("font-size", "16"))
                 stop = index + 1
                 while stop < end:
-                    _, next_face = self._font(chars[stop].style)
+                    next_key, next_face = self._font(chars[stop].style)
                     if (
                         next_face.resource != face.resource
+                        or self.cjk_faces[next_key] is not cjk
                         or _number(chars[stop].style.get("font-size", "16")) != size
                     ):
                         break

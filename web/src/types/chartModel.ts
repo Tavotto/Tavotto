@@ -676,6 +676,8 @@ export interface ChartModel {
   rev: number
   metric_compatible_fonts?: true
   default_fontfamily?: string
+  /** 来源里正文族缺字时接手的族（照记来源名）。 */
+  fallback_fontfamilies?: string[]
   long_minus?: boolean
   /** Baseline distance between the lines of any multi-line text, in multiples of its font size. */
   line_step?: number
@@ -1032,6 +1034,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
   if (typeof m.rev !== 'number' || !Number.isInteger(m.rev) || m.rev < 1) return invalid()
   if ('metric_compatible_fonts' in m && m.metric_compatible_fonts !== true) return invalid()
   if ('default_fontfamily' in m && (typeof m.default_fontfamily !== 'string' || !m.default_fontfamily)) return invalid()
+  if ('fallback_fontfamilies' in m) {
+    const names: unknown = m.fallback_fontfamilies
+    if (!('default_fontfamily' in m) || !Array.isArray(names) || names.length < 1 || names.length > 8
+      || names.some(name => typeof name !== 'string' || !name)) return invalid()
+  }
   if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
   if ('line_step' in m && !(isFiniteNumber(m.line_step) && m.line_step > 0 && m.line_step <= 10)) return invalid()
   if ('tick_label_arms' in m) {
