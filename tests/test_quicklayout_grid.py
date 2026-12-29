@@ -253,9 +253,9 @@ def worker(spawn):
     return spawn(SCRIPT)
 
 
-def _side_by_side(payload):
+def _side_by_side(payload, side=30.0):
     """最小摆法：各图一行，绘图区同大，画板 = 绘图区 + 边距 + 序号带。"""
-    ops, x, side = [], 1.5, 30.0
+    ops, x = [], 1.5
     for panel in payload["panels"]:
         (plot,) = panel["plots"]
         if plot["block"]:  # 整块（含位图）：只给内容矩形，序号另给
@@ -284,7 +284,7 @@ def _side_by_side(payload):
         x += fw + 3.0
     candidate = {
         "id": "g1", "name_code": "one_row", "recommended": True, "renumber": False,
-        "page": {"w": x, "h": 60.0}, "columns": len(payload["panels"]), "rows": 1,
+        "page": {"w": x, "h": max(60.0, side + 40.0)}, "columns": len(payload["panels"]), "rows": 1,
         "blank": 0.0, "ops": ops, "order": [p["ref"] for p in payload["panels"]],
     }  # fmt: skip
     return {"candidates": [candidate], "ignored_options": [], "reason": None}
@@ -781,6 +781,33 @@ def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypa
         last = asked[-1]
         assert last["options"]["columns"] == 2
         assert [p["plots"][0].get("crowded") for p in last["panels"]] == [2, None]
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def test_a_real_clash_in_a_block_is_what_triggers_the_reask(spawn, monkeypatch):
+    """不顶替验收：整块图缩到刻度字真撞在一起，重问时给它大一点就过。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    renders = {"a": spawn(_script(BROKEN), "broken"), "b": spawn(SCRIPT, "line")}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+    crowded = []
+
+    def solver(payload):
+        level = payload["panels"][0]["plots"][0].get("crowded", 0)
+        crowded.append(level)
+        return _side_by_side(payload, side=45.0 if level else 9.0)
+
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=solver,
+        )  # fmt: skip
+        assert grid.preview(job, "g1", renders, label_pt=8, solver=solver)["ok"]
+        assert crowded[-1] >= 1
     finally:
         grid.close_job(job.id, "p")
 
