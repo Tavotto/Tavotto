@@ -310,6 +310,7 @@ describe('打开与出图', () => {
 
   it('全部失败、原来的排法也不行：收起面板，文档不动', async () => {
     gridCandidate.mockResolvedValue({ ok: false, code: 'render_failed' })
+    plan.mockResolvedValue({ ok: false, code: 'render_failed' })
     const before = JSON.stringify(doc())
     await open()
     expect(useQuickLayoutGridStore.getState().open).toBe(false)
@@ -436,11 +437,20 @@ describe('改选项', () => {
 describe('排不下', () => {
   const emptyOnce = () => gridList.mockImplementationOnce(async () => listOf('j1', [], { reason: 'no_fit_width' }))
   const text = () => q('[data-dialog="quick-layout"]')!.textContent
+  const pageWidth = (w: number) => useDocumentStore.getState().commit(literal('页宽'), (d) => void (d.page.w = w))
+  const REDUCE = '当前设置排不下这些图，请减少所选的图后重试'
+  const sentTarget = () => (gridList.mock.calls.at(-1)![0] as { target: string }).target
+
+  // 默认规范：单栏 80、双栏 150
   it.each([
-    ['single', 'double', '当前宽度排不下这些图，可改用双栏', '改用双栏'],
-    ['double', 'page', '当前宽度排不下这些图，可改用整页', '改用整页'],
-  ])('%s：给更宽一档 %s，点了按它重新列', async (from, to, line, button) => {
+    ['single', 150, 'double', '当前宽度排不下这些图，可改用双栏', '改用双栏'],
+    ['single', 80, 'double', '当前宽度排不下这些图，可改用双栏', '改用双栏'],
+    ['double', 210, 'page', '当前宽度排不下这些图，可改用整页', '改用整页'],
+    ['auto', 210, 'page', '当前宽度排不下这些图，可改用整页', '改用整页'],
+    ['page', 90, 'double', '当前宽度排不下这些图，可改用双栏', '改用双栏'],
+  ])('%s（页宽 %d）：给更宽一档 %s，点了按它重新列', async (from, w, to, line, button) => {
     localStorage.setItem('tavotto.quickLayout', JSON.stringify({ v: 2, target: from }))
+    pageWidth(w)
     emptyOnce()
     await open()
     expect(text()).toContain(line)
@@ -448,20 +458,40 @@ describe('排不下', () => {
     expect(q('[data-layout-widen]')!.textContent).toBe(button)
     await act(async () => q('[data-layout-widen]')!.click())
     await flush()
-    expect((gridList.mock.calls.at(-1)![0] as { target: string }).target).toBe(to)
+    expect(sentTarget()).toBe(to)
     expect(cards()).toHaveLength(3)
   })
 
   it.each([
-    [{ target: 'page' }],
-    [{ canvas: 'keep' }],
-  ])('%o：没有更宽的可换，只说一句、不给按钮', async (prefs) => {
+    [{ target: 'auto' }, 150],
+    [{ target: 'double' }, 120],
+    [{ target: 'page' }, 210],
+    [{ canvas: 'keep' }, 210],
+  ])('%o（页宽 %d）：换不出更宽的版面，只说一句、不给按钮', async (prefs, w) => {
     localStorage.setItem('tavotto.quickLayout', JSON.stringify({ v: 2, ...prefs }))
+    pageWidth(w)
     emptyOnce()
     await open()
-    expect(text()).toContain('当前设置排不下这些图，请减少所选的图后重试')
+    expect(text()).toContain(REDUCE)
     expect(q('[data-layout-widen]')).toBeNull()
     expect(q('[data-layout-apply]')).toBeNull()
+  })
+
+  it('出图与退回原排法都排不成：面板不关、不弹提示；换宽后仍不成就到头，不来回换', async () => {
+    localStorage.setItem('tavotto.quickLayout', JSON.stringify({ v: 2, target: 'single' }))
+    pageWidth(150)
+    gridCandidate.mockResolvedValue({ ok: false, code: 'not_converged' })
+    const before = structuredClone(doc().objects)
+    useUiStore.setState({ status: null })
+    await open()
+    expect(text()).toContain('当前宽度排不下这些图，可改用双栏')
+    expect(useUiStore.getState().status).toBeNull()
+    await act(async () => q('[data-layout-widen]')!.click())
+    await flush()
+    expect(sentTarget()).toBe('double')
+    expect(text()).toContain(REDUCE)
+    expect(q('[data-layout-widen]')).toBeNull()
+    expect(doc().objects).toEqual(before)
   })
 })
 

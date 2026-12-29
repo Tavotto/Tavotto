@@ -185,6 +185,13 @@ function fail(prepared: PreparedPlan, res: Extract<QuickLayoutResponse, { ok: fa
   landPlan(prepared, res)
 }
 
+/** 「这些图在这个版面里排不成」那一类失败：留在空状态让用户换宽度 / 减图，别的失败（服务不通、图起不来）照原样说原因 */
+const NO_FIT_CODES: readonly string[] = ['not_converged', 'invalid_plan', 'page_too_small', 'figure_obstacle']
+
+function showEmpty(): void {
+  replaceEntries([], { stale: false, selected: null, reason: 'no_fit_width' })
+}
+
 /** `retried`：这一轮已经因为任务过期重列过一次 */
 async function refresh(keepPick: boolean, retried = false): Promise<void> {
   stop()
@@ -294,7 +301,7 @@ async function refresh(keepPick: boolean, retried = false): Promise<void> {
   }
   if (!entries.length && failure) {
     const why = failure
-    await classic(me, planRun, () => fail(prepared, why))
+    await classic(me, planRun, () => (NO_FIT_CODES.includes(why.code) ? showEmpty() : fail(prepared, why)))
   }
 }
 
@@ -328,8 +335,9 @@ async function classic(me: NonNullable<typeof run>, planRun: PlanRun, none: () =
     res = { ok: false, code: 'unavailable', replay_required: true }
   }
   if (!res.ok) {
-    if (live()) return fail(prepared, res)
+    if (live() && !NO_FIT_CODES.includes(res.code)) return fail(prepared, res)
     if (res.replay_required) prepared.replay(prepared.sentKeys)
+    if (live()) showEmpty()
     return
   }
   let ready: GridEntry['ready'] = null

@@ -1,5 +1,7 @@
+import { pageColumns } from '@/lib/pageColumns'
 import { resolveCanvasMode } from '@/lib/quickLayoutPrefs'
 import { useDocumentStore } from '@/store/documentStore'
+import { currentSpec } from '@/store/issueFixActions'
 import {
   applyQuickLayoutCandidate,
   closeQuickLayoutGrid,
@@ -13,13 +15,16 @@ import { QuickLayoutDialog } from './QuickLayoutDialog'
 export function QuickLayoutPanel() {
   const s = useQuickLayoutGridStore()
   const userSized = useDocumentStore((d) => d.doc.page.userSized)
-  // 能换到的更宽一档：单栏 → 双栏，双栏（含自动）→ 整页；保持画布时宽度不起作用
+  const pageW = useDocumentStore((d) => d.doc.page.w)
+  // 能换到的更宽一档：按宽度实际多少 mm 判（自动 = 双栏；有的期刊两栏同宽、画布可能比双栏窄或宽），
+  // 只给真的变宽的那一档，换过去还排不下也不会来回换。保持画布时宽度不起作用
+  const [single, double] = pageColumns(currentSpec().widths_mm).map((c) => c.w)
+  const widths = { single, double, page: pageW }
+  const now = widths[s.options.target === 'auto' ? 'double' : s.options.target]
   const widen =
-    resolveCanvasMode(s.options.canvas, userSized) === 'keep' || s.options.target === 'page'
+    resolveCanvasMode(s.options.canvas, userSized) === 'keep'
       ? null
-      : s.options.target === 'single'
-        ? 'double'
-        : 'page'
+      : ((['double', 'page'] as const).find((t) => widths[t] > now + 0.1) ?? null)
   return (
     <QuickLayoutDialog
       open={s.open}
