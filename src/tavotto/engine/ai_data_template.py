@@ -6858,9 +6858,15 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
     out = []
 
     def fill(label, axes, xs, lower, upper):
-        entry = _fill_entry(label, axes, xs, lower, upper)
-        if entry["digest"]["shape"][0]:
-            out.append(entry)
+        spots = {
+            (x, y)
+            for x, *ys in zip(xs, lower, upper)
+            if ys[0] == ys[0] and ys[1] == ys[1]
+            for y in ys
+        }
+        # 只剩一个位置、上下界又相同时没有面积：画面上没有它，清单也不登记
+        if len(spots) > 1:
+            out.append(_fill_entry(label, axes, xs, lower, upper))
 
     for pi, p in enumerate(d["panels"]):
         for g in d["groups"]:

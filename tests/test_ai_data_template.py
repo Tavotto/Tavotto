@@ -29,6 +29,7 @@ from tavotto.engine import (
     ai_data_recipe as R,
     ai_data_template as T,
     ai_prompt_pack,
+    figureverify,
     pool,
     xlsxread,
 )
@@ -868,6 +869,22 @@ def test_every_checkable_layer_has_expected_entries_and_unchecked_ones_have_none
         or (c.mark in ("line", "step") and recipe.layers[c.index].summary == "none")
         for c in cov.layers
     )
+
+
+@needs_worker
+@pytest.mark.parametrize("spread", [0.0, 0.5])
+def test_a_band_left_with_one_position_does_not_block_saving(tmp_path, spread):
+    """只有 t=2 重复测过：误差为零时误差带没有面积，清单里没有它；不为零时照常核对。"""
+    rows = "".join(f"{t},{5 + k * spread}\n" for t in range(5) for k in range(4 if t == 2 else 1))
+    (tmp_path / "t.csv").write_text("t,v\n" + rows, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    r = mk("t.csv", "trend", [("line", "mean_sd"), ("band", "mean_sd", Q)], ["v"], x="t")
+    script = T.render_recipe_script(entry, r, data_rel="t.csv", stem="fig")
+    expected = T.expected_fingerprints(s, r)
+    checks = figureverify.data_matches_expected(run_in_worker(tmp_path, script, "fig"), expected)
+    assert [c.verdict for c in checks] == ["verified"] * (2 if spread else 1), checks
+    assert T.fingerprint_coverage(r, expected=expected).layers[1].checked is bool(spread)
 
 
 @needs_worker
