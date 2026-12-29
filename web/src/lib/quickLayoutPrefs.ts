@@ -41,13 +41,17 @@ export interface QuickLayoutPrefs {
   fixSpec: boolean
   /** 多图按规范修正时，缩小明显偏大的坐标字号。关闭规范修正不清除偏好。 */
   matchAxisText: boolean
+  /** 格子版面板的三项排法（缺 / 坏 = 开） */
+  sameSize: boolean
+  groupAdjacent: boolean
+  innerReorder: boolean
   /** 排列：null = 按摆放位置 */
   columns: QuickLayoutColumns
   canvas: QuickLayoutCanvasChoice
 }
 
 export function readQuickLayoutPrefs(): QuickLayoutPrefs {
-  const out: QuickLayoutPrefs = { target: DEFAULT_QUICK_LAYOUT_TARGET, gapMm: DEFAULT_QUICK_LAYOUT_GAP, fixSpec: true, matchAxisText: true, columns: null, canvas: 'auto' }
+  const out: QuickLayoutPrefs = { target: DEFAULT_QUICK_LAYOUT_TARGET, gapMm: DEFAULT_QUICK_LAYOUT_GAP, fixSpec: true, matchAxisText: true, sameSize: true, groupAdjacent: true, innerReorder: true, columns: null, canvas: 'auto' }
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null') as (Partial<QuickLayoutPrefs> & { v?: number }) | null
     if (raw && raw.v === undefined && raw.target === 'double') delete raw.target
@@ -55,6 +59,9 @@ export function readQuickLayoutPrefs(): QuickLayoutPrefs {
     if (raw && (QUICK_LAYOUT_GAPS as readonly unknown[]).includes(raw.gapMm)) out.gapMm = raw.gapMm as number
     if (raw && typeof raw.fixSpec === 'boolean') out.fixSpec = raw.fixSpec
     if (raw && typeof raw.matchAxisText === 'boolean') out.matchAxisText = raw.matchAxisText
+    if (raw && typeof raw.sameSize === 'boolean') out.sameSize = raw.sameSize
+    if (raw && typeof raw.groupAdjacent === 'boolean') out.groupAdjacent = raw.groupAdjacent
+    if (raw && typeof raw.innerReorder === 'boolean') out.innerReorder = raw.innerReorder
     if (raw && (QUICK_LAYOUT_COLUMNS as readonly unknown[]).includes(raw.columns)) out.columns = raw.columns as QuickLayoutColumns
     if (raw && (QUICK_LAYOUT_CANVAS_CHOICES as readonly unknown[]).includes(raw.canvas)) out.canvas = raw.canvas as QuickLayoutCanvasChoice
   } catch {

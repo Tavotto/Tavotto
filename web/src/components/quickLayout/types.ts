@@ -18,11 +18,7 @@ export interface LayoutCandidate {
   preview: ReactNode | null
 }
 
-export interface LayoutOptions extends QuickLayoutPrefs {
-  sameSize: boolean
-  groupAdjacent: boolean
-  innerReorder: boolean
-}
+export type LayoutOptions = QuickLayoutPrefs
 
 /** 请求里的选项名；组件回 `ignored_options` 时原样带回，对应的项不画 */
 export type LayoutOptionKey = 'same_size' | 'group_adjacent' | 'inner_reorder' | 'match_axis_text'

@@ -41,9 +41,8 @@ import {
   openTimeline,
 } from '@/store/actions'
 import { licenseHas, useLicenseStore } from '@/store/licenseStore'
-import { runQuickLayout } from '@/store/quickLayoutActions'
+import { startQuickLayout } from '@/store/quickLayoutGridStore'
 import { openSubmitDialog } from '@/store/submissionCheckActions'
-import { readQuickLayoutPrefs } from '@/lib/quickLayoutPrefs'
 import { canCycleOverlapSelection, cycleOverlapSelection } from '@/canvas/interactions'
 import {
   ensureTutorialStatus,
@@ -166,10 +165,7 @@ const COMMANDS: Command[] = [
   {
     id: 'quick-layout',
     available: () => licenseHas(useLicenseStore.getState().status, 'quick-layout'),
-    run: () => {
-      const { target, gapMm } = readQuickLayoutPrefs() // fixSpec 由 runQuickLayout 自己读同一份偏好
-      void runQuickLayout(target, gapMm)
-    },
+    run: () => void startQuickLayout(),
   },
   // 投稿核对（ADR 0216 §一）：同上，没解锁不列
   {
