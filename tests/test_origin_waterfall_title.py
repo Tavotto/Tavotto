@@ -138,3 +138,29 @@ def test_a_listed_position_takes_the_outline_with_it_only_when_nothing_else_chan
     assert listed({moved[1:]}) == ["pos_frac"]
     # A new size redraws the outline too, and that is something else not saved.
     assert sorted(listed({moved[1:], ("axes_0.xlabel", "fontsize")})) == ["geometry", "pos_frac"]
+
+
+def test_a_waterfall_title_is_drawn_where_its_stored_share_puts_it():
+    result = originchart.import_page(FIXTURE.read_bytes(), ENGINE, page="Graph2")
+    chart = next(part for part in result if isinstance(part, dict) and "model" in part)
+    axis = next(a for a in chart["model"]["axes"] if "xlabel_tick_clearance" in a)
+    share = struct.unpack("<d", STORED[:8])[0]
+    # 图层宽的 1.2%，即标题中心在 Origin 2027 里偏右的 6.24 pt。
+    clearance = axis["xlabel_tick_clearance"]
+    assert clearance["offset_share"] == share and clearance["offset_pt"][0] == 0
+    assert share * axis["rect"][2] == pytest.approx(6.24, abs=0.01)
+
+
+@pytest.mark.parametrize("share", [float("nan"), float("inf"), 1e6])
+def test_a_stored_share_no_title_could_stand_at_leaves_the_counts(project, share):
+    raw = FIXTURE.read_bytes()
+    assert raw.count(STORED[:8]) == 1
+    damaged = raw.replace(STORED[:8], struct.pack("<d", share))
+    client, _ = project
+    body = _import(client, damaged, "Graph2")
+    axis = next(a for a in body["chart"]["model"]["axes"] if "xlabel_tick_clearance" in a)
+    assert "offset_share" not in axis["xlabel_tick_clearance"]
+    _render(client, body["chart"], body["patches"], file=body["id"])
+    fields: dict = {}
+    originchart.import_page(damaged, ENGINE, page="Graph2", fields=fields)
+    assert ("axes_0.xlabel", "title_fraction") not in fields

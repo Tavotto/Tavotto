@@ -56,7 +56,7 @@ def visible_indices(rows, cols, triangle):
     )
 
 
-def draw_sectors(ax, values, extent, cmap, norm, style):
+def draw_sectors(ax, values, extent, cmap, norm, style, render_scale):
     """Paint the scalar grid as annular sectors on the live polar data transform."""
     import numpy as np
     from matplotlib.collections import PolyCollection
@@ -81,12 +81,72 @@ def draw_sectors(ax, values, extent, cmap, norm, style):
     for path in cells.get_paths():
         # PolarTransform turns constant-radius segments into true circular arcs.
         path._interpolation_steps = 2
+    # 扇形格之间同样会透出浅缝。斜边与弧边关抗锯齿会起锯齿，只盖同色细线。
+    seal_on_draw(cells, SEAL_PT / render_scale, look="strip_seams", hard_edges=False)
     ax.add_collection(cells, autolim=False)
     return cells
 
 
 #: Final width of the hairline that closes the seam between touching cells.
-_SEAL_PT = 0.25
+SEAL_PT = 0.25
+
+
+def opaque(artist):
+    """按此刻要画的填充色判断，用户改过透明度也算数。"""
+    artist.update_scalarmappable()
+    colours = artist.get_facecolor().reshape(-1, 4)
+    return len(colours) > 0 and bool((colours[:, 3] == 1).all())
+
+
+def seal_on_draw(artist, width, *, look, hard_edges):
+    """贴着画的色块在落笔那一刻补缝，属性与存回里仍是工程原来的笔。
+
+    建图时的线宽或线色被改过，就照用户的画。半透明时不比补缝线粗的描边不画：
+    相邻色块叠了细线会印出深色条纹；更粗的是工程自己的描边，原样画。
+    ``hard_edges`` 让 SVG 查看器别对色块抗锯齿，PDF 没有这个开关。
+    """
+    draw = artist.draw
+    built = list(artist.get_linewidth()), str(artist._original_edgecolor)
+
+    def sealed(renderer):
+        if not chartlooks.applies(look):
+            return draw(renderer)
+        if hard_edges:
+            artist.touching = True
+        pen = artist._linewidths, artist._original_edgecolor, artist._edgecolors
+        if (list(pen[0]), str(pen[1])) == built:
+            # 没有线色时线宽不起作用（色条色段记着 1.0），当作没有描边。
+            stated = [0] if str(pen[1]) == "none" else pen[0]
+            if opaque(artist):
+                artist._linewidths = [max(w, width) for w in stated]
+                artist._original_edgecolor = artist._edgecolors = "face"
+            else:
+                artist._linewidths = [w if w > width else 0 for w in stated]
+        try:
+            return draw(renderer)
+        finally:
+            artist._linewidths, artist._original_edgecolor, artist._edgecolors = pen
+
+    artist.draw = sealed
+
+
+def seal_scale(cbar, render_scale):
+    """色条的相邻色段也是贴着画的小格，与格子图同样补缝。
+
+    改色表、改级数时 matplotlib 会重建色段，所以挂在重建处，不是只改一次。
+    """
+    build = cbar._add_solids
+
+    def seal():
+        if cbar.solids is not None:
+            seal_on_draw(cbar.solids, SEAL_PT / render_scale, look="scale_seams", hard_edges=True)
+
+    def add(*args, **kwargs):
+        build(*args, **kwargs)
+        seal()
+
+    cbar._add_solids = add
+    seal()
 
 
 def draw(
@@ -148,7 +208,7 @@ def draw(
             # Decided once, from the pen as stated, before the hairline replaces it.
             self.sealing = self.sealed()
             if self.sealing:
-                self._linewidths = [_SEAL_PT / render_scale]
+                self._linewidths = [SEAL_PT / render_scale]
             try:
                 if not self.separate_sides:
                     super().draw(renderer)
@@ -192,8 +252,7 @@ def draw(
                 return False
             if self._original_edgecolor is not None or np.any(super().get_linewidth()):
                 return False
-            self.update_scalarmappable()
-            return bool(np.all(self.get_facecolor()[:, 3] == 1))
+            return opaque(self)
 
         def _draw_sides(self, renderer):
             colors, widths = self.get_edgecolor(), self.get_linewidth()

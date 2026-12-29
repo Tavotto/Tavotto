@@ -495,6 +495,13 @@ def _plan_origin_page(host, body, project):
         # tick defaults. The same binding and source checks still apply.
         replay_options["native_cartesian_scale"] = False
         retry(legacy_text=legacy_text)
+    # Which rounding placed a square's labels is not recorded: try the former one.
+    if not matched and any("square_cells" in s for s in base["model"]["series"]):
+        replay_options["native_device_faces"] = False
+        retry(legacy_text=legacy_text)
+        if not matched:
+            replay_options["native_device_faces"] = True
+            retry(legacy_text=legacy_text)
 
     def linked_legends(binding):
         return {
@@ -1390,6 +1397,15 @@ def _plan_origin_page(host, body, project):
             "native_waterfall_planes",
             "native_depth_plane",
             "native_polar_scale",
+            # A copy of an older panel is compared in the look that panel has.
+            "native_title_share",
+            "native_device_faces",
+            "native_key_margins",
+            "native_bare_keys",
+            "native_mixed_rows",
+            "native_unscaled_box",
+            "native_tall_image_key",
+            "native_plain_keys",
             *drawing,
         )
     }

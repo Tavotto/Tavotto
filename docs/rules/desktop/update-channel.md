@@ -70,5 +70,6 @@ order: 60
   Windows 由小安装程序改名换上：`windows/installer.nsi` 带 `-DTAVOTTO_SWAP=<输出>` 再编译一次，**只许动** `sidecar\Tavotto`、主程序与两份许可文件。
   换到一半留 `.tu\swapping`，`update_swap::resume_if_interrupted` 在 `main()` 里接着装（本次启动的参数经 `/ARGS` 带给装完拉起的应用，转义与正常更新一致）；它与启动清理都**不受开关控制**，不许包进 `ENABLED`。
   完整安装与卸载必须删 `.tu`，否则应用下次启动会把刚装好的版本换回去。
+  更新插件每次安装都会在系统临时目录留下 `<应用名>-<版本>-updater-*`（整包约 210 MB），由 `update_swap::tidy` 在启动时删；只删本应用名下的真目录。
   开关 `TAVOTTO_DELTA_UPDATE` 是编译时常量，默认关；打开前须做完 ADR 0258 第八节并由维护者批准。
   看护：`tests/test_make_update_delta.py`、`tests/test_nsis_template.py`、`update_delta.rs` 与 `update_swap.rs` 单测、`app_update_flow_tests.rs` 差异包一节；两边共用样本 `src-tauri/testdata/delta/`。
