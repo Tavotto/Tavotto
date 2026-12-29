@@ -5,6 +5,31 @@ from types import SimpleNamespace
 from matplotlib import ticker
 
 
+class _FixedLabels(ticker.ScalarFormatter):
+    """Use the stored strings only while their locator owns the positions."""
+
+    def __init__(self, locator, ticks):
+        super().__init__()
+        self.locator = locator
+        self.labels = {item["value"]: item["label"] for item in ticks}
+
+    def __call__(self, value, pos=None):
+        if self.axis.get_major_locator() is self.locator:
+            return self.labels[value]
+        return super().__call__(value, pos)
+
+    def get_offset(self):
+        return "" if self.axis.get_major_locator() is self.locator else super().get_offset()
+
+
+def install_fixed(axis, ticks):
+    major = ticker.FixedLocator([item["value"] for item in ticks["major"]])
+    axis.set_major_locator(major)
+    axis.set_major_formatter(_FixedLabels(major, ticks["major"]))
+    axis.set_minor_locator(ticker.FixedLocator(ticks["minor"]))
+    axis.set_minor_formatter(ticker.NullFormatter())
+
+
 class NamedTicks(ticker.Locator):
     def __init__(self, regular, labels, hidden_bounds=()):
         self.regular = regular

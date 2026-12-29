@@ -257,7 +257,7 @@ def supports_numeric_labels(axis, dim, *, divided=False):
     def has(key):
         return isinstance(axis.get(key), dict) and dim in axis[key]
 
-    if any(has(k) for k in ("calendar_ticks", "tick_columns", "row_tick_labels")):
+    if any(has(k) for k in ("calendar_ticks", "tick_columns", "row_tick_labels", "fixed_ticks")):
         return False
     kind = axis.get("kind", "numeric")
     scale = axis.get(dim + "scale")
@@ -1372,6 +1372,12 @@ def _validate_markers(markers, *, line=False):
         _keys(marker, chartfields.GROUP_MARKER_KEYS, "group marker")
         if "outline" in marker:
             _validate_outline(marker)
+        if not line and ("stroke_cap" in marker or "stroke_join" in marker):
+            raise ChartModelError("chart_model_invalid", "group marker stroke style")
+        if (
+            "stroke_join" in marker and marker["stroke_join"] not in chartfields.STROKE_JOIN_VALUES
+        ) or ("stroke_cap" in marker and marker["stroke_cap"] not in chartfields.LINE_CAP_VALUES):
+            raise ChartModelError("chart_model_invalid", "invalid marker pen")
         if "offset_x" in marker and abs(_finite(marker["offset_x"], "marker offset")) > 10:
             raise ChartModelError("chart_model_invalid", "invalid horizontal marker offset")
         if "stem_bounds" in marker:
@@ -1388,8 +1394,11 @@ def _validate_markers(markers, *, line=False):
                 )
             ):
                 raise ChartModelError("chart_model_invalid", "invalid marker stem bounds")
-        stroked = marker.get("shape") in chartfields.STROKED_MARKER_SHAPE_VALUES or (
-            marker.get("shape") == "*" and "stroke_width" in marker
+        native = "stroke_cap" in marker and marker.get("shape") in ("+", "x")
+        stroked = (
+            not native
+            and marker.get("shape") in chartfields.STROKED_MARKER_SHAPE_VALUES
+            or (marker.get("shape") == "*" and "stroke_width" in marker)
         )
         if "interior" in marker:
             if (
@@ -1408,7 +1417,11 @@ def _validate_markers(markers, *, line=False):
         ):
             raise ChartModelError("chart_model_invalid", "invalid plot marker pen")
         if (
-            (not stroked and marker.get("shape") not in chartfields.FILLED_MARKER_SHAPE_VALUES)
+            (
+                not native
+                and not stroked
+                and marker.get("shape") not in chartfields.FILLED_MARKER_SHAPE_VALUES
+            )
             or any(not 0 < _finite(marker.get(k), k) <= 10 for k in ("width", "height"))
             or abs(_finite(marker.get("offset_y"), "marker offset")) > 10
         ):
@@ -2740,7 +2753,52 @@ def _validate_axis_frame(ax):
                 raise ChartModelError("chart_model_invalid", "invalid anchored axis pen")
 
 
+def _validate_fixed_ticks(ax):
+    ticks = ax["fixed_ticks"]
+    _keys(ticks, chartfields.XY_KEYS, "fixed ticks")
+    if not ticks or ax.get("kind", "numeric") != "numeric":
+        raise ChartModelError("chart_model_invalid", "invalid fixed tick axis")
+    for dim, spec in ticks.items():
+        _keys(spec, chartfields.FIXED_TICK_KEYS, "fixed tick sequences")
+        scale = ax.get(dim + "scale")
+        if scale not in ("linear", "log") or any(
+            isinstance(ax.get(k), dict) and dim in ax[k]
+            for k in (
+                "linear_ticks",
+                "log_ticks",
+                "calendar_ticks",
+                "tick_columns",
+                "row_tick_labels",
+                "secondary_ticks",
+            )
+        ):
+            raise ChartModelError("chart_model_invalid", "conflicting tick policies")
+        locations = set()
+        for kind in ("major", "minor"):
+            seq = spec.get(kind)
+            if not isinstance(seq, list) or len(seq) > 2048 or (kind == "major" and not seq):
+                raise ChartModelError("chart_model_invalid", "invalid fixed ticks")
+            previous = None
+            for value in seq:
+                if kind == "major":
+                    _keys(value, chartfields.NAMED_TICK_KEYS, "fixed tick")
+                    if not isinstance(value.get("label"), str):
+                        raise ChartModelError("chart_model_invalid", "invalid tick label")
+                    value = value.get("value")
+                value = _finite(value, "fixed tick")
+                if (
+                    (scale == "log" and value <= 0)
+                    or value in locations
+                    or (previous is not None and value <= previous)
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid fixed tick position")
+                locations.add(value)
+                previous = value
+
+
 def _validate_tick_spacing(ax):
+    if "fixed_ticks" in ax:
+        _validate_fixed_ticks(ax)
     if "tick_divisors" in ax:
         factors = ax["tick_divisors"]
         _keys(factors, chartfields.TICK_DIVISOR_KEYS, "tick divisors")
@@ -4473,6 +4531,14 @@ def _validate_series(
                 isinstance(v, str) for v in columns[sr["y"]]
             ):
                 raise ChartModelError("chart_data_invalid", "unaligned worksheet rows")
+        if "separate_strokes" in sr and (
+            sr["separate_strokes"] is not True
+            or sr["kind"] != "line"
+            or sr.get("missing_rows") != "break"
+        ):
+            raise ChartModelError(
+                "chart_model_invalid", "independent strokes require a broken line"
+            )
         if "missing_rows" in sr or "skip_missing" in sr:
             _validate_missing_rows(sr, axis, columns, projection)
         if "bar_volume" in sr or "bar_plane" in sr:
@@ -4591,18 +4657,17 @@ def _validate_series(
         if "width_column" in sr or "fill_scale" in sr:
             _validate_bar_scale(sr, axis, columns, style)
         styles.validate(sr, style, radar)
-        if "line_cap" in sr and (
-            sr["kind"] != "line"
-            or sr["line_cap"] not in chartfields.SERIES_LINE_CAP_VALUES
-            or any(key in sr for key in ("row_groups", "stroke_scale", "sample_means"))
-        ):
-            raise ChartModelError("chart_model_invalid", "invalid line cap")
-        if "dash_stroke" in sr:
+        if any(key in sr for key in ("dash_stroke", "line_cap", "line_join")):
             if sr["kind"] != "line" or any(
                 key in sr for key in ("row_groups", "stroke_scale", "sample_means")
             ):
                 raise ChartModelError("chart_model_invalid", "invalid dash stroke owner")
-            _validate_dash_stroke(sr["dash_stroke"], page_units=True)
+            if "line_cap" in sr and sr["line_cap"] not in chartfields.LINE_CAP_VALUES:
+                raise ChartModelError("chart_model_invalid", "invalid line cap")
+            if "line_join" in sr and sr["line_join"] not in chartfields.STROKE_JOIN_VALUES:
+                raise ChartModelError("chart_model_invalid", "invalid line join")
+            if "dash_stroke" in sr:
+                _validate_dash_stroke(sr["dash_stroke"], page_units=True)
         if (
             sr["kind"] in ("scatter", "line")
             and not sr.keys() - chartfields.ERROR_SYMBOL_SERIES_KEYS
@@ -7209,6 +7274,30 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                 or "radial_bars" in source
                 or source.get("point_scale", {}).get("category_color")
             )
+            if "overlay" in entry:
+                others = entry["overlay"]
+                if (
+                    not source
+                    or "sample" in entry
+                    or "when_hidden" in entry
+                    or not isinstance(others, list)
+                    or not 1 <= len(others) <= 255
+                    or not all(isinstance(s, str) for s in others)
+                    or len({sid, *others}) != len(others) + 1
+                    or sum(isinstance(e, dict) and e.get("series") == sid for e in entries) != 1
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid overlaid legend key")
+                for name in [sid, *others]:
+                    member = series_by_id.get(name)
+                    if (
+                        not member
+                        or member["axes"] != source["axes"]
+                        or member["kind"] not in ("line", "scatter")
+                        or any(k in member for k in ("row_groups", "point_scale", "stroke_scale"))
+                    ):
+                        raise ChartModelError(
+                            "chart_model_invalid", "invalid legend overlay source"
+                        )
             if grouped or "member" in entry or "group_label" in entry:
                 if (
                     (not grouped and (source is None or source["kind"] != "pie"))

@@ -1328,6 +1328,50 @@ def _radial_and_xy_cases(binding):
             dash_stroke=dict(capstyle="round", unit_pt=unit, patterns={"--": [2.25, 2.5]}),
         )
         yield case(f"missing-rows-dash-unit-{unit}", model, verdict, binding)
+    for name, change, verdict in (
+        ("distinct-caps", dict(line_cap="projecting", line_join="round"), "ok"),
+        ("unknown-join", dict(line_join="flat"), "chart_model_invalid"),
+        ("unknown-cap", dict(line_cap="flat"), "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["series"][0].update(change)
+        model["series"][0]["dash_stroke"] = dict(capstyle="butt", patterns={"--": [3, 4]})
+        yield case("line-stroke-" + name, model, verdict, binding)
+    for join in ("miter", "bevel"):
+        model = copy.deepcopy(curve)
+        line = model["series"][0]
+        line.update(
+            line_cap="butt",
+            line_join=join,
+            missing_rows="break",
+            marker_geometry=[dict(shape="s", width=1, height=1, offset_y=0)],
+        )
+        line["style"]["marker"] = "s"
+        yield case("line-with-gaps-and-markers-" + join, model, "ok", binding)
+    for name, change, verdict in (
+        ("broken", dict(missing_rows="break"), "ok"),
+        (
+            "with-markers",
+            dict(
+                missing_rows="break",
+                marker_geometry=[dict(shape="s", width=1, height=1, offset_y=0)],
+                style=dict(marker="s", markersize=6),
+            ),
+            "ok",
+        ),
+        ("ordinary", {}, "chart_model_invalid"),
+        ("connected", dict(missing_rows="connect"), "chart_model_invalid"),
+        ("number", dict(missing_rows="break", separate_strokes=1), "chart_model_invalid"),
+        ("false", dict(missing_rows="break", separate_strokes=False), "chart_model_invalid"),
+        (
+            "scatter",
+            dict(kind="scatter", missing_rows="break", style=dict(marker="o", markersize=5)),
+            "chart_model_invalid",
+        ),
+    ):
+        model = copy.deepcopy(curve) if "missing_rows" in change else base_model()
+        model["series"][0].update({"separate_strokes": True, **change})
+        yield case("separate-strokes-" + name, model, verdict, binding)
     for name, changes, verdict in (
         ("full-circle", {}, "ok"),
         ("zero-step", {"angular_step_deg": 0}, "chart_model_invalid"),
@@ -1491,6 +1535,30 @@ def _radial_and_xy_cases(binding):
         model = base_model()
         model["axes"][0].update(axis)
         yield case("named-ticks-" + name, model, verdict, binding)
+    fixed = dict(major=named, minor=[1, 1.75, 2.5])
+    for name, ticks, extra, verdict in (
+        ("linear", fixed, {}, "ok"),
+        ("logarithmic", fixed, dict(xscale="log", xlim=[0.5, 10]), "ok"),
+        (
+            "nonpositive",
+            dict(fixed, minor=[0]),
+            dict(xscale="log", xlim=[0.5, 10]),
+            "chart_model_invalid",
+        ),
+        ("shared-location", dict(fixed, minor=[2]), {}, "chart_model_invalid"),
+        ("unsorted", dict(fixed, major=list(reversed(named))), {}, "chart_model_invalid"),
+        ("missing-minor", dict(major=named), {}, "chart_model_invalid"),
+        ("named", fixed, dict(named_ticks={"x": named}), "chart_model_invalid"),
+        (
+            "second-policy",
+            fixed,
+            dict(linear_ticks={"x": dict(max_intervals=20, minor_count=1)}),
+            "chart_model_invalid",
+        ),
+    ):
+        model = base_model()
+        model["axes"][0].update(fixed_ticks={"x": ticks}, **extra)
+        yield case("fixed-ticks-" + name, model, verdict, binding)
     title = dict(
         outward=2.25, inward=1.65, offset_pt=[1, -2], alignment={"ha": "right", "va": "bottom"}
     )
@@ -2268,7 +2336,7 @@ def _worksheet_cases(binding):
     for name, index, cap, result in (
         ("butt", 1, "butt", "ok"),
         ("round", 1, "round", "ok"),
-        ("projecting", 1, "projecting", "chart_model_invalid"),
+        ("projecting", 1, "projecting", "ok"),
         ("on-bars", 0, "butt", "chart_model_invalid"),
     ):
         capped = copy.deepcopy(floating)
@@ -2485,6 +2553,18 @@ def _grouped_series_cases(binding):
     )
     marks["style"]["marker"] = "o"
     yield case("scatter-with-measured-symbol", calibrated, "ok", binding)
+    for name, shape, change, verdict in (
+        ("triangle", "^", dict(stroke_join="round"), "ok"),
+        ("cross", "+", dict(stroke_cap="projecting"), "ok"),
+        ("no-pen", "x", {}, "chart_model_invalid"),
+        ("two-pens", "x", dict(stroke_cap="butt", stroke_width=0.2), "chart_model_invalid"),
+        ("unknown-cap", "s", dict(stroke_cap="square"), "chart_model_invalid"),
+        ("unknown-join", "D", dict(stroke_join="flat"), "chart_model_invalid"),
+    ):
+        model = copy.deepcopy(calibrated)
+        model["series"][0]["style"]["marker"] = shape
+        model["series"][0]["marker_geometry"][0].update(shape=shape, **change)
+        yield case("marker-pen-" + name, model, verdict, binding)
     positioned = copy.deepcopy(calibrated)
     positioned["axes"][0]["row_tick_labels"] = {"x": {"column": "x", "mode": "auto", "digits": 5}}
     positioned["series"][0]["row_x_start"] = 3
@@ -4251,6 +4331,19 @@ def _legend_cases(good, binding):
             verdict,
         )
     backing = dict(color="#EBEBEB", inset=0.1, rise=-0.1)
+    paired = two_series_model()
+    paired["series"][1].update(kind="scatter", style=dict(marker="o"))
+    for name, overlay, with_key, verdict in (
+        ("line-point", ["s2"], True, "ok"),
+        ("plain-cell", ["s2"], False, "ok"),
+        ("duplicate", ["s2", "s2"], True, "binding:chart_model_invalid"),
+        ("itself", ["s1"], True, "binding:chart_model_invalid"),
+        ("unknown", ["absent"], True, "binding:chart_model_invalid"),
+        ("empty", [], True, "binding:chart_model_invalid"),
+    ):
+        entry = dict(index=0, label="pair", series="s1", overlay=overlay)
+        keys = dict(key_background=backing) if with_key else {}
+        yield legend_case("legend-overlay-" + name, paired, [legend_item([entry], **keys)], verdict)
     for name, change, verdict in (
         ("centred", dict(title_align="center"), "ok"),
         ("right", dict(title_align="right"), "ok"),

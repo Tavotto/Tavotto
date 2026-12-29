@@ -13,6 +13,7 @@ from .svg import (
     _corners,
     _default_fill,
     _default_stroke,
+    _edge,
     _fill,
     _items,
     _look,
@@ -49,12 +50,12 @@ def segments(svg: str, legend_left: float) -> list:
             yield from areas.get(used[1], []) if used else []
             node = parents.get(node)
 
-    def add(node, points):
+    def add(node, shape, points):
         x0, y0, x1, y1 = points
-        color = _style(node, "stroke") or default
+        color = _edge(shape, default)
         if color in (None, "NONE") or min(x0, x1) >= legend_left:
             return
-        width = float(_style(node, "stroke-width") or 0.75)
+        width = float(_style(shape, "stroke-width") or (0.75 if default else 1.0))
         if abs(y0 - y1) < 1e-3:
             direction, at, ends, across = "y", y0, sorted((x0, x1)), 1
         elif abs(x0 - x1) < 1e-3:
@@ -72,9 +73,12 @@ def segments(svg: str, legend_left: float) -> list:
     for node, shape in _items(root):
         if line := polyline(shape, None, default):
             if len(line.points) == 4:
-                add(node, line.points)
-        elif shape.tag == _SVG + "rect" or node.tag == _SVG + "use":
-            if _style(shape, "fill") not in (None, "NONE"):
+                add(node, shape, line.points)
+        elif node.tag in (_SVG + "rect", _SVG + "use", _SVG + "path"):
+            # A standalone SVG path defaults to a black fill. Only explicit
+            # fill:none and a closed perimeter can represent an empty box.
+            fill = _style(shape, "fill")
+            if fill not in (None, "NONE") or (fill is None and node.tag == _SVG + "path"):
                 continue
             box = _box(shape)
             if box and box[0] > 0:  # the page's own outline is not part of the axes
@@ -85,7 +89,7 @@ def segments(svg: str, legend_left: float) -> list:
                     (x0, y0, x0, y1),
                     (x1, y0, x1, y1),
                 ):
-                    add(node, side)
+                    add(node, shape, side)
     shown = [s for i, s in enumerate(found) if not any(_covers(t, s) for t in found[i + 1 :])]
     return _merged(shown)
 
@@ -134,7 +138,7 @@ def painted(svg: str, legend_left: float) -> list:
         box = _box(shape)
         if not box and (not trace or len(trace.points) != 4):
             continue
-        stroke = _style(shape, "stroke") or stroke_default
+        stroke = _edge(shape, stroke_default)
         width = float(_style(shape, "stroke-width") or (0.75 if stroke_default else 1.0))
         cap = (_word(shape, "stroke-linecap") or cap_default).upper()
         join = (_word(shape, "stroke-linejoin") or "ROUND").upper()
@@ -243,6 +247,15 @@ def display(svg: str) -> list:
             node = parents.get(node)
         return (x0, y0, x1, y1) if x1 - x0 > 1e-3 and y1 - y0 > 1e-3 else None
 
+    stroke_groups = {}
+
+    def group(node, paint):
+        # An SVG path covers the union of its subpaths in one coat of ink.
+        # Keep the original node's identity when _items splits its geometry.
+        if "@" in paint:
+            return {"stroke_group": stroke_groups.setdefault(node, len(stroke_groups))}
+        return {}
+
     def stroke(node, points, paint, width, cap, corner=False, dashes=()):
         x0, y0, x1, y1 = points
         half = width / 2
@@ -266,6 +279,7 @@ def display(svg: str) -> list:
                     cap=cap if any(along) else "",
                     corner=corner,
                     dashes=dashes,
+                    **group(node, paint),
                 )
             )
         return True
@@ -285,7 +299,7 @@ def display(svg: str) -> list:
             "use",
         ):
             continue
-        color = _style(shape, "stroke") or stroke_default
+        color = _edge(shape, stroke_default)
         width = float(_style(shape, "stroke-width") or (0.75 if stroke_default else 1.0))
         cap = (_word(shape, "stroke-linecap") or cap_default).upper()
         join = (_word(shape, "stroke-linejoin") or "ROUND").upper()
@@ -331,6 +345,7 @@ def display(svg: str) -> list:
                         join=join if stroked and len(points) > 4 else "",
                         width=width if stroked else 0,
                         dashes=_dashes(shape) if stroked else (),
+                        **(group(node, color) if trace and stroked else {}),
                     )
                 )
             continue
@@ -459,6 +474,10 @@ def _apart(want: dict, got: dict):
 
 def _compare(theirs: list, mine: list) -> list[dict]:
     """Every mark against its counterpart, then the order of those that overlap."""
+
+    def together(a, b):
+        return "stroke_group" in a and a["stroke_group"] == b.get("stroke_group")
+
     taken, pairs, lost = set(), [], []
     for i, want in enumerate(theirs):
         near = [
@@ -482,6 +501,10 @@ def _compare(theirs: list, mine: list) -> list[dict]:
     for n, (i, j) in enumerate(pairs):
         for k, m in pairs[n + 1 :]:
             one, other = theirs[i], theirs[k]
+            if together(one, other) != together(mine[j], mine[m]) and (
+                _overlap(one, other, 0) or _overlap(mine[j], mine[m], 0)
+            ):
+                return [*wrong, _diff("stroke_groups")]
             look = "color" if one["kind"] == "text" else "paint"
             if (
                 m < j
