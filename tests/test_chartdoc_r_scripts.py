@@ -302,6 +302,47 @@ def _choices(source):
     return answer["params"]["figures"]
 
 
+def test_pasted_evaluated_and_sourced_copies_keep_their_own_output(tmp_path):
+    source, copy = tmp_path / "plot.R", tmp_path / "副本 脚本.R"
+    source.write_text(_SCRIPT + 'ggsave("old.svg", p, width = 5, height = 4)\n', "utf-8")
+    preview = _round_trip(source, copy)
+    outcomes = {}
+    for mode in ("console", "eval", "sys.source"):
+        folder = tmp_path / mode
+        folder.mkdir()
+        renamed = folder / "moved.R"
+        renamed.write_bytes(copy.read_bytes())
+        original = folder / "old.svg"
+        original.write_bytes(b"keep this file")
+        name = renamed.stem if mode == "sys.source" else copy.stem
+        foreign = folder / f"{name}_figures"
+        foreign.mkdir()
+        command = [rlocate.find_rscript(), "--vanilla"]
+        cwd, stdin = folder, None
+        if mode == "console":
+            command.append("-")
+            stdin = copy.read_bytes()
+        elif mode == "eval":
+            runner = folder / "caller.R"
+            runner.write_text("eval(parse(file = commandArgs(TRUE)[1L]))\n", "utf-8")
+            command.extend([str(runner), str(renamed)])
+        else:
+            command.extend(["-e", "sys.source(commandArgs(TRUE)[1L])", str(renamed)])
+            cwd = tmp_path
+        result = subprocess.run(command, cwd=cwd, input=stdin, capture_output=True, timeout=120)
+        output = folder / f"{name}_figures2" / "old.svg"
+        outcomes[mode] = (
+            result.returncode == 0
+            and output.exists()
+            and not chartdoc_r._compare(_marks(output), preview)
+            and not (folder / "caller_figures").exists()
+        )
+        assert original.read_bytes() == b"keep this file"
+        assert not list(foreign.iterdir())
+    assert all(outcomes.values()), outcomes
+    assert not (tmp_path / "old.svg").exists()
+
+
 def test_show_then_save_same_size_uses_one_figure_and_protects_other_files(tmp_path):
     source, copy = tmp_path / "plot.R", tmp_path / "version 2.R"
     original = [tmp_path / "first" / "chart.svg", tmp_path / "second" / "chart.svg"]

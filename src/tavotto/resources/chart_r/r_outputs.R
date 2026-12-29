@@ -1,15 +1,30 @@
-# 只在用户自己运行副本时使用。source() 和 Rscript 都按副本的实际位置命名。
-copy_outputs <- function(id) {
-  file <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1L])
-  if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
-  for (frame in rev(sys.frames())) {
-    if (!is.character(frame$ofile)) next
-    file <- frame$ofile
-    if (!is.null(frame$owd) && !grepl("^(/|~|[A-Za-z]:|\\\\)", file))
-      file <- file.path(frame$owd, file)
-    break
+# 能定位副本时用它的实际文件名和位置。控制台粘贴或 eval 没有来源时用保存名和当前目录。
+copy_outputs <- function(id, filename) {
+  own_file <- function(path) {
+    if (!is.character(path) || length(path) != 1L || is.na(path) || !nzchar(path) ||
+        !utils::file_test("-f", path)) return(FALSE)
+    # --file 也可能是调用 eval 的另一个脚本。核实它包含本份副本的标记。
+    tryCatch(any(grepl(id, readLines(path, warn = FALSE), fixed = TRUE, useBytes = TRUE)),
+             error = function(e) FALSE)
   }
-  file <- normalizePath(file, winslash = "/", mustWork = TRUE)
+  locate <- function() {
+    for (i in rev(seq_len(sys.nframe()))) {
+      fn <- sys.function(i)
+      frame <- sys.frame(i)
+      if (identical(fn, base::source)) file <- frame$ofile
+      else if (identical(fn, base::sys.source)) file <- frame$file
+      else next
+      if (!is.character(file)) next
+      if (!is.null(frame$owd) && !grepl("^(/|~|[A-Za-z]:|\\\\)", file))
+        file <- file.path(frame$owd, file)
+      if (own_file(file)) return(normalizePath(file, winslash = "/"))
+    }
+    file <- sub("^--file=", "", grep("^--file=", commandArgs(FALSE), value = TRUE)[1L])
+    if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
+    if (own_file(file)) return(normalizePath(file, winslash = "/"))
+    file.path(getwd(), filename)
+  }
+  file <- locate()
   base <- paste0(tools::file_path_sans_ext(file), "_figures")
   linked <- function(paths) {
     links <- Sys.readlink(paths)

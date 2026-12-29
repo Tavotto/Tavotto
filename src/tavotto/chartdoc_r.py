@@ -377,7 +377,7 @@ def write(document: dict, records: list[dict], out_path: Path, home: str = "") -
     block = [*helper, *calls]
     home = home or str(script.parent)
     figure = document["source"].get("figure")
-    output = scripts.copy_bytes(_R, document["source"], home, block)
+    output = scripts.copy_bytes(_R, document["source"], home, block, filename=Path(out_path).name)
     with tempfile.TemporaryDirectory() as tmp:
         copied = Path(tmp) / script.name
         copied.write_bytes(output)

@@ -61,7 +61,7 @@ def _newline(data: bytes) -> bytes:
     return b"\r\n" if crlf > lf else b"\n"
 
 
-def copy_bytes(folder: Path, source: dict, home: str, block: list[str]) -> bytes:
+def copy_bytes(folder: Path, source: dict, home: str, block: list[str], *, filename: str) -> bytes:
     """Wrap the original statements as unevaluated R code. Never deparse or re-encode them."""
     path = Path(source["path"])
     data = path.read_bytes()
@@ -85,7 +85,7 @@ def copy_bytes(folder: Path, source: dict, home: str, block: list[str]) -> bytes
             f"  edit <- list(index = {source.get('figure', 1)}L, apply = modify,"
             f" home = {_literal(relative)})",
             "  run_script(as.list(substitute(.code))[-1L], edit = edit,",
-            f'             destination = copy_outputs("{secrets.token_hex(16)}"))',
+            f'             destination = copy_outputs("{secrets.token_hex(16)}", {_literal(filename)}))',
             "})({",
             "",
         ]
