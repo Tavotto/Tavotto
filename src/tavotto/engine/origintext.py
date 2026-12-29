@@ -480,6 +480,11 @@ def last_baseline(lines, height, family=None, *, scripts=(), size=0):
     return em * rows[0][0] * (first + raised) + sum(line_pitch(lines, em, family, scripts))
 
 
+def line_height_em(face):
+    """The saved height of one of several plain lines in ``face``, per em."""
+    return _LINE_EMS.get(face, _PAGE_LINE_EMS)[2]
+
+
 def line_count(source):
     return len(_LINE_BREAK.split(source)[::2])
 

@@ -1045,6 +1045,10 @@ def _legend_margin(box, values, gid):
     return box.framed_em if values.get((gid, "frameon")) else 0.0
 
 
+#: A box lower than this per line was saved with SimSun metrics; Arial's is higher.
+_SIMSUN_PER_LINE_EM = 1.06
+
+
 def _place_notes(raw, requested, canonical, fields, scaffold, styles, edit_record, native_frames):
     """Anchor, and where its size changes the rectangle, of every edited note.
 
@@ -1069,6 +1073,10 @@ def _place_notes(raw, requested, canonical, fields, scaffold, styles, edit_recor
         units, drop = rect, note["drop"]
         if rows != note["rows"]:
             one_line = note["height"] / note["rows"] * scale
+            if note["height"] / note["rows"] < _SIMSUN_PER_LINE_EM * note["em"]:
+                # Origin redraws the lines in Arial: give them the box whose
+                # reading is Arial's baselines, not the SimSun line height.
+                one_line = origintextbox.arial_line_height(rows, face) * note["em"] * scale
             units = max(1, round(origintext.plain_box(rows, one_line, face)[1] / unit))
             drop = origintext.plain_box(rows, units * unit / rows, face)[0]
         elif rows == 1 and scale != 1:

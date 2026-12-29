@@ -194,3 +194,31 @@ def test_hiding_a_box_is_listed_as_not_saved(project, sample):
         client, file, opened, chart=opened["chart"], patches=patches, render=hot
     ).get_json()
     assert [n["prop"] for n in body["not_saved"]] == ["bbox_visible"]
+
+
+@pytest.mark.parametrize(
+    ("sample", "text", "lines"),
+    [(PLAIN, "one\ntwo", 2), (TWO_LINES, "plain words", 1)],
+    ids=["one-to-two", "two-to-one"],
+)
+def test_new_lines_are_saved_where_origin_draws_them(project, monkeypatch, sample, text, lines):
+    """Origin 2027 sets Arial: first baseline 0.945 em under the box, then 1.233 em."""
+    client = project[0]
+    name, page, ending = sample
+    file, opened = _import(client, (FIXTURES / name).read_bytes(), page)
+    gid = _note(opened, ending)
+    patches = _edit(opened, gid, text=text)
+    hot, _, data, *_ = _round_trip(client, file, opened, patches, page)
+    last = _element(hot, gid)["anchor"]
+    boxes, read = [], originchart._texts
+
+    def spy(*args, **kwargs):
+        found = read(*args, **kwargs)
+        boxes.extend(v[1] for v in found.values() if v[0].replace("\r", "") == text)
+        return found
+
+    monkeypatch.setattr(originchart, "_texts", spy)
+    originchart.import_page(data, ENGINE, page=page)
+    top, baseline = boxes[0][1] * 0.12, last[1] * 547.2
+    first = baseline - (lines - 1) * 1.233 * 36
+    assert top == pytest.approx(first - 0.945 * 36, abs=1)

@@ -9,7 +9,7 @@ holds the fill transparency at 111.
 import re
 import struct
 
-from . import opju
+from . import opju, origintext
 from .opju import OriginFormatError
 from .patchspec import make_patch
 
@@ -37,7 +37,18 @@ _ARIAL_BASELINE_EM = 0.945
 #: 142 distinct notes in the local samples: one-line heights of 0.99 to 1.02 em
 #: and 1.12 upwards, none between, so anything else keeps the older rule.
 _SIMSUN_LINE_EM = (0.97, 1.05)
+#: The saved height that reads as one Arial line, per em.
+_ONE_LINE_BOX_EM = 1.007
 _SCRIPTS = re.compile(r"\\[-+=]\(|\$[_^]\{")
+
+
+def arial_line_height(rows, face):
+    """The height per line, in em, to save a rewritten SimSun note with.
+
+    Several lines are read from the box with the face's own line height; one line
+    falls in the SimSun window, so both baselines are where Origin puts them.
+    """
+    return _ONE_LINE_BOX_EM if rows == 1 else origintext.line_height_em(face)
 
 
 def note_offsets(style, *, em, height, rows, drop, text, rotated):
