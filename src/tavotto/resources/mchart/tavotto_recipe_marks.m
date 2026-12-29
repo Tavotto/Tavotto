@@ -117,13 +117,17 @@ end
 
 function [name, factor] = markerName(bag, marker)
 % factor：配方的外接直径 ÷ MarkerSize。R2025a 矢量导出实测：o 直径 = MarkerSize，
-% x 笔画全长 = MarkerSize，方块边长 = 0.78 × MarkerSize；+ 另按 1.5 pt 取整
+% x 笔画全长 = MarkerSize，方块边长 = 0.78 × MarkerSize；+ _ | 另按 1.5 pt 取整；点是直径
+% MarkerSize / 3 的实心圆；菱形宽 = MarkerSize、高 1.33 倍；五角星外接圆直径 = MarkerSize
 switch marker
     case 'o', name = 'o'; factor = 1;
     case '+', name = '+'; factor = 1;
     case 'x', name = 'x'; factor = 1;
     case {'s', 'square'}, name = 's'; factor = 0.78 * sqrt(2);
-    case {'^', 'v', '<', '>'}, name = marker; factor = 1;   % 画法按实测定
+    case {'^', 'v', '<', '>', '_', '|'}, name = marker; factor = 1;   % 画法按实测定
+    case {'d', 'diamond'}, name = 'D'; factor = 1;
+    case {'p', 'pentagram'}, name = '*'; factor = 1;
+    case '.', name = '.'; factor = 1 / 3;
     otherwise
         tavotto_rx.refuse(bag, 'marker', marker);
         name = 'o'; factor = 1;
@@ -133,11 +137,15 @@ end
 function spec = markerSpec(bag, ax, h, lineColor)
 [name, factor] = markerName(bag, h.Marker);
 diameter = h.MarkerSize * factor;
-if strcmp(name, '+'), diameter = round(h.MarkerSize / 1.5) * 1.5; end   % 实测按 1.5 pt 取整
+if any(strcmp(name, {'+', '_', '|'})), diameter = round(h.MarkerSize / 1.5) * 1.5; end   % 实测按 1.5 pt 取整
 face = h.MarkerFaceColor;
 if ischar(face) && strcmp(face, 'auto'), face = ax.Color; end
 edge = h.MarkerEdgeColor;
 if ischar(edge) && strcmp(edge, 'auto'), edge = lineColor; end
+if strcmp(name, '.')   % 点的面色缺省是 none，画出来却是填实的
+    name = 'o';
+    if ischar(face) && strcmp(face, 'none'), face = edge; end
+end
 spec = struct('marker', name, 'size', diameter, ...
     'face', tavotto_rx.color(face, 1), 'edge', tavotto_rx.color(edge, 1), 'edge_width', h.LineWidth);
 end
@@ -518,6 +526,7 @@ if ~(isnumeric(h.MarkerFaceAlpha) && isnumeric(h.MarkerEdgeAlpha))
     tavotto_rx.refuse(bag, 'per-point alpha'); return
 end
 [name, factor] = markerName(bag, h.Marker);
+if strcmp(name, '.'), tavotto_rx.refuse(bag, 'marker', 'dot scatter'); return, end   % 散点里的点未量过
 area = double(h.SizeData(:)');
 if numel(area) ~= 1 && numel(area) ~= n, tavotto_rx.refuse(bag, 'SizeData length'); return, end
 sizes = sqrt(area) * factor;   % SizeData 是 pt²
