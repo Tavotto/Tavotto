@@ -13,7 +13,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 
-from . import chartmodel
+from . import chartmodel, origintext
 
 # One probe replays the page, so both bounds keep a bad page from stalling a save.
 PROBE_LIMIT = 40
@@ -131,6 +131,24 @@ def setting_changes(body: dict, embedded, native=None) -> list[tuple]:
     return [("setting", path) for path in paths]
 
 
+def _frame_resets(imported, shown) -> set:
+    """Legend paints set to their defaults only because the box is switched off.
+
+    A free legend has no switch of its own, so its preview replaces the dormant
+    paints before the box goes. They are part of that switch, never a change of
+    their own: written without it they would recolour a box the user kept.
+    """
+    resets = set()
+    for (gid, prop), value in shown.items():
+        default = origintext.LEGEND_FRAME_DEFAULTS.get(prop)
+        if default is None or not gid.endswith(".legend"):
+            continue
+        switched = imported.get((gid, "frameon")) is True and shown.get((gid, "frameon")) is False
+        if switched and str(value).upper() == str(default).upper():
+            resets.add((gid, prop))
+    return resets
+
+
 def changes(body: dict, embedded, native=None) -> list[tuple]:
     """What the displayed panel changed since import, data first.
 
@@ -153,10 +171,12 @@ def changes(body: dict, embedded, native=None) -> list[tuple]:
             parts += [("data", (section, key)) for key in old if not _same(old[key], new[key])]
         data = parts if parts else [("data", None)]
     imported, shown = _values(embedded.overrides), _values(body.get("patches"))
+    resets = _frame_resets(imported, shown)
     style = [
         ("style", *key)
         for key in dict.fromkeys((*shown, *imported))
-        if key not in imported or key not in shown or not _same(imported[key], shown[key])
+        if key not in resets
+        and (key not in imported or key not in shown or not _same(imported[key], shown[key]))
     ]
     return data + setting_changes(body, embedded, native) + style
 
@@ -167,6 +187,10 @@ def without(body: dict, embedded, dropped) -> dict:
         return body
     imported = _values(embedded.overrides)
     styles = {(item[1], item[2]) for item in dropped if item[0] == "style"}
+    # A switch that stays unwritten takes its default paints back with it.
+    for gid, prop in _frame_resets(imported, _values(body.get("patches"))):
+        if (gid, "frameon") in styles:
+            styles.add((gid, prop))
     patches = [p for p in body.get("patches", []) if (p["gid"], p["prop"]) not in styles]
     patches += [
         {"gid": gid, "prop": prop, "value": imported[gid, prop]}

@@ -4,11 +4,13 @@
 """
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from support.origin_http import post_origin_copy, read_origin_copy
 from tavotto import app as m
+from tavotto.engine import originsoftsave
 from test_chart_native_api import _render, project as _native_project
 from test_origin_plot_visibility import _open
 
@@ -44,11 +46,25 @@ def _draw(client, panel, *edits):
     return patches, _render(client, panel["chart"], patches, file=panel["id"])
 
 
-def _saved_as_shown(client, panel, page, patches, view):
-    """存回不许漏项；存回件重读后，图例与预览在同一位置。"""
-    reply = post_origin_copy(
+def _post(client, panel, patches, view):
+    return post_origin_copy(
         client, panel["id"], panel, chart=panel["chart"], patches=patches, render=view
     )
+
+
+def _saved_as_shown(client, panel, page, patches, view):
+    """存回不许漏项；存回件重读后，图例与预览在同一位置。
+
+    关框时框色无处可存：先按界面的做法应用“恢复默认样式”，再存一次。
+    """
+    reply = _post(client, panel, patches, view)
+    if reply.status_code == 409:
+        assert reply.get_json()["code"] == "origin_copy_legend_frame", reply.get_json()
+        reset = reply.get_json()["params"]["patches"]
+        keys = {(p["gid"], p["prop"]) for p in reset}
+        patches = [p for p in patches if (p["gid"], p["prop"]) not in keys] + reset
+        patches, view = _draw(client, {**panel, "patches": []}, *patches)
+        reply = _post(client, panel, patches, view)
     assert reply.status_code == 201, reply.get_json()
     assert not reply.get_json().get("not_saved"), reply.get_json()["not_saved"]
     copy = _open(client, read_origin_copy(reply.get_json()), "copy", page)
@@ -98,19 +114,28 @@ def test_switching_the_box_of_an_edited_legend(project, name, page, ops):
 
 
 @pytest.mark.parametrize("page", ["Graph1", "Graph2", "Graph4"])
-def test_switching_off_a_native_frame_writes_only_the_switch(project, page):
-    """黑框是工程原值，关框时不弹“恢复默认样式”，也不改没动过的颜色与线宽。"""
+def test_switching_off_a_native_frame_asks_before_dropping_its_colour(project, page):
+    """黑框是工程原值，关框后无处可存：先提示恢复默认样式，再存就不漏开关。"""
     client = m.app.test_client()
     panel = _open(client, (FIXTURES / "Tripartite.opju").read_bytes(), "Tripartite", page)
     before = _legends(_draw(client, panel)[1])["axes_0.legend"][1]
     assert before["frameon"] is True and before["edgecolor"].upper() == "#000000"
     patches, view = _draw(client, panel, dict(gid="axes_0.legend", prop="frameon", value=False))
-    shown = _legends(view)["axes_0.legend"][1]
-    assert (shown["edgecolor"], shown["frame_linewidth"]) == (
-        before["edgecolor"],
-        before["frame_linewidth"],
-    )
+    reply = _post(client, panel, patches, view)
+    assert reply.status_code == 409, reply.get_json()
+    assert {p["prop"] for p in reply.get_json()["params"]["patches"]} == {"facecolor", "edgecolor"}
     _saved_as_shown(client, panel, page, patches, view)
+
+
+def test_reset_paints_are_not_written_without_their_switch():
+    """开关写不进时，为它恢复的默认框色也不许写进工程。"""
+    values = dict(frameon=False, facecolor="#FFFFFF", edgecolor="#333333")
+    body = {"patches": [dict(gid="axes_0.legend", prop=k, value=v) for k, v in values.items()]}
+    embedded = SimpleNamespace(
+        overrides=[dict(gid="axes_0.legend", prop="frameon", value=True)], model={}
+    )
+    dropped = originsoftsave.without(body, embedded, [("style", "axes_0.legend", "frameon")])
+    assert dropped["patches"] == embedded.overrides
 
 
 def test_a_hidden_frame_paint_the_user_chose_still_asks(project):
@@ -140,3 +165,15 @@ def test_moving_a_legend_attached_at_the_right_saves_it_where_shown(project, pag
         client, panel, dict(gid="axes_0.legend", prop="loc_frac", value=[x - 0.05, y + h + 0.04])
     )
     _saved_as_shown(client, panel, page, patches, view)
+
+
+def test_switching_the_box_of_a_hidden_legend_changes_nothing(project):
+    client = m.app.test_client()
+    panel = _open(client, (FIXTURES / "WaferMap.opju").read_bytes(), "WaferMap", "Graph1")
+    base = _draw(client, panel)[1]
+    values = _legends(base)["axes_0.legend"][1]
+    assert values["visible"] is False
+    frame = dict(gid="axes_0.legend", prop="frameon", value=not values["frameon"])
+    patches, view = _draw(client, panel, frame)
+    assert view["svg"] == base["svg"]
+    _saved_as_shown(client, panel, "Graph1", patches, view)

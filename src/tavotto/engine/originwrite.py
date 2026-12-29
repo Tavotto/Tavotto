@@ -263,23 +263,18 @@ def dormant_minor_overrides(overrides, defaults):
 
 
 def hidden_legend_paints(fields, defaults, requested):
-    """Preview losing dormant colours before removing a free legend's two native paints.
-
-    Switching the box off only asks about paints the user changed. The source's
-    own paints draw nothing once the box is off, so they need no replacement.
-    """
-    imported = {(p["gid"], p["prop"]): p["value"] for p in defaults}
-    displayed = {**imported, **requested}
+    """Preview losing dormant colours before removing a free legend's two native paints."""
+    displayed = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    displayed.update(requested)
     resets = []
     for (gid, key), (_, _, encoding) in fields.items():
         if key != "frameon" or encoding != "legend_frame" or displayed.get((gid, key)) is not False:
             continue
         for prop, initial in origintext.LEGEND_FRAME_DEFAULTS.items():
             value = displayed.get((gid, prop), initial)
-            source = imported.get((gid, prop), initial)
             if isinstance(value, str):
-                value, source = value.upper(), str(source).upper()
-            if value not in (initial, source):
+                value = value.upper()
+            if value != initial:
                 resets.append(make_patch(gid, prop, initial))
     return resets
 
@@ -318,20 +313,19 @@ def redrawn_legend_spacing(overrides, replayed, defaults):
 def compared_values(gid, values):
     """Values by property, what paints nothing stated as a fresh import does.
 
-    A legend frame with no paint is off, and a frame that is off shows none of
-    its paints. A text box edge with no width or no ink
+    A legend frame with no paint is off. A text box edge with no width or no ink
     has neither colour nor width.
     """
     if values.get("bbox_visible") is True and (
         values.get("bbox_edgecolor") == "none" or values.get("bbox_linewidth") == 0
     ):
         values = {**values, "bbox_edgecolor": "none", "bbox_linewidth": 0.0}
-    unpainted = (
-        values.get("frameon") is True
+    if not (
+        gid.endswith(".legend")
+        and values.get("frameon") is True
         and values.get("facecolor") == "none"
         and (values.get("edgecolor") == "none" or values.get("frame_linewidth") == 0)
-    )
-    if not (gid.endswith(".legend") and (unpainted or values.get("frameon") is False)):
+    ):
         return values
     off = {"frameon": False}
     for prop, value in origintext.LEGEND_FRAME_DEFAULTS.items():
