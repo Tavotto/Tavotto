@@ -71,7 +71,7 @@ test('一键排版面板：换选项后重新列候选，应用另一种排法�
 
   await page.locator('[data-quick-layout-run]').click()
   await expect(dialog.locator('[data-layout-candidate] img')).toHaveCount(2, { timeout: 60_000 })
-  await expect(dialog.locator('[data-layout-candidate] img').first()).toBeInViewport({ ratio: 1 })
+  await expect(dialog.locator('[data-layout-candidate="g1"] img')).toBeInViewport({ ratio: 1 })
   // 打开面板只看不改；基线在这之后取
   const before = await boxes()
 
