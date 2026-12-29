@@ -42,7 +42,7 @@ import { literal } from '@/i18n'
 import { runUndoRedo } from '@/hooks/useKeyboard'
 import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
-import { closeQuickLayoutGrid, startQuickLayout, useQuickLayoutGridStore } from '@/store/quickLayoutGridStore'
+import { closeQuickLayoutGrid, previewDocOf, startQuickLayout, useQuickLayoutGridStore } from '@/store/quickLayoutGridStore'
 import { useQuickLayoutStore } from '@/store/quickLayoutActions'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
@@ -276,6 +276,17 @@ describe('打开与出图', () => {
     expect(card('g2').textContent).toContain('五图一行')
     expect(card('g3').textContent).toContain('同类图放一起')
     expect(card('g3').textContent).toContain('重编序号')
+  })
+
+  it('图内改过、带着渲染存档的图：出预览时不带旧存档，文档里那份不动', async () => {
+    const snapshot = { receiptId: 'r' } as unknown as PanelObject['figureSnapshot']
+    const source = structuredClone(doc())
+    Object.assign(source.objects[0], { figureSnapshot: snapshot })
+    const res = resultOf('g1')
+    if (!res.ok) throw new Error('unreachable')
+    const preview = previewDocOf(source, res.result)
+    expect((preview.objects[0] as PanelObject).figureSnapshot).toBeUndefined()
+    expect((source.objects[0] as PanelObject).figureSnapshot).toEqual(snapshot)
   })
 
   it('某个候选失败就不列，其余照出', async () => {

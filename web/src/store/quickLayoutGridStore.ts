@@ -164,6 +164,9 @@ export function previewDocOf(doc: FigureDocument, result: Plan): FigureDocument 
   for (const p of result.panels) {
     const o = after.objects.find((x) => x.id === p.key)
     if (o?.type !== 'panel') continue
+    // 渲染存档只对得上出图时那一份改动：改动换了还带着它，导出管线会拒绝（图内改过字的图就带着存档）
+    const was = doc.objects.find((x) => x.id === p.key)
+    if (was?.type === 'panel' && JSON.stringify(was.overrides) !== JSON.stringify(o.overrides)) delete o.figureSnapshot
     const size = effectiveOverride(o.overrides, 'figure', 'size_mm')?.value
     const [sw, sh] = Array.isArray(size) ? (size as unknown[]) : []
     const [x, y, w, h] = p.box
