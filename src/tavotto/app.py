@@ -17244,16 +17244,25 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
     return states, panels, fixed
 
 
-def _quick_layout_rollback(states: list[dict], panels: list) -> bool:
-    """每张图渲回发请求时的覆盖（B0），回不去的作废热会话。返回有没有作废的。"""
-    retired = False
-    for st in states:
+def _quick_layout_rollback(states: list[dict], panels: list, bind=None) -> bool:
+    """每张图渲回发请求时的覆盖（B0），回不去的作废热会话。返回有没有作废的。
+    给了 `bind` 就按图并行渲回（见 `engine.quicklayout._each`）。"""
+
+    def restore(st: dict) -> None:
         if st["clean"]:
             try:
                 st_render = next(p.render for p in panels if p.rel_id == st["id"])
                 st_render(st["base"])
             except BaseException:  # noqa: BLE001 — 回不到 B0 就作废
                 st["clean"] = False
+
+    if bind is None:
+        for st in states:
+            restore(st)
+    else:
+        engine_quicklayout._each(states, restore, bind)  # noqa: SLF001
+    retired = False
+    for st in states:
         if not st["clean"]:
             retired = _retire_hot_worker(st["worker"]) or retired
     return retired
@@ -17518,14 +17527,18 @@ def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
     if not (isinstance(setup, tuple) and len(setup) == 3):
         return setup
     states, panels, _fixed = setup
+    ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
+    bind = (lambda: bound_project(ql_ctx)) if ql_ctx is not None else None
     try:
-        out = engine_quicklayoutgrid.preview(job, candidate_id, {p.key: p.render for p in panels})
+        out = engine_quicklayoutgrid.preview(
+            job, candidate_id, {p.key: p.render for p in panels}, bind=bind
+        )
         for st in states:
             _require_route_unchanged(st["id"])
     except BaseException as exc:
         return _quick_layout_grid_failure(exc, states, panels)
     out["replay_required"] = out["result"]["replay_required"] = _quick_layout_rollback(
-        states, panels
+        states, panels, bind
     )
     return jsonify(out)
 
