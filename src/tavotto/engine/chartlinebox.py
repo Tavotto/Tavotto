@@ -16,7 +16,6 @@ from matplotlib.ft2font import FT2Font
 from matplotlib.patches import BoxStyle
 
 
-
 def _engine():
     """编辑端的 `overrides` 那一份（它平铺导入 `glyphbox`，包内不能直接 import 后者）。"""
     from .bridgeboot import load_render_modules
@@ -91,12 +90,13 @@ def line_span(artist, y0: float, height: float) -> tuple[float, float]:
         above, below = layout(lines[0])[0], layout(lines[-1])[1]
         # `"normal"` 行距（3.11 起）给多行文字首行之上、末行之下各补半个字体行距
         ls = getattr(artist, "get_linespacing", None)
+        gap = 0.0
         if len(lines) > 1 and callable(ls) and ls() == "normal":
             gap = glyphbox._line_gap(artist.get_fontproperties(), fig.dpi) / 2
-            above, below = above + gap, below + gap
-        first, last = y0 + height - above, y0 + below
-        top = max(y0 + height, first + _extent(artist, lines[0])[0] * px)
-        bottom = min(y0, last - _extent(artist, lines[-1])[1] * px)
+        first, last = y0 + height - gap - above, y0 + gap + below
+        # 补的半行距不算进框里：框只到字体的行框，或更高的排版内容
+        top = max(y0 + height - gap, first + _extent(artist, lines[0])[0] * px)
+        bottom = min(y0 + gap, last - _extent(artist, lines[-1])[1] * px)
         return bottom, top - bottom
     except Exception:  # noqa: BLE001 — 画图途中不许因为量框失败而整张图画不出来
         return y0, height

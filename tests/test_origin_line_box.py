@@ -44,8 +44,10 @@ def box(text, fit=True, families=("DejaVu Sans",), rotation=0):
     for rounded, centering in ((True, "layout"), (False, "glyph"), (False, "layout")):
         overrides._boxstyle_set(patch, 0.3, rounded, centering)
         kinds.append(type(patch.get_boxstyle()).__name__)
+    lines = t._get_layout(r)[1]
+    first = lines[0][2][1] if len(lines[0]) == 3 else lines[0][3]
     t.remove()
-    return dict(box=[e.y0 - base, e.y1 - base], layout=[g.y0 - base, g.y1 - base], kinds=kinds)
+    return dict(baselines=first, box=[e.y0 - base, e.y1 - base], layout=[g.y0 - base, g.y1 - base], kinds=kinds)
 
 
 def ratios(family):
@@ -82,8 +84,8 @@ def test_the_box_follows_the_font_line_and_not_the_letters(boxes):
 def test_a_second_line_adds_one_line_step_below(boxes):
     one, two = boxes["low"]["box"], boxes["two"]["box"]
     assert two[0] == pytest.approx(one[0], abs=0.5)
-    step = boxes["two"]["layout"][1] - boxes["low"]["layout"][1]
-    assert two[1] == pytest.approx(one[1] + step, abs=2)
+    step = boxes["two"]["baselines"]
+    assert two[1] == pytest.approx(one[1] + step, abs=1)
 
 
 @needs_worker
