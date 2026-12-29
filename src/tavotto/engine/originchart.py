@@ -108,6 +108,8 @@ _WATERFALL_TITLE_LIFT_EM = 0.49
 
 #: The plot library's own sample length, stated where the saved box sizes the rows.
 ROW_BOX_SAMPLE = 2.0
+#: Where Origin sets the baseline of one Arial line under the top of its text.
+_ARIAL_BASELINE_EM = 0.945
 #: Four thousandths of the font size at 86 in the paint record hold the space
 #: Origin paints around the saved box; 124 is one eighth of the text size.
 _KEY_MARGINS = bytes.fromhex("7c007c007c007c00")
@@ -192,6 +194,17 @@ def _half_point(raw, record):
         return False
     byte = origintext.HALF_POINT_BYTE
     return len(style) > byte and bool(style[byte] & origintext.HALF_POINT_MASK)
+
+
+def _note_margins(raw, record, size):
+    """The left and top space, in pt, between a note's visible box and its text."""
+    style = _title_style(raw, record)
+    if len(style) < origintextbox.MARGINS + 8 or not origintextbox.read(style, 0)[0].get(
+        "bbox_visible"
+    ):
+        return 0.0, 0.0
+    left, top = struct.unpack_from("<2H", style, origintextbox.MARGINS)
+    return left * size / 1000, top * size / 1000
 
 
 def _key_margins(raw, record):
@@ -8193,7 +8206,8 @@ def _read_layer(
             left, top, width, height = rect(box)
             sid = "axis_title_x_top" if far_title else "note" + str(len(annotations) + 1)
             gid = f"fig.texts_{len(annotations)}"
-            size = point_size(size)
+            size = header_size = point_size(size)
+            native = text
             span = (0, len(text.encode()))
             style, source = {}, text
             if not reader.legacy_text:
@@ -8407,6 +8421,23 @@ def _read_layer(
                 reference = (0, 0, w, h) if attachment == 1 else frame_rect
                 x0, y0, rw, rh = reference
                 px, py = x0 + fx * rw, y0 + fy * rh
+                # A panel read by an older version keeps the place it was drawn.
+                saved = (reader.saved_note_positions or {}).get(sid)
+                if saved not in ((left, y), (px, py + drop)):
+                    # A boxed note is anchored by its box; its text starts the
+                    # left and top margins further in, where the rectangle is.
+                    mx, my = _note_margins(raw, text_locations[key][0], size)
+                    reference = (x0 + mx, y0 + my, rw, rh)
+                    x0, y0 = reference[:2]
+                    px, py = px + mx, py + my
+                    # A SimSun install saves one line 1.0 em high. Origin, like
+                    # this figure, sets the Arial baseline lower than 80% of it.
+                    # A line is as high as its largest run.
+                    scales = [int(v) for v in re.findall(r"\\p([0-9]+)\(", native)]
+                    em = max(size, header_size * max(scales, default=100) / 100)
+                    if not rotations[key] and "\n" not in text and height < 1.1 * em:
+                        drop = _ARIAL_BASELINE_EM * em
+                        y = top + drop
                 # The native anchor is the note's base geometry. An older Tavotto
                 # layout may have rendered the cached rectangle from this same file.
                 if abs(px - left) > 1e-10 or abs(py - top) > 1e-10:
