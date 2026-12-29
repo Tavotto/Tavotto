@@ -5493,6 +5493,18 @@ def _layout_detail(artist, role, centers=None):
     return None
 
 
+def _mesh_edges(mesh):
+    """横平竖直的网格色块各格的边界：横向 `nx + 1` 个接纵向 `ny + 1` 个。同一组颜色画在更大的格子上就是另一张图，
+    只比色阵看不出来。弯曲 / 倾斜的网格回 None（只比色阵）。"""
+    import numpy as np  # noqa: PLC0415 — worker 侧有科学栈
+
+    xy = np.ma.filled(np.ma.asarray(mesh.get_coordinates(), dtype=float), np.nan)
+    x, y = xy[0, :, 0], xy[:, 0, 1]
+    if np.any(xy[..., 0] != x) or np.any(xy[..., 1] != y[:, None]):
+        return None
+    return np.concatenate((x, y))
+
+
 def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
     """这个元素的**数据**由哪几块数组构成；不是数据类元素回 None（不出字段）。
 
@@ -5568,6 +5580,8 @@ def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
         array = getattr(artist, "_tavotto_contour_grid", artist.get_array())
         if array is not None:
             parts.append(("array", array))
+        if isinstance(artist, QuadMesh) and (edges := _mesh_edges(artist)) is not None:
+            parts.append(("edges", edges))
         if not parts or (isinstance(artist, LineCollection) and array is not None):
             # A mapped line carries two observations: its vertices and its stroke scalars.
             # 没有 offsets、没有映射值（fill_between 的 PolyCollection、LineCollection）：数据就是路径顶点
@@ -5602,6 +5616,29 @@ def data_fingerprint(artist, budget: list[int]) -> dict | None:
         return {"status": "ok", "parts": {name: canonical_digest(arr) for name, arr in parts}}
     except Exception:  # noqa: BLE001
         return {"status": "unavailable"}
+
+
+def bar_spans(artist, budget: list[int]) -> dict | None:
+    """柱组里每根柱占的位置：竖柱「左 + 宽」、横柱「下 + 高」的摘要，次序同 `data_fingerprint` 的 `bars`。
+
+    单列一个字段、不进 `data_fingerprint`：改柱宽是样式修改，不能让「数据没变」判红。只有数据出图拿它核对
+    柱画在了哪里（`figureverify.data_matches_expected`）。不是柱组、量不了、超出配额都回 None（验证记 unknown）。"""
+    if not isinstance(artist, SeriesGroup) or artist.kind != "bar_series":
+        return None
+    try:
+        if 2 * len(artist.artists) > budget[0]:
+            return None
+        horizontal = getattr(artist.container, "orientation", "vertical") == "horizontal"
+        spans = canonical_digest(
+            [
+                (r.get_y(), r.get_height()) if horizontal else (r.get_x(), r.get_width())
+                for r in artist.artists
+            ]
+        )
+    except Exception:  # noqa: BLE001 —— 自定义 artist 的 getter 什么都可能抛；量不了就不写
+        return None
+    budget[0] -= 2 * len(artist.artists)
+    return spans
 
 
 #: `scale_domain` 每一维的 `status` 闭集（V-001 `log-axis-nonpositive` 读它；不是 `ok` 一律不判）
@@ -7658,8 +7695,26 @@ def _measure_manifest(
         if el["role"] in _DROP_CHURN_ROLES or why in ("empty_text", "gone", "not_drawn"):
             return
         cls = type(el["artist"])
-        key = (f"{cls.__module__}.{cls.__qualname__}", el["gid"].split(".", 1)[0], why)
+        where = el["gid"].split(".", 1)[0]
+        key = (f"{cls.__module__}.{cls.__qualname__}", where, why)
         dropped[key] = dropped.get(key, 0) + 1
+        if why == "no_geometry" and type(el["artist"]) is Line2D:
+            _note_unseen(where, el["artist"])
+
+    #: 坐标区 → 画在图上、却没有大小的线的数据指纹（最远的读数就在箱体边上时的须）。它们不进 `elements`，
+    #: 只有数据出图核对箱线时读：分得清「没有长度，看不见」与「漏画了」（`figureverify._box_checks`）
+    unseen_lines: dict[str, list[dict]] = {}
+
+    def _note_unseen(where: str, line):
+        try:
+            bb = line.get_window_extent(renderer)
+            if not line.get_visible() or not _finite_box(bb) or bb.width > 0 or bb.height > 0:
+                return
+        except Exception:  # noqa: BLE001 —— 量不出就不写，验证按漏画处理
+            return
+        fp = data_fingerprint(line, fingerprint_budget)
+        if fp is not None and fp["status"] == "ok":
+            unseen_lines.setdefault(where, []).append(fp["parts"]["xy"])
 
     #: artist → 它在**元素表**里的 gid。色条要报「我给谁上色」
     #: （`mappable_gid`）——色条与它的 mappable 是同一份颜色映射状态的两个 gid
@@ -7776,6 +7831,8 @@ def _measure_manifest(
         fingerprint = data_fingerprint(artist, fingerprint_budget)
         if fingerprint is not None:
             entry["data_fingerprint"] = fingerprint
+        if el["role"] == "bar_series" and (spans := bar_spans(artist, fingerprint_budget)):
+            entry["bar_spans"] = spans
         if detail_budget and (el["role"] == "scatter" or isinstance(artist, (AxesImage, QuadMesh))):
             detail_budget -= 1
             if (detail := _layout_detail(artist, el["role"])) is not None:
@@ -8622,6 +8679,8 @@ def _measure_manifest(
     ]
     if rows:
         out["unsupported"] = rows
+    if unseen_lines:
+        out["unseen_lines"] = unseen_lines
     # 有面、没做颜色映射、又不在配色名单里的数据型 `fill`（小提琴主体、`fill_between` 的带）个数：可选、只在 > 0 时出现。
     # 加字段协议：老前端忽略；配色据此在「剩下的候选全是装饰线」时整张面板不上色并说明（ADR 0210 修订 2026-12-09）
     unclaimed = seriesrole.unclaimed_count(

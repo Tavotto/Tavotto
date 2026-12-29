@@ -1,0 +1,127 @@
+"""The R and chart-model SVGs must account for the same data, paint and order."""
+
+import subprocess
+
+from tavotto.engine import pool
+from tavotto.rchart import axes, drawing, svg
+
+_PANEL = dict(x0=0, y0=0, x1=72, y1=72)
+_LINES = """
+<polyline points="8,30 20,20 30,35" style="stroke: #108090; stroke-width: 1; stroke-linecap: butt;"/>
+<line x1="50" y1="9" x2="60" y2="23" style="stroke: #108090; stroke-width: 1; stroke-linecap: butt;"/>
+"""
+_POINTS = """
+<circle cx="20" cy="20" r="3" style="stroke: #907080; stroke-width: 1; fill: #907080; fill-opacity: 0.5; stroke-opacity: 0.5;"/>
+<circle cx="30" cy="35" r="3" style="stroke: #907080; stroke-width: 1; fill: #907080; fill-opacity: 0.5; stroke-opacity: 0.5;"/>
+"""
+
+
+def _source(marks):
+    return f'<svg xmlns="http://www.w3.org/2000/svg"><g class="svglite">{marks}</g></svg>'
+
+
+def _preview():
+    # The real backend writes one path with multiple moves and two translated
+    # uses of a single marker. The radius is encoded in its cubic control points.
+    script = """
+from io import StringIO
+from matplotlib.backends.backend_svg import FigureCanvasSVG
+from matplotlib.figure import Figure
+
+figure = Figure(figsize=(1, 1), dpi=72, frameon=False)
+ax = figure.add_axes((0, 0, 1, 1))
+ax.set(xlim=(0, 72), ylim=(72, 0))
+ax.set_axis_off()
+ax.plot([8, 20, 30, None, 50, 60], [30, 20, 35, None, 9, 23],
+        lw=1, color="#108090", solid_capstyle="butt", gid="trace")
+ax.plot([20, 30], [20, 35], linestyle="none", marker="o", markersize=6,
+        mew=1, color="#907080", alpha=0.5, gid="points")
+out = StringIO()
+FigureCanvasSVG(figure).print_svg(out)
+print(out.getvalue())
+"""
+    return subprocess.run(
+        [pool.find_worker_python(), "-I", "-c", script],
+        check=True,
+        capture_output=True,
+        encoding="utf-8",
+        timeout=120,
+    ).stdout
+
+
+def test_data_runs_and_markers_are_claimed_separately_in_paint_order():
+    original = _source(_LINES + _POINTS)
+    preview = _preview()
+    assert svg._unread(original, data_shapes={"polyline", "line", "circle"}) is None
+    assert svg._unread(original)[0] == "r_shape_unrecognised"
+    readers = svg.polyline, svg.circle
+    source = svg.primitives(original, 80, _PANEL, None, readers, (), None)
+    drawn = svg.primitives(preview, 80, _PANEL, None, readers, {"trace", "points"}, None)
+    assert [p.owner for p in drawn] == ["trace", "trace", "points", "points"]
+    assert [p.kind for p in source] == ["line", "line", "circle", "circle"]
+    assert all(a.matches(b) for a, b in zip(source, drawn))
+    expected = drawing.display(original)
+    assert drawing._compare(expected, drawing.display(preview)) == []
+    assert (
+        drawing._compare(expected, drawing.display(_source(_POINTS + _LINES)))[0]["code"]
+        == "paint_order"
+    )
+    for old, new in [
+        ("20,20", "20,21"),  # same bounding box, different interior vertex
+        ('r="3"', 'r="4"'),
+        ("#907080", "#907081"),
+        ("opacity: 0.5", "opacity: 0.6"),
+        ("width: 1", "width: 2"),
+        ("linecap: butt", "linecap: round"),
+        ('x1="50" y1="9" x2="60" y2="23"', 'x1="50" y1="23" x2="60" y2="9"'),
+    ]:
+        assert drawing._compare(expected, drawing.display(original.replace(old, new))), old
+    damaged = preview.replace("C 0.795609", "C 0.4")
+    assert drawing._compare(expected, drawing.display(damaged))
+
+
+def test_closed_shapes_and_dashed_runs_are_distinct_even_at_the_same_extrema():
+    trace = '<polyline points="1,1 5,1 5,5 1,5" style="stroke-dasharray: 1.42,4.27;"/>'
+    square = '<polygon points="1,1 5,1 5,5 1,5"/>'
+    diamond = '<polygon points="1,3 3,1 5,3 3,5"/>'
+    original = _source(trace + square + diamond)
+    assert svg._unread(original, data_shapes={"polyline", "polygon"}) is None
+    readers = svg.polyline, svg.rectangle, svg.polygon
+    marks = svg.primitives(original, 80, _PANEL, None, readers, (), None)
+    assert [p.kind for p in marks] == ["line", "rect", "polygon"]
+    before = drawing.display(original)
+    for old, new in [("1.42", "1.78"), ("3,5", "2,5"), (square, trace)]:
+        assert drawing._compare(before, drawing.display(original.replace(old, new)))
+
+
+def test_grid_position_is_consumed_once_even_when_data_coincides_on_a_reversed_log_axis():
+    scales = dict(
+        x=dict(kind="log", limits=[1, 100], invert=True, major=[10], minor=[]),
+        y=dict(kind="category", limits=[0, 2], major=[1], minor=[]),
+    )
+    assert axes.position(scales, _PANEL, "x", 100) == 0
+    assert axes.position(scales, _PANEL, "x", 10) == 36
+    assert axes.position(scales, _PANEL, "y", 1) == 36
+    grid = dict(x_major={"color": "#000000"}, y_major=None, x_minor=None, y_minor=None)
+    empty = dict(x=None, y=None)
+    facts = dict(cells=dict(panel=_PANEL), axes=scales, ticks=empty, axis_line=empty, grid=grid)
+    line = '<polyline points="36,72 36,0" />'
+    source = _source(line + line)
+    marks = svg.primitives(source, 80, _PANEL, None, [svg.polyline], (), None, axes.scaffold(facts))
+    assert marks == [svg.Primitive("line", (36, 72, 36, 0), ("#000000",))]
+
+
+def test_empty_rectangle_is_still_claimed_but_only_a_closed_path_paints_a_stroke():
+    style = 'style="fill: #801418; stroke: #111111; stroke-width: 2;"'
+    for width, height in [(50, 0), (0, 50)]:
+        x, y = 10 + width, 10 + height
+        rectangle = _source(f'<rect x="10" y="10" width="{width}" height="{height}" {style}/>')
+        path = _source(f'<path d="M 10 10 L {x} 10 L {x} {y} L 10 {y} z" {style}/>')
+        for original, edge in [(rectangle, None), (path, "#111111")]:
+            marks = svg.primitives(original, 80, _PANEL, None, [svg.rectangle], (), None)
+            assert marks == [svg.Primitive("rect", (10, 10, x, y), ("#801418", edge))]
+        assert drawing.segments(rectangle, 80) == []
+        assert drawing.painted(rectangle, 80) == []
+        assert drawing.painted(path, 80)
+        assert drawing.display(rectangle) == []
+        assert drawing._compare(drawing.display(rectangle), drawing.display(path))

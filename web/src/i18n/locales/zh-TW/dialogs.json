@@ -1734,7 +1734,7 @@
           "detail_requests": "最近的後端要求（僅含方法、路由、狀態、耗時與錯誤代碼）",
           "detail_overrides": "正在編輯之圖的樣式修改",
           "detail_render_env": "繪圖環境（Python、matplotlib、已安裝的套件、字型）",
-          "detail_runs": "最近的繪製、匯出與指令碼試執行記錄，以及 AI 修復的過程",
+          "detail_runs": "最近的繪製、匯出與指令碼試執行記錄，R 指令碼執行失敗的錯誤訊息，以及 AI 修復的過程",
           "detail_shell": "桌面殼層與安裝資訊（版本、作業系統、架構、更新結果）",
           "detail_storage": "儲存環境（可用空間、是否可寫入、同步資料夾）",
           "detail_console": "介面主控台最近的錯誤與警告",

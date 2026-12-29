@@ -2913,6 +2913,13 @@ def _validate_tick_appearance(ax):
             raise ChartModelError("chart_model_invalid", "invalid title arm gap")
         if "lift_em" in clearance and _finite(clearance["lift_em"], "title lift") < 0:
             raise ChartModelError("chart_model_invalid", "invalid title lift")
+        # Only an aligned horizontal title is drawn from a share.
+        if "offset_share" in clearance and not (
+            key == "xlabel_tick_clearance"
+            and has_alignment
+            and -1 <= _finite(clearance["offset_share"], "title offset share") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid title offset share")
         if has_alignment:
             anchor = clearance["alignment"]
             _keys(anchor, chartfields.AXIS_TITLE_ALIGNMENT_KEYS, "axis title alignment")
@@ -4774,9 +4781,11 @@ class _BarSources:
                 raise ChartModelError("chart_model_invalid", "invalid solid bar plane")
             if "depth_width" in plane and _finite(plane["depth_width"], "bar footprint depth") < 0:
                 raise ChartModelError("chart_model_invalid", "negative bar footprint depth")
+            if "key_edge" in plane and not _RGB.fullmatch(str(plane["key_edge"])):
+                raise ChartModelError("chart_model_invalid", "invalid legend key edge")
             self.solid_planes.add(sr["id"])
             self.indexed_bars[sr["id"]] = (sr["axes"], sr["x"], sr["y"])
-        elif any(key in plane for key in ("depth_width", "face_inset", "face_shading")):
+        elif any(key in plane for key in ("depth_width", "face_inset", "face_shading", "key_edge")):
             raise ChartModelError("chart_model_invalid", "face geometry requires solid bars")
         xs, ys = columns.get(sr["x"], []), columns.get(sr.get("y"), [])
         if (

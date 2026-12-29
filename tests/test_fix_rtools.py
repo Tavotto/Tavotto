@@ -919,11 +919,13 @@ def test_remembered_runtime_only_prefills_the_dialog_and_drops_stale_paths(deskt
     rscript = _rscript(tmp_path)
     rruntime.remember(root, "plot.R", rscript, str(lib))
     got = client.get("/api/native/ggplot2/runtime?script=plot.R").get_json()
+    assert got.pop("sizes") == {"size_mm": None, "objects": {}}
     assert got == {"ok": True, "rscript": rscript, "library": str(lib)}
     # 记住的路径失效了（R 升级换目录、包库被删）：不预填，免得把起不来的 R 填回去
     Path(rscript).unlink()
     shutil.rmtree(lib)
     got = client.get("/api/native/ggplot2/runtime?script=plot.R").get_json()
+    assert got.pop("sizes") == {"size_mm": None, "objects": {}}
     assert got == {"ok": True, "rscript": None, "library": None}
     # 启动 / 找图端点不替请求补值：用户清空了就是 R 默认
     seen = []

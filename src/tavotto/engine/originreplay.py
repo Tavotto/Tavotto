@@ -8,6 +8,7 @@ re-read and checked against the complete binding before writing a copy.
 from __future__ import annotations
 
 import copy
+import math
 import re
 from collections.abc import Collection
 from dataclasses import asdict, dataclass, replace
@@ -26,6 +27,9 @@ from . import (
 
 # 只决定怎么画、后来才记进模型的字段；旧归档没有它们。
 DRAWING_KEYS = ("default_fontfamily", "long_minus", "tick_label_arms")
+
+#: 名字在色条下方的图像图例：色条连同行框的高（em）。
+TALL_IMAGE_KEY_EM = 1.01
 
 
 def drawn_like(chart, like):
@@ -79,6 +83,14 @@ def drawn_like(chart, like):
                 k: {n: x for n, x in v.items() if n != "width" or k not in thin}
                 for k, v in marks.items()
             }
+    # 只用于图例的实体框色是后来才记的；归档里没有就不补。
+    keyed = {s["id"] for s in like["series"] if "key_edge" in s.get("bar_plane", {})}
+    model["series"] = [
+        s
+        if s["id"] in keyed or "key_edge" not in s.get("bar_plane", {})
+        else {**s, "bar_plane": {k: v for k, v in s["bar_plane"].items() if k != "key_edge"}}
+        for s in model["series"]
+    ]
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])
@@ -113,6 +125,11 @@ class _Standalone:
     native_symbols: bool = True
     native_pen_floor: bool = True
     native_key_margins: bool = True
+    native_bare_keys: bool = True
+    native_mixed_rows: bool = True
+    native_unscaled_box: bool = True
+    native_tall_image_key: bool = True
+    native_plain_keys: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -127,6 +144,8 @@ class ReadOptions(_Standalone):
     native_cartesian_scale: bool = True
     native_polar_scale: bool = True
     native_column_widths: bool = True
+    native_device_faces: bool = True
+    native_title_share: bool = True
     native_row_positions: bool = True
     saved_column_pens: dict[str, tuple[bool, bool]] | None = None
     native_title_spacing: bool = True
@@ -568,6 +587,31 @@ def archive_options(embedded, displayed):
             leg.get("frame_outset") and "label_metrics" not in leg
             for leg in embedded["binding"].get("legend", ())
         ),
+        # A saved margin may sit on a legend with no box, which newer reads leave
+        # out; reread such panels the way they were saved.
+        native_bare_keys=not any(
+            leg.get("frame_outset") and "label_metrics" not in leg
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # Boxes mixing columns with other plots gained the row offset later.
+        native_mixed_rows=any(
+            "row_offset" in leg and "sample_box" not in leg
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # 无框图例的柱色块后来才按标准样本读；旧面板的图例不带样本尺寸。
+        native_plain_keys=any(
+            {"handle_height", "sample_ink"} & leg.keys()
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # 名字在色条下方的图像图例后来加高；旧面板存的是 0.9 em 那一档。
+        native_tall_image_key=not any(
+            math.isclose(leg.get("handle_height", 0), (0.9 - 0.35 * 0.7) / 0.65)
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # Unscaled one-row boxes took their saved size later.
+        native_unscaled_box=any(
+            "row_padding" in leg for leg in embedded["binding"].get("legend", ())
+        ),
         # 更早导入的分类极坐标层没有套用层缩放，重读时照旧。
         native_polar_scale=any(
             {"layer_scale", "category_rim"} & a.get("polar", {}).keys() for a in displayed["axes"]
@@ -588,6 +632,12 @@ def archive_options(embedded, displayed):
             "min_stroke" in mark for s in series for mark in s.get("marker_geometry", ())
         ),
         native_column_widths=any("bar_width_fraction" in s.get("style", {}) for s in series),
+        # Settled by rereading: see the retry in the save plan.
+        native_device_faces=True,
+        # A waterfall title took its stored share of the layer width later.
+        native_title_share=any(
+            "offset_share" in a.get("xlabel_tick_clearance", {}) for a in displayed["axes"]
+        ),
         native_column_bodies=any(
             s["kind"] == "bar" and "visible" in s.get("style", {}) for s in series
         ),

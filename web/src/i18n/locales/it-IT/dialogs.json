@@ -1790,7 +1790,7 @@
           "detail_requests": "Richieste recenti al backend (solo metodo, percorso, stato, durata, codice di errore)",
           "detail_overrides": "Modifiche di stile alla figura aperta",
           "detail_render_env": "Ambiente di esecuzione (Python, matplotlib, pacchetti installati, font)",
-          "detail_runs": "Registri recenti di rendering, esportazione ed esecuzioni di prova degli script, e interventi della riparazione con l’IA",
+          "detail_runs": "Registri recenti di rendering, esportazione ed esecuzioni di prova degli script, messaggi di errore degli script R non riusciti e interventi della riparazione con l’IA",
           "detail_shell": "Informazioni sull’app desktop e sull’installazione (versioni, sistema operativo, architettura, esito dell’aggiornamento)",
           "detail_storage": "Ambiente di archiviazione (spazio libero, scrivibilità, cartella sincronizzata)",
           "detail_console": "Errori e avvisi recenti della console dell’interfaccia",

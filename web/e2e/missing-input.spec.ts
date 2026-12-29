@@ -142,3 +142,50 @@ test(
     expect(readFileSync(path.join(dir, 'fig.py'), 'utf-8')).toBe(source)
   },
 )
+
+/** R 脚本走同一个弹框（ADR 0259）。这台机器不一定有 R，运行的回包是桩；真 R 的全程在 `tests/test_native_ggplot_missing_data.py`。 */
+test(
+  'R 脚本找不到数据：弹同一个框；选「稍后」后仍能从提示里再指认',
+  { tag: '@feature:assets.missing-input-relink' },
+  async ({ app, page }) => {
+    const dir = path.join(os.tmpdir(), `tavotto-e2e-missing-r-${Date.now()}`)
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(path.join(dir, 'fig.R'), 'library(ggplot2)\nd <- read.csv("data/input.csv")\np <- ggplot(d, aes(x, y))\n', 'utf-8')
+    const session = {
+      session_id: 'r1', sequence: 9, state: 'ended', owner: 'desktop', capture_source: 'ggplot2', project_root: dir,
+      target_display: 'fig.R', target_kind: 'script', cwd: dir, exit_code: 1, stems: [], descriptors: [], pending_input: null,
+      script_error: { message: "cannot open file 'data/input.csv': No such file or directory" },
+      missing_input: {
+        script: 'fig.R', requested: 'data/input.csv', absolute: false, via: 'open', probe_kind: 'file', others: [], linked: false,
+      },
+    }
+    await page.route('**/api/native/ggplot2**', (route) => {
+      const url = route.request().url()
+      if (url.includes('/runtime')) return route.fulfill({ json: {} })
+      if (url.includes('/objects')) return route.fulfill({ json: { objects: [{ name: 'p', line: 3 }], printed: false } })
+      return route.fulfill({ status: 202, json: { session } })
+    })
+    // 「用 R 运行」只在桌面版里有
+    await page.addInitScript(() => {
+      Object.assign(window, {
+        __TAURI_INTERNALS__: {
+          invoke: async () => null,
+          transformCallback: () => 0,
+          metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        },
+        __TAURI_EVENT_PLUGIN_INTERNALS__: { unregisterListener() {} },
+      })
+    })
+    const a = await app({ figures: dir })
+    await page.goto(a.baseURL)
+    await page.locator('[data-native-ggplot-entry]').click({ timeout: 30_000 })
+    await page.getByRole('button', { name: '运行并捕获' }).click()
+
+    const dialog = page.locator('[data-dialog="missing-input"]')
+    await expect(dialog).toContainText('input.csv')
+    await dialog.getByRole('button', { name: '稍后' }).click()
+    await expect(dialog).toHaveCount(0)
+    await page.locator('[data-native-missing-input]').click()
+    await expect(dialog).toBeVisible()
+  },
+)

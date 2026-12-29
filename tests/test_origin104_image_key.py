@@ -46,6 +46,10 @@ def test_new_image_plot_opens_with_its_key(project):
     _, values = _scene(client, file, opened, opened["overrides"])
     assert values[TEXT]["text"] == "[tvm]MSheet1!1"
     assert values["axes_0.legend"]["frameon"] is False
+    # Origin 2027 在 Arial 下画的色条是 2.21 字号长、1.01 字号高。
+    assert values["axes_0.legend"]["handlelength"] == 2.21
+    (legend,) = opened["chart"]["binding"]["legend"]
+    assert legend["handle_height"] == pytest.approx((1.01 - 0.35 * 0.7) / 0.65)
 
 
 def test_key_name_and_colour_map_write_back(project):

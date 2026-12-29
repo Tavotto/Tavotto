@@ -7,12 +7,82 @@
  *   但没有预览字体，画面按 `fontFamily` 的批准族显示（导出不受影响，导出读的是本机文件）。
  * - 没有本机服务（浏览器 playground / 旧后端：404 或网络错误）→ `unsupported`，不重试轰炸。
  *
+ * 图表预览点名的 matplotlib 自带字体也在这里登记（`registerFigureFonts`，浏览器按需取）。
+ *
  * 加载字体字节的代码**只许在本文件**（`tests/test_font_provenance.py::test_font_bytes_are_loaded_only_from_the_local_source_font_endpoint`）。
  */
 import { useSyncExternalStore } from 'react'
 import { fetchSourceFontBytes, fetchSourceFontStatus } from './api'
 import { cssFamilyOf, faceKey, type SourceFontState } from './sourceFont'
 import type { SourceFace, SourceFont } from '@/types/document'
+
+/**
+ * matplotlib 自带字体：`[文件名, CSS 族名, 字重, 斜体]`。文件名与后端 `FIGURE_FONT_FILES` 同一份。
+ */
+export const FIGURE_FONTS: readonly (readonly [string, string, '400' | '700', boolean])[] = [
+  ['DejaVuSans', 'DejaVu Sans', '400', false],
+  ['DejaVuSans-Bold', 'DejaVu Sans', '700', false],
+  ['DejaVuSans-Oblique', 'DejaVu Sans', '400', true],
+  ['DejaVuSans-BoldOblique', 'DejaVu Sans', '700', true],
+  ['DejaVuSansDisplay', 'DejaVu Sans Display', '400', false],
+  ['DejaVuSansMono', 'DejaVu Sans Mono', '400', false],
+  ['DejaVuSansMono-Bold', 'DejaVu Sans Mono', '700', false],
+  ['DejaVuSansMono-Oblique', 'DejaVu Sans Mono', '400', true],
+  ['DejaVuSansMono-BoldOblique', 'DejaVu Sans Mono', '700', true],
+  ['DejaVuSerif', 'DejaVu Serif', '400', false],
+  ['DejaVuSerif-Bold', 'DejaVu Serif', '700', false],
+  ['DejaVuSerif-Italic', 'DejaVu Serif', '400', true],
+  ['DejaVuSerif-BoldItalic', 'DejaVu Serif', '700', true],
+  ['DejaVuSerifDisplay', 'DejaVu Serif Display', '400', false],
+  ['STIXGeneral', 'STIXGeneral', '400', false],
+  ['STIXGeneralBol', 'STIXGeneral', '700', false],
+  ['STIXGeneralItalic', 'STIXGeneral', '400', true],
+  ['STIXGeneralBolIta', 'STIXGeneral', '700', true],
+  ['STIXNonUni', 'STIXNonUnicode', '400', false],
+  ['STIXNonUniBol', 'STIXNonUnicode', '700', false],
+  ['STIXNonUniIta', 'STIXNonUnicode', '400', true],
+  ['STIXNonUniBolIta', 'STIXNonUnicode', '700', true],
+  ['STIXSizOneSymReg', 'STIXSizeOneSym', '400', false],
+  ['STIXSizOneSymBol', 'STIXSizeOneSym', '700', false],
+  ['STIXSizTwoSymReg', 'STIXSizeTwoSym', '400', false],
+  ['STIXSizTwoSymBol', 'STIXSizeTwoSym', '700', false],
+  ['STIXSizThreeSymReg', 'STIXSizeThreeSym', '400', false],
+  ['STIXSizThreeSymBol', 'STIXSizeThreeSym', '700', false],
+  ['STIXSizFourSymReg', 'STIXSizeFourSym', '400', false],
+  ['STIXSizFourSymBol', 'STIXSizeFourSym', '700', false],
+  ['STIXSizFiveSymReg', 'STIXSizeFiveSym', '400', false],
+  ['cmb10', 'cmb10', '400', false],
+  ['cmex10', 'cmex10', '400', false],
+  ['cmmi10', 'cmmi10', '400', false],
+  ['cmr10', 'cmr10', '400', false],
+  ['cmss10', 'cmss10', '400', false],
+  ['cmsy10', 'cmsy10', '400', false],
+  ['cmti10', 'cmti10', '400', false],
+  ['cmtt10', 'cmtt10', '400', false],
+]
+
+/** 用户自己装的同名 DejaVu：本机服务取不到时还退得回它（等于不登记时的样子） */
+function localName(file: string, family: string): string {
+  const [, suffix = ''] = file.split('-')
+  return `${family}${suffix.replace(/[A-Z]/g, ' $&')}`
+}
+
+let figureFontsRegistered = false
+
+/**
+ * 图表文档的预览 SVG 保留 `<text>`，字体链里点名的 DejaVu / STIX / cm 是 matplotlib 自带的，多数电脑没装：
+ * 浏览器会落到后面的中文字体，下标、希腊字母的字宽与画布、导出（按自带字体出轮廓）对不上。
+ * 这里只按地址登记，不取字节：浏览器真要用某张脸画字时才向本机服务要。`swap` = 取到之前先用后备字体，文字不隐藏。
+ */
+export function registerFigureFonts(): void {
+  if (figureFontsRegistered || typeof FontFace === 'undefined' || typeof document === 'undefined' || !document.fonts) return
+  figureFontsRegistered = true
+  for (const [file, family, weight, italic] of FIGURE_FONTS) {
+    const local = family.startsWith('DejaVu') ? `, local("${localName(file, family)}")` : ''
+    const source = `url("/api/source-fonts/matplotlib/${file}.ttf") format("truetype")${local}`
+    document.fonts.add(new FontFace(family, source, { weight, style: italic ? 'italic' : 'normal', display: 'swap' }))
+  }
+}
 
 /** 一次最多问几张（与后端 `SOURCE_FONTS_MAX_ITEMS` 同值） */
 export const SOURCE_FONTS_MAX_ITEMS = 64
