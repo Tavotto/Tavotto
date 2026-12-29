@@ -5738,6 +5738,56 @@ def test_raster_reversal_preserves_the_color_and_position_of_every_cell(tmp_path
         assert {tuple(bytes.fromhex(code)) for code in palette} <= {rgb for _, rgb in counts}
 
 
+@pytest.mark.parametrize(
+    ("statement", "message", "named", "unrelated"),
+    [
+        ('d <- read.csv("missing/table.csv")', "", "missing/table.csv", ""),
+        ('write.csv(data.frame(x = 1), "absent/out.csv")', "", "absent/out.csv", ""),
+        ('d <- readRDS("missing.rds")', "", "missing.rds", ""),
+        ('warning("earlier remark")\nstop("plain failure")', "plain failure", "", "earlier remark"),
+        (
+            'try(read.csv("optional.csv"), silent = TRUE)\nread.csv("needed.csv")',
+            "",
+            "needed.csv",
+            "optional.csv",
+        ),
+    ],
+    ids=["read", "write", "compressed", "unrelated-warning", "earlier-handled-file"],
+)
+@pytest.mark.parametrize("language", ["en", "zh_CN"])
+def test_owned_r_failure_names_the_file_r_could_not_open(
+    tmp_path, monkeypatch, language, statement, message, named, unrelated
+):
+    monkeypatch.setenv("LANGUAGE", language)  # R translates the error this depends on
+    # R's error only says "cannot open the connection"; the file is in the warning of the same call.
+    rscript = _rscript_with_capture_packages()
+    script = tmp_path / "图.R"
+    script.write_text(
+        statement + "\nplot <- ggplot2::ggplot(ggplot2::mpg, ggplot2::aes(displ, hwy))\n",
+        encoding="utf-8",
+    )
+    spec = execspec.desktop_native_spec(
+        str(script), interpreter=rscript, cwd=str(tmp_path), project_root=str(tmp_path)
+    )
+    session = desktopproc.start(
+        desktopproc.OwnedLaunch(spec, ggplot_target=nativeggplot.GgplotTarget("plot", (432, 288))),
+        registry=nativesession.NativeSessionRegistry(),
+    )
+    try:
+        state = session.wait_for_state(
+            {nativesession.BARRIER, *nativesession.TERMINAL_STATES}, timeout=COLD_START_TIMEOUT_S
+        )
+        assert state == nativesession.ENDED
+        shown = session.public_state()["script_error"]["message"]
+        if message:
+            assert shown == message
+        assert named in shown
+        assert not unrelated or unrelated not in shown
+    finally:
+        if session.state not in nativesession.TERMINAL_STATES:
+            session.cancel_owned()
+
+
 def test_owned_r_uses_the_native_registry_transport_and_lease(tmp_path):
     rscript, explicit_rscript = _rscript()
     available = subprocess.run(

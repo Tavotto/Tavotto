@@ -125,6 +125,7 @@ ggplot_serve <- function(spec, token, plot_for) {
     stop("Tavotto could not authenticate this R session.")
   }
 
+  script_warning <- NULL
   captured <- tryCatch({
     adapter <- ggplot_adapter(spec$adapter)
     native <- dirname(spec$adapter)
@@ -142,9 +143,22 @@ ggplot_serve <- function(spec, token, plot_for) {
       send(list(bridge_event = "execution_started", execution_id = spec$execution,
                 script = spec$relative_script))
     }
-    adapter$capture_ggplot(plot_for(start_execution), spec$frame_pt, palettes)
+    # Record without muffling: R still prints the script's warnings as usual.
+    adapter$capture_ggplot(
+      withCallingHandlers(plot_for(start_execution),
+                          warning = function(warning) script_warning <<- warning),
+      spec$frame_pt, palettes
+    )
   }, error = function(error) {
-    script_error <- list(message = substr(conditionMessage(error), 1L, 2000L))
+    message <- conditionMessage(error)
+    # R leaves the file name to a warning from the same call. Match R's own
+    # translated text: other errors can share a call with an unrelated warning.
+    if (identical(message, gettext("cannot open the connection", domain = "R")) &&
+        !is.null(script_warning) &&
+        identical(conditionCall(script_warning), conditionCall(error))) {
+      message <- paste0(message, ": ", conditionMessage(script_warning))
+    }
+    script_error <- list(message = substr(message, 1L, 2000L))
     if (inherits(error, "tavotto_r_error")) {
       script_error$code <- error$code
       script_error$params <- error$params
