@@ -107,7 +107,7 @@
   text-transform: uppercase;
 }
 .fp-mark {
-  font-family: -apple-system, 'SF Pro Display', 'PingFang SC', sans-serif;
+  font-family: -apple-system, 'SF Pro Display', 'PingFang SC', 'Segoe UI', sans-serif;
   font-size: clamp(8px, 2.35cqw, 9.5px);
   font-weight: 500;
   letter-spacing: 0.52em;
@@ -119,6 +119,7 @@
     'Source Han Sans SC',
     'Noto Sans SC',
     -apple-system,
+    'Segoe UI',
     sans-serif;
   font-size: clamp(7.5px, 1.96cqw, 8px);
   letter-spacing: 0.34em;
@@ -145,6 +146,7 @@
     'PingFang SC',
     'Source Han Sans SC',
     'Noto Sans SC',
+    'Segoe UI',
     'Microsoft YaHei',
     -apple-system,
     sans-serif;

@@ -526,13 +526,14 @@ def test_a_failed_registration_keeps_a_reused_module(project, monkeypatch):
 
 
 @needs_worker
-def test_no_verifiable_layer_is_reported_as_unverifiable_never_verified(project):
+def test_no_verifiable_layer_is_reported_as_unverifiable_never_verified(project, monkeypatch):
     m, client, figs, _ = project
     put(figs, "data/g.csv", simple_rows())
     body = propose(client).get_json()
     sess = P.get_session(str(figs.resolve()), body["session"])
     iid = body["items"][0]["id"]
-    # 换成只有箱线的配方（箱线不核）
+    # 每种模板图层现在都有可核的东西；这里直接让期望为空，守住「没有可核的就不说已核对」
+    monkeypatch.setattr(tpl, "expected_fingerprints", lambda *_a, **_k: [])
     sess.items[iid].recipe = R.FigureRecipe.from_dict(
         {
             "table": "g.csv",

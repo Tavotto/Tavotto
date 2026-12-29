@@ -152,3 +152,77 @@ def test_r_and_matlab_figures_group_like_python(tmp_path: Path):
     assert by["fig9.pdf"]["source_script"] == "fig9.m" and by["fig9.pdf"]["primary"]
     # 来源不进 `script`（那个字段只表示 Python 注册表、可进图内编辑）
     assert "script" not in by["fig1.pdf"]
+
+
+@pytest.mark.parametrize(
+    "src, size, objects",
+    [
+        # 反馈原样：文件名是拼的（路径认不出），尺寸照样读得出
+        (
+            'ggsave(file.path(out_dir, "a.png"), p, width = 12.2, height = 6.5,\n  units = "in", dpi = 320)',
+            [309.9, 165.1],
+            {"p": [309.9, 165.1]},
+        ),
+        ('ggsave("a.pdf", width = 7, height = 5)', [177.8, 127.0], {"last_plot()": [177.8, 127.0]}),
+        (
+            'ggplot2::ggsave("a.pdf", p, width=18, height=9, units="cm")',
+            [180.0, 90.0],
+            {"p": [180.0, 90.0]},
+        ),
+        (
+            'ggsave("a.pdf", p, width = 18 / 2.54, height = 9/2.54)',
+            [180.0, 90.0],
+            {"p": [180.0, 90.0]},
+        ),
+        (
+            'ggsave("a.png", p, width=1200, height=900, units="px")',
+            [101.6, 76.2],
+            {"p": [101.6, 76.2]},
+        ),
+        (
+            'ggsave("a.png", p, scale = 2, width=50, height=40, units="mm")',
+            [100.0, 80.0],
+            {"p": [100.0, 80.0]},
+        ),
+        # 位置参数按形参顺序补位，跳过已按名字给的
+        ('ggsave("a.pdf", p, "pdf", NULL, 1, 4, 3)', [101.6, 76.2], {"p": [101.6, 76.2]}),
+        # 同一张图存两种格式、一种尺寸
+        (
+            'ggsave("a.pdf", p, width=4, height=3)\nggsave("a.png", p, width=4, height=3)',
+            [101.6, 76.2],
+            {"p": [101.6, 76.2]},
+        ),
+        # 几张图各有尺寸：各归各的，不替第三张猜
+        (
+            'ggsave("a.pdf", p1, width=4, height=3)\nggsave("b.pdf", p2, width=8, height=3)',
+            None,
+            {"p1": [101.6, 76.2], "p2": [203.2, 76.2]},
+        ),
+        # 有一次保存读不出：不当作「全脚本只有一种」
+        (
+            'ggsave("a.pdf", p1, width=4, height=3)\nggsave("b.pdf", p2, width=w, height=3)',
+            None,
+            {"p1": [101.6, 76.2]},
+        ),
+        # 图形设备：pdf 是英寸，png 缺省是 72 dpi 的像素
+        ('pdf("a.pdf", width = 5, height = 4)\nprint(p)\ndev.off()', [127.0, 101.6], {}),
+        ('png("a.png", 720, 360)\nprint(p)', [254.0, 127.0], {}),
+        ('tiff("a.tif", width=6, height=4, units="in", res=300)', [152.4, 101.6], {}),
+        # 读不出 / 写错的都不预填
+        ('ggsave("a.pdf", p, width = w, height = h)', None, {}),
+        ('ggsave("a.pdf", p, width = 7)', None, {}),
+        ('ggsave("a.pdf", p, width = 7, height = 5, units = u)', None, {}),
+        ('ggsave("a.pdf", p, width = 1200, height = 900)', None, {}),
+        ('ggsave("a.pdf", p, width = 7/0, height = 5)', None, {}),
+        ('# ggsave("a.pdf", p, width = 7, height = 5)', None, {}),
+    ],
+)
+def test_r_figure_sizes(src, size, objects):
+    assert foreignoutputs.r_figure_sizes(src) == {"size_mm": size, "objects": objects}
+
+
+def test_r_figure_sizes_reads_a_gbk_script(tmp_path):
+    script = tmp_path / "a.R"
+    script.write_bytes('# 主坐标分析\nggsave("图.png", p, width = 7, height = 5)\n'.encode("gbk"))
+    assert foreignoutputs.r_figure_sizes_of(script)["size_mm"] == [177.8, 127.0]
+    assert foreignoutputs.r_figure_sizes_of(tmp_path / "no.R") == {"size_mm": None, "objects": {}}

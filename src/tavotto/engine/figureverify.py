@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+from collections import Counter
 
 from . import interference, preflight, profiles
 from .ai_tasks import FAILED, NOT_APPLICABLE, UNKNOWN, VERIFIED, CheckResult
@@ -574,15 +575,75 @@ def _errorbar_identity(label: str) -> str:
     return "l1:" + hashlib.sha256(label.encode("utf-8")).hexdigest()[:16]
 
 
-def _errorbar_index(man: dict) -> dict[tuple[str | None, str | None], list[dict]]:
+def _container_index(man: dict, role: str) -> dict[tuple[str | None, str | None], list[dict]]:
     """按分面与显式身份找容器。保留同名的全部命中，供调用方拒绝歧义。"""
     index: dict[tuple[str | None, str | None], list[dict]] = {}
     for el in man.get("elements") or []:
-        if not isinstance(el, dict) or el.get("role") != "errorbar":
+        if not isinstance(el, dict) or el.get("role") != role:
             continue
-        m = re.fullmatch(r"axes_(\d+)\.errorbar_\d+", str(el.get("gid")))
+        m = re.fullmatch(rf"axes_(\d+)\.{role}_\d+", str(el.get("gid")))
         index.setdefault((m[1] if m else None, _identity_of(el)), []).append(el)
     return index
+
+
+def _unnamed_lines(man: dict) -> tuple[dict[str, Counter], set[str]]:
+    """每个坐标区里没有名字的线：`(坐标区 → 各线指纹的个数, 有线没量到的坐标区)`。"""
+    lines: dict[str, Counter] = {}
+    unmeasured = set()
+    for el in man.get("elements") or []:
+        if not isinstance(el, dict) or _identity_of(el) is not None:
+            continue
+        m = re.fullmatch(r"axes_(\d+)\.lines_\d+", str(el.get("gid")))
+        if m is None:
+            continue
+        try:
+            lines.setdefault(m[1], Counter())[_digest_key(_fingerprint_part(el, "xy"))] += 1
+        except _Unobservable:
+            unmeasured.add(m[1])
+    # 画了、但在画面上没有大小的线（没有长度的须）：清单不登记成元素，另列在这里
+    for where, digests in (man.get("unseen_lines") or {}).items():
+        lines.setdefault(where.removeprefix("axes_"), Counter()).update(map(_digest_key, digests))
+    return lines, unmeasured
+
+
+def _digest_key(digest: dict) -> tuple:
+    return digest.get("sha256"), tuple(digest.get("shape") or ())
+
+
+def _box_checks(man: dict, boxes: list[dict], stage: str) -> list[CheckResult]:
+    """箱线：每一项列出的线（`digests`）都要在同一坐标区的无名线里找到，个数也要一样（多一条相同的 = 画了两遍）。"""
+    if not boxes:
+        return []
+    lines, unmeasured = _unnamed_lines(man)
+    want: dict[str, Counter] = {}
+    for e in boxes:
+        want.setdefault(str(e["box_axes"]), Counter()).update(map(_digest_key, e["digests"]))
+    out = []
+    for e in boxes:
+        axes = str(e["box_axes"])
+        drawn = lines.get(axes, Counter())
+        keys = {_digest_key(d) for d in e["digests"]}
+        missing = sum(drawn[k] < want[axes][k] for k in keys)
+        twice = sum(drawn[k] > want[axes][k] for k in keys)
+        verdict, reason, seen = VERIFIED, None, None
+        if missing and axes in unmeasured:
+            verdict, reason = UNKNOWN, "not_measured"
+        elif missing or twice:
+            verdict, reason = FAILED, "data_mismatch"
+            seen = {"missing": missing, "drawn_twice": twice, "expected_count": len(e["digests"])}
+        out.append(
+            CheckResult(
+                id=f"data.box.{axes}.{_errorbar_identity(e['label'])}",
+                layer="L2",
+                stage=stage,
+                role="preserve",
+                method="data_fingerprint",
+                verdict=verdict,
+                **({"reason_code": reason} if reason else {}),
+                **({"observed": seen} if seen else {}),
+            )
+        )
+    return out
 
 
 def data_matches_expected(
@@ -595,22 +656,26 @@ def data_matches_expected(
 
     可选的 `gid` 键：存在且非空时按 manifest 元素的 gid 精确匹配（label 只作检查 id），
     用于 label 是展示文案、会撞车或缺失的图表元素。模板的误差棒提供 errorbar_axes 和显式 label，
-    由容器的初始身份与坐标区共同认领。容器序号会随着柱组、空组等改变，不能拿它推断系列。"""
-    out: list[CheckResult] = []
+    由容器的初始身份与坐标区共同认领。容器序号会随着柱组、空组等改变，不能拿它推断系列。
+    `box_axes` 是箱线，线都没有名字，见 `_box_checks`。`spans` 是柱的位置与宽，与底和高一起比。"""
+    out = _box_checks(man, [e for e in expected if "box_axes" in e], stage)
+    expected = [e for e in expected if "box_axes" not in e]
     elements = _elements(man)
-    n_expected = sum("errorbar_axes" in e for e in expected)
-    bars = _errorbar_index(man) if n_expected else {}
-    n_drawn = sum(map(len, bars.values()))
+    # 误差棒与填充（误差带、分峰）没有可编辑的 label，按坐标区和容器身份找
+    n_expected = {role: sum(f"{role}_axes" in e for e in expected) for role in ("errorbar", "fill")}
+    drawn = {role: _container_index(man, role) for role, n in n_expected.items() if n}
+    n_drawn = {role: sum(map(len, index.values())) for role, index in drawn.items()}
     for e in expected:
         label = e.get("label")
         gid = e.get("gid")
         key = label if label is not None else gid
-        if "errorbar_axes" in e:
+        role = next((r for r in drawn if f"{r}_axes" in e), None)
+        if role:
             # 检查记录不再带入分组 / 分面单元格里的名字。
             identity = _errorbar_identity(label)
-            key = f"errorbar.{e['errorbar_axes']}.{identity}"
+            key = f"{role}.{e[f'{role}_axes']}.{identity}"
             # 同一条图元不能同时给两个期望作证。
-            hits = bars.pop((str(e["errorbar_axes"]), identity), [])
+            hits = drawn[role].pop((str(e[f"{role}_axes"]), identity), [])
         elif isinstance(gid, str) and gid:
             el = elements.get(gid)
             hits = [el] if el is not None and isinstance(el.get("data_fingerprint"), dict) else []
@@ -648,7 +713,23 @@ def data_matches_expected(
             out.append(CheckResult(**base, verdict=UNKNOWN, reason_code="not_measured"))
             continue
         want = e["digest"]
-        same = got.get("sha256") == want.get("sha256") and got.get("shape") == want.get("shape")
+        same = _digest_key(got) == _digest_key(want)
+        if same and "spans" in e:
+            # 柱：底和高都对，还要站在自己的位置上（`manifest.bar_spans`）
+            spans = hits[0].get("bar_spans")
+            if not isinstance(spans, dict):
+                out.append(CheckResult(**base, verdict=UNKNOWN, reason_code="not_measured"))
+                continue
+            if _digest_key(spans) != _digest_key(e["spans"]):
+                out.append(
+                    CheckResult(
+                        **base,
+                        verdict=FAILED,
+                        reason_code="data_mismatch",
+                        observed={"part": "bar_spans"},
+                    )
+                )
+                continue
         out.append(
             CheckResult(**base, verdict=VERIFIED)
             if same
@@ -659,18 +740,20 @@ def data_matches_expected(
                 observed={"shape": got.get("shape"), "expected_shape": want.get("shape")},
             )
         )
-    # 相同身份的重复容器在上面报不唯一。这里还要拦住多画出的另一组误差。
-    if n_drawn > n_expected:
+    # 相同身份的重复容器在上面报不唯一。这里还要拦住多画出的另一组误差或填充。
+    for role, count in n_drawn.items():
+        if count <= n_expected[role]:
+            continue
         out.append(
             CheckResult(
-                id="data.errorbar.count",
+                id=f"data.{role}.count",
                 layer="L2",
                 stage=stage,
                 role="preserve",
                 method="data_fingerprint",
                 verdict=FAILED,
                 reason_code="data_mismatch",
-                observed={"count": n_drawn, "expected_count": n_expected},
+                observed={"count": count, "expected_count": n_expected[role]},
             )
         )
     return out

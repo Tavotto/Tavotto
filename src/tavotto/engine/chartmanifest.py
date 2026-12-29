@@ -1062,7 +1062,9 @@ def _place_bottom_xlabel(ax, clearance, renderer, extra_row=0, *, automatic_spac
         dx, dy = clearance["offset_pt"]
         frame = ax.get_position()
         point = (
-            frame.x0 + frame.width / 2 + dx / (72 * ax.figure.get_figwidth()),
+            frame.x0
+            + frame.width * (0.5 + clearance.get("offset_share", 0))
+            + dx / (72 * ax.figure.get_figwidth()),
             1
             - (frame.y1 if top_side else frame.y0)
             + ((-gap if top_side else gap) + _title_cell_shift(title, clearance) + dy - shift)

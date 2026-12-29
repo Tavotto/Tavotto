@@ -74,6 +74,53 @@ describe('convertStore', () => {
     },
   )
 
+  describe('有连接视图：与改图用同一条连接派活', () => {
+    // 形状照后端 capabilities：只连了 Key 时 `agents[]` 两家 CLI 都不可用，连接自己走内置
+    const cli = (id: string, usable: boolean) => ({ id, usable, models: [], efforts: [], default_model: null, default_effort: null })
+    const conn = (id: string, route: string) => ({
+      id, vendor: id, label: id, logo: id, state: 'ready', route, models: [`${id}-pro`], default_model: `${id}-pro`,
+    })
+    const caps = (agents: unknown[], connections: unknown[]) => ({ agents, vendors: [], connections }) as never
+    const sent = async () => {
+      vi.mocked(startConvert).mockResolvedValue({ session: 's1', script: 'plot.py' })
+      const p = start()
+      await vi.advanceTimersByTimeAsync(0)
+      const body = vi.mocked(startConvert).mock.calls.at(-1)![0]
+      useConvertStore.getState().clear('plot.py')
+      await vi.advanceTimersByTimeAsync(POLL_MS + 10)
+      await p
+      return body
+    }
+    afterEach(() => useAiStore.setState({ connection: null, models: {} }))
+
+    it('只连了 Key、没有任何 CLI：带上 connection 与它的型号，不落到默认的 codex', async () => {
+      useAiStore.setState({ caps: caps([cli('codex', false), cli('claude', false)], [conn('deepseek', 'builtin')]), connection: null, models: {} })
+      const body = await sent()
+      expect(body).toMatchObject({ connection: 'deepseek', model: 'deepseek-pro' })
+      expect(body).not.toHaveProperty('agent')
+    })
+
+    it('用户选了 Key 连接、Codex 也可用：用选中的那条，不改派给 Codex', async () => {
+      useAiStore.setState({
+        caps: caps([cli('codex', true)], [conn('sub:codex', 'cli:codex'), conn('deepseek', 'builtin')]),
+        connection: 'deepseek', agent: 'codex', models: { deepseek: 'deepseek-lite' },
+      })
+      expect(await sent()).toMatchObject({ connection: 'deepseek', model: 'deepseek-lite' })
+    })
+
+    it('当场连上 Key 后自动重来的那一次也带 connection', async () => {
+      const none = [cli('codex', false), cli('claude', false)]
+      useAiStore.setState({ caps: caps(none, []), connection: null, models: {} })
+      await start()
+      expect(startConvert).not.toHaveBeenCalled()
+      useAiStore.setState({ caps: caps(none, [conn('deepseek', 'builtin')]) })
+      vi.mocked(startConvert).mockResolvedValue({ session: 's1', script: 'plot.py' })
+      vi.mocked(requestConnectAi).mock.calls[0]![0]!.onConnected!()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(vi.mocked(startConvert).mock.calls[0]![0]).toMatchObject({ connection: 'deepseek' })
+    })
+  })
+
   it('转换已在跑时再点什么都不做（不再发 POST）', async () => {
     vi.mocked(startConvert).mockResolvedValueOnce({ session: 's1', script: 'plot.py' })
     const first = start()

@@ -1790,7 +1790,7 @@
           "detail_requests": "Requêtes récentes au serveur (méthode, route, état, durée et code d’erreur uniquement)",
           "detail_overrides": "Modifications de style de la figure en cours d’édition",
           "detail_render_env": "Environnement de rendu (Python, matplotlib, paquets installés, polices)",
-          "detail_runs": "Historique récent des rendus, des exportations et des exécutions de test des scripts, et actions de la réparation par IA",
+          "detail_runs": "Historique récent des rendus, des exportations et des exécutions de test des scripts, messages d’erreur des scripts R en échec et actions de la réparation par IA",
           "detail_shell": "Informations sur l’application de bureau et son installation (versions, système, architecture, résultat de la mise à jour)",
           "detail_storage": "Environnement de stockage (espace libre, accès en écriture, dossier synchronisé)",
           "detail_console": "Erreurs et avertissements récents de la console de l’interface",

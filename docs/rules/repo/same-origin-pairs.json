@@ -2745,6 +2745,22 @@
         "scripts/dev/gen_palette_plan_vectors.py"
       ],
       "allowed_diff": "合并建议与中性灰确认只在界面里；颜色数不够时桌面能上的照上，宿主整次拒绝"
+    },
+    {
+      "id": "figure_preview_fonts",
+      "doc_row": "图表预览的自带字体：`app.FIGURE_FONT_FILES` ↔ `web/src/lib/sourceFontCache.ts`",
+      "authoritative": [
+        "src/tavotto/app.py"
+      ],
+      "consumers": [
+        "web/src/lib/sourceFontCache.ts"
+      ],
+      "entries": [],
+      "checks": [
+        "tests/test_figure_preview_fonts.py",
+        "web/src/lib/sourceFontCache.test.ts"
+      ],
+      "allowed_diff": null
     }
   ]
 }

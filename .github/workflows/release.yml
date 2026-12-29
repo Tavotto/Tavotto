@@ -80,7 +80,7 @@ on:
         options: [stable, beta]
       delta:
         description: >-
-          测试版试用差异更新（ADR 0258）：生成差异包，并在这一版里打开。默认关；正式版勾了会失败。
+          只管测试版：生成差异包，并在这一版里打开差异更新（ADR 0258）。正式版恒开，不看这一项。
         required: false
         default: false
         type: boolean
@@ -534,7 +534,8 @@ jobs:
       # 演练的定义是**产物一个不少、门禁一条不落，只是不发布**。
       release_build: true
       channel: ${{ needs.trust.outputs.channel }}
-      delta: ${{ inputs.delta == true }}
+      # 维护者 2026-12-29 批准正式版打开。要收回：已发布的，把 latest.json 的 deltas 删掉；之后的，改这一行
+      delta: ${{ needs.trust.outputs.channel == 'stable' || inputs.delta == true }}
     secrets: inherit
     permissions:
       contents: read

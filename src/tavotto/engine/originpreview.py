@@ -190,6 +190,18 @@ def _without_axes(svg, gid):
     return ElementTree.tostring(root, encoding="utf-8")
 
 
+def _unsealed(svg):
+    """缩略图要仿 Origin 的像素：去掉色段的补缝细线，它会改变色条边上一级灰度。"""
+    root = ElementTree.fromstring(svg)
+    for group in root.iter():
+        if group.get("id", "").endswith(".colorbar.solids"):
+            for path in group.iter():
+                if style := path.get("style"):
+                    kept = (d for d in style.split(";") if not d.strip().startswith("stroke"))
+                    path.set("style", ";".join(kept))
+    return ElementTree.tostring(root, encoding="utf-8")
+
+
 def _different(first, second):
     # A weighted greyscale conversion would lose changes in a single channel.
     r, g, b = ImageChops.difference(first, second).split()
@@ -253,6 +265,7 @@ def update_scale(native, roles, changed, before, after, render):
     original = _read_native(native)
     if original is None:
         return None
+    before, after = _unsealed(before), _unsealed(after)
     _, size = svgasset.inspect_bytes(before)
     frame = size["w_pt"], size["h_pt"]
     _, edited = svgasset.inspect_bytes(after)

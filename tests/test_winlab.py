@@ -3573,6 +3573,25 @@ def test_glance_page_first_stack_is_the_product_ui_font_stack():
     assert re.search(r"<code data-stack>(.*?)</code>", sections[0]).group(1) == sans
 
 
+@pytest.mark.parametrize(
+    ("token", "apple_cjk", "windows_cjk"),
+    [
+        ("--font-sans", "PingFang SC", "Microsoft YaHei"),
+        ("--font-sans-sc", "PingFang SC", "Microsoft YaHei"),
+        ("--font-sans-tc", "PingFang TC", "Microsoft JhengHei UI"),
+        ("--font-sans-ja", "Hiragino Sans", "Yu Gothic UI"),
+        ("--font-sans-ko", "Apple SD Gothic Neo", "Malgun Gothic"),
+    ],
+)
+def test_ui_font_stacks_put_segoe_right_after_apple_system(token, apple_cjk, windows_cjk):
+    """Windows 上英文与数字走 Segoe UI（中日韩字体自带西文，排它们前面才轮得到），Mac 仍先命中苹果字体。"""
+    css = (ROOT / "web" / "src" / "index.css").read_text(encoding="utf-8")
+    stack = re.search(re.escape(token) + r":\s*([^;]*-apple-system[^;]*);", css).group(1)
+    names = [n.strip().strip("'") for n in stack.split(",")]
+    assert names[:3] == ["-apple-system", "Segoe UI", "BlinkMacSystemFont"], names
+    assert names.index(apple_cjk) < names.index(windows_cjk), names
+
+
 def test_find_edge_only_looks_in_program_files(tmp_path):
     assert A.find_edge({"PROGRAMFILES": str(tmp_path)}) is None
     exe = tmp_path / "Microsoft" / "Edge" / "Application" / "msedge.exe"

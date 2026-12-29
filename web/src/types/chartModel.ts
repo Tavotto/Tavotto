@@ -65,6 +65,7 @@ interface TickClearance { outward: number; inward: number }
 interface AxisTitleLayout extends TickClearance {
   arm_gap_pt?: number
   lift_em?: number
+  offset_share?: number
   offset_pt: [number, number]
   fontfamily?: string
   tick_fontfamily?: string
@@ -626,7 +627,7 @@ export interface ChartSeries {
   /** 三维实体柱：x 与 y_column 定位置、y 为终值；face_inset 与相机 basis 同一单位。 */
   bar_volume?: ChartVolumeSurface & { y_column: string; cell_grid?: { shape: [number, number]; extent: [number, number, number, number]; scale: ChartPalette; depth_fraction?: number; manual_bins?: Record<'x' | 'y', { column: string; start: number; step: number }> }; height_colors?: string[]; width_fraction?: number; width_source?: string; stack_by?: 'comment' | 'all'; depth_axis?: 'secondary' }
   /** 三维盒内坐标平面上的柱；有 shape / shape_source 时画成实体。 */
-  bar_plane?: ChartVolumeSurface & { axes: 'xy' | 'xz'; position: number; depth_width?: number } & ({ width_fraction: number } | { width_source: string })
+  bar_plane?: ChartVolumeSurface & { axes: 'xy' | 'xz'; position: number; depth_width?: number; key_edge?: string } & ({ width_fraction: number } | { width_source: string })
   /** 误差棒跟随同轴同 x、y 的记号系列；band_fill 给出时上下限连成带，须 linestyle 为 none 且无 capsize。 */
   error_anchor?: { symbol: string, color?: 'edge', band_fill?: number | string }
   /** 用更早柱系列的柱顶代替点位；markers 与 stem_profiles 互斥。 */
@@ -1442,6 +1443,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const withAlignment = key !== 'xlabel_tick_clearance' || 'alignment' in gap
       if ('arm_gap_pt' in gap && (!isFiniteNumber(gap.arm_gap_pt) || gap.arm_gap_pt < 0)) return invalid()
       if ('lift_em' in gap && (!isFiniteNumber(gap.lift_em) || gap.lift_em < 0)) return invalid()
+      // Only an aligned horizontal title is drawn from a share.
+      if ('offset_share' in gap && (key !== 'xlabel_tick_clearance' || !('alignment' in gap)
+        || !isFiniteNumber(gap.offset_share) || Math.abs(gap.offset_share) > 1)) return invalid()
       if ('alignment' in gap) {
         const anchor = gap.alignment
         if (!keysAllowed(anchor, contract.AXIS_TITLE_ALIGNMENT_KEYS)
@@ -2408,9 +2412,10 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (solid) {
         if (plane.axes !== 'xy' || ('shape_source' in plane && !solidPlanes.has(plane.shape_source!))) return invalid()
         if ('depth_width' in plane && (!isFiniteNumber(plane.depth_width) || plane.depth_width < 0)) return invalid()
+        if ('key_edge' in plane && !isRgb(plane.key_edge)) return invalid()
         solidPlanes.add(String(sr.id))
         indexedBars.set(String(sr.id), { axes: sr.axes, x: sr.x, y: sr.y })
-      } else if ('depth_width' in plane || 'face_inset' in plane || 'face_shading' in plane) return invalid()
+      } else if (['depth_width', 'face_inset', 'face_shading', 'key_edge'].some(k => k in plane)) return invalid()
       if (!xs?.length || xs.length !== ys?.length || !ys.every(isFiniteNumber) ||
           ((!solid || (axis.row_tick_labels?.x !== sr.x && axis.category_column !== sr.x)) && !xs.every(isFiniteNumber))) return reject('chart_data_invalid')
     } else if ('height_surface' in sr) {

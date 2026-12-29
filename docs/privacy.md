@@ -518,7 +518,10 @@ Offering the option uploads nothing; sending does:
   duration and error code only — no request bodies, query strings or arguments), the
   style edits of the figure being edited, the render environment (Python and matplotlib
   versions, installed packages, non-default matplotlib settings, missing fonts), recent
-  render/export/test-run records, what AI repair did in this app session (the outcome, the
+  render/export/test-run records, the most recent failed "Run in R" attempts of this app session (the
+  type of failure, the exit code, the R version and R's error message; file paths, file names and web
+  addresses in it are replaced with stand-ins that keep only common file extensions, but the message can
+  contain text your own script wrote), what AI repair did in this app session (the outcome, the
   assistant's own summary, the provider and model name — never its address or key — each
   test run's failure type and the hint it was given, the last part of every tool result
   the assistant saw, which can include parts of your script it read and the source lines

@@ -20,7 +20,7 @@ import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { emptyProject, type PanelObject } from '@/types/document'
 import { AssistantPanel } from './AiPanel'
-import { ATTACH_TILTS } from './AttachCards'
+import { ATTACH_TILTS, AttachPreviewCard } from './AttachCards'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
@@ -159,6 +159,20 @@ describe('入口与预览行', () => {
     const pill = q('[data-ai-pill="model"]')!
     expect(pill.querySelector('[data-brand-logo]')).toBeTruthy()
     expect(pill.textContent).not.toContain('·')
+  })
+
+  it('上传中只淡卡面、卡底不淡：叠在下面的前一张不许透出来', async () => {
+    const view = { kind: 'file' as const, name: 'a.csv', ext: 'csv' }
+    host = document.createElement('div')
+    document.body.appendChild(host)
+    root = createRoot(host)
+    await act(async () =>
+      root!.render(<AttachPreviewCard view={view as never} index={1} uploading onRemove={() => {}} />),
+    )
+    const card = q('[data-ai-attach-chip="uploading"]')!
+    expect(card.classList.contains('bg-surface')).toBe(true)
+    expect(card.className).not.toMatch(/(^|\s)opacity-/)
+    expect(card.firstElementChild!.classList.contains('opacity-60')).toBe(true)
   })
 
   it('粘贴截图：预览行出现一张卡、传给后端暂存；粘贴文字不拦', async () => {

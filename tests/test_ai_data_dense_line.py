@@ -137,7 +137,10 @@ def _matches(m: dict, *, drop_hidden: bool = False) -> bool:
             drawn.append((s["label"], "offsets", s["offsets"]))
         for ln in ax["lines"]:
             drawn.append((ln["label"], "xy", ln["xy"]))
-    for e in m["expected"]:
+    # 误差带没有散点也没有线，由 `test_ai_data_template.py` 过真 worker 核
+    checked = [e for e in m["expected"] if "fill_axes" not in e]
+    assert checked
+    for e in checked:
         if not any(
             lab == e["label"]
             and part == e["part"]
