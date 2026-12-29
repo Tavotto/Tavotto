@@ -252,10 +252,13 @@ def _side_by_side(payload):
     for panel in payload["panels"]:
         (plot,) = panel["plots"]
         if plot["block"]:  # 整块（含位图）：只给内容矩形，序号另给
-            ref, fw, fh = panel["ref"], side * plot["aspect"], side
+            ref, cw = panel["ref"], side * plot["aspect"]
+            fw, fh = cw + 3.0, side + 7.0
             ops += [
-                {"op": "panel.place", "ref": ref, "x": x, "y": 5.5, "w": fw, "h": fh},
+                {"op": "panel.place", "ref": ref, "x": x, "y": 1.5, "w": fw, "h": fh},
                 {"op": "figure.size", "ref": ref, "w": fw, "h": fh},
+                {"op": "axes.position", "ref": ref, "element_ref": plot["ref"],
+                 "x": 1.5 / fw, "y": 5.5 / fh, "w": cw / fw, "h": side / fh},
                 {"op": "label.place", "ref": ref, "x": x, "y": 1.5},
             ]  # fmt: skip
             x += fw + 3.0
@@ -496,17 +499,24 @@ def test_legend_above_the_plot_is_not_reported_as_beside_it(spawn):
     assert max(fact.entry["margins"][0], fact.entry["margins"][2]) < 20
 
 
-def test_a_polar_figure_does_not_spoil_the_batch(spawn, monkeypatch):
+SPECIAL = {
+    "polar": """    fig = plt.figure(figsize=(3.2, 3.2))
+    fig.add_subplot(projection="polar").plot(np.linspace(0, 6, 40), np.linspace(0, 6, 40))""",
+    "3d": """    fig = plt.figure(figsize=(3.2, 3.0))
+    ax = fig.add_subplot(projection="3d")
+    ax.plot([0, 1, 2], [0, 1, 0], [0, 1, 2])
+    ax.set_xlabel("x"); ax.set_ylabel("y"); ax.set_zlabel("z")""",
+    "inset": """    fig, ax = plt.subplots(figsize=(3.2, 2.6))
+    ax.plot([0, 1, 2], [0, 1, 4]); ax.set_ylabel("y")
+    fig.add_axes([0.25, 0.55, 0.28, 0.25]).plot([0, 1], [1, 0])""",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(SPECIAL))
+def test_a_special_figure_does_not_spoil_the_batch(spawn, monkeypatch, kind):
+    """特殊图自己整块走，旁边的普通图照常拆开量、照常排。"""
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
-    polar = spawn(
-        _script(
-            """    fig = plt.figure(figsize=(3.2, 3.2))
-    fig.add_subplot(projection="polar").plot(np.linspace(0, 6, 40), np.linspace(0, 6, 40))"""
-        ),
-        "polar",
-    )
-    line = spawn(SCRIPT, "line")
-    renders = {"a": polar, "b": line}
+    renders = {"a": spawn(_script(SPECIAL[kind]), kind), "b": spawn(SCRIPT, "line")}
     panels = [
         quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
         for i, (k, r) in enumerate(renders.items())
@@ -517,10 +527,22 @@ def test_a_polar_figure_does_not_spoil_the_batch(spawn, monkeypatch):
             job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
             gap_mm=3.0, profile=profiles.load(), solver=_side_by_side,
         )  # fmt: skip
+        blocks = [pre.plots[0].entry["block"] for pre in job.prepared]
+        assert blocks == [True, False]
         got = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)
         assert [p["key"] for p in got["result"]["panels"]] == ["a", "b"]
     finally:
         grid.close_job(job.id, "p")
+
+
+@pytest.mark.parametrize(
+    ("body", "tiles"),
+    [(STACK.format(share=True), [2, 1]), (BROKEN, [2, 1])],
+)
+def test_a_whole_composite_reports_how_many_tiles_it_needs(spawn, body, tiles):
+    (fact,) = grid.measure(spawn(_script(body))([])["manifest"])
+    assert fact.entry["tiles"] == tiles
+    assert 0 < fact.entry["inner"][1] < 0.5 < fact.entry["inner"][0] <= 1
 
 
 # ---------------------------------------------------------------------------

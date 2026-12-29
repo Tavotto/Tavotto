@@ -187,6 +187,21 @@ class PlotFacts:
     attached: list[tuple[str, dict]] = field(default_factory=list)  # (gid, 组件字段)
 
 
+def _tiles(a: quicklayoutfig.Analysis) -> dict:
+    """整块的组图按几行几列占格，以及最小那个主子图绘图区占整张图宽、高的比例。单个子图不带。"""
+    if len(a.mains) < 2:
+        return {}
+    rows = quicklayoutfig.layout_of(a.mains)
+    width, height = a.size
+    return {
+        "tiles": [min(8, len(rows)), min(8, max(len(row) for row in rows))],
+        "inner": [
+            round(min(1.0, min(m.plot[2] - m.plot[0] for m in a.mains) / width), 4),
+            round(min(1.0, min(m.plot[3] - m.plot[1] for m in a.mains) / height), 4),
+        ],
+    }
+
+
 def measure(manifest: dict, user_aspects: set[str] | frozenset = frozenset()) -> list[PlotFacts]:
     """一张图的绘图区事实（mm）。`user_aspects` = 用户自己写过比例覆盖（非 auto）的轴 gid。"""
     size = tuple(float(v) for v in manifest["size_mm"])
@@ -202,6 +217,7 @@ def measure(manifest: dict, user_aspects: set[str] | frozenset = frozenset()) ->
             PlotFacts(
                 gid="",
                 entry={
+                    **(_tiles(a) if a is not None else {}),
                     "kind": "other",
                     "margins": [0.0, 0.0, 0.0, 0.0],
                     "aspect": ratio,
@@ -680,14 +696,22 @@ def _public(c: dict) -> dict:
 # ---------------------------------------------------------------------------
 # 第二步：一个候选
 # ---------------------------------------------------------------------------
+def _moves_with_block(e: dict, pos) -> bool:
+    return (
+        e.get("role") in ("axes", "axes3d")
+        and not e.get("inset_of")
+        and e.get("resizable") is not False
+        and isinstance(pos, (list, tuple))
+        and len(pos) == 4
+    )
+
+
 def _block_positions(manifest: dict, x: float, y: float, w: float, h: float) -> dict:
     """整块的图不拆内部：各轴随整张图一起缩进组件给的那一格（画板里还要留序号与文字的地方）。"""
     out = {}
     for e in manifest.get("elements") or []:
-        if e.get("role") not in ("axes", "axes3d") or e.get("inset_of"):
-            continue
         pos = quicklayoutfig._editable(e, "position")  # noqa: SLF001
-        if not isinstance(pos, (list, tuple)) or len(pos) != 4 or e.get("resizable") is False:
+        if not _moves_with_block(e, pos):
             continue
         px, py, pw, ph = (float(v) for v in pos)
         out[e["gid"]] = [
@@ -699,28 +723,52 @@ def _block_positions(manifest: dict, x: float, y: float, w: float, h: float) -> 
     return out
 
 
-def _overflow(manifest: dict) -> list[float]:
-    """整块的图有文字伸出画板时四边各差多少 mm（l, t, r, b）。"""
+def _overflow(manifest: dict, content: list) -> list[float]:
+    """整块的图有文字伸出组件给的内容矩形（或画板边）时，四边各差多少 mm（l, t, r, b）。"""
     w, h = manifest["size_mm"]
     x0, y0, x1, y1 = quicklayout._ink(manifest)  # noqa: SLF001
+    x, y, cw, ch = content
     pad = quicklayout.FRAME_PAD_MM
-    return [round(max(0.0, pad - v), 2) for v in (x0 * w, y0 * h, (1 - x1) * w, (1 - y1) * h)]
+    return [
+        round(max(0.0, bound - ink), 2)
+        for bound, ink in (
+            (max(pad, x * w), x0 * w),
+            (max(pad, y * h), y0 * h),
+            (max(pad, (1 - x - cw) * w), (1 - x1) * w),
+            (max(pad, (1 - y - ch) * h), (1 - y1) * h),
+        )
+    ]
 
 
-def _fit_block(p: Panel) -> None:
-    """整块的图缩小后文字不缩：伸出画板的那几边，把各轴一起往里收同样多。图幅不动。"""
+def _fit_block(p: Panel, content: list) -> None:
+    """整块的图缩小后文字不缩：伸出去的那几边，把各轴一起往里收同样多。图幅不动。"""
     for _ in range(MAX_REASK):
-        over = _overflow(p.manifest)
+        over = _overflow(p.manifest, content)
         if all(v <= MARGIN_TOL_MM for v in over):
             return
         w, h = p.manifest["size_mm"]
+        x, y, cw, ch = content
         left, top, right, bottom = over
-        inner_w, inner_h = 1 - (left + right) / w, 1 - (top + bottom) / h
+        # 相对内容矩形收：矩形内各轴按比例挪进缩小后的那一块
+        inner_w, inner_h = 1 - (left + right) / (cw * w), 1 - (top + bottom) / (ch * h)
         if inner_w < 0.3 or inner_h < 0.3:
             return  # 收到这一步图已经没法看，留给核验拒掉
         patches = p.patches
-        for gid, pos in _block_positions(p.manifest, left / w, top / h, inner_w, inner_h).items():
-            patches = quicklayout._upsert(patches, gid, "position", pos)  # noqa: SLF001
+        for e in p.manifest.get("elements") or []:
+            pos = quicklayoutfig._editable(e, "position")  # noqa: SLF001
+            if not _moves_with_block(e, pos):
+                continue
+            px, py, pw, ph = (float(v) for v in pos)
+            left0, top0 = x + left / w, y + top / h
+            new = [
+                left0 + (px - x) * inner_w,
+                1.0 - (top0 + (1.0 - py - ph - y) * inner_h) - ph * inner_h,
+                pw * inner_w,
+                ph * inner_h,
+            ]
+            patches = quicklayout._upsert(  # noqa: SLF001
+                patches, e["gid"], "position", [round(v, 4) for v in new]
+            )
         if patches == p.patches:
             return
         p.patches = patches
@@ -743,7 +791,9 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
     bitmaps = {
         sent["ref"] for pre, sent in zip(job.prepared, payload["panels"], strict=True) if pre.raster
     }
-    staged = {ref: {"box": None, "size": None, "pos": {}, "auto": []} for ref in panels}
+    staged = {
+        ref: {"box": None, "size": None, "pos": {}, "auto": [], "content": None} for ref in panels
+    }
     labels = []
     top = quicklayout.MAX_PAGE_MM
     for op in ops:
@@ -787,20 +837,27 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
                 continue
             x, y = _number(op.get("x"), -0.5, 1.5), _number(op.get("y"), -0.5, 1.5)
             w, h = _number(op.get("w"), 1e-4, 1.5), _number(op.get("h"), 1e-4, 1.5)
-            if gid:  # 整块的图不按组件摆内部
+            if gid:
                 staged[ref]["pos"][gid] = [
                     round(x, 4),
                     round(1.0 - y - h, 4),
                     round(w, 4),
                     round(h, 4),
                 ]
+            else:  # 整块：给的是整张图内容在画板里的矩形，各轴一起缩进去
+                staged[ref]["content"] = [x, y, w, h]
+                staged[ref]["pos"] = _block_positions(panels[ref].manifest, x, y, w, h)
     added = {}
     for ref, s in staged.items():
         p = panels[ref]
         if ref in bitmaps:
-            if s["box"] is None or s["pos"] or s["auto"]:
+            if s["box"] is None or s["auto"]:
                 raise QuickLayoutError("invalid_plan", "panel not placed")
-            w, h = s["box"][2], s["box"][3]
+            x, y, w, h = s["box"]
+            if s["content"]:  # 画板里留给序号与边距的地方，位图本身放不下：对象框 = 内容矩形
+                cx, cy, cw, ch = s["content"]
+                x, y, w, h = x + cx * w, y + cy * h, cw * w, ch * h
+                s["box"], s["content"] = [round(v, 4) for v in (x, y, w, h)], None
             if abs(w / h * p.box[3] / p.box[2] - 1) > 0.005:
                 raise QuickLayoutError("invalid_plan", "bitmap aspect changed")
             p.box, p.size_mm, p.manifest = s["box"], [w, h], _raster_manifest(w, h)
@@ -816,7 +873,8 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
         for gid, pos in s["pos"].items():
             p.patches = quicklayout._upsert(p.patches, gid, "position", pos)  # noqa: SLF001
         added[ref] = s["auto"]
-    return labels, added
+    contents = {ref: s["content"] for ref, s in staged.items() if s["content"]}
+    return labels, added, contents
 
 
 def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
@@ -824,6 +882,14 @@ def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
     out, worse = deepcopy(payload), False
     for pre, sent in zip(job.prepared, out["panels"], strict=True):
         got = {f.gid: f for f in measure(panels[sent["ref"]].manifest or {})}
+        if pre.plots[0].gid:  # 非整块：按量法收进去的东西（上下图例的横向部分）仍可能伸出画板
+            over = _overflow(panels[sent["ref"]].manifest, [0.0, 0.0, 1.0, 1.0])
+            if any(v > MARGIN_TOL_MM for v in over):
+                for entry in sent["plots"]:
+                    entry["margins"] = [
+                        round(m + v, 2) for m, v in zip(entry["margins"], over, strict=True)
+                    ]
+                worse = True
         for plot, entry in zip(pre.plots, sent["plots"], strict=True):
             if not plot.gid or (now := got.get(plot.gid)) is None:
                 continue
@@ -924,7 +990,7 @@ def preview(
                 p.size_mm = [float(v) for v in pre.manifest["size_mm"]]
                 p.specfix_ok = pre.specfix_ok
                 panels[sent["ref"]] = p
-            labels, added = _apply(candidate, job, payload, panels)
+            labels, added, contents = _apply(candidate, job, payload, panels)
             for pre, sent in zip(job.prepared, payload["panels"], strict=True):
                 if pre.raster:
                     continue
@@ -932,7 +998,7 @@ def preview(
                 quicklayout._render(p, p.patches)  # noqa: SLF001
                 quicklayout._fix_legends(p, grow=True)  # noqa: SLF001
                 if not pre.plots[0].gid:
-                    _fit_block(p)
+                    _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
             if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
                 break
             got = _ask(solver, more)
