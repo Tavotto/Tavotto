@@ -292,7 +292,7 @@ def test_reference_lines_over_bars_stay_above_the_frame(engine):
 
 def test_minor_ticks_follow_a_step(engine):
     facts, page = _load("minor_ticks")
-    overrides = cm.from_page(facts, page, engine)["chart"]["overrides"]
+    overrides = cm.from_page(facts, page, engine)["overrides"]
     steps = {o["gid"]: o["value"] for o in overrides if o["prop"] == "minor_step"}
     assert steps == {"axes_0.xticks": pytest.approx(0.1), "axes_0.yticks": pytest.approx(0.05)}
     # 来源的次刻度不是步长的整套倍数时，不照步长画
