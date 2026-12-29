@@ -97,8 +97,6 @@ def build(facts: dict, put) -> dict:
         },
     )
     theme.frame(axes, facts, put)
-    if facts["clip"] and any(layer["geometry"] == "points" for layer in facts["layers"]):
-        axes["clip_data"] = True
     for dim in ("x", "y"):
         label, tick = facts["text"][f"tick_{dim}"], facts["ticks"][dim]
         gid = f"axes_0.{dim}ticks"
