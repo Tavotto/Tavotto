@@ -9,6 +9,7 @@ import math
 import re
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from tavotto import chartdoc_matlab as cm, chartjob, chartrender
@@ -530,3 +531,34 @@ def test_a_hexagram_keeps_its_outline_through_editing(edits, size, engine, tmp_p
     opened["overrides"] += [dict(gid=gid, prop=p, value=v) for p, v in edits.items()]
     _, drawn = _drawn(opened, facts["size"], tmp_path)
     assert set(_stars(drawn)) == {size}
+
+
+def _red_marks(drawn):
+    """页上红色闭合记号的宽度（从小到大，去重）；连着数据点的长折线不算。"""
+    widths = set()
+    for stroke in drawn["strokes"]:
+        points = np.asarray(stroke["points"], float).reshape(-1, 2)
+        width, height = np.ptp(points, axis=0)
+        if tuple(stroke["color"][:3]) == (255, 0, 0) and len(points) >= 4 and width < 40:
+            widths.add(round(float(width), 1))
+    return sorted(widths)
+
+
+@pytest.mark.parametrize(
+    ("case", "markersize", "widths"),
+    [
+        # 带线记号（字号 14）：图例记号不超过 14 pt，曲线改小时跟着小
+        ("legend_marker_limit", None, [10.9, 15.6]),
+        ("legend_marker_limit", 6, [6.0]),
+        ("legend_marker_limit", 30, [10.9, 30.0]),
+        # 散点：图例记号固定大小，数据点改大也不变
+        ("legend_marker_fixed", None, [4.0, 6.0, 6.9, 23.1]),
+    ],
+)
+def test_legend_symbols_follow_the_source_rule(case, markersize, widths, engine, tmp_path):
+    facts, page = _load(case)
+    opened = cm.from_page(facts, page, engine)
+    if markersize:
+        opened["overrides"].append(dict(gid="axes_0.lines_0", prop="markersize", value=markersize))
+    _, drawn = _drawn(opened, facts["size"], tmp_path)
+    assert _red_marks(drawn) == widths

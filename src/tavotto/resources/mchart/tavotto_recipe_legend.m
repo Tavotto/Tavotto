@@ -73,7 +73,10 @@ try
             switch m.kind
                 case 'line'
                     swatch.line = m.line;
-                    if isstruct(m.marker), swatch.marker = m.marker; end
+                    if isstruct(m.marker)
+                        % 带线记号的图例里，记号不超过图例字号
+                        swatch.marker = capped(m.marker, node.Object, lg.FontSize);
+                    end
                 case 'errorbars'
                     % 误差棒键：横线上叠一根竖须（高 = 图标高）和两个帽（默认 CapSize 6）
                     assert(strcmp(m.orient, 'v') && m.cap == 3, 'tavotto:legend', ...
@@ -87,12 +90,14 @@ try
                     swatch.marker = struct('marker', m.marker, 'size', first(m.size), ...
                         'face', first(m.face), 'edge', first(m.edge), 'edge_width', m.edge_width);
                     if isa(node.Object, 'matlab.graphics.chart.primitive.Scatter')
-                        % scatter 的图例记号不随数据点大小，量得直径 6
-                        assert(strcmp(m.marker, 'o'), 'tavotto:legend', 'scatter 的非圆点图例还不支持');
-                        swatch.marker.size = 6;
+                        % scatter 的图例记号不随数据点大小，量得直径 6（各记号形状照同一比例）
+                        swatch.marker.size = 6 * swatch.marker.size / sqrt(double(node.Object.SizeData(1)));
+                        swatch.marker.fixed = true;
                     elseif narrow
                         % 只有记号的图例里，记号不超过图标高
-                        swatch.marker.size = swatch.marker.size * min(1, icon / node.Object.MarkerSize);
+                        swatch.marker = capped(swatch.marker, node.Object, icon);
+                    else
+                        swatch.marker = capped(swatch.marker, node.Object, lg.FontSize);
                     end
                 case 'bars'
                     edge = NaN;
@@ -140,4 +145,10 @@ end
 
 function v = first(v)
 if iscell(v), v = v{1}; end
+end
+
+function spot = capped(spot, object, cap)
+% MarkerSize 超过 cap 的按 cap 画；max 是 cap 对应的记号直径，打开后改小系列记号时示意跟着小
+spot.max = cap * spot.size / object.MarkerSize;
+spot.size = min(spot.size, spot.max);
 end

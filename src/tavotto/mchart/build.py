@@ -577,6 +577,11 @@ def _legends(guides, labels, height, ref, draft) -> list:
         need(at is not None, "matlab_not_supported", what="legend_entry")
         used.add(at)
         entries.append(dict(index=index, series=f"s{at + 1}", label=entry["label"]))
+        if spot := entry["swatch"].get("marker") or None:
+            if spot.get("fixed"):
+                entries[-1]["marker_size"] = _marker(spot)["markersize"]
+            elif "max" in spot:
+                entries[-1]["marker_size_max"] = _marker(dict(spot, size=spot["max"]))["markersize"]
     # 误差棒的图例键是横线叠竖须与两个帽，共用图例画不出
     need(
         not any(entry["swatch"].get("more") for entry in guide["entries"]),
