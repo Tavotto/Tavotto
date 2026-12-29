@@ -692,14 +692,17 @@ def test_greek_letters_are_redrawn_in_the_bundled_face_and_said_once_per_font(na
 @pytest.mark.parametrize(
     "wrong",
     [
-        lambda title: title.update(text=title["text"].replace(r"\alpha", r"\beta")),
+        lambda title: title.update(
+            text=title["text"].replace(r"\alpha", r"\beta").replace(r"\rho", r"\beta")
+        ),
         lambda title: title.update(fontsize=title["fontsize"] + 1),
         lambda title: title.update(x=title["x"] + 1),
     ],
     ids=["letter", "size", "place"],
 )
-def test_a_wrong_greek_title_is_caught(wrong, engine, monkeypatch):
-    facts, page = _load("greek")
+@pytest.mark.parametrize("name", ["greek", "greek_adjacent"])
+def test_a_wrong_greek_title_is_caught(wrong, name, engine, monkeypatch):
+    facts, page = _load(name)
     calibrate = fit.calibrate
 
     def changed(found, ref, draw):
@@ -752,6 +755,17 @@ def test_superscript_degree_is_drawn_raised_and_a_wrong_raise_is_caught(name, en
     cm.from_page(facts, page, engine)
     rule = build._math_layout
     monkeypatch.setattr(build, "_math_layout", lambda *a: dict(rule(*a), script_shift=0.2))
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"
+
+
+def test_the_step_after_a_substituted_letter_is_checked(engine):
+    """紧挨着下一字：整段起点对得上，后面挪了也要报。"""
+    facts, page = _load("greek_adjacent")
+    title = next(item for item in page["texts"] if item["key"].startswith("ω"))
+    offset, step = title["steps"][0]
+    title["steps"][0] = [offset, [step[0] + 1, step[1]]]
     with pytest.raises(Refusal) as refused:
         cm.from_page(facts, page, engine)
     assert refused.value.reason_code == "matlab_picture_mismatch"

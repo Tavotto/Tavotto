@@ -302,7 +302,7 @@ def read(path) -> dict:
 
 
 def _parts(item) -> list:
-    return [(item["text"], item.get("swapped"), item.get("face"))]
+    return [(item["text"], item.get("swapped"), item.get("face"), item["origin"])]
 
 
 def _phrases(glyphs: list) -> list:
@@ -372,12 +372,24 @@ def _phrases(glyphs: list) -> list:
     for item in found:
         item["key"] = key(item["text"])
         parts = item.pop("parts")
-        family, bold = next((face for _, width, face in parts if width is None), None) or usual
-        item["widen"] = sum(
-            greek.width(char, family, bold) * item["size"] - width
-            for char, width, _ in parts
-            if width is not None
-        )
+        family, bold = next((face for _, width, face, _ in parts if width is None), None) or usual
+        wider = [
+            0.0 if width is None else greek.width(char, family, bold) * item["size"] - width
+            for char, width, _, _ in parts
+        ]
+        item["widen"] = sum(wider)
+        item["starts"] = [at for *_, at in parts]
+        # 换掉的字到下一字的步距：来源步距加上两款字宽差，就是画面应有的步距
+        item["steps"] = []  # (字在段内应有的偏移, 应有步距)；相对段起点记，整段挪位时跟着走
+        angle = math.radians(item["angle"])
+        along = (math.cos(angle), -math.sin(angle))
+        before = 0.0
+        for (_, width, _, at), extra, (*_, following) in zip(parts, wider, parts[1:]):
+            if width is not None:
+                offset = [a - o + before * u for a, o, u in zip(at, item["origin"], along)]
+                step = [b - a + extra * u for a, b, u in zip(at, following, along)]
+                item["steps"].append((offset, step))
+            before += extra
     return found
 
 
@@ -524,6 +536,25 @@ def _placed(want, got, turned) -> bool:
     return _box_close(want["origin"], got["origin"])
 
 
+def _same_steps(want, got) -> bool:
+    """换了字体的字到下一字的步距再核一遍，只核整段起点看不出后面挪没挪。
+
+    画面里每个记号单独成段，后一字必然另起一个文字对象。比步距而不比位置：来源逐段取整，误差会累加。
+    """
+    starts = got.get("starts", [])
+    for offset, step in want.get("steps", ()):
+        if not starts:
+            return False
+        symbol = [a + b for a, b in zip(want["origin"], offset)]
+        at = min(range(len(starts)), key=lambda i: math.dist(starts[i], symbol))
+        if at + 1 >= len(starts):
+            return False
+        ours = [b - a for a, b in zip(starts[at], starts[at + 1])]
+        if any(abs(x - y) > TOLERANCE_PT for x, y in zip(ours, step)):
+            return False
+    return True
+
+
 def compare(theirs: dict, ours: dict, turned: dict | None = None) -> list[dict]:
     """``theirs`` 是来源导出页。每个认不上的图元记一条；空列表才算一致。
 
@@ -562,6 +593,7 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None) -> list[dict]:
                 and abs(w["size"] - g["size"]) <= 0.05
                 and _near(w["color"], g["color"])
                 and _placed(g, w, turned)
+                and _same_steps(w, g)
                 and w["covered"] == g["covered"]
                 and (not (w.get("cjk") and g.get("cjk")) or w["cjk"] == g["cjk"])
             ),
