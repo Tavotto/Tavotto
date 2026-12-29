@@ -8478,6 +8478,8 @@ def _read_layer(
                 item["runs"] = {**runs, "color": color}
             if step is not None:
                 item["line_step"] = step
+                if reader.native_line_box and not rotations[key]:
+                    item["box_fit"] = "line"  # Origin boxes the text's line.
             annotations.append({**item, **placement})
             if layout is not None:
                 layout.setdefault("named_texts", {})[key] = sid

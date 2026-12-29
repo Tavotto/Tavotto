@@ -1611,6 +1611,10 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            if item.get("box_fit") == "line":
+                from . import chartlinebox
+
+                chartlinebox.fit(artist)
             runs, step = item.get("runs"), item.get("line_step")
             if runs or step:
                 runs = runs or dict(lines=[], color=item["color"], follow=False)

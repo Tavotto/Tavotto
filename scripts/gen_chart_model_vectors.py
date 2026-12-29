@@ -4386,6 +4386,9 @@ def _annotations_cases(good, binding, upper_ticks):
     for name, step, verdict in (("valid", 1.233, "ok"), ("zero", 0, "chart_model_invalid")):
         note = dict(annotated["texts"][0], line_step=step)
         yield case(f"page-text-line-step-{name}", dict(annotated, texts=[note]), verdict, linked)
+    for name, fit, verdict in (("valid", "line", "ok"), ("unknown", "ink", "chart_model_invalid")):
+        note = dict(annotated["texts"][0], box_fit=fit)
+        yield case(f"page-text-box-fit-{name}", dict(annotated, texts=[note]), verdict, linked)
     top_policy = dict(text="note", fontfamily="Arial", inward=1.6, outward=2.2)
     for name, axis_fields, text_fields, verdict in (
         ("valid", dict(secondary_ticks=upper_ticks, top_xlabel_layout=top_policy), {}, "ok"),

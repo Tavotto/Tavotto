@@ -861,6 +861,8 @@ POLAR_LABEL_BOX_KEYS = ("angle_gap", "radial_gap")
 INTERVAL_RIM_KEYS = ("color", "linewidth", "length", "minor_count", "major", "minor")
 
 # Page objects and worksheet references
+# 文字框按行高画（缺省：随字形）。
+TEXT_BOX_FIT_VALUES = ("line",)
 TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
 PAGE_TEXT_KEYS = (
     "id",
@@ -872,6 +874,7 @@ PAGE_TEXT_KEYS = (
     "color",
     "runs",
     "line_step",
+    "box_fit",
     "series_end",
     "end_at_right",
     "font_cell_edge",

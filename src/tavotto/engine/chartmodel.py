@@ -3633,6 +3633,8 @@ def _validate_texts(model, axes_by_id):
             raise ChartModelError("chart_model_invalid", "invalid page text line step")
         if "runs" in item:
             _validate_text_runs(item["runs"])
+        if "box_fit" in item and item["box_fit"] not in chartfields.TEXT_BOX_FIT_VALUES:
+            raise ChartModelError("chart_model_invalid", "unknown page text box fit")
 
     available_titles = {
         t["id"]

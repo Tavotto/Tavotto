@@ -141,6 +141,7 @@ class _Standalone:
     native_unscaled_box: bool = True
     native_tall_image_key: bool = True
     native_key_overflow: bool = True
+    native_line_box: bool = True
     native_plain_keys: bool = True
     native_tall_column_key: bool = True
     native_reduced_keys: bool = True
@@ -721,6 +722,8 @@ def archive_options(embedded, displayed):
         native_key_overflow=not any(
             leg.get("column_layout") != "stacked" for leg in embedded["binding"].get("legend", ())
         ),
+        # 说明的文字框后来按行高画；旧面板的说明没有这一项。
+        native_line_box=not texts or any("box_fit" in t for t in texts),
         # 带旧内距的单组柱图例后来读成与旧版本一样高；旧面板存的是矮的那一档。
         native_tall_column_key=not any(
             math.isclose(leg.get("handle_height", 0), (SHORT_COLUMN_KEY_EM - 0.35 * 0.7) / 0.65)
