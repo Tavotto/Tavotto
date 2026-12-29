@@ -79,6 +79,14 @@ def drawn_like(chart, like):
                 k: {n: x for n, x in v.items() if n != "width" or k not in thin}
                 for k, v in marks.items()
             }
+    # 只用于图例的实体框色是后来才记的；归档里没有就不补。
+    keyed = {s["id"] for s in like["series"] if "key_edge" in s.get("bar_plane", {})}
+    model["series"] = [
+        s
+        if s["id"] in keyed or "key_edge" not in s.get("bar_plane", {})
+        else {**s, "bar_plane": {k: v for k, v in s["bar_plane"].items() if k != "key_edge"}}
+        for s in model["series"]
+    ]
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])
