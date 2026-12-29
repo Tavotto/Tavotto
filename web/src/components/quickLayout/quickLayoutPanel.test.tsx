@@ -40,6 +40,7 @@ vi.mock('@/store/renderStore', async (importOriginal) => ({
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { literal } from '@/i18n'
 import { runUndoRedo } from '@/hooks/useKeyboard'
+import { useAssetStore } from '@/store/assetStore'
 import { useDocumentStore } from '@/store/documentStore'
 import { closeQuickLayoutGrid, startQuickLayout, useQuickLayoutGridStore } from '@/store/quickLayoutGridStore'
 import { useQuickLayoutStore } from '@/store/quickLayoutActions'
@@ -203,6 +204,8 @@ describe('放开过比例的轴（layoutAspects）', () => {
     })
     expect(aspectsOf()).toEqual([['ax0'], undefined, ['ax0']])
 
+    // 粘贴前要认得出图的来源
+    useAssetStore.setState({ byId: { f_p1: { id: 'f_p1' } } as unknown as ReturnType<typeof useAssetStore.getState>['byId'] })
     let clip = ''
     const event = () =>
       ({
