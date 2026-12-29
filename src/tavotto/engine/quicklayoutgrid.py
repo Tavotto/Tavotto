@@ -43,6 +43,8 @@ SAME_LAYOUT = 0.03  # 图的位置大小都差不到这个比例 = 同一个版�
 #: 序号与同一行的字之间至少留这么多；相邻图的字与字之间至少留 `TEXT_APART_MM`
 LABEL_CLEAR_MM, TEXT_APART_MM = 0.5, 2.0
 ABOVE_SLACK_MM = 0.5  # 上方图例比绘图区宽出这么多以内不算宽
+# 上方图例要排进两行时收紧到的间距（字号的倍数）
+LEGEND_TIGHT = {"handlelength": 1.0, "handletextpad": 0.4, "columnspacing": 0.8}
 TEXT_ROLES = frozenset({"ticklabel", "axis_label", "title", "text", "legend"})
 LABEL_AVOIDS = TEXT_ROLES | {"axes", "axes3d"}
 #: 图例超出绘图区两侧这么多（mm）才当「轴外图例」报
@@ -223,9 +225,23 @@ def split_reason(manifest: dict) -> str:
     return _split_reason(manifest, a, by_gid)
 
 
+def _artwork(manifest: dict, gids: set[str], plot: list[float], size) -> list[float]:
+    """绘图区连同图例以外的字占的框（刻度、轴名、标题）：图例在这个宽度里排不会撑大这张图。"""
+    return _union(
+        [plot]
+        + [
+            r
+            for e in manifest.get("elements") or []
+            if e.get("role") in quicklayoutfig.INK_ROLES - {"legend"}
+            if str(e.get("gid")).partition(".")[0] in gids
+            if (r := _rect(e, size)) is not None
+        ]
+    )
+
+
 def _legends_above(p: Panel) -> None:
-    """轴外右 / 左侧与上方的图例一律放到绘图区上方居中，列数取放得进绘图区宽的最大值（都放不进就排一列）。
-    轴内的、下方的、用户自己挪过的不动。"""
+    """轴外右 / 左侧与上方的图例一律放到绘图区上方横排，不超过两行优先：先按原间距在绘图区宽内取最多列；
+    排不进两行再收紧条目间距、放宽到轴名那么宽。轴内的、下方的、用户自己挪过的不动。"""
     try:
         a = quicklayoutfig.analyze(p.manifest or {})
     except ValueError:
@@ -255,23 +271,54 @@ def _legends_above(p: Panel) -> None:
         if not (beside or (now[1] + now[3]) / 2 < box[1]):
             continue
         over = quicklayout._above_title(p.manifest, gid)  # noqa: SLF001
-        anchor = [0.5, over if over is not None else quicklayout.LEGEND_OUTSIDE_ANCHOR[1]]
-        for columns in range(quicklayout._legend_entries(p.manifest, gid), 0, -1):  # noqa: SLF001
+        up = over if over is not None else quicklayout.LEGEND_OUTSIDE_ANCHOR[1]
+        entries = quicklayout._legend_entries(p.manifest, gid)  # noqa: SLF001
+        mine = {x.get("prop") for x in p.base if x.get("gid") == gid}
+        tight = {k: v for k, v in LEGEND_TIGHT.items() if k in props - mine}
+
+        def place(columns: int, spacing: dict, wide: bool, gid=gid, up=up, m=m, mine=mine):
+            """按这一种排法重画；回 (图例框, 放得进的左右边)。"""
+            box = plot()
+            side = _artwork(p.manifest, {m.gid, *m.twins}, box, p.size_mm) if wide else box
+            # 放宽时对着整幅字的中线居中：纵轴名那一侧比另一侧宽
+            x = ((side[0] + side[2]) / 2 - box[0]) / (box[2] - box[0])
+            patches = [
+                q
+                for q in p.patches
+                if not (q.get("gid") == gid and q.get("prop") in LEGEND_TIGHT.keys() - mine)
+            ]
             patches = quicklayout._with_pos(  # noqa: SLF001
-                p.patches,
+                patches,
                 gid,
                 [
                     {"gid": gid, "prop": "loc", "value": "lower center"},
-                    {"gid": gid, "prop": "loc_anchor", "value": anchor},
+                    {"gid": gid, "prop": "loc_anchor", "value": [round(x, 4), up]},
                 ],
             )
             patches = quicklayout._upsert(patches, gid, "ncol", columns)  # noqa: SLF001
+            for prop, value in spacing.items():
+                patches = quicklayout._upsert(patches, gid, prop, value)  # noqa: SLF001
             if patches != p.patches:
                 p.patches = patches
                 quicklayout._render(p, patches)  # noqa: SLF001
-            got, box = rect(), plot()
-            if got is None or box is None or got[2] - got[0] <= box[2] - box[0] + ABOVE_SLACK_MM:
-                break
+            return rect(), side
+
+        def widest(spacing: dict, wide: bool, place=place, entries=entries) -> int:
+            for columns in range(entries, 0, -1):
+                got, side = place(columns, spacing, wide)
+                if got is None or got[2] - got[0] <= side[2] - side[0] + ABOVE_SLACK_MM:
+                    return columns
+            return 1
+
+        best = (widest({}, False), {}, False)
+        if tight and entries > 2 * best[0]:
+            other = widest(tight, True)
+            if other > best[0]:
+                best = (other, tight, True)
+        place(*best)
+        if over is not None:  # 挪过去之后轴高可能变了，离标题的距离按现在的轴高对准
+            p.legend_over.add(gid)
+            quicklayout._retune_over_title(p)  # noqa: SLF001
 
 
 def _meets(a, b) -> bool:
@@ -355,7 +402,8 @@ def measure(
                 continue
             (legends if e["role"] == "legend" else inks).append(r)
         inks += labels_of.get(m.gid, [])
-        beside = []
+        beside, topped = [], False
+        artwork = _union(inks)
         for r in legends:
             level = r[1] < plot[3] and r[3] > plot[1]
             centre = (r[0] + r[2]) / 2
@@ -364,8 +412,11 @@ def measure(
             elif level:
                 inks.append(r)
             else:  # 图例在上 / 下方：只占上下的地方，比绘图区宽出来的部分缩放后会重排
-                if (r[1] + r[3]) / 2 < plot[1] and r[2] - r[0] > plot[2] - plot[0] + ABOVE_SLACK_MM:
-                    above = max(above, r[2] - r[0])
+                if (r[1] + r[3]) / 2 < plot[1]:
+                    topped = True
+                    out_of = max(artwork[0] - r[0], r[2] - artwork[2])
+                    if out_of > ABOVE_SLACK_MM and r[2] - r[0] > plot[2] - plot[0] + ABOVE_SLACK_MM:
+                        above = max(above, r[2] - r[0])
                 x = _union(inks)
                 inks.append([max(r[0], x[0]), r[1], min(r[2], x[2]), r[3]])
         legends = beside
@@ -420,11 +471,16 @@ def measure(
             "block": False,
             "cell": list(cells[m.gid]),
         }
+        if _projected(m, by_gid):  # 组件据此不把整页拉成正方形
+            entry["projected"] = True
         if outside:
             entry["outside"] = outside
         if above:
             entry["above"] = {"w": round(above, 2)}
-        entry |= _title_row(elements, gids, base[0], size, label_pt)
+        row = _title_row(elements, gids, base[0], size, label_pt)
+        if topped and row:  # 标题上面还有图例：这一行的序号放到行顶
+            row = {"label_blocked": True}
+        entry |= row
         out.append(PlotFacts(gid=m.gid, entry=entry, attached=spec))
     _rescue_weak(out, by_gid)
     return out
@@ -884,7 +940,15 @@ def _block_positions(manifest: dict, x: float, y: float, w: float, h: float) -> 
 def _overflow(manifest: dict, content: list) -> list[float]:
     """整块的图有文字伸出组件给的内容矩形（或画板边）时，四边各差多少 mm（l, t, r, b）。"""
     w, h = manifest["size_mm"]
-    x0, y0, x1, y1 = quicklayout._ink(manifest)  # noqa: SLF001
+    ink = quicklayout._ink(manifest)  # noqa: SLF001
+    # 整图墨迹框会漏字（matplotlib 3.10 的三维轴名就不在里面），文字逐个并进来
+    text = [
+        [r[0] / w, r[1] / h, r[2] / w, r[3] / h]
+        for e in manifest.get("elements") or []
+        if e.get("role") in TEXT_ROLES
+        if (r := _rect(e, [w, h])) is not None
+    ]
+    x0, y0, x1, y1 = _union([ink, *text])
     x, y, cw, ch = content
     pad = quicklayout.FRAME_PAD_MM
     return [

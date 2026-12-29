@@ -109,6 +109,7 @@ def test_what_the_script_wrote_is_told_apart_from_library_defaults():
         [sys.executable, "-c", RECORDER],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         check=True,
         timeout=120,
         env={**os.environ, "PYTHONPATH": str(engine_pool.WORKER_PY.parent)},
@@ -170,11 +171,14 @@ def test_only_a_projected_composite_is_one_block():
     }
     only = grid.measure(m)[0].entry  # 单个极坐标：按绘图区摆，圆保持圆
     assert only["block"] is False and only["aspect"] == 1.0 and only["explicit"] is True
+    assert only["projected"] is True  # 组件据此不把整页拉成正方形
     two = {"size_mm": [120.0, 60.0], "elements": [
         _axes("axes_0", [0.05, 0.1, 0.4, 0.8], layout_shape={"projected": True}),
         _axes("axes_1", [0.55, 0.1, 0.4, 0.8]),
     ]}  # fmt: skip
     assert grid.measure(two)[0].entry["block"] is True
+    flat = {"size_mm": [60.0, 60.0], "elements": [_axes("axes_0", [0.1, 0.1, 0.8, 0.8])]}
+    assert "projected" not in grid.measure(flat)[0].entry
 
 
 # ---------------------------------------------------------------------------
@@ -665,6 +669,7 @@ def test_recorder_never_changes_what_the_script_produces():
             [sys.executable, "-c", UNCHANGED, mode],
             capture_output=True,
             text=True,
+            encoding="utf-8",
             check=True,
             timeout=180,
             env={**os.environ, "PYTHONPATH": str(engine_pool.WORKER_PY.parent)},
@@ -743,6 +748,67 @@ def test_reordered_figures_get_their_title_letters_rewritten(spawn, monkeypatch)
     assert _titles(result) == {"c": ["(a) run"], "a": ["(b) run"], "b": ["(c) run"]}
 
 
+def test_numbering_that_skipped_a_taken_letter_survives_repeated_layouts(spawn, monkeypatch):
+    """固定图占着 (b)：双子图排在最前只能从 (c) 起，a 空着。之后再排，单图标题里的序号照样认得，
+    不另加画布序号、一个字不改。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    double = """    fig, axes = plt.subplots(1, 2, sharey=True, figsize=(4.4, 2.2))
+    for ax, title in zip(axes, ("(d) left", "(e) right")):
+        ax.plot([0, 1], [0, 1])
+        ax.set_title(title)"""
+    renders = {
+        "m": spawn(_script(double), "m"),
+        "a": spawn(_script(LETTERED.format(letter="a")), "a"),
+        "c": spawn(_script(LETTERED.format(letter="c")), "c"),
+    }
+
+    def solver(payload):
+        got = _side_by_side(payload)
+        numbered = {p["ref"] for p in payload["panels"] if p["numbered"]}
+        got["candidates"][0]["ops"] = [
+            op
+            for op in got["candidates"][0]["ops"]
+            if not (op["op"] == "label.place" and op["ref"] in numbered)
+        ]
+        return got
+
+    state = {
+        k: ([], [i * 120.0, 0.0, *r([])["manifest"]["size_mm"]])
+        for i, (k, r) in enumerate(renders.items())
+    }
+    fixed = [{"box": [0.0, 300.0, 40.0, 30.0], "letters": [1]}]
+    seen = []
+    for _ in range(3):
+        panels = [
+            quicklayout.Panel(k, f"{k}.pdf", patches, list(box), renders[k], patches=list(patches))
+            for k, (patches, box) in state.items()
+        ]
+        job = grid.open_job("p")
+        try:
+            grid.list_candidates(
+                job, panels, fixed, page={"w": 260.0, "h": 120.0, "margin": 0.0}, target="auto",
+                gap_mm=3.0, profile=profiles.load(), solver=solver, taken={1},
+            )  # fmt: skip
+            result = grid.preview(job, "g1", renders, label_pt=8, solver=solver)["result"]
+        finally:
+            grid.close_job(job.id, "p")
+        assert result["labels"] == []
+        state = {p["key"]: (p["patches"], p["box"]) for p in result["panels"]}
+        titles = {}
+        for key, (patches, _box) in state.items():
+            elements = renders[key](patches)["manifest"]["elements"]
+            titles[key] = sorted(
+                f["value"]
+                for e in elements
+                if e.get("role") == "title"
+                for f in e.get("editable") or []
+                if f.get("prop") == "text"
+            )
+        seen.append(titles)
+    assert seen[0] == {"m": ["(c) left", "(d) right"], "a": ["(e) run"], "c": ["(f) run"]}
+    assert seen[1] == seen[0] and seen[2] == seen[0]
+
+
 # ---------------------------------------------------------------------------
 # 整块图撞字：只让那一张多占地方，不丢整批
 # ---------------------------------------------------------------------------
@@ -771,7 +837,7 @@ def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypa
     try:
         grid.list_candidates(
             job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
-            gap_mm=3.0, profile=profiles.load(), solver=solver,
+            gap_mm=3.0, profile=profiles.load(), solver=solver, taken={1},
         )  # fmt: skip
         assert asked[0]["panels"][0]["plots"][0]["natural"][0] > 0
         got = grid.preview(job, "g1", renders, label_pt=8, solver=solver)
@@ -804,7 +870,7 @@ def test_a_real_clash_in_a_block_is_what_triggers_the_reask(spawn, monkeypatch):
     try:
         grid.list_candidates(
             job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
-            gap_mm=3.0, profile=profiles.load(), solver=solver,
+            gap_mm=3.0, profile=profiles.load(), solver=solver, taken={1},
         )  # fmt: skip
         assert grid.preview(job, "g1", renders, label_pt=8, solver=solver)["ok"]
         assert crowded[-1] >= 1
@@ -1027,3 +1093,45 @@ def test_outside_legends_go_above_the_plot(spawn, labels, wide):
     assert "outside" not in fact.entry and ("above" in fact.entry) is wide
     if not wide:
         assert legend[2] <= plot[2] + 0.01
+
+
+@pytest.mark.parametrize("own", [False, True])
+def test_a_long_legend_above_the_plot_goes_in_two_rows(spawn, own):
+    """五项图例排成三列两行，从上到下是图例、标题、绘图区；这一行的序号放到行顶。
+    用户自己设过的间距不收紧（那就只排得下两列）。"""
+    body = """    fig, ax = plt.subplots(figsize=(3.6, 2.8))
+    for i in range(5):
+        ax.plot([0, 1], [i, i + 1], label=f"Sample {i + 1}")
+    ax.set_ylabel("Signal")
+    ax.set_title("Traces")
+    ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))"""
+    render = spawn(_script(body))  # 不用自动布局：绘图区像排版里一样是定死的
+    base = [{"gid": "axes_0.legend", "prop": "handlelength", "value": 2.0}] if own else []
+    got = render(base)
+    box = [0, 0, *got["manifest"]["size_mm"]]
+    p = quicklayout.Panel("a", "a.pdf", base, box, render, patches=list(base))
+    p.manifest, p.size_mm, p.svg_path = got["manifest"], got["manifest"]["size_mm"], got["svg_path"]
+    grid._legends_above(p)
+    values = {(q["gid"], q["prop"]): q["value"] for q in p.patches}
+    assert values["axes_0.legend", "ncol"] == (2 if own else 3)
+    assert values.get(("axes_0.legend", "handlelength")) == (
+        2.0 if own else grid.LEGEND_TIGHT["handlelength"]
+    )
+    by_gid = {e["gid"]: e["bbox"] for e in p.manifest["elements"]}
+    legend, title, plot = (by_gid[g] for g in ("axes_0.legend", "axes_0.title", "axes_0"))
+    assert legend[1] + legend[3] <= title[1] + 0.005
+    assert title[1] + title[3] <= plot[1] + 0.005
+    (fact,) = grid.measure(p.manifest)
+    assert fact.entry["label_blocked"] is True and "label_inline" not in fact.entry
+    again = list(p.patches)
+    grid._legends_above(p)
+    assert p.patches == again  # 重问之后再排一次，结果不变
+
+
+def test_block_overflow_counts_text_the_ink_box_leaves_out():
+    """matplotlib 3.10 的三维轴名不在整图墨迹框里：文字框逐个并进来。"""
+    text = {"gid": "axes_0.zlabel", "role": "axis_label", "bbox": [1.1, 0.4, 0.05, 0.1]}
+    figure = {"gid": "figure", "role": "figure", "bbox": [0.0, 0.0, 1.0, 1.0]}
+    manifest = {"size_mm": [40.0, 40.0], "elements": [figure, text]}
+    over = grid._overflow(manifest, [0.0, 0.0, 1.0, 1.0])
+    assert over[2] > 6.0
