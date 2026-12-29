@@ -978,6 +978,11 @@ def test_widening_bars_is_a_style_edit_and_an_unmeasured_place_is_not_verified(t
         ),  # fmt: skip
         ("color = PALETTE[gi % len(PALETTE)]", "color = PALETTE[(1 - gi) % len(PALETTE)]", 1),
         ("color = PALETTE[gi % len(PALETTE)]", "color = '#123456'", 0),  # 图例上没有的颜色
+        (  # 第一根柱是自己的颜色，其余是别的组的
+            "color=color, alpha=0.85",
+            "color=[color] + [PALETTE[(1 - gi) % len(PALETTE)]] * (len(pos) - 1), alpha=0.85",
+            1,
+        ),
         ("ax.bar(pos,", "ax.bar(pos,", None),
     ],
 )
@@ -1045,6 +1050,8 @@ RED, BLUE, INK, BLACK = "#d55e00", "#0072b2", "#222222", "#000000"
         ),
         # 一组里只有一个图元画错了颜色
         ([("a", RED), ("b", BLUE)], [(("line", "a"), RED), (("points", "a"), BLUE), (("line", "b"), BLUE)], "fv"),
+        # 一组里混着自己的和别组的颜色
+        ([("a", RED), ("b", BLUE)], [(("line", "a"), RED), (("line", "a"), BLUE), (("line", "b"), BLUE)], "fv"),
         # 分组认颜色、列认线型：两种图例项都算
         ([("a", RED), ("b", BLUE), ("y", BLACK)], [(("line", "a", "y"), RED), (("line", "b", "y"), BLUE)], "vvv"),
         # 文字对不上任何一组、只有一种颜色：不判
@@ -1058,6 +1065,15 @@ def test_which_legend_entries_are_judged(legend, drawn, verdicts):
         _man(legend, drawn), [{"label": label} for label, _ in drawn], "precommit"
     )
     assert "".join(c.verdict[0] for c in checks) == verdicts, checks
+
+
+def test_one_collection_with_its_own_and_a_foreign_colour_is_refused():
+    label = T.make_label("points", "a")
+    other = T.make_label("points", "b")
+    man = _man([("a", RED), ("b", BLUE)], [(label, RED), (other, BLUE)])
+    man["elements"][2]["glyph"] = {"marker": {"paints": [[RED, RED], [BLUE, BLUE]]}}
+    checks = figureverify._legend_checks(man, [{"label": label}, {"label": other}], "precommit")
+    assert [c.verdict for c in checks] == ["failed", "verified"]
 
 
 @needs_worker

@@ -682,7 +682,7 @@ def _grey(colour: str) -> bool:
 
 
 def _legend_checks(man: dict, expected: list[dict], stage: str) -> list[CheckResult]:
-    """图例写着某个组名时，画这一组的图元要是那一项的颜色。带着别的组的颜色，或一个图元都不是图例上的颜色 → failed。
+    """图例写着某个组名时，画这一组的图元要是那一项的颜色。带着别的组的颜色（哪怕同时也有自己的），或一个图元都不是图例上的颜色 → failed。
 
     只判图例文字就是组名的（换行、标点、后面补的单位或 n 不计）；文字改写过、对不上组名的不判，也不出检查项。
     图例上只有一种颜色时颜色不分组，不判。墨色误差线、白心点不算带着别的组的颜色（`_grey`）。"""
@@ -724,13 +724,18 @@ def _legend_checks(man: dict, expected: list[dict], stage: str) -> list[CheckRes
     painted: dict[str, set[str]] = {}
     for el in elements:
         if isinstance(el.get("data_fingerprint"), dict) and (ident := _identity_of(el)) in own:
-            painted.setdefault(ident, set()).update(_drawn_colours(el))
+            colours = painted.setdefault(ident, set())
+            colours.update(_drawn_colours(el))
+            if el.get("role") == "bar_series":  # 整组的颜色字段只读第一根，逐根另取
+                for bar in elements:
+                    if str(bar.get("gid")).startswith(f"{el.get('gid')}.bar_"):
+                        colours.update(_drawn_colours(bar))
     out = []
     for name in dict.fromkeys(entry_of.values()):
         drawn = {i: painted[i] for i in sorted(members[name]) if painted.get(i)}
         if not drawn:
             continue
-        stray = sum(not c & own[i] and bool(c & listed) for i, c in drawn.items())
+        stray = sum(bool(c & (listed - own[i])) for i, c in drawn.items())
         lost = not any(c & own[i] for i, c in drawn.items())
         out.append(
             CheckResult(
