@@ -91,7 +91,10 @@ def line_span(artist, y0: float, height: float) -> tuple[float, float]:
         # `"normal"` 行距（3.11 起）给多行文字首行之上、末行之下各补半个字体行距
         ls = getattr(artist, "get_linespacing", None)
         gap = 0.0
-        if len(lines) > 1 and callable(ls) and ls() == "normal":
+        # 单行的逐段画法也带这半行距（`mixedtext._line_metrics` 按两行量）
+        styled = getattr(artist, "_tavotto_line_runs", None)
+        padded = len(lines) > 1 or (styled is not None and styled() is not None)
+        if padded and callable(ls) and ls() == "normal":
             gap = glyphbox._line_gap(artist.get_fontproperties(), fig.dpi) / 2
         first, last = y0 + height - gap - above, y0 + gap + below
         # 补的半行距不算进框里：框只到字体的行框，或更高的排版内容
@@ -102,6 +105,18 @@ def line_span(artist, y0: float, height: float) -> tuple[float, float]:
         return y0, height
 
 
+def spread(artist, pad, x0, y0, width, height, size):
+    """四边内距不同的框：换成按单一内距 `pad` 画时等效的 `(x0, y0, width, height)`。
+
+    只在 `pad` 仍是四边平均值时生效；内距改过就按单一值画，撤销回平均值后四边回到原值。
+    """
+    margins = getattr(artist, "_tavotto_box_margins", None)
+    if margins is None or artist.get_rotation() % 360 or abs(pad - sum(margins) / 4) > 1e-9:
+        return x0, y0, width, height
+    left, top, right, bottom = ((m - pad) * size for m in margins)
+    return x0 - left, y0 - bottom, width + left + right, height + bottom + top
+
+
 class LineRound(BoxStyle.Round):
     def __init__(self, pad=0.3, rounding_size=None, text=None):
         super().__init__(pad=pad, rounding_size=rounding_size)
@@ -109,7 +124,8 @@ class LineRound(BoxStyle.Round):
 
     def __call__(self, x0, y0, width, height, mutation_size):
         y0, height = line_span(self.text, y0, height)
-        return super().__call__(x0, y0, width, height, mutation_size)
+        box = spread(self.text, self.pad, x0, y0, width, height, mutation_size)
+        return super().__call__(*box, mutation_size)
 
 
 class LineSquare(BoxStyle.Square):
@@ -119,11 +135,13 @@ class LineSquare(BoxStyle.Square):
 
     def __call__(self, x0, y0, width, height, mutation_size):
         y0, height = line_span(self.text, y0, height)
-        return super().__call__(x0, y0, width, height, mutation_size)
+        box = spread(self.text, self.pad, x0, y0, width, height, mutation_size)
+        return super().__call__(*box, mutation_size)
 
 
-def fit(artist) -> None:
+def fit(artist, margins=None) -> None:
     """让这个 Text 的背景框（已有的或之后开的）按行高画。"""
+    artist._tavotto_box_margins = margins
     artist._tavotto_box_styles = (LineRound, LineSquare)
     patch = artist.get_bbox_patch()
     if patch is not None:

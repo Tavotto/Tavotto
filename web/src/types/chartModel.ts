@@ -1678,6 +1678,12 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if ('runs' in item && !validTextRuns(item.runs)) return invalid()
       if ('line_step' in item && !(isFiniteNumber(item.line_step) && item.line_step > 0)) return invalid()
       if ('box_fit' in item && !oneOf(contract.TEXT_BOX_FIT_VALUES, item.box_fit)) return invalid()
+      if ('box_margins' in item) {
+        const margins: unknown = item.box_margins
+        const [low, high] = contract.TEXT_BOX_MARGIN_RANGE_VALUES
+        if (!('box_fit' in item) || !Array.isArray(margins) || margins.length !== 4
+            || !margins.every(m => isFiniteNumber(m) && m >= low && m <= high)) return invalid()
+      }
       if ('base_tick_clearance' in item) {
         const clear = item.base_tick_clearance
         if (!keysAllowed(clear, contract.BASE_TICK_CLEARANCE_KEYS) || item.font_cell_edge !== 'top'

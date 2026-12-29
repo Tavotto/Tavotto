@@ -8480,6 +8480,11 @@ def _read_layer(
                 item["line_step"] = step
                 if reader.native_line_box and not rotations[key]:
                     item["box_fit"] = "line"  # Origin boxes the text's line.
+                    box_style = _title_style(raw, text_locations[key][0])
+                    if not origintextbox.has_scripts(native) and (
+                        margins := origintextbox.unequal_margins(box_style)
+                    ):
+                        item["box_margins"] = margins
             annotations.append({**item, **placement})
             if layout is not None:
                 layout.setdefault("named_texts", {})[key] = sid

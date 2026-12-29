@@ -1614,7 +1614,7 @@ def _scaffold_fragment(
             if item.get("box_fit") == "line":
                 from . import chartlinebox
 
-                chartlinebox.fit(artist)
+                chartlinebox.fit(artist, item.get("box_margins"))
             runs, step = item.get("runs"), item.get("line_step")
             if runs or step:
                 runs = runs or dict(lines=[], color=item["color"], follow=False)

@@ -863,6 +863,8 @@ INTERVAL_RIM_KEYS = ("color", "linewidth", "length", "minor_count", "major", "mi
 # Page objects and worksheet references
 # 文字框按行高画（缺省：随字形）。
 TEXT_BOX_FIT_VALUES = ("line",)
+# 行框的左、上、右、下四边内距（字号的倍数）的下限与上限；四边相同时不写，用 `bbox_pad`。
+TEXT_BOX_MARGIN_RANGE_VALUES = (0, 10)
 TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
 PAGE_TEXT_KEYS = (
     "id",
@@ -875,6 +877,7 @@ PAGE_TEXT_KEYS = (
     "runs",
     "line_step",
     "box_fit",
+    "box_margins",
     "series_end",
     "end_at_right",
     "font_cell_edge",

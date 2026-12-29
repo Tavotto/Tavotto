@@ -222,3 +222,17 @@ def test_new_lines_are_saved_where_origin_draws_them(project, monkeypatch, sampl
     top, baseline = boxes[0][1] * 0.12, last[1] * 547.2
     first = baseline - (lines - 1) * 1.233 * 36
     assert top == pytest.approx(first - 0.945 * 36, abs=1)
+
+
+def test_a_padding_edit_taken_back_restores_the_four_margins(project):
+    client = project[0]
+    name, page, ending = BOXED
+    file, opened = _import(client, (FIXTURES / name).read_bytes(), page)
+    gid = _note(opened, ending)
+
+    def draw(patches):
+        return _drawn(_render(client, opened["chart"], patches, file=file))
+
+    start = draw(opened["overrides"])
+    assert draw(_edit(opened, gid, bbox_pad=0.6)) != start
+    assert draw(opened["overrides"]) == start

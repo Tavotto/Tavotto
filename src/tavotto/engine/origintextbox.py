@@ -10,6 +10,7 @@ import re
 import struct
 
 from . import opju, origintext
+from .chartfields import TEXT_BOX_MARGIN_RANGE_VALUES
 from .opju import OriginFormatError
 from .patchspec import make_patch
 
@@ -51,6 +52,11 @@ def arial_line_height(rows, face):
     return _ONE_LINE_BOX_EM if rows == 1 else origintext.line_height_em(face)
 
 
+def has_scripts(text):
+    """Whether the note keeps the older placement because of its scripts."""
+    return bool(_SCRIPTS.search(text))
+
+
 def note_offsets(style, *, em, height, rows, drop, text, rotated):
     """The left and top margins and the last baseline below the text's top, in pt.
 
@@ -67,6 +73,17 @@ def note_offsets(style, *, em, height, rows, drop, text, rotated):
         return 0.0, 0.0, drop
     left, top = struct.unpack_from("<2H", style, MARGINS)
     return left * em / 1000, top * em / 1000, drop
+
+
+def unequal_margins(style):
+    """Left, top, right and bottom as multiples of the font size; None when equal."""
+    if len(style) < MARGINS + 8:
+        return None
+    margins = [m / 1000 for m in struct.unpack_from("<4H", style, MARGINS)]
+    low, high = TEXT_BOX_MARGIN_RANGE_VALUES
+    if len(set(margins)) == 1 or not all(low <= m <= high for m in margins):
+        return None
+    return margins
 
 
 def read(style, transparency):
