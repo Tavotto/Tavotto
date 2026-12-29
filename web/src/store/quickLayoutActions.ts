@@ -851,7 +851,8 @@ export function landPlan(prepared: PreparedPlan, res: QuickLayoutResponse): Quic
     const after = useDocumentStore.getState()
     for (const id of okRes.replay_required ? sentKeys : rendered) {
       const p = after.doc.objects.find((o) => o.id === id)
-      if (p?.type === 'panel') requestRender(p, true)
+      // 位图只移动和缩放，没有可重渲染的脚本
+      if (p?.type === 'panel' && p.fileKind !== 'raster') requestRender(p, true)
     }
     return finishApplied(okRes, run, prepared.profileLabel)
   }

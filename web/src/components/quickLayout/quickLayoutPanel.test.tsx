@@ -47,6 +47,7 @@ import { useQuickLayoutStore } from '@/store/quickLayoutActions'
 import { useSelectionStore } from '@/store/selectionStore'
 import { useUiStore } from '@/store/uiStore'
 import { duplicateSelected } from '@/store/actions'
+import { requestRender } from '@/store/renderScheduler'
 import { handleCopyEvent, handlePasteEvent } from '@/lib/clipboard'
 import { normalizeLayout } from '@/lib/migrate'
 import { oldProject } from '@/test/oldProject'
@@ -297,6 +298,20 @@ describe('打开与出图', () => {
     if (!ok.ok) throw new Error('unreachable')
     return { ...ok.result, page: { w: 177, h: 70 } }
   }
+
+  it('结果里带位图：只移动它，应用后不去渲染它', async () => {
+    const photo = { ...panel('photo', 200), fileKind: 'raster', script: undefined } as PanelObject
+    await act(async () => useDocumentStore.getState().commit(literal('放照片'), (d) => void d.objects.push(photo)))
+    gridCandidate.mockImplementation(async (_job, id) => {
+      const res = resultOf(id)
+      if (res.ok) res.result.panels.push({ key: 'photo', patches: [], box: [2, 70, 60, 45] })
+      return res
+    })
+    await open()
+    await act(async () => apply().click())
+    expect(doc().objects.find((o) => o.id === 'photo')).toMatchObject({ x: 2, y: 70, w: 60, h: 45 })
+    expect(vi.mocked(requestRender).mock.calls.map((c) => c[0].id)).toEqual(['p1', 'p2'])
+  })
 
   it.each([
     ['候选全部没排成', () => gridCandidate.mockResolvedValue({ ok: false, code: 'not_converged' })],
