@@ -349,20 +349,19 @@ def test_solid_and_dashed_ends_are_flush(name, engine, monkeypatch):
     assert {s["cap"] for s in drawn[-1]["strokes"] if s["cap"] is not None} == {0}
 
 
-def _label(dx=0.0, dy=0.0, longer=0.0, turn=0, grow=0.0):
+def _label(dx=0.0, dy=0.0, longer=0.0, turn=0, grow=0.0, name="February", length=40, size=10.0):
     """一个右对齐、斜 30° 的刻度标签页。``dx``/``dy`` 沿基线与垂直基线平移。"""
     angle = 30 + turn
     ux, uy = math.cos(math.radians(30)), -math.sin(math.radians(30))
     at = (100 + dx * ux - dy * uy, 100 + dx * uy + dy * ux)
-    reach = 40 + longer
     item = dict(
-        text="February",
-        key="February",
-        size=10.0 + grow,
+        text=name,
+        key=key(name),
+        size=size + grow,
         angle=angle,
         origin=(at[0] - longer * ux, at[1] - longer * uy),  # 右端不动，字宽变化落在左端
-        end=(at[0] + 40 * ux, at[1] + 40 * uy),
-        box=(at[0], at[1] - 30, at[0] + reach, at[1]),
+        end=(at[0] + length * ux, at[1] + length * uy),
+        box=(at[0], at[1] - 30, at[0] + length + longer, at[1]),
         color=(0, 0, 0, 255),
         z=0,
     )
@@ -387,6 +386,27 @@ def test_turned_tick_labels_are_held_at_the_anchored_end(change, claimed):
     # 不是斜排刻度标签的文字仍按落笔点核
     if "longer" in change:
         assert paint.compare(_label(), _label(**change))
+
+
+@pytest.mark.parametrize(
+    ("length", "change", "claimed"),
+    [
+        (130.0, dict(longer=2.0), True),  # 2% = 2.6 pt
+        (130.0, dict(longer=2.8), False),
+        (130.0, dict(grow=0.195), False),  # 字号差 2%
+        (300.0, dict(longer=2.9), True),
+        (300.0, dict(longer=3.2), False),  # 硬上限 3 pt
+    ],
+)
+def test_the_allowance_of_a_very_long_turned_label_follows_its_length(length, change, claimed):
+    turned = dict(keys={"Extremelylongcategoryalpha"}, align="right", below=50.0)
+    name = "Extremely long category alpha"
+    found = paint.compare(
+        _label(name=name, length=length, size=9.75),
+        _label(name=name, length=length, size=9.75, **change),
+        turned,
+    )
+    assert (found == []) is claimed
 
 
 def test_the_baseline_end_is_read_from_turned_text(tmp_path):

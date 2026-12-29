@@ -430,7 +430,10 @@ def _turned_close(want, got, align) -> bool:
 
     start, end = off(want["origin"], got["origin"]), off(want["end"], got["end"])
     held, free = (end, start) if align == "right" else (start, end)
-    loose = min(TOLERANCE_PT + 0.1 * len(want["key"]), 1.5)
+    # 来源把逐字步进取整到设备像素（R2025a 实测都是 0.375 pt 的整数倍，逐字均匀累积、无跳变），
+    # 所以超长标签的上限随长度走。
+    length = math.dist(want["origin"], want["end"])
+    loose = min(TOLERANCE_PT + 0.1 * len(want["key"]), max(1.5, 0.02 * length), 3.0)
     return max(start[1], held[0]) <= TOLERANCE_PT and free[0] <= loose
 
 
