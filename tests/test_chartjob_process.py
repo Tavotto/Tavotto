@@ -159,7 +159,7 @@ def test_a_cancelled_check_ends_its_script_at_once(tmp_path):
     assert _until(pids.exists)
     chartjob.forget(str(tmp_path / "doc"))
     assert chartjob.status(job["seq"])["state"] == "superseded"
-    assert _gone([int(x) for x in pids.read_text().split()])
+    assert _gone([int(x) for x in pids.read_text(encoding="utf-8").split()])
     # 后台线程没有被它拖住：下一次核对照常出结论
     after = chartjob.submit(str(tmp_path / "next"), lambda: {"state": "ok"})
     assert chartjob.status(after["seq"], wait=10)["state"] == "ok"
