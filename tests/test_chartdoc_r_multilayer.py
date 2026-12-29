@@ -408,11 +408,21 @@ def test_unknown_geometry_refuses_without_an_output(tmp_path, multiple):
     "before,extra,name,condition",
     [
         (
-            'for (key in c(".chart","finish","out","shown","need","user")) '
-            'assign(key, "user", envir=.GlobalEnv)',
-            " + scale_x_discrete(labels=function(x) paste(.GlobalEnv$.chart,x))",
+            'keys <- c(".chart","finish","out","shown","need","user","run","handlers","result")\n'
+            'for (key in keys) assign(key, "user", envir=.GlobalEnv)',
+            " + scale_x_discrete(labels=function(x) {"
+            'same <- vapply(keys, function(k) identical(.GlobalEnv[[k]], "user"), TRUE); '
+            'paste(if (all(same)) "A" else "B", x)})',
             "p",
-            'identical(.GlobalEnv$.chart,"user")',
+            'all(vapply(bindings$keys, function(k) identical(.GlobalEnv[[k]], "user"), TRUE))',
+        ),
+        (
+            "",
+            " + scale_x_discrete(labels=function(x) {"
+            'for (key in c(".chart","run","handlers","result","p","built","gt")) '
+            "assign(key, 1, envir=.GlobalEnv); x})",
+            "p",
+            "identical(.GlobalEnv$run,1), identical(.GlobalEnv$handlers,1)",
         ),
         (
             'tavotto_bar <- function(x) paste("Label",x)',
@@ -427,7 +437,7 @@ def test_unknown_geometry_refuses_without_an_output(tmp_path, multiple):
             'identical(bindings$tavotto_group,42), inherits(bindings$tavotto_bar,"ggplot")',
         ),
     ],
-    ids=["global", "helper", "plot"],
+    ids=["global", "callback", "helper", "plot"],
 )
 def test_user_bindings_survive_read_and_write(tmp_path, before, extra, name, condition):
     before = 'assign("bindings", environment(), envir=.GlobalEnv)\n' + before

@@ -17,7 +17,7 @@
 
 - 单面板、单图层的 `geom_col` 和 `geom_bar`，类别横轴、线性纵轴，单组或并列多组。支持整组与单根柱的填充、描边，以及标题、副标题、图注的文字、字号、颜色。
 - R0 保留原有单层 `r.json` 和图表格式。`r_layers.R` 按几何类型选择读取器，`rchart/layers.py` 按草稿字段分派构建、核对和写回。坐标轴、图例、主题、文字各自独立。
-- R0b 将 R 草稿改为 `axes.x`、`axes.y` 和 `layers[]`。层号贯穿数据、系列、图元归属和写回，图例按映射和取值收集合并。普通单层柱图的系列号、数据列、文档和副本格式不变。各几何的接口及 R1、R3 接入示例见 [#3763](https://github.com/Tavotto/Tavotto/pull/3763) 和 `tests/test_chartdoc_r_multilayer.py`。
+- R0b 将 R 草稿改为 `axes.x`、`axes.y` 和 `layers[]`。层号贯穿数据、系列、图元归属和写回，图例按映射和取值收集合并。读取器和排版过程使用私有环境，避免与用户的刻度函数读写同名全局变量。普通单层柱图的系列号、数据列、文档和副本格式不变。各几何的接口及 R1、R3 接入示例见 [#3763](https://github.com/Tavotto/Tavotto/pull/3763) 和 `tests/test_chartdoc_r_multilayer.py`。
 
 ## 拒绝代码与建议措辞
 
