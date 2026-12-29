@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import os
+import threading
 import time
 from pathlib import Path
 
@@ -356,6 +357,19 @@ RECORD = (
 )
 
 
+def _join_pump(sid: str, limit_s: float = 120.0) -> None:
+    """等这一轮的会话线程 `ai-<sid>` 真正结束：终态（`plan_outcome` 读得到）由它在返回前写好。
+
+    上限只防挂死，不是性能判据：慢磁盘的 Windows runner 上一轮（起子进程 + 历史库多次落盘）实测可到约 30 秒。
+    线程已经不在 = 已经结束。
+    """
+    pump = next((t for t in threading.enumerate() if t.name == f"ai-{sid}"), None)
+    if pump is None:
+        return
+    pump.join(limit_s)
+    assert not pump.is_alive(), f"会话线程 ai-{sid} 等了 {limit_s:g} 秒仍未结束（不是结局缺失）"
+
+
 def test_bridge_copies_into_the_candidate_each_round_and_originals_stay_intact(
     bridge, tmp_path, monkeypatch
 ):
@@ -377,11 +391,7 @@ def test_bridge_copies_into_the_candidate_each_round_and_originals_stay_intact(
             plan_only=True,
             attachment_files=[orig],
         )
-        import threading
-
-        pump = next((t for t in threading.enumerate() if t.name == f"ai-{sid}"), None)
-        if pump is not None:
-            pump.join(30)
+        _join_pump(sid)
         out = ai_bridge.plan_outcome(sid, str(bridge["figs"]))
         assert out is not None and out["status"] == "done", (round_no, out)
         assert not out["overreach"].get("touched"), "候选里的 _attachments 不算越界"
