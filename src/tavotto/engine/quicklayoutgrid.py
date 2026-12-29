@@ -191,6 +191,59 @@ def _split_reason(manifest: dict, a: quicklayoutfig.Analysis, by_gid: dict) -> s
     return ""
 
 
+def region_members(manifest: dict) -> list[str]:
+    """整张图只有一个主绘图区、却不能按普通单轴拆的三种（插图、断轴、单个三维）：回跟着主区一起落位的
+    各轴 gid（第一个代表这个绘图区）。别的情况回空，照旧判整块或拆开。"""
+    try:
+        a = quicklayoutfig.analyze(manifest)
+    except ValueError:
+        return []
+    by_gid = {e["gid"]: e for e in manifest.get("elements") or [] if e.get("gid")}
+    if not a.mains or a.obstacles or a.shared or a.colorbars:
+        return []
+    mains = [m.gid for m in a.mains]
+    insets = [gid for gid, *_rest in a.insets]
+    if any(e.get("role") == "axes3d" for e in by_gid.values()):
+        return mains if len(mains) == 1 and not insets else []
+    if a.locked:
+        return []
+    if len(a.mains) == 2 and _broken_axes(a, by_gid):
+        return mains + insets
+    if len(a.mains) != 1:
+        return []
+    host = a.mains[0].plot
+    loose = [(gid, r) for gid, r, _h in a.insets if not by_gid[gid].get("inset_of")]
+    inside = all(
+        host[0] <= (r[0] + r[2]) / 2 <= host[2] and host[1] <= (r[1] + r[3]) / 2 <= host[3]
+        for _gid, r in loose
+    )
+    return mains + a.mains[0].twins + insets if loose and inside else []
+
+
+# 三维图里不算「画出来的内容」的图元：标题、图例按边距算
+_NOT_CONTENT = frozenset({"figure", "axes3d", "title", "legend", "legend_text"})
+
+
+def _content(manifest: dict, gid: str, size) -> list[float] | None:
+    """三维图实际画出内容的外框（mm）：轴框四周大片空白不算。"""
+    rects = [
+        r
+        for e in manifest.get("elements") or []
+        if e.get("role") not in _NOT_CONTENT
+        if str(e.get("gid")).partition(".")[0] == gid
+        if (r := _rect(e, size)) is not None
+    ]
+    return _union(rects) if rects else None
+
+
+def _region(manifest: dict, by_gid: dict, members: list[str], size) -> list[float] | None:
+    """一组轴的主绘图区（mm）：三维 = 画出内容的外框；其余 = 主轴外框的并集。"""
+    if by_gid.get(members[0], {}).get("role") == "axes3d":
+        return _content(manifest, members[0], size)
+    rects = [r for gid in members if gid in by_gid if (r := _rect(by_gid[gid], size)) is not None]
+    return _union(rects) if rects else None
+
+
 @dataclass
 class PlotFacts:
     gid: str  # 空 = 整块（整张图）
@@ -347,15 +400,25 @@ def _title_row(elements: list, gids: set[str], left: float, size, label_pt: floa
     return {"label_blocked": True} if hit else {"label_inline": True}
 
 
+def _beside_plot(ink, bar, plot, vertical: bool) -> list[float]:
+    """色条落位后跟绘图区一样长：长向只留它的字比色条本身多出来的那点（原图里比绘图区长的部分不算）。"""
+    i, j = (1, 3) if vertical else (0, 2)
+    out = list(ink)
+    out[i] = plot[i] - max(0.0, bar[i] - ink[i])
+    out[j] = plot[j] + max(0.0, ink[j] - bar[j])
+    return out
+
+
 def measure(
     manifest: dict,
     user_aspects: set[str] | frozenset = frozenset(),
     *,
     whole: bool = False,
     label_pt: float = 8.0,
+    members: list[str] | None = None,
 ) -> list[PlotFacts]:
     """一张图的绘图区事实（mm）。`user_aspects` = 用户自己写过比例覆盖（非 auto）的轴 gid；
-    `whole` = 原图已经判过要整块走。"""
+    `whole` = 原图已经判过要整块走；`members` = 原图判出的「一个主绘图区带几个轴」（`region_members`）。"""
     size = tuple(float(v) for v in manifest["size_mm"])
     try:
         a = quicklayoutfig.analyze(manifest)
@@ -363,7 +426,10 @@ def measure(
         a = None
     elements = [e for e in manifest.get("elements") or [] if isinstance(e, dict) and e.get("gid")]
     by_gid = {e["gid"]: e for e in elements}
-    if a is None or whole or _split_reason(manifest, a, by_gid):
+    together = None
+    if members and a is not None and all(g in by_gid for g in members):
+        together = _region(manifest, by_gid, members, size)
+    if a is None or (together is None and (whole or _split_reason(manifest, a, by_gid))):
         ratio = round(size[0] / size[1], 5)
         return [
             PlotFacts(
@@ -389,14 +455,20 @@ def measure(
     for lab in a.labels:
         labels_of.setdefault(lab.group, []).append(list(lab.rect))
     out = []
-    for m in sorted(a.mains, key=lambda q: (cells[q.gid], q.plot[1], q.plot[0])):
-        gids = {m.gid, *m.twins}
-        plot = list(m.plot)
+    mains = sorted(a.mains, key=lambda q: (cells[q.gid], q.plot[1], q.plot[0]))
+    if together is not None:
+        mains, cells = [next(q for q in a.mains if q.gid == members[0])], {members[0]: (0, 0)}
+    for m in mains:
+        gids = {m.gid, *m.twins} | set(members if together is not None else ())
+        plot = list(together if together is not None else m.plot)
         inks, legends = [plot], []
         above = 0.0
         for e in elements:
             head, _, rest = e["gid"].partition(".")
-            if not rest or head not in gids or e.get("role") not in quicklayoutfig.INK_ROLES:
+            roles = quicklayoutfig.INK_ROLES
+            if together is not None:  # 组里其余的轴（数据图元的框不裁剪，不能算）
+                roles = roles | {"axes"}
+            if head not in gids or e.get("role") not in roles or (not rest and together is None):
                 continue
             if (r := _rect(e, size)) is None:
                 continue
@@ -439,8 +511,10 @@ def measure(
                     {"at": at, "gap_mm": round(max(0.0, gap), 2), "size_mm": round(thick, 2)},
                 )
             )
-            attached.append(list(cb.ink))
-        spec += [(t, {"at": "same"}) for t in m.twins if by_gid[t].get("resizable") is not False]
+            attached.append(_beside_plot(list(cb.ink), r, plot, cb.vertical))
+        if together is None:
+            twins = [t for t in m.twins if by_gid[t].get("resizable") is not False]
+            spec += [(t, {"at": "same"}) for t in twins]
         base = _union(inks + attached)
         outside = None
         if legends:
@@ -456,7 +530,9 @@ def measure(
         current = quicklayoutfig._editable(by_gid[m.gid], "aspect")  # noqa: SLF001
         locked = current not in (None, "auto") or bool(shape.get("box"))
         image = shape.get("image")
-        if _projected(m, by_gid):  # 极坐标等：圆就是圆
+        if together is not None and by_gid[m.gid].get("role") != "axes3d":
+            locked, image = False, None  # 插图 / 断轴：主区跟同行一样大，里面按比例跟着走
+        if _projected(m, by_gid) or by_gid[m.gid].get("role") == "axes3d":  # 圆就是圆，立方就是立方
             locked, shape = True, {**shape, "explicit": True}
         if locked and shape.get("datalim") and not image:
             locked = False  # 框本来就能任意形状
@@ -471,7 +547,9 @@ def measure(
             "block": False,
             "cell": list(cells[m.gid]),
         }
-        if _projected(m, by_gid):  # 组件据此不把整页拉成正方形
+        if (
+            _projected(m, by_gid) or by_gid[m.gid].get("role") == "axes3d"
+        ):  # 组件据此不把整页拉成正方形
             entry["projected"] = True
         if outside:
             entry["outside"] = outside
@@ -481,6 +559,8 @@ def measure(
         if topped and row:  # 标题上面还有图例：这一行的序号放到行顶
             row = {"label_blocked": True}
         entry |= row
+        if topped:
+            entry["legend_above"] = True
         out.append(PlotFacts(gid=m.gid, entry=entry, attached=spec))
     _rescue_weak(out, by_gid)
     return out
@@ -538,6 +618,7 @@ class Prepared:
     specfix_ok: bool | None
     raster: bool = False  # 整块只移动与等比缩放：不起 worker、不写覆盖
     aspects: list = field(default_factory=list)  # 这种图原有的 layout_aspects，原样带回
+    members: list = field(default_factory=list)  # 一个主绘图区带几个轴（`region_members`）
 
 
 @dataclass
@@ -749,7 +830,9 @@ def list_candidates(
         state = states[p.key]
         # 拆不拆按脚本原图判：规范修正会把断轴藏掉的边框画回来
         reason = split_reason(state["original"])
-        if fix_spec:
+        members = region_members(state["original"])
+
+        def fix(p=p, state=state, reason=reason):
             before = {(x.get("gid"), x.get("prop")): x.get("value") for x in p.patches}
             quicklayout._spec_with_fonts(  # noqa: SLF001
                 p, profile, font_targets.get(p.key) or {}, state["had"]
@@ -769,8 +852,14 @@ def list_candidates(
                 if len(kept) != len(p.patches):  # 补回边框会抹掉断口
                     p.patches = kept
                     quicklayout._render(p, kept)  # noqa: SLF001
-        if not reason:
+
+        if fix_spec:
+            fix()
+        if members or not reason:
             _legends_above(p)
+            # 图例原样比图还宽时自动布局把轴压扁，规范修正整张回退；横排之后再修一次
+            if fix_spec and p.specfix_ok is False:
+                fix()
         prepared.append(
             Prepared(
                 key=p.key,
@@ -782,7 +871,14 @@ def list_candidates(
                 svg=p.svg_path,
                 had=state["had"],
                 original=state["original"],
-                plots=measure(p.manifest, state["users"], whole=bool(reason), label_pt=label_pt),
+                plots=measure(
+                    p.manifest,
+                    state["users"],
+                    whole=bool(reason),
+                    label_pt=label_pt,
+                    members=members,
+                ),
+                members=members,
                 numbered=quicklayout._has_own_labels(p.manifest, job.titles.get(p.key)),  # noqa: SLF001
                 specfix_ok=p.specfix_ok,
             )
@@ -998,7 +1094,7 @@ def _fit_block(p: Panel, content: list) -> None:
 
 
 def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -> tuple[list, dict]:
-    """校验并落成各图覆盖与摆放。任何一条不合规整份作废。返回 `(序号位置, {ref: 加了 auto 的 gid})`。"""
+    """校验并落成各图覆盖与摆放。任何一条不合规整份作废。返回 `(序号位置, {ref: 加了 auto 的 gid}, {ref: 整块内容框}, {ref: 成组主区的目标框})`。"""
     ops = candidate.get("ops")
     if not isinstance(ops, list):
         raise QuickLayoutError("invalid_plan", "ops not a list")
@@ -1015,6 +1111,11 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
     }
     staged = {
         ref: {"box": None, "size": None, "pos": {}, "auto": [], "content": None} for ref in panels
+    }
+    groups = {
+        sent["ref"]: ([pre.plots[0].gid], pre.members)
+        for pre, sent in zip(job.prepared, payload["panels"], strict=True)
+        if pre.members and not pre.raster
     }
     labels = []
     top = quicklayout.MAX_PAGE_MM
@@ -1047,6 +1148,7 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
             if found is None:
                 raise QuickLayoutError("invalid_plan", "unknown element")
             gid, entry = found
+            together = groups.get(ref)
             if kind == "axes.aspect":
                 if (
                     op.get("value") != "auto"
@@ -1059,7 +1161,13 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
                 continue
             x, y = _number(op.get("x"), -0.5, 1.5), _number(op.get("y"), -0.5, 1.5)
             w, h = _number(op.get("w"), 1e-4, 1.5), _number(op.get("h"), 1e-4, 1.5)
-            if gid:
+            if gid and together and together[0][0] == gid:
+                members, size = together[1], [float(v) for v in panels[ref].manifest["size_mm"]]
+                staged[ref]["region"] = (members, [x, y, w, h])
+                staged[ref]["pos"] = _group_positions(
+                    panels[ref].manifest, members, size, [x, y, w, h]
+                )
+            elif gid:
                 staged[ref]["pos"][gid] = [
                     round(x, 4),
                     round(1.0 - y - h, 4),
@@ -1096,7 +1204,130 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
             p.patches = quicklayout._upsert(p.patches, gid, "position", pos)  # noqa: SLF001
         added[ref] = s["auto"]
     contents = {ref: s["content"] for ref, s in staged.items() if s["content"]}
-    return labels, added, contents
+    regions = {ref: s["region"][1] for ref, s in staged.items() if s.get("region")}
+    return labels, added, contents, regions
+
+
+def _moved(rect: list[float], old: list[float], new: list[float]) -> list[float]:
+    """`old` 矩形挪到 `new` 时，`rect` 跟着到哪（都是 x, y, w, h，左上原点的图幅比例）。"""
+    sx, sy = new[2] / old[2], new[3] / old[3]
+    return [
+        new[0] + (rect[0] - old[0]) * sx,
+        new[1] + (rect[1] - old[1]) * sy,
+        rect[2] * sx,
+        rect[3] * sy,
+    ]
+
+
+def _group_positions(
+    manifest: dict, members: list[str], size, target: list[float]
+) -> dict[str, list[float]]:
+    """组里各轴按「现在的主绘图区 → 目标矩形」的同一仿射写 `position`。`target` 左上原点的图幅比例。"""
+    by_gid = {e["gid"]: e for e in manifest.get("elements") or [] if e.get("gid")}
+    region = _region(manifest, by_gid, members, size)
+    if region is None:
+        raise QuickLayoutError("render_failed", "region lost")
+    w, h = size
+    old = [region[0] / w, region[1] / h, (region[2] - region[0]) / w, (region[3] - region[1]) / h]
+    out = {}
+    for gid in members:
+        e = by_gid.get(gid) or {}
+        pos = quicklayoutfig._editable(e, "position")  # noqa: SLF001
+        if e.get("resizable") is False or not isinstance(pos, (list, tuple)) or len(pos) != 4:
+            continue
+        x, y, pw, ph = (float(v) for v in pos)
+        nx, ny, nw, nh = _moved([x, 1.0 - y - ph, pw, ph], old, target)
+        out[gid] = [round(nx, 4), round(1.0 - ny - nh, 4), round(nw, 4), round(nh, 4)]
+    return out
+
+
+def _fit_content(p: Panel, members: list[str], target: list[float]) -> None:
+    """三维图缩放后刻度字不缩，画出的内容跟目标框有出入：按实测再对几次。"""
+    for _ in range(MAX_REASK):
+        w, h = (float(v) for v in p.manifest["size_mm"])
+        by_gid = {e["gid"]: e for e in p.manifest.get("elements") or [] if e.get("gid")}
+        box = _region(p.manifest, by_gid, members, [w, h])
+        want = [target[0] * w, target[1] * h, (target[0] + target[2]) * w]
+        want.append((target[1] + target[3]) * h)
+        if box is None or max(abs(a - b) for a, b in zip(box, want, strict=True)) <= 0.25:
+            return
+        patches = p.patches
+        for gid, pos in _group_positions(p.manifest, members, [w, h], target).items():
+            patches = quicklayout._upsert(patches, gid, "position", pos)  # noqa: SLF001
+        if patches == p.patches:
+            return
+        p.patches = patches
+        quicklayout._render(p, patches)  # noqa: SLF001
+
+
+def _avoided(p: Panel) -> list[list[float]]:
+    """这张图里序号不许压的框（页面上）。三维轴的外框大半是空白，按画出内容的外框算。"""
+    out = _parts(p, LABEL_AVOIDS - {"axes3d"})
+    for e in (p.manifest or {}).get("elements") or []:
+        if e.get("role") != "axes3d":
+            continue
+        if (r := _content(p.manifest, e["gid"], p.size_mm)) is not None:
+            out.append([p.box[0] + r[0], p.box[1] + r[1], p.box[0] + r[2], p.box[1] + r[3]])
+    return out
+
+
+def _tick_clash(manifest: dict, size, apart: float) -> tuple[str, str, bool] | None:
+    """同一张图里两根不同的轴，刻度数字挤在一起（断轴两半的端点刻度常见）。回 `(先一根轴, 后一根轴, 是否横轴)`：
+    先 = 左 / 上。叠在一起的轴（孪生、插图与宿主）不算。"""
+    by_gid = {e["gid"]: e for e in manifest.get("elements") or [] if e.get("gid")}
+    marks = []
+    for gid, e in by_gid.items():
+        if e.get("role") != "ticklabel" or (r := _rect(e, size)) is None:
+            continue
+        head, _, rest = gid.partition(".")
+        axes = by_gid.get(head) or {}
+        if axes.get("role") == "axes" and (box := _rect(axes, size)) is not None:
+            marks.append((head, rest.startswith("x"), r, box))
+    for i, (a, ax, ra, pa) in enumerate(marks):
+        for b, bx, rb, pb in marks[i + 1 :]:
+            if a == b or ax != bx or _meets(pa, pb):
+                continue
+            gap = max(ra[0] - rb[2], rb[0] - ra[2], ra[1] - rb[3], rb[1] - ra[3])
+            if gap < apart:
+                k = 0 if ax else 1
+                first = ra[k] + ra[k + 2] <= rb[k] + rb[k + 2]
+                return (a, b, ax) if first else (b, a, ax)
+    return None
+
+
+def _thin_ticks(p: Panel) -> None:
+    """挤在一起的端点刻度去掉一个（先去左 / 上那根轴靠缝的那个，还挤就去另一根的）。
+    只改主刻度落在哪几个值上，一次覆盖，可随整次排版撤销。"""
+    for attempt in range(4):
+        found = _tick_clash(p.manifest or {}, p.size_mm, LABEL_CLEAR_MM)
+        if found is None:
+            return
+        first, second, horizontal = found
+        axis = "x" if horizontal else "y"
+        by_gid = {e["gid"]: e for e in p.manifest.get("elements") or [] if e.get("gid")}
+        owner = first if attempt % 2 == 0 else second
+        ticks = by_gid.get(f"{owner}.{axis}ticks")
+        values = quicklayoutfig._editable(ticks or {}, "major_values")  # noqa: SLF001
+        limits = quicklayoutfig._editable(by_gid.get(owner) or {}, f"{axis}lim")  # noqa: SLF001
+        if not isinstance(values, list) or not isinstance(limits, (list, tuple)):
+            return
+        lo, hi = sorted(float(v) for v in limits)
+        slack = (hi - lo) * 1e-6
+        shown = sorted(v for v in values if lo - slack <= v <= hi + slack)
+        if len(shown) < 2:  # 只剩一个刻度就没法读了，留给验收
+            continue
+        # 左边那根去右端、右边那根去左端；上面那根去下端、下面那根去上端（屏幕向下是值变小）
+        low_end = (owner == second) if horizontal else (owner == first)
+        if float(limits[0]) > float(limits[1]):
+            low_end = not low_end
+        rest = shown[1:] if low_end else shown[:-1]
+        if len(shown) == 2:  # 只有两个时靠缝的那个换成两者的中点，仍能读出尺度
+            rest = sorted([*rest, round((shown[0] + shown[1]) / 2, 6)])
+        shown = rest
+        gid = f"{owner}.{axis}ticks"
+        patches = quicklayout._upsert(p.patches, gid, "major_mode", "fixed")  # noqa: SLF001
+        p.patches = quicklayout._upsert(patches, gid, "major_values", shown)  # noqa: SLF001
+        quicklayout._render(p, p.patches)  # noqa: SLF001
 
 
 def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
@@ -1105,7 +1336,11 @@ def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
     for pre, sent in zip(job.prepared, out["panels"], strict=True):
         got = {
             f.gid: f
-            for f in measure(panels[sent["ref"]].manifest or {}, label_pt=job.options["label_pt"])
+            for f in measure(
+                panels[sent["ref"]].manifest or {},
+                label_pt=job.options["label_pt"],
+                members=pre.members,
+            )
         }
         if pre.plots[0].gid:  # 非整块：按量法收进去的东西（上下图例的横向部分）仍可能伸出画板
             over = _overflow(panels[sent["ref"]].manifest, [0.0, 0.0, 1.0, 1.0])
@@ -1125,6 +1360,9 @@ def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
             # 尺寸变了、标题行放不下序号了：改回另占一行（只往保守方向改）
             if now.entry.get("label_blocked") and entry.pop("label_inline", False):
                 entry["label_blocked"] = True
+                worse = True
+            if now.entry.get("legend_above") and not entry.get("legend_above"):
+                entry["legend_above"] = True
                 worse = True
             above = now.entry.get("above")
             if above and above["w"] > (entry.get("above") or {}).get("w", 0) + MARGIN_TOL_MM:
@@ -1192,11 +1430,14 @@ def verify(
         for pb, b in inks[i + 1 :]:
             if cross(a, b):
                 bad.append({"metric": "overlap", "refs": [pa.key, pb.key]})
+    for p, _a in inks:
+        if p.key not in bitmaps and _tick_clash(p.manifest or {}, p.size_mm, -LABEL_CLEAR_MM):
+            bad.append({"metric": "tick_clash", "ref": p.key})
     # 序号对自己那张图逐个图元比（和标题同一行时一定落在整图墨迹框里），对别的图按整框
     for x, mark in zip(labels, marks, strict=True):
         for p, a in inks:
             own = x["key"] == p.key and p.key not in bitmaps
-            if any(cross(mark, r) for r in (_parts(p, LABEL_AVOIDS) if own else [a])):
+            if any(cross(mark, r) for r in (_avoided(p) if own else [a])):
                 bad.append({"metric": "label_overlap", "refs": [x["key"], p.key]})
     # 相邻两张图的字与字之间至少留 `TEXT_APART_MM`
     apart = min(TEXT_APART_MM, gap_mm) - tol
@@ -1326,7 +1567,7 @@ def _draw(job, payload, candidate, renders, solver):
             p.size_mm = [float(v) for v in pre.manifest["size_mm"]]
             p.specfix_ok = pre.specfix_ok
             panels[sent["ref"]] = p
-        labels, added, contents = _apply(candidate, job, payload, panels)
+        labels, added, contents, regions = _apply(candidate, job, payload, panels)
         for pre, sent in zip(job.prepared, payload["panels"], strict=True):
             if pre.raster:
                 continue
@@ -1334,9 +1575,13 @@ def _draw(job, payload, candidate, renders, solver):
             quicklayout._render(p, p.patches)  # noqa: SLF001
             quicklayout._fix_legends(p, grow=True)  # noqa: SLF001
             if pre.plots[0].gid:
+                if pre.members and sent["ref"] in regions:
+                    _fit_content(p, pre.members, regions[sent["ref"]])
                 _legends_above(p)  # 绘图区定了宽，列数按它重排
             else:
+                _thin_ticks(p)  # 换上的刻度字可能更宽，要赶在收边之前
                 _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
+            _thin_ticks(p)
         if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
             break  # 次数用尽时放不放得下由验收说了算（零点几毫米的漂移不算放不下）
         keep = candidate["layout"]  # 只改边距，行列分配不许变；没有这个字段的组件按同名同行列认

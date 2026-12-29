@@ -276,13 +276,14 @@ def _side_by_side(payload, side=30.0):
             continue
         left, top, right, bottom = plot["margins"]
         top += 4.0
-        fw, fh = left + side + right, top + side + bottom
+        across = side * (plot["aspect"] or 1.0)  # 锁了比例的照比例给
+        fw, fh = left + across + right, top + side + bottom
         ref = panel["ref"]
         ops += [
             {"op": "panel.place", "ref": ref, "x": x, "y": 1.5, "w": fw, "h": fh},
             {"op": "figure.size", "ref": ref, "w": fw, "h": fh},
             {"op": "axes.position", "ref": ref, "element_ref": plot["ref"],
-             "x": left / fw, "y": top / fh, "w": side / fw, "h": side / fh},
+             "x": left / fw, "y": top / fh, "w": across / fw, "h": side / fh},
             {"op": "label.place", "ref": ref, "x": x, "y": 1.5},
         ]  # fmt: skip
         x += fw + 3.0
@@ -579,7 +580,8 @@ def test_a_special_figure_does_not_spoil_the_batch(spawn, monkeypatch, kind):
             gap_mm=3.0, profile=profiles.load(), solver=_side_by_side,
         )  # fmt: skip
         blocks = [pre.plots[0].entry["block"] for pre in job.prepared]
-        assert blocks == [kind != "polar", False]  # 单个极坐标按绘图区摆
+        # 插图、单个三维、单个极坐标都按一个主绘图区摆，和旁边的图比得出大小
+        assert blocks == [False, False]
         got = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)
         assert [p["key"] for p in got["result"]["panels"]] == ["a", "b"]
     finally:
@@ -814,7 +816,7 @@ def test_numbering_that_skipped_a_taken_letter_survives_repeated_layouts(spawn, 
 # ---------------------------------------------------------------------------
 def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypatch):
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
-    renders = {"a": spawn(_script(BROKEN), "broken"), "b": spawn(SCRIPT, "line")}
+    renders = {"a": spawn(_script(STACK.format(share=True)), "stack"), "b": spawn(SCRIPT, "line")}
     panels = [
         quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
         for i, (k, r) in enumerate(renders.items())
@@ -840,10 +842,7 @@ def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypa
             gap_mm=3.0, profile=profiles.load(), solver=solver, taken={1},
         )  # fmt: skip
         assert asked[0]["panels"][0]["plots"][0]["natural"][0] > 0
-        got = grid.preview(job, "g1", renders, label_pt=8, solver=solver)
-        # 断口不许被规范修正画回来
-        broken = got["result"]["panels"][0]["patches"]
-        assert not [x for x in broken if x["prop"].startswith("spine_")]
+        grid.preview(job, "g1", renders, label_pt=8, solver=solver)
         last = asked[-1]
         assert last["options"]["columns"] == 2
         assert [p["plots"][0].get("crowded") for p in last["panels"]] == [2, None]
@@ -854,7 +853,7 @@ def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypa
 def test_a_real_clash_in_a_block_is_what_triggers_the_reask(spawn, monkeypatch):
     """不顶替验收：整块图缩到刻度字真撞在一起，重问时给它大一点就过。"""
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
-    renders = {"a": spawn(_script(BROKEN), "broken"), "b": spawn(SCRIPT, "line")}
+    renders = {"a": spawn(_script(STACK.format(share=True)), "stack"), "b": spawn(SCRIPT, "line")}
     panels = [
         quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
         for i, (k, r) in enumerate(renders.items())
@@ -1135,3 +1134,103 @@ def test_block_overflow_counts_text_the_ink_box_leaves_out():
     manifest = {"size_mm": [40.0, 40.0], "elements": [figure, text]}
     over = grid._overflow(manifest, [0.0, 0.0, 1.0, 1.0])
     assert over[2] > 6.0
+
+
+# ---------------------------------------------------------------------------
+# 插图 / 断轴 / 三维按一个主绘图区摆
+# ---------------------------------------------------------------------------
+INSET = """    fig, ax = plt.subplots(figsize=(3.6, 2.8))
+    ax.plot([0, 1, 2], [0, 1, 4]); ax.set_xlabel("t")
+    fig.add_axes([0.2, 0.55, 0.28, 0.28]).plot([0, 1], [1, 0])"""
+SPLIT_X = """    fig, (a, b) = plt.subplots(1, 2, figsize=(4.4, 2.4), sharey=True,
+                               gridspec_kw={"wspace": 0.05})
+    for ax in (a, b):
+        ax.plot([0, 10, 80, 90], [0, 1, 0, 1], ".")
+    a.set_xlim(0, 10); b.set_xlim(80, 90)
+    a.spines["right"].set_visible(False); b.spines["left"].set_visible(False)
+    b.tick_params(left=False)"""
+
+
+def _preview(spawn, monkeypatch, bodies, **kwargs):
+    """真渲染跑一版：回 `(job 量到的、各图覆盖后的清单、结果)`。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    renders = {k: spawn(_script(body), k) for k, body in bodies.items()}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 260.0, "h": 120.0, "margin": 0.0}, target="auto",
+            gap_mm=3.0, profile=profiles.load(), solver=_side_by_side, **kwargs,
+        )  # fmt: skip
+        entries = {pre.key: [f.entry for f in pre.plots] for pre in job.prepared}
+        result = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)["result"]
+    finally:
+        grid.close_job(job.id, "p")
+    manifests = {p["key"]: renders[p["key"]](p["patches"])["manifest"] for p in result["panels"]}
+    return entries, manifests, result
+
+
+def _main_size(manifest):
+    """主绘图区宽高（mm）：非插图各轴外框的并集。"""
+    w, h = manifest["size_mm"]
+    by_gid = {e["gid"]: e for e in manifest["elements"]}
+    hosts = [e for e in manifest["elements"] if e.get("role") == "axes" and not e.get("inset_of")]
+    widest = max(e["bbox"][2] * e["bbox"][3] for e in hosts)
+    mains = [e["gid"] for e in hosts if e["bbox"][2] * e["bbox"][3] > widest * 0.5]
+    box = grid._union([grid._rect(by_gid[g], [w, h]) for g in mains])
+    return box[2] - box[0], box[3] - box[1]
+
+
+def test_inset_and_broken_figures_get_the_same_plot_area_as_plain_ones(spawn, monkeypatch):
+    plain = "    fig, ax = plt.subplots(figsize=(3.2, 2.4))\n    ax.plot([0, 1], [0, 1])"
+    entries, manifests, _result = _preview(
+        spawn, monkeypatch, {"inset": INSET, "split": SPLIT_X, "stack": BROKEN, "plain": plain}
+    )
+    assert [e["block"] for k in entries for e in entries[k]] == [False] * 4
+    sizes = {k: _main_size(m) for k, m in manifests.items()}
+    for k, (w, h) in sizes.items():
+        assert abs(w - 30.0) <= 0.5 and abs(h - 30.0) <= 0.5, (k, sizes)
+    # 插图在主图里的相对位置照旧
+    by_gid = {e["gid"]: e["bbox"] for e in manifests["inset"]["elements"]}
+    host, inset = by_gid["axes_0"], by_gid["axes_1"]
+    assert host[0] < inset[0] and inset[0] + inset[2] < host[0] + host[2]
+    assert abs(inset[2] / host[2] - 0.28 / 0.775) < 0.01
+    # 断轴两半的端点刻度不许挤在一起
+    split = manifests["split"]
+    assert grid._tick_clash(split, split["size_mm"], grid.LABEL_CLEAR_MM) is None
+
+
+def test_colliding_end_ticks_are_dropped_with_an_override(spawn, monkeypatch):
+    _entries, manifests, result = _preview(spawn, monkeypatch, {"split": SPLIT_X, "b": SPLIT_X})
+    patches = result["panels"][0]["patches"]
+    fixed = [x for x in patches if x["prop"] == "major_values"]
+    assert fixed and all(x["gid"].endswith(".xticks") for x in fixed)
+    split = manifests["split"]
+    assert grid._tick_clash(split, split["size_mm"], grid.LABEL_CLEAR_MM) is None
+
+
+def test_a_colorbar_taller_than_the_image_leaves_no_blank_margin(spawn):
+    body = """    fig, ax = plt.subplots(figsize=(3.2, 2.6), layout="constrained")
+    im = ax.imshow(np.zeros((10, 30)))
+    fig.add_axes([0.9, 0.05, 0.03, 0.9])
+    fig.colorbar(im, cax=fig.axes[-1])"""
+    manifest = spawn(_script(body))([])["manifest"]
+    (fact,) = grid.measure(manifest)
+    by_gid = {e["gid"]: e["bbox"] for e in manifest["elements"]}
+    height = manifest["size_mm"][1]
+    assert (by_gid["axes_1"][3] - by_gid["axes_0"][3]) * height > 10  # 原图里色条高出一大截
+    assert fact.entry["margins"][1] < 5
+
+
+def test_a_legend_wider_than_the_figure_still_gets_the_spec_fixes(spawn, monkeypatch):
+    body = """    fig, ax = plt.subplots(figsize=(3.4, 3.0), layout="constrained")
+    for i in range(4):
+        x = np.linspace(0, 10, 60); ax.plot(x, x * (i + 1), label=f"group {i + 1}")
+    ax.set_xlabel("Dose"); ax.set_ylabel("Response")
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.02), ncol=4)"""
+    _entries, _manifests, result = _preview(spawn, monkeypatch, {"wide": body, "b": body})
+    props = {x["prop"] for x in result["panels"][0]["patches"]}
+    assert "direction" in props  # 刻度朝内这类规范修正没有整张回退
