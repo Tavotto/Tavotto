@@ -1606,6 +1606,10 @@ export function currentRunSelection(): { connection?: string; model?: string; ef
   return { connection: conn.id, ...(model ? { model } : {}), ...(effort ? { effort } : {}) }
 }
 
+/** 此刻派活会落到哪个内部家族：有连接视图看选中的连接（走内置的没有家族 = null），老后端看旧的首选 */
+export const runAgentOf = (s: Pick<AiState, 'connection' | 'agent' | 'caps'>): AiAgentId | null =>
+  hasConnectionView(s.caps) ? connectionAgent(effectiveConnection(s.connection, s.caps)) : effectiveAgent(s.agent, s.caps)
+
 /** 一次发送（新发或同 id 重发）：只回 `accepted` / `unconfirmed`，后端明确拒绝时抛 */
 async function dispatch(rid: string, born: number): Promise<SubmitOutcome> {
   const { get, set } = { get: useAiStore.getState, set: useAiStore.setState }

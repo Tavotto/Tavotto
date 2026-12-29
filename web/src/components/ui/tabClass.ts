@@ -10,8 +10,8 @@ export const TAB_UNDERLINE = 'after:absolute after:bottom-0 after:h-0.5 after:ro
 
 /**
  * 选中 = 600 + ink + 那条滑过来的下划线（形状是第二重线索，不单靠颜色）；未选中 ink-3。
- * 600 是 2026-09-15 用户拍板（批次 A T8）；加粗带来的宽度抖动由 `Tab` 用 useLayoutEffect
- * 量出加粗宽度写成 min-width 挡住（二审 A4 担心的正是这个）。
+ * 600 是 2026-09-15 用户拍板（批次 A T8）；换字重带来的宽度抖动由 `Tab` 用 `useBoldWidthLock`
+ * 量出两种字重里较宽的那个写成 min-width 挡住（二审 A4 担心的正是这个）。
  * 字号 12（type-body）：页签切换的是 12px 的内容，自己不能比内容小一号（2026-09-15 审计 A04）。
  */
 export const tabClass = (active: boolean) =>

@@ -26,6 +26,7 @@ import { registerFigureExecutionConsumer } from '@/lib/figureExecutionEvents'
 import type { PanelObject } from '@/types/document'
 import { nativePanelState, sortSessions, useNativeSessionStore } from './nativeSessionStore'
 
+import { useEnvStore } from './envStore'
 vi.mock('@/lib/api', async (orig) => {
   const real = await orig<typeof import('@/lib/api')>()
   return {
@@ -1094,5 +1095,107 @@ describe('ggplot 卡片的堆叠与残留', () => {
     })
     useNativeSessionStore.getState().settleInstalledPackages(['ggplot2'], { library: '/home/me/Rlib' })
     expect(Object.keys(useNativeSessionStore.getState().sessions).sort()).toEqual(['lib', 'rs', 'unknown'])
+  })
+})
+
+describe('R 会话找不到数据（ADR 0259）', () => {
+  const offer = (over: object = {}) => ({
+    script: 'fig.R', requested: 'data/input.csv', absolute: false, via: 'open', probe_kind: 'file', others: [], linked: false, ...over,
+  })
+  const r = (id: string, state: string, sequence: number, extra: object = {}) =>
+    ({ session_id: id, sequence, state, owner: 'desktop', capture_source: 'ggplot2', target_display: 'fig.R', descriptors: [], stems: [], ...extra }) as never
+  const launch = { script: 'fig.R', object: 'p', frame_pt: [1, 1] as [number, number] }
+
+  beforeEach(() => {
+    store().clear()
+    useEnvStore.setState({ missingInput: null })
+    vi.mocked(startNativeGgplot).mockReset()
+  })
+
+  it('看着它失败：弹出指认，指认后用原来的参数再跑一次', async () => {
+    vi.mocked(startNativeGgplot).mockResolvedValueOnce({ session: r('a', 'running_script', 1) })
+    await store().startGgplot(launch)
+    store().applyEvent(r('a', 'ended', 2, { missing_input: offer() }))
+    expect(useEnvStore.getState().missingInput?.requested).toBe('data/input.csv')
+
+    vi.mocked(startNativeGgplot).mockResolvedValueOnce({ session: r('b', 'running_script', 1) })
+    useEnvStore.setState({ inputRemapSeen: 1 })
+    useEnvStore.getState().onInputRemapChanged(2, 'added') // 别处加的规则与这一问无关
+    expect(startNativeGgplot).toHaveBeenCalledTimes(1)
+    useEnvStore.setState((s) => ({ missingInput: null, missingInputLinked: s.missingInput }))
+    await vi.waitFor(() => expect(Object.keys(store().sessions)).toEqual(['b']))
+    expect(startNativeGgplot).toHaveBeenLastCalledWith(launch)
+  })
+
+  it('失败的事件比启动的响应先到：照样会问', async () => {
+    vi.mocked(startNativeGgplot).mockImplementationOnce(async () => {
+      store().applyEvent(r('a', 'ended', 5, { missing_input: offer() }))
+      return { session: r('a', 'running_script', 1) }
+    })
+    await store().startGgplot(launch)
+    expect(useEnvStore.getState().missingInput?.requested).toBe('data/input.csv')
+  })
+
+  it('以前指认过的位置就接得上：不问，直接再跑', async () => {
+    vi.mocked(startNativeGgplot)
+      .mockResolvedValueOnce({ session: r('a', 'running_script', 1) })
+      .mockResolvedValueOnce({ session: r('b', 'running_script', 1) })
+    await store().startGgplot(launch)
+    store().applyEvent(r('a', 'ended', 2, { missing_input: offer({ linked: true }) }))
+    await vi.waitFor(() => expect(startNativeGgplot).toHaveBeenCalledTimes(2))
+    expect(useEnvStore.getState().missingInput).toBeNull()
+  })
+
+  it.each(['事件带失败先到', '回包先到', '两边都带着失败'])('%s：连原来那次一共只启动两次', async (order) => {
+    const failed = () => r('a', 'ended', 5, { missing_input: offer({ linked: true }) })
+    const running = () => r('a', 'running_script', 1)
+    vi.mocked(startNativeGgplot)
+      .mockImplementationOnce(async () => {
+        if (order === '事件带失败先到') store().applyEvent(failed())
+        if (order === '两边都带着失败') store().applyEvent(running())
+        return { session: order === '两边都带着失败' ? failed() : running() }
+      })
+      .mockImplementation(async () => ({ session: r('b', 'running_script', 1) }))
+    await store().startGgplot(launch)
+    if (order === '回包先到') store().applyEvent(failed())
+    await new Promise((done) => setTimeout(done, 0))
+    expect(startNativeGgplot).toHaveBeenCalledTimes(2)
+  })
+
+  it('给一个脚本指认数据，不会把另一个失败的脚本也跑一遍', async () => {
+    const other = { ...launch, script: 'other.R' }
+    vi.mocked(startNativeGgplot)
+      .mockResolvedValueOnce({ session: r('a', 'running_script', 1, { target_display: 'other.R' }) })
+      .mockResolvedValueOnce({ session: r('b', 'running_script', 1) })
+      .mockResolvedValueOnce({ session: r('c', 'running_script', 1) })
+    await store().startGgplot(other)
+    store().applyEvent(r('a', 'ended', 2, { target_display: 'other.R', missing_input: offer({ script: 'other.R' }) }))
+    useEnvStore.getState().dismissMissingInput() // 「稍后」
+    await store().startGgplot(launch)
+    store().applyEvent(r('b', 'ended', 2, { missing_input: offer() }))
+    useEnvStore.setState((s) => ({ missingInput: null, missingInputLinked: s.missingInput }))
+    await vi.waitFor(() => expect(Object.keys(store().sessions).sort()).toEqual(['a', 'c']))
+    expect(startNativeGgplot).toHaveBeenCalledTimes(3)
+    expect(startNativeGgplot).toHaveBeenLastCalledWith(launch)
+  })
+
+  it('每次都缺另一个文件：自动再跑有上限，停在卡片上', async () => {
+    let n = 0
+    vi.mocked(startNativeGgplot).mockImplementation(async () => ({ session: r(`s${++n}`, 'running_script', 1) }))
+    await store().startGgplot(launch)
+    for (let i = 1; i <= 20 && i <= n; i++) {
+      store().applyEvent(r(`s${i}`, 'ended', 2, { missing_input: offer({ linked: true }) }))
+      await new Promise((done) => setTimeout(done, 0))
+    }
+    expect(n).toBe(6)
+  })
+
+  it('刷新后补拉到的旧失败、别的窗口起的运行：不弹窗、不重跑', () => {
+    store().applyEvent(r('old', 'ended', 2, { missing_input: offer() }))
+    store().applyEvent(r('other', 'running_script', 1))
+    store().applyEvent(r('other', 'ended', 2, { missing_input: offer({ linked: true }) }))
+    store().rerunMissingInput(offer() as never)
+    expect(useEnvStore.getState().missingInput).toBeNull()
+    expect(startNativeGgplot).not.toHaveBeenCalled()
   })
 })

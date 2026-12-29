@@ -51,6 +51,7 @@ from . import (
     config,
     datafigattach,
     diagnostics,
+    diagrrun,
     layoutsession,
     logsafe,
     perfprobe,
@@ -244,6 +245,8 @@ class Sources:
     #: 本机记住修好的做法（`fixmemory.entries()`，ADR 0197 第 3 层·在线）：维护者 11-21「修好的做法要进诊断包，这样我们才能改」。
     #: 与 `fix_sessions` 同口径：不论勾没勾「脚本源码」都收，整段过 `Scrubber`
     fix_memory: list[dict] | None = None
+    #: 本项目最近几次失败的「用 R 运行」（`diagrrun.failures`，#3753）：失败码、退出码、R 版本、报错；报错在收集时脱敏
+    r_failures: list[dict] | None = None
     #: 本项目「最近一次数据出图尝试」（`datafigfeedback.attempts_for`；开关关着 / 没有尝试 = None）。只有列名、类型与计数、分档、闭集码
     data_figure: list[dict] | None = None
     #: 数据出图的两个可选附件此刻能不能附（`datafigattach.resolve`：发送窗口的表上下文 + 内存里的来源登记，打包前已重新核对）；
@@ -2303,6 +2306,8 @@ def collect_runs(src: Sources, opts: DetailOptions, scrub: Scrubber) -> list[Ite
             "fix_journey": list(src.fix_journey or []),
             # AI 修复的审计（工具调用的名字 / 档 / 批准方 / 结果码；内容本来就不落盘）
             "fix_audit": [_audit_row(r) for r in src.fix_audit or ()],
+            # 「用 R 运行」失败的原因（#3753）：路径换成代号，只在发送包里
+            "r_failures": diagrrun.rows(src.r_failures, scrub.text),
             "log_events": recs,
         }
         # AI 修复经过的内容：不勾「脚本源码」也收（维护者 11-19 裁决，发送框写明），所以不剥源码行；脱敏照常

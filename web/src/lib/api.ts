@@ -9177,6 +9177,8 @@ export const startConvert = (
     source_language?: Exclude<ConvertSourceLanguage, 'python'>
     reference_files?: string[]
     path?: string | null
+    /** 连接 id：后端直接解析到这条连接，优先于旧的 `agent` */
+    connection?: string
     agent?: string
     model?: string | null
     effort?: string | null
@@ -10384,6 +10386,8 @@ export interface MissingInputOffer {
   probe_kind?: MissingInputProbeKind | string
   /** 脚本里写着、此刻哪儿都找不到的其它路径（这次指认可能顺带修好） */
   others: MissingInputItem[]
+  /** 以前指认过的位置就接得上，只是这一处刚知道：不必再问，直接重跑（ADR 0259） */
+  linked?: boolean
   /**
    * native 运行读不到这条绝对路径、而用户之前指认过这份数据时，后端给的「复制到脚本要的位置」提议（ADR 0173）。
    * `source` = 用户指认的那份；`target` = 脚本要读的路径；`dir` = 要写进的目录（`dir_name` 是它的末段）。
@@ -12893,6 +12897,8 @@ export interface NativeSessionInfo {
   descriptors: CapturedFigureDescriptor[]
   /** ggplot2 来源的已知失败另带稳定 `code` + `params`（R 适配器发出），文案走 `errors:backend.*`。 */
   script_error: { type?: string; message?: string; code?: string; params?: Record<string, string> } | null
+  /** 失败是因为找不到这份数据（Python 以外的语言，ADR 0259）；没认出来就没有 */
+  missing_input?: MissingInputOffer
   terminal_error: { code?: string; message?: string } | null
   exit_code: number | null
   figures_captured: number
@@ -12991,9 +12997,15 @@ export const buildNativeSession = (sessionId: string) =>
   )
 
 /** 「用 R 运行」的启动参数——后端 `POST /api/native/ggplot2` 的请求体；缺包装好后用同一组重新运行。 */
+/** 脚本自己给图写的尺寸（毫米）：`objects` 按 ggsave 的图形对象名；`size_mm` 是全脚本只有一种尺寸时的那一种 */
+export interface RScriptSizes {
+  size_mm: [number, number] | null
+  objects: Record<string, [number, number]>
+}
+
 /** 「用 R 运行」对话框预填：修复 AI 为这个脚本记住的 Rscript / 包库（用户在卡上确认过；没记过两项都是 null） */
 export const fetchGgplotRuntime = (script: string) =>
-  jsonFetch<{ ok: true; rscript: string | null; library: string | null }>(
+  jsonFetch<{ ok: true; rscript: string | null; library: string | null; sizes?: RScriptSizes }>(
     `/api/native/ggplot2/runtime?script=${encodeURIComponent(script)}`,
   )
 
@@ -13001,6 +13013,8 @@ export interface NativeGgplotLaunch {
   script: string
   object: string
   frame_pt: [number, number]
+  /** 用户没手填宽高：以脚本运行时实际存图的尺寸为准，`frame_pt` 只在它没存过图时用 */
+  frame_auto?: boolean
   rscript?: string
   library?: string
 }

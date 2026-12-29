@@ -1762,7 +1762,7 @@
           "detail_requests": "Letzte Backend-Anfragen (nur Methode, Route, Status, Dauer und Fehlercode)",
           "detail_overrides": "Stiländerungen der gerade bearbeiteten Abbildung",
           "detail_render_env": "Rendering-Umgebung (Python, matplotlib, installierte Pakete, Schriften)",
-          "detail_runs": "Letzte Protokolle zu Rendering, Export und Testläufen von Skripten sowie die Schritte der KI-Reparatur",
+          "detail_runs": "Letzte Protokolle zu Rendering, Export und Testläufen von Skripten, Fehlermeldungen fehlgeschlagener R-Skripte sowie die Schritte der KI-Reparatur",
           "detail_shell": "Angaben zu Desktop-Shell und Installation (Versionen, Betriebssystem, Architektur, Update-Ergebnis)",
           "detail_storage": "Speicherumgebung (freier Speicherplatz, Schreibbarkeit, Synchronisierungsordner)",
           "detail_console": "Letzte Fehler und Warnungen aus der Konsole der Oberfläche",

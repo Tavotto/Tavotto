@@ -317,9 +317,10 @@ build 与之后的 render / export 同一收口；超时 / 取消保持各自的
 - 删副本之前先问 `Replica.unsaved` / `unsure`；新增一条删除路径也要问。`expect_child` 必须在起进程之前，`note_child` 抛错就停掉进程。
 - 回包、错误、日志尾里的副本路径一律换回原项目路径（`map_back` / `to_project`），出门的事实里不许出现副本路径。
 - 副本里存图真做，但自动布局的结果存完即还原（`pathgeom.keep_layout`），编辑基础与不用副本时一致。
-- 转换校验（影子脚本 / 改道区）、固定 chart 任务、R 会话、终端里的 `tavotto run` 都不用副本。
+- 转换校验（影子脚本 / 改道区）、固定 chart 任务、终端里的 `tavotto run` 都不用副本。R（及以后 Python 以外的语言）只在有用户指认过的数据要放进去时才用（ADR 0259）。
+- 指认过的数据只经 `Replica.provide` 在开跑前放进副本，登记成「源身份 None」：没变就不放回项目，崩溃恢复靠运行说明里的 `provided` 认出它们。写回重放的工作区按同一份清单再放一次（`missingdata.put_for_replay`），数据变了就拒绝。
 - 桌面发起的原生运行由 `desktopproc._enter_replica` 备副本。`session.spec` 仍是原项目；子进程发来的每一帧只在 `NativeTransport._dispatch` 换回项目路径，输出尾巴在 `OutputTail.text` 换。`script_end` 屏障、`exit` 帧、所有者确认退出三处各放回一次（可重做），只有最后一处交还副本。
-- 脚本跑完由 `pool.settle_replica` → `replicaputback.put_back` 放回项目，是唯一的放回入口。用户同时改过的绝不覆盖（脚本那份另存 `_script`）；改写已有文件先备份再原子替换；没跑完、被新会话取代的只放新文件；已有的 `.py` 永不改写；写回的隔离重放绝不放回。
+- 脚本跑完由 `pool.settle_replica` → `replicaputback.put_back` 放回项目，是唯一的放回入口。用户同时改过的绝不覆盖（脚本那份另存 `_script`）；改写已有文件先备份再原子替换；没跑完、被新会话取代的只放新文件；已有的脚本源码（`sourcelang.is_source`）永不改写；写回的隔离重放绝不放回。
 - 「今天不落盘」的写（存图、`Path.write_text`、会话沙盒里的相对写）要在写的那一刻经 `writejournal` 记下；新增一种这样的写，必须包进 `not_landing()`，否则会被放回去；这样写过的路径后来再 `open('w')` 也不放回。脚本自己写过的文件在回执里不报 hash（`writejournal.touched`），否则准备流程会当成数据在运行期间变了。记账在 `deferredsave.finish()` **之后**才停。
 - 放回里每一次覆盖 / 删除 / 改名，前一步必须是 `target.untouched`；会重试的写在重试体里。有着落的才进 `Report.done`，其余由 `_outstanding` 算成没放成；决定不放的只许写在 `_todo` / `_owed_after_crash` 里。没放成的经 `failed_writes` 或 `tell_later` 让用户看到，不许只记日志。
 - `Replica.synced` 随放回更新：放回的文件不许在下次运行时被当成用户的改动。

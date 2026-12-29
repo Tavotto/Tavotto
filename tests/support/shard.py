@@ -7,7 +7,7 @@
   的片，同轻时片号小的先。同一份 collection 在任何机器上得到同一份分配。
 * **重多少**：`load_weights()` + `default_weight()`——权重表
   `tests/support/shard_weights.json` 由 CI00 的逐文件计时派生；表里没有的文件按表中
-  各文件权重的第 75 百分位算。取 p75 而不是 0 或均值：新写的重文件不会被当成零、
+  各文件权重的第 75 百分位算。macOS 用自己那张 `shard_weights_macos.json`（`weights_path()`）。取 p75 而不是 0 或均值：新写的重文件不会被当成零、
   也不会因为计时表没它而漏掉——它只是被保守地估重，落到哪一片都仍然被跑到。
 * **切对了没有**：`verify()`——并集 == 全集、两两不交、每片非空、nodeid 无重复。
   主语是 **nodeid 集合**，不是计数：两片各漏一条再各多一条，计数照样对得上。
@@ -40,6 +40,14 @@ from pathlib import Path
 
 #: 权重表的落点。与本模块同目录：它是测试基础设施的一部分，不是文档。
 WEIGHTS_PATH = Path(__file__).with_name("shard_weights.json")
+#: macOS 单独一张：同一批文件在 macOS 上的相对快慢与另两个系统差得多，合在一张里最慢片比平均长约两成。
+MACOS_WEIGHTS_PATH = Path(__file__).with_name("shard_weights_macos.json")
+
+
+def weights_path(platform: str = sys.platform) -> Path:
+    """这个系统分片用哪张权重表。只影响哪个文件落在哪一片，不影响跑哪些文件。"""
+    return MACOS_WEIGHTS_PATH if platform == "darwin" else WEIGHTS_PATH
+
 
 #: 权重表 JSON 的顶层必填键。`weights` 之外的两个是给人读的出处——缺了就说明这份表
 #: 不知道是哪台机器、哪一天量的，那样的数字没法在下次重平衡时判断「是旧了还是错了」。

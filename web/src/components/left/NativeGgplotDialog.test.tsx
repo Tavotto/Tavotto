@@ -8,12 +8,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/api', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/api')>()),
+  fetchGgplotRuntime: vi.fn(),
   findNativeGgplotObjects: vi.fn(),
   startNativeGgplot: vi.fn(),
   inviteNativeGgplot: vi.fn(),
   installNativeGgplotPackages: vi.fn(),
 }))
-import { ApiError, findNativeGgplotObjects, installNativeGgplotPackages, startNativeGgplot } from '@/lib/api'
+import { ApiError, fetchGgplotRuntime, findNativeGgplotObjects, installNativeGgplotPackages, startNativeGgplot } from '@/lib/api'
 import { NativeGgplotDialog } from '@/components/left/NativeGgplotDialog'
 import { TooltipProvider } from '@/components/ui/Tooltip'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
@@ -33,6 +34,8 @@ const session = { session_id: 'native-new', sequence: 1, state: 'running_script'
 
 beforeEach(() => {
   vi.mocked(findNativeGgplotObjects).mockReset()
+  vi.mocked(fetchGgplotRuntime).mockReset()
+  vi.mocked(fetchGgplotRuntime).mockResolvedValue({ ok: true, rscript: null, library: null })
   vi.mocked(startNativeGgplot).mockReset()
   vi.mocked(startNativeGgplot).mockResolvedValue({ session } as never)
   onClose.mockReset()
@@ -331,6 +334,7 @@ describe('默认图幅跟规范的单栏宽走', () => {
     const [w, h] = vi.mocked(startNativeGgplot).mock.calls[0]![0].frame_pt
     expect(mm(w)).toBe(80)
     expect(mm(h)).toBe(53.3)
+    expect(vi.mocked(startNativeGgplot).mock.calls[0]![0].frame_auto, '脚本实际存过图就按实际的').toBe(true)
   })
 
   it('手填的宽高照旧优先', async () => {
@@ -345,5 +349,52 @@ describe('默认图幅跟规范的单栏宽走', () => {
     await click('运行并捕获')
     const [w, h] = vi.mocked(startNativeGgplot).mock.calls[0]![0].frame_pt
     expect([mm(w), mm(h)]).toEqual([120, 70])
+    expect(vi.mocked(startNativeGgplot).mock.calls[0]![0].frame_auto, '手填的不许被脚本盖掉').toBeUndefined()
+  })
+})
+
+describe('脚本写过尺寸就按脚本的画', () => {
+  const mm = (pt: number) => Math.round((pt * 25.4) / 72 * 10) / 10
+  type Sizes = { size_mm: [number, number] | null; objects: Record<string, [number, number]> }
+  const reopen = async (sizes: Sizes | Promise<Sizes>) => {
+    vi.mocked(fetchGgplotRuntime).mockImplementation(async () => ({ ok: true, rscript: null, library: null, sizes: await sizes }))
+    await act(async () => {
+      root.render(<TooltipProvider><NativeGgplotDialog key="again" script="plot.R" onClose={onClose} /></TooltipProvider>)
+    })
+    await act(async () => { await new Promise((done) => setTimeout(done, 0)) })
+  }
+  const fields = () =>
+    Array.from(document.body.querySelectorAll<HTMLInputElement>('input[inputmode="decimal"]')).map((el) => el.value)
+  const settle = () => act(async () => { await new Promise((done) => setTimeout(done, 0)) })
+  const sent = () => vi.mocked(startNativeGgplot).mock.calls.at(-1)![0].frame_pt.map(mm)
+
+  it('ggsave 写了 12.2 × 6.5 英寸：框里预填 309.9 × 165.1，运行也按它', async () => {
+    await reopen({ size_mm: [309.9, 165.1], objects: { p: [309.9, 165.1] } })
+    expect(fields()).toEqual(['309.9', '165.1'])
+    finds([{ name: 'p', line: 3 }])
+    await click('运行并捕获')
+    await settle()
+    expect(sent()).toEqual([309.9, 165.1])
+  })
+
+  it('几张图各有尺寸：选中哪张按哪张的', async () => {
+    await reopen({ size_mm: null, objects: { p1: [100, 60], p2: [200, 90] } })
+    expect(fields()).toEqual(['80', '53.3'])
+    finds([{ name: 'p2', line: 9 }])
+    await click('运行并捕获')
+    await settle()
+    expect(sent()).toEqual([200, 90])
+  })
+
+  it('尺寸还没读回来就点了运行：等读完再按它画', async () => {
+    let answer!: (sizes: Sizes) => void
+    await reopen(new Promise<Sizes>((done) => { answer = done }))
+    finds([{ name: 'p', line: 3 }])
+    await click('运行并捕获')
+    await settle()
+    expect(startNativeGgplot).not.toHaveBeenCalled()
+    answer({ size_mm: [120, 90], objects: {} })
+    await settle()
+    expect(sent()).toEqual([120, 90])
   })
 })

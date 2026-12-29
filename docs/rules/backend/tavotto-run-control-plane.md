@@ -137,6 +137,10 @@ order: 190
 
 适配器通过 `OwnedLaunch.ggplot_target` 在现有拥有者、注册表、认证传输和环境租约中启动 R。调用方指定项目内的 R 脚本、脚本生成的对象名和 SVG 点数尺寸。R 在完成控制握手、确认绘制包可用后执行脚本。用户标准输出仍由拥有者排空。
 
+R 打不开文件时，错误本身只有「cannot open the connection」（按 R 的界面语言翻译），文件名在同一个调用的警告里。`ggplot_bridge.R` 只对 R 自己的这一句附上那条警告原文；其他错误照旧只给错误原文，不附无关警告。看护 `tests/test_native_ggplot_capture.py::test_owned_r_failure_names_the_file_r_could_not_open`。
+
+找不到数据文件（ADR 0259）：桥在 `exit` 帧里另带 `failure = {report, cwd}`（错误在前、最近的警告在后，以及失败时的目录）。它只在 `nativesession._find_missing_input` 里看一眼，不存、不进事件历史和诊断包；认得出时公开状态多一个 `missing_input`（形状同 Python 的弹窗载荷）。新语言的桥交出同样两个字段即可，识别、弹窗、放置、重跑都不用改。看护 `tests/test_native_ggplot_missing_data.py`（真 R）与 `tests/test_missing_data_any_language.py`。
+
 当前适配器支持普通文本的图标题、副标题、图注、四边坐标轴标题、名称唯一的图例标题、带独立图例键的普通文字条目和同侧名称唯一的单层分面标签的 RGB 颜色。副标题和图注按各自独立的绘制位置与文字绑定编辑。图例条目要求标题可唯一识别图例、条目文字在所属图例内唯一。图例条目的身份同时约束图例标题、绘制位置和文本，编辑和活态导出必须带上这份身份。适配器按实际 gtable 路径查找单个文本图元，用 grid 绘图清单定位它的 viewports 并读取点击区域。预览、清单和导出共享这些目标。它保留单次 `ggplot_build()` 和 gtable 的结果，按全量修改列表从原始 gtable 生成 SVG 预览或 Cairo PDF。两种设备分别绘制。更改画笔颜色不重跑统计图层与随机位置计算。显式输入声明仍须由来源适配器取得证据，现有 R 启动入口会拒绝这种声明。
 
 单面板图的刻度文字使用实际绘制的轴侧、内部 guide gtable 和文字图元路径。每侧只提供一组简单的文字编辑目标，单独修改该组文字的画笔颜色。身份同时绑定轴侧与捕获得到的整组标签，并与图例条目一样要求编辑和活态导出携带目标身份。

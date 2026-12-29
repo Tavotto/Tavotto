@@ -4,6 +4,7 @@
  * 错误 toast 不会自己消失；`render.failed` / `project.error` 的撤销事件（`render.done` / `registry.changed`）
  * 按 pj 过滤，新项目收不到旧项目的——不在切换时撤，A 的「无法渲染 Fig1」会一直挂在 B 上，指着 A 的文件。
  */
+import { CANVAS_DROP_OWNER, sayDrop } from '@/lib/canvasFileIntake'
 import { beforeEach, describe, expect, it } from 'vitest'
 
 import { literal } from '@/i18n'
@@ -33,11 +34,17 @@ describe('换项目撤掉旧项目的 toast', () => {
   it.each([
     ['project.error', 'project.error:p1'],
     ['export.result', 'export.result'],
+    ['canvas.drop', CANVAS_DROP_OWNER],
   ])('%s 主人的 toast：切到 B 之后不在', async (_n, owner) => {
     useUiStore.getState().setStatus(literal('A 的问题'), 'error', { owner })
     expect(useUiStore.getState().status).not.toBeNull() // 尺子是活的
     await switchTo('p2')
     expect(useUiStore.getState().status).toBeNull()
+  })
+
+  it('拖放时带动作的提示确实归这个主人（否则上面那行守的是空名字）', () => {
+    sayDrop('outsideForeign', { name: 'a.R' }, 'error', { label: literal('打开'), run: () => {} })
+    expect(useUiStore.getState().statusOwner).toBe(CANVAS_DROP_OWNER)
   })
 
   it('「本次未写入」是常驻提示：切到 B 之后撤掉并清账，同一面板再被拒时还会说', async () => {

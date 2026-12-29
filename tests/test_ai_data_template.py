@@ -20,6 +20,7 @@ import statistics
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -29,6 +30,7 @@ from tavotto.engine import (
     ai_data_recipe as R,
     ai_data_template as T,
     ai_prompt_pack,
+    figureverify,
     pool,
     xlsxread,
 )
@@ -825,8 +827,13 @@ def test_worker_draws_exactly_the_expected_data(case, worker_results):
     script, man, expected = worker_results[cid]
     got = labelled(man)
     assert expected, f"{cid}：没有任何期望指纹（这张图的数据没法核）"
+    boxes = [e for e in expected if "box_axes" in e]
+    checks = figureverify.data_matches_expected(man, boxes)
+    assert [c.verdict for c in checks] == ["verified"] * len(boxes), (cid, checks)
     for e in expected:
-        if "errorbar_axes" in e:
+        if "box_axes" in e:
+            continue
+        if role := next((r for r in ("errorbar", "fill") if f"{r}_axes" in e), None):
             # 与运行时实际写进 manifest 的容器身份、分面和两端坐标对拍。
             import hashlib
 
@@ -834,15 +841,19 @@ def test_worker_draws_exactly_the_expected_data(case, worker_results):
             hits = [
                 el["data_fingerprint"]
                 for el in man["elements"]
-                if el["role"] == "errorbar"
+                if el["role"] == role
                 and el.get("identity") == key
-                and el["gid"].startswith(f"axes_{e['errorbar_axes']}.errorbar_")
+                and el["gid"].startswith(f"axes_{e[f'{role}_axes']}.{role}_")
             ]
         else:
             hits = got.get(e["label"])
         assert hits is not None and len(hits) == 1, (cid, e["label"], sorted(got))
         assert hits[0].get("status") == "ok", (cid, e["label"])
         assert hits[0]["parts"][e["part"]] == e["digest"], (cid, e["label"])
+        if "spans" in e:
+            assert [
+                c.verdict for c in figureverify.data_matches_expected(man, [e], stage="postcommit")
+            ] == ["verified"], (cid, e["label"])
 
 
 @needs_worker
@@ -871,6 +882,152 @@ def test_every_checkable_layer_has_expected_entries_and_unchecked_ones_have_none
 
 
 @needs_worker
+@pytest.mark.parametrize(
+    ("values", "scale"),
+    [
+        ([5.0] * 6, None),  # 全相同：两根须都没有长度
+        ([0.0] * 6, None),
+        ([1.0, 1.0, 1.0, 2.0, 2.0, 2.0], None),  # 最远的读数就在箱体边上
+        ([5.0] * 8 + [9.0], None),
+        ([0.1 + 0.2, 0.3, 0.3, 0.3, 0.3, 1e6], None),  # 须只有一个浮点舍入那么长
+        ([1.0, 2.0, 2.0, 40.0, 900.0, 2e5], "log_y"),
+    ],
+)
+def test_awkward_but_correct_boxes_are_not_blocked(tmp_path, values, scale):
+    rows = "".join(f"{c},{h},{v!r}\n" for c in "ab" for h in "xy" for v in values)
+    (tmp_path / "t.csv").write_text("arm,grp,v\n" + rows, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    more = {"scale": scale} if scale else {}
+    r = mk(
+        "t.csv", "comparison", ["box", ("violin", "none", Q)], ["v"], x="arm", group="grp", **more
+    )
+    script = T.render_recipe_script(entry, r, data_rel="t.csv", stem="fig")
+    checks = figureverify.data_matches_expected(
+        run_in_worker(tmp_path, script, "fig"), T.expected_fingerprints(s, r)
+    )
+    assert [c.verdict for c in checks] == ["verified"] * 6, checks  # 两组箱线 + 四个小提琴
+
+
+def _bar_figure(tmp_path):
+    rows = "".join(f"{c},{h},{i + 1.5}\n" for i in range(3) for c in "abc" for h in "xy")
+    (tmp_path / "t.csv").write_text("arm,grp,v\n" + rows, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    r = mk("t.csv", "comparison", [("bar", "mean_sd")], ["v"], x="arm", group="grp")
+    return T.render_recipe_script(entry, r, data_rel="t.csv", stem="fig"), T.expected_fingerprints(
+        s, r
+    )
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("ax.bar(pos,", "ax.bar([x + 0.1 for x in pos],"),  # 整组挪了一点
+        ("ax.bar(pos,", "ax.bar(pos[::-1],"),  # 每根都对，次序反了：柱站到别的类别上
+        ("width=(0.8 / ng) * 0.85", "width=0.8"),  # 太宽，盖住旁边那组
+    ],
+)
+def test_bars_with_the_right_heights_in_the_wrong_place_are_refused(tmp_path, old, new):
+    drawn, expected = _bar_figure(tmp_path)
+    assert drawn.script.count(old) == 1
+    man = run_in_worker(tmp_path, replace(drawn, script=drawn.script.replace(old, new)), "fig")
+    checks = figureverify.data_matches_expected(man, expected)
+    assert [(c.verdict, c.observed) for c in checks] == [("failed", {"part": "bar_spans"})] * 2
+    # 底和高没动：只看旧的那一半会放行
+    old_half = [{k: v for k, v in e.items() if k != "spans"} for e in expected]
+    assert {c.verdict for c in figureverify.data_matches_expected(man, old_half)} == {"verified"}
+
+
+@needs_worker
+def test_widening_bars_is_a_style_edit_and_an_unmeasured_place_is_not_verified(tmp_path):
+    """用户改柱宽：`data_fingerprint` 一个字不变，变的只有 `bar_spans`；没量到位置时不能说核过。"""
+    drawn, expected = _bar_figure(tmp_path)
+    before = run_in_worker(tmp_path, drawn, "fig")
+    thin = drawn.script.replace("(0.8 / ng) * 0.85", "(0.8 / ng) * 0.5")
+    after = run_in_worker(tmp_path, replace(drawn, script=thin), "fig")
+    pick = lambda man: [e for e in man["elements"] if e["role"] == "bar_series"]  # noqa: E731
+    assert len(pick(before)) == 2
+    for a, b in zip(pick(before), pick(after), strict=True):
+        assert a["data_fingerprint"] == b["data_fingerprint"] and a["bar_spans"] != b["bar_spans"]
+    assert {c.verdict for c in figureverify.data_unchanged(after, before)} == {"verified"}
+    for el in pick(before):
+        del el["bar_spans"]
+    assert [
+        (c.verdict, c.reason_code) for c in figureverify.data_matches_expected(before, expected)
+    ] == [("unknown", "not_measured")] * 2
+
+
+@needs_worker
+@pytest.mark.parametrize("group", [None, "grp"])
+@pytest.mark.parametrize("scale", ["linear", "log_y"])
+def test_short_whiskers_beside_a_huge_outlier_are_still_checked(tmp_path, scale, group):
+    """离群点 1e12 把读数的跨度撑大，须只有 1→2.25：对数轴上看得见，线性轴上几乎看不见，两种都要逐根核。"""
+    rows = "".join(f"{c},{h},{v!r}\n" for c in "ab" for h in ("xy" if group else "x") for v in [1.0, 2, 3, 4, 5, 1e12])  # fmt: skip
+    (tmp_path / "t.csv").write_text("arm,grp,v\n" + rows, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    r = mk("t.csv", "comparison", ["box"], ["v"], x="arm", scale=scale, **({"group": group} if group else {}))  # fmt: skip
+    script = T.render_recipe_script(entry, r, data_rel="t.csv", stem="fig")
+    expected = [e for e in T.expected_fingerprints(s, r) if "box_axes" in e]
+    man = run_in_worker(tmp_path, script, "fig")
+    verdicts = lambda m: [c.verdict for c in figureverify._box_checks(m, expected, "precommit")]  # noqa: E731
+    n = 2 if group else 1
+    assert verdicts(man) == ["verified"] * n
+    # 每个箱子：箱体、两根须、两个帽、中位线、离群点
+    assert [len(e["digests"]) for e in expected] == [7 * 2] * n
+    # 从清单里去掉任何一条线都要判红，看得见、看不见的都一样
+    wanted = {d["sha256"] for e in expected for d in e["digests"]}
+    seen = 0
+    for i, el in enumerate(man["elements"]):
+        if (el.get("data_fingerprint") or {}).get("parts", {}).get("xy", {}).get("sha256") in wanted:  # fmt: skip
+            cut = {**man, "elements": [e for k, e in enumerate(man["elements"]) if k != i]}
+            assert "failed" in verdicts(cut), el["gid"]
+            seen += 1
+    unseen = man.get("unseen_lines", {}).get("axes_0", [])
+    for i in range(len(unseen)):
+        cut = {**man, "unseen_lines": {"axes_0": unseen[:i] + unseen[i + 1 :]}}
+        assert unseen[i]["sha256"] not in wanted or "failed" in verdicts(cut)
+    assert seen + sum(d["sha256"] in wanted for d in unseen) == 14 * n
+    if scale == "log_y":
+        assert seen == 14 * n  # 对数轴上每一根都看得见
+
+
+@needs_worker
+def test_a_whisker_without_length_is_reported_not_guessed(tmp_path):
+    """读数全相同：两根须没有长度。清单单列它们；脚本没画须时单列里也没有，判红。"""
+    (tmp_path / "t.csv").write_text("arm,v\n" + "a,5\n" * 6 + "b,7\n" * 6, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    r = mk("t.csv", "comparison", ["box"], ["v"], x="arm")
+    drawn = T.render_recipe_script(entry, r, data_rel="t.csv", stem="fig")
+    expected = T.expected_fingerprints(s, r)
+    man = run_in_worker(tmp_path, drawn, "fig")
+    assert len(man["unseen_lines"]["axes_0"]) == 4
+    assert [c.verdict for c in figureverify.data_matches_expected(man, expected)] == ["verified"]
+    del man["unseen_lines"]
+    (check,) = figureverify.data_matches_expected(man, expected)
+    assert check.verdict == "failed" and check.observed["missing"] == 2
+
+
+@needs_worker
+@pytest.mark.parametrize("spread", [0.0, 0.5])
+def test_a_band_left_with_one_position_does_not_block_saving(tmp_path, spread):
+    """只有 t=2 重复测过：误差为零时误差带没有面积，清单里没有它；不为零时照常核对。"""
+    rows = "".join(f"{t},{5 + k * spread}\n" for t in range(5) for k in range(4 if t == 2 else 1))
+    (tmp_path / "t.csv").write_text("t,v\n" + rows, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    r = mk("t.csv", "trend", [("line", "mean_sd"), ("band", "mean_sd", Q)], ["v"], x="t")
+    script = T.render_recipe_script(entry, r, data_rel="t.csv", stem="fig")
+    expected = T.expected_fingerprints(s, r)
+    checks = figureverify.data_matches_expected(run_in_worker(tmp_path, script, "fig"), expected)
+    assert [c.verdict for c in checks] == ["verified"] * (2 if spread else 1), checks
+    assert T.fingerprint_coverage(r, expected=expected).layers[1].checked is bool(spread)
+
+
+@needs_worker
 def test_labels_in_a_figure_are_unique_among_data_artists(worker_results):
     """验证器按 label 唯一匹配；同一张图里两个数据元素同名 = series_missing。"""
     for cid, (script, man, expected) in worker_results.items():
@@ -881,20 +1038,20 @@ def test_labels_in_a_figure_are_unique_among_data_artists(worker_results):
 
 @needs_worker
 def test_unchecked_layers_are_not_counted_as_verified():
-    r = mk("x.csv", "comparison", ["box", ("errorbar", "mean_sd", Q)], ["v"], x="g")
-    cov = T.fingerprint_coverage(r)
-    assert cov.any_checked and not cov.raw_checked
-    assert {c.mark: c.reason for c in cov.layers} == {
-        "box": "matplotlib_derived",
-        "errorbar": "",
-    }
-    assert not T.fingerprint_coverage(mk("x.csv", "comparison", ["box"], ["v"], x="g")).any_checked
-    assert not any(
-        c.checked
-        for c in T.fingerprint_coverage(
-            mk("x.csv", "trend", [("band", "mean_sd")], ["v"], x="t")
-        ).layers
-    )
+    # 箱线、小提琴逐条核对，但画的是统计量，不算核过原始数据；没画出来时不算已核
+    for mark in ("box", "violin"):
+        r = mk("x.csv", "comparison", [mark, ("errorbar", "mean_sd", Q)], ["v"], x="g")
+        cov = T.fingerprint_coverage(r)
+        assert [c.checked for c in cov.layers] == [True, True] and not cov.raw_checked
+        cov = T.fingerprint_coverage(r, expected=[])
+        assert cov.layers[0].reason == f"{mark}_not_drawn" and not cov.any_checked
+    # 误差带逐个顶点核对，但它是派生量，不算核过原始数据；一块都没画出来时也不算已核
+    band = mk("x.csv", "trend", [("band", "mean_sd")], ["v"], x="t")
+    cov = T.fingerprint_coverage(band)
+    assert [c.checked for c in cov.layers] == [True] and not cov.raw_checked
+    assert [(c.checked, c.reason) for c in T.fingerprint_coverage(band, expected=[]).layers] == [
+        (False, "band_not_drawn")
+    ]
 
 
 # --------------------------------------------------------------------------- 画出来的 artist 类型与图上的诚实
@@ -1944,10 +2101,9 @@ def test_coverage_for_the_new_marks():
     cov = T.fingerprint_coverage(
         mk("x.csv", "distribution", ["violin", ("points", "none", Q)], ["v"])
     )
-    assert [c.checked for c in cov.layers] == [False, True] and cov.raw_checked
-    assert not T.fingerprint_coverage(
-        mk("x.csv", "distribution", ["box"], ["v"], x="g")
-    ).any_checked
+    assert [c.checked for c in cov.layers] == [True, True] and cov.raw_checked
+    cov = T.fingerprint_coverage(mk("x.csv", "distribution", ["box"], ["v"], x="g"))
+    assert cov.any_checked and not cov.raw_checked  # 箱线画的是统计量
     cov = T.fingerprint_coverage(
         mk("x.csv", "relationship", ["points", ("fit_line", "none", Q)], ["v"], x="u")
     )
