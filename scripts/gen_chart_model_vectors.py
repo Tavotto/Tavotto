@@ -4056,6 +4056,13 @@ def _legend_cases(good, binding):
             ],
             verdict,
         )
+    for outset, verdict in [(0.125, "ok"), (-0.125, "binding:chart_model_invalid")]:
+        yield legend_case(
+            f"legend-framed-outset-{outset}",
+            good,
+            [legend_item(follow_custom, framed_outset=outset)],
+            verdict,
+        )
     for name, keys, verdict in (
         (
             "drawn",

@@ -182,7 +182,9 @@ def pinned_legend_overrides(overrides, manifest):
     for element in manifest.get("elements", ()):
         if element["gid"] in named:
             x, y, _, height = element["bbox"]
-            points.append(make_patch(element["gid"], "loc_frac", [x, y + height]))
+            # The anchor is the coordinate that draws the legend where it is now.
+            point = element.get("anchor") or [x, y + height]
+            points.append(make_patch(element["gid"], "loc_frac", list(point)))
     if not points:
         return None
     pinned = {p["gid"] for p in points}
@@ -979,6 +981,13 @@ def panel_font_preview(facts, edits):
             if nearest != value:
                 out.append(make_patch(patch["gid"], "fontsize", nearest))
     return out
+
+
+def _legend_margin(box, values, gid):
+    """The painted margin of a row box in em, in the frame state of ``values``."""
+    if not box.framed_em:
+        return box.margin_em
+    return box.framed_em if values.get((gid, "frameon")) else 0.0
 
 
 def _field(gid, prop, fields, scaffold):
@@ -3407,15 +3416,32 @@ def _record_changes(
                 page = legend_box.page_width, legend_box.page_height
                 was, now = (
                     [
-                        legend_box.margin_em
+                        _legend_margin(legend_box, values, gid)
                         * values.get((gid, "fontsize"), 0)
                         / (side * legend_box.unit_pt)
                         for side in page
                     ]
                     for values in (canonical, requested)
                 )
-                value = [value[0] - now[0], value[1] - now[1]]
-                ox, nx = ox - was[0], nx - now[0]
+                # The position asked for is in the frame state it was read in; the
+                # drawing then moves the rows, at the new size, if the box is switched.
+                size = requested.get((gid, "fontsize"), 0)
+                read = _legend_margin(legend_box, canonical, gid) * size
+                value = [v - read / (side * legend_box.unit_pt) for v, side in zip(value, page)]
+                # A legend attached to a right edge stands that margin left of its
+                # saved box; a free one stands it right of the box.
+                attached = next(
+                    (
+                        f.get("value")
+                        for el in original_manifest["elements"]
+                        if el["gid"] == gid
+                        for f in el.get("editable", ())
+                        if f["prop"] == "loc"
+                    ),
+                    None,
+                )
+                inset = -was[0] if str(attached).endswith("right") else was[0]
+                ox, nx = ox - inset, nx - now[0]
                 target_corner = 8 if legend_box.bottom_left_drag else 0
                 if corner != target_corner:
                     legend_corners[style_span] = target_corner
@@ -3718,7 +3744,9 @@ def _record_changes(
                 fx, fy = struct.unpack_from("<2d", sparse(record, 0, 35), 19)
                 # A row box draws its margin, which follows the font size, inside the
                 # stored corner: move that corner so the paint stays where it was.
-                grown = legend_box.margin_em * (
+                # The drawing holds that corner as it was read, so it is the frame
+                # state of the source that decides, not the requested one.
+                grown = _legend_margin(legend_box, canonical, "axes_0.legend") * (
                     requested.get(("axes_0.legend", "fontsize"), 0)
                     - canonical.get(("axes_0.legend", "fontsize"), 0)
                 )

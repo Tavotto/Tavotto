@@ -1406,6 +1406,7 @@ def _plan_origin_page(host, body, project):
             "native_unscaled_box",
             "native_tall_image_key",
             "native_plain_keys",
+            "native_framed_outset",
             *drawing,
         )
     }

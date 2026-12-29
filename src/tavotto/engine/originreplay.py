@@ -173,6 +173,8 @@ class ReadOptions(_Standalone):
     archived_bare_star: bool = False
     native_column_bodies: bool = True
     native_far_axes: bool = True
+    # Not reset for composite children: an old layer keeps its row box unmoved.
+    native_framed_outset: bool = True
     # Each of these changed what an archived page looks like; see drawing_options.
     native_opposite_lines: bool = True
     native_density_fill: bool = True
@@ -582,16 +584,24 @@ def archive_options(embedded, displayed):
         **_source_options(embedded),
         **_axis_options(displayed["axes"], texts),
         native_cartesian_scale=True,
-        # Text legends always had their margin; other keys gained it later.
+        # Text legends always had their margin; other keys gained it later. A
+        # margin that follows the frame also marks a later read with no box.
         native_key_margins=any(
-            leg.get("frame_outset") and "label_metrics" not in leg
+            "framed_outset" in leg or (leg.get("frame_outset") and "label_metrics" not in leg)
             for leg in embedded["binding"].get("legend", ())
         ),
         # A saved margin may sit on a legend with no box, which newer reads leave
         # out; reread such panels the way they were saved.
-        native_bare_keys=not any(
+        native_bare_keys=any(
+            "framed_outset" in leg for leg in embedded["binding"].get("legend", ())
+        )
+        or not any(
             leg.get("frame_outset") and "label_metrics" not in leg
             for leg in embedded["binding"].get("legend", ())
+        ),
+        # The margin followed the frame only in later reads.
+        native_framed_outset=any(
+            "framed_outset" in leg for leg in embedded["binding"].get("legend", ())
         ),
         # Boxes mixing columns with other plots gained the row offset later.
         native_mixed_rows=any(

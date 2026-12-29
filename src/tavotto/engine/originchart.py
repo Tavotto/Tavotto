@@ -159,6 +159,8 @@ class LegendBox:
     #: The margin painted outside a row box, in em. ``fit_legend`` draws that far
     #: inside the saved top left corner, so the writer takes it off again.
     margin_em: float = 0.0
+    #: The margin of a row box that applies only while the frame is painted.
+    framed_em: float = 0.0
     #: A row box: its rows fill the saved rectangle, so the writer resizes it
     #: with the font. Reading it back is unaffected.
     rows_fill: bool = False
@@ -8037,6 +8039,18 @@ def _read_layer(
             patch("axes_0.legend", "frameon", frame_on)
             # A row box draws its rows inside the painted margin. With no box
             # there is no margin: the rows stay where the saved rectangle puts them.
+            row_margin = (
+                spacing.get("handlelength") == ROW_BOX_SAMPLE
+                and not {"handle_height", "row_padding"} & legends[-1].keys()
+                and not all("member" in item for item in legends[-1]["entries"])
+                and legends[-1].get("frame_outset")
+            )
+            # The margin follows the frame: the drawing applies it while a box
+            # is painted, so switching the box moves the rows as Origin does.
+            if row_margin and reader.native_framed_outset:
+                legends[-1]["framed_outset"] = row_margin
+                if layout is not None and "legend" in layout:
+                    layout["legend"] = replace(layout["legend"], framed_em=row_margin)
             if (
                 not frame_on
                 and reader.native_bare_keys

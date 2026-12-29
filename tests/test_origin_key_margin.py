@@ -221,7 +221,8 @@ def test_names_beside_mixed_column_keys_stand_on_the_same_line_of_the_font():
     ("name", "page"), [("LogLog.opju", "Graph2"), ("ColumnLine.opju", "Graph1")]
 )
 def test_a_saved_bare_key_is_reread_the_way_it_was_saved(name, page, current):
-    options = {} if current else dict(native_bare_keys=False, native_mixed_rows=False)
+    former = dict(native_bare_keys=False, native_mixed_rows=False, native_framed_outset=False)
+    options = {} if current else former
     result = originchart.import_page((FIXTURES / name).read_bytes(), ENGINE, page=page, **options)
     chart = next(part for part in result if isinstance(part, dict) and "model" in part)
     reread = originchart.import_page(

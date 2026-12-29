@@ -1103,6 +1103,37 @@ def _trim_row_key_frame(leg, margin):
     frame.set_bounds = trimmed
 
 
+def _follow_frame(leg, margin, framed, corner):
+    """A row box keeps ``margin`` inside its frame only while one is painted.
+
+    ``framed`` tells which state the saved position was read in, ``corner`` the
+    attached corner. Switching the box moves the rows as a fresh read places them.
+    """
+    find = leg._findoffset
+
+    def shift_of(renderer):
+        return renderer.points_to_pixels(margin * leg._fontsize) * (leg.get_frame_on() - framed)
+
+    def placed(width, height, xdescent, ydescent, renderer):
+        painted = leg.get_frame_on()
+        frame = leg.get_frame()
+        pad = margin if painted else 0
+        leg._tavotto_frame_outset = pad
+        frame.get_boxstyle().pad = pad
+        if corner and not isinstance(leg._loc, tuple):
+            leg.borderaxespad = pad
+            return find(width, height, xdescent, ydescent, renderer)
+        x, y = find(width, height, xdescent, ydescent, renderer)
+        shift = shift_of(renderer)
+        # The rows stand in from the top left corner a free position names.
+        return x + shift, y - shift
+
+    leg._findoffset = placed
+    leg._legend_box.set_offset(placed)
+    # A dragged point is shifted again, so the drag anchor has to leave it out.
+    leg._tavotto_free_shift = lambda renderer: (shift_of(renderer), -shift_of(renderer))
+
+
 def _layer_grid(ax, *, on_top=False, refinement="grid_below"):
     """Origin 默认把网格线画在数据下面，刻度仍压在数据上；图层开了“网格线画在
     数据之上”（热图的格线）时反过来，压住数据但仍在坐标轴线之下。
@@ -4080,6 +4111,8 @@ def _scaffold_legends(
         elif "frame_outset" in item:
             leg._tavotto_frame_outset = item["frame_outset"]
             leg.get_frame().get_boxstyle().pad = leg._tavotto_frame_outset
+        if margin := item.get("framed_outset"):
+            _follow_frame(leg, margin, "frame_outset" in item, corner)
         if padding := item.get("row_padding"):
             leg._tavotto_row_padding = padding
             # The colour key of a radial bubble plot reads its row spacing from

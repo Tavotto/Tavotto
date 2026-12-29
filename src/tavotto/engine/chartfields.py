@@ -290,6 +290,7 @@ LEGEND_KEYS = (
     "handle_height",
     "row_padding",
     "frame_outset",
+    "framed_outset",
     "follow_visibility",
     "frame_over_keys",
     "label_metrics",
