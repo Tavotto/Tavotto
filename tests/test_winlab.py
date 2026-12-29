@@ -3583,13 +3583,14 @@ def test_glance_page_first_stack_is_the_product_ui_font_stack():
         ("--font-sans-ko", "Apple SD Gothic Neo", "Malgun Gothic"),
     ],
 )
-def test_ui_font_stacks_put_segoe_between_apple_and_windows_cjk(token, apple_cjk, windows_cjk):
+def test_ui_font_stacks_put_segoe_right_after_apple_system(token, apple_cjk, windows_cjk):
     """Windows 上英文与数字走 Segoe UI（中日韩字体自带西文，排它们前面才轮得到），Mac 仍先命中苹果字体。"""
     css = (ROOT / "web" / "src" / "index.css").read_text(encoding="utf-8")
     stack = re.search(re.escape(token) + r":\s*([^;]*-apple-system[^;]*);", css).group(1)
     names = [n.strip().strip("'") for n in stack.split(",")]
-    order = [names.index(n) for n in ("-apple-system", apple_cjk, "Segoe UI", windows_cjk)]
-    assert order == sorted(order), names
+    # Chromium 把 BlinkMacSystemFont 当成 system-ui（中文 Windows 上就是雅黑），所以 Segoe UI 要排在它前面
+    assert names[:3] == ["-apple-system", "Segoe UI", "BlinkMacSystemFont"], names
+    assert names.index(apple_cjk) < names.index(windows_cjk), names
 
 
 def test_find_edge_only_looks_in_program_files(tmp_path):
