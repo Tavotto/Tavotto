@@ -977,3 +977,26 @@ def test_text_of_neighbouring_figures_keeps_two_millimetres():
     assert "crowding" in metrics(1.0)
     assert "crowding" not in metrics(2.5)
     assert "crowding" not in metrics(1.0, gap_mm=1.0)
+
+
+@pytest.mark.parametrize(
+    "labels,wide",
+    [(("a", "b", "c", "d"), False), (("a very long series name " * 3,), True)],
+)
+def test_outside_legends_go_above_the_plot(spawn, labels, wide):
+    body = f"""    fig, ax = plt.subplots(figsize=(4.2, 2.6), layout="constrained")
+    for i, name in enumerate({list(labels)!r}):
+        ax.plot([0, 1], [i, i + 1], label=name)
+    ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))"""
+    render = spawn(_script(body))
+    got = render([])
+    p = quicklayout.Panel("a", "a.pdf", [], [0, 0, *got["manifest"]["size_mm"]], render)
+    p.manifest, p.size_mm, p.svg_path = got["manifest"], got["manifest"]["size_mm"], got["svg_path"]
+    grid._legends_above(p)
+    by_gid = {e["gid"]: e["bbox"] for e in p.manifest["elements"]}
+    legend, plot = by_gid["axes_0.legend"], by_gid["axes_0"]
+    assert legend[1] + legend[3] <= plot[1] + 0.01
+    (fact,) = grid.measure(p.manifest)
+    assert "outside" not in fact.entry and ("above" in fact.entry) is wide
+    if not wide:
+        assert legend[2] <= plot[2] + 0.01

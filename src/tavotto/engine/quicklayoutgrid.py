@@ -42,6 +42,7 @@ MAX_REASK = 3
 SAME_LAYOUT = 0.03  # 图的位置大小都差不到这个比例 = 同一个版面
 #: 序号与同一行的字之间至少留这么多；相邻图的字与字之间至少留 `TEXT_APART_MM`
 LABEL_CLEAR_MM, TEXT_APART_MM = 0.5, 2.0
+ABOVE_SLACK_MM = 0.5  # 上方图例比绘图区宽出这么多以内不算宽
 TEXT_ROLES = frozenset({"ticklabel", "axis_label", "title", "text", "legend"})
 LABEL_AVOIDS = TEXT_ROLES | {"axes", "axes3d"}
 #: 图例超出绘图区两侧这么多（mm）才当「轴外图例」报
@@ -222,6 +223,57 @@ def split_reason(manifest: dict) -> str:
     return _split_reason(manifest, a, by_gid)
 
 
+def _legends_above(p: Panel) -> None:
+    """轴外右 / 左侧与上方的图例一律放到绘图区上方居中，列数取放得进绘图区宽的最大值（都放不进就排一列）。
+    轴内的、下方的、用户自己挪过的不动。"""
+    try:
+        a = quicklayoutfig.analyze(p.manifest or {})
+    except ValueError:
+        return
+    for m in a.mains:
+        gid = f"{m.gid}.legend"
+        el = quicklayout._legend_el(p.manifest, gid)  # noqa: SLF001
+        props = {f.get("prop") for f in (el or {}).get("editable") or []}
+        if not {"loc", "loc_anchor", "ncol"} <= props or any(
+            x.get("gid") == gid and x.get("prop") in quicklayout.POS_PROPS for x in p.base
+        ):
+            continue
+
+        def rect(gid=gid):
+            found = quicklayout._legend_el(p.manifest, gid)  # noqa: SLF001
+            return _rect(found, p.size_mm)
+
+        def plot(owner=m.gid):
+            return _rect(quicklayout._legend_el(p.manifest, owner), p.size_mm)  # noqa: SLF001
+
+        now, box = rect(), plot()
+        if now is None or box is None:
+            continue
+        middle = (now[0] + now[2]) / 2
+        level = now[1] < box[3] and now[3] > box[1]
+        beside = level and not box[0] <= middle <= box[2]
+        if not (beside or (now[1] + now[3]) / 2 < box[1]):
+            continue
+        over = quicklayout._above_title(p.manifest, gid)  # noqa: SLF001
+        anchor = [0.5, over if over is not None else quicklayout.LEGEND_OUTSIDE_ANCHOR[1]]
+        for columns in range(quicklayout._legend_entries(p.manifest, gid), 0, -1):  # noqa: SLF001
+            patches = quicklayout._with_pos(  # noqa: SLF001
+                p.patches,
+                gid,
+                [
+                    {"gid": gid, "prop": "loc", "value": "lower center"},
+                    {"gid": gid, "prop": "loc_anchor", "value": anchor},
+                ],
+            )
+            patches = quicklayout._upsert(patches, gid, "ncol", columns)  # noqa: SLF001
+            if patches != p.patches:
+                p.patches = patches
+                quicklayout._render(p, patches)  # noqa: SLF001
+            got, box = rect(), plot()
+            if got is None or box is None or got[2] - got[0] <= box[2] - box[0] + ABOVE_SLACK_MM:
+                break
+
+
 def _meets(a, b) -> bool:
     return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
 
@@ -294,6 +346,7 @@ def measure(
         gids = {m.gid, *m.twins}
         plot = list(m.plot)
         inks, legends = [plot], []
+        above = 0.0
         for e in elements:
             head, _, rest = e["gid"].partition(".")
             if not rest or head not in gids or e.get("role") not in quicklayoutfig.INK_ROLES:
@@ -311,6 +364,8 @@ def measure(
             elif level:
                 inks.append(r)
             else:  # 图例在上 / 下方：只占上下的地方，比绘图区宽出来的部分缩放后会重排
+                if (r[1] + r[3]) / 2 < plot[1] and r[2] - r[0] > plot[2] - plot[0] + ABOVE_SLACK_MM:
+                    above = max(above, r[2] - r[0])
                 x = _union(inks)
                 inks.append([max(r[0], x[0]), r[1], min(r[2], x[2]), r[3]])
         legends = beside
@@ -367,6 +422,8 @@ def measure(
         }
         if outside:
             entry["outside"] = outside
+        if above:
+            entry["above"] = {"w": round(above, 2)}
         entry |= _title_row(elements, gids, base[0], size, label_pt)
         out.append(PlotFacts(gid=m.gid, entry=entry, attached=spec))
     _rescue_weak(out, by_gid)
@@ -656,6 +713,8 @@ def list_candidates(
                 if len(kept) != len(p.patches):  # 补回边框会抹掉断口
                     p.patches = kept
                     quicklayout._render(p, kept)  # noqa: SLF001
+        if not reason:
+            _legends_above(p)
         prepared.append(
             Prepared(
                 key=p.key,
@@ -1003,6 +1062,10 @@ def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
             if now.entry.get("label_blocked") and entry.pop("label_inline", False):
                 entry["label_blocked"] = True
                 worse = True
+            above = now.entry.get("above")
+            if above and above["w"] > (entry.get("above") or {}).get("w", 0) + MARGIN_TOL_MM:
+                entry["above"] = above
+                worse = True
             outside = now.entry.get("outside")
             if outside and outside["w"] > (entry.get("outside") or {}).get("w", 0) + MARGIN_TOL_MM:
                 entry["outside"] = outside
@@ -1206,7 +1269,9 @@ def _draw(job, payload, candidate, renders, solver):
             p = panels[sent["ref"]]
             quicklayout._render(p, p.patches)  # noqa: SLF001
             quicklayout._fix_legends(p, grow=True)  # noqa: SLF001
-            if not pre.plots[0].gid:
+            if pre.plots[0].gid:
+                _legends_above(p)  # 绘图区定了宽，列数按它重排
+            else:
                 _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
         if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
             break  # 次数用尽时放不放得下由验收说了算（零点几毫米的漂移不算放不下）
