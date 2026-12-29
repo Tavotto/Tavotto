@@ -1390,6 +1390,8 @@ def _plan_origin_page(host, body, project):
             "native_waterfall_planes",
             "native_depth_plane",
             "native_polar_scale",
+            # A copy of an older panel is compared in the look that panel has.
+            "native_title_share",
             *drawing,
         )
     }

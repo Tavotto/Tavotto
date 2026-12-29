@@ -3889,7 +3889,8 @@ def _read_layer(
                         # A waterfall title is redrawn from its stored share of the
                         # layer width, not from the counts (see title_fraction).
                         if (
-                            len(style) >= 78
+                            reader.native_title_share
+                            and len(style) >= 78
                             and any(stored := struct.unpack_from("<2d", style, 62))
                             and _title_share(stored[0])
                         ):
