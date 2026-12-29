@@ -123,11 +123,12 @@ def test_package_devices_redirect_on_load_and_when_already_attached(tmp_path):
         [rlocate.find_rscript(), "--vanilla", "-e", command],
         check=True,
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=120,
-    ).stdout.strip()
+    ).stdout.split()
     if missing:
-        pytest.skip(f"未运行包设备测试，R 缺少或无法载入 {missing}")
+        pytest.skip(f"未运行包设备测试，R 缺少或无法载入 {'、'.join(missing)}")
     original = [tmp_path / name for name in ("ragg.png", "cairo.pdf", "direct.png", "plot.png")]
     for path in original:
         path.write_bytes(b"keep this file")

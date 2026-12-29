@@ -5,6 +5,7 @@ import json
 import struct
 import subprocess
 import tempfile
+from contextlib import contextmanager
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
@@ -36,6 +37,25 @@ def _drawn(path, figure=None):
         args = {} if figure is None else {"figure": figure}
         facts = chartdoc_r._run(path, Path(work), **args)
         return facts["page"], _marks(Path(work) / "source.svg")
+
+
+@contextmanager
+def _actual_drawing(path, selected=None):
+    """Record the actual page and SVG marks when R redraws during an edit or reopen."""
+    read = chartdoc_r._read
+    target = path.resolve()
+    drawing = {}
+
+    def observe(script, home, figure):
+        facts, svg = read(script, home, figure)
+        if script.resolve() == target and figure == selected:
+            drawing.update(page=facts["page"], marks=chartdoc_r.display(svg))
+        return facts, svg
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(chartdoc_r, "_read", observe)
+        yield drawing
+    assert drawing, "R did not redraw the requested figure"
 
 
 def _marks(path):
@@ -86,10 +106,11 @@ def _round_trip(source, copy, *, figure=None, edits=None, inches=(5, 4)):
     _ok(chartdoc.write_copy(edited, copy))
     assert source.read_bytes() == original
     assert original.removeprefix(codecs.BOM_UTF8) in copy.read_bytes()
-    page, redrawn = _drawn(copy, figure)
+    with _actual_drawing(copy, figure) as drawing:
+        _ok(chartdoc.open_source(copy, again, **args))
+    page, redrawn = drawing["page"], drawing["marks"]
     assert (page["width_pt"], page["height_pt"]) == pytest.approx(tuple(x * 72 for x in inches))
     assert not chartdoc_r._compare(redrawn, preview)
-    _ok(chartdoc.open_source(copy, again, **args))
     assert not chartdoc_r._compare(redrawn, _render(again))
     assert _colors(again) == _colors(edited)
     return preview
@@ -317,7 +338,7 @@ def test_pasted_evaluated_and_sourced_copies_keep_their_own_output(tmp_path):
     source, copy = tmp_path / "plot.R", tmp_path / "副本 脚本.R"
     source.write_text(_SCRIPT + 'ggsave("old.svg", p, width = 5, height = 4)\n', "utf-8")
     preview = _round_trip(source, copy)
-    outcomes = {}
+    checks = []
     for mode in ("console", "eval", "sys.source"):
         folder = tmp_path / mode
         folder.mkdir()
@@ -328,29 +349,36 @@ def test_pasted_evaluated_and_sourced_copies_keep_their_own_output(tmp_path):
         name = renamed.stem if mode == "sys.source" else copy.stem
         foreign = folder / f"{name}_figures"
         foreign.mkdir()
-        command = [rlocate.find_rscript(), "--vanilla"]
-        cwd, stdin = folder, None
-        if mode == "console":
-            command.append("-")
-            stdin = copy.read_bytes()
-        elif mode == "eval":
-            runner = folder / "caller.R"
-            runner.write_text("eval(parse(file = commandArgs(TRUE)[1L]))\n", "utf-8")
-            command.extend([str(runner), str(renamed)])
-        else:
-            command.extend(["-e", "sys.source(commandArgs(TRUE)[1L])", str(renamed)])
-            cwd = tmp_path
-        result = subprocess.run(command, cwd=cwd, input=stdin, capture_output=True, timeout=120)
         output = folder / f"{name}_figures2" / "old.svg"
-        outcomes[mode] = (
-            result.returncode == 0
-            and output.exists()
-            and not chartdoc_r._compare(_marks(output), preview)
-            and not (folder / "caller_figures").exists()
-        )
+        checks.append((original, foreign, output))
+
+    # A bare console still reads stdin. Run eval and sys.source consecutively
+    # from different directories in one real R session, with caller.R as --file.
+    command = [rlocate.find_rscript(), "--vanilla"]
+    console = subprocess.run(
+        [*command, "-"],
+        cwd=tmp_path / "console",
+        input=copy.read_bytes(),
+        capture_output=True,
+        timeout=120,
+    )
+    runner = tmp_path / "eval/caller.R"
+    runner.write_text(
+        'evaluated <- try(eval(parse(file = "moved.R")), silent = TRUE)\n'
+        'setwd("..")\n'
+        'sys.source("sys.source/moved.R")\n'
+        'stopifnot(!inherits(evaluated, "try-error"))\n',
+        encoding="utf-8",
+    )
+    paired = subprocess.run(
+        [*command, str(runner)], cwd=runner.parent, capture_output=True, timeout=120
+    )
+    for original, foreign, output in checks:
         assert original.read_bytes() == b"keep this file"
         assert not list(foreign.iterdir())
-    assert all(outcomes.values()), outcomes
+        assert not (original.parent / "caller_figures").exists()
+        assert output.exists() and not chartdoc_r._compare(_marks(output), preview)
+    assert console.returncode == paired.returncode == 0
     assert not (tmp_path / "old.svg").exists()
 
 

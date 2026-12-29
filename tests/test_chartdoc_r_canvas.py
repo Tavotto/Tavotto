@@ -12,7 +12,15 @@ from tests.test_chartdoc_r import (
     _renderer as _renderer,
     pytestmark as pytestmark,
 )
-from tests.test_chartdoc_r_scripts import _FILL, _SCRIPT, _checked, _drawn, _render, _standalone
+from tests.test_chartdoc_r_scripts import (
+    _FILL,
+    _SCRIPT,
+    _actual_drawing,
+    _checked,
+    _drawn,
+    _render,
+    _standalone,
+)
 
 
 @pytest.mark.parametrize("figure, inches", [(None, (5, 4)), (2, (6.25, 4.75))])
@@ -39,15 +47,17 @@ def test_replay_uses_the_document_canvas_even_when_ggsave_requests_a_new_size(
     _ok(chartdoc.open_source(source, opened, figure=figure))
     monkeypatch.setenv("PLOT_WIDTH", "8")
     monkeypatch.setenv("PLOT_HEIGHT", "6")
-    assert _drawn(source, figure)[0] == dict(width_pt=576, height_pt=432)
-    _checked(chartdoc.edit(opened, [_FILL], edited))
+    with _actual_drawing(source, figure) as original_drawing:
+        _checked(chartdoc.edit(opened, [_FILL], edited))
+    assert original_drawing["page"] == dict(width_pt=576, height_pt=432)
     _checked(chartdoc.reset(edited, _FILL["object"], reset))
     assert _render(reset) == _render(opened)
     _ok(chartdoc.write_copy(edited, copy))
-    page, marks = _drawn(copy, figure)
+    with _actual_drawing(copy, figure) as drawing:
+        _ok(chartdoc.open_source(copy, again, figure=figure))
+    page, marks = drawing["page"], drawing["marks"]
     assert page == dict(width_pt=inches[0] * 72, height_pt=inches[1] * 72)
     assert not chartdoc_r._compare(marks, _render(edited))
-    _ok(chartdoc.open_source(copy, again, figure=figure))
     assert not chartdoc_r._compare(marks, _render(again))
     assert _colors(again) == _colors(edited) != _colors(opened)
     assert json.loads(again.read_text("utf-8"))["source"].get("figure") == figure
