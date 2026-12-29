@@ -1225,14 +1225,25 @@ def field_key(v):
 
 
 def field_edges(centers):
-    """一条轴上各格的边界（`len + 1` 个：相邻两个位置的中点，两端各外推半格）；间距不规则时回 None。
-    格子会涂满到中点，所以只有间距看得出规则才能这样画：至少 3 个位置，且相邻两段间距相差不超过 1.5 倍
-    （均匀网格里整行整列没测，那一段至少是旁边的 2 倍；时间戳抖动、缓慢变化的对数间距仍算规则）。"""
+    """一条轴上各格的边界（`len + 1` 个）；间距看不出规则时回 None。格子会涂满到边界，所以只有两种间距这样画：
+
+    * 差不多均匀：至少 3 个位置，相邻两段间距相差不超过 1.5 倍，边界取中点、两端各外推半格
+      （均匀网格里整行整列没测，那一段至少是旁边的 2 倍；时间戳抖动仍算均匀）；
+    * 等比（1、2、4、8…，稀释系列）：至少 4 个正数，每一步的倍数都不小于 1.5、彼此相差不超过 1.3 倍（容得下 1、3、10 与 1、2、5、10
+      这类取整），边界取几何中点；缺一步，那一步的倍数就是旁边的平方。前面可以多一个 0（不加药），它的格子到第一个剂量的下边界为止。"""
     steps = [b - a for a, b in zip(centers, centers[1:])]
-    if len(steps) < 2 or any(max(p, q) > 1.5 * min(p, q) for p, q in zip(steps, steps[1:])):
+    if len(steps) >= 2 and all(max(p, q) <= 1.5 * min(p, q) for p, q in zip(steps, steps[1:])):
+        mids = [a + d / 2 for a, d in zip(centers, steps)]
+        return [centers[0] - steps[0] / 2, *mids, centers[-1] + steps[-1] / 2]
+    doses = centers[1:] if centers[0] == 0 else centers
+    if len(doses) < 4 or doses[0] <= 0:
         return None
-    mids = [a + d / 2 for a, d in zip(centers, steps)]
-    return [centers[0] - steps[0] / 2, *mids, centers[-1] + steps[-1] / 2]
+    folds = [b / a for a, b in zip(doses, doses[1:])]
+    if min(folds) < 1.5 or max(folds) > 1.3 * min(folds):
+        return None
+    mids = [a * math.sqrt(f) for a, f in zip(doses, folds)]
+    low = doses[0] / math.sqrt(folds[0])
+    return [*([-low] if centers[0] == 0 else []), low, *mids, doses[-1] * math.sqrt(folds[-1])]
 
 
 def field_grid(xs, ys, cs, gap_xs=(), gap_ys=()):

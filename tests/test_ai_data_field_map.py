@@ -674,6 +674,33 @@ def test_without_regular_spacing_there_is_no_grid():
     assert T.field_edges([1.2**i for i in range(12)]) is not None  # 对数间距
 
 
+def test_a_dilution_series_is_regular_spacing():
+    assert T.field_edges([1, 2, 4, 8]) == pytest.approx([2**p for p in (-0.5, 0.5, 1.5, 2.5, 3.5)])
+    zero = T.field_edges([0, 1, 2, 4, 8])  # 多一个不加药的 0
+    assert zero == pytest.approx([-(2**-0.5), *(2**p for p in (-0.5, 0.5, 1.5, 2.5, 3.5))])
+    for doses in ([0.1, 0.3, 1, 3, 10], [1, 2, 5, 10, 20], [0.78, 1.56, 3.13, 6.25, 12.5]):
+        for c in (doses, [0, *doses]):
+            edges = T.field_edges(c)
+            assert all(a < x < b for a, x, b in zip(edges, c, edges[1:])), (
+                c
+            )  # 每个剂量都在自己格子里
+    assert T.field_edges([1, 2, 8, 16, 32]) is None  # 缺了 4
+    assert T.field_edges([1, 4, 8, 16, 32]) is None  # 缺了 2
+    assert T.field_edges([0, 1, 2, 8, 16]) is None
+    assert T.field_edges([1, 2, 4]) is None  # 也可能是 1、2、3、4 缺了 3
+    assert T.field_edges([-8, -4, -2, -1]) is None
+
+
+def test_a_full_dose_matrix_is_still_a_grid_and_a_missing_dose_is_not():
+    doses = [0, 1, 2, 4, 8, 16]
+    rows = [(x, y, x + y) for y in doses for x in doses]
+    assert len(painted_cells(grid_of(rows))) == 36
+    blank = grid_of([(x, y, "" if x == 4 else c) for x, y, c in rows])  # 写了剂量、没有读数
+    cells = painted_cells(blank)
+    assert len(cells) == 30 and not any(a < 4 < b for a, b, _c, _d in cells)
+    assert grid_of([r for r in rows if r[0] != 4]) is None
+
+
 def test_a_position_measured_on_a_second_row_is_not_a_gap():
     g = grid_of([*ONE_BLANK, (2, 1, 5.0)])
     assert g is not None and g["z"][1][2] == 5.0
