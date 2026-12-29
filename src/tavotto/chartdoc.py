@@ -101,33 +101,21 @@ def new_document(kind, path, parts: dict) -> dict:
 
 
 @contextlib.contextmanager
-def _project():
-    """渲染子进程要一个项目目录来挑解释器；文档本身不带项目，借一个空的临时目录。"""
-    with tempfile.TemporaryDirectory() as folder:
-        yield Path(folder)
-
-
-_kept_folder: tempfile.TemporaryDirectory | None = None
-
-
-@contextlib.contextmanager
 def _drawing_project():
-    """可复用时一直用同一个空项目目录（目录是复用键的一部分），并启用本进程的画图复用。"""
-    global _kept_folder
-    if not chartjob.is_reusing():
-        with _project() as root:
+    """画图用的项目目录；可复用时启用本进程的画图复用。"""
+    with chartjob.project() as root:
+        if not chartjob.is_reusing():
             yield root
-        return
-    from .engine import chartprocess
+            return
+        from .engine import chartprocess
 
-    _kept_folder = _kept_folder or tempfile.TemporaryDirectory()
-    with chartprocess.reuse_drawings(chartjob.drawings):
-        yield Path(_kept_folder.name)
+        with chartprocess.reuse_drawings(chartjob.drawings):
+            yield root
 
 
 def engine_identity() -> dict:
     """建模型时要写进去的计算环境身份。"""
-    with _project() as root:
+    with chartjob.project() as root:
         return chartrender.engine_identity(root)
 
 
@@ -375,6 +363,7 @@ def open_source(source_path, doc_out) -> dict:
             with chartjob.reusing():
                 _checked(document)
         _save(document, doc_out)
+        chartjob.forget(str(Path(doc_out).resolve()))
         return {"notices": parts.get("notices", [])}
 
     return _answer(action)
@@ -499,18 +488,18 @@ def edit(doc_path, edits, doc_out) -> dict:
             notices = _off_page_notices(document, result)
             records = _plan(document)
         _save(document, doc_out)
-        status = _check_later(document, records, changed)
+        status = _check_later(doc_path, doc_out, document, records, changed)
         records = [r for r in records if (r["object"], r["prop"]) in changed]
         return {"records": records, "notices": notices, "copy": status}
 
     return {"records": [], "notices": [], **_answer(action)}
 
 
-def _check_later(document: dict, records: list[dict] | None = None, changed=None) -> dict:
-    """试写副本放到后台；同一来源只核最后一次。结论用 ``copy_status(seq)`` 取。"""
-    key = document["source"]["path"]
+def _check_later(doc_path, doc_out, document: dict, records=None, changed=None) -> dict:
+    """试写副本放到后台；同一份文档只核最后一次。结论用 ``copy_status(seq)`` 取。"""
+    ours_now, before = str(Path(doc_out).resolve()), str(Path(doc_path).resolve())
     if records == []:
-        return chartjob.submit(key)
+        return chartjob.submit(ours_now, came_from=before)
     document, planned = copy.deepcopy(document), copy.deepcopy(records)
 
     def check():
@@ -538,7 +527,7 @@ def _check_later(document: dict, records: list[dict] | None = None, changed=None
             records=ours,
         )
 
-    return chartjob.submit(key, check)
+    return chartjob.submit(ours_now, check, came_from=before)
 
 
 def copy_status(seq: int, wait: float = 0.0) -> dict:
@@ -619,7 +608,7 @@ def reset(doc_path, object_id, doc_out) -> dict:
         with chartjob.reusing():
             _checked(document)
         _save(document, doc_out)
-        return {"copy": _check_later(document)}
+        return {"copy": _check_later(doc_path, doc_out, document)}
 
     return _answer(action)
 
@@ -656,7 +645,7 @@ def set_data(doc_path, column, row, value, doc_out) -> dict:
         with chartjob.reusing():
             _checked(document)
         _save(document, doc_out)
-        return {"copy": _check_later(document)}
+        return {"copy": _check_later(doc_path, doc_out, document)}
 
     return _answer(action)
 
@@ -677,6 +666,7 @@ def set_bins(doc_path, series_id, step, doc_out) -> dict:
         spec.pop("cache", None)
         _checked(document)
         _save(document, doc_out)
+        return {"copy": _check_later(doc_path, doc_out, document)}
 
     return _answer(action)
 

@@ -4,6 +4,7 @@ import copy
 import functools
 import json
 import subprocess
+import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -1274,3 +1275,47 @@ def test_a_script_whose_inputs_are_not_clear_is_run_every_time(tmp_path, monkeyp
         chartdoc_r._facts(source)
         chartdoc_r._facts(source)
     assert len(runs) == 2
+
+
+def test_two_documents_of_one_script_are_checked_apart(tmp_path):
+    source = _script(tmp_path, _THREE)
+    seqs = []
+    for name in ("one", "two"):
+        _ok(chartdoc.open_source(source, tmp_path / f"{name}.json"))
+    for name in ("one", "two"):
+        path, edit = tmp_path / f"{name}.json", [_title(0, "fontsize", 20.0)]
+        seqs.append(_ok(chartdoc.edit(path, edit, path))["copy"]["seq"])
+    assert [chartdoc.copy_status(s, wait=120)["state"] for s in seqs] == ["ok", "ok"]
+
+
+@pytest.mark.parametrize("wrong", [False, True])
+def test_saving_while_the_check_is_pending_still_judges_before_writing(
+    tmp_path, monkeypatch, wrong
+):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
+    go, judged, real = threading.Event(), [], chartdoc._check_copy
+    behind = chartdoc._try_copy
+
+    def held(document, records):
+        go.wait(120)
+        behind(document, records)
+
+    def judge(document, adapter, copied, home):
+        judged.append(copied)
+        assert not (tmp_path / "copy.R").exists()  # nothing is in place before the judgement
+        real(document, adapter, copied, home)
+        if wrong:
+            raise chartdoc.ChartDocError("differs", "r_copy_differs", fields=[])
+
+    monkeypatch.setattr(chartdoc, "_try_copy", held)
+    monkeypatch.setattr(chartdoc, "_check_copy", judge)
+    edit = [_title(0, "fontsize", 20.0)]
+    edited = _ok(chartdoc.edit(tmp_path / "d.json", edit, tmp_path / "e.json"))
+    try:
+        assert chartdoc.copy_status(edited["copy"]["seq"])["state"] == "pending"
+        saved = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
+        assert len(judged) == 1
+        assert saved["ok"] != wrong and (tmp_path / "copy.R").exists() != wrong, saved
+    finally:
+        go.set()
+        chartdoc.copy_status(edited["copy"]["seq"], wait=120)

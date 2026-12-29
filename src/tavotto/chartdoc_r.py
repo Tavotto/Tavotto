@@ -1492,8 +1492,8 @@ def _notices(texts: list) -> list[dict]:
 def open_source(path: Path, engine: dict, home: str = "") -> dict:
     """The parts of a chart document for one script; refuses what does not match R."""
     _, found = draft(Path(path), home)
-    with tempfile.TemporaryDirectory() as tmp:
-        render = functools.partial(lambda folder, d: _render(folder, _parts(d, engine)), Path(tmp))
+    with chartjob.project() as folder:
+        render = functools.partial(lambda d: _render(folder, _parts(d, engine)))
         fitted = calibrate(found, render)
         wrong = verify(fitted, render(fitted))
     _need(not wrong, "r_picture_mismatch", differences=wrong)

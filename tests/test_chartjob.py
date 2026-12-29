@@ -68,3 +68,21 @@ def test_a_check_that_takes_too_long_ends_as_timed_out(monkeypatch):
 
 def test_an_unknown_number_is_said_to_be_unknown():
     assert chartjob.status(10**9)["state"] == "unknown"
+
+
+def test_another_documents_edit_leaves_this_answer_alone():
+    one = chartjob.submit("one", lambda: dict(state="ok"))
+    two = chartjob.submit("two", lambda: dict(state="ok"))
+    assert [chartjob.status(s["seq"], wait=30)["state"] for s in (one, two)] == ["ok", "ok"]
+
+
+def test_an_edit_into_another_file_replaces_the_answer_for_the_one_it_read():
+    first = chartjob.submit("f", lambda: dict(state="ok"))
+    chartjob.submit("g", came_from="f")
+    assert chartjob.status(first["seq"])["state"] == "superseded"
+
+
+def test_a_document_opened_over_drops_its_answer():
+    said = chartjob.submit("h")
+    chartjob.forget("h")
+    assert chartjob.status(said["seq"])["state"] == "superseded"

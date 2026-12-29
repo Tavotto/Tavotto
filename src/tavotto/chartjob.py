@@ -1,6 +1,6 @@
-"""图表文档的后台核对与画图复用：只管排队、作废和时限，不认识任何来源。
+"""图表文档的后台核对、画图进程与画图复用：不认识任何来源。
 
-同一张图只有最后一次提交算数：更早的立即作废，正在跑的在下一个步骤边界停下
+同一份文档只有最后一次提交算数：更早的立即作废，正在跑的在下一个步骤边界停下
 （``checkpoint``），不强杀进程。状态只在本进程里，重开进程后是 ``unknown``。
 """
 
@@ -12,6 +12,7 @@ import logging
 import os
 import queue
 import sys
+import tempfile
 import threading
 import time
 from pathlib import Path
@@ -20,6 +21,7 @@ _log = logging.getLogger(__name__)
 
 DEADLINE_S = 180.0  # 从提交起算；过了还没有结论就按超时报
 _KEPT_JOBS = 64
+IDLE_S = 300.0  # 这么久没人画图，画图进程就关掉；下次再起
 _KEPT_DRAWINGS = 32
 
 _local = threading.local()
@@ -92,17 +94,33 @@ def _queued(job: dict, check) -> None:
     _queue.put((job, check))
 
 
-def submit(key: str, check=None) -> dict:
-    """排一次核对；``check()`` 回 ``{state, code, …}``。``check=None`` 表示无可核、直接可以。"""
+def _stale(key: str) -> None:
+    """这份文档换了内容：它先前那次核对作废。调用方持锁。"""
+    if old := _jobs.get(_latest.pop(key, None)):
+        old["stop"].set()
+        old["result"] = _status(old["seq"], "superseded")  # 已出的结论也过期了
+        old["done"].set()
+
+
+def forget(document: str) -> None:
+    with _lock:
+        _stale(document)
+
+
+def submit(document: str, check=None, *, came_from: str = "") -> dict:
+    """排一次核对；``check()`` 回 ``{state, code, …}``。``check=None`` 表示无可核、直接可以。
+
+    ``document`` 是改后的文档，``came_from`` 是改之前读的那一份：两处先前的核对作废，
+    别的文档（哪怕来自同一个原脚本）互不影响。
+    """
     with _lock:
         seq = next(_count)
-        if old := _jobs.get(_latest.get(key)):
-            old["stop"].set()
-            old["result"] = _status(old["seq"], "superseded")  # 已出的结论也过期了
-            old["done"].set()
+        _stale(document)
+        if came_from:
+            _stale(came_from)
         job = dict(seq=seq, stop=threading.Event(), done=threading.Event(), result=None)
         job["since"] = time.monotonic()
-        _jobs[seq], _latest[key] = job, seq
+        _jobs[seq], _latest[document] = job, seq
         for stale in list(_jobs)[:-_KEPT_JOBS]:
             del _jobs[stale]
         if check is None:
@@ -124,6 +142,46 @@ def status(seq: int, wait: float = 0.0) -> dict:
             job["stop"].set()
             _settle(job, _status(seq, "failed", "chart_copy_check_timeout"))
         return dict(job["result"] or _status(seq, "pending"))
+
+
+# ---- 画图进程 ------------------------------------------------------------
+# 本进程所有画图用同一个空项目目录，于是只起一个画图进程（它只收有界的数据模型，不跑脚本）。
+# 进程退出或崩溃时它的协议管道到头，自己结束；意外退出后引擎池下一次取用时重起。
+
+_use = threading.Lock()
+_folder: tempfile.TemporaryDirectory | None = None
+_drawing = 0
+_idle_timer: threading.Timer | None = None
+
+
+def _close_if_idle() -> None:
+    from .engine import pool
+
+    with _use:  # 持锁到摘出池子为止：此刻不会有人拿到正要关的那个
+        if _drawing or _folder is None:
+            return
+        pool.shutdown_all(figures_dir=_folder.name)
+
+
+@contextlib.contextmanager
+def project():
+    """画图子进程要一个项目目录来挑解释器；文档本身不带项目，借本进程固定的一个空目录。"""
+    global _folder, _drawing, _idle_timer
+    with _use:
+        _folder = _folder or tempfile.TemporaryDirectory()
+        _drawing += 1
+        if _idle_timer is not None:
+            _idle_timer.cancel()
+            _idle_timer = None
+    try:
+        yield Path(_folder.name)
+    finally:
+        with _use:
+            _drawing -= 1
+            if not _drawing:
+                _idle_timer = threading.Timer(IDLE_S, _close_if_idle)
+                _idle_timer.daemon = True
+                _idle_timer.start()
 
 
 # ---- 画图复用 ------------------------------------------------------------
