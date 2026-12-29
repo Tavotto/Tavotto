@@ -200,6 +200,9 @@ def from_page(facts: dict, ref: dict, engine: dict) -> dict:
             svg = render(folder, parts(draft, engine))
             return page_of(svg, width, height, Path(temp) / "ours.pdf")
 
+        ref, crowded = fit.anchored(found, ref)
+        if crowded:
+            raise Refusal("matlab_picture_mismatch", differences=crowded)
         try:
             fitted = fit.calibrate(found, ref, draw)
             wrong = paint.compare(ref, draw(fitted), fit.turned_labels(fitted))

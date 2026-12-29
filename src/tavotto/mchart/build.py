@@ -50,7 +50,8 @@ def _opaque(value, what):
 def _sizes(ref: dict) -> dict:
     found: dict = {}
     for item in ref["texts"]:
-        found.setdefault(item["key"], round(item["size"], 4))
+        # 同样的字可能又作上下标出现：正文字号是大的那个
+        found[item["key"]] = max(found.get(item["key"], 0), round(item["size"], 4))
     return found
 
 
@@ -172,6 +173,12 @@ def build(facts: dict, ref: dict) -> dict:
         dict(code="chart_font_unavailable", params={"family": name})
         for name in fallback
         if cjk_substitute(name)  # 画布与导出都换成随包的同类字体
+    ]
+    # \circ、希腊字母与数学符号的来源字体没有随包，每款提示一次
+    notices += [
+        dict(code="chart_font_unavailable", params={"family": name})
+        for name in ref.get("substituted", [])
+        if not any(n["params"]["family"] == name for n in notices)
     ]
     if facts.get("custom_background"):
         notices.append(dict(code="matlab_background_white"))

@@ -14,7 +14,7 @@ import pytest
 
 from tavotto import chartbundle, chartdoc_matlab as cm, chartjob, chartrender
 from tavotto.engine import chartprofile
-from tavotto.mchart import Refusal, build, key, layers, paint
+from tavotto.mchart import Refusal, build, fit, key, layers, paint
 from test_chart_fallback_fonts import fonts_in
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "matlab_chart"
@@ -41,6 +41,8 @@ def test_opens_and_claims_every_primitive(name, engine):
         "own_background": [{"code": "matlab_background_white"}],
         "chinese": [{"code": "chart_font_unavailable", "params": {"family": "SimSun"}}],
     }.get(name, [])
+    if fonts := page.get("substituted"):  # 希腊字母与符号换了字体，另有用例核每款一次
+        expected = [dict(code="chart_font_unavailable", params={"family": font}) for font in fonts]
     assert opened["notices"] == expected
 
 
@@ -674,3 +676,62 @@ def test_text_without_formulas_is_drawn_byte_for_byte_the_same(engine):
             script_size=0.8, script_shift=0.5, legend_shift=dict(up=0.22, down=0.46)
         )
         assert cm.render(folder, opened) == plain
+
+
+@pytest.mark.parametrize("name", ["greek", "greek_ticks"])
+def test_greek_letters_are_redrawn_in_the_bundled_face_and_said_once_per_font(name, engine):
+    facts, page = _load(name)
+    opened = cm.from_page(facts, page, engine)
+    families = [
+        n["params"]["family"] for n in opened["notices"] if n["code"] == "chart_font_unavailable"
+    ]
+    assert families and len(families) == len(set(families))
+    assert set(families) == set(page["substituted"])
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        lambda title: title.update(text=title["text"].replace(r"\alpha", r"\beta")),
+        lambda title: title.update(fontsize=title["fontsize"] + 1),
+        lambda title: title.update(x=title["x"] + 1),
+    ],
+    ids=["letter", "size", "place"],
+)
+def test_a_wrong_greek_title_is_caught(wrong, engine, monkeypatch):
+    facts, page = _load("greek")
+    calibrate = fit.calibrate
+
+    def changed(found, ref, draw):
+        fitted = calibrate(found, ref, draw)
+        title = fitted["texts"][0]
+        wrong(title)
+        return fitted
+
+    monkeypatch.setattr(fit, "calibrate", changed)
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"
+
+
+def _words(text, left, widen):
+    box = [left, 10, left + 20, 20]
+    return dict(text=text, key=text, size=10, angle=0, origin=[left, 20], box=box, widen=widen)
+
+
+@pytest.mark.parametrize(
+    ("page", "code"),
+    [
+        (dict(page=[100, 50], texts=[_words("α", 75, 8)]), "text_outside"),
+        (dict(page=[100, 50], texts=[_words("α", 20, 30), _words("b", 61, 0)]), "text_overlap"),
+    ],
+)
+def test_a_wider_substitute_that_leaves_the_page_or_hits_text_is_reported(page, code):
+    found = dict(
+        axes=[dict(named_ticks={}, xlabel="", ylabel="")],
+        panel=dict(x0=0, y0=0, x1=100, y1=40),
+        legends=[],
+        texts=[],
+    )
+    _, issues = fit.anchored(found, page)
+    assert code in {issue["code"] for issue in issues}
