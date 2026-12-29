@@ -3072,6 +3072,9 @@ def _scaffold_fragment(
             ],
             axis_links=(model["axis_links"], axes) if "axis_links" in model else None,
             linked_scales=linked_scales,
+            frame_links=[
+                (axes[link["parent"]], axes[link["child"]]) for link in model.get("frame_links", ())
+            ],
             locked_ranges=[
                 (axes[lock["axes"]], lock["dimension"]) for lock in model.get("locked_ranges", ())
             ],

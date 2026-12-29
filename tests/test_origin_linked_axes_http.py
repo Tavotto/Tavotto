@@ -1285,3 +1285,77 @@ def test_a_logarithm_one_layer_cannot_draw_never_blanks_the_page(project, owner,
     reply = post_origin_copy(client, file, panel, chart=panel["chart"], patches=edits, render=hot)
     assert reply.status_code == 201, reply.json
     assert (owner, "xscale") in {(e["gid"], e["prop"]) for e in reply.json["not_saved"]}
+
+
+@pytest.mark.parametrize(
+    "name, page",
+    [("gpyramid", "Graph2"), ("DistBoxData", "Graph1"), ("StackedColMultiP", "Graph2")],
+)
+def test_a_layer_placed_inside_its_parent_moves_and_resizes_with_it(project, name, page):
+    """按父层百分比定位的子层：挪父层它跟着走，挪自己只动自己；存回重开一致。"""
+    client, _ = project
+    raw = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    file, panel = import_origin_page(client, f"{name}.opju&page={page}", raw)
+    chart = panel["chart"]
+    assert len(chart["model"]["frame_links"]) == 1
+
+    def boxes(edits):
+        hot = _render(client, chart, [*panel["overrides"], *edits], file=file)
+        return hot, [_values(_element(hot, gid))["position"] for gid in ("axes_0", "axes_1")]
+
+    _, before = boxes([])
+
+    def moved(box):
+        return [box[0] + 0.03, box[1] + 0.02, box[2] * 0.8, box[3] * 0.85]
+
+    edit = dict(gid="axes_0", prop="position", value=moved(before[0]))
+    hot, after = boxes([edit])
+    (px, py, pw, ph), (cx, cy, cw, ch) = before
+    across, up = after[0][2] / pw, after[0][3] / ph
+    assert after[1] == pytest.approx(
+        [after[0][0] + (cx - px) * across, after[0][1] + (cy - py) * up, cw * across, ch * up]
+    )
+    # 子层的框线与刻度跟着框走。
+    frame = _element(hot, "axes_1")["bbox"]
+    assert frame == pytest.approx(
+        [after[1][0], 1 - after[1][1] - after[1][3], after[1][2], after[1][3]], abs=0.002
+    )
+    reply = post_origin_copy(
+        client, file, panel, chart=chart, patches=[*panel["overrides"], edit], render=hot
+    )
+    assert reply.status_code == 201, reply.json
+    assert not reply.json.get("not_saved")
+    copy, saved = import_origin_page(
+        client, f"saved.opju&page={page}", read_origin_copy(reply.json)
+    )
+    again = _render(client, saved["chart"], saved["overrides"], file=copy)
+    for gid, box in zip(("axes_0", "axes_1"), after, strict=True):
+        assert _values(_element(again, gid))["position"] == pytest.approx(box, abs=0.001)
+
+    _, alone = boxes([dict(gid="axes_1", prop="position", value=moved(before[1]))])
+    assert alone[0] == before[0] and alone[1] == pytest.approx(moved(before[1]))
+    # 子层自己挪过后照它自己的位置。
+    _, both = boxes([dict(gid="axes_1", prop="position", value=moved(before[1])), edit])
+    assert both[1] == pytest.approx(moved(before[1]))
+
+
+def test_an_independently_placed_layer_stays_where_it_is(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/ViolinSplitConf.opju").read_bytes()
+    file, panel = import_origin_page(client, "violin.opju&page=Graph1", raw)
+    assert "frame_links" not in panel["chart"]["model"]
+    start = _render(client, panel["chart"], panel["overrides"], file=file)
+    box = _values(_element(start, "axes_0"))["position"]
+    edit = dict(gid="axes_0", prop="position", value=[box[0] + 0.03, *box[1:]])
+    hot = _render(client, panel["chart"], [*panel["overrides"], edit], file=file)
+    assert _values(_element(hot, "axes_1"))["position"] == pytest.approx(
+        _values(_element(start, "axes_1"))["position"]
+    )
+
+
+def test_a_page_whose_child_layer_keeps_page_placed_text_does_not_move_it(project):
+    """子层的标题按页面位置摆、跟不过去时，整页不带动。"""
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/BeAfBar.opju").read_bytes()
+    _, panel = import_origin_page(client, "beaf.opju&page=Graph1", raw)
+    assert "frame_links" not in panel["chart"]["model"]

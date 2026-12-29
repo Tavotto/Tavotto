@@ -4948,6 +4948,19 @@ def _spectra_cases(good, binding):
         model = base_model()
         model["locked_ranges"] = locks
         yield case("locked-ranges-" + name, model, verdict, binding)
+    frame = dict(parent="ax1", child="ax2")
+    for name, links, verdict in (
+        ("one", [frame], "ok"),
+        ("empty", [], "chart_model_invalid"),
+        ("missing-axis", [frame | {"child": "missing"}], "chart_model_invalid"),
+        ("self", [frame | {"child": "ax1"}], "chart_model_invalid"),
+        ("two-parents", [frame, frame], "chart_model_invalid"),
+        ("chained", [frame, dict(parent="ax2", child="ax1")], "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"].append({**model["axes"][0], "id": "ax2"})
+        model["frame_links"] = links
+        yield case("frame-links-" + name, model, verdict, binding)
     for name, span, verdict in (
         ("baseline", {"axis": "y", "baseline": 0}, "ok"),
         ("two-origins", {"axis": "y", "baseline": 1, "length": 2}, "chart_model_invalid"),

@@ -378,6 +378,31 @@ def _axis_links(raw, page, bounds, layers):
     return links, locked
 
 
+def _frame_links(raw, bounds, layers, series, texts):
+    """按父层百分比定位的图层（单位字节为 6）：父层挪动、缩放时它跟着走。
+
+    子层里有按页面位置摆的文字或固定色条时整页不带动：它们跟不过去，图形
+    单独走会和 Origin 对不上。
+    """
+    names = [item["prefix"] + item["axis"]["id"] for item in layers]
+    links = []
+    for index, (start, _) in enumerate(bounds[1:], start=1):
+        record = memoryview(raw)[start : opju.record_end(raw, start)]
+        layer = opju.sparse(record, 0, 173)
+        host = opju.uint16(layer, 171)
+        # 父层自己也跟着别的层时传递次序读不准，不带动。
+        if layer[103] == 6 and host == 1:
+            links.append(dict(parent=names[0], child=names[index]))
+    anchored = {"data_anchor", "bar_value", "series_end"}
+    for link in links:
+        prefix = layer_prefix(names.index(link["child"]) + 1)
+        if any(t["id"].startswith(prefix) and not anchored & set(t) for t in texts) or any(
+            "cbar_node" in s and s["axes"] == link["child"] for s in series
+        ):
+            return []
+    return links
+
+
 def layer_prefix(number):
     return f"layer{number}_"
 
@@ -809,6 +834,7 @@ def read_page(
         shared_x_ranges=[[ax["id"] for ax in axes]] if shared_x else None,
         axis_links=links_of_axes,
         locked_ranges=locked,
+        frame_links=_frame_links(raw, bounds, layers, series, texts) if not view else [],
     )
 
 

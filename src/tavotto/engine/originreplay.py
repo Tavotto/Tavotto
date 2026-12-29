@@ -32,6 +32,7 @@ DRAWING_KEYS = (
     "tick_label_arms",
     "axis_links",
     "locked_ranges",
+    "frame_links",
 )
 
 #: 名字在色条下方的图像图例：色条连同行框的高（em）。

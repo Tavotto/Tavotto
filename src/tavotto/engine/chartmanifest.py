@@ -1433,6 +1433,7 @@ def render_scaffold(
     translated_range=None,
     axis_links=None,
     locked_ranges=(),
+    frame_links=(),
     linked_scales: bool = True,
     hidden_data_artists=(),
     empty_bars=(),
@@ -1639,6 +1640,15 @@ def render_scaffold(
 
         range_edits = shared_x_edits(shared_x_ranges, edits)
         edits.extend(range_edits)
+    if frame_links:
+        from .chartregions import frame_link_edits
+
+        order = ordered_axes(fig)[0]
+        pairs = [(f"axes_{order.index(a)}", f"axes_{order.index(b)}") for a, b in frame_links]
+        frames = {f"axes_{n}": list(ax.get_position().bounds) for n, ax in enumerate(order)}
+        followed = frame_link_edits(pairs, frames, edits)
+        edits.extend(followed)
+        range_edits = [*range_edits, *followed]
     for _, bar, _ in binned_scales:
         if bar is not None and bar.ax in (independent_scale_edges or {}):
             runtime.overrides.colorbarmodel.keep_tick_sides_on_update(bar)

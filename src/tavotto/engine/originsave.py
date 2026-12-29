@@ -1612,8 +1612,17 @@ def _plan_origin_page(host, body, project):
                     for gid, _, props in replay_objects
                     if "position" in props
                 }
+                # 跟着父层走的子层框也要各自对齐，不能从对齐后的父层再推一遍。
+                followed = [
+                    edit
+                    for edit in hot.facts.get("range_view_edits", ())
+                    if edit["prop"] == "position"
+                ]
                 snapped = originwrite.snapped_to_native(
-                    fields, scaffold.get("gid_roles", {}), replayed, hot.overrides
+                    fields,
+                    scaffold.get("gid_roles", {}),
+                    replayed,
+                    [*hot.overrides, *followed],
                 )
                 if snapped and matches_preview(hot.chart, overrides=snapped):
                     failure = None

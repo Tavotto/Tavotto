@@ -3702,7 +3702,25 @@ def _validate_axis_links(model, axes_by_id):
         raise ChartModelError("chart_model_invalid", "chained axis links")
 
 
+def _validate_frame_links(model, axes_by_id):
+    links = model["frame_links"]
+    if not isinstance(links, list) or not links:
+        raise ChartModelError("chart_model_invalid", "invalid frame links")
+    parents, children = set(), set()
+    for link in links:
+        _keys(link, chartfields.FRAME_LINK_KEYS, "frame link")
+        parent, child = (_str(link.get(k), k) for k in ("parent", "child"))
+        if parent == child or child in children or not {parent, child} <= set(axes_by_id):
+            raise ChartModelError("chart_model_invalid", "invalid frame link")
+        parents.add(parent)
+        children.add(child)
+    if parents & children:
+        raise ChartModelError("chart_model_invalid", "chained frame links")
+
+
 def _validate_ranges(model, axes_by_id, text_ids):
+    if "frame_links" in model:
+        _validate_frame_links(model, axes_by_id)
     if "axis_links" in model:
         _validate_axis_links(model, axes_by_id)
     if "locked_ranges" in model:
