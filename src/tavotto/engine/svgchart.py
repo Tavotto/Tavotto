@@ -2338,9 +2338,13 @@ def _scaffold_fragment(
             skip_zero = sr["id"] in stacked or "signed_fill" in sr or variable_pitch
             skip_narrow = sr["id"] in stacked or "width_column" in sr or variable_pitch
             if skip_zero or skip_narrow:
+                # In barh the signed endpoint difference is the rectangle's width.
+                # Its height is the thickness supplied by the worksheet.
+                horizontal_widths = "width_column" in sr and sr.get("orientation") == "horizontal"
                 for bar in artists.patches:
                     if (skip_zero and bar.get_height() == 0) or (
-                        skip_narrow and bar.get_width() <= 0
+                        skip_narrow
+                        and (bar.get_height() if horizontal_widths else bar.get_width()) <= 0
                     ):
                         if native:
                             empty_bars.add(bar)

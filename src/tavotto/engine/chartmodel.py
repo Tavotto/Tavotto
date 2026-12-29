@@ -6255,7 +6255,12 @@ def _validate_bar_scale(sr, axis, columns, style):
         raise ChartModelError("chart_model_invalid", "column binding requires independent bars")
     required = [sr["x"]] if "orientation" in sr else [sr["x"], sr["y"]]
     if "width_column" in sr:
-        if "bar_width" in style or "bar_width_fraction" in style or axis["xscale"] != "linear":
+        if (
+            "grouped_intervals" in sr
+            or "bar_width" in style
+            or "bar_width_fraction" in style
+            or axis["xscale"] != "linear"
+        ):
             raise ChartModelError("chart_model_invalid", "conflicting column widths")
         required.append(sr["width_column"])
     if "fill_scale" in sr:

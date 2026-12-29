@@ -558,6 +558,7 @@ export interface ChartSeries {
   /** 非负误差列，逐行对齐；grid 为图像系列的矩阵 id。 */
   yerr?: string
   grid?: string
+  /** 逐柱厚度列。竖柱用 x 单位，横柱用 y 单位，非正值不画。 */
   width_column?: string
   /** 折线每点为一列样本的均值；marker_gap 为记号周围挖掉的半径（记号大小倍数）。 */
   sample_means?: { columns: string[]; marker_gap?: number }
@@ -2827,7 +2828,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (sr.kind !== 'bar' || 'indexed_stack' in sr) return invalid()
       const required = sr.orientation === 'horizontal' ? [sr.x] : [sr.x, sr.y]
       if ('width_column' in sr) {
-        if (axis.xscale !== 'linear' || (sr.style && typeof sr.style === 'object' &&
+        if ('grouped_intervals' in sr || axis.xscale !== 'linear' || (sr.style && typeof sr.style === 'object' &&
           ('bar_width' in sr.style || 'bar_width_fraction' in sr.style))) return invalid()
         required.push(sr.width_column)
       }

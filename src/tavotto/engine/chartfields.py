@@ -233,7 +233,8 @@ SERIES_KEYS = (
     "band_gradient",
     # indexed_stack：同组柱堆叠（负值向下）、异组并排，空高度不画。anchored_stack：以 (x,
     # anchor_y) 为中心的小堆叠柱，尺寸按坐标框分数。error_anchor：误差棒挂到同轴同 x、y 的记号系列
-    # 并随其编辑。width_column：逐柱宽（x 单位，<=0 不画）。fill_scale：按数据列给各柱分箱色。
+    # 并随其编辑。width_column：逐柱厚度（竖柱用 x 单位，横柱用 y 单位，<=0 不画）。
+    # fill_scale：按数据列给各柱分箱色。
     "indexed_stack",
     "anchored_stack",
     "bar_anchor",
@@ -1147,6 +1148,7 @@ HORIZONTAL_BAR_SERIES_KEYS = (
     "bar_gradient",
     "fill_scale",
     "baseline_column",
+    "width_column",
     "grouped_intervals",
 )
 # gap_fraction [0,1)：行向组中心收拢。colors / row_label_colors 按组首现顺序循环。group_column：y
@@ -1164,6 +1166,7 @@ FLOATING_BAR_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "orientation",
     "baseline_column",
+    "width_column",
     "bar_volume",
     "grouped_intervals",
 )

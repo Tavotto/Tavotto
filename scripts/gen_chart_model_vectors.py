@@ -1979,6 +1979,35 @@ def _ternary_cases(binding):
         yield case("column-metadata-" + name, model, verdict, binding)
 
 
+def _width_column_cases(binding):
+    for name, horizontal, floating in (
+        ("floating", False, True),
+        ("horizontal", True, False),
+        ("horizontal-floating", True, True),
+    ):
+        bars = base_model()
+        columns = bars["dataset"]["columns"]
+        columns.update(widths=[0.5, 1, 0.75], base=[1, -2, 0])
+        series = bars["series"][0]
+        series.update(kind="bar", style={}, width_column="widths")
+        if horizontal:
+            columns.update(x=[-2, 3, 1], y1=["A", "B", "C"])
+            bars["axes"][0].update(y_category_column="y1")
+            series["orientation"] = "horizontal"
+        if floating:
+            series["baseline_column"] = "base"
+        bars["data_digest"] = cm.digest_of(bars["dataset"])
+        yield case(f"{name}-bar-width-column", bars, "ok", binding)
+        invalid = copy.deepcopy(bars)
+        invalid["dataset"]["columns"]["widths"].pop()
+        invalid["data_digest"] = cm.digest_of(invalid["dataset"])
+        yield case(f"{name}-bar-short-width-column", invalid, "chart_data_invalid")
+        for field in ("bar_width", "bar_width_fraction"):
+            invalid = copy.deepcopy(bars)
+            invalid["series"][0]["style"][field] = 0.5
+            yield case(f"{name}-bar-width-column-with-{field}", invalid, "chart_model_invalid")
+
+
 def _worksheet_cases(binding):
     table_view = base_model()
     table_view["dataset"]["columns"]["observations"] = table_view["dataset"]["columns"]["y1"][1:]
@@ -2051,6 +2080,7 @@ def _worksheet_cases(binding):
         kind="bar", orientation="horizontal", bar_gradient=["#fff000", "#001122"]
     )
     yield case("horizontal-bar-y-categories", horizontal, "ok", binding)
+    yield from _width_column_cases(binding)
     for name, fields, expected in (
         ("single-colour", {"bar_gradient": ["#123456"]}, "chart_model_invalid"),
         ("non-numeric-lengths", {"x": "y1"}, "chart_data_invalid"),
@@ -2114,6 +2144,9 @@ def _worksheet_cases(binding):
     del caption["number_format"]
     caption["end_label_column"] = "y1"
     yield case("grouped-horizontal-intervals", intervals, "ok", labeled)
+    invalid = copy.deepcopy(intervals)
+    invalid["series"][0]["width_column"] = "x"
+    yield case("grouped-horizontal-intervals-width-column", invalid, "chart_model_invalid")
     dates = copy.deepcopy(intervals)
     dates["axes"][0].update(
         calendar_ticks=dict(
@@ -5268,6 +5301,9 @@ def _volume_cases(binding, bars):
     del interval["bar_plane"]
     interval.update(baseline_column="x", bar_volume={"y_column": "y1", "width_fraction": 0.4})
     volume["axes"][0]["depth_projection"]["camera"]["axis_edges"] = [["front", "back"]] * 3
+    invalid = copy.deepcopy(volume)
+    invalid["series"][0]["width_column"] = "x"
+    yield case("spatial-bar-width-column", invalid, "chart_model_invalid")
     for name, attrs, verdict in (
         ("four-columns", {}, "ok"),
         ("truncated-cone", {"shape": "partial_cone"}, "ok"),
