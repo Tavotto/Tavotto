@@ -278,10 +278,24 @@ def test_a_good_weight_table_loads_as_floats(tmp_path):
     assert shard.load_weights(p) == {"tests/test_a.py": 3.0, "tests/b/test_b.py": 0.5}
 
 
-def test_the_real_weight_table_loads_and_says_where_it_came_from():
-    table = shard.load_weights()
+@pytest.mark.parametrize(
+    ("platform", "name"),
+    [
+        ("darwin", "shard_weights_macos.json"),
+        ("linux", "shard_weights.json"),
+        ("win32", "shard_weights.json"),
+    ],
+)
+def test_only_macos_has_its_own_weight_table(platform, name):
+    assert shard.weights_path(platform).name == name
+
+
+@pytest.mark.parametrize("platform", ["darwin", "linux"])
+def test_the_real_weight_table_loads_and_says_where_it_came_from(platform):
+    path = shard.weights_path(platform)
+    table = shard.load_weights(path)
     assert len(table) >= 100, "真实权重表薄得可疑"
-    doc = json.loads(shard.WEIGHTS_PATH.read_text(encoding="utf-8"))
+    doc = json.loads(path.read_text(encoding="utf-8"))
     assert "durations_by_file.csv" in doc["source"] or "junit" in doc["source"]
     assert doc["measured"]
     assert shard.default_weight(table) > 0
@@ -521,7 +535,7 @@ def test_two_shards_partition_the_collection_and_write_manifests(tmp_path):
         assert m["files_total"] == 2 and m["files_selected"] == 1
         assert m["nodeids_selected"] == len(parts[-1])
         assert len(m["git_head"]) == 40 or m["git_head"] == "unknown"
-        assert m["weights_source"] == "tests/support/shard_weights.json"
+        assert m["weights_source"] == f"tests/support/{shard.weights_path().name}"
     assert parts[0] | parts[1] == full_ids
     assert not (parts[0] & parts[1])
     assert parts[0] and parts[1]
