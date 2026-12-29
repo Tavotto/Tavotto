@@ -315,6 +315,16 @@ def test_candidate_is_rendered_checked_cached_and_repeatable(worker, monkeypatch
         assert [x["key"] for x in result["labels"]] == ["a", "b"]
     finally:
         grid.close_job(job.id, "p")
+    # 关掉面板再开一次（新任务、缓存清空），同一份输入结果相同
+    job, out2 = _listed(worker, _side_by_side)
+    try:
+        assert out2["candidates"] == out["candidates"]
+        assert (
+            grid.preview(job, "g1", {"a": worker, "b": worker}, label_pt=8, solver=_side_by_side)
+            == first
+        )
+    finally:
+        grid.close_job(job.id, "p")
 
 
 def test_candidate_that_overlaps_is_not_handed_out(worker, monkeypatch):
