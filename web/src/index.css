@@ -295,14 +295,16 @@
   --text-xl: 15px;
   --text-xl--line-height: 20px;
 
+  /* Windows 上前五个都没有：英文与数字走 Segoe UI，中文逐字回退到微软雅黑。Segoe UI 必须排在雅黑之前（雅黑自带一套西文）、
+     又必须排在苹果字体之后（Mac 上另装了它也不改变界面） */
   --font-sans:
     -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue',
-    'Microsoft YaHei', system-ui, sans-serif;
+    'Segoe UI', 'Microsoft YaHei', system-ui, sans-serif;
   --font-mono: ui-monospace, 'SF Mono', 'JetBrains Mono', Menlo, Consolas, monospace;
   /* 画布内文字对象专用：与 UI 字体严格分离，模拟论文排版 */
   --font-doc: 'Times New Roman', 'Songti SC', 'Source Han Serif SC', serif;
-  /* 小缩略图的字（画布列表 / 版本列表，`glanceText` 读出来的 Unicode 上下标）：Windows 上界面栈落到微软雅黑，
-     它缺全部下标与一半上标，`Eₐ`、`Tₘₐₓ` 会逐字回退到衬线字体、与正文不搭（Windows Lab page-shot glance-fonts 实测）。
+  /* 小缩略图的字（画布列表 / 版本列表，`glanceText` 读出来的 Unicode 上下标）：微软雅黑
+     缺全部下标与一半上标，`Eₐ`、`Tₘₐₓ` 会逐字回退到衬线字体、与正文不搭（Windows Lab page-shot glance-fonts 实测）。
      Segoe UI 上下标齐全，排在最前；Mac 没有它，照旧走界面栈。中文仍回退到界面栈里的中文字体 */
   --font-glance: 'Segoe UI', var(--font-sans);
 
@@ -473,19 +475,20 @@
 /* 界面字体按 <html lang> 换 CJK 字形（九种新语言接入，附录 A §7.3）：默认栈把 PingFang SC / 微软雅黑排在前面，
    日文、繁中会被画成简体字形（「直」「骨」「写」写法不同），日本、台湾用户一眼就能看出来。
    只换界面字体 --font-sans；--font-doc 是画布里用户自己的文字，不跟界面语言走。
-   拉丁字母部分与默认栈相同（SF Pro Text 在前），英文、数字的观感不变。 */
+   拉丁字母部分与默认栈相同（Mac 上 SF Pro Text、Windows 上 Segoe UI 在前），英文、数字的观感不变。 */
 :root {
   --font-sans-ja:
-    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Yu Gothic UI',
-    'Meiryo', system-ui, sans-serif;
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Segoe UI',
+    'Yu Gothic UI', 'Meiryo', system-ui, sans-serif;
   --font-sans-ko:
-    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
-  --font-sans-tc:
-    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang TC', 'Helvetica Neue', 'Microsoft JhengHei UI',
-    'Microsoft JhengHei', system-ui, sans-serif;
-  --font-sans-sc:
-    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Microsoft YaHei', system-ui,
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Apple SD Gothic Neo', 'Segoe UI', 'Malgun Gothic', system-ui,
     sans-serif;
+  --font-sans-tc:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang TC', 'Helvetica Neue', 'Segoe UI',
+    'Microsoft JhengHei UI', 'Microsoft JhengHei', system-ui, sans-serif;
+  --font-sans-sc:
+    -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue', 'Segoe UI', 'Microsoft YaHei',
+    system-ui, sans-serif;
 }
 :root:lang(ja) {
   --font-sans: var(--font-sans-ja);

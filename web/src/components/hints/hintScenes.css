@@ -50,7 +50,7 @@
   stroke: #d9603b;
 }
 .hint-plot__tag {
-  font: 600 8px/1 system-ui, sans-serif;
+  font: 600 8px/1 var(--font-sans);
   fill: var(--color-paper-ink);
 }
 
@@ -134,7 +134,7 @@
   border-radius: 9px;
   background: var(--color-paper-ink);
   color: var(--color-paper);
-  font: 500 10px/18px system-ui, sans-serif;
+  font: 500 10px/18px var(--font-sans);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
   opacity: 0;
@@ -170,7 +170,7 @@
   border-radius: 6px;
   background: var(--color-surface);
   color: var(--color-ink);
-  font: 500 12px/1 system-ui, sans-serif;
+  font: 500 12px/1 var(--font-sans);
   box-shadow:
     0 0 0 1px var(--color-border-strong),
     0 2px 0 var(--color-border-strong);
@@ -341,7 +341,7 @@
   right: 0;
   top: 12px;
   text-align: center;
-  font: 600 11px/14px system-ui, sans-serif;
+  font: 600 11px/14px var(--font-sans);
   color: var(--color-paper-ink);
   white-space: pre;
 }
@@ -376,7 +376,7 @@
   box-shadow: 0 0 0 1.5px var(--color-accent);
   background: var(--color-surface);
   color: var(--color-ink);
-  font: 500 11px/1 system-ui, sans-serif;
+  font: 500 11px/1 var(--font-sans);
   white-space: pre;
 }
 .hint-caret {
@@ -507,7 +507,7 @@
   border-radius: 4px;
   box-shadow: 0 0 0 1px var(--color-border-strong);
   color: var(--color-ink-2);
-  font: 500 9px/1 system-ui, sans-serif;
+  font: 500 9px/1 var(--font-sans);
 }
 
 /* 一键排版分隔线：中点一颗竖条（悬停 / 拖动变蓝），与 `canvas/QuickLayoutGutters` 的握柄同一个形状 */

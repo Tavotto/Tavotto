@@ -62,18 +62,18 @@ export function AttachPreviewCard({
       title={view.name}
       style={{ '--tilt': `${tiltOf(index)}deg`, zIndex: raised ? 'var(--z-sticky)' : index } as CSSProperties}
       className={cn(
+        // 上传中只淡卡面，卡底（bg-surface）不淡：淡了会把压在下面的前一张透出来。
         // 相邻卡片微微遮挡（后一张压住前一张约 20% 卡宽）；悬停 / 聚焦的那张提到最上层，× 才够得着
-        'group/card relative block shrink-0 rotate-[var(--tilt)] rounded-md shadow-thumb',
+        'group/card relative block shrink-0 rotate-[var(--tilt)] rounded-md bg-surface shadow-thumb',
         index > 0 && (view.kind === 'image' ? '-ml-2.5' : '-ml-3.5'),
         fresh && 'animate-settle-in',
         'transition-[transform,box-shadow] duration-base ease-out motion-reduce:transition-none',
         'hover:-translate-y-0.5 hover:rotate-0 hover:shadow-lift focus-within:-translate-y-0.5 focus-within:rotate-0 focus-within:shadow-lift',
         'motion-reduce:hover:translate-y-0 motion-reduce:focus-within:translate-y-0',
-        uploading && 'opacity-60',
         pinned && 'ring-1 ring-border',
       )}
     >
-      <AttachFace view={view} />
+      <AttachFace view={view} className={uploading ? 'opacity-60' : undefined} />
       <button
         type="button"
         data-ai-attach-remove
