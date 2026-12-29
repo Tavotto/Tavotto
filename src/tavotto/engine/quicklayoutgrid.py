@@ -1375,6 +1375,89 @@ def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
     return out if worse else None
 
 
+# ---------------------------------------------------------------------------
+# 退回原排法的门槛（只给带 `grid` 的请求）
+# ---------------------------------------------------------------------------
+MIN_PLOT_MM = 18.0
+# 这些字和字不许相压（图例盒里的条目字不逐个比）
+_READ_ROLES = frozenset({"ticklabel", "axis_label", "title", "text", "legend"})
+
+
+def _pressed(manifest: dict, size) -> set[tuple[str, str]]:
+    """这张图里相压超过 `LABEL_CLEAR_MM` 的两处字。"""
+    texts = [
+        (e["gid"], r)
+        for e in manifest.get("elements") or []
+        if e.get("role") in _READ_ROLES
+        if (r := _rect(e, size)) is not None
+    ]
+    out = set()
+    for i, (a, u) in enumerate(texts):
+        for b, v in texts[i + 1 :]:
+            if max(u[0] - v[2], v[0] - u[2], u[1] - v[3], v[1] - u[3]) < -LABEL_CLEAR_MM:
+                out.add((a, b))
+    return out
+
+
+def remember_first(render, key: str, into: dict):
+    """包一层渲染函数，记下每张图第一次画出来的清单（= 排版前的样子）。"""
+
+    def wrapped(patches):
+        got = render(patches)
+        into.setdefault(key, got.get("manifest") or {})
+        return got
+
+    return wrapped
+
+
+def unreadable(panels: list[Panel], originals: dict[str, dict]) -> list[str]:
+    """排出来的版面看不了的图（字相压、字被裁、绘图区太矮）。回这些图的 key；空 = 可以给用户。
+    原图里本来就相压的那一对不算。"""
+    bad, boxes = [], []
+    for p in panels:
+        manifest = p.manifest or {}
+        if not manifest.get("elements"):
+            continue
+        w, h = (float(v) for v in manifest["size_mm"])
+        before = originals.get(p.key) or {}
+        had = _pressed(before, before["size_mm"]) if before.get("elements") else set()
+        texts = [
+            r
+            for e in manifest["elements"]
+            if e.get("role") in _READ_ROLES
+            if (r := _rect(e, [w, h])) is not None
+        ]
+        cut = any(
+            min(r[0], r[1], w - r[2], h - r[3]) < -LABEL_CLEAR_MM for r in texts
+        )  # 伸出画板 = 被裁
+        short = any(
+            e.get("role") == "axes"
+            and not e.get("is_colorbar")
+            and not e.get("inset_of")
+            and (r := _rect(e, [w, h])) is not None
+            # 细长条是色条一类，不按绘图区算
+            and r[3] - r[1] < MIN_PLOT_MM
+            and r[2] - r[0] < 8 * (r[3] - r[1])
+            for e in manifest["elements"]
+        )
+        if cut or short or _pressed(manifest, [w, h]) - had:
+            bad.append(p.key)
+        boxes.append(
+            (
+                p.key,
+                [
+                    [p.box[0] + r[0], p.box[1] + r[1], p.box[0] + r[2], p.box[1] + r[3]]
+                    for r in texts
+                ],
+            )
+        )
+    for i, (a, mine) in enumerate(boxes):
+        for b, other in boxes[i + 1 :]:
+            if any(_meets(u, v) for u in mine for v in other):
+                bad += [a, b]
+    return list(dict.fromkeys(bad))
+
+
 def _parts(p: Panel, roles: frozenset) -> list[list[float]]:
     """这张图里这几类图元在页面上的框。"""
     out = []
