@@ -13,6 +13,12 @@ from . import Refusal, key, need
 
 _LINE_STYLES = {(False, False): "--", (True, False): ":"}
 _MARKERS = {m: m for m in ("o", "s", "+", "x", "^", "v", "<", ">", "D", "*", "_", "|")}
+_MARKERS["hexagram"] = "*"
+# 六角星没有现成的记号名，按它实际的轮廓画（R2025a 实测是正六角星，外接圆直径 = 记号大小）
+_HEXAGRAM = [
+    [-1, -0.5], [-0.333333, -0.5], [0, -1], [0.333333, -0.5], [1, -0.5], [0.57735, 0],
+    [1, 0.5], [0.333333, 0.5], [0, 1], [-0.333333, 0.5], [-1, 0.5], [-0.57735, 0], [-1, -0.5],
+]  # fmt: skip
 # 三角是正三角形，重心在数据点上；菱形同样要给宽高：(宽, 高, 横移, 纵移)，单位为记号大小
 _TRIANGLES = {
     "^": (2 / 3**0.5, 1, 0, 1 / 6),
@@ -506,6 +512,12 @@ def _errorbar(mark, axis, columns, add) -> None:
 
 
 def _shape(spot) -> dict:
+    if spot["marker"] == "hexagram":
+        return dict(
+            marker_geometry=[
+                dict(shape="*", width=0.866025, height=1, offset_y=0, outline=[_HEXAGRAM])
+            ]
+        )
     if not (found := _TRIANGLES.get(spot["marker"])):
         return {}
     width, height, dx, dy = (round(v, 6) for v in found)

@@ -502,3 +502,31 @@ def test_a_chinese_run_in_the_wrong_face_is_not_claimed():
     want, got = _label(name="中文标题"), _label(name="中文标题")
     want["texts"][0]["cjk"], got["texts"][0]["cjk"] = "Noto Serif SC", "Noto Sans SC"
     assert {d["code"] for d in paint.compare(want, got)} == {"text_missing", "text_extra"}
+
+
+def _stars(drawn):
+    """页上红色填充的记号外框（宽, 高）。"""
+    return [
+        (round(box[2] - box[0], 1), round(box[3] - box[1], 1))
+        for f in drawn["fills"]
+        if tuple(f["color"][:3]) == (255, 0, 0) and (box := f["box"])
+    ]
+
+
+@pytest.mark.parametrize(
+    ("edits", "size"),
+    [
+        ({}, (10.4, 12.0)),  # 正六角星：宽是高的 0.866
+        ({"markersize": 24}, (20.8, 24.0)),
+        ({"marker": "s"}, (12.0, 12.0)),
+    ],
+)
+def test_a_hexagram_keeps_its_outline_through_editing(edits, size, engine, tmp_path):
+    facts, page = _load("hexagram")
+    opened = cm.from_page(facts, page, engine)
+    series = opened["chart"]["model"]["series"][0]
+    assert series["style"]["marker"] == "*" and series["marker_geometry"][0]["outline"]
+    gid = "axes_0.lines_0"
+    opened["overrides"] += [dict(gid=gid, prop=p, value=v) for p, v in edits.items()]
+    _, drawn = _drawn(opened, facts["size"], tmp_path)
+    assert set(_stars(drawn)) == {size}
