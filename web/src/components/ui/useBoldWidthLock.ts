@@ -1,9 +1,17 @@
 import { useCallback, useLayoutEffect, useRef, type RefObject } from 'react'
 
 /**
- * 「选中态加粗不挪邻居」的量宽钩子：布局前把元素临时加到 600 量一次宽度，写成自己的
- * `min-width`，之后 400 ↔ 600 切换时宽度不变（2026-09-15 打磨批次 A 用户拍板 600；二审 A4
+ * 「选中态加粗不挪邻居」的量宽钩子：布局前把元素临时设成 400 与 600 各量一次宽度，把**较大**的那个
+ * 写成自己的 `min-width`，之后 400 ↔ 600 切换时宽度不变（2026-09-15 打磨批次 A 用户拍板 600；二审 A4
  * 担心的正是 SF Pro 的 600 比 400 宽 2–3%，en-US 切页签时邻居挪 1.5px）。
+ *
+ * 不能只量 600：加粗不一定更宽。Windows 的 Segoe UI Semibold 配微软雅黑 Bold 里，「第1个」「11」这样的
+ * 名字加粗反而窄 1–2px，只锁 600 的话点一下页签它就缩一截（e2e/canvas-tabs-scroll.spec.ts）。
+ *
+ * 量的过程不许挪动外层的横滚位置：临时换字重、撤 `min-width` 会让内容短暂变窄，滚到头的条当场被
+ * 浏览器夹回一两像素、撑回来也不会自己滚回去（画布页签条滚到最右仍画着渐隐）。所以量完还原祖先的
+ * `scrollLeft`。过渡一并关掉：「减少动态效果」下全局给所有属性一个 0.01ms 的过渡，改字重后同一帧
+ * 量到的还是改之前的值。
  *
  * 不复制子元素——页签里有图标 / 计数 / 运行点，渲染两遍会让 textContent 类的判据翻倍。
  * 用内联 `font-weight` 而不是类名：调用方可能是任何元素（右栏 `Tab` 的 button、画布页签的
@@ -13,12 +21,22 @@ export function useBoldWidthLock(ref: RefObject<HTMLElement | null>, enabled = t
   useLayoutEffect(() => {
     const el = ref.current
     if (!el || !enabled) return
-    const prev = el.style.fontWeight
+    const scrolled: [HTMLElement, number][] = []
+    for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollLeft) scrolled.push([p, p.scrollLeft])
+    const { fontWeight, transition } = el.style
+    el.style.transition = 'none'
     el.style.minWidth = ''
-    el.style.fontWeight = '600'
-    const w = el.getBoundingClientRect().width
-    el.style.fontWeight = prev
+    let w = 0
+    for (const weight of ['400', '600']) {
+      el.style.fontWeight = weight
+      w = Math.max(w, el.getBoundingClientRect().width)
+    }
+    el.style.fontWeight = fontWeight
     if (w > 0) el.style.minWidth = `${Math.ceil(w)}px`
+    // 恢复过渡之前先让还原后的字重生效，否则上面那个 0.01ms 的过渡又把 600 留给下一个量宽的人
+    el.getBoundingClientRect()
+    el.style.transition = transition
+    for (const [p, left] of scrolled) if (p.scrollLeft !== left) p.scrollLeft = left
   })
 }
 

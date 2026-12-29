@@ -122,6 +122,7 @@ from .engine import (
     diagnostics as engine_diagnostics,
     diagnostics_frontend as engine_diagnostics_frontend,
     diagreport as engine_diagreport,
+    diagrrun as engine_diagrrun,
     diagsend as engine_diagsend,
     discover as engine_discover,
     doclock as engine_doclock,
@@ -176,6 +177,7 @@ from .engine import (
     managedenv as engine_managedenv,
     mathtypeset as engine_mathtypeset,
     mechanism as engine_mechanism,
+    missingdata as engine_missingdata,
     msixmigrate as engine_msixmigrate,
     nativeedit as engine_nativeedit,
     nativeggplot as engine_nativeggplot,
@@ -8630,6 +8632,7 @@ def _verify_r_source_render(
         vectors=archive is not None,
         check_cancelled=check_cancelled,
         include_data_fingerprint=include_data_fingerprint,
+        provided=worker.provided_inputs,
     )
     if check_cancelled is not None:
         check_cancelled()
@@ -8661,6 +8664,7 @@ def _verified_windows_r_source(
         fonts=reference["fonts"],
         check_cancelled=check_cancelled,
         include_data_fingerprint=include_data_fingerprint,
+        provided=worker.provided_inputs,
     )
     if check_cancelled is not None:
         check_cancelled()
@@ -9285,9 +9289,8 @@ def api_text_outline():
     return jsonify({"ok": True, "results": results})
 
 
-def _prepare_source_fonts() -> None:
-    """让「画布文字用原图字体」（ADR 0164）找得到原图那张脸：把项目解释器 / 内置 runtime 的 matplotlib
-    字体目录登记为定位线索。**只算路径、不起进程、不改任何东西**；线索只影响「去哪找」，认脸仍只按 sha256。"""
+def _matplotlib_font_dirs() -> list[Path]:
+    """可能画图的那几个解释器的 matplotlib 字体目录：项目解释器、内置 runtime、本进程。只算路径。"""
     from .rendercore import userfonts
 
     pythons: list[str] = []
@@ -9305,7 +9308,15 @@ def _prepare_source_fonts() -> None:
     dirs: list[Path] = []
     for py in pythons:
         dirs += userfonts.matplotlib_font_dirs(py)
-    dirs += userfonts.matplotlib_font_dirs(None)
+    return dirs + userfonts.matplotlib_font_dirs(None)
+
+
+def _prepare_source_fonts() -> None:
+    """让「画布文字用原图字体」（ADR 0164）找得到原图那张脸：把项目解释器 / 内置 runtime 的 matplotlib
+    字体目录登记为定位线索。**只算路径、不起进程、不改任何东西**；线索只影响「去哪找」，认脸仍只按 sha256。"""
+    from .rendercore import userfonts
+
+    dirs = _matplotlib_font_dirs()
     # 英文留在内置字体、中文选本机字体时，`source_font` 的正文脸点名的是批准字体（ADR 0169）
     dirs.append(userfonts.approved_font_dir())
     userfonts.default_locator().add_hint_dirs(dirs)
@@ -9357,6 +9368,67 @@ def api_source_fonts_catalog():
 
     _prepare_source_fonts()
     return jsonify({"ok": True, **fontcatalog.default_catalog().snapshot()})
+
+
+#: 图表预览 SVG 按名字点到的 matplotlib 自带字体（前端对照表 `lib/sourceFontCache.FIGURE_FONTS`）
+FIGURE_FONT_FILES = frozenset(
+    {
+        "DejaVuSans.ttf",
+        "DejaVuSans-Bold.ttf",
+        "DejaVuSans-Oblique.ttf",
+        "DejaVuSans-BoldOblique.ttf",
+        "DejaVuSansDisplay.ttf",
+        "DejaVuSansMono.ttf",
+        "DejaVuSansMono-Bold.ttf",
+        "DejaVuSansMono-Oblique.ttf",
+        "DejaVuSansMono-BoldOblique.ttf",
+        "DejaVuSerif.ttf",
+        "DejaVuSerif-Bold.ttf",
+        "DejaVuSerif-Italic.ttf",
+        "DejaVuSerif-BoldItalic.ttf",
+        "DejaVuSerifDisplay.ttf",
+        "STIXGeneral.ttf",
+        "STIXGeneralBol.ttf",
+        "STIXGeneralItalic.ttf",
+        "STIXGeneralBolIta.ttf",
+        "STIXNonUni.ttf",
+        "STIXNonUniBol.ttf",
+        "STIXNonUniIta.ttf",
+        "STIXNonUniBolIta.ttf",
+        "STIXSizOneSymReg.ttf",
+        "STIXSizOneSymBol.ttf",
+        "STIXSizTwoSymReg.ttf",
+        "STIXSizTwoSymBol.ttf",
+        "STIXSizThreeSymReg.ttf",
+        "STIXSizThreeSymBol.ttf",
+        "STIXSizFourSymReg.ttf",
+        "STIXSizFourSymBol.ttf",
+        "STIXSizFiveSymReg.ttf",
+        "cmb10.ttf",
+        "cmex10.ttf",
+        "cmmi10.ttf",
+        "cmr10.ttf",
+        "cmss10.ttf",
+        "cmsy10.ttf",
+        "cmti10.ttf",
+        "cmtt10.ttf",
+    }
+)
+
+
+@app.get("/api/source-fonts/matplotlib/<name>")
+def api_source_fonts_figure(name: str):
+    """图表预览用的 matplotlib 自带字体，按闭集里的文件名取；画布与导出的轮廓就是照这几张脸画的。"""
+    if name not in FIGURE_FONT_FILES:
+        return jsonify({"ok": False, "error": "unknown_font"}), 404
+    path = next((d / name for d in _matplotlib_font_dirs() if (d / name).is_file()), None)
+    if path is None:
+        return jsonify({"ok": False, "error": "unknown_font"}), 404
+    resp = Response(path.read_bytes(), mimetype="font/ttf")
+    resp.headers["Cache-Control"] = (
+        "private, max-age=86400"  # 按文件名取，升级 matplotlib 后要能换新
+    )
+    return resp
 
 
 @app.get("/api/source-fonts/<sha256>/<int:face>")
@@ -11453,6 +11525,11 @@ def _build_diagnostics_bundle(
         fix_journey=engine_prepsession.SESSIONS.fix_journeys(pid) if pid else None,
         fix_sessions=engine_fixsession.SESSIONS.diagnostics_for(pid) if pid else None,
         fix_memory=_fix_memory_entries(),
+        r_failures=engine_diagrrun.failures(
+            engine_nativesession.REGISTRY.list(str(ctx.path.resolve()))
+        )
+        if ctx is not None
+        else None,
         data_figure=engine_datafigfeedback.attempts_for(str(ctx.path.resolve()))
         if ctx is not None
         else None,
@@ -14827,6 +14904,7 @@ def api_native_ggplot2_start():
         "script",
         "object",
         "frame_pt",
+        "frame_auto",
         "rscript",
         "library",
     }:
@@ -14842,7 +14920,10 @@ def api_native_ggplot2_start():
         return _native_error(exc)
     try:
         target = nativeggplot.GgplotTarget(
-            body.get("object"), tuple(body.get("frame_pt") or ()), body.get("library")
+            body.get("object"),
+            tuple(body.get("frame_pt") or ()),
+            body.get("library"),
+            body.get("frame_auto", False),
         )
         spec = engine_execspec.desktop_native_spec(
             script, interpreter=interpreter, cwd=os.fspath(Path(script).parent), project_root=root
@@ -14896,8 +14977,10 @@ def api_native_ggplot2_runtime():
     """对话框预填：修复 AI 为这个脚本记住的 Rscript / 包库（用户在卡上确认过）。
 
     只预填、不在启动时替用户补：用户清空了就用 R 默认。记住的路径已经失效（R 升级换了目录、包库被删）就不给，
-    免得把一个起不来的 R 预填回去。本机自己的页面，路径原样给（要再交回启动端点）。"""
-    from .engine import nativeggplot, rruntime
+    免得把一个起不来的 R 预填回去。本机自己的页面，路径原样给（要再交回启动端点）。
+
+    `sizes` = 脚本自己写的图幅（`ggsave(width, height)` 等，只读源码）：宽高的初值用它，读不出才用单栏宽。"""
+    from .engine import foreignoutputs, nativeggplot, rruntime
 
     if not _desktop_initiated() or not _page_authenticated():
         return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_DESKTOP_REQUIRED))
@@ -14918,7 +15001,14 @@ def api_native_ggplot2_runtime():
             nativeggplot.check_library(library)
     except ValueError:
         library = None
-    return jsonify({"ok": True, "rscript": rscript, "library": library or None})
+    return jsonify(
+        {
+            "ok": True,
+            "rscript": rscript,
+            "library": library or None,
+            "sizes": foreignoutputs.r_figure_sizes_of(Path(script)),
+        }
+    )
 
 
 @app.post("/api/native/ggplot2/install")
@@ -15310,6 +15400,15 @@ def _register_native_capture(figures_dir, script: str, stems) -> None:
         raise
 
 
+@contextlib.contextmanager
+def _landing_provided_data(root, worker):
+    """这次用的是用户指认过的数据：位置改了、或文件换了一份，按旧数据画的图就不落地。整个块持项目锁。"""
+    with engine_inputremap.project_mutex(root):
+        if not engine_missingdata.still_bound(root, worker.provided_inputs):
+            raise engine_inputremap.RemapChanged("The data behind this figure has changed.")
+        yield
+
+
 def _build_native_session(session, *, register_ggplot=False):
     try:
         resp = session.ensure_built()
@@ -15333,16 +15432,26 @@ def _build_native_session(session, *, register_ggplot=False):
         if register_ggplot:
             try:
                 ctx = current_ctx()
-                _register_native_capture(ctx.path, session.target_display, session.stems)
+                with _landing_provided_data(ctx.path, session):
+                    _register_native_capture(ctx.path, session.target_display, session.stems)
                 refresh_project(ctx, reason="probe", allow_static_merge=False)
-            except (OSError, ValueError, engine_refresh.RefreshError):
+            except (
+                OSError,
+                ValueError,
+                engine_refresh.RefreshError,
+                engine_inputremap.RemapChanged,
+            ):
                 if session.owned is None:
                     session.shutdown()
                 else:
                     session.cancel_owned()
                 raise
         _svg_native_execution_update(session)
-        _materialize_native(session)
+        try:
+            _materialize_native(session)
+        except engine_inputremap.RemapChanged:
+            session.cancel_owned()  # 只有桌面起的 R 会话带着指认过的数据
+            raise
     out = {
         "ok": True,
         "session": session.public_state(),
@@ -15501,13 +15610,14 @@ def _materialize_native(session, skip=()) -> None:
         if not stem or stem in skip:
             continue
         _capture_svg_snapshot(session, desc)
-        engine_runtimeasset.materialize(
-            root,
-            desc,
-            session.svg_path(stem),
-            patch_hash=_variant_hash([]),
-            fresh_execution=True,
-        )
+        with _landing_provided_data(root, session):
+            engine_runtimeasset.materialize(
+                root,
+                desc,
+                session.svg_path(stem),
+                patch_hash=_variant_hash([]),
+                fresh_execution=True,
+            )
 
 
 def _materialize_runtime(
@@ -17140,15 +17250,12 @@ def api_pro_quick_layout_plan():
                 retired = _retire_hot_worker(st["worker"]) or retired
         return retired
 
-    used = engine_quicklayout.used_letters(
-        [list(p.box) for p in panels],
-        fixed,
-        [
-            {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
-            for t in body.get("page_labels") or []
-            if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
-        ],
-    )
+    page_labels = [
+        {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
+        for t in body.get("page_labels") or []
+        if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
+    ]
+    used = engine_quicklayout.used_letters([list(p.box) for p in panels], fixed, page_labels)
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
     _pro_note(  # 匿名统计：实际排几张图、走哪条路（native / 重复摆放的只是固定盒子）
         feature="quick_layout_figure" if len(panels) == 1 else "quick_layout_multi",
@@ -17190,6 +17297,7 @@ def api_pro_quick_layout_plan():
                 bind=(lambda: bound_project(ql_ctx)) if ql_ctx is not None else None,
                 intent=body.get("intent") if isinstance(body.get("intent"), dict) else None,
                 taken=used,
+                page_labels=page_labels,
             )
         for st in states:
             _require_route_unchanged(st["id"])
@@ -24333,7 +24441,11 @@ def api_script_style_commit():
         observed_execution = ctx.svg_executions.get(execution_owner)
 
         def publish_layout():
-            panel["figureSnapshot"] = _r_style_archive(ctx, worker, item["source"], replay)
+            try:
+                with _landing_provided_data(ctx.path, worker):
+                    panel["figureSnapshot"] = _r_style_archive(ctx, worker, item["source"], replay)
+            except engine_inputremap.RemapChanged as exc:
+                raise engine_scriptstyle.Conflict(str(exc)) from exc
             panel["overrides"] = replay.source.residual
             return engine_atomicio.dumps_json(layout.doc, indent=1)
 

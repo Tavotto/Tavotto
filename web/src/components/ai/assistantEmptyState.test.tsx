@@ -134,6 +134,19 @@ describe('还没发过任务时的信息布局', () => {
     expect(q<HTMLTextAreaElement>('[data-ai-input]')!.value).toBe(ai('chip.unifyFont'))
   })
 
+  it('没有可用的 AI 时只淡输入框里的内容，玻璃底不淡：上下文带压在它后面的那一截不许透出来', async () => {
+    const content = () => [q('[data-ai-input]')!, ...Array.from(q('[data-ai-composer]')!.children).filter((n) => n.tagName === 'DIV')]
+    await mount({ withPanel: true })
+    expect(content()).toHaveLength(3)
+    for (const n of content()) expect(n.classList.contains('opacity-40')).toBe(false)
+    await act(async () => useAiStore.setState({ caps: capsOf([]) }))
+    expect(q('[data-ai-context]'), '上下文带还在').toBeTruthy()
+    for (let n: Element | null = q('[data-ai-composer]'); n && n !== host; n = n.parentElement) {
+      expect(n.classList.contains('opacity-40')).toBe(false)
+    }
+    for (const n of content()) expect(n.classList.contains('opacity-40')).toBe(true)
+  })
+
   it('空态时输入框上方不再重复摆同一组起手式（它们在正中）', async () => {
     await mount({ withPanel: true })
     expect(q('[data-ai-chips]')).toBeNull()

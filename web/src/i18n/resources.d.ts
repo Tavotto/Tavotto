@@ -4631,7 +4631,7 @@ export default interface Resources {
             "detail_prepare_log": "与 AI 的对话和整理脚本（你勾选了）",
             "detail_render_env": "渲染环境（Python、matplotlib、已装包、字体）",
             "detail_requests": "最近的后端请求记录（只有方法、路由、状态码、耗时、错误码）",
-            "detail_runs": "最近的渲染、导出、脚本试运行记录，以及 AI 修复的经过",
+            "detail_runs": "最近的渲染、导出、脚本试运行记录，R 脚本运行失败的报错，以及 AI 修复的经过",
             "detail_shell": "桌面壳与安装信息（版本、系统、架构、更新结果）",
             "detail_source": "脚本源码与依赖声明文件（你勾选了）",
             "detail_state": "会话状态文件（含损坏副本清单）",

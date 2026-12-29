@@ -58,8 +58,8 @@ order: 140
   再由 `scripts/ci/beta_release.py publish` 更新固定预发布 `desktop-beta`。顺序不能换：带版本号的包先上，`latest.json` 最后换，然后删旧包；
   不比线上新的版本不发；一律 `--latest=false`。更新包名必须带版本（`UPDATER_STEM`），否则新包一上传，旧清单指着的包就变了。
   看护 `tests/test_beta_release.py`。
-  **差异包（ADR 0258 第四期，默认不做）**：派发时勾 `delta` 才走，正式版勾了当场失败。它同时打开壳里的编译时开关，所以勾不勾
-  由维护者每次决定。小安装程序由 `scripts/ci/release_deltas.py swap-installer` 编译，必须在签名会话清理之前签好；差异包由同一脚本的
+  **差异包（ADR 0258）**：正式版恒做，测试版派发时勾 `delta` 才做。它同时打开壳里的编译时开关。正式版只对 1.1.1 之后的旧版生成
+  （`release_deltas.STABLE_AFTER`），清单的 `deltas` 由 `make_updater_manifest.collect_deltas` 核过签名才写。小安装程序由 `scripts/ci/release_deltas.py swap-installer` 编译，必须在签名会话清理之前签好；差异包由同一脚本的
   `build` 在更新包签完之后生成。取不到旧包只记 warning，那一版用户走整包；生成了却还原不一致必须红。差异包属于**新**的那一版，
   随它一起清理。看护 `tests/test_release_deltas.py`。
   `desktop-tauri.yml` 里产物路径一律用 `APP_NAME`（`brand.display_name(channel)`）、安装包文件名用 `FILE_STEM`，每一处

@@ -9,7 +9,7 @@ import os
 import tempfile
 import xml.etree.ElementTree as ET
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 from . import execspec, executionfact, figcapture, projectenv, rlocate, runcodes
@@ -182,8 +182,12 @@ class GgplotTarget:
     object_name: str
     frame_pt: tuple[float, float]
     library: str | None = None
+    #: 用户没手填宽高：脚本运行时自己把图存成多大就按多大画，`frame_pt` 只在它没存过图时用
+    frame_auto: bool = False
 
     def __post_init__(self):
+        if type(self.frame_auto) is not bool:
+            raise ValueError("frame_auto must be true or false.")
         if (
             not isinstance(self.object_name, str)
             or not self.object_name.strip()
@@ -196,6 +200,15 @@ class GgplotTarget:
         ):
             raise ValueError("The SVG frame needs two positive dimensions in points.")
         check_library(self.library)
+
+    def captured_as(self, frame_pt) -> "GgplotTarget":
+        """R 报回实际画的图幅：之后的写回重放照它画，不再另猜。没开自动、报得不对都原样不变。"""
+        if not self.frame_auto or not isinstance(frame_pt, list):
+            return self
+        try:
+            return replace(self, frame_pt=tuple(frame_pt), frame_auto=False)
+        except ValueError:
+            return self
 
     def stem(self, script: str) -> str:
         identity = json.dumps([script, self.object_name], ensure_ascii=False).encode("utf-8")
@@ -231,6 +244,7 @@ class GgplotTarget:
             executionfact.new_id(),
             spec.target,
             out_dir,
+            "auto" if self.frame_auto else "fixed",
             *([self.library] if self.library is not None else []),
         ]
 
