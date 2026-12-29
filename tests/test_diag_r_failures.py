@@ -115,6 +115,10 @@ def test_paths_become_a_stand_in_that_keeps_only_the_file_type(name):
         "object 'x' not found",
         "there is no package called 'y'",
         "missing value where TRUE/FALSE needed",
+        "valeur manquante là où TRUE / FALSE est requis",
+        "Objekt 'my.data' nicht gefunden",
+        'could not find function "read.xlsx"',
+        "Error in `f()`:\n! Problem while computing.\nCaused by error:\n! object 'dose' not found",
         "non-numeric argument to binary operator",
         "arguments imply differing number of rows: 3, 4",
         "can't subset columns that don't exist.",
@@ -210,6 +214,28 @@ def test_punctuation_after_an_extension_does_not_end_the_name(target, quote):
                 assert "Zq" not in out and "xn" not in out, (raw, out)
 
 
+@pytest.mark.parametrize(
+    "raw",
+    [
+        "✖ The file '/Users/Zqa/Zqb Project For The Zqc Study Group/Zqd\n  Final Zqresults And Zqe' does not exist.",
+        "Cannot open /Users/Zqa/Zqb Zqc\n  Zqd Zqe\n  Zqf.csv now",
+        "Can't find Zqa Zqb\n  Zqc/Zqd.csv",
+        "Cannot find data file: Zqn's Zqo",
+        "'Zqname' ist keine existierende Datei",
+        "Can't save to Zqname.",
+        "`path` does not exist: ‘Zqname’",
+        "Unable to open file Zqfile.xlsm",
+        "Could not resolve host: zqhost.lab.org",
+        "lexical error: invalid char in json text.\n        Zqpatient,1,2\n        (right here) ------^",
+    ],
+    ids=["cli-wrap", "bare-wrap", "relative-wrap", "apostrophe", "german", "save-to", "path-of"]
+    + ["xlsm", "host", "json-data"],
+)
+def test_shapes_found_by_the_independent_review(raw):
+    out = diagrrun.rows([{"message": raw}], diagdetail.Scrubber().text)[0]["message"]
+    assert "zq" not in out.lower(), out
+
+
 def test_the_reported_apostrophe_case_does_not_reach_the_sent_rows():
     raw = (
         "cannot open file '/Users/patients' study/Secret Patient 1.csv': No such file or directory"
@@ -250,7 +276,8 @@ def test_a_very_long_message_is_cut_after_it_is_cleaned():
 @pytest.mark.parametrize(
     "raw",
     ["'" * 100000, "a/" * 50000, "C:\\" * 33000, "a." * 50000, "a" * 100000, " '" * 50000]
-    + [": No such file /" * 6000, "object '" * 12000],
+    + [": No such file /" * 6000, "object '" * 12000]
+    + [", " + " " * 99997 + "x", "a\n " * 33000, "'\n " * 33000, "file's " * 14000],
     ids=[
         "quotes",
         "slashes",
@@ -260,6 +287,10 @@ def test_a_very_long_message_is_cut_after_it_is_cleaned():
         "openers",
         "errors",
         "objects",
+        "reason-spaces",
+        "wrapped",
+        "wrapped-quotes",
+        "apostrophes",
     ],  # 不给就拿整串当用例 id，Windows 上超长
 )
 def test_cleaning_stays_fast_on_hostile_text(raw):
