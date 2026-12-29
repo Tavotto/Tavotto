@@ -109,3 +109,19 @@ def test_grid_position_is_consumed_once_even_when_data_coincides_on_a_reversed_l
     source = _source(line + line)
     marks = svg.primitives(source, 80, _PANEL, None, [svg.polyline], (), None, axes.scaffold(facts))
     assert marks == [svg.Primitive("line", (36, 72, 36, 0), ("#000000",))]
+
+
+def test_empty_rectangle_is_still_claimed_but_only_a_closed_path_paints_a_stroke():
+    style = 'style="fill: #801418; stroke: #111111; stroke-width: 2;"'
+    for width, height in [(50, 0), (0, 50)]:
+        x, y = 10 + width, 10 + height
+        rectangle = _source(f'<rect x="10" y="10" width="{width}" height="{height}" {style}/>')
+        path = _source(f'<path d="M 10 10 L {x} 10 L {x} {y} L 10 {y} z" {style}/>')
+        for original, edge in [(rectangle, None), (path, "#111111")]:
+            marks = svg.primitives(original, 80, _PANEL, None, [svg.rectangle], (), None)
+            assert marks == [svg.Primitive("rect", (10, 10, x, y), ("#801418", edge))]
+        assert drawing.segments(rectangle, 80) == []
+        assert drawing.painted(rectangle, 80) == []
+        assert drawing.painted(path, 80)
+        assert drawing.display(rectangle) == []
+        assert drawing._compare(drawing.display(rectangle), drawing.display(path))

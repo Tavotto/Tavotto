@@ -29,10 +29,18 @@ def _fill(node, default):
     return default if found is None else found.upper()
 
 
+def _empty_rect(node):
+    # A zero-sized SVG rectangle paints nothing, including its stroke.
+    # A closed path through the same corners can still stroke a whole side.
+    return node.tag == _SVG + "rect" and any(
+        float(node.get(dim, "0").rstrip("pt%")) == 0 for dim in ("width", "height")
+    )
+
+
 def _edge(node, default):
     """The colour of a shape's outline; a line of no width is no outline."""
     width = _style(node, "stroke-width")
-    if width is not None and float(width) == 0:
+    if _empty_rect(node) or (width is not None and float(width) == 0):
         return "NONE"
     return _style(node, "stroke") or default
 
@@ -86,7 +94,9 @@ def _vertices(node):
     else:
         return []
     pairs = list(zip(points[::2], points[1::2]))
-    return pairs[:-1] if pairs and pairs[0] == pairs[-1] else pairs
+    if pairs and pairs[0] == pairs[-1] and (len(pairs) != 4 or len(set(pairs)) > 2):
+        return pairs[:-1]
+    return pairs
 
 
 def _default_stroke(root):
@@ -100,7 +110,7 @@ def _defined(root) -> set:
     return {n for d in root.iter() if d.tag in hidden for n in d.iter()}
 
 
-def _items(root):
+def _items(root, *, include_empty=False):
     """Original node (for clipping and ownership), then the shape in page points.
 
     The SVG renderer reuses marker paths with <use> and writes all the runs of a
@@ -109,7 +119,7 @@ def _items(root):
     hidden = _defined(root)
     paths = {p.get("id"): p for p in hidden if p.tag == _SVG + "path" and p.get("id")}
     for node in root.iter():
-        if node in hidden:
+        if node in hidden or (not include_empty and _empty_rect(node)):
             continue
         if node.tag == _SVG + "use":
             ref = node.get("{http://www.w3.org/1999/xlink}href") or node.get("href", "")
@@ -397,7 +407,7 @@ def primitives(
     }
     result = []
     layout = list(scaffold)
-    for original, node in _items(root):
+    for original, node in _items(root, include_empty=True):
         found = [shape for read in readers if (shape := read(node, fill, stroke)) is not None]
         # Account for layout rectangles even for geometries without a rectangle reader.
         shape = found[0] if found else rectangle(node, fill, stroke)
