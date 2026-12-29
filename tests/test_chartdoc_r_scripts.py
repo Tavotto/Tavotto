@@ -472,6 +472,7 @@ draw_all <- function(plot) {
 }
 draw_all(p)
 ggplot(samples, aes(group, value)) + geom_point() + ggtitle("Points")
+ggplot(samples, aes(group, value)) + geom_text(aes(label = group)) + ggtitle("Text")
 """,
         encoding="utf-8",
     )
@@ -480,11 +481,21 @@ ggplot(samples, aes(group, value)) + geom_point() + ggtitle("Points")
         dict(index=2, title="Two"),
         dict(index=3, title=""),
         dict(index=4, title="Points"),
+        dict(index=5, title="Text"),
     ]
-    result = chartdoc.open_source(source, tmp_path / "unsupported.json", figure=4)
-    assert not result["ok"] and result["code"] == "r_not_bar"
+    result = chartdoc.open_source(source, tmp_path / "unsupported.json", figure=5)
+    assert not result["ok"] and result["code"] == "r_geometry_unrecognised"
     assert set(tmp_path.iterdir()) == {source}
+    points, reopened = tmp_path / "points.json", tmp_path / "points-copy.json"
+    _ok(chartdoc.open_source(source, points, figure=4))
+    before = json.loads(points.read_bytes())
+    assert before["chart"]["model"]["series"][0]["kind"] == "scatter"
     _round_trip(source, copy, figure=2)
+    _ok(chartdoc.open_source(copy, reopened, figure=4))
+    after = json.loads(reopened.read_bytes())
+    assert before["source"]["figure"] == after["source"]["figure"] == 4
+    assert before["chart"]["model"] == after["chart"]["model"]
+    assert _render(points) == _render(reopened)
     assert _choices(copy) == _choices(source)
     for i in (1, 3):
         assert _drawn(source, i) == _drawn(copy, i)
