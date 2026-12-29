@@ -1113,15 +1113,19 @@ def test_a_long_legend_above_the_plot_goes_in_two_rows(spawn, own):
     grid._legends_above(p)
     values = {(q["gid"], q["prop"]): q["value"] for q in p.patches}
     assert values["axes_0.legend", "ncol"] == (2 if own else 3)
-    assert values.get(("axes_0.legend", "handlelength")) == (
-        2.0 if own else grid.LEGEND_TIGHT["handlelength"]
-    )
+    allowed = [t["handlelength"] for t in (grid.LEGEND_TIGHT, grid.LEGEND_TIGHTER)]
+    assert values["axes_0.legend", "handlelength"] in ([2.0] if own else allowed)
     by_gid = {e["gid"]: e["bbox"] for e in p.manifest["elements"]}
     legend, title, plot = (by_gid[g] for g in ("axes_0.legend", "axes_0.title", "axes_0"))
     assert legend[1] + legend[3] <= title[1] + 0.005
     assert title[1] + title[3] <= plot[1] + 0.005
     (fact,) = grid.measure(p.manifest)
-    assert fact.entry["label_blocked"] is True and "label_inline" not in fact.entry
+    # 图例左边让得开序号就同一行，让不开就另占一行；两个字段只给一个
+    inline = fact.entry.get("label_inline", False)
+    assert inline is not fact.entry.get("label_blocked", False)
+    room = grid.layoutframe.label_size(8.0)[0] + grid.LABEL_CLEAR_MM
+    art = grid._artwork(p.manifest, {"axes_0"}, grid._rect({"bbox": plot}, p.size_mm), p.size_mm)
+    assert inline is (legend[0] * p.size_mm[0] >= art[0] + room)
     again = list(p.patches)
     grid._legends_above(p)
     assert p.patches == again  # 重问之后再排一次，结果不变
@@ -1420,3 +1424,28 @@ def test_a_group_with_one_shared_colorbar_folds(spawn, monkeypatch, placed):
 def test_other_shared_colorbar_layouts_stay_whole(spawn, body):
     facts = grid.measure(spawn(_script(body))([])["manifest"])
     assert [f.entry["block"] for f in facts] == [True]
+
+
+# ---------------------------------------------------------------------------
+# 整数刻度减少后仍是整数
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "now, expected", [([0.0, 2.5, 5.0, 7.5, 10.0], [0.0, 4.0, 8.0]), ([0.0, 5.0, 10.0], None)]
+)
+def test_integer_ticks_stay_integers(now, expected):
+    def manifest(values):
+        def field(prop, value):
+            return {"prop": prop, "value": value}
+
+        return {
+            "size_mm": [60, 40],
+            "elements": [
+                {"gid": "axes_0", "role": "axes", "editable": [field("ylim", [11.5, -0.5])]},
+                {"gid": "axes_0.yticks", "editable": [field("major_values", values)]},
+            ],
+        }
+
+    p = quicklayout.Panel("a", "a.pdf", [], [0, 0, 60, 40], lambda _p: {"manifest": manifest([])})
+    p.manifest, p.size_mm = manifest(now), [60.0, 40.0]
+    grid._integer_ticks(p, manifest([0.0, 2.0, 4.0, 6.0, 8.0, 10.0]))
+    assert next((q["value"] for q in p.patches if q["prop"] == "major_values"), None) == expected

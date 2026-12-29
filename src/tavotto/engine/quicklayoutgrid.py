@@ -44,6 +44,9 @@ SAME_LAYOUT = 0.03  # 图的位置大小都差不到这个比例 = 同一个版�
 LABEL_CLEAR_MM, TEXT_APART_MM = 0.5, 2.0
 ABOVE_SLACK_MM = 0.5  # 上方图例比绘图区宽出这么多以内不算宽
 # 上方图例要排进两行时收紧到的间距（字号的倍数）
+LEGEND_TIGHTER = {"handlelength": 0.8, "handletextpad": 0.3, "columnspacing": 0.5}
+TIGHTER_GAIN_MM = 4.0  # 收紧一档大致能省出的宽度
+LEGEND_TITLE_MM = 1.0  # 图例框下沿到标题框上沿（无边框图例框内留白归零），字与字约 1.5 mm
 LEGEND_TIGHT = {"handlelength": 1.0, "handletextpad": 0.4, "columnspacing": 0.8}
 TEXT_ROLES = frozenset({"ticklabel", "axis_label", "title", "text", "legend"})
 LABEL_AVOIDS = TEXT_ROLES | {"axes", "axes3d"}
@@ -329,7 +332,7 @@ def _artwork(manifest: dict, gids: set[str], plot: list[float], size) -> list[fl
     )
 
 
-def _legends_above(p: Panel) -> None:
+def _legends_above(p: Panel, label_pt: float = 8.0) -> None:
     """轴外右 / 左侧与上方的图例一律放到绘图区上方横排，不超过两行优先：先按原间距在绘图区宽内取最多列；
     排不进两行再收紧条目间距、放宽到轴名那么宽。轴内的、下方的、用户自己挪过的不动。"""
     try:
@@ -365,6 +368,10 @@ def _legends_above(p: Panel) -> None:
         entries = quicklayout._legend_entries(p.manifest, gid)  # noqa: SLF001
         mine = {x.get("prop") for x in p.base if x.get("gid") == gid}
         tight = {k: v for k, v in LEGEND_TIGHT.items() if k in props - mine}
+        frame = quicklayoutfig._editable(el, "frameon")  # noqa: SLF001
+        if frame is False and "borderpad" in props - mine:  # 没有边框时框内留白只是白白隔开标题
+            p.patches = quicklayout._upsert(p.patches, gid, "borderpad", 0.0)  # noqa: SLF001
+            quicklayout._render(p, p.patches)  # noqa: SLF001
 
         def place(columns: int, spacing: dict, wide: bool, gid=gid, up=up, m=m, mine=mine):
             """按这一种排法重画；回 (图例框, 放得进的左右边)。"""
@@ -406,9 +413,67 @@ def _legends_above(p: Panel) -> None:
             if other > best[0]:
                 best = (other, tight, True)
         place(*best)
-        if over is not None:  # 挪过去之后轴高可能变了，离标题的距离按现在的轴高对准
-            p.legend_over.add(gid)
-            quicklayout._retune_over_title(p)  # noqa: SLF001
+        _settle_legend(p, gid, m, titled=over is not None, label_pt=label_pt)
+
+
+def _settle_legend(p: Panel, gid: str, m, *, titled: bool, label_pt: float) -> None:
+    """放好的上方图例再收一下：横向让出序号的位置（让得开时），纵向贴近标题（字与字约 1.5 mm）。"""
+    for attempt in range(3):  # 挪过去之后轴高可能变了，按现在的量再对一次
+        el = quicklayout._legend_el(p.manifest, gid)  # noqa: SLF001
+        ax = quicklayout._legend_el(p.manifest, m.gid)  # noqa: SLF001
+        now = next((q["value"] for q in p.patches if q["gid"] == gid and q["prop"] == "loc_anchor"), None)  # fmt: skip
+        got, plot = _rect(el, p.size_mm), _rect(ax, p.size_mm)
+        if now is None or got is None or plot is None:
+            return
+        art = _artwork(p.manifest, {m.gid, *m.twins}, plot, p.size_mm)
+        x, y = float(now[0]), float(now[1])
+        short = art[0] + layoutframe.label_size(label_pt)[0] + 2 * LABEL_CLEAR_MM - got[0]
+        if short > 0 and got[2] + short <= art[2] + ABOVE_SLACK_MM:
+            x += short / (plot[2] - plot[0])
+        elif short > 0 and attempt == 0:  # 差一点就让得开：条目再收紧一档试一次
+            props = {f.get("prop") for f in el.get("editable") or []}
+            mine = {q.get("prop") for q in p.base if q.get("gid") == gid}
+            tighter = {k: v for k, v in LEGEND_TIGHTER.items() if k in props - mine}
+            if got[2] + short - (art[2] + ABOVE_SLACK_MM) <= TIGHTER_GAIN_MM:
+                for prop, value in tighter.items():
+                    p.patches = quicklayout._upsert(p.patches, gid, prop, value)  # noqa: SLF001
+                quicklayout._render(p, p.patches)  # noqa: SLF001
+                continue
+        title = quicklayout._title_box(p.manifest, gid) if titled else None  # noqa: SLF001
+        if title is not None:  # y 向下为正；锚点的高度向上为正
+            y -= (title[1] * p.size_mm[1] - LEGEND_TITLE_MM - got[3]) / (plot[3] - plot[1])
+        if abs(x - now[0]) < 1e-3 and abs(y - now[1]) < 1e-3:
+            return
+        p.patches = quicklayout._upsert(p.patches, gid, "loc_anchor", [round(x, 4), round(y, 4)])  # noqa: SLF001
+        quicklayout._render(p, p.patches)  # noqa: SLF001
+
+
+def _integer_ticks(p: Panel, original: dict) -> None:
+    """原来全是整数的刻度（行号、计数），改尺寸后自动换出小数的，改回整数。"""
+
+    def shown(manifest: dict, owner: str, axis: str) -> list[float] | None:
+        by_gid = {e["gid"]: e for e in manifest.get("elements") or [] if e.get("gid")}
+        values = quicklayoutfig._editable(by_gid.get(f"{owner}.{axis}ticks") or {}, "major_values")  # noqa: SLF001
+        limits = quicklayoutfig._editable(by_gid.get(owner) or {}, f"{axis}lim")  # noqa: SLF001
+        if not isinstance(values, list) or not isinstance(limits, (list, tuple)):
+            return None
+        lo, hi = sorted(float(v) for v in limits)
+        slack = (hi - lo) * 1e-6
+        return sorted(float(v) for v in values if lo - slack <= float(v) <= hi + slack)
+
+    owners = [e["gid"] for e in (p.manifest or {}).get("elements") or [] if e.get("role") == "axes"]
+    for owner in owners:
+        for axis in "xy":
+            was, now = shown(original, owner, axis), shown(p.manifest, owner, axis)
+            if not was or not now or len(was) < 2:
+                continue
+            if any(v % 1 for v in was) or not any(v % 1 for v in now):
+                continue
+            every = math.ceil(len(was) / len(now))
+            gid = f"{owner}.{axis}ticks"
+            patches = quicklayout._upsert(p.patches, gid, "major_mode", "fixed")  # noqa: SLF001
+            p.patches = quicklayout._upsert(patches, gid, "major_values", was[::every])  # noqa: SLF001
+            quicklayout._render(p, p.patches)  # noqa: SLF001
 
 
 def _meets(a, b) -> bool:
@@ -596,8 +661,14 @@ def measure(
         if above:
             entry["above"] = {"w": round(above, 2)}
         row = _title_row(elements, gids, base[0], size, label_pt)
-        if topped and row:  # 标题上面还有图例：这一行的序号放到行顶
-            row = {"label_blocked": True}
+        if topped:  # 上方有图例：序号放到行顶；图例左边让得开时与图例第一行同一行
+            found = by_gid.get(f"{m.gid}.legend")
+            legend = None if found is None else _rect(found, size)
+            art = _artwork(manifest, {m.gid, *m.twins}, plot, size)
+            room = art[0] + layoutframe.label_size(label_pt)[0] + LABEL_CLEAR_MM
+            row = (
+                {"label_inline": True} if legend and legend[0] >= room else {"label_blocked": True}
+            )
         entry |= row
         if topped:
             entry["legend_above"] = True
@@ -898,7 +969,7 @@ def list_candidates(
         if fix_spec:
             fix()
         if members or not reason:
-            _legends_above(p)
+            _legends_above(p, label_pt)
             # 图例原样比图还宽时自动布局把轴压扁，规范修正整张回退；横排之后再修一次
             if fix_spec and p.specfix_ok is False:
                 fix()
@@ -1380,7 +1451,10 @@ def _thin_ticks(p: Panel) -> None:
             low_end = not low_end
         rest = shown[1:] if low_end else shown[:-1]
         if len(shown) == 2:  # 只有两个时靠缝的那个换成两者的中点，仍能读出尺度
-            rest = sorted([*rest, round((shown[0] + shown[1]) / 2, 6)])
+            middle = (shown[0] + shown[1]) / 2
+            if not any(v % 1 for v in shown):  # 整数刻度的中点也取整数
+                middle = float(math.floor(middle))
+            rest = sorted({*rest, round(middle, 6)})
         shown = rest
         gid = f"{owner}.{axis}ticks"
         patches = quicklayout._upsert(p.patches, gid, "major_mode", "fixed")  # noqa: SLF001
@@ -1725,10 +1799,12 @@ def _draw(job, payload, candidate, renders, solver):
             if pre.plots[0].gid:
                 if pre.members and sent["ref"] in regions:
                     _fit_content(p, pre.members, regions[sent["ref"]])
-                _legends_above(p)  # 绘图区定了宽，列数按它重排
+                _legends_above(p, job.options["label_pt"])  # 绘图区定了宽，列数按它重排
             else:
+                _integer_ticks(p, pre.original)
                 _thin_ticks(p)  # 换上的刻度字可能更宽，要赶在收边之前
                 _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
+            _integer_ticks(p, pre.original)
             _thin_ticks(p)
         if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
             break  # 次数用尽时放不放得下由验收说了算（零点几毫米的漂移不算放不下）
