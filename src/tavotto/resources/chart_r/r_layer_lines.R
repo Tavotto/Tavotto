@@ -6,6 +6,10 @@ tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill,
     if (property %in% c("colour", "fill")) {
       old <- data[[property]][hit]
       opacity <- grDevices::col2rgb(old, alpha = TRUE)[4L, ] / 255
+      if (property == "fill" && any(opacity == 0)) {
+        empty <- opacity == 0 & data$stroke[hit] > 0
+        opacity[empty] <- grDevices::col2rgb(data$colour[hit][empty], alpha = TRUE)[4L, ] / 255
+      }
       # Preserve the requested RGB spelling for opaque colours. alpha() can
       # append FF to a scalar even when it omits that suffix on a vector.
       ink <- rep(value, length(opacity))

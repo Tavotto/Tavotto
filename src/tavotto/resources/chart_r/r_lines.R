@@ -91,6 +91,28 @@ trace_guide <- function(layer, item, scale, guides, reserve) {
   layer
 }
 
+trace_ink <- function(colours, alpha) {
+  need(!inherits(colours, "GridPattern") && !is.list(colours), "r_gradient_fill")
+  rgba <- grDevices::col2rgb(scales::alpha(colours, alpha), alpha = TRUE)
+  list(rgb = sprintf("#%02X%02X%02X", rgba[1L, ], rgba[2L, ], rgba[3L, ]),
+       alpha = rgba[4L, ] / 255)
+}
+
+# Resolve aliases before counting runs. Shapes without a fill ignore fill
+# mappings, and a symbol with no outline gets its colour from the face.
+point_styles <- function(data) {
+  shape <- point_shapes(data$shape)
+  edge <- trace_ink(data$colour, data$alpha)
+  fill <- trace_ink(data$fill, data$alpha)
+  outlined <- shape >= 21L & data$stroke > 0 & edge$alpha > 0
+  face <- shape >= 21L & !outlined
+  data.frame(shape = shape, size = data$size, stroke = data$stroke, face = face,
+             colour = ifelse(face, fill$rgb, edge$rgb),
+             alpha = ifelse(face, fill$alpha, edge$alpha),
+             fill = ifelse(outlined & fill$alpha > 0, fill$rgb, NA_character_),
+             fill_alpha = ifelse(outlined, fill$alpha, 0))
+}
+
 # A common symbol or colour can follow another series in the chart model.
 # Keep runs in source order so a later point can cover an earlier one. Use
 # the unedited rows to recover the same runs even after a colour is changed.
@@ -99,11 +121,11 @@ point_blocks <- function(layer, reserve) {
   level <- layer$data$.level
   groups <- layer$guide$groups
   blocks <- list()
+  paint <- point_styles(data[layer$data$.source_row, , drop = FALSE])
   for (i in seq_along(groups)) {
     group <- groups[[i]]
     ix <- which(level == i)
-    source <- layer$data$.source_row[ix]
-    styles <- data[source, c("colour", "fill", "size", "shape", "stroke", "alpha"), drop = FALSE]
+    styles <- paint[ix, , drop = FALSE]
     changed <- lapply(styles, function(col) diff(match(col, unique(col))) != 0L)
     start <- Reduce(`|`, changed)
     if (!any(start)) {
@@ -114,12 +136,13 @@ point_blocks <- function(layer, reserve) {
     need(is.null(group$key), "r_point_legend_style")
     reserve(sum(start))
     same <- !vapply(changed, any, TRUE)
-    symbols <- point_shapes(styles$shape)
-    simple <- all(symbols < 19L) || all(symbols %in% 19:20)
+    outlined <- styles$shape >= 21L & !styles$face
+    shared_ink <- same["face"] && !(any(styles$shape %in% 19:20) && any(outlined))
     links <- c(if (same["shape"]) "marker",
                if (all(same[c("size", "stroke")])) "markersize",
-               if (same["colour"] && (simple || all(same[c("fill", "stroke", "shape")]))) "color",
-               if (same["alpha"] && (!anyNA(styles$alpha) || all(same[c("colour","fill")]))) "alpha")
+               if (same["colour"] && shared_ink) "color",
+               if (all(outlined) && same["fill"] && same["fill_alpha"]) "markerfacecolor",
+               if (same["alpha"]) "alpha")
     head <- length(blocks) + 1L
     for (run in split(ix, cumsum(c(TRUE, start)))) {
       rows <- layer$data$.source_row[run]
@@ -134,14 +157,8 @@ point_blocks <- function(layer, reserve) {
 
 trace_marks <- function(layer) {
   rows <- layer$data
-  ink <- function(colours) {
-    need(!inherits(colours, "GridPattern") && !is.list(colours), "r_gradient_fill")
-    rgba <- grDevices::col2rgb(scales::alpha(colours, rows$alpha), alpha = TRUE)
-    list(rgb = sprintf("#%02X%02X%02X", rgba[1L, ], rgba[2L, ], rgba[3L, ]),
-         alpha = rgba[4L, ] / 255)
-  }
-  edge <- ink(rows$colour)
-  if (layer$point) fill <- ink(rows$fill)
+  edge <- trace_ink(rows$colour, rows$alpha)
+  if (layer$point) fill <- trace_ink(rows$fill, rows$alpha)
   lapply(seq_len(nrow(rows)), function(i) {
     common <- list(level = rows$.level[i],
                    x = if (is.finite(rows$x[i])) rows$x[i],

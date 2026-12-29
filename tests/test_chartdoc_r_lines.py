@@ -308,6 +308,30 @@ stopifnot(all(points$colour == "#135477"), all(points$x == 1:5))
         assert [columns[s["x"]] for s in model["series"]] == [[1, 2], [3], [4, 5]]
 
 
+def test_equivalent_colours_share_a_run_and_an_empty_face_uses_the_visible_opacity(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:4, y=c(3,4,2,-1), ink=c("red","#FF0000","#34788880","#34788880"))
+p <- ggplot(d,aes(x,y,group=1)) + geom_point(aes(colour=I(ink)), shape=21, size=3)
+""",
+    )
+    opened, records = _round_trip(
+        source,
+        [_edit(1, "markerfacecolor", "#0A394E")],
+        """
+points <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(points$fill == c("#0A394E","#0A394E","#0A394E80","#0A394E80")))
+stopifnot(all(points$colour == c("red","#FF0000","#34788880","#34788880")))
+""",
+    )
+    series = opened["chart"]["model"]["series"]
+    assert len(series) == 2
+    assert series[1]["style_sources"]["markerfacecolor"] == "g1"
+    assert records[0]["affected"] == ["axes_0.lines_0", "axes_0.lines_1"]
+    assert _value(tmp_path / "c.json", 1, "markerfacecolor").lower() == "#0a394e"
+
+
 def test_point_style_limit_counts_runs_across_layers_and_leaves_no_artifact(tmp_path):
     folder = tmp_path / "source"
     folder.mkdir()
