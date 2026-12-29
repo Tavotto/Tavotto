@@ -7193,6 +7193,14 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                     raise ChartModelError(
                         "chart_model_invalid", "invalid grouped line legend entry"
                     )
+            if sizes := {"marker_size_max", "marker_size"} & entry.keys():
+                if (
+                    len(sizes) > 1
+                    or source is None
+                    or ramp
+                    or not 0 < _finite(entry[min(sizes)], "legend marker size") <= 1000
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid legend marker size")
             if "worksheet_label" in entry:
                 link = entry["worksheet_label"]
                 _keys(link, chartfields.WORKSHEET_LEGEND_CAPTION_KEYS, "worksheet legend caption")

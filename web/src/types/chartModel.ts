@@ -3545,6 +3545,8 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         const sourceSeries = typeof le.series === 'string' ? seriesById.get(le.series) : undefined
         if ('series' in le && (!sourceSeries || (sourceSeries.kind === 'image') !== ramp)) return invalid()
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
+        const sizes = ['marker_size_max', 'marker_size'].filter(key => key in le)
+        if (sizes.length && (sizes.length > 1 || !sourceSeries || ramp || !isFiniteNumber(le[sizes[0]]) || (le[sizes[0]] as number) <= 0 || (le[sizes[0]] as number) > 1000)) return invalid()
         if ('worksheet_label' in le) {
           const link = le.worksheet_label as Partial<NonNullable<ChartLegendEntry['worksheet_label']>>
           if (!keysAllowed(link, contract.WORKSHEET_LEGEND_CAPTION_KEYS) || typeof link.column !== 'string'

@@ -503,7 +503,28 @@ def trim_marker_gaps(line, gap):
     line.set_transform(line.get_transform() + _StrokeTransform(trim))
 
 
-def marker_legend_handler(gap, *, center_in_box=False):
+def _sized(size, entry, scale):
+    """示意记号按条目的上限或固定值改过的大小（``size`` 与返回值都是记号直径）。"""
+    if "marker_size" in entry:
+        return entry["marker_size"] / scale
+    return min(size, entry["marker_size_max"] / scale)
+
+
+def scatter_legend_handler(entry, scale):
+    """散点示意的记号大小按条目给的来，不随数据点大小。"""
+    from matplotlib.legend_handler import HandlerPathCollection
+
+    class SizedPoints(HandlerPathCollection):
+        def create_artists(self, legend, orig_handle, *args):
+            result = super().create_artists(legend, orig_handle, *args)
+            sizes = result[0].get_sizes()
+            result[0].set_sizes([_sized(size**0.5, entry, scale) ** 2 for size in sizes])
+            return result
+
+    return SizedPoints()
+
+
+def marker_legend_handler(gap, *, center_in_box=False, entry=None, scale=1):
     """Draw one symbol at the centre of two independent sample strokes."""
     from matplotlib.legend_handler import HandlerLine2D
 
@@ -515,6 +536,10 @@ def marker_legend_handler(gap, *, center_in_box=False):
                 legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans
             )
             sample = result[0]
+            if entry:
+                sample.set_markersize(_sized(sample.get_markersize(), entry, scale))
+                if gap is False:  # 只改记号大小，线段照默认画法
+                    return result
             left = -xdescent
             middle = left + width / 2
             right = left + width

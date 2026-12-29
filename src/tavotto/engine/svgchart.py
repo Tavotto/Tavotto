@@ -4236,6 +4236,26 @@ def _scaffold_legends(
                     if line in marker_gaps
                 }
             )
+        sized = [
+            (handle, entry)
+            for handle, entry in zip(handles, entries, strict=True)
+            if {"marker_size_max", "marker_size"} & entry.keys()
+        ]
+        if sized:
+            from matplotlib.collections import PathCollection
+
+            from . import chartconnections
+
+            for handle, entry in sized:
+                kwargs.setdefault("handler_map", {})[handle] = (
+                    chartconnections.scatter_legend_handler(entry, render_scale)
+                    if isinstance(handle, PathCollection)
+                    else chartconnections.marker_legend_handler(
+                        marker_gaps.get(handle, False) if marker_gaps else False,
+                        entry=entry,
+                        scale=render_scale,
+                    )
+                )
         if "key_background" in item:
             backing = item["key_background"]
             handler, key_class = _keyed_legend(

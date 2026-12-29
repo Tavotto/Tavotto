@@ -330,6 +330,10 @@ LEGEND_ITEM_KEYS = (
     "group_label",
     "when_hidden",
     "worksheet_label",
+    # 示意记号的大小（磅），只用于跟随系列的条目：max 是上限（系列记号改小，示意跟着小），
+    # marker_size 是固定值（不随系列大小变）。两者不同时给。
+    "marker_size_max",
+    "marker_size",
 )
 # levels：分箱边界（严格递增，比 colors 多一个，末界归末箱）。under/over：越界色或 none，缺省不画。
 # palette：色图名，仅当它能原样复现 colors/under/over 时使用。

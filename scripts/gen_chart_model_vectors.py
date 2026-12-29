@@ -4146,6 +4146,16 @@ def _legend_cases(good, binding):
         anchored["series"][2]["bar_anchor"]["stem_profiles"] = [marker]
         yield case("column-stem-" + name, anchored, verdict, binding)
 
+    for name, fields, result in (
+        ("limit", {"marker_size_max": 8}, "ok"),
+        ("fixed", {"marker_size": 6}, "ok"),
+        ("zero", {"marker_size_max": 0}, "binding:chart_model_invalid"),
+        ("both", {"marker_size_max": 8, "marker_size": 6}, "binding:chart_model_invalid"),
+        ("without-series", {"marker_size_max": 8, "series": None}, "binding:chart_model_invalid"),
+    ):
+        entry = dict(index=0, series="s1", label="observations") | fields
+        entry = {k: v for k, v in entry.items() if v is not None}
+        yield legend_case("legend-marker-size-" + name, cluster, [legend_item([entry])], result)
     for name, primary, alternate, result in (
         ("legend-follows-hidden-column-symbol", "s1", "connector", "ok"),
         ("legend-fallback-wrong-parent", "err", "connector", "binding:chart_model_invalid"),
