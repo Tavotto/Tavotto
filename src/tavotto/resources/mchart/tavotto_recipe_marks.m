@@ -302,7 +302,8 @@ function made = constantMark(ax, h, bag, id)
 made = {};
 if ~isempty(char(strjoin(string(h.Label), ''))), tavotto_rx.refuse(bag, 'constant line label'); return, end
 if isprop(h, 'Layer') && ~strcmp(h.Layer, 'top'), tavotto_rx.refuse(bag, 'constant line layer', h.Layer); return, end
-if strcmp(ax.Layer, 'top') || tavotto_rx.rulerOnTop(ax, bag), tavotto_rx.refuse(bag, 'constant line on top-layer axes'); return, end
+if strcmp(ax.Layer, 'top'), tavotto_rx.refuse(bag, 'constant line on top-layer axes'); return, end
+tavotto_rx.rulerOnTop(ax, bag);
 if strcmp(h.LineStyle, 'none'), return, end
 value = numbers(bag, h.Value, 'Value');
 if isempty(value) || any(isnan(value)), tavotto_rx.refuse(bag, 'constant line value'); return, end

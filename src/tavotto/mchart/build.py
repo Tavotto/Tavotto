@@ -314,8 +314,12 @@ def _series(marks, panel, axis):
         "x": bool(panel.get("border") or panel["x"]["line"]),
         "y": bool(panel.get("border") or panel["y"]["line"]),
     }
+    # 参考线（at 是列表）画在所有数据之上，排到最后
+    references = [m for m in marks if m["kind"] == "rules" and isinstance(m["at"], list)]
     for mark in marks:
         kind = mark["kind"]
+        if mark in references:
+            continue
         if kind == "bars":
             need(mark["orient"] == "v", "matlab_not_supported", what="horizontal_bars")
             need(not any(mark["base"]), "matlab_not_supported", what="stacked_bars")
@@ -373,6 +377,18 @@ def _series(marks, panel, axis):
             _baseline(mark, axis, spine, add)
         else:
             raise Refusal("matlab_not_supported", what=kind)
+    if references and not panel["frame_below"]:
+        # 柱图的框线压在数据上，参考线又压在框线上；线框只有整组开关，有别的线或点时分不开
+        need(
+            not any(m["kind"] in ("line", "points") for m in marks),
+            "matlab_not_supported",
+            what="reference_line_mixed",
+        )
+        axis["line_frame"]["above_axes"] = True
+    for mark in references:
+        across = "x" if mark["orient"] == "h" else "y"
+        for value in mark["at"]:
+            _reference(value, across, mark["line"], axis, add)
     need(series, "matlab_not_supported", what="no_data")
     return columns, series, labels
 
@@ -421,10 +437,6 @@ def _pen(pen) -> tuple[dict, dict]:
 def _baseline(mark, axis, spine, add) -> None:
     """柱基线：与框线重合时不用另画；框内且框线在时用零线；其余画一条两点线。"""
     across = "x" if mark["orient"] == "h" else "y"  # 基线沿哪根轴
-    if isinstance(mark["at"], list):  # yline / xline：脚本画的参考线，横贯绘图区
-        for value in mark["at"]:
-            _reference(value, across, mark["line"], axis, add)
-        return
     low, high = axis["ylim" if across == "x" else "xlim"]
     at, pen = mark["at"], mark["line"]
     if not low <= at <= high:

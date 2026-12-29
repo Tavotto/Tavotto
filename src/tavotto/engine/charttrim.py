@@ -26,7 +26,27 @@ def install(ax, artist) -> None:
     else:
         wrap = _points
     artist.set_clip_on(False)
+    artist._tavotto_trim = ax
     artist.draw = wrap(ax, artist, artist.draw)
+
+
+def ink_box(artist):
+    """装过裁切的图元实际落笔的显示坐标范围：坐标框外扩半个线宽（或半个记号）；没装过回 None。"""
+    ax = getattr(artist, "_tavotto_trim", None)
+    if ax is None:
+        return None
+    if isinstance(artist, Line2D):
+        reach = artist.get_linewidth() if artist.get_linestyle() != "None" else 0
+        if artist.get_marker() not in ("None", "none", " ", "", None):
+            reach = max(reach, artist.get_markersize() + artist.get_markeredgewidth())
+    elif isinstance(artist, Rectangle):
+        reach = artist.get_linewidth() if artist.get_edgecolor()[-1] else 0
+    else:
+        sizes, widths = artist.get_sizes(), artist.get_linewidths()
+        reach = math.sqrt(max(sizes, default=0)) + max(widths, default=0)
+    pad = float(reach) / 2 * ax.figure.dpi / 72
+    x0, y0, x1, y1 = ax.bbox.extents
+    return x0 - pad, y0 - pad, x1 + pad, y1 + pad
 
 
 def _box(ax):

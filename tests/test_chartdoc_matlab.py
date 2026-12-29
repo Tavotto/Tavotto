@@ -274,3 +274,17 @@ def test_an_unexpected_error_becomes_a_refusal(monkeypatch, tmp_path, caplog):
     assert refused.value.reason_code == "matlab_internal_error"
     assert isinstance(refused.value.__cause__, TypeError)
     assert "Traceback" in caplog.text
+
+
+def test_reference_lines_over_bars_stay_above_the_frame(engine):
+    facts, page = _load("bars_ref_line")
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert model["axes"][0]["line_frame"]["above_axes"] is True
+    # 线框只有整组开关：同图还有普通曲线时分不开
+    facts["marks"].append(
+        {"id": "extra", "kind": "line", "panel": "p1", "x": [1, 2], "y": [0, 1], "label": ""}
+        | {"line": {"color": "#000000FF", "width": 1, "dash": None}}
+    )
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.params["what"] == "reference_line_mixed"

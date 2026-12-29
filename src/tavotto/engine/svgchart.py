@@ -778,6 +778,8 @@ def _frame_options(ax, frame):
         options["zorder"] = math.nextafter(
             max(s.get_zorder() for s in ax.spines.values()), math.inf
         )
+        if frame.get("trim_to_limits"):  # axis_paint 稍后把框线抬到 2.5–2.6，这里一并压过
+            options["zorder"] = max(options["zorder"], 2.7)
     return options
 
 
