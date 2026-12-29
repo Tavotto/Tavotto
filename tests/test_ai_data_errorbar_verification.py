@@ -342,3 +342,27 @@ def test_no_observed_spread_has_no_verified_bars(tmp_path):
         ("points", True, ""),
         ("errorbar", False, "errorbar_no_segments"),
     ]
+
+
+def test_a_band_moved_missing_or_extra_is_not_verified():
+    """误差带与误差棒同一套：同坐标区、同身份、逐个顶点。"""
+    want = template._fill_entry("band | a", 0, [0.0, 1.0, 2.0], [1.0, float("nan"), 3.0], [2.0] * 3)
+    # 中间缺一点：两块各一个位置，每块 5 个顶点（含闭合）
+    assert want["digest"]["shape"] == [10, 2]
+
+    def drawn(entry, label="band | a", axes=0):
+        return {
+            "role": "fill",
+            "gid": f"axes_{axes}.fill_3",
+            "identity": identities(label),
+            "editable": [],
+            "data_fingerprint": {"status": "ok", "parts": {"paths": entry["digest"]}},
+        }
+
+    bridged = template._fill_entry("band | a", 0, [0.0, 2.0], [1.0, 3.0], [2.0] * 2)
+    assert verdicts(observed([want], drawn(want))) == [("verified", None)]
+    assert verdicts(observed([want], drawn(bridged))) == [("failed", "data_mismatch")]
+    for elements in ([], [drawn(want, axes=1)], [drawn(want, label="band | b")]):
+        assert ("failed", "series_missing") in verdicts(observed([want], *elements))
+    extra = verdicts(observed([want], drawn(want), drawn(want, label="band | b")))
+    assert extra == [("verified", None), ("failed", "data_mismatch")]

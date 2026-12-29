@@ -826,7 +826,7 @@ def test_worker_draws_exactly_the_expected_data(case, worker_results):
     got = labelled(man)
     assert expected, f"{cid}：没有任何期望指纹（这张图的数据没法核）"
     for e in expected:
-        if "errorbar_axes" in e:
+        if role := next((r for r in ("errorbar", "fill") if f"{r}_axes" in e), None):
             # 与运行时实际写进 manifest 的容器身份、分面和两端坐标对拍。
             import hashlib
 
@@ -834,9 +834,9 @@ def test_worker_draws_exactly_the_expected_data(case, worker_results):
             hits = [
                 el["data_fingerprint"]
                 for el in man["elements"]
-                if el["role"] == "errorbar"
+                if el["role"] == role
                 and el.get("identity") == key
-                and el["gid"].startswith(f"axes_{e['errorbar_axes']}.errorbar_")
+                and el["gid"].startswith(f"axes_{e[f'{role}_axes']}.{role}_")
             ]
         else:
             hits = got.get(e["label"])
@@ -889,12 +889,13 @@ def test_unchecked_layers_are_not_counted_as_verified():
         "errorbar": "",
     }
     assert not T.fingerprint_coverage(mk("x.csv", "comparison", ["box"], ["v"], x="g")).any_checked
-    assert not any(
-        c.checked
-        for c in T.fingerprint_coverage(
-            mk("x.csv", "trend", [("band", "mean_sd")], ["v"], x="t")
-        ).layers
-    )
+    # 误差带逐个顶点核对，但它是派生量，不算核过原始数据；一块都没画出来时也不算已核
+    band = mk("x.csv", "trend", [("band", "mean_sd")], ["v"], x="t")
+    cov = T.fingerprint_coverage(band)
+    assert [c.checked for c in cov.layers] == [True] and not cov.raw_checked
+    assert [(c.checked, c.reason) for c in T.fingerprint_coverage(band, expected=[]).layers] == [
+        (False, "band_not_drawn")
+    ]
 
 
 # --------------------------------------------------------------------------- 画出来的 artist 类型与图上的诚实

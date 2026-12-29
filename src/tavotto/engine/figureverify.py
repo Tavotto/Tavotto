@@ -574,13 +574,13 @@ def _errorbar_identity(label: str) -> str:
     return "l1:" + hashlib.sha256(label.encode("utf-8")).hexdigest()[:16]
 
 
-def _errorbar_index(man: dict) -> dict[tuple[str | None, str | None], list[dict]]:
+def _container_index(man: dict, role: str) -> dict[tuple[str | None, str | None], list[dict]]:
     """按分面与显式身份找容器。保留同名的全部命中，供调用方拒绝歧义。"""
     index: dict[tuple[str | None, str | None], list[dict]] = {}
     for el in man.get("elements") or []:
-        if not isinstance(el, dict) or el.get("role") != "errorbar":
+        if not isinstance(el, dict) or el.get("role") != role:
             continue
-        m = re.fullmatch(r"axes_(\d+)\.errorbar_\d+", str(el.get("gid")))
+        m = re.fullmatch(rf"axes_(\d+)\.{role}_\d+", str(el.get("gid")))
         index.setdefault((m[1] if m else None, _identity_of(el)), []).append(el)
     return index
 
@@ -598,19 +598,21 @@ def data_matches_expected(
     由容器的初始身份与坐标区共同认领。容器序号会随着柱组、空组等改变，不能拿它推断系列。"""
     out: list[CheckResult] = []
     elements = _elements(man)
-    n_expected = sum("errorbar_axes" in e for e in expected)
-    bars = _errorbar_index(man) if n_expected else {}
-    n_drawn = sum(map(len, bars.values()))
+    # 误差棒与填充（误差带、分峰）没有可编辑的 label，按坐标区和容器身份找
+    n_expected = {role: sum(f"{role}_axes" in e for e in expected) for role in ("errorbar", "fill")}
+    drawn = {role: _container_index(man, role) for role, n in n_expected.items() if n}
+    n_drawn = {role: sum(map(len, index.values())) for role, index in drawn.items()}
     for e in expected:
         label = e.get("label")
         gid = e.get("gid")
         key = label if label is not None else gid
-        if "errorbar_axes" in e:
+        role = next((r for r in drawn if f"{r}_axes" in e), None)
+        if role:
             # 检查记录不再带入分组 / 分面单元格里的名字。
             identity = _errorbar_identity(label)
-            key = f"errorbar.{e['errorbar_axes']}.{identity}"
+            key = f"{role}.{e[f'{role}_axes']}.{identity}"
             # 同一条图元不能同时给两个期望作证。
-            hits = bars.pop((str(e["errorbar_axes"]), identity), [])
+            hits = drawn[role].pop((str(e[f"{role}_axes"]), identity), [])
         elif isinstance(gid, str) and gid:
             el = elements.get(gid)
             hits = [el] if el is not None and isinstance(el.get("data_fingerprint"), dict) else []
@@ -659,18 +661,20 @@ def data_matches_expected(
                 observed={"shape": got.get("shape"), "expected_shape": want.get("shape")},
             )
         )
-    # 相同身份的重复容器在上面报不唯一。这里还要拦住多画出的另一组误差。
-    if n_drawn > n_expected:
+    # 相同身份的重复容器在上面报不唯一。这里还要拦住多画出的另一组误差或填充。
+    for role, count in n_drawn.items():
+        if count <= n_expected[role]:
+            continue
         out.append(
             CheckResult(
-                id="data.errorbar.count",
+                id=f"data.{role}.count",
                 layer="L2",
                 stage=stage,
                 role="preserve",
                 method="data_fingerprint",
                 verdict=FAILED,
                 reason_code="data_mismatch",
-                observed={"count": n_drawn, "expected_count": n_expected},
+                observed={"count": count, "expected_count": n_expected[role]},
             )
         )
     return out

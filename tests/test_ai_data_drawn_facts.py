@@ -1,0 +1,333 @@
+"""从原始 CSV 另算一遍，和真正画出来的图元比（ADR 0178 修订 2026-12-29）。
+
+产品里的期望指纹与脚本调用同一批函数，函数错了两边一起错。这里的对照只用标准库读原始文件，**不调用产品的任何取数、汇总函数**；
+另一侧是生成的脚本在真 matplotlib 里跑完之后的线、多边形、柱、色块与刻度文字。
+表由固定种子随机生成：打乱行序、随机单位倍数、随机缺格（写空或整行没有）。
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import math
+import os
+import random
+import statistics
+import subprocess
+
+import pytest
+
+from tavotto.engine import ai_data_figure as adf, ai_data_template as T
+from tests.test_ai_data_template import WORKER_PY, mk, needs_worker, write_rendered
+
+SEEDS = range(8)
+KINDS = ("lines", "band", "bars", "stacked", "heatmap", "field")
+
+#: 跑完一批脚本，把画出来的东西原样倒出来（只认图元，不认产品的标签以外的任何约定）
+PROBE = r"""
+import json, runpy, sys
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+
+plt.Figure.savefig = lambda *a, **k: None
+num = lambda a: [[None if v != v else float(v) for v in row] for row in np.ma.filled(np.ma.asarray(a, float), np.nan)]
+out = {}
+for case in json.load(sys.stdin):
+    sys.path.insert(0, case["dir"])
+    runpy.run_path(case["dir"] + "/fig.py")["main"]()
+    sys.path.pop(0)
+    ax = plt.gcf().axes[0]
+    plt.gcf().canvas.draw()
+    d = {"lines": [[l.get_label(), num(l.get_xydata())] for l in ax.lines], "fills": [], "meshes": [], "bars": []}
+    for c in ax.collections:
+        if type(c).__name__ == "QuadMesh":
+            d["meshes"].append([num(c.get_coordinates()[0]), num(c.get_coordinates()[:, 0]), num(np.ma.asarray(c.get_array()).reshape(c.get_coordinates().shape[0] - 1, -1))])
+        elif "Poly" in type(c).__name__:
+            d["fills"].append([c.get_label(), [num(p.vertices) for p in c.get_paths()]])
+    for k in ax.containers:
+        if type(k).__name__ == "BarContainer":
+            d["bars"].append([k.get_label(), [[b.get_x(), b.get_x() + b.get_width(), b.get_y(), b.get_y() + b.get_height()] for b in k]])
+    for n in "xy":
+        axis = getattr(ax, n + "axis")
+        d[n + "ticks"] = [[float(p), t.get_text()] for p, t in zip(axis.get_ticklocs(), axis.get_ticklabels())]
+    out[case["id"]] = d
+    plt.close("all")
+print("JSON:" + json.dumps(out, default=float))
+"""
+
+
+# --------------------------------------------------------------------------- 随机的表
+def table(kind, seed):
+    """`(列名, 行, 配方)`；行里的 `""` 是写了位置、没有读数。"""
+    r = random.Random(f"{kind}-{seed}")
+    unit = r.choice([1e-3, 1, 250])
+
+    def value(lo=1.0, hi=9.0):
+        return round(r.uniform(lo, hi) * unit, 9)
+
+    if kind in ("lines", "band"):
+        xs = sorted(r.sample(range(0, 40), r.randint(5, 9)))
+        reps = 1 if kind == "lines" else 4
+        rows = []
+        for g in ("alpha", "beta"):
+            blank = set(r.sample(xs, r.randint(0, 2)))
+            gone = set(r.sample(xs, r.randint(0, 1)))
+            for x in xs:
+                if x in gone:
+                    continue
+                for k in range(reps):
+                    lost = x in blank or (kind == "band" and r.random() < 0.15)
+                    rows.append([x, g, "" if lost else value()])
+        r.shuffle(rows)
+        layers = (
+            [("line", "none")]
+            if kind == "lines"
+            else [("line", "mean_sd"), ("band", "mean_sd", "overlay")]
+        )
+        return ["t", "arm", "v"], rows, mk("t.csv", "trend", layers, ["v"], x="t", group="arm")
+    if kind == "bars":
+        rows = [[c, value()] for c in ("wt", "ko", "resc", "oe") for _ in range(r.randint(3, 6))]
+        rows += [["ko", ""]]
+        r.shuffle(rows)
+        order = r.choice(["as_given", "value_asc", "value_desc"])
+        rec = mk("t.csv", "comparison", [("bar", "mean_sd")], ["v"], x="arm", order=order)
+        return ["arm", "v"], rows, rec
+    if kind == "stacked":
+        rows = [[f"site{i}", value(), value(), value()] for i in range(r.randint(3, 6))]
+        r.shuffle(rows)
+        rec = mk("t.csv", "composition", ["stacked_bar"], ["sand", "silt", "clay"], x="site")
+        return ["site", "sand", "silt", "clay"], rows, rec
+    if kind == "heatmap":
+        cols = [f"s{i}" for i in range(r.randint(3, 6))]
+        rows = [
+            [f"gene{i}", *("" if r.random() < 0.1 else value(-5, 5) for _ in cols)]
+            for i in range(r.randint(4, 8))
+        ]
+        r.shuffle(rows)
+        return ["gene", *cols], rows, mk("t.csv", "matrix", ["heatmap"], cols, x="gene")
+    nx, ny = r.randint(5, 9), r.randint(4, 7)
+    cut = set(r.sample(range(1, nx - 1), r.randint(1, 2)))
+    keep = seed % 2 == 0
+    rows = []
+    for j in range(ny):
+        for i in range(nx):
+            lost = i in cut or r.random() < 0.05 * keep
+            if keep or not lost:
+                rows.append([i * 2.5, j * 1.5, "" if lost else value()])
+    r.shuffle(rows)
+    rec = mk("t.csv", "relationship", ["field_map"], ["y_nm"], x="x_nm", color="Ra_nm")
+    return ["x_nm", "y_nm", "Ra_nm"], rows, rec
+
+
+@pytest.fixture(scope="module")
+def drawn(tmp_path_factory):
+    if WORKER_PY is None:
+        return {}
+    base = tmp_path_factory.mktemp("facts")
+    cases = []
+    for kind in KINDS:
+        for seed in SEEDS:
+            header, rows, rec = table(kind, seed)
+            work = base / f"{kind}-{seed}"
+            work.mkdir()
+            with (work / "t.csv").open("w", newline="", encoding="utf-8") as f:
+                csv.writer(f).writerows([header, *rows])
+            s = adf.inspect_data_source(work / "t.csv", None)
+            entry = adf.TableEntry("t.csv", s.sheet, False, s)
+            write_rendered(
+                work, T.render_recipe_script(entry, rec, data_rel="t.csv", stem="fig"), "fig"
+            )
+            cases.append({"id": work.name, "dir": str(work)})
+    proc = subprocess.run(
+        [WORKER_PY, "-c", PROBE],
+        input=json.dumps(cases),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", "PYTHONIOENCODING": "utf-8"},
+        timeout=300,
+    )
+    assert proc.returncode == 0, proc.stderr[-3000:]
+    line = next(ln for ln in proc.stdout.splitlines() if ln.startswith("JSON:"))
+    return {k: (base / k / "t.csv", v) for k, v in json.loads(line[5:]).items()}
+
+
+def raw(path):
+    with path.open(newline="", encoding="utf-8") as f:
+        return list(csv.DictReader(f))
+
+
+def close(a, b):
+    return math.isclose(a, b, rel_tol=1e-9, abs_tol=1e-12)
+
+
+def runs(points):
+    """一条折线真正画出来的几段（空值处断开）。"""
+    out, cur = [], []
+    for x, y in [*points, (None, None)]:
+        if x is None or y is None:
+            out += [cur] if cur else []
+            cur = []
+        else:
+            cur.append((x, y))
+    return out
+
+
+def readings(rows, arm):
+    """`{x: 有读数的值}`；写了位置、一个读数都没有的 x 对应空列表。"""
+    by_x = {}
+    for row in rows:
+        if row["arm"] == arm:
+            by_x.setdefault(float(row["t"]), []).extend([float(row["v"])] if row["v"] else [])
+    return dict(sorted(by_x.items()))
+
+
+def of_arm(items, arm):
+    found = [body for label, body in items if arm in label.split(" | ")]
+    assert len(found) == 1, (arm, [label for label, _ in items])
+    return found[0]
+
+
+each = pytest.mark.parametrize("seed", SEEDS)
+
+
+@needs_worker
+@pytest.mark.parametrize("kind", ["lines", "band"])
+@each
+def test_lines_break_at_empty_readings_and_keep_every_other_one(drawn, kind, seed):
+    path, d = drawn[f"{kind}-{seed}"]
+    rows = raw(path)
+    for arm in ("alpha", "beta"):
+        by_x = readings(rows, arm)
+        want, cur = [], []
+        for x, vs in [*by_x.items(), (None, [])]:
+            if vs:
+                cur.append((x, statistics.fmean(vs)))
+            else:
+                want += [cur] if cur else []
+                cur = []
+        got = runs(of_arm([i for i in d["lines"] if i[1]], arm))
+        assert [[x for x, _ in seg] for seg in got] == [[x for x, _ in seg] for seg in want]
+        for a, b in zip(got, want):
+            assert all(close(p[1], q[1]) for p, q in zip(a, b))
+
+
+@needs_worker
+@each
+def test_a_band_covers_only_measured_stretches_at_the_right_height(drawn, seed):
+    path, d = drawn[f"band-{seed}"]
+    rows = raw(path)
+    for arm in ("alpha", "beta"):
+        by_x = readings(rows, arm)
+        spread = {
+            x: (
+                statistics.fmean(vs) - statistics.stdev(vs),
+                statistics.fmean(vs) + statistics.stdev(vs),
+            )
+            for x, vs in by_x.items()
+            if len(vs) > 1
+        }
+        seen = set()
+        for ring in of_arm(d["fills"], arm):
+            xs = sorted({x for x, _y in ring})
+            assert not [x for x in by_x if x not in spread and xs[0] <= x <= xs[-1]]
+            for x in xs:
+                ys = [y for a, y in ring if a == x]
+                assert close(min(ys), spread[x][0]) and close(max(ys), spread[x][1]), (arm, x)
+            seen.update(xs)
+        assert seen == set(spread)
+
+
+def named_tick(ticks, lo, hi):
+    names = [t.splitlines()[0] for p, t in ticks if lo <= p <= hi and t]
+    assert len(names) == 1, (lo, hi, ticks)
+    return names[0]
+
+
+@needs_worker
+@each
+def test_each_bar_stands_over_its_own_name(drawn, seed):
+    path, d = drawn[f"bars-{seed}"]
+    want = {}
+    for row in raw(path):
+        if row["v"]:
+            want.setdefault(row["arm"], []).append(float(row["v"]))
+    got = {
+        named_tick(d["xticks"], lo, hi): (bottom, top)
+        for _label, bars in d["bars"]
+        for lo, hi, bottom, top in bars
+    }
+    assert set(got) == set(want)
+    for name, (bottom, top) in got.items():
+        assert bottom == 0 and close(top, statistics.fmean(want[name])), name
+
+
+@needs_worker
+@each
+def test_stacked_parts_follow_the_row_and_the_column(drawn, seed):
+    path, d = drawn[f"stacked-{seed}"]
+    rows = {row["site"]: row for row in raw(path)}
+    parts = ("sand", "silt", "clay")
+    seen = set()
+    for part in parts:
+        for lo, hi, bottom, top in of_arm(d["bars"], part):
+            name = named_tick(d["xticks"], lo, hi)
+            assert close(top - bottom, float(rows[name][part])), (name, part)
+            seen.add((name, part))
+        assert len({s for s in seen if s[1] == part}) == len(rows)
+    for name, row in rows.items():
+        tops = [
+            top
+            for _label, bars in d["bars"]
+            for lo, hi, _bottom, top in bars
+            if named_tick(d["xticks"], lo, hi) == name
+        ]
+        assert close(max(tops), sum(float(row[p]) for p in parts)), name
+
+
+@needs_worker
+@each
+def test_each_heatmap_cell_sits_at_its_row_and_column_names(drawn, seed):
+    path, d = drawn[f"heatmap-{seed}"]
+    ((bottom, left, z),) = d["meshes"]
+    rows = raw(path)
+    seen = 0
+    for i, line in enumerate(z):
+        gene = named_tick(d["yticks"], left[i][1], left[i + 1][1])
+        row = next(r for r in rows if r["gene"] == gene)
+        for j, v in enumerate(line):
+            text = row[named_tick(d["xticks"], bottom[j][0], bottom[j + 1][0])]
+            assert (v is None) if text == "" else close(v, float(text)), (gene, j)
+            seen += 1
+    assert seen == len(rows) * (len(rows[0]) - 1)
+
+
+@needs_worker
+@each
+def test_a_field_cell_covers_one_measured_position_and_no_empty_one(drawn, seed):
+    path, d = drawn[f"field-{seed}"]
+    rows = raw(path)
+    if not d["meshes"]:
+        assert seed % 2, "位置都写了就该画得成网格"
+        return
+    ((bottom, left, z),) = d["meshes"]
+    cells = [
+        (bottom[j][0], bottom[j + 1][0], left[i][1], left[i + 1][1], v)
+        for i, line in enumerate(z)
+        for j, v in enumerate(line)
+        if v is not None
+    ]
+    where = [(float(r["x_nm"]), float(r["y_nm"]), r["Ra_nm"]) for r in rows]
+    assert len(cells) == sum(c != "" for _x, _y, c in where)
+    for a, b, c, e, v in cells:
+        assert b - a == pytest.approx(2.5) and e - c == pytest.approx(1.5)
+        ((_, _, text),) = [w for w in where if a < w[0] < b and c < w[1] < e]
+        assert text != "" and close(v, float(text))
+
+
+def test_the_tables_really_have_gaps():
+    """随机表里真的有空读数，否则上面的断言是空的。"""
+    for kind in ("lines", "band", "heatmap", "field"):
+        assert any("" in row for seed in SEEDS for row in table(kind, seed)[1]), kind
