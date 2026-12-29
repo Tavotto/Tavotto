@@ -358,11 +358,13 @@ _SYMBOLS = dict(
         (
             "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho "
             "sigma tau upsilon phi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon "
-            "Phi Psi Omega times pm cdot leftarrow rightarrow leq geq approx infty partial circ"
+            "Phi Psi Omega times pm cdot leftarrow rightarrow leq geq approx infty partial circ "
+            "propto"
         ).split(),
-        "αβγδϵζηθικλμνξπρστυϕχψωΓΔΘΛΞΠΣΥΦΨΩ×±·←→≤≥≈∞∂°",
+        "αβγδϵζηθικλμνξπρστυϕχψωΓΔΘΛΞΠΣΥΦΨΩ×±·←→≤≥≈∞∂°∝",
     )
 )
+_BORROWED = frozenset("∝")
 _SYMBOL = re.compile(r"\\([A-Za-z]+)")
 _SCRIPT = re.compile(
     r"([\^_])\{(?:([0-9+\-.,]+)|\\(mathrm|mathit|mathbf)\{((?:%s)*)\}|\\(circ))\}" % _CHARS
@@ -506,9 +508,23 @@ def _run_prop(artist, run):
     for key, setter in (("weight", "set_weight"), ("style", "set_style"), ("family", "set_family")):
         if key in run:
             getattr(prop, setter)(run[key])
+    if run.get("text") in _BORROWED and (path := _borrowed_face(prop)):
+        prop.set_file(path)
     if "scale" in run:
         prop.set_size(prop.get_size_in_points() * run["scale"])
     return prop
+
+
+def _borrowed_face(prop) -> str | None:
+    """正文字体里没有的字，借随包中文字体的脸（核过字节的文件，与系统装了什么无关）。"""
+    from .bridgeboot import load_render_modules
+
+    overrides = load_render_modules().overrides
+    serif = overrides._is_serif_family(prop.get_family()[0])  # noqa: SLF001
+    family = "Noto Serif SC" if serif else "Noto Sans SC"
+    paths = overrides._bundled_faces().get(family, [])  # noqa: SLF001
+    bold = "Bold" if prop.get_weight() in ("bold", 700) else "Regular"
+    return next((path for path in paths if bold in path), None)
 
 
 def _flat_lines() -> bool:
