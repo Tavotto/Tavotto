@@ -443,3 +443,18 @@ stopifnot(is.na(sites[1]), identical(sites[2], "NA"))
     model = opened["chart"]["model"]
     assert model["dataset"]["columns"]["x_g1"] == [4, 3, 1, 2]
     assert [t["label"] for t in model["axes"][0]["named_ticks"]["x"]] == scale["labels"]
+
+
+def test_missing_tick_labels_are_printed_on_both_numeric_axes(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+p <- ggplot(data.frame(x=1:3, y=c(2,3,1)), aes(x,y)) + geom_line() +
+     scale_x_continuous(breaks=1:3, labels=c("One", NA, "Three")) +
+     scale_y_continuous(breaks=1:3, labels=c(NA, "Two", "Three"))
+""",
+    )
+    opened, _ = _round_trip(source, [_edit(0, "linewidth", 2)])
+    ticks = opened["chart"]["model"]["axes"][0]["named_ticks"]
+    assert [t["label"] for t in ticks["x"]] == ["One", "NA", "Three"]
+    assert [t["label"] for t in ticks["y"]] == ["NA", "Two", "Three"]

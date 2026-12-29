@@ -54,6 +54,13 @@ axis_values <- function(values, kind) {
 }
 
 axis_fields <- function(params, scales, labels) {
+  # grid prints missing tick labels as "NA". Change the text only: a missing
+  # category can coexist with a level whose value is the string "NA".
+  tick_labels <- function(values) {
+    text <- as.character(values)
+    text[is.na(text)] <- "NA"
+    as.list(text)
+  }
   axis <- function(dim) {
     scale <- scales[[dim]]
     panel <- params[[dim]]
@@ -70,19 +77,15 @@ axis_fields <- function(params, scales, labels) {
       selected <- order(positions, na.last = NA)
       # Bar locators address all categories, including levels with no tick.
       if (!identical(positions[selected], centres)) fields$category_breaks <- as.list(positions[selected])
-      # grid draws an NA label as "NA". Keep the actual category missing:
-      # it can coexist with a different level whose value is the string "NA".
-      tick_labels <- as.character(scale$get_labels(breaks)[selected])
-      tick_labels[is.na(tick_labels)] <- "NA"
       return(c(fields, list(categories = as.list(as.character(values)),
                             major = as.list(centres), minor = list(),
-                            labels = as.list(tick_labels))))
+                            labels = tick_labels(scale$get_labels(breaks)[selected]))))
     }
     breaks <- axis_values(panel$get_breaks(), kind)
     selected <- order(breaks, na.last = NA)
     minor <- axis_values(panel$get_breaks_minor(), kind)
     c(fields, list(major = as.list(breaks[selected]), minor = as.list(sort(minor)),
-                   labels = as.list(as.character(panel$get_labels()[selected]))))
+                   labels = tick_labels(panel$get_labels()[selected])))
   }
   list(x = axis("x"), y = axis("y"))
 }
