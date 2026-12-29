@@ -1,11 +1,12 @@
 ---
-level: improvement
+level: feature
 area: pro
+highlight: true
 ---
-## [en] Auto layout offers several arrangements to choose from
+## [en] Preview several arrangements before applying auto layout
 
-With an up-to-date Pro component, "Auto layout" places figures on a grid: plot areas line up and match in size, and you can preview a few arrangements before applying one. Figures with insets, broken axes or a single 3D plot are aligned by their main plot area, and a wide group of panels sharing one colour bar can wrap onto several rows. If nothing readable fits the chosen width, the panel says so instead of producing overlapping text.
+With two or more figures on the canvas, choose "Auto layout" to open a panel with full-page previews drawn from your own figures. It arranges every figure on the canvas, or only the selected ones when you select two or more. The recommended arrangement comes first. Change the page width, spacing or options on the right and the previews follow. Each figure takes one cell, plot areas line up at the same size, and photos keep their proportions. One undo restores the previous layout. Requires an up-to-date Pro component.
 
-## [zh] 一键排版可以从几种排法中挑选
+## [zh] 一键排版：先预览几种排法，再应用
 
-高级版组件更新后，「一键排版」按格子摆放各图：绘图区对齐、大小一致，可以先预览几种排法再应用。带插图、断轴或单个三维坐标轴的图按主绘图区对齐；共用一根色条、又排得很宽的组图可以折成多行。所选宽度下排不出清晰可读的版面时，面板会直接说明，不再给出文字相互重叠的结果。
+画布上有两张及以上的图时点「一键排版」，会打开一个面板，用您自己的图画出几种整页预览，推荐的排在最前。默认排画布上的全部图；选中两张及以上时只排选中的图。在右侧调整宽度、图间距和排法，预览随之更新。每张图占一格，绘图区对齐且大小一致，照片保持原比例。应用后撤销一次即可还原。需要更新到最新的 Pro 组件。
