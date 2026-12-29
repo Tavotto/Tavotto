@@ -1,8 +1,11 @@
 import type { ReactNode } from 'react'
 import type { QuickLayoutPrefs } from '@/lib/quickLayoutPrefs'
 
-/** 组件回的排法代号（`name_code`）；名字归界面 */
-export type LayoutNameCode = 'columns' | 'rows' | 'one_row' | 'composite_right' | 'fill' | 'grouped'
+/**
+ * 组件回的排法代号（`name_code`）；名字归界面。`classic` = 退回原有排法的唯一候选，不起名；
+ * 界面还不认识的代号同样不起名。
+ */
+export type LayoutNameCode = 'columns' | 'rows' | 'one_row' | 'composite_right' | 'fill' | 'grouped' | 'classic' | (string & {})
 
 export interface LayoutCandidate {
   id: string

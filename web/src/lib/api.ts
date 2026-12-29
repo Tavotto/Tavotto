@@ -5785,7 +5785,8 @@ export interface QuickLayoutGridRequest extends QuickLayoutRequest {
 
 export interface QuickLayoutCandidateMeta {
   id: string
-  name_code: 'columns' | 'rows' | 'one_row' | 'composite_right' | 'fill' | 'grouped'
+  /** 不认识的代号照收：界面不给它起名 */
+  name_code: string
   recommended: boolean
   renumber: boolean
   page: { w: number; h: number }
@@ -5804,8 +5805,6 @@ export type QuickLayoutGridResult =
 /** 任务过期 / 被取消：不是失败，重新列候选或直接忽略 */
 const QUICK_LAYOUT_GONE: ReadonlySet<string> = new Set(['expired', 'cancelled'])
 
-const NAME_CODES: ReadonlySet<string> = new Set(['columns', 'rows', 'one_row', 'composite_right', 'fill', 'grouped'])
-
 const isPage = (v: unknown): boolean =>
   isRec(v) && typeof v.w === 'number' && Number.isFinite(v.w) && v.w > 0 && typeof v.h === 'number' && Number.isFinite(v.h) && v.h > 0
 
@@ -5813,7 +5812,6 @@ const isCandidate = (c: unknown): boolean =>
   isRec(c) &&
   isStr(c.id) &&
   isStr(c.name_code) &&
-  NAME_CODES.has(c.name_code) &&
   typeof c.recommended === 'boolean' &&
   typeof c.renumber === 'boolean' &&
   isPage(c.page) &&

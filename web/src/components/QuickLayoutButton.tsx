@@ -17,7 +17,7 @@ import {
 } from '@/lib/quickLayoutPrefs'
 import { useDocumentStore } from '@/store/documentStore'
 import { licenseHas, licenseVisible, useLicenseStore } from '@/store/licenseStore'
-import { inFigureScope, useQuickLayoutStore } from '@/store/quickLayoutActions'
+import { gridEligible, inFigureScope, useQuickLayoutStore } from '@/store/quickLayoutActions'
 import { loadQuickLayoutGridAvailable, startQuickLayout, useQuickLayoutGridStore } from '@/store/quickLayoutGridStore'
 import { useSelectionStore } from '@/store/selectionStore'
 import { PremiumLock } from './license/PremiumLock'
@@ -61,8 +61,8 @@ export function QuickLayoutButton({
   useEffect(() => {
     if (!panelOpen) setPrefs(readQuickLayoutPrefs())
   }, [panelOpen])
-  const inFigure = useFigureScope()
-  const panel = unlocked && available === true && !inFigure
+  const single = useFigureScope(gridEligible)
+  const panel = unlocked && available === true && !single
   if (!licenseVisible(status)) return null
 
   // 保持画布大小时页宽就是画布的宽度：「宽度」三档不起作用，置灰
@@ -170,11 +170,11 @@ export function QuickLayoutButton({
 }
 
 // 只在菜单展开时计算范围。图内排版不涉及外层列数和不同脚本的字号协调。
-function useFigureScope() {
+function useFigureScope(eligible?: typeof gridEligible) {
   const doc = useDocumentStore((s) => s.doc)
   // 选中 ≥ 2 张图时只排选中的，选区改变也要重算。
   useSelectionStore((s) => s.ids)
-  return inFigureScope(doc)
+  return inFigureScope(doc, eligible)
 }
 
 function AxisTextOption({ checked, onSelect }: { checked: boolean; onSelect: () => void }) {

@@ -46,6 +46,8 @@ import { useQuickLayoutStore } from '@/store/quickLayoutActions'
 import { useSelectionStore } from '@/store/selectionStore'
 import { oldProject } from '@/test/oldProject'
 import { arrange } from './arrange'
+import { candidateName } from './candidateText'
+import type { LayoutCandidate } from './types'
 import { QuickLayoutPanel } from './QuickLayoutPanel'
 
 declare global {
@@ -373,5 +375,48 @@ describe('摆法', () => {
     const four = arrange([page, page, page, page], 1000, 700)
     expect(four.cells).toHaveLength(4)
     expect(four.cells.every((c) => c.s > 0)).toBe(true)
+  })
+
+  const pages = (...list: [number, number][]) => list.map(([w, h]) => ({ w, h }))
+  it('推荐版是被宽度卡住的扁页时改成左大右小，推荐版明显变大', () => {
+    const flat = pages([180, 51], [180, 151], [80, 203], [180, 51])
+    const got = arrange(flat, 1056, 732)
+    expect(got.kind).toBe('lead')
+    expect(flat[0].w * got.cells[0].s).toBeGreaterThan(1056 * 0.4)
+  })
+  it('第五版已批的四组在样稿尺寸（1440x860）下摆法不变', () => {
+    const at = (list: { w: number; h: number }[]) => {
+      const a = arrange(list, 1056, 696)
+      return `${a.kind}${a.cols}`
+    }
+    expect(at(pages([150, 153.9], [150, 149.8], [150, 149.8], [150, 155.8]))).toBe('grid2') // 018
+    expect(at(pages([150, 99.9]))).toBe('grid1') // 046
+    expect(at(pages([150, 105.2], [150, 37.3], [150, 220.6], [150, 105.2]))).toBe('grid2') // 照片五图
+    expect(at(pages([150, 124.9], [150, 36.3], [150, 36.3]))).toBe('lead2') // 四张简单图
+  })
+})
+
+describe('排法代号与位图', () => {
+  it('退回原有排法与不认识的代号：不起名、不标推荐，照常显示页高并可应用', async () => {
+    gridList.mockResolvedValue(listOf('j1', [meta('g1', { name_code: 'classic' })]))
+    await open()
+    expect(card('g1').textContent).toContain('64 mm')
+    expect(card('g1').textContent).not.toContain('推荐')
+    expect(card('g1').textContent).not.toContain('quickLayout.')
+    expect(apply().disabled).toBe(false)
+    expect(candidateName({ nameCode: 'something_new' } as LayoutCandidate)).toBe('')
+  })
+
+  it('位图照片参加格子版：按空覆盖发给宿主，不当固定盒子', async () => {
+    useDocumentStore.getState().commit(literal('换成照片'), (d) => {
+      const photo = d.objects[1] as PanelObject
+      photo.fileKind = 'raster'
+      delete photo.script
+    })
+    await open()
+    const body = gridList.mock.calls[0][0] as { panels: { key: string; patches: unknown[] }[]; fixed: unknown[] }
+    expect(body.panels.map((x) => x.key)).toEqual(['p1', 'p2'])
+    expect(body.panels[1].patches).toEqual([])
+    expect(body.fixed).toEqual([])
   })
 })

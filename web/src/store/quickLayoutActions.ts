@@ -149,7 +149,17 @@ function visibleBox(crop: PanelObject['crop'], b: Box): Box {
  * 不是 artifact / 来源驱动的图。其余的只当固定盒子。判据只在这里，后端对 native / 重复图另有一道。
  */
 export function resizable(p: PanelObject): boolean {
-  if (p.fileKind === 'raster') return false
+  // 有图内编辑入口（脚本出图，`obj.script`）就能排：渲染与几何由引擎在请求里自己做，
+  // 不要求前端此刻已有精确 manifest（没进过图内编辑的图前端本来就没有）
+  return p.fileKind !== 'raster' && !!p.script && placeable(p)
+}
+
+/** 格子版面板多认位图照片：占一格、保持原比例，只移动和等比缩放 */
+export function gridEligible(p: PanelObject): boolean {
+  return p.fileKind === 'raster' ? placeable(p) : resizable(p)
+}
+
+function placeable(p: PanelObject): boolean {
   if (panelRotation(p) !== 0 || p.flipH || p.flipV) return false
   if (!p.fileId) return false
   if (useRuntimeAssetStore.getState().byId[p.fileId]?.profile === 'native') return false
@@ -159,9 +169,7 @@ export function resizable(p: PanelObject): boolean {
     if (err instanceof ArtifactValidationError) return false
     throw err
   }
-  // 有图内编辑入口（脚本出图，`obj.script`）就能排：渲染与几何由引擎在请求里自己做，
-  // 不要求前端此刻已有精确 manifest（没进过图内编辑的图前端本来就没有）
-  return !!p.script
+  return true
 }
 
 /**
@@ -186,10 +194,10 @@ export function involvedPanels(doc: FigureDocument): PanelObject[] {
  * 作用范围里只有一张可排的图（ADR 0199 §十二：按钮做「图内排版」，下拉里的列数不适用）。
  * 与 `runPlan` 用同一组判据（`involvedPanels` / `unlocked` / `resizable`）；主坐标轴数量由后端渲染后确定。
  */
-export function inFigureScope(doc: FigureDocument): boolean {
+export function inFigureScope(doc: FigureDocument, eligible = resizable): boolean {
   const involved = involvedPanels(doc)
   const free = unlocked(involved)
-  return involved.filter((p) => free.has(p.id) && resizable(p)).length === 1
+  return involved.filter((p) => free.has(p.id) && eligible(p)).length === 1
 }
 
 /** 子图标签字母：优先按返回的标签顺序（(a)(b)…），退到面板顺序 */
@@ -620,6 +628,8 @@ export async function runQuickLayoutRatios(
 }
 
 export interface PlanRun {
+  /** 哪些图参与求解；缺省 `resizable`（格子版面板另认位图照片） */
+  eligible?: (p: PanelObject) => boolean
   involved: PanelObject[]
   target: QuickLayoutTarget
   gapMm: number
@@ -691,7 +701,8 @@ export function preparePlan(run: PlanRun): PreparedPlan | QuickLayoutOutcome {
   if (!sameContext(ctx)) return 'stale'
 
   const free = unlocked(involved)
-  const solvable = involved.filter((p) => free.has(p.id) && resizable(p))
+  const eligible = run.eligible ?? resizable
+  const solvable = involved.filter((p) => free.has(p.id) && eligible(p))
   // 只有一张可排的图也发：后端渲出 B0 后区分单主轴与组图（ADR 0199 §十二）
   if (solvable.length < 1) {
     say(note('quickLayoutNoAxes'), 'info')
@@ -707,7 +718,7 @@ export function preparePlan(run: PlanRun): PreparedPlan | QuickLayoutOutcome {
   // 组里一段普通文字被锁定，也会让未改动的图变成固定图。位置和覆盖相同仍须复核。
   const eligibilityChanged = () => {
     const movable = unlocked(involved)
-    return involved.some((p) => solvableIds.has(p.id) !== (movable.has(p.id) && resizable(p)))
+    return involved.some((p) => solvableIds.has(p.id) !== (movable.has(p.id) && eligible(p)))
   }
 
   // 只排选中的几张时，没选中的图原地不动：也要避开，不许盖住
@@ -761,7 +772,7 @@ export function preparePlan(run: PlanRun): PreparedPlan | QuickLayoutOutcome {
     if (now.loadSeq !== ctx.loadSeq || now.documentId !== ctx.documentId) return
     for (const id of ids) {
       const p = now.doc.objects.find((o) => o.id === id)
-      if (p?.type === 'panel') requestRender(p, true)
+      if (p?.type === 'panel' && p.fileKind !== 'raster') requestRender(p, true)
     }
   }
   const isMoved = (): boolean => {

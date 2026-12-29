@@ -26,6 +26,7 @@ import { finishActiveGesture } from './gestureCoordinator'
 import {
   applyPlanToDoc,
   contextNow,
+  gridEligible,
   inFigureScope,
   involvedPanels,
   landPlan,
@@ -107,7 +108,7 @@ export async function startQuickLayout(): Promise<void> {
   if (get().open || useQuickLayoutStore.getState().busy) return
   finishActiveGesture()
   const ctx = contextNow()
-  const grid = !inFigureScope(useDocumentStore.getState().doc) && (get().available ?? (await loadQuickLayoutGridAvailable()))
+  const grid = !inFigureScope(useDocumentStore.getState().doc, gridEligible) && (get().available ?? (await loadQuickLayoutGridAvailable()))
   if (!sameContext(ctx)) return
   if (!grid) {
     await runQuickLayout(prefs.target, prefs.gapMm)
@@ -191,6 +192,7 @@ async function refresh(keepPick: boolean): Promise<void> {
   const doc = useDocumentStore.getState().doc
   const prepared = preparePlan({
     involved: involvedPanels(doc),
+    eligible: gridEligible,
     target: options.target,
     gapMm: options.gapMm,
     columns: options.columns,

@@ -56,9 +56,13 @@ function fitGrid(pages: Page[], w: number, h: number): Arrangement {
   return { kind: 'grid', cols: pick.cols, cells: pages.map((p) => fitPage(p, pick.cellW, cellH)) }
 }
 
+/** 推荐版的页面被卡格宽度卡住、显示宽度又不到展示区这个比例 = 看不清 */
+const LEAD_MIN_SHARE = 0.4
+
 /**
  * 三、四个候选：左大右叠 / 2x2 / 一行并排都算一遍，取各页显示面积之和最大的；任何一页的显示宽度低于它在一行
  * 并排时的八成，那种摆法就不用。其余个数、或窗口小到一行看不清时照网格排。第一个候选（推荐版）占左侧大格。
+ * 三个及以上时还有一条：推荐版先要看得清——扁页被挤得太窄就改成左大右小，其余在右边一列各按自己的格子缩小。
  */
 export function arrange(pages: Page[], w: number, h: number): Arrangement {
   const n = pages.length
@@ -69,10 +73,15 @@ export function arrange(pages: Page[], w: number, h: number): Arrangement {
     cols,
     cells: pages.map((p) => fitPage(p, colW(cols), rowH(Math.ceil(n / cols)))),
   })
+  const lead = (): Arrangement => ({ kind: 'lead', cols: 2, cells: pages.map((p, i) => fitPage(p, colW(2), rowH(i ? n - 1 : 1))) })
+  const legible = (a: Arrangement) => {
+    const [p, c] = [pages[0], a.cells[0]]
+    const widthBound = (c.cellW - PAD * 2) / p.w <= (c.cellH - CHROME) / p.h
+    return n >= 3 && widthBound && p.w * c.s < w * LEAD_MIN_SHARE ? lead() : a
+  }
   const row = n === 3 || n === 4 ? grid(n) : null
-  if (!row || row.cells.some((c) => c.s < MIN_S)) return fitGrid(pages, w, h)
-  const lead: Arrangement = { kind: 'lead', cols: 2, cells: pages.map((p, i) => fitPage(p, colW(2), rowH(i ? n - 1 : 1))) }
+  if (!row || row.cells.some((c) => c.s < MIN_S)) return legible(fitGrid(pages, w, h))
   const area = (a: Arrangement) => a.cells.reduce((sum, c, i) => sum + pages[i].w * pages[i].h * c.s * c.s, 0)
   const wideEnough = (a: Arrangement) => a.cells.every((c, i) => c.s >= row.cells[i].s * 0.8)
-  return [lead, ...(n === 4 ? [grid(2)] : []), row].filter(wideEnough).reduce((best, a) => (area(a) > area(best) ? a : best))
+  return legible([lead(), ...(n === 4 ? [grid(2)] : []), row].filter(wideEnough).reduce((best, a) => (area(a) > area(best) ? a : best)))
 }
