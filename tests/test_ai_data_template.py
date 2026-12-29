@@ -1061,6 +1061,58 @@ def test_which_legend_entries_are_judged(legend, drawn, verdicts):
 
 
 @needs_worker
+@pytest.mark.parametrize("group", [None, "grp"])
+@pytest.mark.parametrize("scale", ["linear", "log_y"])
+def test_short_whiskers_beside_a_huge_outlier_are_still_checked(tmp_path, scale, group):
+    """离群点 1e12 把读数的跨度撑大，须只有 1→2.25：对数轴上看得见，线性轴上几乎看不见，两种都要逐根核。"""
+    rows = "".join(f"{c},{h},{v!r}\n" for c in "ab" for h in ("xy" if group else "x") for v in [1.0, 2, 3, 4, 5, 1e12])  # fmt: skip
+    (tmp_path / "t.csv").write_text("arm,grp,v\n" + rows, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    r = mk("t.csv", "comparison", ["box"], ["v"], x="arm", scale=scale, **({"group": group} if group else {}))  # fmt: skip
+    script = T.render_recipe_script(entry, r, data_rel="t.csv", stem="fig")
+    expected = [e for e in T.expected_fingerprints(s, r) if "box_axes" in e]
+    man = run_in_worker(tmp_path, script, "fig")
+    verdicts = lambda m: [c.verdict for c in figureverify._box_checks(m, expected, "precommit")]  # noqa: E731
+    n = 2 if group else 1
+    assert verdicts(man) == ["verified"] * n
+    # 每个箱子：箱体、两根须、两个帽、中位线、离群点
+    assert [len(e["digests"]) for e in expected] == [7 * 2] * n
+    # 从清单里去掉任何一条线都要判红，看得见、看不见的都一样
+    wanted = {d["sha256"] for e in expected for d in e["digests"]}
+    seen = 0
+    for i, el in enumerate(man["elements"]):
+        if (el.get("data_fingerprint") or {}).get("parts", {}).get("xy", {}).get("sha256") in wanted:  # fmt: skip
+            cut = {**man, "elements": [e for k, e in enumerate(man["elements"]) if k != i]}
+            assert "failed" in verdicts(cut), el["gid"]
+            seen += 1
+    unseen = man.get("unseen_lines", {}).get("axes_0", [])
+    for i in range(len(unseen)):
+        cut = {**man, "unseen_lines": {"axes_0": unseen[:i] + unseen[i + 1 :]}}
+        assert unseen[i]["sha256"] not in wanted or "failed" in verdicts(cut)
+    assert seen + sum(d["sha256"] in wanted for d in unseen) == 14 * n
+    if scale == "log_y":
+        assert seen == 14 * n  # 对数轴上每一根都看得见
+
+
+@needs_worker
+def test_a_whisker_without_length_is_reported_not_guessed(tmp_path):
+    """读数全相同：两根须没有长度。清单单列它们；脚本没画须时单列里也没有，判红。"""
+    (tmp_path / "t.csv").write_text("arm,v\n" + "a,5\n" * 6 + "b,7\n" * 6, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    r = mk("t.csv", "comparison", ["box"], ["v"], x="arm")
+    drawn = T.render_recipe_script(entry, r, data_rel="t.csv", stem="fig")
+    expected = T.expected_fingerprints(s, r)
+    man = run_in_worker(tmp_path, drawn, "fig")
+    assert len(man["unseen_lines"]["axes_0"]) == 4
+    assert [c.verdict for c in figureverify.data_matches_expected(man, expected)] == ["verified"]
+    del man["unseen_lines"]
+    (check,) = figureverify.data_matches_expected(man, expected)
+    assert check.verdict == "failed" and check.observed["missing"] == 2
+
+
+@needs_worker
 @pytest.mark.parametrize("spread", [0.0, 0.5])
 def test_a_band_left_with_one_position_does_not_block_saving(tmp_path, spread):
     """只有 t=2 重复测过：误差为零时误差带没有面积，清单里没有它；不为零时照常核对。"""

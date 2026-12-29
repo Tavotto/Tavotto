@@ -6298,11 +6298,11 @@ def _errorbar_entry(
     return {**_entry(label, "bars", flat, (len(flat) // 2, 2)), "errorbar_axes": axes}
 
 
-def _box_entry(label, axes, positions, stats, width, speck=0.0) -> dict:
+def _box_entry(label, axes, positions, stats, width) -> dict:
     """一次 `ax.bxp` 画出来的全部线：箱体、两根须、两个帽、中位线，有离群点时再加一条。
 
     这些线没有名字（起了名字会多出图例项），所以整批列出，由验证器在同一坐标区的无名线里逐条找。坐标照 matplotlib 的浮点算法。
-    须的长度不超过 `speck` 时不列：最远的读数就在箱体边上，画面上没有这条线，清单也不登记它。"""
+    每根须都列，没有长度的也列：画面上看不看得见由清单按真实像素判断（`unseen_lines`），这里不猜。"""
     lines = []
     for x, s in zip(positions, stats, strict=True):
         left, right = x - width * 0.5, x + width * 0.5
@@ -6310,7 +6310,8 @@ def _box_entry(label, axes, positions, stats, width, speck=0.0) -> dict:
         q1, q3, low, high = s["q1"], s["q3"], s["whislo"], s["whishi"]
         lines += [
             ([left, right, right, left, left], [q1, q1, q3, q3, q1]),
-            *(([x, x], [a, b]) for a, b in ((q1, low), (q3, high)) if abs(b - a) > speck),
+            ([x, x], [q1, low]),
+            ([x, x], [q3, high]),
             (cap, [low, low]),
             (cap, [high, high]),
             ([left, right], [s["med"], s["med"]]),
@@ -6712,9 +6713,6 @@ def _expected_comparison(values, recipe) -> list[dict]:
     ng = len(d["groups"])
     tags = _layer_tags(recipe)
     out = []
-    # 纵轴上小于这个差的两个数落在同一个像素坐标：全图读数范围的十亿分之一，再加浮点本身的舍入
-    span = all_values(d) or [0.0]
-    speck = (max(span) - min(span)) * 1e-9 + max(map(abs, span)) * 2e-15
     for pi, p in enumerate(d["panels"]):
         for gi, g in enumerate(d["groups"]):
             raw = comparison_cells(d, p, g)
@@ -6740,7 +6738,7 @@ def _expected_comparison(values, recipe) -> list[dict]:
                 elif m == "box":
                     pos, stats = comparison_boxes(cells, gi, ng)
                     if stats:
-                        out.append(_box_entry(lab, pi, pos, stats, (0.8 / ng) * 0.6, speck))
+                        out.append(_box_entry(lab, pi, pos, stats, (0.8 / ng) * 0.6))
                 elif m == "violin":
                     half = (0.8 / ng) * 0.45
                     for ci, x, grid, dens in comparison_violins(cells, gi, ng):
