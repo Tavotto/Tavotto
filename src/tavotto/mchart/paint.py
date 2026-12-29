@@ -10,6 +10,7 @@ import ctypes
 import itertools
 import math
 
+from ..rendercore.svgfonts import cjk_substitute
 from . import TOLERANCE_PT, key, layers
 
 _COLOR_SLACK, _WIDTH_SLACK, _CELL = 3, 0.1, 4.0
@@ -121,6 +122,15 @@ def _visible_cap(raw, obj, points, width):
     return raw.FPDFPageObj_GetLineCap(obj)
 
 
+def _cjk_face(raw, obj, text):
+    """中文段用的字体归到哪张批准脸；没有中文或不认识的字体是 None。"""
+    if not any("\u2e80" <= c <= "\u9fff" or "\uff00" <= c <= "\uffef" for c in text):
+        return None
+    buffer = ctypes.create_string_buffer(256)
+    raw.FPDFFont_GetBaseFontName(raw.FPDFTextObj_GetFont(obj), buffer, len(buffer))
+    return cjk_substitute(buffer.value.decode("utf-8", "replace"))
+
+
 def _clip(raw, obj, height):
     """对象裁剪区的外接矩形（页坐标）；没有裁剪区返回 None。多重裁剪取交集。"""
     clip = raw.FPDFPageObj_GetClipPath(obj)
@@ -202,6 +212,7 @@ def read(path) -> dict:
                             end=tip,
                             box=(left, height - top, right, height - bottom),
                             color=_color(raw, obj, raw.FPDFPageObj_GetFillColor),
+                            cjk=_cjk_face(raw, obj, text),
                         )
                     )
                 return
@@ -296,6 +307,7 @@ def _phrases(glyphs: list) -> list:
             if gap < 0.9 * item["size"] and last["color"] == item["color"]:
                 last["text"] += item["text"]
                 last["z"] = max(last["z"], item["z"])
+                last["cjk"] = last.get("cjk") or item.get("cjk")
                 last["end"] = item.get("end")  # 行内已按走向排，末段的末端就是整段的
                 last["box"] = tuple(
                     f(a, b) for f, a, b in zip((min, min, max, max), last["box"], item["box"])
@@ -489,6 +501,7 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None) -> list[dict]:
                 and _near(w["color"], g["color"])
                 and _placed(g, w, turned)
                 and w["covered"] == g["covered"]
+                and (not (w.get("cjk") and g.get("cjk")) or w["cjk"] == g["cjk"])
             ),
             lambda i: dict(at=_where(i["box"]), text=i["text"], size=round(i["size"], 3)),
         ),

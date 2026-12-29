@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import math
 
+from ..rendercore.svgfonts import cjk_substitute
 from . import Refusal, key, need
 
 _LINE_STYLES = {(False, False): "--", (True, False): ":"}
@@ -137,12 +138,18 @@ def build(facts: dict, ref: dict) -> dict:
     need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
     legends = _legends(facts["guides"], labels, height, ref, draft)
     texts = _titles(facts["texts"], height, draft)
-    notices = []
+    fallback = list(facts["font"].get("fallback", []))
+    notices = [
+        dict(code="chart_font_unavailable", params={"family": name})
+        for name in fallback
+        if cjk_substitute(name)  # 画布与导出都换成随包的同类字体
+    ]
     if facts.get("custom_background"):
         notices.append(dict(code="matlab_background_white"))
     return dict(
         page=dict(width_pt=width, height_pt=height),
         default_fontfamily=facts["font"]["family"],
+        fallback_fontfamilies=fallback,
         axes=[axis],
         series=series,
         dataset=dict(columns=columns),

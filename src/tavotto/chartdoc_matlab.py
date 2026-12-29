@@ -149,6 +149,7 @@ def parts(found: dict, engine: dict) -> dict:
         texts=found["texts"],
         metric_compatible_fonts=True,
         default_fontfamily=found["default_fontfamily"],
+        fallback_fontfamilies=found["fallback_fontfamilies"],
     )
     return {"scene": scene, "chart": chart, "overrides": overrides}
 

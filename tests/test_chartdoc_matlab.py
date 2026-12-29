@@ -6,12 +6,14 @@
 import copy
 import json
 import math
+import re
 from pathlib import Path
 
 import pytest
 
 from tavotto import chartdoc_matlab as cm, chartjob, chartrender
 from tavotto.mchart import Refusal, build, key, layers, paint
+from test_chart_fallback_fonts import fonts_in
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "matlab_chart"
 _NAMES = sorted(p.stem for p in _FIXTURES.glob("*.json"))
@@ -33,7 +35,10 @@ def test_opens_and_claims_every_primitive(name, engine):
     facts, page = _load(name)
     opened = cm.from_page(facts, page, engine)
     assert opened["chart"]["model"]
-    expected = [{"code": "matlab_background_white"}] if name == "own_background" else []
+    expected = {
+        "own_background": [{"code": "matlab_background_white"}],
+        "chinese": [{"code": "chart_font_unavailable", "params": {"family": "SimSun"}}],
+    }.get(name, [])
     assert opened["notices"] == expected
 
 
@@ -466,3 +471,34 @@ def test_the_export_page_may_differ_from_the_window_only_slightly(off, refused):
     with pytest.raises(Refusal) as raised:
         build.build(facts, page)
     assert raised.value.params == {"what": "export_page_size"}
+
+
+def _drawn(document, size, tmp_path):
+    with chartjob.project() as folder:
+        svg = cm.render(folder, document)
+    width, height = size
+    return svg.decode("utf-8"), cm.page_of(svg, width, height, tmp_path / "drawn.pdf")
+
+
+@pytest.mark.parametrize("family", [None, "Times New Roman"])
+def test_song_text_keeps_the_bundled_serif_face_on_page_and_preview(family, engine, tmp_path):
+    facts, page = _load("chinese")
+    opened = cm.from_page(facts, page, engine)
+    model = opened["chart"]["model"]
+    assert model["fallback_fontfamilies"] == ["SimSun"]
+    if family:  # 用户换了英文字体，中文仍用原回退字体
+        gids = [e["gid"] for e in opened["overrides"] if e["prop"] == "fontsize"]
+        assert gids
+        opened["overrides"] += [dict(gid=g, prop="fontfamily", value=family) for g in gids]
+    svg, _ = _drawn(opened, facts["size"], tmp_path)
+    chains = set(re.findall(r"font(?:-family)?: [^;\"]*'Noto Serif SC', 'DejaVu Sans'", svg))
+    assert chains
+    fonts = fonts_in(tmp_path / "drawn.pdf")
+    assert any(f.startswith("NotoSerifSC") for f in fonts)
+    assert not any(f.startswith("NotoSansSC") for f in fonts)
+
+
+def test_a_chinese_run_in_the_wrong_face_is_not_claimed():
+    want, got = _label(name="中文标题"), _label(name="中文标题")
+    want["texts"][0]["cjk"], got["texts"][0]["cjk"] = "Noto Serif SC", "Noto Sans SC"
+    assert {d["code"] for d in paint.compare(want, got)} == {"text_missing", "text_extra"}
