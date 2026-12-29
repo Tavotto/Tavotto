@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import subprocess
 import sys
+import threading
 from copy import deepcopy
 
 import pytest
@@ -217,11 +219,13 @@ def _spawn(tmp_path, script):
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=log, text=True, encoding="utf-8",
     )  # fmt: skip
     log.close()
+    one = threading.RLock()  # 真实的 worker 一次只接一条请求；格子版会按图并行来要
 
     def rpc(obj):
-        proc.stdin.write(json.dumps(obj) + "\n")
-        proc.stdin.flush()
-        got = json.loads(proc.stdout.readline())
+        with one:
+            proc.stdin.write(json.dumps(obj) + "\n")
+            proc.stdin.flush()
+            got = json.loads(proc.stdout.readline())
         assert got.get("ok"), got
         return got
 
@@ -229,9 +233,10 @@ def _spawn(tmp_path, script):
     calls: list = []
 
     def render(patches):
-        calls.append(list(patches))
-        got = rpc({"cmd": "override", "stem": "Line", "patches": patches})
-        got["svg_path"] = figcapture.usable_preview_path(tmp_path / "out", "Line", ".svg")
+        with one:
+            calls.append(list(patches))
+            got = rpc({"cmd": "override", "stem": "Line", "patches": patches})
+            got["svg_path"] = figcapture.usable_preview_path(tmp_path / "out", "Line", ".svg")
         return got
 
     render.calls = calls
@@ -334,6 +339,60 @@ def test_candidate_is_rendered_checked_cached_and_repeatable(worker, monkeypatch
         assert grid.preview(job, "g1", {"a": worker, "b": worker}, solver=_side_by_side) == first
     finally:
         grid.close_job(job.id, "p")
+
+
+def _meeting(render, barrier):
+    """第一次被调用时要等到另一张图也进来才往下走：按图一张一张画就会超时。"""
+    waited: list = []
+
+    def wrapped(patches):
+        if not waited:
+            waited.append(True)
+            barrier.wait()
+        return render(patches)
+
+    return wrapped
+
+
+def test_figures_of_one_candidate_are_drawn_at_the_same_time(worker, monkeypatch):
+    """一张图的图例试位就要十几次真渲染，逐张画时三张窄图的排法要十几秒（2026-12-30 实测）。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    job, _out = _listed(worker, _side_by_side)
+    bound: list = []
+
+    @contextlib.contextmanager
+    def bind():
+        bound.append(threading.get_ident())
+        yield
+
+    barrier = threading.Barrier(2, timeout=20)
+    renders = {k: _meeting(worker, barrier) for k in ("a", "b")}
+    try:
+        got = grid.preview(job, "g1", renders, solver=_side_by_side, bind=bind)
+    finally:
+        grid.close_job(job.id, "p")
+    assert len(set(bound)) == 2 and threading.get_ident() not in bound
+    job, _out = _listed(worker, _side_by_side)
+    try:  # 与不绑定、不设卡的那次结果一样
+        assert grid.preview(job, "g1", {"a": worker, "b": worker}, solver=_side_by_side) == got
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def test_figures_are_put_back_at_the_same_time():
+    from tavotto import app as m
+
+    barrier = threading.Barrier(2, timeout=20)
+    seen: dict = {}
+    states = [{"id": i, "clean": True, "base": [i], "worker": None} for i in ("a", "b")]
+    panels = [
+        quicklayout.Panel(i, i, [], [0.0, 0.0, 1.0, 1.0], _meeting(
+            lambda patches, i=i: seen.update({i: patches}), barrier
+        ))
+        for i in ("a", "b")
+    ]  # fmt: skip
+    assert m._quick_layout_rollback(states, panels, contextlib.nullcontext) is False
+    assert seen == {"a": ["a"], "b": ["b"]} and all(s["clean"] for s in states)
 
 
 def test_candidate_that_overlaps_is_not_handed_out(worker, monkeypatch):
