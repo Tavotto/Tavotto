@@ -27,9 +27,14 @@ def readers():
 
 def translucent(layer):
     # svglite draws square point symbols as rectangles, just like crossbar boxes.
+    if layer.scale["box"]:
+        return layer.scale["opacity"] < 1
     point = layer.scale["point"]
-    rectangle = layer.scale["box"] or (point and markers.marker(point["shape"]) == "s")
-    return bool(rectangle) and layer.scale["opacity"] < 1
+    return (
+        bool(point)
+        and markers.marker(point["shape"]) == "s"
+        and 0 < markers.style(point)["alpha"] < 1
+    )
 
 
 def read(item):
@@ -52,6 +57,12 @@ def _horizontal(layer):
 
 def _stroke(layer):
     return layer.series[1 if layer.scale["box"] else 0]
+
+
+def _face_only(point):
+    # A two-colour symbol with no outline uses fill, even when its RGB
+    # happens to equal the interval pen. Only a shared aesthetic should link.
+    return point["shape"] >= 21 and not markers.style(point)["markeredgewidth"]
 
 
 def measure(layer, panel):
@@ -150,23 +161,23 @@ def build(layer, sections, marks, names, put):
     if point := layer.scale["point"]:
         symbol = layer.series[-1].id
         style = markers.style(point)
-        _need(style.pop("color") == line["style"]["color"], "r_interval_style", part="point")
         x, y = interval["center"], f"value_{symbol}"
         if _horizontal(layer):
             x, y = y, x
-        sections["series"].append(
-            dict(
-                kind="scatter",
-                id=symbol,
-                node=symbol,
-                axes="panel",
-                x=x,
-                y=y,
-                style=style,
-                style_sources={"color": key},
-                marker_geometry=markers.profiles(point),
-            )
+        marker = dict(
+            kind="scatter",
+            id=symbol,
+            node=symbol,
+            axes="panel",
+            x=x,
+            y=y,
+            style=style,
+            marker_geometry=markers.profiles(point),
         )
+        if not _face_only(point):
+            _need(style.pop("color") == line["style"]["color"], "r_interval_style", part="point")
+            marker["style_sources"] = {"color": key}
+        sections["series"].append(marker)
     for _, column, _ in data_records(layer):
         metadata[column] = {"result": True}
 
@@ -201,7 +212,15 @@ def plan(layer, level, record, at, given):
     if layer.scale["box"] and prop != "facecolor":
         part = "box_gp" if at[1] == "barseries" else "middle_gp"
     if point and prop == "color":
-        record["affected"] = [s.gid for s in layer.series]
+        if not _face_only(point):
+            record["affected"] = [s.gid for s in layer.series]
+        elif level == 2:
+            # An explicit layer alpha can turn a missing fill into a visible
+            # point even if the RGB written back carries a zero alpha byte.
+            if not point["fill_alpha"]:
+                record["reason"] = "r_write_interval_style"
+                return
+            part = "face"
     record.update(writable=True, locators=[dict(part=part)])
 
 
@@ -211,7 +230,9 @@ def helper():
 
 def calls(name, record, at):
     part = record["locators"][0]["part"]
-    if "linetype" in record:
+    if part == "face":
+        field, value = "fill", _literal(record["after"])
+    elif "linetype" in record:
         field, value = "linetype", _literal(record["linetype"])
     elif record["prop"] == "markersize":
         field, value = "size", _literal(record["after"])

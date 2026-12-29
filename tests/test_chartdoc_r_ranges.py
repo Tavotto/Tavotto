@@ -350,3 +350,52 @@ def test_random_interval_positions_fail_without_leaving_files(tmp_path, position
     assert not result["ok"] and result["code"] == "r_geometry_unrecognised"
     assert not result["params"] and source.read_bytes() == original
     assert list(tmp_path.iterdir()) == [source]
+
+
+@pytest.mark.parametrize(
+    "shape,fill,target",
+    [(21, "#274367", _POINT), (22, "#C68F54", _LINE), (22, "#25788566", _POINT)],
+    ids=["same-colour", "independent-fills", "translucent-square"],
+)
+def test_pointrange_fill_is_independent_without_a_marker_outline(tmp_path, shape, fill, target):
+    ink, change = "#274367", "#BA476A"
+    alpha = ".5" if len(fill) == 7 else "NA_real_"
+    source = _plot(
+        tmp_path,
+        _DATA,
+        _PLOT + f'geom_pointrange({_ENDS},shape={shape},colour="{ink}",fill="{fill}",'
+        f"stroke=0,size=.82,alpha={alpha})",
+    )
+    opened, records = _round_trip(
+        source,
+        [dict(object=target, prop="color", value=change)],
+        f'''p <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(all(p$colour == "{change if target == _LINE else ink}"),
+          all(p$fill == "{change + fill[7:] if target == _POINT else fill}"), all(p$stroke == 0))''',
+    )
+    _, line, marker = opened["chart"]["model"]["series"]
+    assert "color" not in marker.get("style_sources", {})
+    assert line["style"]["color"] == ink and marker["style"]["color"] == fill[:7]
+    (record,) = records
+    assert record["affected"] == [target]
+
+
+def test_invisible_marker_fill_cannot_make_a_hidden_point_appear_on_save(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA,
+        _PLOT + f'geom_pointrange({_ENDS},shape=21,colour="navy",fill=NA,stroke=0,alpha=.5)',
+    )
+    original = source.read_bytes()
+    opened, edited = tmp_path / "a.json", tmp_path / "b.json"
+    _ok(chartdoc.open_source(source, opened))
+    kept = dict(object=_LINE, prop="color", value="#2B784B")
+    hidden = dict(object=_POINT, prop="color", value="#AA4673")
+    result = _ok(chartdoc.edit(opened, [kept, hidden], edited))
+    line, marker = result["records"]
+    assert line["writable"] and line["affected"] == [_LINE]
+    assert not marker["writable"] and marker["reason"] == "r_write_interval_style"
+    assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "refused"
+    copy = tmp_path / "bad.R"
+    assert not chartdoc.write_copy(edited, copy)["ok"]
+    assert not copy.exists() and source.read_bytes() == original
