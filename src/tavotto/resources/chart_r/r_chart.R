@@ -29,7 +29,11 @@ need <- function(ok, code, ...) if (!isTRUE(ok)) refuse(code, ...)
 })
 
 home <- Sys.getenv("TAVOTTO_SCRIPT_DIR")
-selected <- .chart$read_script(script, home, size)
+# 只保留脚本实际抛出的报错。标准输出、警告和进程错误可能包含无关的用户数据。
+selected <- tryCatch(.chart$read_script(script, home, size), error = function(e) {
+  finish(list(refuse = list(code = "r_script_failed", params = list()),
+              local_only = list(message = enc2utf8(conditionMessage(e)))))
+})
 p <- selected$plot
 size <- selected$size
 pdf(NULL)

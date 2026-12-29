@@ -64,6 +64,8 @@ _GATED = {
 
 
 class ChartDocError(ValueError):
+    local_only: dict[str, str] | None = None
+
     def __init__(self, message: str, reason_code: str = "", **params):
         super().__init__(message)
         self.reason_code, self.params = reason_code, params
@@ -345,7 +347,11 @@ def _answer(action) -> dict:
         extra = action() or {}
     except Exception as exc:  # noqa: BLE001 —— 试验入口：任何失败都回原因，不许吞成成功
         if code := getattr(exc, "reason_code", ""):
-            return {"ok": False, "reason": code, "code": code, "params": exc.params}
+            answer = {"ok": False, "reason": code, "code": code, "params": exc.params}
+            # 仅本机界面可读。日志、诊断、写回记录和文档都不能包含这个字段。
+            if local := getattr(exc, "local_only", None):
+                answer["local_only"] = local
+            return answer
         from .engine import chartmodel
 
         if isinstance(exc, chartmodel.ChartModelError):
@@ -534,6 +540,7 @@ def _check_later(doc_path, doc_out, document: dict, records=None, changed=None) 
             params=said.get("params", {}),
             reason=reason,
             records=ours,
+            local_only=said.get("local_only"),
         )
 
     return chartjob.submit(ours_now, check, came_from=before)
@@ -543,7 +550,7 @@ def copy_status(seq: int, wait: float = 0.0) -> dict:
     """某次编辑的“能否写出副本”：``{seq, state, code, params, reason, records}``。
 
     ``state``：pending / ok / refused / failed / superseded（后面又改过）/ unknown。
-    ``wait`` 秒内等它出结论。
+    ``wait`` 秒内等它出结论。可选的 ``local_only`` 只供本机显示，禁止记入日志和诊断。
     """
     return chartjob.status(seq, wait)
 
@@ -726,6 +733,7 @@ def _check_copy(document: dict, adapter, copied: Path, home: str) -> None:
     except Exception as exc:
         if code := getattr(exc, "reason_code", ""):
             refused = ChartDocError("副本打不开", "r_copy_not_reopenable", why=code)
+            refused.local_only = getattr(exc, "local_only", None)
             raise refused from exc
         raise
     again = new_document(document["source"]["kind"], copied, parts)

@@ -32,7 +32,7 @@
 
 R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的主要情形，未注明参数的项均无参数。
 
-- `r_script_failed` 建议提示“R 脚本运行失败。”未选的图不必能由图表模型表达，但脚本中每次绘制都需在 R 中成功。R2 不再带出 `detail` 和 R 的报错原文。
+- `r_script_failed` 建议提示“R 脚本运行失败。”未选的图不必能由图表模型表达，但脚本中每次绘制都需在 R 中成功。按 [#3762 的约定](https://github.com/Tavotto/Tavotto/pull/3762#issuecomment-8186077684)，R 脚本实际报错时，仅把原文放在可选的 `local_only.message` 供本机界面显示。打开与副本核对均不把原文写进 `params`、记录、日志、诊断或文档。超时、命令行和 Python 异常不带入这个字段。
 - `r_page_background` 建议提示“目前无法还原这种页面底色。”包括 `ggsave(bg=...)` 指定了不受支持的颜色且画面露出设备底色的情况。
 - `r_script_encoding` 建议提示“没能按 UTF-8 或 GBK 读取脚本，请检查文件编码。”
 - `r_print_count`（`count` 为 0）建议提示“脚本没有画出 ggplot2 图。”

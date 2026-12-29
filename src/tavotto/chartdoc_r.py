@@ -71,7 +71,14 @@ def _run(script: Path, work: Path, home: str = "", figure: int | None = None) ->
         raise Refusal("r_script_failed") from None
     scripts.check_selection(facts, figure)
     if refused := facts.get("refuse"):
-        raise Refusal(refused["code"], **(refused["params"] or {}))
+        error = Refusal(refused["code"], **(refused["params"] or {}))
+        # The R reply lives only in the private run directory. Keep its message
+        # out of exception arguments and the portable refusal parameters.
+        local = facts.get("local_only")
+        if error.reason_code == "r_script_failed" and isinstance(local, dict):
+            if isinstance(message := local.get("message"), str):
+                error.local_only = {"message": message}
+        raise error
     return facts
 
 

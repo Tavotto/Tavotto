@@ -704,6 +704,8 @@ def test_refusal_leaves_no_output_and_does_not_leak_r_errors(tmp_path, caplog, d
     source = tmp_path / "private name.R"
     source.write_bytes(data)
     answer = chartdoc.open_source(source, tmp_path / "doc.json")
+    if code == "r_script_failed":
+        assert answer.pop("local_only") == {"message": "private text"}
     assert answer == {"ok": False, "reason": code, "code": code, "params": params}
     assert "private" not in caplog.text
     assert set(tmp_path.iterdir()) == {source} and source.read_bytes() == data

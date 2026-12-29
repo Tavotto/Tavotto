@@ -13,6 +13,8 @@ class Refusal(ValueError):
     The words the user reads are chosen from the code by whoever shows them.
     """
 
+    local_only: dict[str, str] | None = None
+
     def __init__(self, reason_code: str, **params):
         super().__init__(reason_code, params)
         self.reason_code, self.params = reason_code, params
