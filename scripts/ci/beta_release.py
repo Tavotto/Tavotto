@@ -35,10 +35,6 @@ BETA_CONF = ROOT / "src-tauri" / "tauri.beta.conf.json"
 VERSION_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)-beta\.(\d+)")
 STEM = brand.DISPLAY_NAME_BETA.replace(" ", "-")
 REPO = f"{brand.REPO_OWNER}/{brand.REPO_NAME}"
-DELTA_RE = re.compile(
-    rf"{re.escape(STEM)}_(?P<from>{VERSION_RE.pattern})_to_(?P<to>{VERSION_RE.pattern})"
-    r"_(?P<platform>[a-z]+-[a-z0-9_]+)\.delta"
-)
 PLATFORMS = ["darwin-aarch64", "darwin-x86_64", "windows-x86_64"]
 LATEST = "latest.json"
 KEEP = 3
@@ -64,7 +60,7 @@ def asset_version(name: str) -> str | None:
 
     差异包的名字里有两个版本，属于**新**的那一版。
     """
-    if d := DELTA_RE.fullmatch(name.removesuffix(".sig")):
+    if d := manifest.delta_parts(name.removesuffix(".sig"), brand.CHANNEL_BETA):
         return d["to"]
     m = re.match(rf"{re.escape(STEM)}[-_]({VERSION_RE.pattern})[-_.]", name)
     return m.group(1) if m else None
@@ -79,26 +75,6 @@ def stamp(version: str, conf: Path = BETA_CONF) -> None:
 
 def notes(version: str, sha: str) -> str:
     return f"Tavotto Beta {version} ({sha[:10]})"
-
-
-def collect_deltas(artifacts: Path, version: str) -> tuple[dict, list[Path]]:
-    """（清单的 `deltas`，要带上的文件）。一份都没有是正常的；有就必须签过名、签的就是这个文件名。"""
-    deltas: dict[str, dict] = {}
-    files: list[Path] = []
-    for p in sorted(artifacts.rglob("*.delta")):
-        m, sig = DELTA_RE.fullmatch(p.name), p.with_name(p.name + ".sig")
-        if not m or m["to"] != version or m["from"] == version or m["platform"] not in PLATFORMS:
-            raise SystemExit(f"认不出的差异包：{p.name}")
-        if not sig.is_file():
-            raise SystemExit(f"{p.name} 没有配套的 .sig")
-        if manifest.signed_name(sig) != p.name:
-            raise SystemExit(f"{p.name} 的签名不是给这个文件名的，客户端会拒收")
-        deltas.setdefault(m["platform"], {})[m["from"]] = {
-            "name": p.name,
-            "signature": sig.read_text(encoding="utf-8").strip(),
-        }
-        files += [p, sig]
-    return deltas, files
 
 
 def assemble(artifacts: Path, version: str, sha: str, out: Path) -> dict:
@@ -117,7 +93,7 @@ def assemble(artifacts: Path, version: str, sha: str, out: Path) -> dict:
     )
     manifest.check_packaged_versions(artifacts, version, beta)
     files = [p for pair in manifest.collect(artifacts, beta).values() for p in pair]
-    deltas, delta_files = collect_deltas(artifacts, version)
+    deltas, delta_files = manifest.collect_deltas(artifacts, version, beta)
     files += delta_files
     if deltas:
         doc["deltas"] = deltas

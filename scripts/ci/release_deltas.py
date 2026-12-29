@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""发布流程里生成差异包（ADR 0258 第四期，目前只给测试版）。
+"""发布流程里生成差异包（ADR 0258）。
 
     release_deltas.py swap-installer --out swap/setup.exe              # Windows：同一份安装脚本再编译一次
     release_deltas.py build --platform P --version V --package <这一版的更新包> [--setup swap/setup.exe] --out out/
 
-`build` 对固定预发布里现有的每一版（最多 `beta_release.KEEP` 版）各生成一份。取不到旧包、解不开旧包只记 warning：
+`build` 对最近几个旧版（最多 `beta_release.KEEP` 版）各生成一份：测试版取固定预发布里现有的，正式版取最近的正式
+Release，且只要**带本功能**的（晚于 `STABLE_AFTER`）。通道由版本号决定。取不到旧包、解不开旧包只记 warning：
 那一版的用户照常走整包。但**生成了却还原不一致必须红**——那说明生成程序有错。
 签名不在这里做：工作流随后用更新器私钥签 `out/*.delta`。
 """
@@ -14,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -36,6 +38,10 @@ from tavotto.engine import brand  # noqa: E402
 ROOT = HERE.parents[1]
 #: 安装包里有、装好的目录里不归它管的：安装程序自用的插件目录、由安装程序现写的卸载程序
 NOT_INSTALLED = ("$PLUGINSDIR", "uninstall.exe")
+
+
+#: 正式版里最后一个不带本功能的版本：它和更早的客户端不会用差异包，不必生成
+STABLE_AFTER = (1, 1, 1)
 
 
 class Unavailable(Exception):
@@ -96,8 +102,19 @@ def unpack(package: Path, where: Path) -> Path:
     return tree
 
 
+def channel_of(version: str) -> str:
+    beta = beta_release.VERSION_RE.fullmatch(version)
+    return brand.CHANNEL_BETA if beta else brand.CHANNEL_STABLE
+
+
+def stable_key(version: str) -> tuple[int, ...]:
+    if not re.fullmatch(r"\d+\.\d+\.\d+", version):
+        raise SystemExit(f"正式版版本号应是 X.Y.Z，收到 {version!r}")
+    return tuple(int(x) for x in version.split("."))
+
+
 def bases(names: list[str], platform: str, version: str) -> dict[str, str]:
-    """{旧版本号: 它的更新包名}，新的在前。"""
+    """测试版：{旧版本号: 它的更新包名}，新的在前。"""
     found = {}
     for name in names:
         v = beta_release.asset_version(name)
@@ -108,63 +125,85 @@ def bases(names: list[str], platform: str, version: str) -> dict[str, str]:
     return {v: found[v] for v in recent}
 
 
-def published() -> list[str]:
-    """固定预发布里现有的附件名。还没发布过测试版 = 空。"""
-    repo = ["--repo", beta_release.REPO]
-    listed = json.loads(
-        _run("gh", "release", "list", *repo, "--limit", "1000", "--json", "tagName")
-    )
-    if not any(r["tagName"] == brand.BETA_RELEASE_TAG for r in listed):
-        return []
-    view = _run("gh", "release", "view", brand.BETA_RELEASE_TAG, *repo, "--json", "assets")
+def stable_versions(tags: list[str], version: str) -> list[str]:
+    """正式版：比本版旧、且带本功能的最近几版，新的在前。"""
+    olds = [t[1:] for t in tags if re.fullmatch(r"v\d+\.\d+\.\d+", t)]
+    olds = [v for v in olds if STABLE_AFTER < stable_key(v) < stable_key(version)]
+    return sorted(olds, key=stable_key, reverse=True)[: beta_release.KEEP]
+
+
+def _assets(tag: str) -> list[str]:
+    view = _run("gh", "release", "view", tag, "--repo", beta_release.REPO, "--json", "assets")
     return [a["name"] for a in json.loads(view)["assets"]]
 
 
-def download(name: str, where: Path) -> Path:
-    _run("gh", "release", "download", brand.BETA_RELEASE_TAG, "--repo", beta_release.REPO,
+def published(platform: str, version: str) -> dict[str, tuple[str, str]]:
+    """{旧版本号: (Release tag, 更新包名)}。没有可用的旧版 = 空。"""
+    listed = json.loads(
+        _run("gh", "release", "list", "--repo", beta_release.REPO, "--limit", "1000",
+             "--json", "tagName,isDraft,isPrerelease")
+    )  # fmt: skip
+    if channel_of(version) == brand.CHANNEL_BETA:
+        tag = brand.BETA_RELEASE_TAG
+        names = _assets(tag) if any(r["tagName"] == tag for r in listed) else []
+        return {v: (tag, n) for v, n in bases(names, platform, version).items()}
+    tags = [r["tagName"] for r in listed if not r["isDraft"] and not r["isPrerelease"]]
+    found = {}
+    for v in stable_versions(tags, version):
+        hits = [n for n in _assets(f"v{v}") if manifest.platform_of(n) == platform]
+        if len(hits) == 1:
+            found[v] = (f"v{v}", hits[0])
+        else:
+            print(f"::warning::v{v} 的 {platform} 更新包应恰好一个，实际 {len(hits)} 个：跳过")
+    return found
+
+
+def download(tag: str, name: str, where: Path) -> Path:
+    _run("gh", "release", "download", tag, "--repo", beta_release.REPO,
          "--pattern", name, "--dir", where)  # fmt: skip
     return where / name
 
 
 def build(platform: str, version: str, package: Path, setup: Path | None, out: Path,
-          names=published, fetch=download) -> list[Path]:  # fmt: skip
+          olds=published, fetch=download) -> list[Path]:  # fmt: skip
     """每个旧版一份差异包，返回做出来的。"""
     made: list[Path] = []
+    app = brand.display_name(channel_of(version))
     with tempfile.TemporaryDirectory() as td:
         tmp = Path(td)
         try:
-            olds = bases(names(), platform, version)
+            found = olds(platform, version)
         except Unavailable as e:
-            print(f"::warning::查不到已发布的测试版，这一版没有差异包：{e}")
+            print(f"::warning::查不到已发布的旧版，这一版没有差异包：{e}")
             return made
-        if not olds:
-            print("还没有更早的测试版：这一版没有差异包")
+        if not found:
+            print("还没有带本功能的旧版：这一版没有差异包")
             return made
         # 这一版自己的包解不开就是真有问题，不当成「跳过」
         try:
             new = unpack(package, tmp / "new")
         except Unavailable as e:
             raise SystemExit(f"这一版自己的更新包解不开：{e}") from e
-        for old, name in olds.items():
+        for old, (tag, name) in found.items():
+            # 正式版 macOS 的包名不带版本，各放各的目录
+            work = tmp / old
+            work.mkdir()
             try:
-                tree = unpack(fetch(name, tmp), tmp / old)
+                tree = unpack(fetch(tag, name, work), work / "tree")
             except Unavailable as e:
                 print(f"::warning::{old} 没有差异包，那一版的用户走整包：{e}")
                 continue
             argv = ["--old", tree, "--new", new, "--from", old, "--to", version,
-                    "--platform", platform, "--app", brand.DISPLAY_NAME_BETA,
+                    "--platform", platform, "--app", app,
                     "--full-size", package.stat().st_size, "--out", out]  # fmt: skip
             if setup:
                 argv += ["--setup", setup]
             rc = make_update_delta.main([str(a) for a in argv])
             if rc == 0:
-                made.append(
-                    out / make_update_delta.delta_name(brand.DISPLAY_NAME_BETA, old, version, platform)
-                )  # fmt: skip
+                made.append(out / make_update_delta.delta_name(app, old, version, platform))
             elif rc != make_update_delta.TOO_BIG:
                 raise SystemExit(f"生成 {old} → {version} 的差异包失败（{rc}）")
-            shutil.rmtree(tmp / old)
-            (tmp / name).unlink(missing_ok=True)
+            shutil.rmtree(work)
     return made
 
 

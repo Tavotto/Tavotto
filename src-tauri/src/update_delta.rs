@@ -15,7 +15,7 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 use tauri_plugin_updater::Update;
 
-/// 编译时开关，默认关。打开前须做完 ADR 0258 第八节并由维护者另行批准。
+/// 编译时开关，默认关，只有发行流程打开（ADR 0258 第七节）。
 /// 只认 `1`：工作流传来的空值不算打开。
 pub const ENABLED: bool = match option_env!("TAVOTTO_DELTA_UPDATE") {
     Some(v) => matches!(v.as_bytes(), b"1"),
