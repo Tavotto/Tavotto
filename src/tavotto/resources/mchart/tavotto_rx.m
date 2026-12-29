@@ -217,6 +217,16 @@ classdef tavotto_rx
                     plain = [plain glyph]; %#ok<AGROW>
                     math = [math '$\' name '$']; %#ok<AGROW>
                     i = i + 1 + numel(name);
+                elseif c == '^' && ~isempty(regexp(str(i + 1:end), '^(\\circ|\{\\circ\})', 'once'))
+                    % 上标里只认 \circ（度数的常见写法），单独或套一层花括号。
+                    % 与下标叠放不认：宋体全角 ° 与随包字体的宽度差在叠放时算不清
+                    if ~isempty(face) || ~isempty(open), ok = false; return, end
+                    used = 1 + numel(regexp(str(i + 1:end), '^(\\circ|\{\\circ\})', 'match', 'once'));
+                    hasScript = true;
+                    plain = [plain char(176)]; %#ok<AGROW>
+                    math = [math '$^{\circ}$']; %#ok<AGROW>
+                    open = '^_';
+                    i = i + used;
                 elseif c == '^' || c == '_'
                     body = regexp(str(i + 1:end), '^\{[A-Za-z0-9+\-.,]*\}', 'match', 'once');
                     if isempty(body)

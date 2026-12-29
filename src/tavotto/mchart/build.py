@@ -93,7 +93,9 @@ class _Draft:
         self.nominal[gid] = nominal
         if (found := self.sizes.get(key(text))) is not None:
             return found
-        return max((v for k, v in self.sizes.items() if claims(text, k)), default=nominal)
+        # 带上下标的一行在页上断成几段：按认到的最长一段定字号，短段可能是别处的同一个字
+        pieces = [(len(k), v) for k, v in self.sizes.items() if claims(text, k)]
+        return max(pieces)[1] if pieces else nominal
 
 
 def _written(value):

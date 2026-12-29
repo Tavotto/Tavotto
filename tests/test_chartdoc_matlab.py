@@ -743,3 +743,15 @@ def test_an_unknown_symbol_code_is_refused():
     with pytest.raises(Refusal) as refused:
         build.build(facts, page)
     assert refused.value.params["what"] == "symbol"
+
+
+@pytest.mark.parametrize("name", ["degree", "degree_ticks"])
+def test_superscript_degree_is_drawn_raised_and_a_wrong_raise_is_caught(name, engine, monkeypatch):
+    facts, page = _load(name)
+    assert r"$^{\circ}$" in json.dumps(facts, ensure_ascii=False).replace("\\\\", "\\")
+    cm.from_page(facts, page, engine)
+    rule = build._math_layout
+    monkeypatch.setattr(build, "_math_layout", lambda *a: dict(rule(*a), script_shift=0.2))
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"

@@ -224,7 +224,7 @@ def read(path) -> dict:
                         text, swapped = found[0] + text[len(code) :], found[1]
                     elif code:
                         unknown.add(f"{cm[0]}:{code}")
-                if text == "°" and "SimSun" in font:  # \circ：宋体全角
+                if text.rstrip(" ") == "°" and "SimSun" in font:  # \circ：宋体全角
                     substituted.add("SimSun")
                     swapped = 1.0
                 if text.strip():
