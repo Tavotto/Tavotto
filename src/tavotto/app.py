@@ -14828,6 +14828,7 @@ def api_native_ggplot2_start():
         "script",
         "object",
         "frame_pt",
+        "frame_auto",
         "rscript",
         "library",
     }:
@@ -14843,7 +14844,10 @@ def api_native_ggplot2_start():
         return _native_error(exc)
     try:
         target = nativeggplot.GgplotTarget(
-            body.get("object"), tuple(body.get("frame_pt") or ()), body.get("library")
+            body.get("object"),
+            tuple(body.get("frame_pt") or ()),
+            body.get("library"),
+            body.get("frame_auto", False),
         )
         spec = engine_execspec.desktop_native_spec(
             script, interpreter=interpreter, cwd=os.fspath(Path(script).parent), project_root=root
@@ -14897,8 +14901,10 @@ def api_native_ggplot2_runtime():
     """对话框预填：修复 AI 为这个脚本记住的 Rscript / 包库（用户在卡上确认过）。
 
     只预填、不在启动时替用户补：用户清空了就用 R 默认。记住的路径已经失效（R 升级换了目录、包库被删）就不给，
-    免得把一个起不来的 R 预填回去。本机自己的页面，路径原样给（要再交回启动端点）。"""
-    from .engine import nativeggplot, rruntime
+    免得把一个起不来的 R 预填回去。本机自己的页面，路径原样给（要再交回启动端点）。
+
+    `sizes` = 脚本自己写的图幅（`ggsave(width, height)` 等，只读源码）：宽高的初值用它，读不出才用单栏宽。"""
+    from .engine import foreignoutputs, nativeggplot, rruntime
 
     if not _desktop_initiated() or not _page_authenticated():
         return _native_error(engine_runcodes.RunError(engine_runcodes.NATIVE_DESKTOP_REQUIRED))
@@ -14919,7 +14925,14 @@ def api_native_ggplot2_runtime():
             nativeggplot.check_library(library)
     except ValueError:
         library = None
-    return jsonify({"ok": True, "rscript": rscript, "library": library or None})
+    return jsonify(
+        {
+            "ok": True,
+            "rscript": rscript,
+            "library": library or None,
+            "sizes": foreignoutputs.r_figure_sizes_of(Path(script)),
+        }
+    )
 
 
 @app.post("/api/native/ggplot2/install")

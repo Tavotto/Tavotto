@@ -332,7 +332,7 @@ async function resetForNewProject(pj: string | null): Promise<RestoreToken> {
   useUiStore.getState().setGuideCard('closed')
   // 通知轨上说旧项目的事的 toast 撤掉：错误 toast 不会自己消失，而它们的撤销事件（`render.done` 等）按 pj 过滤、
   // 新项目收不到。事件按项目过滤，此刻挂着的只可能是旧项目的
-  for (const prefix of ['project.error:', 'export.result', 'png.admit:', 'source.review:', 'workdir.hint:', LOCKED_WRITE_OWNER_PREFIX]) ui.clearStatusOwnedByPrefix(prefix)
+  for (const prefix of ['project.error:', 'export.result', 'png.admit:', 'source.review:', 'workdir.hint:', 'canvas.drop', LOCKED_WRITE_OWNER_PREFIX]) ui.clearStatusOwnedByPrefix(prefix)
   // 「本次未写入」是常驻提示：撤掉的同时清账，切回来再被拒时还能说
   resetLockedWriteNotices()
   // 导出作业的**前端状态**跟着丢：结果里的 `/exports/<name>` 是裸路径，
