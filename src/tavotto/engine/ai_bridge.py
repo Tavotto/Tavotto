@@ -4102,9 +4102,10 @@ def _cancel_local(sid: str) -> bool:
 
             if not ai_tasks.cancel(sid):
                 return False  # 已经在提交（或已收尾）：取消未被接受，候选照常提交，状态不改
-        _terminate(sess)
         sess.get("trace", exectrace.NullTrace()).event("cancel_requested")
+        # 先定状态再终止：进程一死收尾线程就按这里的值定终态，反过来它会读到 running、记成 failed
         sess["status"] = "cancelled"  # 界面立刻显示取消；脚本仍算忙，直到 `_await_exit` 观察到退出
+        _terminate(sess)
         _ledger_write(
             "取消状态", sid, lambda: ai_history.update_status(sid, "cancelled"), retry=False
         )
@@ -4264,8 +4265,8 @@ def interrupt_all() -> int:
                     # 已进入提交（或已收尾）：取消未被接受，任务照常写完并由泵线程按真实结局收尾——
                     # 不终止、不改 status、不更新历史库、不计数（与 `cancel` 同一口径）
                     continue
+            sess["status"] = "interrupted"  # 同 `_cancel_local`：收尾线程要先看得到意图
             _terminate(sess)
-            sess["status"] = "interrupted"
             if not ledger_busy:
                 failed = _ledger_write(
                     "中断状态",

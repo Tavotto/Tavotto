@@ -45,6 +45,20 @@ def _locked(monkeypatch, name: str, times: int | None):
     return state
 
 
+def lock_end_writes(monkeypatch) -> dict:
+    """只让终态那次写库撞锁：`record_end` 本身照跑（待补记的列由它留下），读不受影响。回解锁开关。"""
+    real = ai_history._write_end
+    state = {"locked": True}
+
+    def fake(*a, **k):
+        if state["locked"]:
+            raise sqlite3.OperationalError("database is locked")
+        return real(*a, **k)
+
+    monkeypatch.setattr(ai_history, "_write_end", fake)
+    return state
+
+
 def _run(state, code=EDIT):
     """直写路径跑一轮，等会话线程结束，回 `(sid, 内存会话, ai.done 载荷)`。"""
     state["code"] = code
@@ -177,6 +191,77 @@ def test_shutdown_waits_for_a_busy_ledger_only_once(bridge, monkeypatch):
     for sid in sids:
         _join(sid)
         assert ai_history.get(sid)["status"] == "interrupted"
+
+
+@pytest.mark.parametrize(
+    "stop, expected",
+    [(ai_bridge.cancel, "cancelled"), (lambda sid: ai_bridge.interrupt_all(), "interrupted")],
+    ids=["cancel", "interrupt"],
+)
+def test_the_stop_intent_is_visible_before_the_process_dies(bridge, monkeypatch, stop, expected):
+    """收尾线程可能在 `_terminate` 返回之前就跑完（Windows 上进程退得快）：那时就得看得到停止意图。"""
+    monkeypatch.setattr(ai_bridge, "SESSIONS", {})
+    _locked(monkeypatch, "update_status", None)  # 随后那一次补写锁忙：库里只有收尾写的那份
+    real = ai_bridge._terminate
+
+    def terminate_then_let_the_pump_finish(sess):
+        real(sess)
+        if threading.current_thread().name != f"ai-{sess['id']}":
+            _join(sess["id"])
+
+    monkeypatch.setattr(ai_bridge, "_terminate", terminate_then_let_the_pump_finish)
+    sid = _start(bridge)
+    assert stop(sid)
+    assert ai_bridge.SESSIONS[sid]["final"]
+    assert ai_bridge.SESSIONS[sid]["status"] == expected
+    assert ai_history.get(sid)["status"] == expected
+
+
+def test_every_history_reader_sees_the_outcome_before_it_is_recorded(bridge, monkeypatch):
+    lock = lock_end_writes(monkeypatch)
+    sid, sess, done = _run(bridge)
+    project = sess["project"]
+
+    def check(status):
+        row = ai_history.get(sid)
+        assert (row["status"], row["changed"]) == (status, True)
+        assert row["diff"] == sess["diff"] and row["ended_ms"] == sess["ended_ms"]
+        for wanted in ("", status):
+            page = ai_history.list_sessions(project, status=wanted)
+            assert page["total"] == 1 and page["sessions"][0]["status"] == status, wanted
+            assert page["sessions"][0]["changed"] is True
+        assert ai_history.list_sessions(project, status="running")["total"] == 0
+        (change,) = ai_bridge.changes(project, 0)["sessions"]
+        assert (change["status"], change["final"], change["changed"]) == (status, True, True)
+        assert ai_history.latest_change_to(project, "fig1.py")["status"] == status
+
+    assert sid in ai_history.UNRECORDED_ENDS
+    check("done")
+    assert ai_bridge.revertible_edit(project, "fig1.py")["session"] == sid
+    # 断线恢复的索引仍然列它：页面要靠它建占位、再读详情收尾
+    (still_open,) = ai_history.list_sessions(project, status="open")["sessions"]
+    assert still_open["status"] == "running", "页面只对这个状态建占位"
+
+    ai_bridge.revert(sid)
+    check("reverted")
+    lock["locked"] = False
+    ai_history.flush_unrecorded_ends()
+    assert not ai_history.UNRECORDED_ENDS
+    check("reverted")
+    assert ai_history.list_sessions(project, status="open")["total"] == 0
+
+
+def test_a_resent_data_task_sees_the_finished_task_before_it_is_recorded(adapter, db, monkeypatch):
+    """数据出图任务不在内存会话表里：同一请求 id 重发（去重分支）与任务详情只能读历史库。"""
+    lock_end_writes(monkeypatch)
+    res = ai_tasks.run_task(ai_tasks.TaskEnvelope.from_dict(_env()), FakeExecutor(), db_path=db)
+    row = ai_tasks.load(res["task_id"], db_path=db)
+    assert (row["status"], row["outcome"], row["final"]) == ("done", "completed", True)
+    assert row["verification"] == res["verification"] and row["phase"] is None
+    (recent,) = ai_history.recent_task_rows(
+        ai_history.get(res["task_id"], db_path=db)["project"], row["task_type"], 0, db_path=db
+    )
+    assert (recent["status"], recent["outcome"]) == ("done", "completed")
 
 
 @pytest.mark.parametrize("times", [1, None])
