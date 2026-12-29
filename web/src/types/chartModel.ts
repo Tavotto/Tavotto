@@ -680,7 +680,7 @@ export interface ChartModel {
   /** 来源里正文族缺字时接手的族（照记来源名）。 */
   fallback_fontfamilies?: string[]
   /** 上下标与 \mathit / \mathbf 段按图表自己的规则排。 */
-  math_layout?: { script_size: number; script_shift: number; script_sizes?: [number, number][]; legend_shift?: { up: number; down: number } }
+  math_layout?: { script_size: number; script_shift: number; script_sizes?: [number, number][]; legend_shift?: { up: number; down: number }; symbol_advances?: Record<string, number> }
   long_minus?: boolean
   /** Baseline distance between the lines of any multi-line text, in multiples of its font size. */
   line_step?: number
@@ -990,6 +990,14 @@ function validScriptSizes(pairs: unknown): boolean {
     && pair[1] > 0 && pair[1] <= pair[0] && pair[0] <= 1000)
 }
 
+/** 记号字符的占位字宽；与 chartmodel.py 同一套判据。 */
+function validAdvances(widths: unknown): boolean {
+  if (typeof widths !== 'object' || widths === null || Array.isArray(widths)) return false
+  const entries = Object.entries(widths)
+  return entries.length >= 1 && entries.length <= 64 && entries.every(([char, width]) =>
+    [...char].length === 1 && isFiniteNumber(width) && width >= 0.05 && width <= 2)
+}
+
 /** 记号轮廓；与 chartmodel.py `_validate_outline` 同一套判据。 */
 function validOutline(paths: unknown): boolean {
   if (!Array.isArray(paths) || paths.length < 1 || paths.length > 16) return false
@@ -1068,7 +1076,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
     const layout = m.math_layout as unknown as Record<string, unknown>
     const within = (key: string, low: number, high: number) => isFiniteNumber(layout[key]) && (layout[key] as number) >= low && (layout[key] as number) <= high
     if (!keysAllowed(layout, contract.MATH_LAYOUT_KEYS) || !within('script_size', 0.3, 1) || !within('script_shift', 0, 1)
-      || ('script_sizes' in layout && !validScriptSizes(layout.script_sizes))) return invalid()
+      || ('script_sizes' in layout && !validScriptSizes(layout.script_sizes))
+      || ('symbol_advances' in layout && !validAdvances(layout.symbol_advances))) return invalid()
     if ('legend_shift' in layout) {
       const shift = layout.legend_shift as Record<string, unknown>
       if (!keysAllowed(shift, contract.LEGEND_SHIFT_KEYS)
