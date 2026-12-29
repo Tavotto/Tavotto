@@ -19,7 +19,6 @@ import {
 import { waitForStartupExtras } from './lib/startupProbe'
 import { currentLocale, ensureLocaleLoaded, i18n, initI18n, t } from './i18n'
 import { installInputModality } from './lib/inputModality'
-import { registerChartFallbackFonts } from './lib/chartFallbackFonts'
 import { registerFigureFonts } from './lib/sourceFontCache'
 import { applyTheme } from './lib/theme'
 import { useUiStore } from './store/uiStore'
@@ -125,7 +124,6 @@ void Promise.all([
     rootEl.replaceChildren(div)
     return
   }
-  registerChartFallbackFonts()
   createRoot(rootEl).render(
     <StrictMode>
       <ErrorBoundary diagnostics>

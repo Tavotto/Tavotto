@@ -81,7 +81,7 @@ def test_the_preview_asks_for_the_approved_faces():
         for f in listed.values()
         if f["family"] in ("cjk", "cjk-serif")
     }
-    source = (_ROOT / "web/src/lib/chartFallbackFonts.ts").read_text(encoding="utf-8")
+    source = (_ROOT / "web/src/lib/sourceFontCache.ts").read_text(encoding="utf-8")
     asked = {
         (family, weight == "700"): sha
         for family, weight, sha in re.findall(r"\['([^']+)', '(\d+)', '([0-9a-f]{64})'\]", source)
