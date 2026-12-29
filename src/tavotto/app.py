@@ -15104,9 +15104,6 @@ def api_native_session_build(session_id: str):
                 stems=session.last_build["stems"],
                 descriptors=session.descriptors,
             )
-        # 运行期间别处改了数据位置，或数据换了一份：按旧数据画的图不登记
-        if not engine_missingdata.still_bound(session.project_root, session.provided_inputs):
-            raise engine_inputremap.RemapChanged("The data behind this figure has moved.")
         return _build_native_session(session, register_ggplot=True)
 
 
@@ -15316,6 +15313,15 @@ def _register_native_capture(figures_dir, script: str, stems) -> None:
         raise
 
 
+@contextlib.contextmanager
+def _landing_provided_data(root, worker):
+    """这次用的是用户指认过的数据：位置改了、或文件换了一份，按旧数据画的图就不落地。整个块持项目锁。"""
+    with engine_inputremap.project_mutex(root):
+        if not engine_missingdata.still_bound(root, worker.provided_inputs):
+            raise engine_inputremap.RemapChanged("The data behind this figure has changed.")
+        yield
+
+
 def _build_native_session(session, *, register_ggplot=False):
     try:
         resp = session.ensure_built()
@@ -15339,9 +15345,15 @@ def _build_native_session(session, *, register_ggplot=False):
         if register_ggplot:
             try:
                 ctx = current_ctx()
-                _register_native_capture(ctx.path, session.target_display, session.stems)
+                with _landing_provided_data(ctx.path, session):
+                    _register_native_capture(ctx.path, session.target_display, session.stems)
                 refresh_project(ctx, reason="probe", allow_static_merge=False)
-            except (OSError, ValueError, engine_refresh.RefreshError):
+            except (
+                OSError,
+                ValueError,
+                engine_refresh.RefreshError,
+                engine_inputremap.RemapChanged,
+            ):
                 if session.owned is None:
                     session.shutdown()
                 else:
@@ -24339,7 +24351,11 @@ def api_script_style_commit():
         observed_execution = ctx.svg_executions.get(execution_owner)
 
         def publish_layout():
-            panel["figureSnapshot"] = _r_style_archive(ctx, worker, item["source"], replay)
+            try:
+                with _landing_provided_data(ctx.path, worker):
+                    panel["figureSnapshot"] = _r_style_archive(ctx, worker, item["source"], replay)
+            except engine_inputremap.RemapChanged as exc:
+                raise engine_scriptstyle.Conflict(str(exc)) from exc
             panel["overrides"] = replay.source.residual
             return engine_atomicio.dumps_json(layout.doc, indent=1)
 

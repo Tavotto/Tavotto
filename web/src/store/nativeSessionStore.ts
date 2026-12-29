@@ -88,6 +88,8 @@ const sessionProjects = new Map<string, string | null>()
 /** 已知位置接得上时自动再跑的次数，按脚本记；脚本每次都真的执行一遍，不能一直跑下去 */
 const autoReruns = new Map<string, number>()
 const MAX_AUTO_RERUNS = 5
+/** 指认弹窗正在替哪次运行问 */
+let askedFor: { offer: MissingInputOffer; sessionId: string } | null = null
 const nativeExecutionKey = (sessionId: string, executionId: string) => JSON.stringify([sessionId, executionId])
 function observeNativeExecution(session: NativeSessionInfo, previous: NativeSessionInfo | undefined, pj: string | null): void {
   const fact = session.figure_snapshot_invalidation
@@ -663,25 +665,23 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     const launch = get().ggplotLaunches[sessionId]
     // 没有启动参数就接不上重跑：等 `startGgplot` 记下它再来
     if (!offer || !launch || !isNativeTerminal(session.state)) return
-    if (!offer.linked) return useEnvStore.getState().requestMissingInput(offer, sessionProjects.get(sessionId))
-    const reruns = autoReruns.get(launch.script) ?? 0
-    if (auto && reruns >= MAX_AUTO_RERUNS) return // 停在卡片上，由用户决定要不要再跑
-    const run = get().rerunGgplot(sessionId) // `startGgplot` 同步清零，所以在它之后记
-    if (auto) autoReruns.set(launch.script, reruns + 1)
-    return run
+    if (auto && offer.linked) {
+      const reruns = autoReruns.get(launch.script) ?? 0
+      if (reruns >= MAX_AUTO_RERUNS) return // 停在卡片上，由用户决定要不要再指认
+      const run = get().rerunGgplot(sessionId) // `startGgplot` 同步清零，所以在它之后记
+      autoReruns.set(launch.script, reruns + 1)
+      return run
+    }
+    const env = useEnvStore.getState()
+    env.requestMissingInput(offer, sessionProjects.get(sessionId))
+    if (useEnvStore.getState().missingInput === offer) askedFor = { offer, sessionId }
   },
 
   rerunMissingInput: (offer) => {
     // 只重跑问了这一处的那次：脚本会写文件，别的失败会话不能跟着再跑一遍
-    const asked = Object.values(get().sessions).filter(
-      (one) =>
-        one.missing_input?.script === offer.script &&
-        one.missing_input.requested === offer.requested &&
-        isNativeTerminal(one.state) &&
-        get().ggplotLaunches[one.session_id],
-    )
-    const last = asked[asked.length - 1]
-    if (last) void get().rerunGgplot(last.session_id)
+    const id = askedFor?.offer === offer ? askedFor.sessionId : null
+    askedFor = null
+    if (id && get().sessions[id] && get().ggplotLaunches[id]) void get().rerunGgplot(id)
   },
 
   requestGgplotDialog: (script) => set({ ggplotDialogRequest: script }),
@@ -690,6 +690,7 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     baselineExecutions.clear()
     sessionProjects.clear()
     autoReruns.clear()
+    askedFor = null
     set((s) => ({
       epoch: s.epoch + 1,
       // **`pendingQueue` 刻意不清。** 待确认的交接不属于任何一个界面项目：

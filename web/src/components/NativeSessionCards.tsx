@@ -19,7 +19,6 @@ import { useAiFixStore } from '@/store/aiFixStore'
 import { aiFixFlow } from './AiFixFlow'
 import { R_ENV_FAILURES, type RFailure, RFixBody } from './RFix'
 import { usePrepSurface } from '@/hooks/usePrepSurface'
-import { useEnvStore } from '@/store/envStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { Button } from './ui/Button'
 import { CardClose } from './ui/CardClose'
@@ -244,7 +243,7 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
                 size="sm"
                 className="-my-1 shrink-0 whitespace-nowrap"
                 data-native-missing-input
-                onClick={() => useEnvStore.getState().requestMissingInput(dataOffer)}
+                onClick={() => void store.recoverMissingInput(session.session_id)}
               >
                 {translate('engine.missingInputOpen', { ns: 'errors' })}
               </Button>

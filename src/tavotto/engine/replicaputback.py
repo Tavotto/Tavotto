@@ -853,7 +853,8 @@ def _todo(replica: Replica, info: dict, completed: bool, files, twins) -> list[t
         if pair is not None and (pair[1] == files[rel] or _only_renamed(rel, twins, pair, files)):
             continue
         # 我们放进去的数据，只改了权限不算脚本的结果
-        if pair is not None and pair[0] is None and pair[1][:2] == files[rel][:2]:
+        was, now = pair[1] if pair else None, files[rel]
+        if pair is not None and pair[0] is None and (*was[:2], was[3]) == (*now[:2], now[3]):
             continue
         if pair is not None and rel.lower().endswith(replica.sources):
             continue

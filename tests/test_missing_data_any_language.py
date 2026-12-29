@@ -456,3 +456,55 @@ def test_a_real_name_with_brackets_is_a_file_not_a_pattern(tmp_path):
     chosen.write_text("x", encoding="utf-8")
     got = inputremap.derive("data/sample[1].csv", str(chosen), chosen_is_dir=False)
     assert got["to"] in (str(chosen), str(tmp_path))
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'ref <- file.path("..",\n  "../reference.csv")',
+        'up <- ".."\nref <- file.path(up, "..", "reference.csv")',
+        'setwd("..")\nref <- "../reference.csv"',
+    ],
+)
+def test_climbing_out_in_steps_keeps_the_script_in_place(places, source):
+    _, replica, work, kept = places
+    source = 'read.csv("d.csv")\n' + source
+    assert stage(replica, work, source, "r", rule("d.csv", kept)) == []
+
+
+def test_what_is_read_before_the_script_changes_folder_is_still_provided(places):
+    _, replica, work, kept = places
+    (kept.parent / "ref.tsv").write_text("r", encoding="utf-8")
+    source = 'read.csv("data/input.csv"); f <- "data/ref.tsv"\nsetwd("out")\nread.csv("data/z.csv")'
+    (kept.parent / "z.csv").write_text("z", encoding="utf-8")
+    rules = [{"kind": "prefix", "from": "data", "to": str(kept.parent)}]
+    got = stage(replica, work, source, "r", rules, ["data/input.csv"])
+    assert got == ["data/input.csv", "data/ref.tsv"]
+
+
+@pytest.mark.parametrize("other", ['file.path("other", "b.csv")', 'file.path(where, "b.csv")'])
+def test_a_name_that_belongs_to_another_folder_is_not_added_here(places, other):
+    _, replica, work, kept = places
+    (kept.parent / "b.csv").write_text("b", encoding="utf-8")
+    source = f'where <- "other"\nread.csv("data/input.csv"); read.csv({other})'
+    rules = [{"kind": "prefix", "from": "data", "to": str(kept.parent)}]
+    assert stage(replica, work, source, "r", rules, ["data/input.csv"]) == ["data/input.csv"]
+
+
+def test_an_excel_lock_file_next_to_the_data_is_ignored(places):
+    _, replica, work, kept = places
+    for name in ("input.xlsx", "~$input.xlsx"):
+        (kept.parent / name).write_text("x", encoding="utf-8")
+    rules = [{"kind": "prefix", "from": "data", "to": str(kept.parent)}]
+    got = stage(replica, work, 'read_excel("data/input.xlsx")', "r", rules, ["data/input.xlsx"])
+    assert got == ["data/input.xlsx"]
+
+
+def test_a_rewrite_that_keeps_size_and_time_is_still_a_result(places):
+    placed = _provide(places)
+    was = placed.stat()
+    fresh = placed.with_name("fresh")
+    fresh.write_bytes(placed.read_bytes().replace(b"1,2", b"7,8"))
+    os.utime(fresh, ns=(was.st_atime_ns, was.st_mtime_ns))
+    fresh.replace(placed)
+    assert rp.put_back(places[1], completed=True).written == ["plots/data/input.csv"]

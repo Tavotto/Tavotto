@@ -152,6 +152,15 @@ def test_a_script_that_changes_folder_first(desk):
     assert [p.rel for p in session.provided_inputs] == ["scripts/analysis/input.csv"]
 
 
+def test_a_script_that_moves_up_to_the_project_folder_first(desk):
+    desk.write('setwd("..")\nd <- read.csv("input.csv")\n' + DRAW)
+    assert desk.run().public_state()["missing_input"]["requested"] == "../input.csv"
+    desk.point("../input.csv", desk.moved / "input.csv")
+    session = desk.run()
+    assert session.state == nativesession.BARRIER, session.public_state()
+    assert desk.files() == desk.before
+
+
 def test_a_second_file_under_the_same_folder_runs_again_without_asking(desk):
     (desk.moved / "more").mkdir()
     (desk.moved / "more" / "b.csv").write_text("x,y\n1,1\n", encoding="utf-8")

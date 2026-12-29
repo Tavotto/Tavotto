@@ -1122,7 +1122,7 @@ describe('R 会话找不到数据（ADR 0259）', () => {
     useEnvStore.setState({ inputRemapSeen: 1 })
     useEnvStore.getState().onInputRemapChanged(2, 'added') // 别处加的规则与这一问无关
     expect(startNativeGgplot).toHaveBeenCalledTimes(1)
-    useEnvStore.setState({ missingInputLinked: offer() as never })
+    useEnvStore.setState((s) => ({ missingInput: null, missingInputLinked: s.missingInput }))
     await vi.waitFor(() => expect(Object.keys(store().sessions)).toEqual(['b']))
     expect(startNativeGgplot).toHaveBeenLastCalledWith(launch)
   })
@@ -1154,9 +1154,10 @@ describe('R 会话找不到数据（ADR 0259）', () => {
       .mockResolvedValueOnce({ session: r('c', 'running_script', 1) })
     await store().startGgplot(other)
     store().applyEvent(r('a', 'ended', 2, { target_display: 'other.R', missing_input: offer({ script: 'other.R' }) }))
+    useEnvStore.getState().dismissMissingInput() // 「稍后」
     await store().startGgplot(launch)
     store().applyEvent(r('b', 'ended', 2, { missing_input: offer() }))
-    useEnvStore.setState({ missingInputLinked: offer() as never })
+    useEnvStore.setState((s) => ({ missingInput: null, missingInputLinked: s.missingInput }))
     await vi.waitFor(() => expect(Object.keys(store().sessions).sort()).toEqual(['a', 'c']))
     expect(startNativeGgplot).toHaveBeenCalledTimes(3)
     expect(startNativeGgplot).toHaveBeenLastCalledWith(launch)

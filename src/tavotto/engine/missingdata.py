@@ -43,6 +43,10 @@ DATA_SUFFIXES = tuple(
     " .npy .npz .pkl .gz .bz2 .xz .zip .png .jpg .jpeg .tif .tiff .bmp .svg .shp .geojson .gpkg .tif .asc .nii .dcm"
     " .fa .fasta .fastq .bed .gff .gtf .vcf .bam .nwk .tre .mtx .gmt .cel .fcs .pdb .cif .xyz .edf .abf .r .m .py".split()
 )
+_PATH_CALL = re.compile(
+    r"(?<![\w.])(?:[\w.]+::?)?(?:file\.path|fullfile|(?:os\.)?path\.join)\(([^()]*)\)"
+)
+_PATH_PIECE = re.compile(r"\s*(?:\"([^\"\\\n]*)\"|'([^'\\\n]*)'|([A-Za-z_.][\w.]*))\s*(?:,|$)")
 _CALLEE = re.compile(r"([A-Za-z_.][\w.:]*)\s*$")
 _ASSIGNED = re.compile(r"[ \t]*([A-Za-z_.][\w.]*)\s*(?:<<?-|=(?!=))")
 #: 读写两用的打开函数，看后面跟的模式
@@ -71,12 +75,48 @@ class _Text:
 
     value: str
     written: bool
+    #: 在（`_code` 整理过的）源码里的位置
+    at: int
 
 
 def _code(source: str, language: str) -> str:
-    """去掉整行注释：注释里提到的文件不是脚本要的。"""
+    """去掉整行注释（注释里提到的文件不是脚本要的），再把拼路径的调用里都写明了的换成拼好的那一串。
+
+    不拼的话，`file.path("other", "b.csv")` 里的 `b.csv` 会被当成别的文件夹里也要的文件。"""
     mark = sourcelang.LINE_COMMENT[language]
-    return "\n".join("" if ln.lstrip().startswith(mark) else ln for ln in source.splitlines())
+    code = "\n".join("" if ln.lstrip().startswith(mark) else ln for ln in source.splitlines())
+    for _ in range(4):  # 一层套一层的，至多拼这么深
+        names = _constants(code)
+        code, before = _PATH_CALL.sub(lambda m: _joined(m, names), code), code
+        if code == before:
+            break
+    return code
+
+
+def _constants(code: str) -> dict[str, str]:
+    """只赋过一次值、值就是一个字符串的变量。"""
+    values: dict[str, set[str | None]] = {}
+    for line in code.splitlines():
+        name = _ASSIGNED.match(line)
+        if name:
+            whole = re.fullmatch(r"\s*(?:\"([^\"\\]*)\"|'([^'\\]*)')\s*;?\s*", line[name.end() :])
+            value = None if whole is None else whole[1] if whole[1] is not None else whole[2]
+            values.setdefault(name[1], set()).add(value)
+    return {k: next(iter(v)) for k, v in values.items() if len(v) == 1 and None not in v}
+
+
+def _joined(call: re.Match, names: dict[str, str]) -> str:
+    pieces, at, args = [], 0, call[1]
+    while at < len(args):
+        piece = _PATH_PIECE.match(args, at)
+        value = piece and next(
+            (g for g in piece.groups()[:2] if g is not None), names.get(piece[3])
+        )
+        if not value or '"' in value:
+            return call[0]
+        pieces.append(value)
+        at = piece.end()
+    return '"' + "/".join(pieces) + '"' if pieces else call[0]
 
 
 def _callee(code: str, at: int) -> str | None:
@@ -111,7 +151,8 @@ def _texts(source: str, language: str) -> list[_Text]:
                 word = re.compile(rf"(?<![\w.]){re.escape(name[1])}(?![\w.])")
                 users = [_callee(code, m.start()) for m in word.finditer(code, match.end())]
         users = [u for u in users if u is not None]
-        found.append(_Text(value, bool(users) and all(_WRITER.search(u) for u in users)))
+        written = bool(users) and all(_WRITER.search(u) for u in users)
+        found.append(_Text(value, written, match.start()))
     return found
 
 
@@ -154,7 +195,11 @@ def _absent(path: str) -> bool:
     try:
         os.lstat(path)
     except FileNotFoundError:
-        return True
+        # Windows 上「上级是个文件」也报这个错
+        above = os.path.dirname(path)
+        while not os.path.lexists(above) and above != os.path.dirname(above):
+            above = os.path.dirname(above)
+        return os.path.isdir(above)
     except (OSError, ValueError):
         return False
     return False
@@ -232,8 +277,9 @@ def still_bound(project: str | os.PathLike, provided: Iterable[Provided]) -> boo
 
 
 def _join(folder: str, name: str) -> str | None:
-    """`name` 从 `folder` 算起，换成一条干净的相对路径；走出去了回 None。"""
-    rel = os.path.normpath(os.path.join(folder, *(_parts(name) or ())))
+    """`name` 从 `folder`（项目里的一处）算起，换成从项目根算的一条干净路径；走出项目了回 None。"""
+    parts = _parts(name)
+    rel = os.path.normpath(os.path.join(folder, *parts)) if parts else os.curdir
     outside = os.path.isabs(rel) or rel.split(os.sep)[0] == os.pardir
     return None if outside or rel == os.curdir else rel.replace(os.sep, "/")
 
@@ -241,19 +287,17 @@ def _join(folder: str, name: str) -> str | None:
 def _may_leave(source: str, language: str, home: str) -> bool:
     """脚本会不会走到项目的上一级：那里的文件不在副本里，`file.exists` 之类会悄悄跳过它们。
 
-    `file.path("..", "..", "ref.csv")` 每一段单看都没出去，所以同一行的合起来算；说不准的按会算。"""
+    `up <- ".."` 之类拼起来才知道走多高，所以按最高的算；说不准的当作会。"""
     room = 0 if home == os.curdir else len(home.split(os.sep))
-    alone = 0
-    for line in _code(source, language).splitlines():
-        ups = [(_parts(m[1] if m[1] is not None else m[2]) or ()) for m in _LITERAL.finditer(line)]
-        climbs = sum(parts.count("..") for parts in ups)
-        alone += sum(parts == ("..",) for parts in ups)
-        climbs += len(
-            re.findall(r"\b(?:dirname|fileparts)\s*\(\s*(?:dirname|fileparts|getwd|pwd)\b", line)
-        )
-        if climbs > room:
-            return True
-    return alone > room
+    alone = most = 0
+    for match in _LITERAL.finditer(_code(source, language)):
+        parts = _parts(match[1] if match[1] is not None else match[2]) or ()
+        if parts and set(parts) == {".."}:
+            alone += len(parts)  # 光是往上走的几段会再和别的拼起来：全加上
+        else:
+            most = max(most, parts.count(".."))
+    nested = r"\b(?:dirname|fileparts)\s*\(\s*(?:dirname|fileparts|getwd|pwd)\b"
+    return alone + most + len(re.findall(nested, source)) > room
 
 
 def _together(name: str, target: str, texts: list[_Text]) -> Iterable[str]:
@@ -268,7 +312,9 @@ def _together(name: str, target: str, texts: list[_Text]) -> Iterable[str]:
         raise OverflowError("too many files next to the chosen one")
     for other in names:
         sibling = "/".join([*parts[:-1], other])
-        if ext and other.endswith(ext) and _backed(sibling, texts):
+        if not ext or not other.endswith(ext) or _parts(other) != (other,):
+            continue  # 名字别的系统上不合法的也不要：`~$input.xlsx` 是 Excel 的锁文件
+        if _backed(sibling, texts):
             yield sibling
 
 
@@ -282,7 +328,7 @@ def needed(
 ) -> tuple[Provided, ...]:
     """开跑之前：脚本要的、项目里没有的、改指表又接得上的，都是哪些。说不全就一个都不给，抛 `OverflowError`。
 
-    `misses` 是以前失败时认出来的：路径是拼出来的、或脚本自己换过目录的，源码里查不到。"""
+    `misses` 是以前失败时认出来的：路径是拼出来的、或脚本自己换过目录之后才要的，源码里查不到。"""
     if not rules:
         return ()
     texts, misses = _texts(source, language), list(misses)
@@ -291,8 +337,11 @@ def needed(
     if _may_leave(source, language, home):
         return ()
     found: dict[str, Provided] = {}
-    written_here = [] if _CHDIR.search(_code(source, language)) else texts
-    queue = list(dict.fromkeys([*misses, *(t.value for t in written_here if not t.written)]))
+    moved = _CHDIR.search(_code(source, language))
+    from_home = [
+        t.value for t in texts if not t.written and (moved is None or t.at < moved.start())
+    ]
+    queue = list(dict.fromkeys([*misses, *from_home]))
     for name in queue:  # 边走边添同一个文件夹里的
         rel = _join(home, name) if _relative(name) else None
         target = figcapture.remap_target(rules, name) if rel else None
@@ -306,7 +355,9 @@ def needed(
             raise OverflowError("too many files to provide")
         found[rel] = Provided(name, rel, target, real, seen)
         if name in misses:
-            queue.extend(_together(name, target, texts))
+            # 换过目录之后写着的同一串，说的是另一个文件夹
+            elsewhere = {t.value for t in texts} - set(from_home)
+            queue.extend(n for n in _together(name, target, texts) if n not in elsewhere)
     return tuple(found.values())
 
 
@@ -364,7 +415,8 @@ def offer(
     top, home = os.path.realpath(project), os.path.realpath(spec.cwd)
     requested = missing.requested
     if os.path.realpath(cwd) != home:
-        requested = _join(os.path.relpath(os.path.realpath(cwd), home), requested)
+        there = os.path.relpath(os.path.realpath(cwd), home)
+        requested = os.path.normpath(os.path.join(there, *_parts(requested))).replace(os.sep, "/")
     rel = _join(os.path.relpath(home, top), requested) if requested else None
     if rel is None or _may_leave(source, language, os.path.relpath(home, top)):
         return None  # 放不进副本的不问：问了也接不上
