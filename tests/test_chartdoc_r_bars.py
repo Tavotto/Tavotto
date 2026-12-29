@@ -88,6 +88,42 @@ def test_repeated_category_within_a_stack_repaints_only_the_chosen_segment(tmp_p
     assert records[0]["locators"] == [dict(category="A", group=None, row=3)]
 
 
+def test_missing_category_is_neither_the_whole_group_nor_the_literal_na(tmp_path):
+    source = _plot(
+        tmp_path,
+        'x=c(NA,"A","NA","B"),y=c(1,4,3,5)',
+        "aes(x,y)) + geom_col() + coord_flip()",
+    )
+    _, records = _round_trip(
+        source,
+        [_paint(_GROUP + ".bar_3", "#AC3792"), _paint(_GROUP + ".bar_2", "#247B53")],
+        """d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(which(d$fill=="#AC3792"),1L), identical(which(d$fill=="#247B53"),3L))""",
+    )
+    assert [r["locators"] for r in records] == [
+        [dict(category=None, group=None, row=1)],
+        [dict(category="NA", group=None, row=3)],
+    ]
+
+
+def test_missing_fill_is_a_mapped_level_even_when_two_labels_say_na(tmp_path):
+    source = _plot(
+        tmp_path,
+        'x=rep(letters[1:2],2),y=c(2,3,1,4),g=c("NA","NA",NA,NA)',
+        'aes(x,y,fill=g)) + geom_col(position="dodge")',
+    )
+    missing = "axes_0.barseries_1"
+    _, records = _round_trip(
+        source,
+        [_paint(_GROUP, "#843677"), _paint(missing, "#247B53"), _paint(missing + ".bar_0")],
+        """d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(d$fill,c("#843677","#843677","#34785B","#247B53")))""",
+    )
+    assert records[0]["locators"][0]["group"] == "NA"
+    assert records[1]["locators"][0]["missing_group"]
+    assert records[2]["locators"] == [dict(category="a", group=None, missing_group=True)]
+
+
 def test_numeric_bars_use_the_unsorted_build_row_even_across_missing_values(tmp_path):
     source = _plot(
         tmp_path,
@@ -150,8 +186,11 @@ def test_nonuniform_stacked_histograms_keep_widths_and_offsets(tmp_path, flip):
     [
         'aes(x,y,fill=g)) + geom_col(position="dodge") + coord_flip()',
         'aes(y,x,fill=g)) + geom_col(position="dodge",orientation="y")',
+        'aes(x,y,fill=g)) + geom_col(position="dodge") + '
+        'scale_x_discrete(limits=c("A","B","C","D"),drop=FALSE,breaks=c("C","A"),'
+        'labels=c("gamma","alpha")) + coord_flip()',
     ],
-    ids=["coordinate", "orientation"],
+    ids=["coordinate", "orientation", "unlabelled-category"],
 )
 def test_horizontal_dodge_writes_the_same_category_and_group(tmp_path, layers):
     source = _plot(

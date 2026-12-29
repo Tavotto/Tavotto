@@ -57,8 +57,10 @@ locate_bars <- function(layer, axes) {
   if (!layer$by_row) {
     category <- match(round((data$xmin + data$xmax) / 2), unlist(axis$major))
     need(!anyNA(category), "r_bar_without_category")
-    layer$by_row <- anyDuplicated(paste(category, layer$level_of)) != 0L
-    need(!layer$by_row || layer$stack, "r_duplicate_bar")
+    repeated <- anyDuplicated(paste(category, layer$level_of)) != 0L
+    need(!repeated || layer$stack, "r_duplicate_bar")
+    # 类别缺失时，NULL 不能既指单根柱又指整组。保留行号也能区分字面值 "NA"。
+    layer$by_row <- repeated || anyNA(unlist(axis$categories[category], use.names = FALSE))
     layer$category_of <- category
   }
   layer

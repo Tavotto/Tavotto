@@ -187,13 +187,15 @@ def plan(layer: Layer, level: int, record: dict, at: re.Match, given: set) -> No
             return
     horizontal = layer.scale["horizontal"]
     axis = layer.axes["y" if horizontal else "x"]
-    group = layer.scale["levels"][level - 1] if layer.scale["levels"] else None
-    if horizontal or group is None or bars[0]["row"] is not None:
+    levels = layer.scale["levels"]
+    group = levels[level - 1] if levels else None
+    if horizontal or not levels or None in levels or bars[0]["row"] is not None:
         record.update(layer=layer.index, geometry=layer.kind)
     record["locators"] = [
         dict(
             category=axis["categories"][bar["category"] - 1] if bar["category"] else None,
             group=group,
+            **({"missing_group": True} if levels and group is None else {}),
             **({"row": bar["row"]} if bar["row"] is not None else {}),
         )
         for bar in bars
@@ -215,15 +217,18 @@ def pen(prop, value):
 
 def calls(name: str, record: dict, at: re.Match) -> list[str]:
     column, value = pen(record["prop"], record["after"])
-    group = record["locators"][0]["group"]
+    first = record["locators"][0]
+    group = first["group"]
     where = [(found["category"], found["group"]) for found in record["locators"]]
     if "layer" in record:
         category = None if at[2] is None else where[0][0]
-        row = record["locators"][0].get("row") if at[2] is not None else None
+        row = first.get("row") if at[2] is not None else None
         selector = f"row = {row}L, " if row else ""
+        # Missing mapped values have a real scale entry, distinct from no mapping.
+        mapped = "NA_character_" if first.get("missing_group") else _literal(group)
         return [
             f"{name} <- tavotto_layer_bar({name}, layer = {record['layer']}L, "
-            f"category = {_literal(category)}, group = {_literal(group)}, {selector}{column} = {value})"
+            f"category = {_literal(category)}, group = {mapped}, {selector}{column} = {value})"
         ]
     if at[2] is None and group is not None:
         # A whole group also repaints its legend key; its fill lives in the scale.

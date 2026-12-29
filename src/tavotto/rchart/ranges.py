@@ -26,7 +26,10 @@ def readers():
 
 
 def translucent(layer):
-    return bool(layer.scale["box"]) and layer.scale["opacity"] < 1
+    # svglite draws square point symbols as rectangles, just like crossbar boxes.
+    point = layer.scale["point"]
+    rectangle = layer.scale["box"] or (point and markers.marker(point["shape"]) == "s")
+    return bool(rectangle) and layer.scale["opacity"] < 1
 
 
 def read(item):

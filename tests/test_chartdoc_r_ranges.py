@@ -76,13 +76,17 @@ def test_interval_dash_changes_keep_ggplot_pen_lengths(tmp_path):
     )
 
 
-@pytest.mark.parametrize("flip", [False, True], ids=["vertical", "flipped"])
-def test_pointrange_colour_is_shared_but_size_and_linewidth_are_independent(tmp_path, flip):
+@pytest.mark.parametrize(
+    "flip,shape",
+    [(False, ""), (True, ""), (False, ',shape=22,fill="white",alpha=.55')],
+    ids=["vertical", "flipped", "translucent-square"],
+)
+def test_pointrange_colour_is_shared_but_size_and_linewidth_are_independent(tmp_path, flip, shape):
     source = _plot(
         tmp_path,
         _DATA,
         _PLOT
-        + f'geom_pointrange({_ENDS},size=.68,linewidth=.62,colour="navy")'
+        + f'geom_pointrange({_ENDS},size=.68,linewidth=.62,colour="navy"{shape})'
         + (" + coord_flip()" if flip else ""),
     )
     selected = _POINT if flip else _LINE
@@ -253,8 +257,11 @@ def test_unsupported_interval_edit_is_reported_before_saving(tmp_path):
     original = source.read_bytes()
     opened, edited = tmp_path / "a.json", tmp_path / "b.json"
     _ok(chartdoc.open_source(source, opened))
-    result = _ok(chartdoc.edit(opened, [dict(object=_LINE, prop="visible", value=False)], edited))
-    (record,) = result["records"]
+    edits = [_paint(), dict(object=_LINE, prop="visible", value=False)]
+    result = _ok(chartdoc.edit(opened, edits, edited))
+    bar, record = result["records"]
+    assert bar["object"] == _GROUP and bar["writable"]
+    assert record["object"] == _LINE
     assert not record["writable"] and record["reason"] == "r_write_interval_style"
     assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "refused"
     copy = tmp_path / "bad.R"
