@@ -58,7 +58,7 @@ LEAKS = {
     "url-unquoted": (
         "HTTP 403 for https://data.example.org/a.csv?sig=SECRETVALUE now",
         ["example", "SECRETVALUE"],
-        rf"HTTP 403 for <url {ID}> now",
+        rf"HTTP 403 for <url {ID}>",
     ),
     "apostrophe": (
         "cannot open file 'John's data/x.csv': No such file or directory",
@@ -134,6 +134,10 @@ DIRS = {
     "colon": "Zqcohort: Wvbeta",
     "cjk": "课题 患者",
     "space": "Zqmy Wvthesis",
+    "inner-dquote": 'Zqmy" Wvthesis',
+    "ends-paren": "Zqmy (Wvold)",
+    "ends-apos": "Zqmy Wvolds'",
+    "url-like": "Zqmy://Wvold",
 }
 WRAPS = {
     "bare": "{}",
@@ -150,6 +154,10 @@ PATHS = {
     "home": "~/{d}/Secret Patient 1.csv",
     "relative": "{d}/Secret Patient 1.csv",
     "noext": "/Users/Xnuser/{d}/Secret Patient",
+    "ext-inside": "{d}/Secret.csv Patient",
+    "ext-glued": "/Users/Xnuser/{d}/Secret.csv_Patient 1",
+    "file-url": "file:///Users/Xnuser/{d}/Secret Patient 1.csv",
+    "web-url": "https://xnhost.example/{d}/Secret.csv?sig=Patient",
 }
 PRIVATE = re.compile(r"Xn|Zq|Wv|Kj|Secret|Patient|课题|患者", re.I)
 

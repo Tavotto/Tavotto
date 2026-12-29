@@ -28,17 +28,18 @@ _EXT = re.compile(rf"\.(?:{_KNOWN_EXTS})$", re.I)
 _EXT_IN = re.compile(rf"\.(?:{_KNOWN_EXTS})(?![A-Za-z0-9])", re.I)
 _DOTTED = re.compile(r"\.[^\s.]{1,12}$")
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,31}://")
-_WHOLE_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,31}://[^\s'\"<>]*")
-#: R 给名字加引号（按语言用直引号或弯引号）。直单引号前面是字母数字时是撇号，不当开头
-_OPENER = re.compile(r"(?<![A-Za-z0-9])'|[\"‘“]")
+#: R 给名字加引号（按语言用直引号或弯引号）。紧跟在字母数字后面的是名字里的一个字符，不当开头
+_OPENER = re.compile(r"(?<![A-Za-z0-9])['\"‘“]")
 _CLOSERS = {"'": "'", '"': '"', "‘": "’", "“": "”"}
 #: 收尾引号后面长这样才信它是收尾；否则它可能是名字里的撇号，整行换到底
 _SAFE_TAIL = re.compile(
     r"\s*(?:$|[:：,，;；.。)）\]】、]|(?:does not|not found|is not|failed|不存在))"
 )
-#: 没加引号的绝对路径从哪里开始
+#: 没加引号的绝对路径或网址从哪里开始（网址里也可能有空格、括号，与路径同样处理）。
+#: 斜杠只在行首、空白、左括号、等号之后才算根目录：跟在别的字符后面的，前面那截也是名字
 _ABSOLUTE = re.compile(
-    r"(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\|//|~[\\/])|(?<![\w.>/\\])/(?=[^\s/])"
+    r"(?<![A-Za-z0-9+.\-])[A-Za-z][A-Za-z0-9+.\-]{0,31}://"
+    r"|(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\|//|~[\\/])|(?:^|(?<=[\s(=]))/(?=[^\s/])"
 )
 #: 按词看有没有相对路径、光秃秃的文件名。逐词扫，长行也是线性的
 _WORD = re.compile(r"[^\s'\"<>()=,;\x00]+")
@@ -147,6 +148,8 @@ def _unquoted(line: str, hold: Callable[[str], str]) -> str:
     end = None
     for ext in _EXT_IN.finditer(line, start):
         end = ext.end()
+    if end is not None and not _SAFE_TAIL.match(line, end):
+        end = None  # `x.csv_备份 姓名`、`x.csv?token=…`：扩展名后面还是名字或查询串
     if end is None or "/" in line[end:] or "\\" in line[end:]:
         end = len(line)
         for error in _OS_ERROR.finditer(line, start):
@@ -172,7 +175,6 @@ def strip_paths(text: str) -> str:
         found = _QUOTED_REASON.search(line)
         reason = found.group(0) if found else ""
         line = _quoted(line[: len(line) - len(reason)], hold)
-        line = _WHOLE_URL.sub(lambda m: hold(m.group(0)), line)
         lines.append(_unquoted(line, hold) + reason)
     # 代号里不含占位（后一遍把前一遍的占位包进去时，只留外层代号），所以换一遍就够
     out = re.sub(r"\x00(\d+)\x00", lambda m: held[int(m.group(1))], "\n".join(lines))
