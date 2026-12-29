@@ -28,6 +28,10 @@ def position(axes: dict, panel: dict, dim: str, value: float) -> float:
     return start + t * (end - start)
 
 
+def _major(scale):
+    return scale.get("category_breaks", scale["major"])
+
+
 def scaffold(facts):
     """Layout strokes to account for separately from the data, once apiece."""
     panel = facts["cells"]["panel"]
@@ -39,9 +43,9 @@ def scaffold(facts):
             yield Primitive("line", ends, (edge["color"],))
         for kind in ("minor", "major"):
             grid = facts["grid"][f"{dim}_{kind}"]
-            for value in scale[kind]:
+            for value in _major(scale) if kind == "major" else scale[kind]:
                 point = position(facts["axes"], panel, dim, value)
-                if grid and (kind == "major" or value not in scale["major"]):
+                if grid and (kind == "major" or value not in _major(scale)):
                     ends = (point, y1, point, y0) if vertical else (x0, point, x1, point)
                     yield Primitive("line", ends, (grid["color"],))
                 if kind == "major" and (tick := facts["ticks"][dim]):
@@ -59,7 +63,7 @@ def build(facts: dict, put) -> dict:
     _need(scales["x"]["kind"] in _SCALES, "r_x_not_categorical")
     _need(scales["y"]["kind"] in _SCALES, "r_y_not_linear")
     named = {
-        dim: [{"value": v, "label": _plain(t)} for v, t in zip(scale["major"], scale["labels"])]
+        dim: [{"value": v, "label": _plain(t)} for v, t in zip(_major(scale), scale["labels"])]
         for dim, scale in scales.items()
     }
     axes = dict(
@@ -93,6 +97,8 @@ def build(facts: dict, put) -> dict:
         },
     )
     theme.frame(axes, facts, put)
+    if facts["clip"] and any(layer["geometry"] == "points" for layer in facts["layers"]):
+        axes["clip_data"] = True
     for dim in ("x", "y"):
         label, tick = facts["text"][f"tick_{dim}"], facts["ticks"][dim]
         gid = f"axes_0.{dim}ticks"
@@ -118,7 +124,7 @@ def build(facts: dict, put) -> dict:
             put(gid, minor_length=0.0)
         else:
             # Only the ticks R shows; the named labels alone would leave the automatic ones.
-            put(gid, major_mode="fixed", major_values=scale["major"])
+            put(gid, major_mode="fixed", major_values=_major(scale))
     for dim in ("x", "y"):
         if scales[dim]["title"]:
             title = facts["text"][f"title_{dim}"]

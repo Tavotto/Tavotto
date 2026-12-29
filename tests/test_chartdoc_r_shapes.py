@@ -125,3 +125,27 @@ def test_empty_rectangle_is_still_claimed_but_only_a_closed_path_paints_a_stroke
         assert drawing.painted(path, 80)
         assert drawing.display(rectangle) == []
         assert drawing._compare(drawing.display(rectangle), drawing.display(path))
+
+
+def test_zero_opacity_retains_the_mark_and_removes_its_ink():
+    original = _source(
+        '<circle cx="22" cy="18" r="3" style="stroke: #903220; fill: #34712A; '
+        'fill-opacity: 0; stroke-opacity: 0;"/>'
+        '<polyline points="16,8 28,8" style="stroke: #903220; stroke-opacity: 0;"/>'
+    )
+    marks = svg.primitives(original, 80, _PANEL, None, [svg.circle, svg.polyline], (), None)
+    assert [m.style for m in marks] == [("NONE", None), ("NONE",)]
+    assert drawing.segments(original, 80) == []
+    assert drawing.painted(original, 80) == []
+    assert drawing.display(original) == []
+    assert drawing.display(original.replace("stroke-opacity: 0", "stroke-opacity: 0.1"))
+
+
+def test_a_bevel_join_is_an_editable_data_style_and_checked_in_the_picture():
+    trace = '<polyline points="3,3 4,9 16,10" style="stroke-linejoin: bevel;"/>'
+    original = _source(trace)
+    assert svg._unread(original, data_shapes={"polyline"}) is None
+    rounded = _source(trace.replace("bevel", "round"))
+    assert drawing._compare(drawing.display(original), drawing.display(rounded))
+    odd = _source(trace.replace("bevel", "arcs"))
+    assert svg._unread(odd, data_shapes={"polyline"})[0] == "r_line_style"

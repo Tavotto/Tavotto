@@ -13,6 +13,7 @@ from .svg import (
     _corners,
     _default_fill,
     _default_stroke,
+    _edge,
     _fill,
     _items,
     _look,
@@ -49,12 +50,12 @@ def segments(svg: str, legend_left: float) -> list:
             yield from areas.get(used[1], []) if used else []
             node = parents.get(node)
 
-    def add(node, points):
+    def add(node, shape, points):
         x0, y0, x1, y1 = points
-        color = _style(node, "stroke") or default
+        color = _edge(shape, default)
         if color in (None, "NONE") or min(x0, x1) >= legend_left:
             return
-        width = float(_style(node, "stroke-width") or 0.75)
+        width = float(_style(shape, "stroke-width") or (0.75 if default else 1.0))
         if abs(y0 - y1) < 1e-3:
             direction, at, ends, across = "y", y0, sorted((x0, x1)), 1
         elif abs(x0 - x1) < 1e-3:
@@ -72,7 +73,7 @@ def segments(svg: str, legend_left: float) -> list:
     for node, shape in _items(root):
         if line := polyline(shape, None, default):
             if len(line.points) == 4:
-                add(node, line.points)
+                add(node, shape, line.points)
         elif shape.tag == _SVG + "rect" or node.tag == _SVG + "use":
             if _style(shape, "fill") not in (None, "NONE"):
                 continue
@@ -85,7 +86,7 @@ def segments(svg: str, legend_left: float) -> list:
                     (x0, y0, x0, y1),
                     (x1, y0, x1, y1),
                 ):
-                    add(node, side)
+                    add(node, shape, side)
     shown = [s for i, s in enumerate(found) if not any(_covers(t, s) for t in found[i + 1 :])]
     return _merged(shown)
 
@@ -134,7 +135,7 @@ def painted(svg: str, legend_left: float) -> list:
         box = _box(shape)
         if not box and (not trace or len(trace.points) != 4):
             continue
-        stroke = _style(shape, "stroke") or stroke_default
+        stroke = _edge(shape, stroke_default)
         width = float(_style(shape, "stroke-width") or (0.75 if stroke_default else 1.0))
         cap = (_word(shape, "stroke-linecap") or cap_default).upper()
         join = (_word(shape, "stroke-linejoin") or "ROUND").upper()
@@ -285,7 +286,7 @@ def display(svg: str) -> list:
             "use",
         ):
             continue
-        color = _style(shape, "stroke") or stroke_default
+        color = _edge(shape, stroke_default)
         width = float(_style(shape, "stroke-width") or (0.75 if stroke_default else 1.0))
         cap = (_word(shape, "stroke-linecap") or cap_default).upper()
         join = (_word(shape, "stroke-linejoin") or "ROUND").upper()

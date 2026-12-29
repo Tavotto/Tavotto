@@ -25,6 +25,8 @@ def _style(node, name):
 
 def _fill(node, default):
     """The colour a shape is filled with: SVG fills with black unless told otherwise."""
+    if _opacity(node, "fill") == 0:
+        return "NONE"
     found = _style(node, "fill") or node.get("fill")
     return default if found is None else found.upper()
 
@@ -40,9 +42,17 @@ def _empty_rect(node):
 def _edge(node, default):
     """The colour of a shape's outline; a line of no width is no outline."""
     width = _style(node, "stroke-width")
-    if _empty_rect(node) or (width is not None and float(width) == 0):
+    if (
+        _empty_rect(node)
+        or (width is not None and float(width) == 0)
+        or _opacity(node, "stroke") == 0
+    ):
         return "NONE"
     return _style(node, "stroke") or default
+
+
+def _opacity(node, part):
+    return float(_style(node, "opacity") or 1) * float(_style(node, f"{part}-opacity") or 1)
 
 
 def _look(node, part: str) -> str:
@@ -51,7 +61,7 @@ def _look(node, part: str) -> str:
     mark = ""
     if part == "stroke" and (_word(node, "stroke-dasharray") or "none") != "none":
         mark += "~broken"
-    opacity = float(_style(node, "opacity") or 1) * float(_style(node, f"{part}-opacity") or 1)
+    opacity = _opacity(node, part)
     return mark if opacity > 0.999 else f"{mark}@{opacity:.2f}"
 
 
@@ -262,6 +272,8 @@ def _unread_style(node, tag, data, translucent):
         if data and name == "stroke-dasharray" and tag in ("line", "polyline"):
             if re.fullmatch(rf"{_NUMBER}(,\s*{_NUMBER})+", value):
                 continue
+        if data and tag == "polyline" and name == "stroke-linejoin" and value == "bevel":
+            continue
         if (data or (tag == "rect" and translucent)) and name in ("stroke-opacity", "fill-opacity"):
             if re.fullmatch(_NUMBER, value) and 0 <= float(value) <= 1:
                 continue

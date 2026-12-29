@@ -64,9 +64,15 @@ axis_fields <- function(params, scales, labels) {
     if (xor(kind == "reverse", grepl(dim, params$reverse %||% "none", fixed = TRUE))) fields$invert <- TRUE
     if (kind == "category") {
       values <- scale$get_limits()
+      centres <- as.numeric(scale$map(values))
+      breaks <- scale$get_breaks()
+      positions <- as.numeric(scale$map(breaks))
+      selected <- order(positions, na.last = NA)
+      # Bar locators address all categories, including levels with no tick.
+      if (!identical(positions[selected], centres)) fields$category_breaks <- as.list(positions[selected])
       return(c(fields, list(categories = as.list(as.character(values)),
-                            major = as.list(as.numeric(scale$map(values))), minor = list(),
-                            labels = as.list(as.character(scale$get_labels(scale$get_breaks()))))))
+                            major = as.list(centres), minor = list(),
+                            labels = as.list(as.character(scale$get_labels(breaks)[selected])))))
     }
     breaks <- axis_values(panel$get_breaks(), kind)
     selected <- order(breaks, na.last = NA)

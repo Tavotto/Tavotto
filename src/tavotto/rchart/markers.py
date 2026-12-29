@@ -55,12 +55,12 @@ def _profile(name, code):
 
 
 def profiles(row):
-    return [_profile(k, v) for k, v in choices(row["shape"]).items() if k not in ("+", "x")]
+    return [_profile(k, v) for k, v in choices(row["shape"]).items()]
 
 
 def style(row):
     code = row["shape"]
-    outline = pen(row) if not 15 <= code <= 18 and row["alpha"] else 0
+    outline = pen(row) if not 15 <= code <= 18 and (code < 21 or row["alpha"]) else 0
     result = dict(
         marker=marker(code),
         markersize=diameter(row),
@@ -88,8 +88,8 @@ def measure(row, x, y, owner):
     dy = size * profile["height"] / 2
     y -= size * profile["offset_y"]
     paint = style(row)
-    edge = row["colour"] if paint["markeredgewidth"] else None
-    face = paint.get("markerfacecolor", paint["color"])
+    edge = row["colour"] if paint["markeredgewidth"] and paint["alpha"] else None
+    face = paint.get("markerfacecolor", paint["color"]) if paint["alpha"] else "NONE"
     colors = face.upper(), edge
     if name == "o":
         yield svg.Primitive("circle", (x, y, dx), colors, owner)
@@ -98,7 +98,7 @@ def measure(row, x, y, owner):
     elif name in ("+", "x"):
         for sign in (1, -1):
             w, h = (dx, sign * dy) if name == "x" else ((dx, 0) if sign == 1 else (0, dy))
-            yield svg.Primitive("line", (x - w, y + h, x + w, y - h), (edge,), owner)
+            yield svg.Primitive("line", (x - w, y + h, x + w, y - h), (edge or "NONE",), owner)
     else:
         if name == "D":
             points = [(x - dx, y), (x, y - dy), (x + dx, y), (x, y + dy)]
