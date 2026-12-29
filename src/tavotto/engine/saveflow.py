@@ -263,6 +263,32 @@ def _unwritable_wordings(body, hot) -> dict:
     return _approximate_wordings(wording, items, (), stored, ())
 
 
+def _past_the_edge(body, hot) -> list[dict]:
+    """Hidden texts this save turns on where their previewed box reaches the page edge.
+
+    Origin draws them with its own face, which can push them off the page. Texts
+    that were already showing sit where Origin itself put them.
+    """
+    from .. import chartbundle
+
+    stored = _stored_values(chartbundle.extract_chart(hot.input_svg))
+    shown = {
+        p["gid"]
+        for p in body.get("patches", [])
+        if p["prop"] == "visible"
+        and p["value"] is True
+        and stored.get((p["gid"], "visible")) is False
+    }
+    found = []
+    for element in hot.manifest["elements"]:
+        if element["gid"] not in shown or "text_block" not in element:
+            continue
+        left, top, width, height = element["bbox"]
+        if left < 0 or top < 0 or left + width > 1 or top + height > 1:
+            found.append({"gid": element["gid"], "prop": "visible", "kind": "style"})
+    return found
+
+
 def _as_characters(gid, text) -> dict:
     return {"gid": gid, "prop": "text", "wanted": text, "actual": text, "kind": "style"}
 
@@ -686,6 +712,11 @@ def save_pages(writer, host, pages, original, left_out):
                 for gid, text in approximate.get(index, {}).items()
                 if (gid, "text") not in named
             ]
+            differences += [
+                {"wanted": None, "actual": None, **item}
+                for item in _past_the_edge(body, hot)
+                if (item["gid"], item["prop"]) not in named
+            ]
 
         def numbered(gid, mapping=mapping):
             return mapping.get(gid, gid) or f"shown:{gid}"
@@ -782,6 +813,10 @@ def plan_copy(writer, pages, read_original, host, *, digest, batch) -> Copy | Sa
             moved += [
                 {"page": plan.name, **_as_characters(gid, text), "reason": "mismatch"}
                 for gid, text in _unwritable_wordings(item, plan.hot).items()
+            ]
+            moved += [
+                {"page": plan.name, "wanted": None, "actual": None, "reason": "mismatch", **entry}
+                for entry in _past_the_edge(item, plan.hot)
             ]
         if moved:
             notes = {"not_saved": moved}

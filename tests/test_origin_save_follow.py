@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
-from tavotto.engine import chartprofile, chartspatial, originchart, svgchart
+from tavotto.engine import chartprofile, chartspatial, opju, originchart, svgchart
 from tavotto.engine.opju import sparse
 from test_origin_chart import ENGINE
 from test_origin_soft_save import _patch, _render, project
@@ -142,3 +142,58 @@ def test_a_note_given_scripts_reopens_where_its_first_line_was(project, name):
 
     reopened = _render(client, cold["chart"], cold["overrides"], file=file)
     assert first_line(reopened) == pytest.approx(first_line(hot), abs=1e-3)
+
+
+def test_a_radius_label_hidden_in_origin_is_listed_instead_of_written(project):
+    """Origin 2027 went on drawing a ring label whose object was hidden."""
+    client, _ = project
+    source = (FIXTURES / "csunburst.opju").read_bytes()
+    asset, page = import_origin_page(client, "sunburst.opju", source)
+    chart = page["chart"]
+    edits = [*page["overrides"], _patch("axes_0.ring_1_label_0", "visible", False)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, page, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    listed = {(e["gid"], e["prop"]) for e in saved.get_json().get("not_saved", [])}
+    assert ("axes_0.ring_1_label_0", "visible") in listed
+
+
+def test_a_title_reaching_the_page_edge_is_listed_after_it_is_shown(project, monkeypatch):
+    """Origin's own face clipped a title the preview fitted exactly."""
+    client, _ = project
+    checked = opju.CHECKED_RESAVED_LAYOUTS | {"network settings"}
+    monkeypatch.setattr(opju, "CHECKED_RESAVED_LAYOUTS", checked)
+    source = (FIXTURES.parent / "resaved/CorrelationNetwork.opju").read_bytes()
+    asset, page = import_origin_page(client, "network.opju", source)
+    chart = page["chart"]
+    edits = [*page["overrides"], _patch("axes_0.xlabel", "visible", True)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, page, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    listed = {(e["gid"], e["prop"]) for e in saved.get_json().get("not_saved", [])}
+    assert ("axes_0.xlabel", "visible") in listed
+
+
+def test_a_recoloured_map_outline_is_drawn_over_the_frame():
+    """Only one public graph (Climate Graph4) shows this; its Origin export is the evidence."""
+    edit = _patch("axes_0.lines_0", "color", "#ff00ff")
+    drawn = ET.fromstring(_draw("Climate", "Graph4", edit))
+    order = [e.get("id") for e in drawn.iter() if e.get("id")]
+    assert order.index("axes_0.spine_top") < order.index("axes_0.lines_0")
+
+
+def test_a_waterfall_floor_colour_paints_the_back_wall_and_is_written(project):
+    """Origin 2027 painted the back wall where the preview had painted the front."""
+    client, _ = project
+    source = (FIXTURES.parent / "resaved/waterfallcolorfill.opju").read_bytes()
+    asset, page = import_origin_page(client, "waterfall.opju", source)
+    chart = page["chart"]
+    edits = [*page["overrides"], _patch("axes_0", "facecolor", "#00ffff")]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, page, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    listed = {(e["gid"], e["prop"]) for e in saved.get_json().get("not_saved", [])}
+    assert ("axes_0", "facecolor") not in listed
+    drawn = ET.fromstring(hot["svg"])
+    wall = next(e for e in drawn.iter() if e.get("id") == "axes_0.artists_1")
+    assert "fill: #00ffff" in ET.tostring(wall, encoding="unicode")
