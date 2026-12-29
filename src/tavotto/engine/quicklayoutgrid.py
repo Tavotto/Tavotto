@@ -44,6 +44,10 @@ SAME_LAYOUT = 0.03  # 图的位置大小都差不到这个比例 = 同一个版�
 LABEL_CLEAR_MM, TEXT_APART_MM = 0.5, 2.0
 ABOVE_SLACK_MM = 0.5  # 上方图例比绘图区宽出这么多以内不算宽
 # 上方图例要排进两行时收紧到的间距（字号的倍数）
+KEEP_FONT_PT = 12.0
+FOLD_AT_WIDTH_MM, FOLD_BELOW_MM = 150.0, 22.0  # 双栏宽下最小一格窄于此才折行
+TICK_GAP_MM = 0.3
+BAR_GAP_MM, BAR_SIZE_MM = (1.5, 2.5), (2.5, 3.5)
 LEGEND_TIGHTER = {"handlelength": 0.8, "handletextpad": 0.3, "columnspacing": 0.5}
 TIGHTER_GAIN_MM = 4.0  # 收紧一档大致能省出的宽度
 LEGEND_TITLE_MM = 1.0  # 图例框下沿到标题框上沿（无边框图例框内留白归零），字与字约 1.5 mm
@@ -247,7 +251,7 @@ def _region(manifest: dict, by_gid: dict, members: list[str], size) -> list[floa
     return _union(rects) if rects else None
 
 
-def _shared_bar(a: quicklayoutfig.Analysis, by_gid: dict):
+def _shared_bar(a: quicklayoutfig.Analysis, by_gid: dict, width_mm: float):
     """整组共用一根色条、色条在整组右侧或下方、各格同大：这种组图能拆开折行。回那根色条，否则 None。"""
     if len(a.mains) < 2 or len(a.colorbars) != 1:
         return None
@@ -264,12 +268,30 @@ def _shared_bar(a: quicklayoutfig.Analysis, by_gid: dict):
     heights = [m.plot[3] - m.plot[1] for m in a.mains]
     if max(widths) - min(widths) > 0.5 or max(heights) - min(heights) > 0.5:
         return None
+    # 整组缩到双栏宽时每格还看得清：保持原样整块摆，只有挤到看不清的才折行
+    if min(widths) * FOLD_AT_WIDTH_MM / width_mm >= FOLD_BELOW_MM:
+        return None
     edge = 2 if bar.vertical else 3  # 右缘 / 下缘
     if bar.rect[edge - 2] < max(m.plot[edge] for m in a.mains) - 0.5:
         return None
     # 折行后每一格要能自己读出横坐标（藏掉的刻度打不开）
     own = [any(g.startswith(f"{m.gid}.xticklabels") for g in by_gid) for m in a.mains]
-    return bar if all(own) or not any(own) else None
+    if not (all(own) or not any(own)):
+        return None
+    # 共用纵轴的组图折行后要补纵轴名称：名称只能照着那一格自己的标题造
+    bare = [m.gid for m in a.mains if _no_ylabels(by_gid, m.gid)]
+    named = any(f"{m.gid}.ylabel" in by_gid for m in a.mains)
+    if bare and named and any(f"{g}.title" not in by_gid for g in bare):
+        return None
+    return bar
+
+
+def _no_ylabels(by_gid: dict, owner: str) -> bool:
+    return not any(g.startswith(f"{owner}.yticklabels") for g in by_gid)
+
+
+def _within(value: float, low: float, high: float) -> float:
+    return round(min(max(value, low), high), 2)
 
 
 def _bar_spec(bar, mains) -> dict:
@@ -277,8 +299,9 @@ def _bar_spec(bar, mains) -> dict:
     edge = 2 if bar.vertical else 3
     return {
         "at": "right" if bar.vertical else "bottom",
-        "gap_mm": round(max(0.0, bar.rect[edge - 2] - max(m.plot[edge] for m in mains)), 2),
-        "size_mm": round(bar.rect[edge] - bar.rect[edge - 2], 2),
+        # 原图拉得很宽时间隔、条宽跟着走样：收进单图色条的常见范围
+        "gap_mm": _within(bar.rect[edge - 2] - max(m.plot[edge] for m in mains), *BAR_GAP_MM),
+        "size_mm": _within(bar.rect[edge] - bar.rect[edge - 2], *BAR_SIZE_MM),
         "text_mm": round(max(0.0, bar.ink[edge] - bar.rect[edge]) + quicklayout.FRAME_PAD_MM, 2),
     }
 
@@ -448,6 +471,134 @@ def _settle_legend(p: Panel, gid: str, m, *, titled: bool, label_pt: float) -> N
         quicklayout._render(p, p.patches)  # noqa: SLF001
 
 
+def _same_type(patches: list, gid: str, model: dict | None) -> list:
+    """让 `gid` 的字与 `model` 那个元素一样（字体、字号、颜色、粗斜）。"""
+    for prop in ("fontsize", "fontfamily", "color", "weight", "style"):
+        value = quicklayoutfig._editable(model or {}, prop)  # noqa: SLF001
+        if value not in (None, ""):
+            patches = quicklayout._upsert(patches, gid, prop, value)  # noqa: SLF001
+    return patches
+
+
+def _shared_labels(p: Panel, original: dict, mains: list[str]) -> None:
+    """共用纵轴的组图折行后：每行最左一格要有纵轴刻度与名称，不在最左的格子不要。"""
+    was = {e["gid"]: e for e in original.get("elements") or [] if e.get("gid")}
+    bare = {g for g in mains if _no_ylabels(was, g)}
+    if not bare or len(bare) == len(mains):
+        return
+    now = {e["gid"]: e for e in (p.manifest or {}).get("elements") or [] if e.get("gid")}
+    rects = {g: _rect(now.get(g) or {}, p.size_mm) for g in mains}
+    if any(r is None for r in rects.values()):
+        return
+    first = {g for g, r in rects.items() if not any(o[0] < r[0] - 1.0 and abs(o[1] - r[1]) < 1.0 for o in rects.values())}  # fmt: skip
+    source = next((g for g in mains if f"{g}.ylabel" in was), None)
+    patches = p.patches
+    for gid in mains:
+        if (gid in first) == (gid not in bare):
+            continue  # 本来就对
+        patches = quicklayout._upsert(patches, f"{gid}.yticks", "visible", gid in first)  # noqa: SLF001
+        if gid in first:  # 藏着的刻度没吃到规范修正：字照着有字的那一格
+            model = next((now.get(f"{g}.yticks") for g in mains if g not in bare), None)
+            patches = _same_type(patches, f"{gid}.yticks", model)
+        if gid not in first and f"{gid}.ylabel" in was:
+            patches = quicklayout._upsert(patches, f"{gid}.ylabel", "visible", False)  # noqa: SLF001
+    named = source is not None
+    copies = {}
+    for gid in sorted(first & bare) if named else ():
+        copies[gid] = f"{gid}.copy_qlylabel"
+        label = now.get(f"{source}.ylabel") or was[f"{source}.ylabel"]
+        value = {
+            "src": f"{gid}.title",
+            "text": str(quicklayoutfig._editable(label, "text") or ""),  # noqa: SLF001
+            "at": [-0.3, 0.5],
+        }
+        patches = quicklayout._upsert(patches, copies[gid], "copy_of", value)  # noqa: SLF001
+        patches = quicklayout._upsert(patches, copies[gid], "rotation", 90.0)  # noqa: SLF001
+        patches = _same_type(patches, copies[gid], label)
+    p.patches = patches
+    quicklayout._render(p, patches)  # noqa: SLF001
+    for _ in range(2):  # 对准第一格的纵轴名称：同样的水平偏移、同样上下居中
+        now = {e["gid"]: e for e in p.manifest.get("elements") or [] if e.get("gid")}
+        model = _rect(now.get(f"{source}.ylabel") or {}, p.size_mm)
+        home = _rect(now.get(source) or {}, p.size_mm)
+        patches = p.patches
+        for gid, copy in copies.items():
+            got, plot = _rect(now.get(copy) or {}, p.size_mm), _rect(now.get(gid) or {}, p.size_mm)
+            if model is None or home is None or got is None or plot is None:
+                return
+            dx = (model[0] + model[2]) / 2 - home[0] - ((got[0] + got[2]) / 2 - plot[0])
+            dy = (plot[1] + plot[3]) / 2 - (got[1] + got[3]) / 2  # 向下为正
+            value = next(q["value"] for q in patches if q["gid"] == copy and q["prop"] == "copy_of")
+            x, y = value["at"]
+            at = [round(x + dx / (plot[2] - plot[0]), 4), round(y - dy / (plot[3] - plot[1]), 4)]
+            if at != value["at"]:
+                patches = quicklayout._upsert(patches, copy, "copy_of", {**value, "at": at})  # noqa: SLF001
+        if patches == p.patches:
+            return
+        p.patches = patches
+        quicklayout._render(p, patches)  # noqa: SLF001
+
+
+def _keeps_fonts(manifest: dict) -> bool:
+    """会拆开重摆的组图、字号又是常见大小的：图有多宽与排出来多宽无关，不跟着整图缩小，同页字号才一致。"""
+    try:
+        a = quicklayoutfig.analyze(manifest)
+    except ValueError:
+        return False
+    by_gid = {e["gid"]: e for e in manifest.get("elements") or [] if e.get("gid")}
+    if len(a.mains) < 2 or (
+        _shared_bar(a, by_gid, float(manifest["size_mm"][0])) is None
+        and _split_reason(manifest, a, by_gid)
+    ):
+        return False
+    sizes = sorted(
+        float(v)
+        for e in manifest.get("elements") or []
+        if e.get("role") in ("title", "axis_label", "ticks")
+        if (v := quicklayoutfig._editable(e, "fontsize"))  # noqa: SLF001
+    )
+    return bool(sizes) and sizes[len(sizes) // 2] <= KEEP_FONT_PT
+
+
+def _crowded_axis(manifest: dict, size) -> tuple[str, str] | None:
+    """同一根轴上相邻两个刻度字贴在一起：回 (子图 gid, x|y)。"""
+    groups: dict[tuple[str, str], list] = {}
+    for e in manifest.get("elements") or []:
+        owner, _, tail = str(e.get("gid")).partition(".")
+        if tail[1:].startswith("ticklabels_") and (r := _rect(e, size)) is not None:
+            groups.setdefault((owner, tail[0]), []).append(r)
+    for (owner, axis), rects in groups.items():
+        i = 0 if axis == "x" else 1
+        ordered = sorted(rects, key=lambda r: r[i])
+        if any(b[i] - a[i + 2] < TICK_GAP_MM for a, b in zip(ordered, ordered[1:])):
+            return owner, axis
+    return None
+
+
+def _spread_ticks(p: Panel) -> None:
+    """窄图上刻度字叠成一串：隔一个留一个。"""
+    for _ in range(3):
+        found = _crowded_axis(p.manifest or {}, p.size_mm)
+        if found is None:
+            return
+        owner, axis = found
+        by_gid = {e["gid"]: e for e in p.manifest.get("elements") or [] if e.get("gid")}
+        ticks = by_gid.get(f"{owner}.{axis}ticks")
+        values = quicklayoutfig._editable(ticks or {}, "major_values")  # noqa: SLF001
+        limits = quicklayoutfig._editable(by_gid.get(owner) or {}, f"{axis}lim")  # noqa: SLF001
+        if not isinstance(values, list) or not isinstance(limits, (list, tuple)):
+            return
+        lo, hi = sorted(float(v) for v in limits)
+        slack = (hi - lo) * 1e-6
+        shown = sorted(v for v in values if lo - slack <= v <= hi + slack)
+        if len(shown) < 3:
+            return
+        gid = f"{owner}.{axis}ticks"
+        patches = quicklayout._upsert(p.patches, gid, "major_mode", "fixed")  # noqa: SLF001
+        p.patches = quicklayout._upsert(patches, gid, "major_values", shown[::2])  # noqa: SLF001
+        quicklayout._render(p, p.patches)  # noqa: SLF001
+
+
 def _integer_ticks(p: Panel, original: dict) -> None:
     """原来全是整数的刻度（行号、计数），改尺寸后自动换出小数的，改回整数。"""
 
@@ -531,7 +682,7 @@ def measure(
     together = None
     if members and a is not None and all(g in by_gid for g in members):
         together = _region(manifest, by_gid, members, size)
-    bar = _shared_bar(a, by_gid) if a is not None and together is None else None
+    bar = _shared_bar(a, by_gid, size[0]) if a is not None and together is None else None
     if a is None or (
         together is None and bar is None and (whole or _split_reason(manifest, a, by_gid))
     ):
@@ -925,7 +1076,8 @@ def list_candidates(
             "original": p.manifest,
             "users": users,
         }
-        quicklayout._downscale(p, fit_width)  # noqa: SLF001
+        if not _keeps_fonts(p.manifest):
+            quicklayout._downscale(p, fit_width)  # noqa: SLF001
     if fix_spec and match_axis_text:
         font_targets = quicklayout._match_axis_fonts(ordered, profile)  # noqa: SLF001
     # 单图标题里的序号要整批合起来认（判据唯一出处 `quicklayout._batch_titles`），只判这一次
@@ -1797,14 +1949,18 @@ def _draw(job, payload, candidate, renders, solver):
             quicklayout._render(p, p.patches)  # noqa: SLF001
             quicklayout._fix_legends(p, grow=True)  # noqa: SLF001
             if pre.plots[0].gid:
+                if pre.plots[0].bars:
+                    _shared_labels(p, pre.original, [f.gid for f in pre.plots])
                 if pre.members and sent["ref"] in regions:
                     _fit_content(p, pre.members, regions[sent["ref"]])
                 _legends_above(p, job.options["label_pt"])  # 绘图区定了宽，列数按它重排
             else:
                 _integer_ticks(p, pre.original)
+                _spread_ticks(p)
                 _thin_ticks(p)  # 换上的刻度字可能更宽，要赶在收边之前
                 _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
             _integer_ticks(p, pre.original)
+            _spread_ticks(p)
             _thin_ticks(p)
         if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
             break  # 次数用尽时放不放得下由验收说了算（零点几毫米的漂移不算放不下）
