@@ -13,7 +13,13 @@ from dataclasses import dataclass
 
 import pytest
 
-from tavotto.engine import inputremap, missingdata, sourcelang
+from tavotto.engine import (
+    inputremap,
+    missingdata,
+    projectreplica as pr,
+    replicaputback as rp,
+    sourcelang,
+)
 
 
 @dataclass(frozen=True)
@@ -59,110 +65,241 @@ def test_every_registered_language_has_a_case():
 
 
 @pytest.fixture
-def places(tmp_path):
-    copy = tmp_path / "copy"
-    work = copy / "plots"
-    work.mkdir(parents=True)
+def places(tmp_path, monkeypatch):
+    """`(项目, 备好的副本, 副本里的运行目录, 用户另放的数据)`。"""
+    monkeypatch.setenv("TAVOTTO_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setattr(pr, "_idle", [])
+    monkeypatch.setattr(pr, "_swept", True)
+    monkeypatch.setattr(rp, "_ours", {})
+    monkeypatch.setattr(rp, "_kept", {})
+    monkeypatch.setattr(rp, "_late", {})
+    project = tmp_path / "project"
+    (project / "plots").mkdir(parents=True)
+    (project / "plots" / "here.csv").write_text("x\n1\n", encoding="utf-8")
     kept = tmp_path / "elsewhere" / "input.csv"
     kept.parent.mkdir()
     kept.write_text("x,y\n1,2\n2,3\n", encoding="utf-8")
-    return copy, work, kept
+    replica = pr.create(project)
+    return project, replica, replica.root / "plots", kept
+
+
+def rule(requested, to):
+    return [{"kind": "file", "from": requested, "to": str(to)}]
 
 
 @pytest.mark.parametrize("language", sorted(CASES))
 def test_names_the_missing_file(language, places):
-    _, work, _ = places
     case = CASES[language]
-    found = missingdata.find(case.source, case.report, work)
+    found = missingdata.find(case.source, case.report, places[2], language)
     assert found == missingdata.Missing("data/input.csv", False)
 
 
 @pytest.mark.parametrize("language", sorted(CASES))
-def test_real_run_recovers_after_the_user_points_at_the_file(language, places):
-    copy, work, kept = places
+def test_real_run_recovers_and_leaves_the_project_alone(language, places):
+    project, replica, work, kept = places
     case = CASES[language]
     if case.command is None:
         pytest.skip(f"no {language} interpreter on this machine")
     script = work / f"fig{case.suffix}"
-    script.write_text(case.source, encoding="utf-8")
 
     def run():
+        script.write_text(case.source, encoding="utf-8")
         return subprocess.run(
             [*case.command, str(script)], cwd=work, capture_output=True, text=True, timeout=60
         )
 
     failed = run()
     assert failed.returncode != 0
-    found = missingdata.find(case.source, failed.stderr, work)
+    found = missingdata.find(case.source, failed.stderr, work, language)
     assert found is not None
-    rule = inputremap.derive(found.requested, str(kept), chosen_is_dir=False)
-    assert missingdata.place(copy, work, found.requested, [rule]) == work / "data" / "input.csv"
+    rules = [inputremap.derive(found.requested, str(kept), chosen_is_dir=False)]
+    script.unlink()
+    placed = missingdata.stage(replica, work, case.source, language, rules, [found.requested])
+    assert placed == [found.requested]
+    rp.start(replica, relative_lands=True, native=True)
 
     again = run()
     assert (again.returncode, again.stdout) == (0, "2"), again.stderr
-    assert script.read_text(encoding="utf-8") == case.source
+    script.unlink()
+    assert rp.put_back(replica, completed=True) == rp.Report()
+    assert sorted(p.name for p in project.rglob("*")) == ["here.csv", "plots"]
     assert kept.read_text(encoding="utf-8") == "x,y\n1,2\n2,3\n"
 
 
 @pytest.mark.parametrize(
-    "report",
+    ("source", "report", "requested"),
     [
-        "无法打开文件'data/input.csv': No such file or directory",
-        "cannot open compressed file 'data/input.csv', probable reason 'No such file or directory'",
-        "`path` does not exist: ‘data/input.csv’",
+        (
+            'read_excel("data/input.csv")',
+            "无法打开文件'data/input.csv': No such file",
+            "data/input.csv",
+        ),
+        (
+            'read_excel("data/input.csv")',
+            "`path` does not exist: ‘data/input.csv’",
+            "data/input.csv",
+        ),
+        ('fread("x.csv")', "File 'x.csv' does not exist. getwd()=='/tmp/w'", "x.csv"),
+        ('read.csv("./DATA")', "cannot open file './DATA'", "./DATA"),
+        (
+            'for (i in 1:3) read.csv(paste0("s_", i, ".csv"))',
+            "cannot open file 's_1.csv'",
+            "s_1.csv",
+        ),
+        ('read.csv(sprintf("d/s_%02d.csv", 1))', "cannot open file 'd/s_01.csv'", "d/s_01.csv"),
+        ('p <- "in/a.csv"\nd <- read.csv(p)', "cannot open file 'in/a.csv'", "in/a.csv"),
+        ('# old: "ignore.csv"\nread.csv("real.csv")', "'ignore.csv' ... 'real.csv'", "real.csv"),
+        ('d <- read.csv("a.csv")\nwrite.csv(d, "a.csv")', "cannot open file 'a.csv'", "a.csv"),
     ],
 )
-def test_wording_and_locale_do_not_matter(report, places):
-    found = missingdata.find('x <- read_excel("data/input.csv")', report, places[1])
-    assert found is not None and found.requested == "data/input.csv"
+def test_ways_of_writing_a_path(source, report, requested, places):
+    found = missingdata.find(source, report, places[2], "r")
+    assert found is not None and found.requested == requested
+
+
+def test_an_absolute_path_inside_the_run_folder_is_the_relative_one(places):
+    work = places[2]
+    report = f"cannot open file '{work / 'data' / 'input.csv'}'"
+    found = missingdata.find('xlsread("data/input.csv")', report, work, "r")
+    assert found == missingdata.Missing("data/input.csv", False)
 
 
 @pytest.mark.parametrize(
     ("source", "report"),
     [
         ('p <- get("weight")', "object 'weight' not found"),
+        ('p <- get("rate.mean")', "object 'rate.mean' not found"),
         ('read.csv("a.csv")', "cannot open file 'b.csv': No such file or directory"),
+        ('read.csv("a/raw.csv")', "cannot open file 'b/raw.csv': No such file or directory"),
         ('read.csv("data/input.csv")', "cannot open the connection"),
         ('read.csv("here.csv")', "invalid field in 'here.csv'"),
+        ('read.csv("here.csv/x.csv")', "cannot open file 'here.csv/x.csv'"),
+        ('write.csv(d, "out/t.csv")', "cannot open file 'out/t.csv': No such file or directory"),
+        ('write.csv(d, file.path("out", "t.csv"))', "cannot open file 'out/t.csv'"),
+        ('o <- "out/t.csv"\nwrite.csv(d, o)', "cannot open file 'out/t.csv'"),
+        ('ggsave("out/p.png")', "cannot open file 'out/p.png'"),
     ],
 )
 def test_unproven_failures_stay_ordinary_errors(source, report, places):
-    (places[1] / "here.csv").write_text("x\n1\n", encoding="utf-8")
-    assert missingdata.find(source, report, places[1]) is None
+    assert missingdata.find(source, report, places[2], "r") is None
 
 
-def test_never_writes_outside_the_copy_or_over_a_file(places, tmp_path):
-    copy, work, kept = places
+@pytest.mark.parametrize("requested", ["../../escaped.csv", "here.csv", "/gone/input.csv"])
+def test_never_writes_outside_the_copy_or_over_a_file(places, requested):
+    _, replica, work, kept = places
+    before = sorted(p for p in replica.home.parent.parent.rglob("*") if p.is_file())
+    source = f'read.csv("{requested}")'
+    assert missingdata.stage(replica, work, source, "r", rule(requested, kept)) == []
+    assert sorted(p for p in replica.home.parent.parent.rglob("*") if p.is_file()) == before
+    assert (work / "here.csv").read_text(encoding="utf-8") == "x\n1\n"
 
-    def rule(requested):
-        return [{"kind": "file", "from": requested, "to": str(kept)}]
 
-    outside = "../../escaped.csv"
-    assert missingdata.place(copy, work, outside, rule(outside)) is None
-    assert not (tmp_path / "escaped.csv").exists()
-    (work / "own.csv").write_text("mine", encoding="utf-8")
-    assert missingdata.place(copy, work, "own.csv", rule("own.csv")) is None
-    assert (work / "own.csv").read_text(encoding="utf-8") == "mine"
-    absolute = str(tmp_path / "gone" / "input.csv")
-    assert missingdata.place(copy, work, absolute, rule(absolute)) is None
-    assert not (tmp_path / "gone").exists()
+def test_a_folder_rule_serves_every_file_the_script_names(places):
+    _, replica, work, kept = places
+    (kept.parent / "b.csv").write_text("b", encoding="utf-8")
+    (kept.parent / "unrelated.csv").write_text("u", encoding="utf-8")
+    rules = [{"kind": "prefix", "from": "data", "to": str(kept.parent)}]
+    source = (
+        'read.csv("data/input.csv"); read.csv("data/b.csv"); write.csv(d, "data/unrelated.csv")'
+    )
+    assert missingdata.stage(replica, work, source, "r", rules) == ["data/input.csv", "data/b.csv"]
+    assert not (work / "data" / "unrelated.csv").exists()
+
+
+def _provide(places):
+    _, replica, work, kept = places
+    source = 'read.csv("data/input.csv")'
+    assert missingdata.stage(replica, work, source, "r", rule("data/input.csv", kept))
+    rp.start(replica, relative_lands=True, native=True)
+    return work / "data" / "input.csv"
+
+
+@pytest.mark.parametrize("completed", [True, False])
+def test_provided_data_never_reaches_the_project(places, completed):
+    project, replica, work, _ = places
+    _provide(places)
+    (work / "result.csv").write_text("r", encoding="utf-8")
+    report = rp.put_back(replica, completed=completed)
+    assert report.written == ["plots/result.csv"]
+    assert not (project / "plots" / "data").exists()
+
+
+@pytest.mark.parametrize("finished", [True, False], ids=["list-lost", "still-running"])
+def test_a_crash_does_not_bring_provided_data_into_the_project(places, finished):
+    project, replica, work, _ = places
+    _provide(places)
+    (work / "result.csv").write_text("r", encoding="utf-8")
+    if finished:
+        (replica.holder / rp.NOTHING_DUE_FILE).unlink()
+    report = rp.recover(replica.holder)
+    assert report is not None and not report.kept_aside
+    assert (project / "plots" / "result.csv").read_text(encoding="utf-8") == "r"
+    assert not (project / "plots" / "data").exists()
+
+
+def test_what_the_script_itself_wrote_over_provided_data_is_a_result(places):
+    project, replica, _, kept = places
+    _provide(places).write_text("cleaned by the script", encoding="utf-8")
+    assert rp.put_back(replica, completed=True).written == ["plots/data/input.csv"]
+    assert kept.read_text(encoding="utf-8").startswith("x,y")
+    assert (project / "plots" / "data" / "input.csv").read_text(encoding="utf-8") == (
+        "cleaned by the script"
+    )
+
+
+def test_the_next_copy_starts_without_the_provided_data(places):
+    project, replica, _, _ = places
+    _provide(places)
+    assert replica.is_current()
+    rp.put_back(replica, completed=True)
+    pr.release(replica)
+    again = pr.create(project)
+    assert again.root == replica.root
+    assert not (again.root / "plots" / "data").exists()
+
+
+@pytest.mark.parametrize("name", ["fig.R", "fig.r", "fig.m", "fig.py"])
+def test_a_script_that_rewrites_its_own_source_does_not_change_the_users(places, name):
+    project, _, _, _ = places
+    (project / name).write_text("mine", encoding="utf-8")
+    replica = pr.create(project)
+    rp.start(replica, relative_lands=True, native=True)
+    (replica.root / name).write_text("rewritten", encoding="utf-8")
+    assert rp.put_back(replica, completed=True) == rp.Report()
+    assert (project / name).read_text(encoding="utf-8") == "mine"
+    (replica.root / name).unlink()
+    rp.put_back(replica, completed=True)
+    assert (project / name).exists()
 
 
 def test_a_read_only_original_gives_a_writable_copy(places):
-    copy, work, kept = places
+    kept = places[3]
     kept.chmod(0o444)
-    rules = [{"kind": "file", "from": "data/input.csv", "to": str(kept)}]
-    placed = missingdata.place(copy, work, "data/input.csv", rules)
-    placed.write_text("changed", encoding="utf-8")
+    _provide(places).write_text("changed", encoding="utf-8")
     assert kept.read_text(encoding="utf-8").startswith("x,y")
     kept.chmod(0o644)
 
 
 @pytest.mark.skipif(os.name == "nt", reason="creating links needs a privilege on Windows")
+def test_a_link_as_the_chosen_file_is_copied_not_linked(places, tmp_path):
+    project, replica, work, kept = places
+    link = tmp_path / "link.csv"
+    link.symlink_to(kept)
+    kept.chmod(0o444)
+    assert missingdata.stage(replica, work, 'read.csv("d/i.csv")', "r", rule("d/i.csv", link))
+    placed = work / "d" / "i.csv"
+    assert not placed.is_symlink()
+    placed.write_text("changed", encoding="utf-8")
+    assert kept.read_text(encoding="utf-8").startswith("x,y")
+    assert kept.stat().st_mode & 0o222 == 0
+    kept.chmod(0o644)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="creating links needs a privilege on Windows")
 def test_does_not_follow_a_link_out_of_the_copy(places, tmp_path):
-    copy, work, kept = places
-    (tmp_path / "project").mkdir()
-    (work / "data").symlink_to(tmp_path / "project", target_is_directory=True)
-    rules = [{"kind": "file", "from": "data/input.csv", "to": str(kept)}]
-    assert missingdata.place(copy, work, "data/input.csv", rules) is None
-    assert not list((tmp_path / "project").iterdir())
+    _, replica, work, kept = places
+    (tmp_path / "outside").mkdir()
+    (work / "data").symlink_to(tmp_path / "outside", target_is_directory=True)
+    source = 'read.csv("data/input.csv")'
+    assert missingdata.stage(replica, work, source, "r", rule("data/input.csv", kept)) == []
+    assert not list((tmp_path / "outside").iterdir())

@@ -25,6 +25,15 @@ MATLAB = "matlab"
 LANGUAGES = (PYTHON, R, MATLAB)
 #: 需要内容复核 / 走“转写”路径的来源语言（非 Python）
 FOREIGN = (R, MATLAB)
+#: 登记一种语言时交的事实，各语言共用的流程只查这两张表（ADR 0259）
+SUFFIXES = {PYTHON: (".py",), R: (".r",), MATLAB: (".m",)}
+LINE_COMMENT = {PYTHON: "#", R: "#", MATLAB: "%"}
+
+
+def is_source(name: str) -> bool:
+    """按后缀看是不是脚本源码。副本放回时用：已有的源码正由用户编辑，不拿副本里的去改它。"""
+    return name.lower().endswith(tuple(s for group in SUFFIXES.values() for s in group))
+
 
 #: 内容体积上限：更大的“脚本”基本不是人写的绘图脚本，也撑不住一次提示词
 MAX_BYTES = 1024 * 1024
