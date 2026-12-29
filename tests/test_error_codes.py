@@ -38,6 +38,7 @@ LOCALES = ROOT / "web" / "src" / "i18n" / "locales"
 _SOURCE_FILES = (
     "rchart/labels.py",
     "rchart/layers.py",
+    "rchart/ranges.py",
     "app.py",
     # 声明式图表的脚手架与组合（从 app 挪出）：码由 app 的图表漏斗转成 JSON
     "chartrender.py",
@@ -947,6 +948,8 @@ SCANNED = [n for n in _SOURCE_FILES if (SRC_DIR / n).is_file()]
 #: 分诊）。会话 guard 那几个的拒绝对象是攻击页面/畸形请求，正常界面路径由
 #: main.tsx 的专用启动页兜住；401 的 session_auth_required 另有 backend 文案。
 NON_UI_CODES = {
+    # 误差棒的读取只由尚未接入界面的 R 图表文档执行。
+    "r_interval_style",
     # 面板文字的排版检查只用于尚未接入界面的 R 图表文档。
     "r_label_clipped",
     "r_label_layout",

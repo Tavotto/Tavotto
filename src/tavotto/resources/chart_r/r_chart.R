@@ -23,7 +23,7 @@ local({
   # Unix Rscript 把 --file 中的空格编码成 ~+~。
   if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
   here <- dirname(normalizePath(file, mustWork = TRUE))
-  for (part in c("inputs", "theme", "axes", "text", "legend", "bars", "labels",
+  for (part in c("inputs", "theme", "axes", "text", "legend", "bars", "ranges", "labels",
                  "layers", "lines", "chart_helpers")) {
     sys.source(file.path(here, paste0("r_", part, ".R")), envir = environment())
   }

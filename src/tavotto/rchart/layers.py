@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import Refusal, _diff, _need, axes, bars, labels, lines, svg, text
+from . import Refusal, _diff, _need, axes, bars, labels, lines, ranges, svg, text
 
 _GEOMETRIES = {
     "bars": bars,
@@ -15,6 +15,7 @@ _GEOMETRIES = {
     "paths": lines,
     "steps": lines,
     "points": lines,
+    "ranges": ranges,
     "labels": labels,
 }
 
@@ -62,13 +63,16 @@ def read(facts: dict) -> list[Layer]:
         _need(kind in _GEOMETRIES, code="r_geometry_unrecognised")
         geometry = _GEOMETRIES[kind]
         data = geometry.read(item)
-        family, stem, count = geometry.objects(item)
+        objects = geometry.objects(item)
         prefix = "" if i == 1 else f"l{i}_"
-        series = [
-            Series(f"{prefix}g{j + 1}", f"axes_0.{stem}_{offsets[family] + j}")
-            for j in range(count)
-        ]
-        offsets[family] += count
+        # Some layers own more than one artist family, e.g. a box and its centre line.
+        series = []
+        for family, stem, count in objects if isinstance(objects, list) else [objects]:
+            for _ in range(count):
+                series.append(
+                    Series(f"{prefix}g{len(series) + 1}", f"axes_0.{stem}_{offsets[family]}")
+                )
+                offsets[family] += 1
         layers.append(Layer(i, kind, facts["axes"], item["scale"], item["data"], data, series))
     return layers
 

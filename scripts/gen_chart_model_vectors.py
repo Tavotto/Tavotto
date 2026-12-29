@@ -4895,13 +4895,22 @@ def _interval_cases(binding):
     columns = vertical["dataset"]["columns"]
     columns.update(lower=[-1, 0, 2], width=[0.25, 0.5, 0.8])
     vertical["data_digest"] = cm.digest_of(vertical["dataset"])
-    vertical["series"][0]["interval"] = dict(center="x", low="lower", high="y1", cap="width")
+    vertical["series"][0].update(
+        interval=dict(center="x", low="lower", high="y1", cap="width"),
+        line_cap="butt",
+        line_join="round",
+    )
     yield case("interval-with-caps", vertical, "ok", binding)
     horizontal = copy.deepcopy(vertical)
     line = horizontal["series"][0]
     line.update(orientation="horizontal", x="y1", y="x")
     del line["interval"]["cap"]
     yield case("interval-horizontal-uncapped", horizontal, "ok", binding)
+    dashed = copy.deepcopy(vertical)
+    line = dashed["series"][0]
+    line["style"].update(linestyle="--", alpha=0.6, alpha_steps=255, label="Range")
+    line["dash_stroke"] = dict(capstyle="butt", patterns={"--": [4, 6]})
+    yield case("interval-with-dashed-caps", dashed, "ok", binding)
     for name, changes in (
         ("wrong-kind", dict(kind="bar")),
         ("wrong-orientation", dict(orientation="vertical")),

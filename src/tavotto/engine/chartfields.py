@@ -348,7 +348,14 @@ HORIZONTAL_SIDES_KEYS = ("bottom", "top")
 SIDES_KEYS = (*VERTICAL_SIDES_KEYS, *HORIZONTAL_SIDES_KEYS)
 BASE_SERIES_KEYS = ("kind", "id", "axes", "node", "x", "y", "style")
 INTERVAL_KEYS = ("center", "low", "high", "cap")
-INTERVAL_SERIES_KEYS = (*BASE_SERIES_KEYS, "interval", "orientation", "dash_stroke")
+INTERVAL_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "interval",
+    "orientation",
+    "dash_stroke",
+    "line_cap",
+    "line_join",
+)
 INTERVAL_STYLE_KEYS = ("color", "linewidth", "linestyle", "alpha", "alpha_steps", "label")
 
 # Common fields, scales and labels
