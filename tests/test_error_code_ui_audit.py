@@ -59,6 +59,14 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "统一图表文档（试验）：还没有界面与接口调用它，接产品时再配文案",
         ["r_font_unavailable"],
     ),
+    "mchart/build.py": (
+        "统一图表文档（试验）：还没有界面与接口调用它，接产品时再配文案",
+        ["matlab_background_white"],
+    ),
+    "mchart/paint.py": (
+        "逐图元核对的差异类别，只进拒绝原因的诊断参数",
+        ["page_size"],
+    ),
     "engine/opju.py": (
         "Origin 导入拒绝的原因码：没有验证过「恢复默认即可打开」，界面走 origin_import_unsupported 通用句，英文原因进「详情」",
         ["origin_plot_settings"],

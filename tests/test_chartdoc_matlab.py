@@ -1,0 +1,132 @@
+"""MATLAB 来源经统一图表文档打开：逐图元核对、拒绝原因、项目副本与存图替身。
+
+固定样本是 MATLAB R2025a（Windows）跑开发脚本得到的提取结果与导出页图元。
+"""
+
+import copy
+import json
+from pathlib import Path
+
+import pytest
+
+from tavotto import chartdoc_matlab as cm, chartjob, chartrender
+from tavotto.mchart import Refusal, build, paint
+
+_FIXTURES = Path(__file__).parent / "fixtures" / "matlab_chart"
+_NAMES = sorted(p.stem for p in _FIXTURES.glob("*.json"))
+
+
+def _load(name):
+    case = json.loads((_FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+    return case["facts"], case["page"]
+
+
+@pytest.fixture(scope="module")
+def engine():
+    with chartjob.project() as folder:
+        return chartrender.engine_identity(folder)
+
+
+@pytest.mark.parametrize("name", _NAMES)
+def test_opens_and_claims_every_primitive(name, engine):
+    facts, page = _load(name)
+    opened = cm.from_page(facts, page, engine)
+    assert opened["chart"]["model"]
+    expected = [{"code": "matlab_background_white"}] if name == "own_background" else []
+    assert opened["notices"] == expected
+
+
+def _bars(facts):
+    return [m for m in facts["marks"] if m["kind"] == "bars"]
+
+
+def _raise_a_bar(facts):
+    _bars(facts)[0]["top"][1] += 0.05
+
+
+def _recolour_bars(facts):
+    _bars(facts)[0]["face"] = "#1171D0FF"
+
+
+def _widen_limits(facts):
+    facts["panels"][0]["y"]["limits"][1] += 0.2
+
+
+@pytest.mark.parametrize("damage", [_raise_a_bar, _recolour_bars, _widen_limits])
+def test_refuses_a_document_that_differs_from_the_source_page(damage, engine):
+    facts, page = _load("bars")
+    damage(facts)
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"
+
+
+def test_refuses_transparent_lines():
+    facts, page = _load("lines_dashed")
+    pen = next(m["line"] for m in facts["marks"] if m.get("line"))
+    ink = [int(pen["color"][i : i + 2], 16) for i in (1, 3, 5)]
+    page = copy.deepcopy(page)
+    page["fills"].append({"color": [*ink, 128], "box": [200, 200, 300, 260]})
+    with pytest.raises(Refusal) as refused:
+        build.build(facts, page)
+    assert refused.value.params == {"what": "line_transparency"}
+
+
+@pytest.mark.parametrize(
+    ("unsupported", "code"),
+    [
+        ({"what": "grid", "detail": ""}, "matlab_not_supported"),
+        ([{"what": "extractor error", "detail": "no such property"}], "matlab_unreadable"),
+    ],
+)
+def test_extractor_findings_become_refusals(unsupported, code):
+    facts, page = _load("bars")
+    facts["unsupported"] = unsupported
+    with pytest.raises(Refusal) as refused:
+        build.build(facts, page)
+    assert refused.value.reason_code == code
+
+
+def _text(value, x, y, size=10.0):
+    return {
+        "text": value,
+        "size": size,
+        "angle": 0,
+        "origin": (x, y),
+        "box": (x, y - 8, x + 8, y),
+        "color": (0, 0, 0, 255),
+    }
+
+
+def test_labels_on_nearly_equal_baselines_stay_apart():
+    found = paint._phrases([_text("丙", 100, 200.06), _text("乙", 180, 199.94)])
+    assert [item["key"] for item in found] == ["丙", "乙"]
+
+
+def test_project_copy_is_capped(tmp_path, monkeypatch):
+    source = tmp_path / "project"
+    source.mkdir()
+    (source / "data.csv").write_text("1,2\n", encoding="utf-8")
+    monkeypatch.setattr(cm, "_COPY_LIMIT_BYTES", 3)
+    with pytest.raises(Refusal) as refused:
+        cm._copy_project(source, tmp_path / "copy")
+    assert refused.value.reason_code == "matlab_project_too_large"
+
+
+def test_without_matlab_the_script_is_not_run(tmp_path, monkeypatch):
+    monkeypatch.delenv("TAVOTTO_MATLAB", raising=False)
+    monkeypatch.setattr(cm.shutil, "which", lambda _: None)
+    script = tmp_path / "plot.m"
+    script.write_text("plot(1:3)\n", encoding="utf-8")
+    with pytest.raises(Refusal) as refused:
+        cm.run(script, tmp_path / "work")
+    assert refused.value.reason_code == "matlab_not_found"
+
+
+def test_save_calls_are_shadowed():
+    """脚本的存图调用要有同名替身，且只记名字。"""
+    shims = Path(cm.__file__).parent / "resources" / "mchart" / "shims"
+    names = {p.stem for p in shims.glob("*.m")} - {"matlab_chart_note"}
+    assert {"saveas", "print", "exportgraphics", "savefig", "imwrite", "exportapp"} <= names
+    for name in names:
+        assert f"matlab_chart_note('{name}')" in (shims / f"{name}.m").read_text(encoding="utf-8")

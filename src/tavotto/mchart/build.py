@@ -1,0 +1,466 @@
+"""提取结果（``matlab_chart.m`` 写出的 JSON）→ 待标定的图表草稿。
+
+字号与位置以来源机器的导出页为准：同一字号在不同屏幕缩放下导出值不同，脚本里的原值另记在
+``nominal_sizes``。
+"""
+
+from __future__ import annotations
+
+from . import Refusal, need
+
+_LINE_STYLES = {(False, False): "--", (True, False): ":"}
+_MARKERS = {"o": "o", "s": "s", "+": "+", "x": "x", "^": "^", "v": "v", "<": "<", ">": ">"}
+# 三角是正三角形，重心在数据点上：(宽, 高, 横移, 纵移)，单位为记号大小
+_TRIANGLES = {
+    "^": (2 / 3**0.5, 1, 0, 1 / 6),
+    "v": (2 / 3**0.5, 1, 0, -1 / 6),
+    "<": (1, 2 / 3**0.5, -1 / 6, 0),
+    ">": (1, 2 / 3**0.5, 1 / 6, 0),
+}
+
+
+def key(text: str) -> str:
+    return "".join(str(text).split()).replace("\u2212", "-")
+
+
+def _color(value):
+    if not value:
+        return "none"
+    return value[:7] if value.upper().endswith("FF") else value
+
+
+def _opaque(value, what):
+    need(not value or value.upper().endswith("FF"), "matlab_not_supported", what=what)
+    return _color(value)
+
+
+def _sizes(ref: dict) -> dict:
+    found: dict = {}
+    for item in ref["texts"]:
+        found.setdefault(item["key"], round(item["size"], 4))
+    return found
+
+
+def _drawn(ref: dict, rect: list) -> list:
+    """来源落笔对齐像素格，和它报的位置差零点几磅：以导出页上画出来的框为准。"""
+    x, y, w, h = rect
+    want = (x, y, x + w, y + h)
+    near = []
+    for item in [*ref["fills"], *ref["strokes"]]:
+        if "box" in item:
+            box = item["box"]
+        else:
+            xs, ys = [p[0] for p in item["points"]], [p[1] for p in item["points"]]
+            box = (min(xs), min(ys), max(xs), max(ys))
+        box = tuple(box)
+        off = max(abs(a - b) for a, b in zip(box, want))
+        if off < 1.5:
+            near.append((off, box))
+    if not near:
+        return rect
+    box = min(near)[1]
+    return [round(v, 4) for v in (box[0], box[1], box[2] - box[0], box[3] - box[1])]
+
+
+class _Draft:
+    def __init__(self, ref):
+        self.sizes = _sizes(ref)
+        self.overrides: list = []
+        self.nominal: dict = {}
+
+    def put(self, gid, **values):
+        self.overrides.extend(
+            dict(gid=gid, prop=k, value=round(v, 4) if isinstance(v, float) else v)
+            for k, v in values.items()
+        )
+
+    def size(self, gid, text, nominal):
+        """画面用导出页上量到的字号，原值记下。"""
+        self.nominal[gid] = nominal
+        return self.sizes.get(key(text), nominal)
+
+
+def build(facts: dict, ref: dict) -> dict:
+    unsupported = facts.get("unsupported") or []
+    unsupported = unsupported if isinstance(unsupported, list) else [unsupported]
+    if unsupported:
+        first = unsupported[0]
+        # 提取端自己出错（例如某个版本读不到未公开属性）：明确拒绝，不当作图的问题
+        need(
+            first.get("what") != "extractor error",
+            "matlab_unreadable",
+            detail=str(first.get("detail", ""))[:600],
+        )
+        raise Refusal(
+            "matlab_not_supported", what=first.get("what"), detail=str(first.get("detail", ""))
+        )
+    need(len(facts["panels"]) == 1, "matlab_not_supported", what="panels")
+    panel = facts["panels"][0]
+    need(panel["coord"]["kind"] == "cartesian", "matlab_not_supported", what="polar")
+    need(not panel.get("strips"), "matlab_not_supported", what="strips")
+    for dim in ("x", "y"):
+        need(panel[dim]["scale"] == "linear", "matlab_not_supported", what="axis_scale")
+        need(panel[dim].get("unit") != "date", "matlab_not_supported", what="date_axis")
+        need(
+            not (panel.get(dim + "2") or {}).get("show_labels"),
+            "matlab_not_supported",
+            what="second_axis",
+        )
+        need(
+            panel[dim]["grid"] is None and panel[dim]["minor_grid"] is None,
+            "matlab_not_supported",
+            what="grid",
+        )
+        need(not panel[dim].get("multiplier"), "matlab_not_supported", what="axis_multiplier")
+    width, height = facts["size"]
+    draft = _Draft(ref)
+    x0, y0, w, h = panel["rect"]
+    x0, top, w, h = _drawn(ref, [x0, height - y0 - h, w, h])
+    axis = _axis(panel, [x0, top, w, h], draft)
+    # 透明的线来源导出成填充轮廓，提取结果里也没有透明度；照不透明的线画会画错
+    pens = {m["line"]["color"][:7] for m in facts["marks"] if m.get("line")}
+    need(
+        not any(
+            f["color"][3] < 255 and "#%02X%02X%02X" % tuple(f["color"][:3]) in pens
+            for f in ref["fills"]
+        ),
+        "matlab_not_supported",
+        what="line_transparency",
+    )
+    columns, series, labels = _series(facts["marks"], panel, axis)
+    legends = _legends(facts["guides"], labels, height, ref, draft)
+    texts = _titles(facts["texts"], height, draft)
+    notices = []
+    if facts.get("custom_background"):
+        notices.append(dict(code="matlab_background_white"))
+    return dict(
+        page=dict(width_pt=width, height_pt=height),
+        default_fontfamily=facts["font"]["family"],
+        axes=[axis],
+        series=series,
+        dataset=dict(columns=columns),
+        legends=legends,
+        texts=texts,
+        overrides=draft.overrides,
+        nominal_sizes=draft.nominal,
+        notices=notices,
+        panel=dict(x0=x0, y0=top, x1=x0 + w, y1=top + h),
+    )
+
+
+def _axis(panel, rect, draft) -> dict:
+    x, y = panel["x"], panel["y"]
+    axis = dict(
+        id="panel",
+        rect=rect,
+        kind="numeric",
+        xlim=x["limits"],
+        ylim=y["limits"],
+        xscale="linear",
+        yscale="linear",
+        invert_x=False,
+        invert_y=False,
+        xlabel=(x["title"] or {}).get("text", ""),
+        ylabel=(y["title"] or {}).get("text", ""),
+        named_ticks={
+            d: [{"value": t["at"], "label": t["label"]} for t in panel[d]["ticks"]] for d in "xy"
+        },
+        data_on_top=True,
+        tick_label_pad={"x": 3.0, "y": 3.0},
+        tick_label_shift={"y": [0.0, 0.0]},
+    )
+    if axis["xlabel"]:
+        axis["xlabel_tick_clearance"] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
+    if axis["ylabel"]:
+        axis["left_ylabel_layout"] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
+    marks = {}
+    for dim in "xy":
+        data, tick = panel[dim], panel[dim]["tick"]
+        need(
+            data["side"] == ("bottom" if dim == "x" else "left"),
+            "matlab_not_supported",
+            what="axis_side",
+        )
+        if tick:
+            marks[f"{dim}_major"] = dict(
+                direction=tick["direction"],
+                near=True,
+                far=bool(panel.get(dim + "2")),
+                width=tick["width"],
+                color=_color(tick["color"]),
+                cap={"square": "projecting"}.get(tick.get("cap", "butt"), tick.get("cap", "butt")),
+            )
+    axis["tick_marks"] = marks
+    if panel.get("facecolor"):
+        draft.put("axes_0", facecolor=_color(panel["facecolor"]))
+    border = panel.get("border")
+    for side, dim in (("left", "y"), ("bottom", "x"), ("right", None), ("top", None)):
+        line = border or (dim and panel[dim]["line"])
+        draft.put("axes_0", **{f"spine_{side}": bool(line)})
+        if line:
+            draft.put(
+                "axes_0",
+                **{
+                    f"spine_{side}_color": _color(line["color"]),
+                    f"spine_{side}_linewidth": line["width"],
+                },
+            )
+    for dim in "xy":
+        data, tick = panel[dim], panel[dim]["tick"]
+        text, gid = data["tick_text"], f"axes_0.{dim}ticks"
+        need(not text.get("rotation"), "matlab_not_supported", what="rotated_ticks")
+        first = data["ticks"][0]["label"] if data["ticks"] else ""
+        draft.put(
+            gid,
+            fontsize=draft.size(gid, first, text["size"]),
+            color=_color(text["color"]),
+            major_mode="fixed",
+            major_values=[t["at"] for t in data["ticks"]],
+        )
+        if tick:
+            draft.put(
+                gid,
+                direction=tick["direction"],
+                length=tick["length"],
+                width=tick["width"],
+                mark_color=_color(tick["color"]),
+            )
+        else:
+            draft.put(gid, length=0.0)
+        if title := data["title"]:
+            gid = f"axes_0.{dim}label"
+            draft.put(
+                gid,
+                fontsize=draft.size(gid, title["text"], title["size"]),
+                color=_color(title["color"]),
+                weight=title["weight"],
+            )
+    return axis
+
+
+def _series(marks, panel, axis):
+    columns, series, labels = {}, [], []
+
+    def add(kind, x, y, style, label="", **more):
+        sid = f"s{len(series) + 1}"
+        columns[f"x_{sid}"], columns[f"y_{sid}"] = list(x), list(y)
+        series.append(
+            dict(
+                id=sid,
+                kind=kind,
+                axes="panel",
+                node=sid,
+                x=f"x_{sid}",
+                y=f"y_{sid}",
+                style=dict(style, label=label or ""),
+                **more,
+            )
+        )
+        labels.append(label)
+
+    spine = {
+        "x": bool(panel.get("border") or panel["x"]["line"]),
+        "y": bool(panel.get("border") or panel["y"]["line"]),
+    }
+    for mark in marks:
+        kind = mark["kind"]
+        if kind == "bars":
+            need(mark["orient"] == "v", "matlab_not_supported", what="horizontal_bars")
+            need(not any(mark["base"]), "matlab_not_supported", what="stacked_bars")
+            need(all(v is not None for v in mark["top"]), "matlab_not_supported", what="nan_bar")
+            add(
+                "bar",
+                mark["pos"],
+                mark["top"],
+                dict(
+                    facecolor=_color(mark["face"]),
+                    edgecolor=_color(mark["edge"]),
+                    linewidth=mark["edge_width"] if mark["edge"] else 0,
+                    bar_width=mark["width"],
+                ),
+                mark["label"],
+            )
+        elif kind == "line":
+            need(not mark.get("step"), "matlab_not_supported", what="step_line")
+            pen, spot = mark["line"], mark.get("marker")
+            style, extra = {}, {}
+            if pen:
+                color = _opaque(pen["color"], "line_transparency")
+                style = dict(color=color, linewidth=pen["width"], linestyle="-")
+                if dash := pen["dash"]:
+                    need(len(dash) in (2, 4), "matlab_not_supported", what="dash")
+                    style["linestyle"] = (
+                        "-." if len(dash) == 4 else _LINE_STYLES[(dash[0] < dash[1], False)]
+                    )
+                    extra["dash_stroke"] = dict(
+                        capstyle="butt",
+                        patterns={style["linestyle"]: [v / pen["width"] for v in dash]},
+                    )
+            if spot:
+                need(
+                    "at" not in spot and not mark.get("marker_at"),
+                    "matlab_not_supported",
+                    what="partial_markers",
+                )
+                style.update(_marker(spot))
+                extra.update(_shape(spot))
+                if not pen:
+                    style.update(linestyle="none", color=style["markeredgecolor"])
+            add("line", mark["x"], mark["y"], style, mark["label"], **extra)
+        elif kind == "points":
+            need(
+                isinstance(mark["marker"], str) and not isinstance(mark["size"], list),
+                "matlab_not_supported",
+                what="varying_points",
+            )
+            style = _marker(mark)
+            add(
+                "line",
+                mark["x"],
+                mark["y"],
+                dict(style, linestyle="none", color=style["markeredgecolor"]),
+                mark["label"],
+                **_shape(mark),
+            )
+        elif kind == "rules":
+            _baseline(mark, axis, spine, add)
+        else:
+            raise Refusal("matlab_not_supported", what=kind)
+    need(series, "matlab_not_supported", what="no_data")
+    return columns, series, labels
+
+
+def _marker(spot) -> dict:
+    name = _MARKERS.get(spot["marker"])
+    need(name, "matlab_not_supported", what="marker", detail=spot["marker"])
+    # 提取结果给的是外接直径；方块按边长画
+    size = spot["size"] / 2**0.5 if name == "s" else spot["size"]
+    need(spot["face"] or spot["edge"], "matlab_not_supported", what="marker", detail="no ink")
+    # 没有描边的记号：边色取面色、笔宽 0
+    return dict(
+        marker=name,
+        markersize=size,
+        markerfacecolor=_color(spot["face"]),
+        markeredgecolor=_color(spot["edge"] or spot["face"]),
+        markeredgewidth=spot["edge_width"] if spot["edge"] else 0,
+    )
+
+
+def _shape(spot) -> dict:
+    if not (found := _TRIANGLES.get(spot["marker"])):
+        return {}
+    width, height, dx, dy = (round(v, 6) for v in found)
+    return dict(
+        marker_geometry=[
+            dict(shape=spot["marker"], width=width, height=height, offset_x=dx, offset_y=dy)
+        ]
+    )
+
+
+def _baseline(mark, axis, spine, add) -> None:
+    """柱基线：与框线重合时不用另画；框内且框线在时用零线；其余画一条两点线。"""
+    across = "x" if mark["orient"] == "h" else "y"  # 基线沿哪根轴
+    low, high = axis["ylim" if across == "x" else "xlim"]
+    at, pen = mark["at"], mark["line"]
+    if not low <= at <= high:
+        return
+    if spine[across]:
+        if at in (low, high):
+            return
+        if at == 0:
+            axis.setdefault("zero_lines", []).append(across)
+            return
+    ends = axis["xlim" if across == "x" else "ylim"]
+    x, y = (ends, [at, at]) if across == "x" else ([at, at], ends)
+    add("line", x, y, dict(color=_color(pen["color"]), linewidth=pen["width"], linestyle="-"))
+
+
+def _legends(guides, labels, height, ref, draft) -> list:
+    need(
+        len(guides) <= 1 and all(g["kind"] == "legend" for g in guides),
+        "matlab_not_supported",
+        what="guides",
+    )
+    if not guides:
+        return []
+    guide = guides[0]
+    need(not guide["title"], "matlab_not_supported", what="legend_title")
+    x, y, w, h = guide["rect"]
+    entries, used = [], set()
+    for index, entry in enumerate(guide["entries"]):
+        at = next((i for i, v in enumerate(labels) if v == entry["label"] and i not in used), None)
+        need(at is not None, "matlab_not_supported", what="legend_entry")
+        used.add(at)
+        entries.append(dict(index=index, series=f"s{at + 1}", label=entry["label"]))
+    first = guide["entries"][0]
+    text = guide["entry_text"]
+    size = draft.size("axes_0.legend", first["label"], text["size"])
+    key_w, key_h = guide["key_size"]
+    patch = first["swatch"].get("patch") or None
+    cell = key_h * patch["box"][3] if patch else size
+    item = dict(
+        id="main",
+        axes="panel",
+        node="legend",
+        rect=_drawn(ref, [x, height - y - h, w, h]),
+        anchor="upper left",
+        handle_height=max((cell / size - 0.245) / 0.65, 0.05),
+        entries=entries,
+        row_padding={mode: [0.4, 0.4, 0.4, 0.4] for mode in ("clear", "painted")},
+    )
+    border = guide["border"]
+    reach = first["label_at"][0] - first["key_at"][0]  # 键中心到名称左缘
+    swatch = first["swatch"]
+    if not swatch.get("line") and not patch:  # 只有记号时来源用窄键
+        key_w = max(2 * (reach - 0.25 * size), 0.1)
+    draft.put(
+        "axes_0.legend",
+        fontsize=size,
+        frameon=bool(border),
+        ncol=guide["columns"],
+        frame_rounded=False,
+        framealpha=1.0,
+        borderpad=0.0,
+        labelspacing=0.2,
+        columnspacing=1.0,
+        handlelength=key_w / size,
+        handletextpad=max((reach - key_w / 2) / size, 0.0),
+    )
+    if border:
+        draft.put(
+            "axes_0.legend", edgecolor=_color(border["color"]), frame_linewidth=border["width"]
+        )
+    if guide["background"]:
+        draft.put("axes_0.legend", facecolor=_color(guide["background"]))
+    for index in range(len(entries)):
+        draft.put(f"axes_0.legend.texts_{index}", color=_color(text["color"]))
+    return [item]
+
+
+def _titles(texts, height, draft) -> list:
+    found = []
+    for item in texts:
+        need(
+            item["role"] == "title" and "math" not in item,
+            "matlab_not_supported",
+            what="figure_text",
+        )
+        need(
+            item["weight"] == "normal" or item["role"] == "title",
+            "matlab_not_supported",
+            what="bold_text",
+        )
+        need("\n" not in item["text"], "matlab_not_supported", what="multiline_text")
+        gid = f"title{len(found) + 1}"
+        found.append(
+            dict(
+                id=gid,
+                node=gid,
+                x=item["x"],
+                y=height - item["y"],
+                text=item["text"],
+                fontsize=draft.size(gid, item["text"], item["size"]),
+                color=_color(item["color"]),
+            )
+        )
+    return found

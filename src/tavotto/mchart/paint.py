@@ -1,0 +1,328 @@
+"""把一页矢量 PDF 读成描边、填充、文字三类图元，并逐个认领两页之间的图元。
+
+MATLAB 导出的页与我们画面导出的页走同一个读法。坐标一律磅、原点在左上角。
+裁剪区与叠放次序不比。
+"""
+
+from __future__ import annotations
+
+import ctypes
+import math
+
+from . import TOLERANCE_PT
+
+_COLOR_SLACK, _WIDTH_SLACK, _CELL = 3, 0.1, 4.0
+
+
+def _color(raw, obj, getter):
+    values = [ctypes.c_uint() for _ in range(4)]
+    if not getter(obj, *values):
+        return None
+    return tuple(v.value for v in values)
+
+
+def _multiply(inner, outer):
+    a, b, c, d, e, f = inner
+    A, B, C, D, E, F = outer
+    return (
+        a * A + b * C,
+        a * B + b * D,
+        c * A + d * C,
+        c * B + d * D,
+        e * A + f * C + E,
+        e * B + f * D + F,
+    )
+
+
+def _matrix(raw, obj):
+    m = raw.FS_MATRIX()
+    if not raw.FPDFPageObj_GetMatrix(obj, m):
+        return (1, 0, 0, 1, 0, 0)
+    return (m.a, m.b, m.c, m.d, m.e, m.f)
+
+
+def _path(raw, obj, matrix, height):
+    """子路径列表，每条是折线点列；曲线取中点与终点。"""
+    a, b, c, d, e, f = matrix
+
+    def place(x, y):
+        return (a * x + c * y + e, height - (b * x + d * y + f))
+
+    subpaths, curve = [], []
+    for index in range(raw.FPDFPath_CountSegments(obj)):
+        segment = raw.FPDFPath_GetPathSegment(obj, index)
+        x, y = ctypes.c_float(), ctypes.c_float()
+        raw.FPDFPathSegment_GetPoint(segment, x, y)
+        point = place(x.value, y.value)
+        kind = raw.FPDFPathSegment_GetType(segment)
+        if kind == raw.FPDF_SEGMENT_MOVETO or not subpaths:
+            subpaths.append([point])
+            curve = []
+        elif kind == raw.FPDF_SEGMENT_BEZIERTO:
+            curve.append(point)
+            if len(curve) == 3:
+                start, (one, two, end) = subpaths[-1][-1], curve
+                middle = tuple((start[i] + 3 * one[i] + 3 * two[i] + end[i]) / 8 for i in range(2))
+                subpaths[-1] += [middle, end]
+                curve = []
+        else:
+            subpaths[-1].append(point)
+        if raw.FPDFPathSegment_GetClose(segment) and subpaths[-1][-1] != subpaths[-1][0]:
+            subpaths[-1].append(subpaths[-1][0])
+    return [p for p in subpaths if len(p) > 1]
+
+
+def read(path) -> dict:
+    import pypdfium2 as pdfium
+    import pypdfium2.raw as raw
+
+    document = pdfium.PdfDocument(str(path))
+    try:
+        page = document[0]
+        width, height = page.get_size()
+        textpage = page.get_textpage()
+        strokes, fills, glyphs = [], [], []
+
+        def visit(obj, outer):
+            matrix = _multiply(_matrix(raw, obj), outer)
+            kind = raw.FPDFPageObj_GetType(obj)
+            if kind == raw.FPDF_PAGEOBJ_FORM:
+                for index in range(raw.FPDFFormObj_CountObjects(obj)):
+                    visit(raw.FPDFFormObj_GetObject(obj, index), matrix)
+                return
+            if kind == raw.FPDF_PAGEOBJ_TEXT:
+                size = ctypes.c_float()
+                raw.FPDFTextObj_GetFontSize(obj, size)
+                length = raw.FPDFTextObj_GetText(obj, textpage.raw, None, 0)
+                buffer = (ctypes.c_ushort * max(length // 2, 1))()
+                raw.FPDFTextObj_GetText(obj, textpage.raw, buffer, length)
+                text = bytes(buffer)[: max(length - 2, 0)].decode("utf-16-le", "replace")
+                a, b, c, d, e, f = matrix
+                box = [ctypes.c_float() for _ in range(4)]
+                raw.FPDFPageObj_GetBounds(obj, *box)
+                left, bottom, right, top = (v.value for v in box)
+                if text.strip():
+                    glyphs.append(
+                        dict(
+                            text=text,
+                            size=size.value * math.hypot(a, b),
+                            angle=round(math.degrees(math.atan2(b, a))),
+                            origin=(e, height - f),
+                            box=(left, height - top, right, height - bottom),
+                            color=_color(raw, obj, raw.FPDFPageObj_GetFillColor),
+                        )
+                    )
+                return
+            if kind != raw.FPDF_PAGEOBJ_PATH:
+                return
+            fill_mode, stroked = ctypes.c_int(), ctypes.c_int()
+            raw.FPDFPath_GetDrawMode(obj, fill_mode, stroked)
+            subpaths = _path(raw, obj, matrix, height)
+            if not subpaths:
+                return
+            scale = math.sqrt(abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]))
+            if fill_mode.value:
+                color = _color(raw, obj, raw.FPDFPageObj_GetFillColor)
+                for points in subpaths:
+                    xs, ys = [p[0] for p in points], [p[1] for p in points]
+                    box = (min(xs), min(ys), max(xs), max(ys))
+                    whole = box[2] - box[0] > width - 2 and box[3] - box[1] > height - 2
+                    flat = min(box[2] - box[0], box[3] - box[1]) < 0.05  # 没有面积，画不出东西
+                    if not whole and not flat and color and color[3]:  # 页面底色不参与比对
+                        fills.append(dict(color=color, box=box))
+            if stroked.value:
+                color = _color(raw, obj, raw.FPDFPageObj_GetStrokeColor)
+                pen = ctypes.c_float()
+                raw.FPDFPageObj_GetStrokeWidth(obj, pen)
+                count = raw.FPDFPageObj_GetDashCount(obj)
+                dash = (ctypes.c_float * max(count, 1))()
+                if count > 0:
+                    raw.FPDFPageObj_GetDashArray(obj, dash, count)
+                if color and color[3] and pen.value > 0:
+                    for points in subpaths:
+                        strokes.append(
+                            dict(
+                                color=color,
+                                width=pen.value * scale,
+                                dash=[dash[i] * scale for i in range(max(count, 0))],
+                                points=points,
+                            )
+                        )
+
+        for index in range(raw.FPDFPage_CountObjects(page.raw)):
+            visit(raw.FPDFPage_GetObject(page.raw, index), (1, 0, 0, 1, 0, 0))
+        return dict(page=(width, height), strokes=strokes, fills=fills, texts=_phrases(glyphs))
+    finally:
+        document.close()
+
+
+def _phrases(glyphs: list) -> list:
+    """同一基线上挨着的文字对象并成一段；两边的排版器拆分方式不同。"""
+    found: list = []
+
+    def along(item):
+        angle = math.radians(item["angle"])
+        x, y = item["origin"]
+        return (
+            x * math.cos(angle) - y * math.sin(angle),
+            x * math.sin(angle) + y * math.cos(angle),
+        )
+
+    lines: list = []  # 先按基线聚行，行内再按走向排
+    for item in sorted(glyphs, key=lambda g: (g["angle"], along(g)[1])):
+        if (
+            lines
+            and lines[-1][-1]["angle"] == item["angle"]
+            and along(item)[1] - along(lines[-1][-1])[1] < 0.3
+        ):
+            lines[-1].append(item)
+        else:
+            lines.append([item])
+    for item in (g for line in lines for g in sorted(line, key=lambda g: along(g)[0])):
+        last = found[-1] if found else None
+        if last and last["angle"] == item["angle"] and abs(along(last)[1] - along(item)[1]) < 0.3:
+            turned = item["angle"] % 180 == 90
+            # 基线起点取读序最前的那一段
+            gap = (
+                (last["box"][1] - item["box"][3])
+                if item["angle"] == 90
+                else (item["box"][0] - last["box"][2])
+                if not turned
+                else (item["box"][1] - last["box"][3])
+            )
+            if gap < 0.9 * item["size"] and last["color"] == item["color"]:
+                last["text"] += item["text"]
+                last["box"] = tuple(
+                    f(a, b) for f, a, b in zip((min, min, max, max), last["box"], item["box"])
+                )
+                continue
+        found.append(dict(item))
+    for item in found:
+        item["key"] = "".join(item["text"].split()).replace("\u2212", "-")
+    return found
+
+
+# ---- 认领 ----------------------------------------------------------------
+
+
+def _near(a, b) -> bool:
+    return all(abs(x - y) <= _COLOR_SLACK for x, y in zip(a, b))
+
+
+def _same_pen(a, b) -> bool:
+    return (
+        _near(a["color"], b["color"])
+        and abs(a["width"] - b["width"]) <= _WIDTH_SLACK
+        and len(a["dash"]) == len(b["dash"])
+        and all(abs(x - y) <= _WIDTH_SLACK for x, y in zip(a["dash"], b["dash"]))
+    )
+
+
+class _Grid:
+    """按格子存线段，问一个点离它们够不够近。"""
+
+    def __init__(self, strokes):
+        self.cells: dict = {}
+        for stroke in strokes:
+            for p, q in zip(stroke["points"], stroke["points"][1:]):
+                for i in range(self._at(min(p[0], q[0]) - 1), self._at(max(p[0], q[0]) + 1) + 1):
+                    for j in range(
+                        self._at(min(p[1], q[1]) - 1), self._at(max(p[1], q[1]) + 1) + 1
+                    ):
+                        self.cells.setdefault((i, j), []).append((p, q))
+
+    @staticmethod
+    def _at(value):
+        return int(math.floor(value / _CELL))
+
+    def covers(self, x, y) -> bool:
+        for (px, py), (qx, qy) in self.cells.get((self._at(x), self._at(y)), ()):
+            dx, dy = qx - px, qy - py
+            length = dx * dx + dy * dy
+            t = max(0.0, min(1.0, ((x - px) * dx + (y - py) * dy) / length)) if length else 0.0
+            if math.hypot(x - px - t * dx, y - py - t * dy) <= TOLERANCE_PT:
+                return True
+        return False
+
+
+def _uncovered(strokes, others) -> list:
+    grids: list = []
+    missing = []
+    for stroke in strokes:
+        grid = next((g for pen, g in grids if _same_pen(pen, stroke)), None)
+        if grid is None:
+            grid = _Grid([o for o in others if _same_pen(stroke, o)])
+            grids.append((stroke, grid))
+        points = stroke["points"]
+        samples = points + [
+            ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for p, q in zip(points, points[1:])
+        ]
+        if not all(grid.covers(*point) for point in samples):
+            missing.append(stroke)
+    return missing
+
+
+def _pair(mine, theirs, same) -> tuple[list, list]:
+    left = list(mine)
+    missing = []
+    for want in theirs:
+        match = next((i for i, got in enumerate(left) if same(want, got)), None)
+        if match is None:
+            missing.append(want)
+        else:
+            left.pop(match)
+    return missing, left
+
+
+def _box_close(a, b) -> bool:
+    return all(abs(x - y) <= TOLERANCE_PT for x, y in zip(a, b))
+
+
+def _where(box) -> list:
+    return [round(v, 2) for v in box]
+
+
+def _extent(points) -> list:
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    return _where((min(xs), min(ys), max(xs), max(ys)))
+
+
+def compare(theirs: dict, ours: dict) -> list[dict]:
+    """``theirs`` 是来源导出页。每个认不上的图元记一条；空列表才算一致。"""
+    found: list[dict] = []
+    if not _box_close(theirs["page"], ours["page"]):
+        found.append(dict(code="page_size", want=_where(theirs["page"]), got=_where(ours["page"])))
+    for code, a, b in (
+        ("stroke_missing", theirs["strokes"], ours["strokes"]),
+        ("stroke_extra", ours["strokes"], theirs["strokes"]),
+    ):
+        found += [
+            dict(code=code, at=_extent(s["points"]), color=list(s["color"]), width=s["width"])
+            for s in _uncovered(a, b)
+        ]
+    for code, a, b, same, spot in (
+        (
+            "fill",
+            ours["fills"],
+            theirs["fills"],
+            lambda w, g: _near(w["color"], g["color"]) and _box_close(w["box"], g["box"]),
+            lambda i: dict(at=_where(i["box"]), color=list(i["color"])),
+        ),
+        (
+            "text",
+            ours["texts"],
+            theirs["texts"],
+            lambda w, g: (
+                w["key"] == g["key"]
+                and w["angle"] == g["angle"]
+                and abs(w["size"] - g["size"]) <= 0.05
+                and _near(w["color"], g["color"])
+                and _box_close(w["origin"], g["origin"])
+            ),
+            lambda i: dict(at=_where(i["box"]), text=i["text"], size=round(i["size"], 3)),
+        ),
+    ):
+        missing, extra = _pair(a, b, same)
+        found += [dict(code=f"{code}_missing", **spot(i)) for i in missing]
+        found += [dict(code=f"{code}_extra", **spot(i)) for i in extra]
+    return found
