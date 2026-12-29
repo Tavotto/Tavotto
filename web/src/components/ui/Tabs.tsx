@@ -111,7 +111,7 @@ export function Tab({
   children: ReactNode
 }) {
   const ref = useRef<HTMLButtonElement>(null)
-  // 选中态 600 比 400 宽 2–3%：量一次加粗宽度当 min-width，切换时邻居不挪（画布页签共用同一个钩子）
+  // 选中态 600 与 400 宽度不同：量两种字重、取宽的当 min-width，切换时邻居不挪（画布页签共用同一个钩子）
   // 分段格靠省略号截断，不能被 min-width 撑开；加粗宽度改由 segmentedTabClass 的隐形 ::after（data-label）预留
   useBoldWidthLock(ref, variant === 'underline')
   return (

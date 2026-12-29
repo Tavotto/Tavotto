@@ -16,6 +16,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import type { NativeSessionInfo, NativeSessionState } from '@/lib/api'
 import { NativeSessionCards } from '@/components/NativeSessionCards'
+import { useEnvStore } from '@/store/envStore'
 import { useNativeSessionStore } from '@/store/nativeSessionStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { useUiStore } from '@/store/uiStore'
@@ -542,5 +543,32 @@ describe('NativeSessionCards 让 AI 修复 R 环境', () => {
     await flush()
     const buttons = Array.from(document.body.querySelectorAll('[data-native-setup="failed"] ~ button')).map((b) => b.textContent)
     expect(buttons).toEqual(['让 AI 修复', '重试'])
+  })
+})
+
+describe('R 会话找不到数据：选了「稍后」以后还能再指认（ADR 0259）', () => {
+  const offer = {
+    script: 'fig.R', requested: 'data/input.csv', absolute: false, via: 'open', probe_kind: 'file', others: [], linked: false,
+  }
+  const ended = session({
+    state: 'ended', owner: 'desktop', capture_source: 'ggplot2', target_display: 'fig.R', exit_code: 1,
+    script_error: { message: "cannot open file 'data/input.csv'" }, missing_input: offer,
+  })
+  const button = () => host.querySelector<HTMLButtonElement>('[data-native-missing-input]')
+
+  it('卡片不收成一行，按钮打开同一个弹窗', () => {
+    put(ended)
+    useNativeSessionStore.setState({ ggplotLaunches: { [ended.session_id]: { script: 'fig.R', object: 'p', frame_pt: [1, 1] } } })
+    render()
+    act(() => button()!.click())
+    expect(useEnvStore.getState().missingInput).toEqual(offer)
+    act(() => useEnvStore.setState({ missingInput: null }))
+  })
+
+  it('接不上重跑的（没有启动参数）不给按钮', () => {
+    put(ended)
+    useNativeSessionStore.setState({ ggplotLaunches: {} })
+    render()
+    expect(button()).toBeNull()
   })
 })

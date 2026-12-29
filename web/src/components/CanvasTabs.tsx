@@ -300,7 +300,7 @@ function TabItem({
     if (renaming) setDraft(name)
   }, [renaming, name])
 
-  // 选中态 600 比 400 宽 2~3%：量一次加粗宽度写成 min-width，切页签时邻居不挪——与右栏 `Tab` 同一个钩子
+  // 选中态 600 与 400 宽度不同：量两种字重、取宽的写成 min-width，切页签时邻居不挪——与右栏 `Tab` 同一个钩子
   const nameRef = useRef<HTMLSpanElement>(null)
   useBoldWidthLock(nameRef)
 
