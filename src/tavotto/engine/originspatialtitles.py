@@ -6,7 +6,7 @@ import struct
 from dataclasses import dataclass
 from xml.parsers import expat
 
-from . import chartmodel, opju, originaxisstyle, originmarks
+from . import chartmodel, opju, originaxisstyle, originmarks, origintext
 
 _THEME_LIMIT = 1 << 16
 _EDGES = {"XB", "XT", "YL", "YR", "ZF", "ZB"}
@@ -45,6 +45,7 @@ class Theme:
             if prop == "text" and isinstance(value, str):
                 # Preserve CDATA, including when the user types its closing delimiter.
                 _check(len(value) <= 8192 and "\0" not in value and "\r" not in value)
+                value = origintext.native_scripts(value, self.values.get("text", ""))
                 content = b"<![CDATA[" + value.encode().replace(b"]]>", b"]]]]><![CDATA[>") + b"]]>"
             elif prop == "visible" and type(value) is bool:
                 content = str(int(value)).encode()

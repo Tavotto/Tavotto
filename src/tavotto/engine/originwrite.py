@@ -434,6 +434,28 @@ def _whole_points(text, packet, size, style_bytes):
     return size, style_bytes
 
 
+def _fix_tick_increments(raw, changes, fields, edit_record, native_frames):
+    """改过范围或步长的轴若按「刻度个数」排刻度，改成按步长。
+
+    预览照存下的步长画；留着个数模式，Origin 会按新范围另算一个步长。
+    """
+    for dim in ("x", "y"):
+        field = fields.get(("axes:axis", dim + "lim"))
+        # 只有直角坐标轴带方向开关；极坐标的同一字节由它自己的字段读写。
+        if not field or field[0] not in changes or ("axes:axis", "invert_" + dim) not in fields:
+            continue
+        span, off, _ = field
+        # From、To、步长各一个 double；步长之后第 30 字节的低两位是排刻度的方式。
+        before = sparse(raw[span[0] : span[1]], 0, off + 31)
+        after = sparse(changes[span], 0, off + 31)
+        if after[off + 30] & 3 != 1 or before[off : off + 24] == after[off : off + 24]:
+            continue
+        flags = bytes([after[off + 30] & ~3])
+        _replace_sparse(
+            edit_record(span), off + 30, flags, allow_resize=span in native_frames, prefix_size=3
+        )
+
+
 def _rewrite_text(
     record,
     replacements,
@@ -459,7 +481,9 @@ def _rewrite_text(
                 raise OriginFormatError("Invalid legend caption extent")
             caption = text[left:a] + replacements.pop(inner, text[a:z]) + text[z:right]
             replacements[span], _ = origintext.edited(caption, 1, edits)
+    stored = bytes(text).decode(errors="replace")
     for (left, right), value in sorted(replacements.items(), reverse=True):
+        value = origintext.native_scripts(value.decode(), stored).encode()
         if left == 0 and right == len(text) and text:
             # Replacing a mixed caption consumes the whole packet, including
             # its size escapes. Retain the common scale on the new wording.
@@ -3600,6 +3624,7 @@ def _record_changes(
         else:
             at, part = off + 30, bytes([layer[off + 30] ^ 8])
         _replace_sparse(record, at, part, allow_resize=span in native_frames)
+    _fix_tick_increments(raw, changes, fields, edit_record, native_frames)
     flipped = False
     ylim = fields.get(("axes:axis", "ylim"))
     if ylim and ylim[0] in changes:

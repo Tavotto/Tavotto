@@ -2001,7 +2001,14 @@ class OriginWriter:
         return body["origin_source"].get("page")
 
     def plan(self, host, body, project):
-        return _plan_origin_page(host, body, project)
+        from . import origintext
+
+        stored = project.raw.decode("latin-1")
+        token = origintext.PROJECT_SYMBOLS.set(origintext.symbol_letters(stored))
+        try:
+            return _plan_origin_page(host, body, project)
+        finally:
+            origintext.PROJECT_SYMBOLS.reset(token)
 
     def is_plan(self, value):
         return isinstance(value, _OriginPagePlan)

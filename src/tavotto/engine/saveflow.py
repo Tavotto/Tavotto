@@ -94,8 +94,14 @@ def pixels_match(host, shown: str, saved: str) -> bool:
         return pdfbackend.compare_svg_preview_pixels(shown, saved, host.replay_width, Path(temp))
 
 
-def copy_differences(writer, host, hot, embedded, dataset, manifest, svg, captions) -> list[dict]:
-    """What a reopened copy shows differently from the displayed panel."""
+def copy_differences(
+    writer, host, hot, embedded, dataset, manifest, svg, captions, *, listing=False
+) -> list[dict]:
+    """What a reopened copy shows differently from the displayed panel.
+
+    ``listing`` leaves out what only comes from the stored opacity levels. A
+    refused check is still explained by it.
+    """
     from . import originsoftsave
 
     wanted = writer.align_dataset(dataset, hot.chart["model"]["dataset"])
@@ -109,9 +115,13 @@ def copy_differences(writer, host, hot, embedded, dataset, manifest, svg, captio
         + originsoftsave.object_differences(hot.manifest, manifest, writer.compared_values)
     )
     if not differences and not pixels_match(host, hot.svg, svg):
-        differences = originsoftsave.redrawn(hot.manifest, hot.svg, svg) or [
-            originsoftsave.appearance()
-        ]
+        shown, saved = hot.svg, svg
+        if listing:
+            shown, saved = map(originsoftsave.stored_opacity, (shown, saved))
+        if not listing or not pixels_match(host, shown, saved):
+            differences = originsoftsave.redrawn(hot.manifest, shown, saved) or [
+                originsoftsave.appearance()
+            ]
     return differences
 
 
@@ -211,6 +221,52 @@ def save_with_notes(writer, host, pages, original):
             left_out.add(index)
 
 
+def _wordings(body) -> dict:
+    """The text each patch of a request asks for."""
+    return {
+        (p["gid"], p["prop"]): p["value"]
+        for p in body.get("patches", [])
+        if isinstance(p["value"], str)
+    }
+
+
+def _approximate_wordings(wording, items, dropped, stored, characters) -> dict:
+    """Changed texts that were written with characters Origin may not draw as previewed."""
+    from . import origintext
+
+    found = {}
+    for item in items:
+        if item[0] != "style" or item[2] != "text" or item in dropped:
+            continue
+        key = item[1], item[2]
+        text = wording.get(key, "")
+        before = stored.get(key)
+        before = before if isinstance(before, str) else ""
+        added = text.translate(str.maketrans("", "", before))
+        if (text in characters and origintext.has_runs(added)) or origintext.unwritable_scripts(
+            text, before
+        ):
+            found[item[1]] = text
+    return found
+
+
+def _stored_values(embedded) -> dict:
+    return {(p["gid"], p["prop"]): p["value"] for p in embedded.overrides}
+
+
+def _unwritable_wordings(body, hot) -> dict:
+    """``_approximate_wordings`` of a page whose every change was written and read back."""
+    from .. import chartbundle
+
+    wording, stored = _wordings(body), _stored_values(chartbundle.extract_chart(hot.input_svg))
+    items = [("style", *key) for key, text in wording.items() if stored.get(key) != text]
+    return _approximate_wordings(wording, items, (), stored, ())
+
+
+def _as_characters(gid, text) -> dict:
+    return {"gid": gid, "prop": "text", "wanted": text, "actual": text, "kind": "style"}
+
+
 def save_pages(writer, host, pages, original, left_out):
     """Write every change that has a native form and report every other one.
 
@@ -221,7 +277,7 @@ def save_pages(writer, host, pages, original, left_out):
     """
     from .. import chartbundle
     from ..rendercore.renderhost import RenderChildError
-    from . import chartprofile, originowners, originsoftsave
+    from . import chartprofile, originowners, originsoftsave, origintext
 
     failures = (ValueError, OverflowError, OSError, RuntimeError, RenderChildError)
     # An unforeseen state while probing a reduced page must not refuse the save.
@@ -343,7 +399,7 @@ def save_pages(writer, host, pages, original, left_out):
             return None
 
     combined = writer.new_edits()
-    plans, outcomes = [], []
+    plans, outcomes, approximate = [], [], {}
     for index, body, hot, embedded in displayed:
         name = writer.page_of(body)
         items = originsoftsave.changes(
@@ -465,14 +521,43 @@ def save_pages(writer, host, pages, original, left_out):
         def probe(dropped, index=index, body=body, attempt=attempt):
             return twice(index, body, functools.partial(attempt, dropped))
 
-        result, _ = probe([])
-        dropped, reasons, mapping = [], {}, {}
-        if result is None and items:
-            isolation = originsoftsave.Isolation(items, probe)
-            result, dropped = isolation.run(hints)
-            reasons = {**isolation.reasons, **{k: v for k, v in declared.items() if k in dropped}}
-        elif result is None:
-            dropped = items
+        wording = _wordings(body)
+
+        def search(index=index, probe=probe, items=items, hints=hints, declared=declared):
+            result, _ = probe([])
+            if result is None and items:
+                isolation = originsoftsave.Isolation(items, probe)
+                result, dropped = isolation.run(hints)
+                why = {**isolation.reasons, **{k: v for k, v in declared.items() if k in dropped}}
+                return result, dropped, why
+            return result, [] if result is not None else items, {}
+
+        result, dropped, reasons = search()
+        mapping = {}
+        # Runs our reader cannot read back would leave the wording unwritten.
+        # Write those as characters instead, as long as that writes more.
+        plain = frozenset(
+            wording[item[1], item[2]]
+            for item in dropped
+            if item[0] == "style" and origintext.has_runs(wording.get((item[1], item[2]), ""))
+        )
+        characters = frozenset()
+        if plain:
+            first = dict(accepted)
+            hints.clear()
+            declared.clear()
+            accepted.clear()
+            token = origintext.AS_CHARACTERS.set(plain)
+            try:
+                again = search()
+            finally:
+                origintext.AS_CHARACTERS.reset(token)
+            if len(again[1]) < len(dropped):
+                result, dropped, reasons = again
+                characters = plain
+            else:
+                accepted.clear()
+                accepted.update(first)
         if result is None:
             reasons = {item: reasons.get(item, "page") for item in dropped}
             plan, reading = None, None
@@ -484,6 +569,9 @@ def save_pages(writer, host, pages, original, left_out):
             )
             dropped = [*dropped, *clamped]
         hot = renumbered(hot, mapping)
+        approximate[index] = _approximate_wordings(
+            wording, items, dropped, _stored_values(embedded), characters
+        )
         outcomes.append(
             (index, name, body, hot, embedded, plan, dropped, reasons, reading, items, mapping)
         )
@@ -580,7 +668,7 @@ def save_pages(writer, host, pages, original, left_out):
                 functools.partial(read_page, candidate, body, hot, embedded, plan),
             )
             differences = copy_differences(
-                writer, host, hot, embedded, dataset, manifest, svg, captions
+                writer, host, hot, embedded, dataset, manifest, svg, captions, listing=True
             )
         except probing as exc:
             raise_redraw_failure(exc, name)
@@ -590,6 +678,14 @@ def save_pages(writer, host, pages, original, left_out):
             differences = [originsoftsave.appearance()]
         if asked and set(asked) <= set(dropped):
             unwritten.append(name)
+        else:
+            # Written as characters: Origin may draw them from another face.
+            named = {(d["gid"], d["prop"]) for d in differences}
+            differences += [
+                _as_characters(gid, text)
+                for gid, text in approximate.get(index, {}).items()
+                if (gid, "text") not in named
+            ]
 
         def numbered(gid, mapping=mapping):
             return mapping.get(gid, gid) or f"shown:{gid}"
@@ -682,6 +778,11 @@ def plan_copy(writer, pages, read_original, host, *, digest, batch) -> Copy | Sa
             name = plan.name
             host.assert_source(plan.hot.path, plan.hot.source_sha256)
         moved = [{"page": plan.name, **entry} for plan in plans for entry in plan.rounded]
+        for item, plan in zip(pages, plans, strict=True):
+            moved += [
+                {"page": plan.name, **_as_characters(gid, text), "reason": "mismatch"}
+                for gid, text in _unwritable_wordings(item, plan.hot).items()
+            ]
         if moved:
             notes = {"not_saved": moved}
     # An unforeseen state inside the writer must not refuse the whole save either.
