@@ -454,3 +454,15 @@ def test_a_thick_frame_over_bars_keeps_the_source_corners(engine):
     facts, page = _load("thick_frame")
     axis = cm.from_page(facts, page, engine)["chart"]["model"]["axes"][0]
     assert [entry["cap"] for entry in axis["axis_paint"]] == ["projecting", "projecting"]
+
+
+@pytest.mark.parametrize(("off", "refused"), [(1.3, False), (3.0, True), (-3.0, True)])
+def test_the_export_page_may_differ_from_the_window_only_slightly(off, refused):
+    facts, page = _load("bars")
+    facts["window_size"] = [facts["size"][0] + off, facts["size"][1]]
+    if not refused:
+        build.build(facts, page)
+        return
+    with pytest.raises(Refusal) as raised:
+        build.build(facts, page)
+    assert raised.value.params == {"what": "export_page_size"}

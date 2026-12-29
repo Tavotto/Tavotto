@@ -108,6 +108,15 @@ def build(facts: dict, ref: dict) -> dict:
         need(panel[dim]["minor_grid"] is None, "matlab_not_supported", what="minor_grid")
         need(not panel[dim].get("multiplier"), "matlab_not_supported", what="axis_multiplier")
     width, height = facts["size"]
+    # 页面与图窗大小的差只放到 2 pt（厘米尺寸经整像素取整实测差到 1.3）；图元位置另按 0.5 pt 逐个核对
+    need(
+        all(
+            abs(a - b) <= 2
+            for a, b in zip((width, height), facts.get("window_size", (width, height)))
+        ),
+        "matlab_not_supported",
+        what="export_page_size",
+    )
     draft = _Draft(ref)
     x0, y0, w, h = panel["rect"]
     x0, top, w, h = _drawn(ref, [x0, height - y0 - h, w, h])

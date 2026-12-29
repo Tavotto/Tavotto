@@ -66,9 +66,7 @@ recipe.size = fig.Position(3:4);
 % 以导出页面为准，绘图框与图例按同一比例放回去
 stretch = [1 1];
 if ~isempty(page)
-    if any(abs(page - recipe.size) > 2)   % 厘米尺寸经整像素取整后差到 1.3 pt；画面另行逐图元核对
-        tavotto_rx.refuse(bag, 'export page size', sprintf('%g x %g', page(1), page(2)));
-    end
+    recipe.window_size = recipe.size;   % 差多少算数由建文档那一侧判（mchart/build.py）
     stretch = page ./ recipe.size;
     recipe.size = page;
 end
