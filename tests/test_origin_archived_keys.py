@@ -30,7 +30,7 @@ def test_a_panel_saved_before_the_key_edge_is_redrawn_without_it():
 
 def test_a_panel_saved_before_the_plain_column_key_is_reread_without_it():
     chart = _read("tips.opju", "Graph7")
-    new = {"anchor", "handle_height", "sample_ink"}
+    new = {"handle_height", "sample_ink"}
     legends = chart["binding"]["legend"]
     assert new <= legends[0].keys()
     old = [{k: v for k, v in leg.items() if k not in new} for leg in legends]
