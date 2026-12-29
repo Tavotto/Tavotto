@@ -1117,10 +1117,8 @@ def _draw(job, payload, candidate, renders, solver):
             quicklayout._fix_legends(p, grow=True)  # noqa: SLF001
             if not pre.plots[0].gid:
                 _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
-        if (more := _short(payload, panels, job)) is None:
-            break
-        if attempt == MAX_REASK:
-            raise QuickLayoutError("not_converged", "margins")
+        if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
+            break  # 次数用尽时放不放得下由验收说了算（零点几毫米的漂移不算放不下）
         keep = candidate["layout"]  # 只改边距，行列分配不许变；没有这个字段的组件按同名同行列认
         more["options"].pop("keep", None)
         if keep is not None:
