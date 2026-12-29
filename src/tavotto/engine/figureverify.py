@@ -659,17 +659,22 @@ def _letters(text: str) -> str:
 
 
 def _drawn_colours(el: dict) -> set[str]:
-    """图元身上的颜色（十六进制）：线、标记、柱面、填充、误差线。无色的一笔不算。"""
+    """图元在画面上看得见的颜色（十六进制）：线、标记、柱面、填充、误差线。
+
+    画不出来的一笔不算：无色、整个隐藏或全透明、线宽为 0 的线与描边、没打开的填充。"""
+    facts = {f.get("prop"): f.get("value") for f in el.get("editable") or []}
+    if facts.get("visible") is False or facts.get("alpha") == 0:
+        return set()
     glyph = el.get("glyph") or {}
     seen = [(glyph.get("line") or {}).get("color")]
     seen += [c for paint in (glyph.get("marker") or {}).get("paints") or [] for c in paint]
     seen += (glyph.get("patch") or {}).values()
     if not glyph:
-        seen += [_field(el, p) for p in _COLOUR_PROPS if _has_field(el, p)]
+        if facts.get("fill") is not False and not el.get("unfilled"):
+            seen.append(facts.get("facecolor"))
+        if facts.get("linewidth") != 0:
+            seen += [facts.get("color"), facts.get("edgecolor")]
     return {c.lower() for c in seen if isinstance(c, str) and c.startswith("#")}
-
-
-_COLOUR_PROPS = ("color", "facecolor", "edgecolor")
 
 
 def _has_field(el: dict, prop: str) -> bool:
@@ -681,11 +686,30 @@ def _grey(colour: str) -> bool:
     return colour[1:3] == colour[3:5] == colour[5:7]
 
 
+def _others_colours(legend: list, entry_of: dict[int, str]) -> set[str]:
+    """能证明「画成了别的组」的颜色：对得上组名的图例项的颜色，黑白灰除外（`_grey`）。
+
+    对不上组名的图例项说的可能是另一件事（橙色标记＝「实测」），它的颜色不作证，与某组撞色时那个颜色也不作证；
+    但文字里就写着那个组名的（`b fit`）说的还是那一组，不影响。"""
+    owners: dict[str, set[str]] = {}
+    for i, name in entry_of.items():
+        for c in legend[i][1]:
+            owners.setdefault(c, set()).add(name)
+    unrelated = {
+        c
+        for i, (text, colours) in enumerate(legend)
+        if i not in entry_of
+        for c in colours
+        if not any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text) for n in owners.get(c, ()))
+    }
+    return {c for c in owners if not _grey(c)} - unrelated
+
+
 def _legend_checks(man: dict, expected: list[dict], stage: str) -> list[CheckResult]:
     """图例写着某个组名时，画这一组的图元要是那一项的颜色。带着别的组的颜色（哪怕同时也有自己的），或一个图元都不是图例上的颜色 → failed。
 
     只判图例文字就是组名的（换行、标点、后面补的单位或 n 不计）；文字改写过、对不上组名的不判，也不出检查项。
-    图例上只有一种颜色时颜色不分组，不判。墨色误差线、白心点不算带着别的组的颜色（`_grey`）。"""
+    图例上只有一种颜色时颜色不分组，不判。哪些颜色算别的组的，见 `_others_colours`；画不出来的描边与填充不算（`_drawn_colours`）。"""
     elements = [e for e in man.get("elements") or [] if isinstance(e, dict)]
     legend = []
     for el in elements:
@@ -720,23 +744,27 @@ def _legend_checks(man: dict, expected: list[dict], stage: str) -> list[CheckRes
     for i, name in entry_of.items():
         for ident in members[name]:
             own.setdefault(ident, set()).update(legend[i][1])
-    listed = {c for _, colours in legend for c in colours if not _grey(c)}
+    others = _others_colours(legend, entry_of)
+    # 对得上名字的图例项全是黑白灰、彩色的都对不上：颜色分的是另一种组（改写过名字），这些项多半靠线型或标记区分
+    style_only = all(_grey(c) for i in entry_of for c in legend[i][1])
+    unnamed = {c for i, (_, cs) in enumerate(legend) if i not in entry_of for c in cs}
     painted: dict[str, set[str]] = {}
     for el in elements:
         if isinstance(el.get("data_fingerprint"), dict) and (ident := _identity_of(el)) in own:
             colours = painted.setdefault(ident, set())
-            colours.update(_drawn_colours(el))
-            if el.get("role") == "bar_series":  # 整组的颜色字段只读第一根，逐根另取
-                for bar in elements:
-                    if str(bar.get("gid")).startswith(f"{el.get('gid')}.bar_"):
-                        colours.update(_drawn_colours(bar))
+            # 整组柱的颜色字段只读第一根，逐根另取
+            bars = [b for b in elements if str(b.get("gid")).startswith(f"{el.get('gid')}.bar_")]
+            for part in bars if el.get("role") == "bar_series" and bars else [el]:
+                colours |= _drawn_colours(part)
     out = []
     for name in dict.fromkeys(entry_of.values()):
         drawn = {i: painted[i] for i in sorted(members[name]) if painted.get(i)}
         if not drawn:
             continue
-        stray = sum(bool(c & (listed - own[i])) for i, c in drawn.items())
+        stray = sum(bool(c & (others - own[i])) for i, c in drawn.items())
         lost = not any(c & own[i] for i, c in drawn.items())
+        if lost and not stray and style_only and any(c & unnamed for c in drawn.values()):
+            continue
         out.append(
             CheckResult(
                 id=f"data.legend.{_errorbar_identity(name)}",

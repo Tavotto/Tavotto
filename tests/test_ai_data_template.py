@@ -1028,6 +1028,7 @@ def _man(legend, drawn):
 
 
 RED, BLUE, INK, BLACK = "#d55e00", "#0072b2", "#222222", "#000000"
+ORANGE = "#e69f00"
 
 
 @pytest.mark.parametrize(
@@ -1054,6 +1055,29 @@ RED, BLUE, INK, BLACK = "#d55e00", "#0072b2", "#222222", "#000000"
         ([("a", RED), ("b", BLUE)], [(("line", "a"), RED), (("line", "a"), BLUE), (("line", "b"), BLUE)], "fv"),
         # 分组认颜色、列认线型：两种图例项都算
         ([("a", RED), ("b", BLUE), ("y", BLACK)], [(("line", "a", "y"), RED), (("line", "b", "y"), BLUE)], "vvv"),
+        # 橙色标记的「Measured」与分组无关：各组都带它也不算画成了别的组；真对调了仍拦下
+        (
+            [("a", RED), ("b", BLUE), ("Measured", ORANGE)],
+            [(("line", "a"), RED), (("points", "a"), ORANGE), (("line", "b"), BLUE), (("points", "b"), ORANGE)],
+            "vv",
+        ),
+        (
+            [("a", RED), ("b", BLUE), ("Measured", ORANGE)],
+            [(("line", "a"), BLUE), (("points", "a"), ORANGE), (("line", "b"), RED), (("points", "b"), ORANGE)],
+            "ff",
+        ),
+        # 「b fit」说的还是 b：a 里混进 b 的颜色照样拦下
+        (
+            [("a", RED), ("b", BLUE), ("a fit", RED), ("b fit", BLUE)],
+            [(("line", "a"), RED), (("points", "a"), BLUE), (("line", "b"), BLUE)],
+            "fv",
+        ),
+        # 组名改写过、只有靠线型区分的列对得上名字：线本来就不是图例上的黑色，不判
+        (
+            [("Total A", RED), ("Total B", BLUE), ("y", BLACK), ("z", BLACK)],
+            [(("line", "a", "y"), RED), (("line", "b", "y"), BLUE), (("line", "a", "z"), RED), (("line", "b", "z"), BLUE)],
+            "",
+        ),
         # 文字对不上任何一组、只有一种颜色：不判
         ([("Total A", RED), ("Total B", BLUE)], [(("line", "a"), RED), (("line", "b"), BLUE)], ""),
         ([("1", INK), ("2", INK)], [(("points", "1"), RED), (("points", "2"), BLUE)], ""),
@@ -1065,6 +1089,38 @@ def test_which_legend_entries_are_judged(legend, drawn, verdicts):
         _man(legend, drawn), [{"label": label} for label, _ in drawn], "precommit"
     )
     assert "".join(c.verdict[0] for c in checks) == verdicts, checks
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("restyle", "verdict"),
+    [
+        ("bar.set(edgecolor=other, linewidth=0)", "verified"),
+        ("bar.set(edgecolor=other, linewidth=1.5)", "failed"),
+        ("bar.set(edgecolor=(*to_rgb(other), 0), linewidth=1.5)", "verified"),
+        ("k and bar.set(edgecolor=other, linewidth=0)", "verified"),  # 只有后面几根带看不见的描边
+        ("k and bar.set(edgecolor=other, linewidth=1.5)", "failed"),
+        ("bar.set(facecolor=other, edgecolor=own, linewidth=1.5, fill=False)", "verified"),
+        ("bar.set(facecolor=other, edgecolor=own, linewidth=1.5)", "failed"),
+        ("bar.set(edgecolor='#ff00ff', linewidth=1.5)", "verified"),  # 强调色，图例上没有
+    ],
+)
+def test_only_paint_that_is_drawn_counts_against_a_legend(tmp_path, restyle, verdict):
+    drawn, expected = _bar_figure(tmp_path)
+    anchor = "    fig.tight_layout()\n"
+    assert drawn.script.count(anchor) == 1
+    code = f"""    from matplotlib.colors import to_rgb
+    for gi, group in enumerate(axes[0][0].containers):
+        own, other = PALETTE[gi], PALETTE[1 - gi]
+        for k, bar in enumerate(group):
+            bar.set_alpha(None)
+            {restyle}
+"""
+    man = run_in_worker(
+        tmp_path, replace(drawn, script=drawn.script.replace(anchor, code + anchor)), "fig"
+    )
+    checks = figureverify._legend_checks(man, expected, "precommit")
+    assert [c.verdict for c in checks] == [verdict] * 2
 
 
 def test_one_collection_with_its_own_and_a_foreign_colour_is_refused():
