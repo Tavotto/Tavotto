@@ -48,7 +48,7 @@ LEAKS = {
     "chinese-relative-unquoted": (
         "读取 数据/患者王某 失败",
         ["数据", "患者", "王某"],
-        rf"读取 <path {ID}> 失败",
+        rf"^<path {ID}>$",
     ),
     "url-secret": (
         "cannot open URL 'https://alice:hunter2@data.example.org/a.csv?token=SECRETVALUE'",
@@ -111,21 +111,103 @@ def test_paths_become_a_stand_in_that_keeps_only_the_file_type(name):
         "there is no package called ‘data.table’",
         "Column `dose` doesn't exist.",
         "argument of length 0",
+        "object 'x' not found",
+        "there is no package called 'y'",
+        "missing value where TRUE/FALSE needed",
+        "non-numeric argument to binary operator",
+        "arguments imply differing number of rows: 3, 4",
+        "can't subset columns that don't exist.",
     ],
 )
 def test_what_is_not_a_file_stays_readable(message):
     assert diagrrun.strip_paths(message) == message
 
 
+#: 目录名里会把「按引号一对一对地认」绊倒的写法
+DIRS = {
+    "apos-space": "Zqpatients' Wvstudy",
+    "apos-letter": "Zqjohn's Wvdata",
+    "dquote": 'Zqthe "Wvbest" Kjrun',
+    "curly": "Zqdoctor’s ‘Wvnotes’ Kj",
+    "paren": "Zqgroup (Wvold) Kj",
+    "comma": "Zqsmith, Wvjane",
+    "colon": "Zqcohort: Wvbeta",
+    "cjk": "课题 患者",
+    "space": "Zqmy Wvthesis",
+}
+WRAPS = {
+    "bare": "{}",
+    "single": "'{}'",
+    "curly": "‘{}’",
+    "double": '"{}"',
+    "cut-single": "'{}",
+    "cut-bare": "{}",
+}
+PATHS = {
+    "unix": "/Users/Xnuser/{d}/Secret Patient 1.csv",
+    "windows": "C:\\Users\\Xnuser\\{d}\\Secret Patient 1.csv",
+    "unc": "\\\\Xnserver\\share\\{d}\\Secret Patient 1.csv",
+    "home": "~/{d}/Secret Patient 1.csv",
+    "relative": "{d}/Secret Patient 1.csv",
+    "noext": "/Users/Xnuser/{d}/Secret Patient",
+}
+PRIVATE = re.compile(r"Xn|Zq|Wv|Kj|Secret|Patient|课题|患者", re.I)
+
+
+@pytest.mark.parametrize("path", PATHS)
+@pytest.mark.parametrize("wrap", WRAPS)
+@pytest.mark.parametrize("folder", DIRS)
+@pytest.mark.parametrize(
+    "lead,tail",
+    [("cannot open file ", ": No such file or directory"), ("无法打开文件 ", " 失败")],
+    ids=["en", "zh"],
+)
+def test_no_piece_of_a_name_survives(lead, tail, folder, wrap, path):
+    target = PATHS[path].format(d=DIRS[folder])
+    if wrap.startswith("cut"):  # 报错被截断：在最后一段中间、或目录段之后断开
+        raws = [lead + WRAPS[wrap].format(target[: target.index("Secret") + n]) for n in (0, 9)]
+        raws.append(lead + WRAPS[wrap].format(target[: target.index(DIRS[folder][-1])]))
+    else:
+        raws = [lead + WRAPS[wrap].format(target) + tail]
+    for raw in raws:
+        # 没加引号、又截在第一个分隔符之前：剩下的只是几个普通的词，没有可认的迹象
+        if wrap == "cut-bare" and not re.search(r"[/\\]", raw):
+            continue
+        out = diagrrun.rows([{"message": raw}], diagdetail.Scrubber().text)[0]["message"]
+        assert not PRIVATE.search(out), (raw, out)
+
+
+def test_the_reported_apostrophe_case_does_not_reach_the_sent_rows():
+    raw = (
+        "cannot open file '/Users/patients' study/Secret Patient 1.csv': No such file or directory"
+    )
+    out = diagrrun.strip_paths(raw)
+    assert re.fullmatch(rf"cannot open file '<path {ID}\.csv>': No such file or directory", out), (
+        out
+    )
+
+
+def test_the_quoted_system_reason_after_a_file_name_stays():
+    raw = "cannot open compressed file '/x/patients' a.rds', probable reason 'No such file or directory'"
+    assert re.fullmatch(
+        rf"cannot open compressed file '<path {ID}\.rds>', probable reason 'No such file or directory'",
+        diagrrun.strip_paths(raw),
+    )
+
+
 def test_same_file_gets_the_same_stand_in():
-    out = diagrrun.strip_paths("cannot open file 'a/x.csv'; tried 'a/x.csv' and 'b/x.csv'")
+    out = diagrrun.strip_paths(
+        "cannot open file 'a/x.csv'\ntried 'a/x.csv'\ncannot open file 'b/x.csv'"
+    )
     ids = re.findall(rf"<path ({ID})\.csv>", out)
     assert len(ids) == 3 and ids[0] == ids[1] != ids[2]
 
 
 def test_a_very_long_message_is_cut_after_it_is_cleaned():
     raw = (
-        "x" * (diagrrun.MESSAGE_CHARS - 20) + r" 'C:\Users\Zhang San\课题\scores.csv' " + "y" * 9000
+        "x" * (diagrrun.MESSAGE_CHARS - 20)
+        + r" 'C:\Users\Zhang San\课题\scores.csv': "
+        + "y" * 9000
     )
     out = diagrrun.rows([{"message": raw}], diagdetail.Scrubber().text)[0]["message"]
     assert len(out) == diagrrun.MESSAGE_CHARS + 1 and out.endswith("…")
@@ -134,14 +216,24 @@ def test_a_very_long_message_is_cut_after_it_is_cleaned():
 
 @pytest.mark.parametrize(
     "raw",
-    ["'" * 60000, "a/" * 30000, "C:\\" * 20000, "a." * 30000],
-    ids=["quotes", "slashes", "drive", "dots"],  # 不给就拿整串当用例 id，Windows 上超长
+    ["'" * 100000, "a/" * 50000, "C:\\" * 33000, "a." * 50000, "a" * 100000, " '" * 50000]
+    + [": No such file /" * 6000, "object '" * 12000],
+    ids=[
+        "quotes",
+        "slashes",
+        "drive",
+        "dots",
+        "word",
+        "openers",
+        "errors",
+        "objects",
+    ],  # 不给就拿整串当用例 id，Windows 上超长
 )
 def test_cleaning_stays_fast_on_hostile_text(raw):
     import time
 
     start = time.process_time()  # CPU 时间：机器停顿不算数，只抓正则回溯
-    diagrrun.strip_paths(raw[:2100])  # R 侧只传 2000 字
+    diagrrun.strip_paths(raw)
     assert time.process_time() - start < 1
 
 
@@ -201,7 +293,9 @@ def test_reason_is_in_the_sent_bundle_and_nowhere_in_the_exported_one(client, wo
         state=nativesession.ENDED,
         exit_code=1,
         language_version="4.6.2",
-        script_error={"message": f"R_CANARY cannot open file '{world['home']}/课题/scores.csv'"},
+        script_error={
+            "message": f"R_CANARY cannot open file '{world['home']}/patients' 课题/scores.csv'"
+        },
     )
     elsewhere = _session(
         world["tmp"] / "other",
@@ -219,7 +313,12 @@ def test_reason_is_in_the_sent_bundle_and_nowhere_in_the_exported_one(client, wo
     assert (row["exit_code"], row["r_version"], row["code"]) == (1, "4.6.2", None)
     assert re.fullmatch(rf"R_CANARY cannot open file '<path {ID}\.csv>'", row["message"])
     blob = detail._blob(sent)
-    assert "scores" not in blob and "课题" not in blob and "OTHER_PROJECT_CANARY" not in blob
+    assert (
+        "scores" not in blob
+        and "课题" not in blob
+        and "patients'" not in blob
+        and "OTHER_PROJECT_CANARY" not in blob
+    )
 
     for response in (
         client.get("/api/diagnostics/bundle"),

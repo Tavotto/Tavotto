@@ -3,6 +3,7 @@
 R 会话的报错只经 SSE 到界面，不写日志；没有这一段，反馈包里只剩「启动请求回了 202」。这里从会话注册表（内存）取最近几次
 失败的事实。**导出包不调本模块。** 报错原文可能带路径：整条路径换成 `<path 短标识.扩展名>`（与 AI 修复审计同一写法），
 看得出是哪一类文件、是不是同一个，看不到目录、用户名与文件名；其余脱敏仍由 `diagdetail.Scrubber` 做。
+认路径按「拿不准就整段换」（`strip_paths`）：不按引号一对一对地猜，撇号总有例外。
 """
 
 from __future__ import annotations
@@ -23,25 +24,37 @@ _KNOWN_EXTS = (
     "|zip|gz|bz2|xz|pdf|png|jpe?g|tiff?|svg|eps|r|rmd|qmd|py|shp|gpkg|fasta|vcf|bed"
 )
 _EXT = re.compile(rf"\.(?:{_KNOWN_EXTS})$", re.I)
+#: 一段里面的已知扩展名（后面不再接字母数字；紧跟中文也算）
+_EXT_IN = re.compile(rf"\.(?:{_KNOWN_EXTS})(?![A-Za-z0-9])", re.I)
 _DOTTED = re.compile(r"\.[^\s.]{1,12}$")
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,31}://")
-#: 引号里的一段。R 的报错给文件名加引号（按语言用直引号或弯引号）；收尾引号后面不能紧跟字母数字，
-#: 否则 `John's data` 里的撇号会被当成收尾、后半截漏出去。没收尾的（报错被截断）算到行尾
-_QUOTED = re.compile(
-    r"'(?P<a>[^\n]*?)(?:'(?![A-Za-z0-9])|$)"
-    r'|"(?P<b>[^\n]*?)(?:"(?![A-Za-z0-9])|$)'
-    r"|‘(?P<c>[^\n]*?)(?:’(?![A-Za-z0-9])|$)"
-    r"|“(?P<d>[^\n]*?)(?:”|$)",
-    re.M,
+_WHOLE_URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,31}://[^\s'\"<>]*")
+#: R 给名字加引号（按语言用直引号或弯引号）。直单引号前面是字母数字时是撇号，不当开头
+_OPENER = re.compile(r"(?<![A-Za-z0-9])'|[\"‘“]")
+_CLOSERS = {"'": "'", '"': '"', "‘": "’", "“": "”"}
+#: 收尾引号后面长这样才信它是收尾；否则它可能是名字里的撇号，整行换到底
+_SAFE_TAIL = re.compile(
+    r"\s*(?:$|[:：,，;；.。)）\]】、]|(?:does not|not found|is not|failed|不存在))"
 )
-#: 没加引号的绝对路径：目录名可以带空格，所以一直取到这一行最后一个分隔符，再带上文件名
+#: 没加引号的绝对路径从哪里开始
 _ABSOLUTE = re.compile(
-    r"(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\|//|~[\\/]|(?<![\w.>/\\])/(?=[^\s/]))"
-    r"(?:[^\n'\"]*[\\/])?(?:[^\n'\":]*\.[A-Za-z][A-Za-z0-9]{0,7}\b|[^\s'\":,;)]*)"
+    r"(?<![A-Za-z0-9])(?:[A-Za-z]:[\\/]|\\\\|//|~[\\/])|(?<![\w.>/\\])/(?=[^\s/])"
 )
-#: 没加引号的相对路径与光秃秃的文件名
-_RELATIVE = re.compile(r"[^\s'\"<>()=,;]*[^\s'\"<>()=,;:][\\/][^\s'\"<>(),;]+")
-_BARE_FILE = re.compile(rf"[^\s'\"<>()=,;:]+\.(?:{_KNOWN_EXTS})\b", re.I)
+#: 按词看有没有相对路径、光秃秃的文件名。逐词扫，长行也是线性的
+_WORD = re.compile(r"[^\s'\"<>()=,;\x00]+")
+#: 路径后面的系统错误说明：没有扩展名时换到它前面为止
+_OS_ERROR = re.compile(
+    r"[:：]\s*(?:No such file|Permission denied|Access is denied|Operation not permitted"
+    r"|Is a directory|Not a directory|没有那个文件|权限不够|拒绝访问)",
+    re.I,
+)
+#: 行尾单独引起来的系统错误说明（固定文字，不是名字）：先摘下来，免得被前面的引号一起换掉
+_QUOTED_REASON = re.compile(
+    r"[,，][^,，'\"‘“]{0,40}['‘“](?:No such file or directory|Permission denied|Is a directory"
+    r"|没有那个文件或目录|权限不够)['’”]\s*$"
+)
+#: 带斜杠但不是路径的 R 固定说法
+_NOT_PATHS = ("TRUE/FALSE",)
 #: 这一行在说打开 / 找文件：引号里的名字没有扩展名也当文件名
 _FILE_WORDS = re.compile(r"\bfile|\bopen|director|打开|打不开|文件|檔案|目录", re.I)
 #: 引号前是这些词 = 对象、函数、包、列的名字，R 里常带点（`my.data`），照原样留
@@ -63,33 +76,107 @@ def _id(raw: str) -> str:
     return hashlib.sha1(raw.encode("utf-8", "replace")).hexdigest()[:10]
 
 
+def _pathlike(text: str) -> bool:
+    return "/" in text or "\\" in text or _EXT_IN.search(text) is not None
+
+
+def _closes(line: str, quote: str, start: int, *, last: bool) -> int:
+    """`start` 之后第一个（或最后一个）能当收尾的同类引号；后面紧跟字母数字的是撇号。没有回 -1。"""
+    found = -1
+    at = line.find(quote, start)
+    while at >= 0:
+        following = line[at + 1 : at + 2]
+        if not (following.isascii() and following.isalnum()):
+            found = at
+            if not last:
+                break
+        at = line.find(quote, at + 1)
+    return found
+
+
+def _quoted(line: str, hold: Callable[[str], str]) -> str:
+    """引号里的名字换代号。行里有路径迹象时不再一对一对地认引号（撇号总有例外）：
+    从第一个引号一直换到最后一个同类引号，信不过那个收尾就换到行尾。"""
+    risky = _pathlike(line) or _FILE_WORDS.search(line) is not None
+    out: list[str] = []
+    done = 0
+    pos = 0
+    while m := _OPENER.search(line, pos):
+        body_at = m.end()
+        quote = _CLOSERS[m.group(0)]
+        end = _closes(line, quote, body_at, last=False)
+        body = line[body_at : end if end >= 0 else len(line)]
+        named = _OBJECT_WORDS.search(line[max(0, m.start() - 40) : m.start()]) is not None
+        keep = named and end >= 0 and not _pathlike(body)
+        if not risky:  # 没收尾 = 报错被截断，不按「不带扩展名」放过
+            keep = keep or named or (end >= 0 and not _DOTTED.search(body.strip()))
+        if keep:
+            pos = end + 1 if end >= 0 else len(line)
+            continue
+        if risky:
+            end = _closes(line, quote, body_at, last=True)
+            if end >= 0 and (not _SAFE_TAIL.match(line, end + 1) or _pathlike(line[end + 1 :])):
+                end = -1
+                # 成对的引号后面还是路径、引号里又不是从根开始：它们可能只是某个没加引号的
+                # 名字中间的一截，前面那半截也是名字 —— 整行换掉
+                if not _ABSOLUTE.match(body):
+                    return hold(line)
+        stop = end if end >= 0 else len(line)
+        if stop > body_at:
+            out += [line[done:body_at], hold(line[body_at:stop])]
+            done = stop
+        pos = stop + 1
+    out.append(line[done:])
+    return "".join(out)
+
+
+def _unquoted(line: str, hold: Callable[[str], str]) -> str:
+    """没加引号的路径。名字里可以有空格、撇号、逗号，认不出在哪里结束就多换：换到行内最后一个
+    已知扩展名，之后还有分隔符或没有扩展名就换到行尾（或系统错误说明之前）。"""
+    absolute = _ABSOLUTE.search(line)
+    start = absolute.start() if absolute else None
+    for word in _WORD.finditer(line, 0, start if start is not None else len(line)):
+        text = word.group(0)
+        call = line[word.end() : word.end() + 1] == "(" and "/" not in text and "\\" not in text
+        if _pathlike(text) and not call:  # `read.csv(` 是函数名
+            # 相对路径与文件名从哪里开始认不出来（目录名带空格、引号）：整行从头换
+            start = 0
+            break
+    if start is None:
+        return line
+    end = None
+    for ext in _EXT_IN.finditer(line, start):
+        end = ext.end()
+    if end is None or "/" in line[end:] or "\\" in line[end:]:
+        end = len(line)
+        for error in _OS_ERROR.finditer(line, start):
+            if "/" not in line[error.end() :] and "\\" not in line[error.end() :]:
+                end = error.start()
+                break
+    return line[:start] + hold(line[start:end]) + line[end:]
+
+
 def strip_paths(text: str) -> str:
-    """报错里的路径、文件名、网址换成代号。宁可多换：分不清是不是路径的，含分隔符就换。"""
+    """报错里的路径、文件名、网址换成代号。宁可多换：认不清从哪到哪的，整段换。"""
     held: list[str] = []
 
     def hold(raw: str) -> str:
         held.append(_token(raw))
         return f"\x00{len(held) - 1}\x00"
 
-    def quoted(m: re.Match[str]) -> str:
-        body = next(g for g in m.groups() if g is not None)
-        line = m.string[m.string.rfind("\n", 0, m.start()) + 1 : m.start()]
-        if not re.search(r"[\\/]", body) and not _EXT.search(body.strip()):
-            if _OBJECT_WORDS.search(line) or not (
-                _DOTTED.search(body.strip()) or _FILE_WORDS.search(line)
-            ):
-                return m.group(0)  # 对象名、列名、包名：定位要用
-        whole = m.group(0)
-        tail = whole[1 + len(body) :]
-        return whole[0] + hold(body) + tail
-
-    text = text.replace("\x00", "")
-    text = _QUOTED.sub(quoted, text)
-    text = re.sub(r"[A-Za-z][A-Za-z0-9+.\-]{0,31}://[^\s'\"<>]*", lambda m: hold(m.group(0)), text)
-    for pattern in (_ABSOLUTE, _RELATIVE, _BARE_FILE):
-        text = pattern.sub(lambda m: hold(m.group(0)), text)
+    text = text.replace("\x00", "").replace("\x01", "")
+    for i, phrase in enumerate(_NOT_PATHS):
+        text = text.replace(phrase, f"\x01{i}\x01")
+    lines = []
+    for line in text.split("\n"):
+        found = _QUOTED_REASON.search(line)
+        reason = found.group(0) if found else ""
+        line = _quoted(line[: len(line) - len(reason)], hold)
+        line = _WHOLE_URL.sub(lambda m: hold(m.group(0)), line)
+        lines.append(_unquoted(line, hold) + reason)
     # 代号里不含占位（后一遍把前一遍的占位包进去时，只留外层代号），所以换一遍就够
-    return re.sub(r"\x00(\d+)\x00", lambda m: held[int(m.group(1))], text)
+    out = re.sub(r"\x00(\d+)\x00", lambda m: held[int(m.group(1))], "\n".join(lines))
+    return re.sub(r"\x01(\d+)\x01", lambda m: _NOT_PATHS[int(m.group(1))], out)
 
 
 def _message(raw: object, scrub_text: Callable[[str], str]) -> str | None:
