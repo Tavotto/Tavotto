@@ -22,12 +22,13 @@ _DRAWINGS: contextvars.ContextVar[dict | None] = contextvars.ContextVar("drawing
 
 
 @contextlib.contextmanager
-def reuse_drawings():
+def reuse_drawings(store: dict | None = None):
     """Draw each distinct chart once inside this block, then hand out copies.
 
     Only the drawing is reused. Callers still read, parse and check their bytes.
+    A caller that keeps ``store`` must also draw from the same project folder.
     """
-    token = _DRAWINGS.set({})
+    token = _DRAWINGS.set({} if store is None else store)
     try:
         yield
     finally:
@@ -69,8 +70,8 @@ def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> di
         # Actions package existing output; only a plain request draws.
         if drawings is not None and "action" not in frozen and not frozen.get("probe"):
             key = _drawing_key(figures_dir, worker, request)
-            if key in drawings:
-                return copy.deepcopy(drawings[key])
+            if (found := drawings.get(key)) is not None:
+                return copy.deepcopy(found)
         deadline = time.monotonic() + timeout
         try:
             result = worker.chart_request(frozen, timeout)

@@ -1,0 +1,176 @@
+"""图表文档的后台核对与画图复用：只管排队、作废和时限，不认识任何来源。
+
+同一张图只有最后一次提交算数：更早的立即作废，正在跑的在下一个步骤边界停下
+（``checkpoint``），不强杀进程。状态只在本进程里，重开进程后是 ``unknown``。
+"""
+
+from __future__ import annotations
+
+import contextlib
+import itertools
+import logging
+import os
+import queue
+import sys
+import threading
+import time
+from pathlib import Path
+
+_log = logging.getLogger(__name__)
+
+DEADLINE_S = 180.0  # 从提交起算；过了还没有结论就按超时报
+_KEPT_JOBS = 64
+_KEPT_DRAWINGS = 32
+
+_local = threading.local()
+_lock = threading.Lock()
+_queue: queue.SimpleQueue = queue.SimpleQueue()
+_worker: threading.Thread | None = None
+_count = itertools.count(1)
+_jobs: dict[int, dict] = {}
+_latest: dict[str, int] = {}
+
+
+class Superseded(BaseException):
+    """后面又有新的编辑：这次核对不用做完。不是 Exception，免得被当成普通失败接住。"""
+
+
+def checkpoint() -> None:
+    """起子进程之前调用。"""
+    job = getattr(_local, "job", None)
+    if job is not None and job["stop"].is_set():
+        raise Superseded
+
+
+def _status(seq: int, state: str, code: str = "", **more) -> dict:
+    return {
+        "seq": seq,
+        "state": state,
+        "code": code,
+        "params": more.get("params", {}),
+        "reason": more.get("reason", ""),
+        "records": more.get("records", []),
+    }
+
+
+def _settle(job: dict, result: dict) -> None:
+    """第一个结论算数：作废和超时之后，迟到的结果不再覆盖。调用方持锁。"""
+    if job["result"] is None:
+        job["result"] = result
+        job["done"].set()
+
+
+def _run(job: dict, check) -> None:
+    seq = job["seq"]
+    if job["stop"].is_set():
+        return
+    _local.job = job
+    try:
+        result = _status(seq, **check())
+    except Superseded:
+        result = _status(seq, "superseded")
+    except BaseException:  # noqa: BLE001 —— 线程里的任何失败都要落成状态
+        _log.exception("chart copy check failed")
+        result = _status(seq, "failed", "chart_copy_check_failed")
+    finally:
+        _local.job = None
+    with _lock:
+        _settle(job, result)
+
+
+def _serve() -> None:
+    while True:
+        _run(*_queue.get())
+
+
+def _queued(job: dict, check) -> None:
+    """一次只跑一个。线程是 daemon：进程要退出时不等没核完的那一份。调用方持锁。"""
+    global _worker
+    if _worker is None or not _worker.is_alive():
+        _worker = threading.Thread(target=_serve, name="chart-copy", daemon=True)
+        _worker.start()
+    _queue.put((job, check))
+
+
+def submit(key: str, check=None) -> dict:
+    """排一次核对；``check()`` 回 ``{state, code, …}``。``check=None`` 表示无可核、直接可以。"""
+    with _lock:
+        seq = next(_count)
+        if old := _jobs.get(_latest.get(key)):
+            old["stop"].set()
+            old["result"] = _status(old["seq"], "superseded")  # 已出的结论也过期了
+            old["done"].set()
+        job = dict(seq=seq, stop=threading.Event(), done=threading.Event(), result=None)
+        job["since"] = time.monotonic()
+        _jobs[seq], _latest[key] = job, seq
+        for stale in list(_jobs)[:-_KEPT_JOBS]:
+            del _jobs[stale]
+        if check is None:
+            _settle(job, _status(seq, "ok"))
+        else:
+            _queued(job, check)
+        return dict(job["result"] or _status(seq, "pending"))
+
+
+def status(seq: int, wait: float = 0.0) -> dict:
+    job = _jobs.get(seq)
+    if job is None:
+        return _status(seq, "unknown")
+    left = job["since"] + DEADLINE_S - time.monotonic()
+    if wait > 0:
+        job["done"].wait(max(min(wait, left), 0))
+    with _lock:
+        if job["result"] is None and time.monotonic() >= job["since"] + DEADLINE_S:
+            job["stop"].set()
+            _settle(job, _status(seq, "failed", "chart_copy_check_timeout"))
+        return dict(job["result"] or _status(seq, "pending"))
+
+
+# ---- 画图复用 ------------------------------------------------------------
+
+
+class _Drawings(dict):
+    def __setitem__(self, key, value):
+        with _lock:
+            super().__setitem__(key, value)
+            while len(self) > _KEPT_DRAWINGS:
+                del self[next(iter(self))]
+
+
+drawings = _Drawings()
+_fonts: tuple | None = None
+
+
+def _font_folders() -> tuple:
+    home = Path.home()
+    roots = [Path(__file__).parent / "resources" / "fonts"]
+    if sys.platform == "darwin":
+        roots += [Path("/System/Library/Fonts"), Path("/Library/Fonts"), home / "Library/Fonts"]
+    elif os.name == "nt":
+        local = Path(os.environ.get("LOCALAPPDATA", home / "AppData/Local"))
+        roots += [Path(os.environ.get("WINDIR", "C:/Windows")) / "Fonts"]
+        roots += [local / "Microsoft/Windows/Fonts"]
+    else:
+        roots += [Path("/usr/share/fonts"), home / ".fonts", home / ".local/share/fonts"]
+    return tuple(
+        (folder, os.stat(folder).st_mtime_ns) for root in roots for folder, _, _ in os.walk(root)
+    )
+
+
+@contextlib.contextmanager
+def reusing():
+    """这一段里的画图可以沿用同一进程里画过的、输入逐字节相同的那一张。"""
+    global _fonts
+    if (now := _font_folders()) != _fonts:
+        drawings.clear()  # 装了或删了字体：同样的输入可能画得不一样
+        _fonts = now
+    before = getattr(_local, "reusing", False)
+    _local.reusing = True
+    try:
+        yield
+    finally:
+        _local.reusing = before
+
+
+def is_reusing() -> bool:
+    return getattr(_local, "reusing", False)

@@ -11,7 +11,7 @@ import pytest
 import svg_mutants
 
 import tavotto.app as m
-from tavotto import chartdoc, chartdoc_r
+from tavotto import chartdoc, chartdoc_r, chartjob
 from tavotto.engine import pool, rlocate
 
 
@@ -974,8 +974,14 @@ def test_the_edit_says_what_saving_would_say(tmp_path, edits):
     _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
     changes = [_title(*edit) for edit in edits]
     edited = _ok(chartdoc.edit(tmp_path / "d.json", changes, tmp_path / "e.json"))
+    assert edited["copy"]["state"] == "pending"  # the edit does not wait for the copy
+    said = chartdoc.copy_status(edited["copy"]["seq"], wait=120)
     saved = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
-    assert (edited["copy"]["ok"], edited["copy"].get("code")) == (saved["ok"], saved.get("code"))
+    assert said["state"] == ("ok" if saved["ok"] else "refused")
+    assert said["code"] == saved.get("code", "")
+    assert [(r["writable"], r["reason"]) for r in said["records"]] == [
+        (r["writable"], r["reason"]) for r in saved["records"]
+    ]
     assert saved["ok"] == (tmp_path / "copy.R").exists()
 
 
@@ -1004,7 +1010,8 @@ def test_a_text_that_an_edit_pushes_off_the_page_is_said(tmp_path, extra, edit, 
     edited = _ok(chartdoc.edit(tmp_path / "d.json", [_title(*edit)], tmp_path / "e.json"))
     found = {n["code"]: n["params"]["objects"] for n in edited["notices"]}
     assert found == ({"chart_text_off_page": gone} if gone else {})
-    assert edited["copy"]["ok"], edited["copy"]  # only said: the copy is still written
+    # only said: the copy is still written
+    assert chartdoc.copy_status(edited["copy"]["seq"], wait=120)["state"] == "ok"
 
 
 @pytest.mark.parametrize(
@@ -1143,3 +1150,127 @@ def test_a_legend_taller_than_the_plot_is_written_and_opens_again(tmp_path, them
     _ok(chartdoc.open_source(_script(tmp_path, _THREE + theme), tmp_path / "d.json"))
     words = ["\n".join("abcdefgh"), "\n".join("abcdefg")]
     _preview_copy_and_reopened_agree(tmp_path, [(0, "text", words[0]), (1, "text", words[1])])
+
+
+def test_only_the_last_of_quick_edits_is_checked(tmp_path):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
+    seqs = []
+    for size in (19.0, 20.0, 21.0):
+        edit = [_title(0, "fontsize", size)]
+        edited = _ok(chartdoc.edit(tmp_path / "d.json", edit, tmp_path / "e.json"))
+        seqs.append(edited["copy"]["seq"])
+    assert seqs == sorted(set(seqs))
+    said = [chartdoc.copy_status(seq, wait=120)["state"] for seq in seqs]
+    assert said == ["superseded", "superseded", "ok"]
+    undone = _ok(chartdoc.reset(tmp_path / "e.json", "fig.texts_0", tmp_path / "f.json"))
+    assert chartdoc.copy_status(seqs[-1])["state"] == "superseded"
+    assert chartdoc.copy_status(undone["copy"]["seq"], wait=120)["state"] == "ok"
+
+
+def test_saving_has_the_last_word(tmp_path, monkeypatch):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
+    edit = [_title(0, "fontsize", 20.0)]
+    edited = _ok(chartdoc.edit(tmp_path / "d.json", edit, tmp_path / "e.json"))
+    assert chartdoc.copy_status(edited["copy"]["seq"], wait=120)["state"] == "ok"
+    real = chartdoc_r._run
+
+    def broken(script, work, home=""):
+        if home:  # only the copy runs from somewhere else
+            raise chartdoc_r.Refusal("r_script_failed", detail="gone")
+        return real(script, work, home)
+
+    monkeypatch.setattr(chartdoc_r, "_run", broken)
+    saved = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
+    assert (saved["ok"], saved["code"]) == (False, "r_script_failed"), saved
+    assert not (tmp_path / "copy.R").exists()
+
+
+def test_a_reused_drawing_is_the_same_bytes_as_drawing_again(tmp_path, monkeypatch):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE), tmp_path / "d.json"))
+    document = chartdoc._read(tmp_path / "d.json")
+    edits = [*document["source_overrides"], dict(gid="fig.texts_0", prop="fontsize", value=20.0)]
+    asked = []
+    real = pool.acquire_chart
+
+    def counted(folder):
+        worker = real(folder)
+        request = worker.chart_request
+
+        def draw(payload, timeout):
+            asked.append(1)
+            return request(payload, timeout)
+
+        monkeypatch.setattr(worker, "chart_request", draw, raising=False)
+        return worker
+
+    monkeypatch.setattr(pool, "acquire_chart", counted)
+    chartjob.drawings.clear()
+    fresh = chartdoc._draw(document, edits)
+    with chartjob.reusing():
+        first = chartdoc._draw(document, edits)
+        drawn = len(asked)
+        again = chartdoc._draw(document, edits)
+        assert len(asked) == drawn
+        other = chartdoc._draw(document, document["source_overrides"])  # other input, other drawing
+        assert len(asked) > drawn and other[0] != first[0]
+    assert fresh[0] == first[0] == again[0]
+    for key in ("manifest", "gid_roles", "svg_members", "facts"):
+        assert fresh[1][key] == again[1][key], key
+
+
+def _runs(monkeypatch) -> list:
+    seen, real = [], chartdoc_r._run
+
+    def counted(script, work, home=""):
+        seen.append(home)
+        return real(script, work, home)
+
+    monkeypatch.setattr(chartdoc_r, "_run", counted)
+    return seen
+
+
+def test_r_is_not_run_again_for_the_same_inputs(tmp_path, monkeypatch):
+    (tmp_path / "d.csv").write_text("cat,value\nA,1\nB,2\n", encoding="utf-8")
+    source = tmp_path / "s.R"
+    source.write_text(
+        'library(ggplot2)\nd <- read.csv("d.csv")\n'
+        "p <- ggplot(d, aes(cat, value)) + geom_col()\nprint(p)\n",
+        encoding="utf-8",
+    )
+    runs = _runs(monkeypatch)
+    with chartjob.reusing():
+        first = chartdoc_r._facts(source)
+        assert chartdoc_r._facts(source) == first and len(runs) == 1
+        (tmp_path / "d.csv").write_text("cat,value\nA,1\nB,3\n", encoding="utf-8")
+        assert chartdoc_r._facts(source)["bars"] != first["bars"] and len(runs) == 2
+        monkeypatch.setenv("TAVOTTO_TEST_ANYTHING", "1")
+        chartdoc_r._facts(source)
+        assert len(runs) == 3
+    chartdoc_r._facts(source)  # outside an edit, as when saving
+    assert len(runs) == 4
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'title <- format(Sys.Date(), "%Y")',
+        "n <- runif(1)",
+        "f <- function(x) x",
+        'name <- "d.csv"\nd <- read.csv(name)',
+        "library(stats)",
+        "readLines('s.R')",
+    ],
+)
+def test_a_script_whose_inputs_are_not_clear_is_run_every_time(tmp_path, monkeypatch, line):
+    (tmp_path / "d.csv").write_text("cat,value\nA,1\nB,2\n", encoding="utf-8")
+    source = tmp_path / "s.R"
+    source.write_text(
+        f'library(ggplot2)\n{line}\nd <- data.frame(cat = c("A", "B"), value = c(1, 2))\n'
+        "p <- ggplot(d, aes(cat, value)) + geom_col()\nprint(p)\n",
+        encoding="utf-8",
+    )
+    runs = _runs(monkeypatch)
+    with chartjob.reusing():
+        chartdoc_r._facts(source)
+        chartdoc_r._facts(source)
+    assert len(runs) == 2

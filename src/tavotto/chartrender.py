@@ -31,8 +31,10 @@ def scaffold(
     ``legend``（N4）：绑定合同的 legend 块，非空时透传给 worker——worker 端
     用同一个 validate_legend_spec 再核一遍，不信任父进程。
     """
+    from . import chartjob
     from .engine import chartprocess, pool
 
+    chartjob.checkpoint()
     req = {"model": model, "frame": frame, "salt": "tavotto"}
     if archive_order is not None:
         req["archive_order"] = archive_order

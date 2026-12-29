@@ -11,16 +11,18 @@ from __future__ import annotations
 
 import copy
 import functools
+import hashlib
 import json
 import math
 import os
 import re
 import subprocess
 import tempfile
+import threading
 from pathlib import Path
 from xml.etree import ElementTree as ET
 
-from tavotto import chartrender, svgscene
+from tavotto import chartjob, chartrender, svgscene
 from tavotto.engine import chartmodel, chartpage, chartprofile, rlocate
 
 _R = Path(__file__).parent / "resources" / "chart_r"
@@ -44,7 +46,11 @@ def _need(condition, reason_code, **params):
         raise Refusal(reason_code, **params)
 
 
+_ran = threading.local()
+
+
 def _run(script: Path, work: Path, home: str = "") -> dict:
+    chartjob.checkpoint()
     rscript = rlocate.find_rscript()
     _need(rscript, "r_not_found")
     done = subprocess.run(
@@ -885,9 +891,16 @@ def _paint(svg: str, left: float) -> list:
 def draft(script: Path, home: str = "") -> tuple[dict, dict]:
     """(facts read from R, draft built from them); ``home`` is where its own files are."""
     script = Path(script).resolve()
-    with tempfile.TemporaryDirectory() as tmp:
-        facts = _run(script, Path(tmp), home)
-        source = (Path(tmp) / "source.svg").read_text(encoding="utf-8")
+    ran, _ran.copy = getattr(_ran, "copy", None), None
+    if ran and ran[0] == (_hash(script), home):  # 刚写出副本时已经跑过同样的内容
+        facts, source = ran[1]
+    else:
+        key = None if home else _what_ran(script)
+        with tempfile.TemporaryDirectory() as tmp:
+            facts = _run(script, Path(tmp), home)
+            source = (Path(tmp) / "source.svg").read_text(encoding="utf-8")
+        if key:
+            _keep(key, copy.deepcopy(facts))
     return facts, build(facts, source)
 
 
@@ -1493,9 +1506,70 @@ _TITLE = re.compile(r"fig\.texts_(\d+)")
 _BAR = re.compile(r"axes_0\.barseries_(\d+)(?:\.bar_(\d+))?")
 
 
+_KEPT: dict[tuple, tuple] = {}
+
+
+def _hash(path) -> str:
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+    except OSError:
+        return ""
+
+
+def _stamp(path) -> tuple:
+    try:
+        found = os.stat(path)
+    except OSError:
+        return (str(path), None)
+    return (str(path), found.st_mtime_ns, found.st_size)
+
+
+def _what_ran(script: Path) -> tuple:
+    """脚本本身与运行它的处境：路径、内容、运行目录、环境变量。"""
+    environment = json.dumps(sorted(os.environ.items()))
+    return (
+        str(script),
+        _hash(script),
+        os.getcwd(),
+        hashlib.sha256(environment.encode("utf-8", "surrogateescape")).hexdigest(),
+    )
+
+
+def _what_it_used(inputs: dict) -> tuple:
+    """R 报上来的数据文件、R 与各包的版本；外加会改变脚本行为的启动文件。"""
+    home = Path.home()
+    profiles = [home / ".Rprofile", home / "Documents" / ".Rprofile", Path.cwd() / ".Rprofile"]
+    profiles += [Path(inputs["rhome"]) / "etc" / "Rprofile.site"]
+    profiles += [os.environ[k] for k in ("R_PROFILE", "R_PROFILE_USER") if os.environ.get(k)]
+    return (
+        tuple(_hash(path) for path in inputs["reads"]),
+        _stamp(rlocate.find_rscript()),
+        tuple(_stamp(Path(p) / "DESCRIPTION") for p in inputs["packages"]),
+        tuple(_stamp(p) for p in inputs["libraries"]),
+        tuple(_stamp(p) for p in profiles if Path(p).exists()),
+    )
+
+
+def _keep(key: tuple, facts: dict) -> None:
+    inputs = facts.get("inputs")
+    if not inputs or (used := _what_it_used(inputs))[-1]:  # 有启动文件：说不清读了什么
+        return
+    _KEPT[key] = (used, facts)
+    while len(_KEPT) > 16:
+        del _KEPT[next(iter(_KEPT))]
+
+
 def _facts(script: Path) -> dict:
+    """原脚本的 R 结果。编辑时输入一样就沿用上次的；存回时永远重跑。"""
+    key = _what_ran(script)
+    if chartjob.is_reusing() and (found := _KEPT.get(key)):
+        used, facts = found
+        if _what_it_used(facts["inputs"]) == used:
+            return copy.deepcopy(facts)
     with tempfile.TemporaryDirectory() as tmp:
-        return _run(script, Path(tmp))
+        facts = _run(script, Path(tmp))
+    _keep(key, copy.deepcopy(facts))
+    return facts
 
 
 def plan(document: dict, view: dict) -> list[dict]:
@@ -1657,5 +1731,9 @@ def write(document: dict, records: list[dict], out_path: Path) -> None:
         copied = Path(tmp) / script.name
         copied.write_text(text, encoding="utf-8")
         # It must still run next to the original's files and stay expressible.
-        _run(copied, Path(tmp), home=str(script.parent))
+        home = str(script.parent)
+        facts = _run(copied, Path(tmp), home=home)
+        source = (Path(tmp) / "source.svg").read_text(encoding="utf-8")
     Path(out_path).write_text(text, encoding="utf-8")
+    # 紧接着的核对要打开同一份内容，不必让 R 再跑一次
+    _ran.copy = ((_hash(out_path), home), (facts, source))

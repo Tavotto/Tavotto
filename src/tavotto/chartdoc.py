@@ -22,6 +22,7 @@
 from __future__ import annotations
 
 import contextlib
+import copy
 import functools
 import hashlib
 import itertools
@@ -34,7 +35,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from . import chartrender
+from . import chartjob, chartrender
 
 _log = logging.getLogger(__name__)
 
@@ -106,6 +107,24 @@ def _project():
         yield Path(folder)
 
 
+_kept_folder: tempfile.TemporaryDirectory | None = None
+
+
+@contextlib.contextmanager
+def _drawing_project():
+    """可复用时一直用同一个空项目目录（目录是复用键的一部分），并启用本进程的画图复用。"""
+    global _kept_folder
+    if not chartjob.is_reusing():
+        with _project() as root:
+            yield root
+        return
+    from .engine import chartprocess
+
+    _kept_folder = _kept_folder or tempfile.TemporaryDirectory()
+    with chartprocess.reuse_drawings(chartjob.drawings):
+        yield Path(_kept_folder.name)
+
+
 def engine_identity() -> dict:
     """建模型时要写进去的计算环境身份。"""
     with _project() as root:
@@ -140,7 +159,7 @@ def _draw(document: dict, edits: list[dict]):
     chartmodel.verify_scene(
         binding, inventory["scene_digest"], {node["id"] for node in inventory["nodes"]}
     )
-    with _project() as root:
+    with _drawing_project() as root:
         return chartrender.compose_declared(
             scene,
             model,
@@ -353,7 +372,8 @@ def open_source(source_path, doc_out) -> dict:
         with _adapting("chart_open_failed"):
             parts = adapter.open_source(Path(source_path), engine)
             document = new_document(kind, source_path, parts)
-            _checked(document)
+            with chartjob.reusing():
+                _checked(document)
         _save(document, doc_out)
         return {"notices": parts.get("notices", [])}
 
@@ -474,15 +494,60 @@ def edit(doc_path, edits, doc_out) -> dict:
             e for e in document["overrides"] if (e["gid"], e["prop"]) not in changed
         ] + [{"gid": gid, "prop": prop, "value": value} for (gid, prop), value in changed.items()]
         _page_bands(document)
-        svg, result = _checked(document)
-        notices = _off_page_notices(document, result)
-        records = _plan(document)
+        with chartjob.reusing():
+            _, result = _checked(document)
+            notices = _off_page_notices(document, result)
+            records = _plan(document)
         _save(document, doc_out)
-        copy = _answer(functools.partial(_try_copy, document, records))
+        status = _check_later(document, records, changed)
         records = [r for r in records if (r["object"], r["prop"]) in changed]
-        return {"records": records, "notices": notices, "copy": copy}
+        return {"records": records, "notices": notices, "copy": status}
 
     return {"records": [], "notices": [], **_answer(action)}
+
+
+def _check_later(document: dict, records: list[dict] | None = None, changed=None) -> dict:
+    """试写副本放到后台；同一来源只核最后一次。结论用 ``copy_status(seq)`` 取。"""
+    key = document["source"]["path"]
+    if records == []:
+        return chartjob.submit(key)
+    document, planned = copy.deepcopy(document), copy.deepcopy(records)
+
+    def check():
+        records = [] if planned is None else planned
+
+        def attempt():
+            if planned is None:  # 还原和改数据不必当场出记录
+                records.extend(_plan(document))
+            _try_copy(document, records)
+
+        with chartjob.reusing():
+            said = _answer(attempt)
+        ours = [r for r in records if changed is None or (r["object"], r["prop"]) in changed]
+        if said["ok"]:
+            return dict(state="ok", records=ours)
+        code, reason = said.get("code", ""), said["reason"]
+        # 说不出原因的意外是“没核成”，不能当成“写不出”
+        broke = code == "chart_write_failed" or not (code or reason.startswith("ChartDocError"))
+        blocked = next((r["reason"] for r in records if not r["writable"]), "")
+        return dict(
+            state="failed" if broke else "refused",
+            code=(code or "chart_copy_check_failed") if broke else (code or blocked),
+            params=said.get("params", {}),
+            reason=reason,
+            records=ours,
+        )
+
+    return chartjob.submit(key, check)
+
+
+def copy_status(seq: int, wait: float = 0.0) -> dict:
+    """某次编辑的“能否写出副本”：``{seq, state, code, params, reason, records}``。
+
+    ``state``：pending / ok / refused / failed / superseded（后面又改过）/ unknown。
+    ``wait`` 秒内等它出结论。
+    """
+    return chartjob.status(seq, wait)
 
 
 def _page_bands(document: dict) -> None:
@@ -551,8 +616,10 @@ def reset(doc_path, object_id, doc_out) -> dict:
             for e in document["overrides"]
             if e["gid"] != object_id and not e["gid"].startswith(object_id + ".")
         ]
-        _checked(document)
+        with chartjob.reusing():
+            _checked(document)
         _save(document, doc_out)
+        return {"copy": _check_later(document)}
 
     return _answer(action)
 
@@ -586,8 +653,10 @@ def set_data(doc_path, column, row, value, doc_out) -> dict:
         rows = itertools.zip_longest(*columns.values(), fillvalue="")
         table = [list(columns), *rows]
         _rebind(document, dataset_text="\n".join("\t".join(map(str, r)) for r in table))
-        _checked(document)
+        with chartjob.reusing():
+            _checked(document)
         _save(document, doc_out)
+        return {"copy": _check_later(document)}
 
     return _answer(action)
 
