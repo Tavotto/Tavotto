@@ -587,6 +587,32 @@ def test_callbacks_follow_helpers_defaults_and_formulas(tmp_path, update):
 
 
 @pytest.mark.parametrize(
+    ("assign", "lookup"),
+    [("<-", 'get("prefix")'), ("<-", 'base::get0("prefix")'), ("<<-", "prefix")],
+)
+def test_each_draw_keeps_the_value_seen_by_the_scale(tmp_path, assign, lookup):
+    project = tmp_path / "project"
+    project.mkdir()
+    source = project / "plot.R"
+    script = (
+        _SCRIPT
+        + f"""prefix {assign} "prior"
+p <- p + scale_x_discrete(labels = function(x) paste({lookup}, x))
+print(p)
+unrelated <- 42
+print(p)
+prefix {assign} "later"
+ggsave("saved.svg", p, width = 5, height = 4)
+"""
+    )
+    source.write_bytes(script.encode())
+    assert _choices(source) == [dict(index=i, title="Samples") for i in (1, 2)]
+    for i, expected in enumerate(("prior A", "later A"), 1):
+        assert any(mark.get("text") == expected for mark in _drawn(source, i)[1])
+    assert list(project.iterdir()) == [source] and source.read_bytes() == script.encode()
+
+
+@pytest.mark.parametrize(
     "callback",
     [
         'label <- function(x) { prefix <- "Study"; paste(prefix, x) }',

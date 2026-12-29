@@ -7,12 +7,14 @@ run_script <- function(code, edit = NULL, capture = NULL, size = c(5, 4), destin
   outer <- attr(previous, "tavotto_evaluate")
   if (!is.null(outer)) return(outer(code, edit))
 
-  proxies <- new.env(parent = globalenv())
+  # serialize 只保留全局环境的引用。选图时另存脚本通过 <<- 写入、回调实际引用的值。
+  frozen <- new.env(parent = globalenv())
+  proxies <- new.env(parent = frozen)
   user <- new.env(parent = proxies)
   objects <- sizes <- list()
   split <- FALSE
   state <- function(x) if (is.environment(x)) as.list.environment(x, all.names = TRUE) else x
-  # 只看脚本作用域。取活动绑定的函数和延迟参数的表达式，不额外执行它们。
+  # 取活动绑定的函数和延迟参数的表达式，不额外执行它们。
   binding <- function(name, env) {
     while (!identical(env, proxies) && !identical(env, globalenv()) &&
            !identical(env, emptyenv()) && !isNamespace(env)) {
@@ -21,6 +23,13 @@ run_script <- function(code, edit = NULL, capture = NULL, size = c(5, 4), destin
         return(eval(call("substitute", as.name(name), env), baseenv()))
       }
       env <- parent.env(env)
+    }
+    if (identical(env, proxies) && !exists(name, env, inherits = FALSE) &&
+        exists(name, globalenv(), inherits = FALSE) && !bindingIsActive(name, globalenv()) &&
+        !rlang::env_binding_are_lazy(globalenv(), name)) {
+      value <- globalenv()[[name]]
+      if (!is.null(capture)) frozen[[name]] <- value
+      return(value)
     }
     NULL
   }
@@ -34,6 +43,9 @@ run_script <- function(code, edit = NULL, capture = NULL, size = c(5, 4), destin
     if (!is.call(x)) return(character())
     op <- if (is.symbol(x[[1L]])) as.character(x[[1L]]) else ""
     if (op %in% c("::", ":::", "quote", "expression")) return(character())
+    if (length(x) == 2L && is.character(x[[2L]]) &&
+        (op %in% c("get", "get0") || identical(x[[1L]], quote(base::get)) ||
+          identical(x[[1L]], quote(base::get0)))) return(setdiff(x[[2L]], c(bound, "")))
     if (op %in% c("$", "@")) {
       if (identical(x[[2L]], quote(.env))) return(c(".env", as.character(x[[3L]])))
       return(symbols(x[[2L]], bound))
@@ -137,7 +149,10 @@ run_script <- function(code, edit = NULL, capture = NULL, size = c(5, 4), destin
         if (!is.null(change$canvas_pt) && any(round(canvas * 72, 6) != change$canvas_pt))
           canvas <- change$canvas_pt / 72
       }
-      if (!is.null(capture)) capture(i, value, canvas)
+      if (!is.null(capture)) {
+        capture(i, value, canvas)
+        if (length(frozen)) rm(list = ls(frozen, all.names = TRUE), envir = frozen)
+      }
       # 未选中的图不必能转成图表模型，但脚本里的每张图都要能被 R 本身画出来。
       previous(value, ...)
       invisible(x)
