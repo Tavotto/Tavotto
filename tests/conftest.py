@@ -24,6 +24,7 @@ from support import (
     render_children as _render_children,
     shard as _shard,
     system_fonts_shim as _system_fonts_shim,
+    system_use as _system_use,
 )
 
 # 模块级设置：app / engine 的路径常量在 import 时求值，必须先于用例模块被
@@ -641,6 +642,62 @@ def pytest_runtest_protocol(item, nextitem):
 
 
 # ---------------------------------------------------------------------------
+# 合并组 macOS 不跑的那些文件：跑的时候只许起渲染进程（support/system_use.py）
+# ---------------------------------------------------------------------------
+_DEFERRED_FILES: frozenset[str] = frozenset()
+
+
+def pytest_configure(config):
+    global _DEFERRED_FILES
+    # Windows 每个合并组照跑全部，那边收尾要用系统工具，不核
+    if sys.platform != "win32":
+        try:
+            _DEFERRED_FILES = frozenset(_shard.load_deferred(_system_use.LIST, _system_use.ROOT))
+        except _shard.ShardError as exc:
+            raise pytest.UsageError(str(exc)) from exc
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector):
+    """import 测试模块那一刻起的进程也算（模块级的 `skipif` 常这么探工具）。"""
+    file = _system_use.relative(getattr(collector, "path", None))
+    if file not in _DEFERRED_FILES or not isinstance(collector, pytest.Module):
+        return (yield)
+    _system_use.RECORDER.begin(file)
+    report = yield
+    _system_use.RECORDER.end()
+    found = _system_use.RECORDER.take()
+    if found and report.outcome == "passed":
+        report.outcome = "failed"
+        report.longrepr = _system_use.message(file, found)
+        report.result = []
+    return report
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_setup(item):
+    """包住整个 setup：模块级夹具比函数级的先起，放在 fixture 里就漏掉它们。"""
+    file = _system_use.relative(getattr(item, "path", None))
+    if file in _DEFERRED_FILES:
+        _system_use.RECORDER.begin(file)
+    else:
+        _system_use.RECORDER.end()
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """teardown 做完才下结论：夹具收尾里起的进程也算。"""
+    report = yield
+    if call.when == "teardown":
+        found = _system_use.RECORDER.take()
+        if found and report.outcome == "passed":
+            report.outcome = "failed"
+            report.longrepr = _system_use.message(_system_use.relative(item.path), found)
+    return report
+
+
+# ---------------------------------------------------------------------------
 # 会话结束：不许有活着的非 daemon 线程
 # ---------------------------------------------------------------------------
 # pytest 内置的 faulthandler（`pytest.ini` 的 `faulthandler_timeout`）只在
@@ -836,6 +893,13 @@ def pytest_addoption(parser):
         help="把这一片的分配写成 JSON，写成 --shard-manifest=PATH（只作证据与日后重平衡的"
         "数据，不作任何判定输入）。只在带 --shard 时有意义。",
     )
+    group.addoption(
+        "--defer-files",
+        default=None,
+        metavar="PATH",
+        help="名单里的测试文件这次不跑（留给合入后的全套检查），写成 --defer-files=PATH。"
+        "只在带 --shard 时有意义；先去掉名单再分片，其余文件的并集自验照旧。",
+    )
 
 
 def _shard_file_of(item, rootpath) -> str:
@@ -868,7 +932,10 @@ def _shard_unit_of(item, rootpath) -> str:
 def pytest_collection_modifyitems(session, config, items):
     spec = config.getoption("--shard")
     manifest_path = config.getoption("--shard-manifest")
+    defer_path = config.getoption("--defer-files")
     if spec is None:
+        if defer_path is not None:
+            raise pytest.UsageError("--defer-files 只在带 --shard 时有意义")
         if manifest_path is not None:
             # 要证据却没分片：这是半套配置，不是「顺手写份空的」——静默写一份
             # 「全集 = 第 1/1 片」的 manifest 会让人拿它当分片证据用
@@ -877,8 +944,15 @@ def pytest_collection_modifyitems(session, config, items):
     try:
         shard, shards = _shard.parse_spec(spec)
         file_weights = _shard.load_weights(_shard.weights_path())
+        deferred_files: frozenset[str] = frozenset()
+        if defer_path is not None:
+            deferred_files = frozenset(
+                _shard.load_deferred(config.rootpath / defer_path, config.rootpath)
+            )
+        deferred = [i for i in items if _shard_file_of(i, config.rootpath) in deferred_files]
+        in_scope = [i for i in items if _shard_file_of(i, config.rootpath) not in deferred_files]
         by_unit: dict[str, list[str]] = {}
-        for item in items:
+        for item in in_scope:
             by_unit.setdefault(_shard_unit_of(item, config.rootpath), []).append(item.nodeid)
         plan = _shard.plan(
             by_unit,
@@ -887,12 +961,15 @@ def pytest_collection_modifyitems(session, config, items):
             shards,
             default=_shard.default_weight(file_weights),
         )
-        _shard.verify(plan, [item.nodeid for item in items])
+        _shard.verify(plan, [item.nodeid for item in in_scope])
     except _shard.ShardError as exc:
         raise pytest.UsageError(f"--shard {spec}：{exc}") from exc
     if manifest_path is not None:
-        _write_shard_manifest(manifest_path, plan, config)
+        _write_shard_manifest(
+            manifest_path, plan, config, sorted(deferred_files), [i.nodeid for i in deferred]
+        )
     config.stash[_SHARD_PLAN_KEY] = plan
+    config.stash[_SHARD_DEFERRED_KEY] = (len(deferred_files), len(deferred))
     keep = set(plan.selected_nodeids)
     selected = [item for item in items if item.nodeid in keep]
     deselected = [item for item in items if item.nodeid not in keep]
@@ -903,6 +980,7 @@ def pytest_collection_modifyitems(session, config, items):
 
 
 _SHARD_PLAN_KEY = pytest.StashKey["_shard.Plan"]()
+_SHARD_DEFERRED_KEY = pytest.StashKey[tuple[int, int]]()
 
 
 def pytest_report_collectionfinish(config, start_path, items):
@@ -917,7 +995,10 @@ def pytest_report_collectionfinish(config, start_path, items):
         f"shard {plan.shard}/{plan.shards}: files {len(plan.selected_files)}/"
         f"{sum(len(f) for f in plan.files)}, nodeids {len(plan.selected_nodeids)}/"
         f"{sum(len(n) for n in plan.nodeids)}, estimated per shard [{est}], "
-        f"files without a weight {len(plan.unknown_files)} (default {plan.default_weight:g}s)"
+        f"files without a weight {len(plan.unknown_files)} (default {plan.default_weight:g}s), "
+        "deferred to the post-merge suite: {} files / {} nodeids".format(
+            *config.stash[_SHARD_DEFERRED_KEY]
+        )
     ]
 
 
@@ -942,7 +1023,7 @@ def _git_head(rootpath) -> str:
     return os.environ.get("GITHUB_SHA") or "unknown"
 
 
-def _write_shard_manifest(path: str, plan, config) -> None:
+def _write_shard_manifest(path: str, plan, config, deferred_files, deferred_nodeids) -> None:
     """一片的分配写成 JSON。只是证据：任何判定都不读它。"""
     import json
     import platform
@@ -962,6 +1043,8 @@ def _write_shard_manifest(path: str, plan, config) -> None:
         "per_shard_files": [len(f) for f in plan.files],
         "per_shard_nodeids": [len(n) for n in plan.nodeids],
         "selected_files": list(plan.selected_files),
+        "deferred_files": list(deferred_files),
+        "deferred_nodeids_total": len(deferred_nodeids),
         "platform": platform.platform(),
         "python": platform.python_version(),
     }
