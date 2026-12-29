@@ -226,6 +226,23 @@ def test_horizontal_dodge_writes_the_same_category_and_group(tmp_path, layers):
     assert records[0]["locators"] == [dict(category="B", group="p")]
 
 
+def test_flipping_horizontal_bars_back_keeps_the_original_category_axis(tmp_path):
+    source = _plot(
+        tmp_path,
+        'x=rep(c("B","A","C"),2),y=c(2,5,7,4,6,8),g=rep(c("p","q"),each=3)',
+        'aes(y,x,fill=g)) + geom_col(position="dodge",orientation="y") + coord_flip()',
+    )
+    opened, records = _round_trip(
+        source,
+        [_paint(_GROUP + ".bar_1")],
+        'stopifnot(identical(which(ggplot_build(printed[[1]])$data[[1]]$fill=="#34785B"), 1L))',
+    )
+    model = opened["chart"]["model"]
+    assert model["series"][0].get("orientation", "vertical") == "vertical"
+    assert model["axes"][0]["xlabel"] == "x" and model["axes"][0]["ylabel"] == "y"
+    assert records[0]["locators"] == [dict(category="B", group="p", row=1)]
+
+
 def test_horizontal_stacked_histogram_keeps_value_axis_and_baselines(tmp_path):
     source = _plot(
         tmp_path,

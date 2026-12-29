@@ -45,6 +45,7 @@ read_bars <- function(data, painted, scale, layer) {
   sample <- if (!is.null(edge)) list(hex(edge), stroke(painted$linewidth[data$.source_row[1L]]))
   list(data = data, painted = painted[data$.source_row, ], level_of = level_of,
        stack = inherits(layer$position, "PositionStack"),
+       flipped_back = !horizontal && isTRUE(layer$computed_geom_params$flipped_aes),
        guide = list(aesthetic = "fill", scale = fill_scale, levels = levels_shown, fills = fills,
                     horizontal = horizontal, edge = sample, opacity = round(255 * opacity) / 255))
 }
@@ -59,8 +60,10 @@ locate_bars <- function(layer, axes) {
     need(!anyNA(category), "r_bar_without_category")
     repeated <- anyDuplicated(paste(category, layer$level_of)) != 0L
     need(!repeated || layer$stack, "r_duplicate_bar")
-    # 类别缺失时，NULL 不能既指单根柱又指整组。保留行号也能区分字面值 "NA"。
-    layer$by_row <- repeated || anyNA(unlist(axis$categories[category], use.names = FALSE))
+    # 翻回竖向的横柱仍要在原 y 轴上找类别，不能用只查原 x 轴的旧单层写法。
+    # 行号也能区分重复柱、缺失类别和字面值 "NA"。
+    layer$by_row <- layer$flipped_back || repeated ||
+      anyNA(unlist(axis$categories[category], use.names = FALSE))
     layer$category_of <- category
   }
   layer
