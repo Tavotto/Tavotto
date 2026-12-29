@@ -78,6 +78,12 @@ on:
         default: stable
         type: choice
         options: [stable, beta]
+      delta:
+        description: >-
+          测试版试用差异更新（ADR 0258）：生成差异包，并在这一版里打开。默认关；正式版勾了会失败。
+        required: false
+        default: false
+        type: boolean
       ack_open_blockers:
         description: >-
           对 open 的 release:blocker issue 的显式签字（逗号分隔编号，如
@@ -528,6 +534,7 @@ jobs:
       # 演练的定义是**产物一个不少、门禁一条不落，只是不发布**。
       release_build: true
       channel: ${{ needs.trust.outputs.channel }}
+      delta: ${{ inputs.delta == true }}
     secrets: inherit
     permissions:
       contents: read

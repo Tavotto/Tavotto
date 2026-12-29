@@ -18,6 +18,9 @@ use crate::update_delta::{SETUP, WORK_DIR};
 #[cfg(any(windows, test))]
 const MAX_RESUMES: usize = 3;
 
+/// 接着装时放在系统临时目录里运行的那份小安装程序，后面接随机数
+const RESUME_COPY: &str = "Tavotto-update-";
+
 #[derive(Debug, PartialEq, Eq)]
 enum Left {
     Nothing,
@@ -150,8 +153,7 @@ pub fn resume_if_interrupted() {
         return give_up("试过几次了");
     }
     // 从临时目录运行：它最后要删掉整个 `.tu`，删不掉正在运行的自己
-    let exe =
-        std::env::temp_dir().join(format!("Tavotto-update-{:016x}.exe", rand::random::<u64>()));
+    let exe = std::env::temp_dir().join(format!("{RESUME_COPY}{:016x}.exe", rand::random::<u64>()));
     let args: Vec<String> = std::env::args_os()
         .skip(1)
         .map(|a| a.to_string_lossy().into_owned())
@@ -176,10 +178,22 @@ pub fn tidy(work: PathBuf) {
     if left_behind(&work) == Left::Junk {
         let _ = std::fs::rename(&work, &junk);
     }
-    if junk.exists() {
-        std::thread::spawn(move || {
-            let _ = std::fs::remove_dir_all(&junk);
-        });
+    std::thread::spawn(move || {
+        let _ = std::fs::remove_dir_all(&junk);
+        if cfg!(windows) {
+            remove_resume_copies(&std::env::temp_dir());
+        }
+    });
+}
+
+/// 接着装用过的那份删不掉正在运行的自己，留给下次启动删。还在运行的删不掉，再等下一次
+fn remove_resume_copies(temp: &Path) {
+    for entry in std::fs::read_dir(temp).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        if name.starts_with(RESUME_COPY) && name.ends_with(".exe") {
+            let _ = std::fs::remove_file(entry.path());
+        }
     }
 }
 
@@ -258,6 +272,18 @@ mod tests {
                 "/D=C:/Apps/Tavotto",
             ]
         );
+    }
+
+    #[test]
+    fn only_our_own_copies_are_removed_from_the_temp_folder() {
+        let tmp = Tmp::new();
+        std::fs::create_dir_all(&tmp.0).unwrap();
+        for name in ["Tavotto-update-00ff.exe", "Tavotto-update.txt", "other.exe"] {
+            std::fs::write(tmp.0.join(name), "x").unwrap();
+        }
+        remove_resume_copies(&tmp.0);
+        assert!(!tmp.0.join("Tavotto-update-00ff.exe").exists());
+        assert!(tmp.0.join("Tavotto-update.txt").exists() && tmp.0.join("other.exe").exists());
     }
 
     #[test]
