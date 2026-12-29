@@ -171,11 +171,14 @@ def test_only_a_projected_composite_is_one_block():
     }
     only = grid.measure(m)[0].entry  # 单个极坐标：按绘图区摆，圆保持圆
     assert only["block"] is False and only["aspect"] == 1.0 and only["explicit"] is True
+    assert only["projected"] is True  # 组件据此不把整页拉成正方形
     two = {"size_mm": [120.0, 60.0], "elements": [
         _axes("axes_0", [0.05, 0.1, 0.4, 0.8], layout_shape={"projected": True}),
         _axes("axes_1", [0.55, 0.1, 0.4, 0.8]),
     ]}  # fmt: skip
     assert grid.measure(two)[0].entry["block"] is True
+    flat = {"size_mm": [60.0, 60.0], "elements": [_axes("axes_0", [0.1, 0.1, 0.8, 0.8])]}
+    assert "projected" not in grid.measure(flat)[0].entry
 
 
 # ---------------------------------------------------------------------------

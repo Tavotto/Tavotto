@@ -420,6 +420,8 @@ def measure(
             "block": False,
             "cell": list(cells[m.gid]),
         }
+        if _projected(m, by_gid):  # 组件据此不把整页拉成正方形
+            entry["projected"] = True
         if outside:
             entry["outside"] = outside
         if above:
