@@ -1072,6 +1072,8 @@
   "tests/test_origin104_legend_style.py": 17.03,
   "tests/test_origin_annotations_http.py": 245.35,
   "tests/test_origin_archived_drawing.py": 13.37,
+  "tests/test_origin_archived_keys.py": 3.0,
+  "tests/test_origin_archived_positions.py": 40.0,
   "tests/test_origin_axes_http.py": 320.82,
   "tests/test_origin_axis_defaults.py": 0.01,
   "tests/test_origin_axis_position.py": 0.0,
