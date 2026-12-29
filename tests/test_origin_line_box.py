@@ -21,17 +21,20 @@ import matplotlib
 matplotlib.use("Agg")
 from matplotlib import font_manager
 import matplotlib.pyplot as plt
-from tavotto.engine import chartlinebox, chartmanifest
+from tavotto.engine import chartlinebox, chartmanifest, mixedtext
 from tavotto.engine.bridgeboot import load_render_modules
 
 overrides = load_render_modules().overrides
 fig = plt.figure(dpi=72)
 
 
-def box(text, fit=True, families=("DejaVu Sans",), rotation=0):
+def box(text, fit=True, families=("DejaVu Sans",), rotation=0, runs=False):
     t = fig.text(0.5, 0.5, text, fontsize=100, family=list(families), rotation=rotation)
     if fit:
         chartlinebox.fit(t)
+    if runs:
+        line = [{"text": text, "underline": True}]
+        mixedtext.set_runs(t, [line], plain=text, color="black", follow=False)
     patch = overrides._bbox_ensure(t)
     patch.set_boxstyle("square", pad=0) if not fit else overrides._boxstyle_set(
         patch, 0, False, "layout"
@@ -73,7 +76,7 @@ def ratios(family):
 
 
 print(json.dumps(dict(
-    low=box("one"), high=box("One"), two=box("one\ntwo"), script=box("x$^{2^{2}}$$_{i}$"),
+    low=box("one"), high=box("One"), run=box("one", runs=True), two=box("one\ntwo"), script=box("x$^{2^{2}}$$_{i}$"),
     mixed=box("a\u03b1", families=("cmr10", "DejaVu Sans")), single=box("a", families=("cmr10",)),
     turned=box("one", rotation=30), plain=box("one", fit=False, rotation=30),
     dejavu=ratios("DejaVu Sans"), cmr=ratios("cmr10"), margins=margins(),
@@ -95,6 +98,11 @@ def test_the_box_follows_the_font_line_and_not_the_letters(boxes):
     ascent, descent = boxes["dejavu"]
     assert boxes["low"]["box"] == pytest.approx([-100 * descent, 100 * ascent], abs=1)
     assert boxes["high"]["box"] == pytest.approx(boxes["low"]["box"], abs=0.1)
+
+
+@needs_worker
+def test_a_line_drawn_run_by_run_gets_the_same_box(boxes):
+    assert boxes["run"]["box"] == pytest.approx(boxes["low"]["box"], abs=0.5)
 
 
 @needs_worker
