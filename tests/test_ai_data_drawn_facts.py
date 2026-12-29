@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import csv
+import dataclasses
 import json
 import math
 import os
@@ -21,7 +22,7 @@ from tavotto.engine import ai_data_figure as adf, ai_data_template as T
 from tests.test_ai_data_template import WORKER_PY, mk, needs_worker, write_rendered
 
 SEEDS = range(8)
-KINDS = "units lines band bars grouped stacked beside hist heatmap field box violin".split()
+KINDS = "dots given spread step cdf density fit paired forest peaks units lines band bars grouped stacked beside hist heatmap field box violin".split()
 
 #: 跑完一批脚本，把画出来的东西原样倒出来（只认图元，不认产品的标签以外的任何约定）
 PROBE = r"""
@@ -43,10 +44,12 @@ for case in json.load(sys.stdin):
     plt.gcf().canvas.draw()
     hexes = lambda c: sorted({to_hex(v) for v in to_rgba_array(c)})
     leg = ax.get_legend()
-    d = {"legend": [], "colours": [], "lines": [[l.get_label(), num(l.get_xydata())] for l in ax.lines], "fills": [], "meshes": [], "bars": []}
+    d = {"legend": [], "colours": [], "points": [], "errors": [], "steps": [l.get_drawstyle() for l in ax.lines], "lines": [[l.get_label(), num(l.get_xydata())] for l in ax.lines], "fills": [], "meshes": [], "bars": []}
     for c in ax.collections:
         if type(c).__name__ == "QuadMesh":
             d["meshes"].append([num(c.get_coordinates()[0]), num(c.get_coordinates()[:, 0]), num(np.ma.asarray(c.get_array()).reshape(c.get_coordinates().shape[0] - 1, -1))])
+        elif type(c).__name__ == "PathCollection":
+            d["points"].append([c.get_label(), num(c.get_offsets())])
         elif "Poly" in type(c).__name__:
             d["fills"].append([c.get_label(), [num(p.vertices) for p in c.get_paths()]])
     for k in ax.containers:
@@ -58,6 +61,9 @@ for case in json.load(sys.stdin):
     if leg is not None:
         for t, h in zip(leg.get_texts(), leg.legend_handles):
             d["legend"].append([t.get_text(), hexes(h.get_color() if hasattr(h, "get_color") else h.get_facecolor())])
+    for k in ax.containers:
+        if type(k).__name__ == "ErrorbarContainer":
+            d["errors"].append([k.get_label(), [num(s) for col in k.lines[2] for s in col.get_segments()]])
     for n in "xy":
         axis = getattr(ax, n + "axis")
         d[n + "ticks"] = [[float(p), t.get_text()] for p, t in zip(axis.get_ticklocs(), axis.get_ticklabels())]
@@ -76,14 +82,106 @@ def table(kind, seed):
     def value(lo=1.0, hi=9.0):
         return round(r.uniform(lo, hi) * unit, 9)
 
+    how = ("mean_sd", "mean_sem", "mean_ci95", "median_iqr")[seed % 4]
+    if kind == "dots":
+        rows = [
+            [c, g, value()]
+            for c in ("wt", "ko", "resc")
+            for g in ("ctrl", "drug")
+            for _ in range(r.randint(3, 9))
+        ]
+        rows += [["ko", "ctrl", ""], ["resc", "drug", ""]]
+        r.shuffle(rows)
+        layers = [("hline_summary", how), ("errorbar", how, "overlay")]
+        layers.append((("jitter", "points")[seed % 2], "none", "overlay"))
+        return (
+            ["arm", "dose", "v"],
+            rows,
+            mk("t.csv", "comparison", layers, ["v"], x="arm", group="dose"),
+        )
+    if kind == "given":
+        rows = [
+            [c, value(), "" if c == "ko" else round(r.uniform(0.1, 0.9) * unit, 9)]
+            for c in ("wt", "ko", "resc", "oe")
+        ]
+        r.shuffle(rows)
+        rec = mk(
+            "t.csv", "comparison", [("points", "none")], ["v"], x="arm", err="sd", err_kind="sd"
+        )
+        return ["arm", "v", "sd"], rows, rec
+    if kind == "spread":
+        rows = [
+            [t, g, "" if r.random() < 0.1 else value()]
+            for t in sorted(r.sample(range(30), 5))
+            for g in ("alpha", "beta")
+            for _ in range(5)
+        ]
+        r.shuffle(rows)
+        layers = [("line", how), ("errorbar", how, "overlay"), ("points", "none", "overlay")]
+        return ["t", "arm", "v"], rows, mk("t.csv", "trend", layers, ["v"], x="t", group="arm")
+    if kind in ("cdf", "density"):
+        rows = [[g, value()] for g in ("ctrl", "low", "high") for _ in range(r.randint(8, 25))]
+        rows += [["low", ""], ["ctrl", rows[0][1]]]  # 空读数；两个一样的读数
+        r.shuffle(rows)
+        rec = mk(
+            "t.csv",
+            "distribution",
+            ["ecdf" if kind == "cdf" else "density"],
+            ["v"],
+            group="dose",
+        )
+        return ["dose", "v"], rows, rec
+    if kind == "fit":
+        rows = [[value(), g, value()] for g in ("ctrl", "drug") for _ in range(r.randint(6, 12))]
+        rows += [["", "ctrl", value(90, 99)], [value(90, 99), "drug", ""]]  # 缺一个坐标的不能算
+        r.shuffle(rows)
+        scale = ("linear", "log_xy", "log_x", "log_y")[seed % 4]
+        layers = ["points", ("fit_line", "none", "overlay")]
+        rec = mk("t.csv", "relationship", layers, ["v"], x="dose", group="arm", scale=scale)
+        return ["dose", "arm", "v"], rows, rec
+    if kind == "paired":
+        rows = [[f"m{i}", p, value()] for i in range(r.randint(5, 9)) for p in ("pre", "post")]
+        rows[r.randrange(1, len(rows))][2] = ""
+        rows += [["m90", "post", value()]]  # 只测过一次
+        first = rows.pop(0)
+        r.shuffle(rows)
+        layers = [
+            "paired_lines",
+            ("points", "none", "overlay"),
+            ("hline_summary", "mean_sd", "overlay"),
+        ]
+        rec = mk("t.csv", "paired", layers, ["v"], x="phase", unit="mouse", paired=True)
+        return ["mouse", "phase", "v"], [first, *rows], rec
+    if kind == "forest":
+        rows = [[f"gene{i}", *sorted(value() for _ in range(3))] for i in range(r.randint(3, 8))]
+        rows = [[n, mid, lo, hi] for n, lo, mid, hi in rows]
+        r.shuffle(rows)
+        rec = mk("t.csv", "interval", ["errorbar", "points"], ["est", "lo", "hi"], x="gene")
+        return ["gene", "est", "lo", "hi"], rows, rec
+    if kind == "peaks":
+        rows = []
+        for i in range(41):
+            bg = (50 + i) * unit
+            peaks = [h * unit * math.exp(-(((i - c) / 4) ** 2)) for h, c in ((400, 14), (150, 27))]
+            off = bg if seed % 2 else 0  # 峰列里含不含背景
+            rows.append(
+                [i, bg + sum(peaks) + value(), bg, bg + sum(peaks), *(v + off for v in peaks)]
+            )
+        ys = ["Raw", "Background", "Envelope", "C-C", "C-O"]
+        layers = [("line", "none"), ("points", "none", "overlay")]
+        rec = dataclasses.replace(
+            mk("t.csv", "trend", layers, ys, x="eV"),
+            peak_fit="absolute" if seed % 2 else "relative",
+        )
+        return ["eV", *ys], rows, rec
     if kind == "units":
         cols = ["volt_mV", "mass_mg", "gap_nm", "load_kPa"]
         r.shuffle(cols)
         rows = [[t, *(value() for _ in cols)] for t in range(r.randint(5, 9))]
         return ["t", *cols], rows, mk("t.csv", "trend", [("line", "none")], cols, x="t")
-    if kind in ("lines", "band"):
+    if kind in ("lines", "band", "step"):
         xs = sorted(r.sample(range(0, 40), r.randint(5, 9)))
-        reps = 1 if kind == "lines" else 4
+        reps = 4 if kind == "band" else 1
         rows = []
         for g in ("alpha", "beta"):
             blank = set(r.sample(xs, r.randint(0, 2)))
@@ -96,8 +194,8 @@ def table(kind, seed):
                     rows.append([x, g, "" if lost else value()])
         r.shuffle(rows)
         layers = (
-            [("line", "none")]
-            if kind == "lines"
+            [({"lines": "line"}.get(kind, kind), "none")]
+            if kind != "band"
             else [("line", "mean_sd"), ("band", "mean_sd", "overlay")]
         )
         return ["t", "arm", "v"], rows, mk("t.csv", "trend", layers, ["v"], x="t", group="arm")
@@ -232,7 +330,7 @@ each = pytest.mark.parametrize("seed", SEEDS)
 
 
 @needs_worker
-@pytest.mark.parametrize("kind", ["lines", "band"])
+@pytest.mark.parametrize("kind", ["lines", "band", "step"])
 @each
 def test_lines_break_at_empty_readings_and_keep_every_other_one(drawn, kind, seed):
     path, d = drawn[f"{kind}-{seed}"]
@@ -549,7 +647,259 @@ def test_a_field_cell_covers_one_measured_position_and_no_empty_one(drawn, seed)
         assert text != "" and close(v, float(text))
 
 
+# --------------------------------------------------------------------------- 点、误差棒、分布、拟合、配对、分峰
+def grouped(path, *keys, value="v"):
+    out = {}
+    for row in raw(path):
+        if row[value] and all(row[k] for k in keys):
+            out.setdefault(tuple(row[k] for k in keys), []).append(float(row[value]))
+    return out
+
+
+def near(a, b, rel=1e-9):
+    a, b = sorted(a), sorted(b)
+    return len(a) == len(b) and all(
+        math.isclose(x, y, rel_tol=rel, abs_tol=1e-12) for x, y in zip(a, b)
+    )
+
+
+def t95(df):
+    """双侧 95% 的 t 临界值：对密度做辛普森积分，再二分，不查表。"""
+    c = math.exp(math.lgamma((df + 1) / 2) - math.lgamma(df / 2)) / math.sqrt(df * math.pi)
+
+    def half(t, n=2000):
+        f = [c * (1 + (t * i / n) ** 2 / df) ** (-(df + 1) / 2) for i in range(n + 1)]
+        return t / n / 3 * (f[0] + f[-1] + 4 * sum(f[1:-1:2]) + 2 * sum(f[2:-1:2]))
+
+    lo, hi = 0.0, 20.0
+    for _ in range(40):
+        mid = (lo + hi) / 2
+        lo, hi = (mid, hi) if half(mid) < 0.475 else (lo, mid)
+    return lo
+
+
+def spread_of(vals, how):
+    """`(中心, 下端, 上端)`；只有一个读数时没有误差。"""
+    if how == "median_iqr":
+        if len(vals) == 1:
+            return vals[0], vals[0], vals[0]
+        q1, med, q3 = statistics.quantiles(vals, n=4, method="inclusive")
+        return med, q1, q3
+    m = statistics.fmean(vals)
+    if len(vals) < 2:
+        return m, None, None
+    half = statistics.stdev(vals)
+    if how != "mean_sd":
+        half /= math.sqrt(len(vals))
+    if how == "mean_ci95":
+        half *= t95(len(vals) - 1)
+    return m, m - half, m + half
+
+
+def how_of(seed):
+    return ("mean_sd", "mean_sem", "mean_ci95", "median_iqr")[seed % 4]
+
+
+#: 产品的 t 临界值写到四位小数
+T_ROUNDING = 1e-4
+
+
+@needs_worker
+@each
+def test_dots_means_and_error_bars_belong_to_their_own_cell(drawn, seed):
+    path, d = drawn[f"dots-{seed}"]
+    want = grouped(path, "arm", "dose")
+    ticks = [(p, t.splitlines()[0]) for p, t in d["xticks"] if t]
+    assert len(ticks) == 3
+    middles = {}
+    for dose in ("ctrl", "drug"):
+        dots, bars = of_arm(d["points"], dose), of_arm(d["errors"], dose)
+        means = runs(of_arm(d["lines"], dose))
+        assert len(means) == len(bars) == 3
+        for at, arm in ticks:
+            vals = want.pop((arm, dose))
+            mine = [(x, y) for x, y in dots if abs(x - at) < 0.5]
+            assert near([y for _, y in mine], vals), (arm, dose)
+            mid, low, high = spread_of(vals, how_of(seed))
+            ((left, a), (right, b)) = next(m for m in means if abs(m[0][0] - at) < 0.5)
+            assert a == b and close(a, mid) and left < right
+            middles.setdefault(arm, []).append((left, right))
+            ((x0, y0), (x1, y1)) = next(b for b in bars if abs(b[0][0] - at) < 0.5)
+            assert x0 == x1 and close(x0, (left + right) / 2)
+            assert near([y0, y1], [low, high], rel=(high - low) / abs(low) * T_ROUNDING + 1e-9)
+            assert left - 0.1 < min(x for x, _ in mine) <= max(x for x, _ in mine) < right + 0.1
+    assert not want
+    for (_, right), (left, _) in map(sorted, middles.values()):
+        assert right < left  # 两组并排，不叠
+
+
+@needs_worker
+@each
+def test_a_given_error_column_stays_with_its_own_row(drawn, seed):
+    path, d = drawn[f"given-{seed}"]
+    ((_, dots),), ((_, bars),) = d["points"], d["errors"]
+    rows = {row["arm"]: row for row in raw(path)}
+    assert len(dots) == len(rows) and len(bars) == len(rows) - 1
+    for x, y in dots:
+        row = rows[named_tick(d["xticks"], x - 0.5, x + 0.5)]
+        assert close(y, float(row["v"]))
+        mine = [b for b in bars if b[0][0] == x]
+        if not row["sd"]:
+            assert not mine  # 没给误差的不能画一条零长的线冒充
+            continue
+        (((_, y0), (_, y1)),) = mine
+        assert near([y0, y1], [y - float(row["sd"]), y + float(row["sd"])])
+
+
+@needs_worker
+@each
+def test_trend_error_bars_and_dots_sit_at_their_own_position(drawn, seed):
+    path, d = drawn[f"spread-{seed}"]
+    want = grouped(path, "arm", "t")
+    for arm in ("alpha", "beta"):
+        cells = {float(t): vs for (a, t), vs in want.items() if a == arm}
+        dots = [p for label, pts in d["points"] if arm in label.split(" | ") for p in pts]
+        assert near([y for _, y in dots], [v for vs in cells.values() for v in vs])
+        bars = {b[0][0]: b for b in of_arm(d["errors"], arm)}
+        for x, vals in cells.items():
+            assert near([y for a, y in dots if a == x], vals)
+            _, low, high = spread_of(vals, how_of(seed))
+            if low is None:
+                assert x not in bars
+            elif low != high:
+                ends = [y for _, y in bars.pop(x)]
+                assert near(ends, [low, high], rel=(high - low) / abs(low) * T_ROUNDING + 1e-9)
+        assert not [x for x in bars if len(cells.get(x, ())) != 1]
+
+
+@needs_worker
+@each
+def test_steps_hold_each_reading_until_the_next_position(drawn, seed):
+    _, d = drawn[f"step-{seed}"]
+    assert set(d["steps"]) == {"steps-post"}
+
+
+@needs_worker
+@each
+def test_a_cumulative_curve_rises_by_one_share_at_every_reading(drawn, seed):
+    path, d = drawn[f"cdf-{seed}"]
+    want = grouped(path, "dose")
+    assert len(d["lines"]) == len(want) and set(d["steps"]) == {"steps-post"}
+    for (dose,), vals in want.items():
+        pts = of_arm(d["lines"], dose)
+        assert pts[0][1] == 0 and pts[-1][1] == 1
+        for v in vals:
+            top = max(y for x, y in pts if x <= v)
+            assert close(top, sum(w <= v for w in vals) / len(vals))
+        assert set(x for x, _ in pts) == set(vals)
+
+
+@needs_worker
+@each
+def test_a_density_curve_is_the_density_of_its_own_readings(drawn, seed):
+    path, d = drawn[f"density-{seed}"]
+    want = grouped(path, "dose")
+    assert len(d["lines"]) == len(want)
+    for (dose,), vals in want.items():
+        kernel = statistics.NormalDist(0, statistics.stdev(vals) * len(vals) ** -0.2)
+        pts = of_arm(d["lines"], dose)
+        assert pts[0][0] < min(vals) and pts[-1][0] > max(vals)
+        for x, y in pts:
+            assert math.isclose(y, statistics.fmean(kernel.pdf(x - v) for v in vals), rel_tol=1e-7)
+        area = sum((b[0] - a[0]) * (a[1] + b[1]) / 2 for a, b in zip(pts, pts[1:]))
+        assert area == pytest.approx(1, abs=0.01)
+
+
+@needs_worker
+@each
+def test_a_fit_uses_only_complete_pairs_of_its_own_group(drawn, seed):
+    path, d = drawn[f"fit-{seed}"]
+    logs = (seed % 4 in (1, 2), seed % 4 in (1, 3))
+    see = lambda v, log: math.log10(v) if log else v  # noqa: E731
+    for arm in ("ctrl", "drug"):
+        pairs = [
+            (float(row["dose"]), float(row["v"]))
+            for row in raw(path)
+            if row["arm"] == arm and row["dose"] and row["v"]
+        ]
+        dots = [tuple(p) for p in of_arm(d["points"], arm)]
+        assert len(dots) == len(pairs)
+        assert all(close(a, b) for p, q in zip(sorted(dots), sorted(pairs)) for a, b in zip(p, q))
+        xs, ys = ([see(p[i], logs[i]) for p in pairs] for i in (0, 1))
+        slope, cut = statistics.linear_regression(xs, ys)
+        line = of_arm(d["lines"], arm)
+        assert close(line[0][0], min(p[0] for p in pairs))
+        assert close(line[-1][0], max(p[0] for p in pairs))
+        for x, y in line:
+            fitted = cut + slope * see(x, logs[0])
+            assert math.isclose(see(y, logs[1]), fitted, rel_tol=1e-6, abs_tol=1e-9)
+
+
+@needs_worker
+@each
+def test_pairs_join_the_two_readings_of_one_subject(drawn, seed):
+    path, d = drawn[f"paired-{seed}"]
+    by_mouse = {}
+    for row in raw(path):
+        if row["v"]:
+            by_mouse.setdefault(row["mouse"], {})[row["phase"]] = float(row["v"])
+    at = {t.splitlines()[0]: p for p, t in d["xticks"] if t}
+    assert set(at) == {"pre", "post"}
+    both = {m: v for m, v in by_mouse.items() if len(v) == 2}
+    assert len(both) < len(by_mouse)
+    joined = {label.split(" | ")[1]: pts for label, pts in d["lines"] if " | " in label}
+    assert set(joined) == set(both)
+    for mouse, pts in joined.items():
+        got = {x: y for x, y in pts}
+        assert set(got) == set(at.values())
+        assert all(close(got[at[p]], v) for p, v in both[mouse].items()), mouse
+    dots = [p for _, pts in d["points"] for p in pts]
+    (means,) = [runs(pts) for label, pts in d["lines"] if " | " not in label]
+    for phase, x in at.items():
+        vals = [v[phase] for v in by_mouse.values() if phase in v]
+        assert near([y for a, y in dots if a == x], vals)
+        ((_, a), (_, b)) = next(m for m in means if m[0][0] < x < m[1][0])
+        assert a == b and close(a, statistics.fmean(vals))
+
+
+@needs_worker
+@each
+def test_each_interval_sits_on_the_row_of_its_own_name(drawn, seed):
+    path, d = drawn[f"forest-{seed}"]
+    rows = {row["gene"]: row for row in raw(path)}
+    ((_, dots),) = d["points"]
+    spans = [s for _, pts in d["lines"] for s in runs(pts) if len(s) == 2 and s[0][1] == s[1][1]]
+    for x, y in dots:
+        row = rows.pop(named_tick(d["yticks"], y - 0.5, y + 0.5))
+        assert close(x, float(row["est"]))
+        (span,) = [s for s in spans if s[0][1] == y]
+        assert close(span[0][0], float(row["lo"])) and close(span[1][0], float(row["hi"]))
+    assert not rows
+
+
+@needs_worker
+@each
+def test_peaks_stand_on_the_background(drawn, seed):
+    path, d = drawn[f"peaks-{seed}"]
+    rows = raw(path)
+    lift = {"C-C": 1, "C-O": 1} if seed % 2 == 0 else {}  # 峰列不含背景时要抬到背景上
+    want = lambda col: [float(r[col]) + lift.get(col, 0) * float(r["Background"]) for r in rows]  # noqa: E731
+    for col in ("Background", "Envelope", "C-C", "C-O"):
+        pts = of_arm(d["lines"], col)
+        assert [x for x, _ in pts] == [float(r["eV"]) for r in rows]
+        assert all(close(y, w) for (_, y), w in zip(pts, want(col))), col
+    assert near([y for _, y in of_arm(d["points"], "Raw")], want("Raw"))
+    assert len(d["fills"]) == 2
+    floor = dict(zip([float(r["eV"]) for r in rows], want("Background")))
+    for col in ("C-C", "C-O"):
+        top = dict(zip(floor, want(col)))
+        for ring in of_arm(d["fills"], col):
+            assert {x for x, _ in ring} == set(floor)
+            for x, y in ring:
+                assert close(y, floor[x]) or close(y, top[x])
+
+
 def test_the_tables_really_have_gaps():
     """随机表里真的有空读数，否则上面的断言是空的。"""
-    for kind in ("lines", "band", "heatmap", "field"):
+    for kind in ("lines", "step", "band", "spread", "fit", "heatmap", "field"):
         assert any("" in row for seed in SEEDS for row in table(kind, seed)[1]), kind
