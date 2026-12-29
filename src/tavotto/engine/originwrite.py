@@ -407,6 +407,30 @@ def _text_layout(record):
     return style, style_end, text_size, begin
 
 
+def _whole_points(text, packet, size, style_bytes):
+    """Split a half point off a new text size, the way the record stores it.
+
+    Returns the size left for the whole-point field and the style bytes to
+    write. A size with another fraction stays whole in the text (a percentage)
+    and must clear the flag, or the half point would be added on top of it.
+    """
+    byte, mask = origintext.HALF_POINT_BYTE, origintext.HALF_POINT_MASK
+    style = sparse(packet, 0, byte + 1, minimum=0)
+    flags = style[byte] if len(style) > byte else 0
+    half = type(size) in (int, float) and size % 1 == 0.5 and size > 1
+    if half:
+        try:
+            origintext.parse(text.decode())
+        except (OriginFormatError, UnicodeDecodeError):
+            half = False  # Unread runs scale the nominal size; keep it in one place.
+    if half:
+        size = int(size)
+    if bool(flags & mask) != half:
+        flags = flags | mask if half else flags & ~mask
+        style_bytes = {**(style_bytes or {}), byte: bytes([flags])}
+    return size, style_bytes
+
+
 def _rewrite_text(
     record,
     replacements,
@@ -472,6 +496,10 @@ def _rewrite_text(
     angle = _encode("angle", rotation, None) if rotation is not None else None
     if formats:
         base = struct.unpack_from("<h", sparse(packet, 0, 6), 4)[0]
+        if "fontsize" in formats:
+            formats["fontsize"], legend_style = _whole_points(
+                text, packet, formats["fontsize"], legend_style
+            )
         text, size = origintext.edited(text, base, formats)
         if size != base:
             new_size = size

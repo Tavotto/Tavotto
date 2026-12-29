@@ -149,6 +149,8 @@ class ReadOptions(_Standalone):
     native_device_faces: bool = True
     native_title_share: bool = True
     native_title_full_steps: bool = True
+    # Older reads dropped the half of a half point text size.
+    native_half_point_text: bool = True
     native_row_positions: bool = True
     saved_column_pens: dict[str, tuple[bool, bool]] | None = None
     native_title_spacing: bool = True
@@ -304,6 +306,28 @@ def whole_step_titles(moved, whole):
     """Whether every such title sits where the reading by the counts alone puts it."""
     offsets = _title_offsets(whole)
     return bool(moved) and all(offsets.get(k) == v for k, v in moved.items())
+
+
+def _text_sizes(model, patches):
+    sizes = {t["id"]: t["fontsize"] for t in model.get("texts", ()) if "fontsize" in t}
+    sizes.update((p["gid"], p["value"]) for p in patches if p["prop"] == "fontsize")
+    return sizes
+
+
+def resized_texts(model, patches, today_model, today_patches):
+    """Text sizes that two readings give differently, keyed to the first one's value."""
+    old, new = _text_sizes(model, patches), _text_sizes(today_model, today_patches)
+    return {k: old[k] for k in old.keys() & new.keys() if old[k] != new[k]}
+
+
+def whole_point_texts(halved, model, patches):
+    """Whether the archive holds the whole size of every text that has a half point.
+
+    ``halved`` maps those texts to their size without it. Other sizes may differ
+    from today's reading for unrelated reasons and say nothing about this.
+    """
+    sizes = _text_sizes(model, patches)
+    return bool(halved) and all(sizes.get(k) == v for k, v in halved.items())
 
 
 def annotation_options(model):

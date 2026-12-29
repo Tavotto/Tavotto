@@ -27,6 +27,8 @@ def _archived(client, monkeypatch, name):
     read = originsave.origin_render
 
     def as_then(host, raw, engine, page, **options):
+        # 那一版丢掉半磅字号，画面与字号都是整数磅。
+        options["native_half_point_text"] = False
         source, chart, now, omissions, _, _ = read(host, raw, engine, page, **options)
         model = {
             **old["chart"]["model"],

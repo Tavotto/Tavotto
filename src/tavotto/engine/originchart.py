@@ -185,6 +185,15 @@ def _title_style(raw, record):
     return opju.sparse(memoryview(raw)[start : start + size], 0, 103, minimum=6)
 
 
+def _half_point(raw, record):
+    try:
+        style = _title_style(raw, record)
+    except OriginFormatError:
+        return False
+    byte = origintext.HALF_POINT_BYTE
+    return len(style) > byte and bool(style[byte] & origintext.HALF_POINT_MASK)
+
+
 def _key_margins(raw, record):
     return _title_style(raw, record)[86:94] == _KEY_MARGINS
 
@@ -458,6 +467,7 @@ def _texts(
     retain_right_title=False,
     sector_labels=False,
     prefixes=opju.framed_prefixes,
+    half_points=True,
 ):
     result = {}
     for hdr, header_start, length in prefixes(b, start, end, 105):
@@ -579,10 +589,15 @@ def _texts(
                 font_families[name] = family
             elif diagnostics is not None and not hdr[40] & 16:
                 diagnostics.append("text_appearance")
+        size = struct.unpack_from("<h", font, 4)[0]
+        # The record stores whole points; a flag in the style blob adds the half.
+        # The legend reads the same flag together with its own layout rules.
+        if half_points and name != "Legend" and size > 0 and _half_point(b, locations[name][0]):
+            size += 0.5
         result[name] = (
             text,
             struct.unpack_from("<4h", hdr, 3),
-            struct.unpack_from("<h", font, 4)[0],
+            size,
             hdr[41],
             color,
         )
@@ -1802,7 +1817,14 @@ def _read_layer(
     frame_rect = rect(layer_box)
     prefixes = opju.layer_prefixes(raw, start, stop)
     headers = partial(prefixes, raw, start, stop)
-    read_texts = partial(_texts, raw, start, stop, prefixes=prefixes)
+    read_texts = partial(
+        _texts,
+        raw,
+        start,
+        stop,
+        prefixes=prefixes,
+        half_points=reader.native_half_point_text,
+    )
     read_drawings = partial(
         originpolygon.read,
         raw,
@@ -7943,7 +7965,7 @@ def _read_layer(
                 spacing[prop] = opju.optional_color(brush, at)
                 remember("axes_0.legend", prop, payload, at, "legend_paint")
             half_points = text_sample or connected_keys
-            if half_points and brush[origintext.HALF_POINT_BYTE] & origintext.HALF_POINT_MASK:
+            if half_points and _half_point(raw, payload):
                 size += 0.5
             layer_scale = axis_scale if text_sample and (line_symbol or scaled_xy) else 1
             if boxed_keys and column_keys:
