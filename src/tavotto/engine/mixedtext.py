@@ -364,7 +364,9 @@ _SYMBOLS = dict(
     )
 )
 _SYMBOL = re.compile(r"\\([A-Za-z]+)")
-_SCRIPT = re.compile(r"([\^_])\{(?:([0-9+\-.,]+)|\\(mathrm|mathit|mathbf)\{((?:%s)*)\})\}" % _CHARS)
+_SCRIPT = re.compile(
+    r"([\^_])\{(?:([0-9+\-.,]+)|\\(mathrm|mathit|mathbf)\{((?:%s)*)\}|\\(circ))\}" % _CHARS
+)
 
 
 def _spaced(text: str, face: dict | None = None) -> list:
@@ -423,7 +425,8 @@ def math_runs(text: str, scale: float, shift: float) -> list | None:
                     previous = ""
                 elif m := _SCRIPT.match(body, i):
                     face = _FACES[m[3]] if m[3] else {}
-                    run = {"text": m[2] or m[4], **face, "scale": scale}
+                    char = _SYMBOLS[m[5]] if m[5] else m[2] or m[4]
+                    run = {"text": char, **face, "scale": scale}
                     run["rise"] = shift if m[1] == "^" else -shift
                     if previous and previous != m[1]:
                         run["over"] = True
