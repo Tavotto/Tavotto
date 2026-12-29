@@ -16,9 +16,10 @@
 `tests/test_ai_data_template.py` 用真 safe worker 对拍：manifest 的数据指纹与这里算的期望逐字节相等。
 
 **哪些层能核**（`engine/manifest.py::data_fingerprint` 的覆盖面 × `figureverify.data_matches_expected` 按 label 匹配）：
-manifest 给指纹的是 Line2D（`xy`）、Collection（`offsets` / `paths`）、柱组（`bars` = 底 + 高）、误差棒（`points` / `bars`），
+manifest 给指纹的是 Line2D（`xy`）、Collection（`offsets` / `paths`）、柱组（`bars` = 底 + 高；位置与宽另在 `bar_spans`）、误差棒（`points` / `bars`），
 散点、线和柱组按 label 唯一匹配。模板画出的误差棒虽没有可编辑的 label，容器仍保存了初始 label 的身份摘要（ADR 0083）。
-将它与坐标区一起核对，逐条比两个端点；band、box、violin 仍不核（见 fingerprint_coverage），不折算成 verified。
+将它与坐标区一起核对，逐条比两个端点。误差带与分峰的填充用同样的办法找到，逐个顶点核对。
+box 与 violin 也核（`_box_entry`、`_fill_entry`）；通用脚手架里的仍不核，不折算成 verified。
 同一图元以不同 role 叠两层时 label 写成 `图元@role`（`_layer_tags`），保证整张图里每个可核层的 label 唯一。
 """
 
@@ -4843,7 +4844,7 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
         L += [
             "                if yi >= 3:",
             "                    bx, bv = trend_pool(d, p, g, YS[1])",
-            "                    ax.fill_between(bx, bv, pool[1], color=color, alpha=0.25, linewidth=0, zorder=0, label='_peak')",
+            "                    ax.fill_between(bx, bv, pool[1], color=color, alpha=0.25, linewidth=0, zorder=0, label=make_label('peak', g, p, y))",
         ]
     if recipe.convention == "binned_errors":
         mid = lw[min(1, len(lw) - 1)]
@@ -6196,8 +6197,8 @@ class Coverage:
 
 _UNCHECKED = {
     "errorbar": "errorbar_has_no_label",  # 脚手架不承诺模板的容器身份，仍不可核
-    "band": "fill_has_no_label",  # fill_between 的 PolyCollection 同上
-    "box": "matplotlib_derived",  # 箱线由 matplotlib 的 bxp 拼成多条无 label 的线
+    "band": "fill_has_no_label",  # 同上；趋势图模板的误差带按容器身份核（`_fill_entry`）
+    "box": "matplotlib_derived",  # 同上；模板的箱线整批核（`_box_entry`），小提琴按填充核
     "violin": "fill_has_no_label",
 }
 #: 公开别名：图表桥接层按图元查不可核原因；行为与 `_UNCHECKED` 完全相同。
@@ -6229,6 +6230,15 @@ def fingerprint_coverage(
         if m == "errorbar" and recipe.family != "interval":
             out.append(errors(i, tag))
             continue
+        if (m == "band" and recipe.family == "trend") or (
+            m in ("box", "violin") and recipe.family in ("comparison", "distribution")
+        ):
+            kind = "box_axes" if m == "box" else "fill_axes"
+            drawn = expected is None or any(
+                kind in e and e["label"].partition(" | ")[0] == tag for e in expected
+            )
+            out.append(LayerCoverage(i, m, drawn, "" if drawn else f"{m}_not_drawn"))
+            continue
         if (
             m in _UNCHECKED and recipe.family != "interval"
         ):  # 森林图的区间线是带 label 的折线，核得了
@@ -6257,6 +6267,19 @@ def _interleave(xs, ys) -> list[float]:
     return [v for pair in zip(xs, ys) for v in pair]
 
 
+def _bar_entry(label, bottoms, heights, positions, width, *, edge=False) -> dict:
+    """一次 `ax.bar`：底和高，加上每根柱的左边与宽（`spans`）。`edge` = 位置就是左边（直方图）。
+
+    matplotlib 把宽换算成「第一根的位置 + 宽 − 第一根的位置」，末位会变，照它的浮点算法。"""
+    w = (positions[0] + width) - positions[0]
+    lefts = [x if edge else x - w / 2 for x in positions]
+    n = len(heights)
+    return {
+        **_entry(label, "bars", _interleave(bottoms, heights), (n, 2)),
+        "spans": adf.digest(_interleave(lefts, [w] * n), (n, 2)),
+    }
+
+
 def _errorbar_entry(
     label, axes, positions, centers, lower, upper, *, horizontal=False, xerr=None
 ) -> dict:
@@ -6273,6 +6296,50 @@ def _errorbar_entry(
         a, b = y - low, y + high
         flat.extend((a, x, b, x) if horizontal else (x, a, x, b))
     return {**_entry(label, "bars", flat, (len(flat) // 2, 2)), "errorbar_axes": axes}
+
+
+def _box_entry(label, axes, positions, stats, width) -> dict:
+    """一次 `ax.bxp` 画出来的全部线：箱体、两根须、两个帽、中位线，有离群点时再加一条。
+
+    这些线没有名字（起了名字会多出图例项），所以整批列出，由验证器在同一坐标区的无名线里逐条找。坐标照 matplotlib 的浮点算法。
+    每根须都列，没有长度的也列：画面上看不看得见由清单按真实像素判断（`unseen_lines`），这里不猜。"""
+    lines = []
+    for x, s in zip(positions, stats, strict=True):
+        left, right = x - width * 0.5, x + width * 0.5
+        cap = [x - 0.5 * width * 0.5, x + 0.5 * width * 0.5]
+        q1, q3, low, high = s["q1"], s["q3"], s["whislo"], s["whishi"]
+        lines += [
+            ([left, right, right, left, left], [q1, q1, q3, q3, q1]),
+            ([x, x], [q1, low]),
+            ([x, x], [q3, high]),
+            (cap, [low, low]),
+            (cap, [high, high]),
+            ([left, right], [s["med"], s["med"]]),
+        ]
+        if s["fliers"]:
+            lines.append(([x] * len(s["fliers"]), s["fliers"]))
+    digests = [adf.digest(_interleave(xs, ys), (len(xs), 2)) for xs, ys in lines]
+    return {"label": label, "part": "xy", "box_axes": axes, "digests": digests}
+
+
+def _fill_entry(label, axes, xs, lower, upper, *, sideways=False) -> dict:
+    """`fill_between(xs, lower, upper)` 填出来的多边形，逐个顶点；`sideways` 是 `fill_betweenx`（小提琴），坐标对调。
+
+    三个数有一个缺就断开成两块；每一块从下边界的头走到尾，再沿上边界走回来，头尾各多记一次上边界的端点
+    （matplotlib 的顶点次序），最后补上第一个顶点闭合。"""
+    pts = []
+    run = []
+    for x, a, b in [*zip(xs, lower, upper), (math.nan,) * 3]:
+        if x == x and a == a and b == b:
+            run.append((x, a, b))
+        elif run:
+            first, last = run[0], run[-1]
+            ring = [(first[0], first[2]), *((x, a) for x, a, _b in run)]
+            ring += [(last[0], last[2]), *((x, b) for x, _a, b in reversed(run))]
+            pts += [*ring, ring[0]]
+            run = []
+    flat = [v for pt in pts for v in (reversed(pt) if sideways else pt)]
+    return {**_entry(label, "paths", flat, (len(pts), 2)), "fill_axes": axes}
 
 
 # --------------------------------------------------------------------------- 大表：缩减的参数、对账与判据（父进程）
@@ -6577,13 +6644,9 @@ def _expected_composition(values, recipe) -> list[dict]:
     tag = _layer_tags(recipe)[0]
     out = []
     for part in ys:
-        _xs, bottoms, heights, _w = bars[part]
+        xs, bottoms, heights, width = bars[part]
         if heights:
-            out.append(
-                _entry(
-                    make_label(tag, part), "bars", _interleave(bottoms, heights), (len(heights), 2)
-                )
-            )
+            out.append(_bar_entry(make_label(tag, part), bottoms, heights, xs, width))
     return out
 
 
@@ -6672,17 +6735,21 @@ def _expected_comparison(values, recipe) -> list[dict]:
                     pos, centers, lower, upper = comparison_errors(cells, gi, ng, s)
                     if pos:
                         out.append(_errorbar_entry(lab, pi, pos, centers, lower, upper))
+                elif m == "box":
+                    pos, stats = comparison_boxes(cells, gi, ng)
+                    if stats:
+                        out.append(_box_entry(lab, pi, pos, stats, (0.8 / ng) * 0.6))
+                elif m == "violin":
+                    half = (0.8 / ng) * 0.45
+                    for ci, x, grid, dens in comparison_violins(cells, gi, ng):
+                        left, right = [x - half * v for v in dens], [x + half * v for v in dens]
+                        name = make_label(tag, g, p, d["cats"][ci])
+                        out.append(_fill_entry(name, pi, grid, left, right, sideways=True))
                 elif m == "bar":
-                    _, heights = comparison_bars(cells, gi, ng, s)
+                    pos, heights = comparison_bars(cells, gi, ng, s)
                     if heights:
-                        out.append(
-                            _entry(
-                                lab,
-                                "bars",
-                                _interleave([0.0] * len(heights), heights),
-                                (len(heights), 2),
-                            )
-                        )
+                        floor = [0.0] * len(heights)
+                        out.append(_bar_entry(lab, floor, heights, pos, (0.8 / ng) * 0.85))
             if recipe.err is not None:
                 if recipe.convention == "qualified_errors":
                     pos, centers, (lower, upper) = qualified_error_geometry(
@@ -6792,17 +6859,10 @@ def _expected_distribution_x(values, recipe) -> list[dict]:
                 lab = make_label(tag, g, p)
                 if m == "hist":
                     counts = hist_counts(vals, edges)
-                    heights = hist_heights(
-                        counts, len(vals), edges[1] - edges[0], "density" in marks
-                    )
-                    out.append(
-                        _entry(
-                            lab,
-                            "bars",
-                            _interleave([0.0] * len(heights), heights),
-                            (len(heights), 2),
-                        )
-                    )
+                    width = edges[1] - edges[0]
+                    heights = hist_heights(counts, len(vals), width, "density" in marks)
+                    floor = [0.0] * len(heights)
+                    out.append(_bar_entry(lab, floor, heights, edges[:-1], width, edge=True))
                 elif m == "density":
                     grid, dens = density_curve(vals)
                     out.append(_entry(lab, "xy", _interleave(grid, dens), (len(grid), 2)))
@@ -6833,6 +6893,18 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
     draw = _series_draw(recipe, values)
     tags = _layer_tags(recipe)
     out = []
+
+    def fill(label, axes, xs, lower, upper):
+        spots = {
+            (x, y)
+            for x, *ys in zip(xs, lower, upper)
+            if ys[0] == ys[0] and ys[1] == ys[1]
+            for y in ys
+        }
+        # 只剩一个位置、上下界又相同时没有面积：画面上没有它，清单也不登记
+        if len(spots) > 1:
+            out.append(_fill_entry(label, axes, xs, lower, upper))
+
     for pi, p in enumerate(d["panels"]):
         for g in d["groups"]:
             for yi, y in enumerate(recipe.y):
@@ -6890,6 +6962,11 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
                                         y,
                                     )
                                 )
+                    elif m == "band":
+                        cx, _cc, lo, hi = trend_centers(means, s)
+                        band = band_xy(cx, lo, hi)
+                        if band:
+                            fill(lab, axes, *band)
                     elif m == "errorbar":
                         ex, ec, elow, ehigh = error_xy(*trend_centers(means, s))
                         if ex:
@@ -6898,6 +6975,9 @@ def _expected_trend(values, recipe, fits: list | None = None) -> list[dict]:
                         seg = hline_segment(means, s)
                         if seg:
                             out.append(_entry(lab, "xy", _interleave(*seg), (len(seg[0]), 2)))
+                if recipe.peak_fit in ("relative", "absolute") and yi >= 3:
+                    bx, bv = trend_pool(d, p, g, recipe.y[1])
+                    fill(make_label("peak", g, p, y), axes, bx, bv, pool[1])
                 if recipe.convention == "binned_errors":
                     ex, ey, dx, dy = bin_error_geometry(
                         values.columns, values.rows, recipe.x, y, recipe.err
