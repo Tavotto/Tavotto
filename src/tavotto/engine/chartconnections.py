@@ -582,3 +582,29 @@ def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False):
                 pen.restore()
 
     artist.set_path_effects([DashStroke()])
+
+
+def separate_strokes(artist):
+    """Let translucent subpaths composite independently while keeping one editable line."""
+    from itertools import pairwise
+
+    from matplotlib.patheffects import Normal
+
+    effects = artist.get_path_effects() or [Normal()]
+
+    class SeparateStrokes(Normal):
+        def draw_path(self, renderer, gc, tpath, affine, rgbFace=None):
+            # An SVG stroke covers the union of its subpaths once. Each source
+            # stroke must paint its own joins and crossings exactly once.
+            paths = (tpath,)
+            ink = gc.get_rgb()
+            if rgbFace is None and len(ink) == 4 and 0 < ink[3] < 1:
+                clean = tpath.cleaned(remove_nans=True, curves=True)
+                cuts = np.flatnonzero((clean.codes == Path.MOVETO) | (clean.codes == Path.STOP))
+                if len(cuts) > 2:
+                    paths = (Path(clean.vertices[i:j], clean.codes[i:j]) for i, j in pairwise(cuts))
+            for path in paths:
+                for effect in effects:
+                    effect.draw_path(renderer, gc, path, affine, rgbFace)
+
+    artist.set_path_effects([SeparateStrokes()])
