@@ -7,7 +7,7 @@ export function CandidateName({ candidate }: { candidate: LayoutCandidate }) {
   const note = noteKey(candidate)
   return (
     <span className="flex min-w-0 items-baseline gap-1.5 whitespace-nowrap">
-      <span className="truncate text-base font-medium text-ink">{candidateName(t, candidate)}</span>
+      <span className="truncate text-base font-medium text-ink">{candidateName(candidate)}</span>
       {note && <span className="type-meta text-ink-2">{t(`quickLayout.panel.${note}`)}</span>}
     </span>
   )

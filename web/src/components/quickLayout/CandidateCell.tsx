@@ -36,7 +36,7 @@ export function CandidateCell({
       <button
         type="button"
         aria-pressed={checked}
-        aria-label={candidateLabel(t, candidate)}
+        aria-label={candidateLabel(candidate)}
         aria-busy={!ready || undefined}
         tabIndex={checked ? 0 : -1}
         data-layout-candidate={candidate.id}
