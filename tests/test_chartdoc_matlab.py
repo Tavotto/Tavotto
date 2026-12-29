@@ -12,7 +12,8 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from tavotto import chartdoc_matlab as cm, chartjob, chartrender
+from tavotto import chartbundle, chartdoc_matlab as cm, chartjob, chartrender
+from tavotto.engine import chartprofile
 from tavotto.mchart import Refusal, build, key, layers, paint
 from test_chart_fallback_fonts import fonts_in
 
@@ -562,3 +563,42 @@ def test_legend_symbols_follow_the_source_rule(case, markersize, widths, engine,
         opened["overrides"].append(dict(gid="axes_0.lines_0", prop="markersize", value=markersize))
     _, drawn = _drawn(opened, facts["size"], tmp_path)
     assert _red_marks(drawn) == widths
+
+
+def _asterisk_arms(drawn):
+    """页上红蓝之外的星号笔画：曲线色的两点短线段，按方向归类。"""
+    found = set()
+    for stroke in drawn["strokes"]:
+        points = np.asarray(stroke["points"], float).reshape(-1, 2)
+        dx, dy = np.abs(points[-1] - points[0])
+        colored = stroke["color"][2] > stroke["color"][0]
+        if len(points) == 2 and colored and 0 < math.hypot(dx, dy) < 30:
+            found.add((round(float(dx), 1), round(float(dy), 1)))
+    return found
+
+
+@pytest.mark.parametrize("edits", [{}, {"markersize": 20, "color": "#0000ff"}])
+def test_an_asterisk_stays_an_asterisk_through_save_and_export(edits, engine, tmp_path):
+    facts, page = _load("asterisk")
+    opened = cm.from_page(facts, page, engine)
+    assert opened["chart"]["model"]["series"][0]["style"]["marker"] == "*"
+    opened["overrides"] += [dict(gid="axes_0.lines_0", prop=p, value=v) for p, v in edits.items()]
+    svg, drawn = _drawn(opened, facts["size"], tmp_path)
+    size = edits.get("markersize", 8)
+    arms = set()
+    for d in (size, min(size, 9)):  # 曲线上的记号；图例里的不超过图例字号
+        half = round(d * 0.707107, 1)
+        arms |= {(float(d), 0.0), (0.0, float(d)), (half, half)}
+    assert _asterisk_arms(drawn) == arms
+    # 存档重开：包里带的还是轮廓，再画一遍不变
+    bundle = chartbundle.extract_chart(
+        chartbundle.embed_chart(
+            svg.encode("utf-8"),
+            opened["scene"],
+            opened["chart"],
+            render_profile=chartprofile.NATIVE_PROFILE,
+            overrides=opened["overrides"],
+        )
+    )
+    reopened = dict(scene=bundle.source_svg, chart=bundle.chart, overrides=bundle.overrides)
+    assert _asterisk_arms(_drawn(reopened, facts["size"], tmp_path)[1]) == arms

@@ -13,12 +13,19 @@ from . import Refusal, key, need
 
 _LINE_STYLES = {(False, False): "--", (True, False): ":"}
 _MARKERS = {m: m for m in ("o", "s", "+", "x", "^", "v", "<", ">", "D", "*", "_", "|")}
-_MARKERS["hexagram"] = "*"
+_MARKERS["hexagram"] = _MARKERS["asterisk"] = "*"
 # 六角星没有现成的记号名，按它实际的轮廓画（R2025a 实测是正六角星，外接圆直径 = 记号大小）
 _HEXAGRAM = [
     [-1, -0.5], [-0.333333, -0.5], [0, -1], [0.333333, -0.5], [1, -0.5], [0.57735, 0],
     [1, 0.5], [0.333333, 0.5], [0, 1], [-0.333333, 0.5], [-1, 0.5], [-0.57735, 0], [-1, -0.5],
 ]  # fmt: skip
+# 星号是过中心的四条线（轴向臂长 = 记号大小，斜向同长），不是实心五角星。记号名与共用图表里
+# 其它来源的星号一致记 "*"
+_ASTERISK = [
+    [[-1, 0], [1, 0]], [[0, -1], [0, 1]],
+    [[-0.707107, -0.707107], [0.707107, 0.707107]], [[-0.707107, 0.707107], [0.707107, -0.707107]],
+]  # fmt: skip
+_OUTLINED = {"hexagram": (0.866025, [_HEXAGRAM]), "asterisk": (1, _ASTERISK)}  # 宽、轮廓
 # 三角是正三角形，重心在数据点上；菱形同样要给宽高：(宽, 高, 横移, 纵移)，单位为记号大小
 _TRIANGLES = {
     "^": (2 / 3**0.5, 1, 0, 1 / 6),
@@ -512,11 +519,10 @@ def _errorbar(mark, axis, columns, add) -> None:
 
 
 def _shape(spot) -> dict:
-    if spot["marker"] == "hexagram":
+    if spot["marker"] in _OUTLINED:
+        width, outline = _OUTLINED[spot["marker"]]
         return dict(
-            marker_geometry=[
-                dict(shape="*", width=0.866025, height=1, offset_y=0, outline=[_HEXAGRAM])
-            ]
+            marker_geometry=[dict(shape="*", width=width, height=1, offset_y=0, outline=outline)]
         )
     if not (found := _TRIANGLES.get(spot["marker"])):
         return {}

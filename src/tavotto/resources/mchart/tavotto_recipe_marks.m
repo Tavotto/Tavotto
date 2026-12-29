@@ -128,6 +128,7 @@ switch marker
     case {'d', 'diamond'}, name = 'D'; factor = 1;
     case {'p', 'pentagram'}, name = '*'; factor = 1;
     case {'h', 'hexagram'}, name = 'hexagram'; factor = 1;
+    case '*', name = 'asterisk'; factor = 1;
     case '.', name = '.'; factor = 1 / 3;
     otherwise
         tavotto_rx.refuse(bag, 'marker', marker);
