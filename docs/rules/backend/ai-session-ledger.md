@@ -90,6 +90,9 @@ order: 248
   先 `reap_dead_owners`（死属主的收尾也是变化）。每行是 `CHANGE_DTO_KEYS` 的精简快照（判终态 + 建占位的摘要列，**不含**转录 / diff / refresh——终态详情仍只有
   `GET /api/ai/sessions/<sid>` 一份）；`final` 与会话详情同一个判据，本进程内存里的会话认它自己的 `final`。`ai.done` 带终态那次写的 `rev`，**只是"去对账"的提示**。
   **已知限制**：旧版本进程（不写 rev）与新版本共用数据目录时，旧进程写的行不进增量；水位在前端（页面内存 + `sessionStorage`，见前端细则），后端不存。
+- **收尾写库失败不改结局（`tests/test_ai_end_ledger_busy.py`）**：终态 / 取消 / 中断 / 回滚状态与任务阶段的写入，锁忙按
+  `ai_history.BUSY_RETRY_DELAYS_S` 有界重试，仍不成只记日志，会话照样走到终态（不许让异常跑进 `_pump` 的失败分支）。终态因锁忙
+  没记上时 `rev` 留 None（不冒充记上了），由属主心跳线程补记、那时才盖版本号进增量；进程在补记前退出，那一行按属主已死收尾。
 - 会话历史在 `engine/ai_history.py`（SQLite `cache/ai_history.sqlite3`，
   按 project 列过滤）；启动时 running→interrupted + purge(180d，pinned 豁免)；
   历史 API：list（分页/搜索/筛选）/delete/pin。前端默认只显示人类可读目标，

@@ -472,6 +472,30 @@ def _migrate(con: sqlite3.Connection) -> None:
     )
 
 
+#: 收尾类写库遇到别的连接占着锁时的重试间隔（秒）。每次尝试本身已经等过 `BUSY_TIMEOUT_S`
+BUSY_RETRY_DELAYS_S = (0.2, 0.8)
+
+
+def is_busy(exc: BaseException) -> bool:
+    """这次写失败是不是「别的连接占着锁」（SQLITE_BUSY / SQLITE_LOCKED）：只有它值得重试。
+    按消息判：`sqlite_errorcode` 要 Python 3.11。"""
+    return isinstance(exc, sqlite3.OperationalError) and any(
+        w in str(exc) for w in ("locked", "busy")
+    )
+
+
+def retry_busy(write):
+    """执行 `write()`，锁忙时按 `BUSY_RETRY_DELAYS_S` 有界重试；重试用完或别的错误照原样抛给调用方。"""
+    for delay in BUSY_RETRY_DELAYS_S:
+        try:
+            return write()
+        except sqlite3.OperationalError as exc:
+            if not is_busy(exc):
+                raise
+            time.sleep(delay)
+    return write()
+
+
 @contextlib.contextmanager
 def _immediate(db_path: Path | None = None):
     """`BEGIN IMMEDIATE` 事务：开始就拿库的写锁，**跨进程**互斥（两个 Tavotto 服务进程共用同一个数据目录时，

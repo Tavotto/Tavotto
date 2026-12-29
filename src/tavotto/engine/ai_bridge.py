@@ -25,6 +25,7 @@ import re
 import shlex
 import shutil
 import signal
+import sqlite3
 import stat
 import subprocess
 import sys
@@ -190,6 +191,43 @@ def _confirm_card(sess: dict, emit, card_request) -> tuple:
     return False, json.dumps({"code": outcome, "error": said}), outcome
 
 
+#: 终态因为锁忙没记进历史库的会话：sid → 补记动作。属主心跳线程补（`_flush_unrecorded_ends`）。
+#: 不补的话那一行一直开着：任务历史停在「进行中」、别的进程认为脚本忙、增量对账（#1115）看不到结束
+_UNRECORDED_ENDS: dict = {}
+
+
+def _ledger_write(what: str, sid: str, write) -> BaseException | None:
+    """收尾类写库：锁忙有界重试；仍不成**不抛**——结局已经发生，记账失败不能把它改掉。回失败原因（记上了回 None）。"""
+    try:
+        ai_history.retry_busy(write)
+    except (sqlite3.Error, OSError) as exc:
+        LOG.error("AI 会话%s没能写进历史库（session %s）: %s", what, sid, exc)
+        return exc
+    return None
+
+
+def _record_session_end(sid: str, write) -> None:
+    """写终态（`write` = 一次 `ai_history.record_end`）。因锁忙没记上的留给心跳线程补记。"""
+    failed = _ledger_write("终态", sid, write)
+    if failed is not None and ai_history.is_busy(failed):
+        _UNRECORDED_ENDS[sid] = write
+
+
+def _flush_unrecorded_ends() -> None:
+    """补记没落库的终态，每个试一次；还锁着就整轮作罢，下个 tick 再来（不拖住心跳）。"""
+    for sid, write in list(_UNRECORDED_ENDS.items()):
+        try:
+            write()
+        except (sqlite3.Error, OSError) as exc:
+            if ai_history.is_busy(exc):
+                LOG.warning("AI 会话终态仍未能补记（session %s）: %s", sid, exc)
+                return
+            LOG.error("AI 会话终态补记失败，放弃（session %s）: %s", sid, exc)
+        else:
+            LOG.info("AI 会话终态已补记（session %s）", sid)
+        _UNRECORDED_ENDS.pop(sid, None)
+
+
 def _finish_session(
     sess: dict, *, error: str | None = None, task_result: dict | None = None
 ) -> None:
@@ -233,8 +271,11 @@ def _finish_session(
         sess["error"] = error
     for k in SESSION_TERMINAL_FIELDS:
         sess.setdefault(k, None)  # 内存会话上一定带齐清单里的每个键
-    sess["rev"] = (
-        ai_history.record_end(  # 终态事实的版本号：随 `ai.done` 给出，客户端据此对账（#1115）
+    sess["rev"] = None  # 记上了才有版本号：没记上不冒充（客户端对账只认历史库里的 rev）
+
+    def write_end() -> None:
+        # 终态事实的版本号：随 `ai.done` 给出，客户端据此对账（#1115）。`status` 现读：补记之前可能已经被回滚
+        sess["rev"] = ai_history.record_end(
             sess["id"],
             sess["status"],
             diff=sess["diff"] or "",
@@ -248,11 +289,16 @@ def _finish_session(
             exports=exports,
             outward=outward,
         )
-    )
+
+    _record_session_end(sess["id"], write_end)
     if (
         sess["status"] != "cancelled"
     ):  # 被意图取消的由执行入口记 `ok`（两者会竞态）；这里只收"意图到得太晚"的
-        ai_history.record_cancel_result(sess["id"], "finished")  # 结果与终态一致，不悬挂
+        _ledger_write(  # 结果与终态一致，不悬挂
+            "取消结果",
+            sess["id"],
+            lambda: ai_history.record_cancel_result(sess["id"], "finished"),
+        )
     # 结束时刻：详情的 `ended_ms`（#1098 单独合入时前端靠它判 cancelled 快照是不是终态；这里与 `final` 同时置位）
     convertwrite.close(str(sess.get("id") or ""))  # 代写工具的令牌随会话终态失效
     ai_attachments.remove_session(
@@ -2529,8 +2575,12 @@ def _run(
             if task_run is not None:
                 ai_tasks.discard_registered(sid)
             trace.finish(exectrace.STATUS_FAILED, error_code="agent_spawn_failed")
-            ai_history.record_end(sid, "failed", error=str(exc))
-            ai_history.record_cancel_result(sid, "failed")  # 窗口里到的取消意图随终态收尾，不悬挂
+            _record_session_end(
+                sid, functools.partial(ai_history.record_end, sid, "failed", error=str(exc))
+            )
+            _ledger_write(  # 窗口里到的取消意图随终态收尾，不悬挂
+                "取消结果", sid, functools.partial(ai_history.record_cancel_result, sid, "failed")
+            )
             if own is not None:
                 _remove_cand(own)
             raise
@@ -3273,7 +3323,12 @@ def resume_figure_edit(
             task_run = ai_tasks.begin_registered(new_sid, envelope, clock=_task_clock(new_sid))
         except BaseException:
             if registered:
-                ai_history.record_end(new_sid, "failed", error="resume_start_failed")
+                _record_session_end(
+                    new_sid,
+                    functools.partial(
+                        ai_history.record_end, new_sid, "failed", error="resume_start_failed"
+                    ),
+                )
             _drop_attempt_files(new_sid, snap)
             raise
         trace = exectrace.begin("ai_task", task_ref=new_sid, scope=exectrace.scope_for(project))
@@ -3663,7 +3718,7 @@ def revert(sid: str) -> dict:
     # 这次修改改过名的元素（ADR 0083 §五）：前端据此把画布 override 的身份从新名字改回旧名字（与 `ai.done.task.renamed` 同形状）。
     # 取自历史库存着的验证段，所以后端重启后、从历史列表里撤销，都拿得到
     renamed = _renamed_of((ai_history.get(sid) or {}).get("verification"))
-    ai_history.update_status(sid, "reverted")
+    _ledger_write("回滚状态", sid, lambda: ai_history.update_status(sid, "reverted"))
     return {"ok": True, "script": sess["script"], **({"renamed": renamed} if renamed else {})}
 
 
@@ -4059,7 +4114,7 @@ def _cancel_local(sid: str) -> bool:
         _terminate(sess)
         sess.get("trace", exectrace.NullTrace()).event("cancel_requested")
         sess["status"] = "cancelled"  # 界面立刻显示取消；脚本仍算忙，直到 `_await_exit` 观察到退出
-        ai_history.update_status(sid, "cancelled")
+        _ledger_write("取消状态", sid, lambda: ai_history.update_status(sid, "cancelled"))
         return True
     return False
 
@@ -4126,7 +4181,9 @@ def _owner_tick() -> list[str]:
     """一次心跳 + 执行别的进程为本进程会话写下的取消意图。只执行 token 匹配本进程的意图（`ai_history.owner_tick` 已按 token 过滤）；
     执行走进程内同一条 `_cancel_local`，结果记 `cancel_result`。回值：这一 tick 处理的 sid。"""
     done = []
-    for sid in ai_history.owner_tick():
+    ticked = ai_history.owner_tick()
+    _flush_unrecorded_ends()  # 在心跳之后：补记要等锁，不能排在续心跳前面
+    for sid in ticked:
         if sid not in SESSIONS:
             # 本进程登记的 running 行、还没进内存（`record_start` 之后、`SESSIONS[sid] = …` 之前隔着 Popen / Task Core 登记）：
             # **不消费意图**——`run()` 放进内存后会立刻再查一次。行若已是终态，`owner_tick` 本来就不会回它
@@ -4153,7 +4210,7 @@ def _execute_cancel_intent(sid: str) -> bool:
         _INTENT_RUNNING.add(sid)
     try:
         result = "ok" if _cancel_local(sid) else "refused_committing"
-        ai_history.record_cancel_result(sid, result)
+        _ledger_write("取消结果", sid, lambda: ai_history.record_cancel_result(sid, result))
     finally:
         with _INTENT_LOCK:
             _INTENT_RUNNING.discard(sid)
@@ -4206,7 +4263,11 @@ def interrupt_all() -> int:
                     continue
             _terminate(sess)
             sess["status"] = "interrupted"
-            ai_history.update_status(sess["id"], "interrupted")
+            _ledger_write(
+                "中断状态",
+                sess["id"],
+                functools.partial(ai_history.update_status, sess["id"], "interrupted"),
+            )
             n += 1
     return n
 

@@ -14,7 +14,9 @@
 
 from __future__ import annotations
 
+import logging
 import re
+import sqlite3
 import threading
 import time
 import uuid
@@ -23,6 +25,8 @@ from typing import Any, Protocol
 
 from ..rendercore.inspector import FAILED, NOT_APPLICABLE, UNKNOWN, VERDICTS, VERIFIED
 from . import ai_agents, ai_history, exectrace
+
+LOG = logging.getLogger("tavotto.ai")
 
 SCHEMA_VERSION = 1
 
@@ -1066,7 +1070,13 @@ def _drive(adapter: TaskAdapter, executor: Executor, run: TaskRun, db_path):
 
     def phase(name: str) -> None:
         run.phase = name
-        ai_history.record_task_phase(run.task_id, name, db_path=db_path)
+        # 阶段只是进度记录：记不上不改变任务结局（提交之后抛出来会跳过提交后检查，提交之前会丢掉做好的候选）
+        try:
+            ai_history.retry_busy(
+                lambda: ai_history.record_task_phase(run.task_id, name, db_path=db_path)
+            )
+        except (sqlite3.Error, OSError) as exc:
+            LOG.error("AI 任务阶段没能写进历史库（task %s，%s）: %s", run.task_id, name, exc)
         _trace_phase(run, name, committed=committed)
 
     def stop() -> str | None:
