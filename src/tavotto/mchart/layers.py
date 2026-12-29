@@ -2,6 +2,7 @@
 
 裁剪区先按其外接矩形裁掉几何（来源页不用裁剪区，我们的画面只用矩形的），之后两页同一种读法。
 虚线按实线算：两页一视同仁，只影响空隙里看见什么。
+同色半透明块彼此相交处只算一层（交叉处深浅对虚线起笔太敏感）；它们与不透明图元的先后照核。
 """
 
 from __future__ import annotations
@@ -88,7 +89,7 @@ class _Page:
 
     def seen(self, x, y) -> tuple:
         """这一点最终看到的颜色（白纸上按次序叠）。"""
-        color = (255.0, 255.0, 255.0)
+        color, last = (255.0, 255.0, 255.0), None
         for ink in self.cells.get((int(x // _CELL), int(y // _CELL)), ()):
             if "width" in ink:
                 if box := ink.get("clip"):
@@ -102,6 +103,9 @@ class _Page:
             elif not _inside(x, y, ink["points"]):
                 continue
             alpha = ink["color"][3] / 255
+            if alpha < 1 and ink["color"] == last:
+                continue
+            last = ink["color"]
             color = tuple(c * (1 - alpha) + n * alpha for c, n in zip(color, ink["color"]))
         return color
 
@@ -128,15 +132,35 @@ def _samples(page):
                     nx, ny = (p[1] - q[1]) / length * half, (q[0] - p[0]) / length * half
                     yield x + nx, y + ny
                     yield x - nx, y - ny
+    yield from _crossings(page)
     for fill in page["fills"]:
-        if fill["color"][3] < 255:  # 半透明块的几何由逐图元认领把关；交叉处叠色深浅对起笔太敏感
-            continue
         xs, ys = [p[0] for p in fill["points"]], [p[1] for p in fill["points"]]
         for i in range(1, 6):
             for j in range(1, 6):
                 x = min(xs) + (max(xs) - min(xs)) * i / 6
                 y = min(ys) + (max(ys) - min(ys)) * j / 6
                 if _inside(x, y, fill["points"]):
+                    yield x, y
+
+
+def _crossings(page):
+    """半透明块与每个不透明图元相交处各取一点：细线穿过网格时，等距取样会跨过去。"""
+    veils = [f for f in page["fills"] if f["color"][3] < 255]
+    for veil in veils:
+        x0, y0, x1, y1 = veil["box"]
+        for stroke in page["strokes"]:
+            for segment in zip(stroke["points"], stroke["points"][1:]):
+                for (ax, ay), (bx, by) in clip_line(list(segment), veil["box"]):
+                    yield (ax + bx) / 2, (ay + by) / 2
+        for fill in page["fills"]:
+            if fill["color"][3] < 255:
+                continue
+            left, low, right, high = fill["box"]
+            left, low = max(left, x0), max(low, y0)
+            right, high = min(right, x1), min(high, y1)
+            if left < right and low < high:
+                x, y = (left + right) / 2, (low + high) / 2
+                if _inside(x, y, fill["points"]) and _inside(x, y, veil["points"]):
                     yield x, y
 
 

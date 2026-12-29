@@ -217,3 +217,38 @@ def test_a_thin_stroke_buried_under_a_wider_one_is_not_a_difference():
 
     assert paint._uncovered([pen(3.0), pen(0.5)], [pen(3.0)]) == []
     assert paint._uncovered([pen(3.0), pen(0.5, 14.0)], [pen(3.0)])
+
+
+@pytest.mark.parametrize("alpha", [38, 128])
+def test_a_translucent_block_keeps_its_place_in_the_stack(alpha):
+    """长网格线穿过一条细线：两边只差先后，取样须落在交叉处。"""
+    veil = ((33, 33, 33), _box(0, 49.75, 400, 50.25), None)
+    line = ((0, 0, 200), [(201.3, 0), (201.3, 100)], 0.5)
+    under, over = _page(veil, line), _page(line, veil)
+    for page in (under, over):
+        for fill in page["fills"]:
+            fill["color"] = (33, 33, 33, alpha)
+            fill["box"] = (0, 49.75, 400, 50.25)
+    assert layers.differences(under, under) == []
+    assert layers.differences(under, over)
+    assert layers.differences(over, under)
+
+
+def test_overlapping_translucent_blocks_of_one_ink_count_once():
+    one = _page(((0, 0, 0), _box(0, 0, 10, 10), None))
+    one["fills"][0]["color"] = (0, 0, 0, 38)
+    two = {"strokes": [], "fills": [one["fills"][0], dict(one["fills"][0], z=1)]}
+    assert layers._Page(two).seen(5, 5) == layers._Page(one).seen(5, 5)
+
+
+@pytest.mark.parametrize("name", ["grid_bars", "grid_dashed"])
+def test_a_grid_drawn_over_the_data_is_refused(name, engine):
+    facts, page = _load(name)
+    page = copy.deepcopy(page)
+    top = max(i["z"] for i in [*page["strokes"], *page["fills"]]) + 1
+    for fill in page["fills"]:
+        if fill["color"][3] < 255:
+            fill["z"] = top
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert {d["code"] for d in refused.value.params["differences"]} == {"layer_mismatch"}
