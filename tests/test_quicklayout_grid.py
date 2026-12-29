@@ -7,6 +7,7 @@ import json
 import os
 import subprocess
 import sys
+from copy import deepcopy
 
 import pytest
 
@@ -422,9 +423,17 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
             {"key": k, "id": f"{k}.pdf", "patches": b0, "box": [i * 90, 0, *size]}
             for i, k in enumerate(("a", "b"))
         ],
-        "page": {"w": 180, "h": 120},
+        "fixed": [],
+        "page_labels": [],
+        "page": {"w": 180, "h": 120, "margin": 0},
+        "target": "auto",
+        "gap_mm": 3,
         "profile": profiles.load(),
-        "target": "double",
+        "label_pt": 9,
+        "fix_spec": True,
+        "columns": None,
+        "canvas": "fit",
+        "options": {"same_size": True, "group_adjacent": True, "inner_reorder": True},
     }
     figures = tmp_path / "w" / "figures"
     (figures / "photo.png").write_bytes(b"\x89PNG\r\n\x1a\n")  # 位图只看后缀与框，不解码
@@ -459,7 +468,17 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
     assert got["ok"], got
     assert worker.calls[-1] == b0 and got["result"]["replay_required"] is False
     assert [x["patches"] for x in got["result"]["panels"] if x["key"] == "c"] == [[]]
-    assert sorted(x["key"] for x in got["result"]["panels"]) == ["a", "b", "c"]
+    placed = {x["key"]: x for x in got["result"]["panels"]}
+    assert sorted(placed) == ["a", "b", "c"]
+    # 照片保持原比例；脚本图的绘图区彼此同大
+    assert placed["c"]["box"][2] / placed["c"]["box"][3] == pytest.approx(40 / 30, rel=1e-3)
+    sizes = []
+    for key in ("a", "b"):
+        manifest = worker(placed[key]["patches"])["manifest"]
+        (ax,) = [e for e in manifest["elements"] if e.get("role") == "axes"]
+        sizes.append([ax["bbox"][i + 2] * manifest["size_mm"][i] for i in (0, 1)])
+    assert sizes[0] == pytest.approx(sizes[1], abs=0.05)
+    worker(b0)
     assert set(started) == {"a.pdf", "b.pdf"}
     assert client.delete(url).get_json() == {"ok": True}
     assert client.post(f"{url}/candidates/g1", json={}).get_json() == {
@@ -758,3 +777,77 @@ def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypa
         assert [p["plots"][0].get("crowded") for p in last["panels"]] == [2, None]
     finally:
         grid.close_job(job.id, "p")
+
+
+# ---------------------------------------------------------------------------
+# 重问不许换版面、同一排法只给一次、空格只在末行行尾
+# ---------------------------------------------------------------------------
+def _with_layout(payload, rows, columns):
+    got = _side_by_side(payload)
+    got["candidates"][0]["layout"] = {
+        "name_code": "one_row", "width_mm": 150, "columns": columns, "side": False,
+        "order": [p["ref"] for p in payload["panels"]], "rows": rows,
+    }  # fmt: skip
+    return got
+
+
+def test_margin_reask_keeps_the_arrangement_or_drops_the_candidate(worker, monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    short = iter([True])
+
+    def once(payload, panels, job):
+        return deepcopy(payload) if next(short, False) else None
+
+    monkeypatch.setattr(grid, "_short", once)
+    asked = []
+
+    def solver(payload):
+        asked.append(payload)
+        kept = "keep" in payload["options"]
+        got = _with_layout(payload, [[["o1", "a1", 0, 1], ["o2", "a1", 1, 1]]], 2)
+        if kept:
+            got["candidates"][0]["rows"] = 2  # 组件换了排法
+        return got
+
+    job, _ = _listed(worker, solver)
+    try:
+        with pytest.raises(quicklayout.QuickLayoutError) as err:
+            grid.preview(job, "g1", {"a": worker, "b": worker}, label_pt=8, solver=solver)
+        assert err.value.code == "not_converged"
+        assert asked[-1]["options"]["keep"] == job.candidates[0]["layout"]
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def test_the_same_arrangement_is_delivered_once(worker, monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+
+    def solver(payload):
+        got = _with_layout(payload, [[["o1", "a1", 0, 1], ["o2", "a1", 1, 1]]], 2)
+        got["candidates"].append({**got["candidates"][0], "id": "g2", "name_code": "grouped"})
+        return got
+
+    job, _ = _listed(worker, solver)
+    renders = {"a": worker, "b": worker}
+    try:
+        assert grid.preview(job, "g1", renders, label_pt=8, solver=solver)["ok"]
+        with pytest.raises(quicklayout.QuickLayoutError):
+            grid.preview(job, "g2", renders, label_pt=8, solver=solver)
+        assert grid.preview(job, "g1", renders, label_pt=8, solver=solver)["ok"]
+    finally:
+        grid.close_job(job.id, "p")
+
+
+@pytest.mark.parametrize(
+    "rows,stray",
+    [
+        ([[[0, 1], [1, 1]], [[0, 1]]], False),  # 末行行尾空一格
+        ([[[0, 1]], [[0, 1], [1, 1]]], True),  # 中间行空格
+        ([[[0, 1], [1, 1]], [[1, 1]]], True),  # 末行行首空格
+    ],
+)
+def test_blank_cells_only_trail_the_last_row(rows, stray):
+    layout = {"columns": 2, "side": False, "rows": [[["r", "p", *c] for c in r] for r in rows]}
+    payload = {"panels": [{"plots": [{}]}]}
+    assert grid._stray_gap({"layout": layout}, payload) is stray
+    assert grid._stray_gap({"layout": layout}, {"panels": [{"plots": [{}, {}]}]}) is False
