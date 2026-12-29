@@ -583,3 +583,34 @@ stopifnot(!any(layers[[2]]$colour %in% c("#334592", "#B08008")))
     svg = (tmp_path / "redrawn.svg").read_text(encoding="utf-8")
     assert svg.count("#334592") == 2 and "#B08008" not in svg
     assert source.read_bytes() == original
+
+
+def test_an_outlined_point_writes_colour_and_fill_but_no_separate_edge_override(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+p <- ggplot(data.frame(x=1:3, y=c(4,7,2)), aes(x,y)) +
+    geom_point(shape=21, colour="#334455", fill="#DADADA", size=3)
+""",
+    )
+    original = source.read_bytes()
+    _round_trip(
+        source,
+        [_edit(0, "color", "#AB2481"), _edit(0, "markerfacecolor", "#306349")],
+        """
+points <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(points$colour == "#AB2481"), all(points$fill == "#306349"))
+""",
+    )
+    blocked = tmp_path / "blocked.json"
+    edits = [_edit(0, "markeredgecolor", "#AB2481"), _edit(0, "markerfacecolor", "#306349")]
+    result = _ok(chartdoc.edit(tmp_path / "a.json", edits, blocked))
+    assert [(r["writable"], r["reason"]) for r in result["records"]] == [
+        (False, "r_trace_style_unsupported"),
+        (True, ""),
+    ]
+    status = chartdoc.copy_status(result["copy"]["seq"], wait=120)
+    assert (status["state"], status["code"]) == ("refused", "r_trace_style_unsupported")
+    out = tmp_path / "partial.R"
+    assert not chartdoc.write_copy(blocked, out)["ok"]
+    assert source.read_bytes() == original and not out.exists()
