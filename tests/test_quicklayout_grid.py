@@ -316,13 +316,9 @@ def test_candidate_is_rendered_checked_cached_and_repeatable(worker, monkeypatch
     try:
         assert [c["name_code"] for c in out["candidates"]] == ["one_row"]
         assert "ops" not in out["candidates"][0]
-        first = grid.preview(
-            job, "g1", {"a": worker, "b": worker}, label_pt=8, solver=_side_by_side
-        )
+        first = grid.preview(job, "g1", {"a": worker, "b": worker}, solver=_side_by_side)
         renders = len(worker.calls)
-        again = grid.preview(
-            job, "g1", {"a": worker, "b": worker}, label_pt=8, solver=_side_by_side
-        )
+        again = grid.preview(job, "g1", {"a": worker, "b": worker}, solver=_side_by_side)
         assert again == first
         assert len(worker.calls) == renders  # 同一张图同一份覆盖只渲染一次
         result = first["result"]
@@ -335,10 +331,7 @@ def test_candidate_is_rendered_checked_cached_and_repeatable(worker, monkeypatch
     job, out2 = _listed(worker, _side_by_side)
     try:
         assert out2["candidates"] == out["candidates"]
-        assert (
-            grid.preview(job, "g1", {"a": worker, "b": worker}, label_pt=8, solver=_side_by_side)
-            == first
-        )
+        assert grid.preview(job, "g1", {"a": worker, "b": worker}, solver=_side_by_side) == first
     finally:
         grid.close_job(job.id, "p")
 
@@ -357,7 +350,7 @@ def test_candidate_that_overlaps_is_not_handed_out(worker, monkeypatch):
     job, _out = _listed(worker, stacked)
     try:
         with pytest.raises(quicklayout.QuickLayoutError) as exc:
-            grid.preview(job, "g1", {"a": worker, "b": worker}, label_pt=8, solver=stacked)
+            grid.preview(job, "g1", {"a": worker, "b": worker}, solver=stacked)
         assert exc.value.code == "not_converged"
     finally:
         grid.close_job(job.id, "p")
@@ -383,7 +376,7 @@ def test_one_bad_op_voids_the_candidate(worker, monkeypatch, bad):
     job, _out = _listed(worker, solver)
     try:
         with pytest.raises(quicklayout.QuickLayoutError) as exc:
-            grid.preview(job, "g1", {"a": worker, "b": worker}, label_pt=8, solver=solver)
+            grid.preview(job, "g1", {"a": worker, "b": worker}, solver=solver)
         assert exc.value.code == "invalid_plan"
     finally:
         grid.close_job(job.id, "p")
@@ -471,13 +464,17 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
         m, "_specfix_profile", lambda rel: "native" if rel == "native.pdf" else "safe"
     )
     m.open_project(str(figures))
+    checked: list = []
+    verify = grid.verify
+    monkeypatch.setattr(grid, "verify", lambda *a, **k: (checked.append(a[3]), verify(*a, **k))[1])
     client = m.app.test_client()
     listed = client.post("/api/pro/quick-layout/grid", json=body).get_json()
     assert listed.get("ok"), listed
     assert worker.calls[-1] == b0  # 列完候选，图回到发请求时的样子
     url = f"/api/pro/quick-layout/grid/{listed['job']}"
-    got = client.post(f"{url}/candidates/g1", json={"label_pt": 8}).get_json()
+    got = client.post(f"{url}/candidates/g1", json={}).get_json()
     assert got["ok"], got
+    assert checked == [body["label_pt"]] and body["label_pt"] != 8
     assert worker.calls[-1] == b0 and got["result"]["replay_required"] is False
     assert [x["patches"] for x in got["result"]["panels"] if x["key"] == "c"] == [[]]
     placed = {x["key"]: x for x in got["result"]["panels"]}
@@ -583,7 +580,7 @@ def test_a_special_figure_does_not_spoil_the_batch(spawn, monkeypatch, kind):
         blocks = [pre.plots[0].entry["block"] for pre in job.prepared]
         # 插图、单个三维、单个极坐标都按一个主绘图区摆，和旁边的图比得出大小
         assert blocks == [False, False]
-        got = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)
+        got = grid.preview(job, "g1", renders, solver=_side_by_side)
         assert [p["key"] for p in got["result"]["panels"]] == ["a", "b"]
     finally:
         grid.close_job(job.id, "p")
@@ -621,7 +618,7 @@ def test_bitmaps_take_part_without_a_worker(monkeypatch):
             gap_mm=3.0, profile=profiles.load(), rasters=rasters, solver=solver,
         )  # fmt: skip
         assert [p["plots"][0]["image"] for p in seen[0]["panels"]] == ["photo", "photo"]
-        result = grid.preview(job, "g1", {}, label_pt=8, solver=solver)["result"]
+        result = grid.preview(job, "g1", {}, solver=solver)["result"]
         for panel, raw in zip(result["panels"], rasters, strict=True):
             assert panel["patches"] == []
             assert panel["box"][2] / panel["box"][3] == pytest.approx(
@@ -706,7 +703,7 @@ def _lettered(spawn, monkeypatch, solver):
             gap_mm=3.0, profile=profiles.load(), solver=solver,
         )  # fmt: skip
         numbered = [pre.numbered for pre in job.prepared]
-        return numbered, grid.preview(job, "g1", renders, label_pt=8, solver=solver)["result"]
+        return numbered, grid.preview(job, "g1", renders, solver=solver)["result"]
     finally:
         grid.close_job(job.id, "p")
 
@@ -792,7 +789,7 @@ def test_numbering_that_skipped_a_taken_letter_survives_repeated_layouts(spawn, 
                 job, panels, fixed, page={"w": 260.0, "h": 120.0, "margin": 0.0}, target="auto",
                 gap_mm=3.0, profile=profiles.load(), solver=solver, taken={1},
             )  # fmt: skip
-            result = grid.preview(job, "g1", renders, label_pt=8, solver=solver)["result"]
+            result = grid.preview(job, "g1", renders, solver=solver)["result"]
         finally:
             grid.close_job(job.id, "p")
         assert result["labels"] == []
@@ -843,7 +840,7 @@ def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypa
             gap_mm=3.0, profile=profiles.load(), solver=solver, taken={1},
         )  # fmt: skip
         assert asked[0]["panels"][0]["plots"][0]["natural"][0] > 0
-        grid.preview(job, "g1", renders, label_pt=8, solver=solver)
+        grid.preview(job, "g1", renders, solver=solver)
         last = asked[-1]
         assert last["options"]["columns"] == 2
         assert [p["plots"][0].get("crowded") for p in last["panels"]] == [2, None]
@@ -872,7 +869,7 @@ def test_a_real_clash_in_a_block_is_what_triggers_the_reask(spawn, monkeypatch):
             job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
             gap_mm=3.0, profile=profiles.load(), solver=solver, taken={1},
         )  # fmt: skip
-        assert grid.preview(job, "g1", renders, label_pt=8, solver=solver)["ok"]
+        assert grid.preview(job, "g1", renders, solver=solver)["ok"]
         assert crowded[-1] >= 1
     finally:
         grid.close_job(job.id, "p")
@@ -911,7 +908,7 @@ def test_margin_reask_keeps_the_arrangement_or_drops_the_candidate(worker, monke
     job, _ = _listed(worker, solver)
     try:
         with pytest.raises(quicklayout.QuickLayoutError) as err:
-            grid.preview(job, "g1", {"a": worker, "b": worker}, label_pt=8, solver=solver)
+            grid.preview(job, "g1", {"a": worker, "b": worker}, solver=solver)
         assert err.value.code == "not_converged"
         assert asked[-1]["options"]["keep"] == job.candidates[0]["layout"]
     finally:
@@ -929,10 +926,10 @@ def test_the_same_arrangement_is_delivered_once(worker, monkeypatch):
     job, _ = _listed(worker, solver)
     renders = {"a": worker, "b": worker}
     try:
-        assert grid.preview(job, "g1", renders, label_pt=8, solver=solver)["ok"]
+        assert grid.preview(job, "g1", renders, solver=solver)["ok"]
         with pytest.raises(quicklayout.QuickLayoutError):
-            grid.preview(job, "g2", renders, label_pt=8, solver=solver)
-        assert grid.preview(job, "g1", renders, label_pt=8, solver=solver)["ok"]
+            grid.preview(job, "g2", renders, solver=solver)
+        assert grid.preview(job, "g1", renders, solver=solver)["ok"]
     finally:
         grid.close_job(job.id, "p")
 
@@ -966,7 +963,7 @@ def test_rigid_figures_move_as_a_whole_and_keep_their_patches(monkeypatch):
             job, [], [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
             gap_mm=3.0, profile=profiles.load(), rasters=rasters, solver=_side_by_side,
         )  # fmt: skip
-        result = grid.preview(job, "g1", {}, label_pt=8, solver=_side_by_side)["result"]
+        result = grid.preview(job, "g1", {}, solver=_side_by_side)["result"]
         right = result["panels"][1]
         assert right["patches"] == turned and right["layout_aspects"] == ["axes_0"]
         assert right["box"][2] / right["box"][3] == pytest.approx(30 / 45, rel=1e-3)
@@ -1011,7 +1008,7 @@ def test_every_figure_keeps_its_ink_inside_its_own_box(spawn, monkeypatch):
             job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
             gap_mm=3.0, profile=profiles.load(), solver=_side_by_side,
         )  # fmt: skip
-        got = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)
+        got = grid.preview(job, "g1", renders, solver=_side_by_side)
         boxes = []
         for placed in got["result"]["panels"]:
             manifest = renders[placed["key"]](placed["patches"])["manifest"]
@@ -1171,7 +1168,7 @@ def _preview(spawn, monkeypatch, bodies, **kwargs):
             gap_mm=3.0, profile=profiles.load(), solver=_side_by_side, **kwargs,
         )  # fmt: skip
         entries = {pre.key: [f.entry for f in pre.plots] for pre in job.prepared}
-        result = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)["result"]
+        result = grid.preview(job, "g1", renders, solver=_side_by_side)["result"]
     finally:
         grid.close_job(job.id, "p")
     manifests = {p["key"]: renders[p["key"]](p["patches"])["manifest"] for p in result["panels"]}
@@ -1378,7 +1375,10 @@ def test_a_group_with_one_shared_colorbar_folds(spawn, monkeypatch, placed):
         for i, (k, r) in enumerate(renders.items())
     ]
 
+    asked: list = []
+
     def solver(payload):
+        asked.append(payload)
         got = _folded(payload)
         if not placed:  # 不认识 shared_bars 的组件：色条没落位，整版作废
             ops = got["candidates"][0]["ops"]
@@ -1397,9 +1397,9 @@ def test_a_group_with_one_shared_colorbar_folds(spawn, monkeypatch, placed):
         assert all("attached" not in q for q in job.payload["panels"][0]["plots"])
         if not placed:
             with pytest.raises(quicklayout.QuickLayoutError, match="shared bar"):
-                grid.preview(job, "g1", renders, label_pt=8, solver=solver)
+                grid.preview(job, "g1", renders, solver=solver)
             return
-        result = grid.preview(job, "g1", renders, label_pt=8, solver=solver)["result"]
+        result = grid.preview(job, "g1", renders, solver=solver)["result"]
     finally:
         grid.close_job(job.id, "p")
     manifest = renders["a"](result["panels"][0]["patches"])["manifest"]
@@ -1408,6 +1408,9 @@ def test_a_group_with_one_shared_colorbar_folds(spawn, monkeypatch, placed):
     plots = [r for r in boxes if r[2] - r[0] > 10]
     assert len(plots) == 8 and len({round(r[1]) for r in plots}) == 2
     assert all(abs((r[2] - r[0]) - 25.0) < 0.5 for r in plots)
+    # 第二行首列补了刻度与名称，左边距变大：重问时要带着新边距
+    lefts = [q["panels"][0]["plots"][4]["margins"][0] for q in asked]
+    assert len(asked) > 1 and lefts[-1] > lefts[0] + 3.0
     # 共用纵轴：每行最左一格有刻度数字和纵轴名称（字与第一行一样），别的格没有
     drawn = {e["gid"]: e for e in manifest["elements"]}
     numbered = {g.partition(".")[0] for g in drawn if ".yticklabels_" in g}
@@ -1563,3 +1566,42 @@ def test_polar_angle_labels_are_not_thinned(spawn):
     ax.plot(np.linspace(0, 6.3, 50), np.ones(50))"""
     got = spawn(_script(body))([])["manifest"]
     assert grid._crowded_axis(got, got["size_mm"]) is None
+
+
+# ---------------------------------------------------------------------------
+# 整块搬动的图自带的序号照样占用
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize("held, expected", [([0], [1, 2]), ([1], [0, 2]), ([], [None, None])])
+def test_letters_drawn_inside_a_rigid_figure_are_not_reused(worker, monkeypatch, held, expected):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    size = worker([])["manifest"]["size_mm"]
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *size], worker)
+        for i, k in enumerate(("a", "b"))
+    ]
+    turned = {"key": "r", "id": "r.pdf", "box": [180.0, 0.0, 30.0, 40.0]}
+    turned |= {"rigid_script": True, "letters": held}
+
+    def solver(payload):  # 同组件：自带序号的图不给页序号
+        got = _side_by_side(payload)
+        numbered = {p["ref"] for p in payload["panels"] if p["numbered"]}
+        candidate = got["candidates"][0]
+        candidate["ops"] = [
+            o for o in candidate["ops"] if o["op"] != "label.place" or o["ref"] not in numbered
+        ]
+        return got
+
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 260.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), rasters=[turned], solver=solver,
+        )  # fmt: skip
+        result = grid.preview(job, "g1", {"a": worker, "b": worker}, solver=solver)["result"]
+    finally:
+        grid.close_job(job.id, "p")
+    placed = {x["key"]: x for x in result["panels"]}
+    assert [placed[k].get("index") for k in ("a", "b")] == expected
+    assert placed["r"]["patches"] == []  # 图里的内容一个字不改
+    # 带着字母的整块图不再加页序号
+    assert ("r" in {x["key"] for x in result["labels"]}) is (not held)

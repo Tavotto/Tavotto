@@ -252,7 +252,7 @@ def _region(manifest: dict, by_gid: dict, members: list[str], size) -> list[floa
     return _union(rects) if rects else None
 
 
-def _shared_bar(a: quicklayoutfig.Analysis, by_gid: dict, width_mm: float):
+def _shared_bar(a: quicklayoutfig.Analysis, by_gid: dict, width_mm: float | None):
     """整组共用一根色条、色条在整组右侧或下方、各格同大：这种组图能拆开折行。回那根色条，否则 None。"""
     if len(a.mains) < 2 or len(a.colorbars) != 1:
         return None
@@ -270,7 +270,7 @@ def _shared_bar(a: quicklayoutfig.Analysis, by_gid: dict, width_mm: float):
     if max(widths) - min(widths) > 0.5 or max(heights) - min(heights) > 0.5:
         return None
     # 整组缩到双栏宽时每格还看得清：保持原样整块摆，只有挤到看不清的才折行
-    if min(widths) * FOLD_AT_WIDTH_MM / width_mm >= FOLD_BELOW_MM:
+    if width_mm is not None and min(widths) * FOLD_AT_WIDTH_MM / width_mm >= FOLD_BELOW_MM:
         return None
     edge = 2 if bar.vertical else 3  # 右缘 / 下缘
     if bar.rect[edge - 2] < max(m.plot[edge] for m in a.mains) - 0.5:
@@ -682,6 +682,7 @@ def measure(
     whole: bool = False,
     label_pt: float = 8.0,
     members: list[str] | None = None,
+    split: bool = False,
 ) -> list[PlotFacts]:
     """一张图的绘图区事实（mm）。`user_aspects` = 用户自己写过比例覆盖（非 auto）的轴 gid；
     `whole` = 原图已经判过要整块走；`members` = 原图判出的「一个主绘图区带几个轴」（`region_members`）。"""
@@ -695,9 +696,18 @@ def measure(
     together = None
     if members and a is not None and all(g in by_gid for g in members):
         together = _region(manifest, by_gid, members, size)
-    bar = _shared_bar(a, by_gid, size[0]) if a is not None and together is None else None
+    bar = None
+    if a is not None and together is None:
+        bar = _shared_bar(a, by_gid, None if split else size[0])
+    # 排过版的组图不再重判拆不拆：折行后按整块量，各格变大的边距就看不见了
+    split = (
+        split and a is not None and (bar is not None or all(len(c.hosts) == 1 for c in a.colorbars))
+    )
     if a is None or (
-        together is None and bar is None and (whole or _split_reason(manifest, a, by_gid))
+        together is None
+        and bar is None
+        and not split
+        and (whole or _split_reason(manifest, a, by_gid))
     ):
         ratio = round(size[0] / size[1], 5)
         return [
@@ -1106,6 +1116,8 @@ def list_candidates(
         raise QuickLayoutError("invalid_plan", "bad options")
     options = options or {}
     bitmaps = {r["key"]: _raster(r) for r in rasters or []}
+    # 整块搬动的图自带的序号改不了：那几个字母就此占住，别的图跳过
+    taken = set(taken or ()) | {int(n) for r in rasters or [] for n in r.get("letters") or []}
     boxes = {p.key: list(p.box) for p in panels}
     boxes |= {key: pre.box for key, pre in bitmaps.items()}
     reading = quicklayout._canvas_order(boxes)  # noqa: SLF001
@@ -1144,7 +1156,7 @@ def list_candidates(
         boxes,
         [f["box"] for f in fixed],
         page_labels or [],
-        set(taken or ()),
+        set(taken),
     )
     prepared = []
     for p in ordered:
@@ -1208,7 +1220,7 @@ def list_candidates(
     prepared = [scripted.get(key) or bitmaps[key] for key in order]
     job.prepared = prepared
     job.fixed = [dict(f) for f in fixed]
-    job.used = set(taken or ())
+    job.used = set(taken)
     job.options = {
         "canvas": canvas,
         "page": dict(page),
@@ -1680,6 +1692,7 @@ def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
                 panels[sent["ref"]].manifest or {},
                 label_pt=job.options["label_pt"],
                 members=pre.members,
+                split=len(pre.plots) > 1,
             )
         }
         if pre.plots[0].gid:  # 非整块：按量法收进去的东西（上下图例的横向部分）仍可能伸出画板
@@ -1894,7 +1907,6 @@ def preview(
     candidate_id: str,
     renders: dict[str, Callable],
     *,
-    label_pt: float,
     solver: Callable[[dict], dict] | None = None,
 ) -> dict:
     """把一个候选真渲染出来并核验。`renders` = `{面板 key: 渲染闭包}`。返回与 `/plan` 成功回包同形的结果。"""
@@ -1919,7 +1931,7 @@ def preview(
             try:
                 if _stray_gap(candidate, payload):
                     raise QuickLayoutError("not_converged", "gap")
-                out = _finish(job, candidate, payload, panels, labels, added, label_pt)
+                out = _finish(job, candidate, payload, panels, labels, added)
                 out["candidate"]["id"] = chosen["id"]
                 out["candidate"]["recommended"] = chosen["recommended"]
                 _once(job, chosen["id"], candidate, out["result"]["panels"])
@@ -2036,8 +2048,9 @@ def _draw(job, payload, candidate, renders, solver):
     return panels, labels, added, contents, payload, candidate
 
 
-def _finish(job, candidate, payload, panels, labels, added, label_pt) -> dict:
+def _finish(job, candidate, payload, panels, labels, added) -> dict:
     opts = job.options
+    label_pt = opts["label_pt"]  # 量、摆、验一个字号：与列候选时同一个
     keys = {sent["ref"]: pre.key for pre, sent in zip(job.prepared, payload["panels"], strict=True)}
     had = {pre.key: pre.had for pre in job.prepared}
     ordered = [panels[ref] for ref in candidate["order"]]

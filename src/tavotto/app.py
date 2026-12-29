@@ -17436,12 +17436,9 @@ def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
     """格子版第二步：把一个候选真渲染、核验，回与 `/plan` 成功回包同形的 `result`。**只算不写**。"""
     if not engine_quicklayout.licensed():
         return jsonify({"ok": False, "code": "not_licensed"})
-    body = request.get_json(silent=True) or {}
+    # 序号字号等一律按列候选时记下的那份（`job.options`），这一步不收任何版式参数
     try:
-        label_pt = float(body.get("label_pt") or 8.0)
         job = engine_quicklayoutgrid.get_job(job_id, current_ctx().id)
-    except (TypeError, ValueError):
-        return jsonify({"error": "label_pt 不合规", "code": "invalid_options"}), 400
     except engine_quicklayout.QuickLayoutError as exc:
         return jsonify({"ok": False, "code": exc.code})
     raw_panels = [
@@ -17454,9 +17451,7 @@ def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
         return setup
     states, panels, _fixed = setup
     try:
-        out = engine_quicklayoutgrid.preview(
-            job, candidate_id, {p.key: p.render for p in panels}, label_pt=label_pt
-        )
+        out = engine_quicklayoutgrid.preview(job, candidate_id, {p.key: p.render for p in panels})
         for st in states:
             _require_route_unchanged(st["id"])
     except BaseException as exc:
