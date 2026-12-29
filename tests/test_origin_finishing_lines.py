@@ -168,3 +168,19 @@ def test_category_rows_continue_past_the_last_category(project, monkeypatch):
         lambda *a, **kw: producer(*a, **{**kw, "former_looks": ["open_category_rows"]}),
     )
     assert dashes(_panel(client, "gpyramid", "Graph2")) == 4
+
+
+@pytest.mark.parametrize("azim", [-50, -130, 130, 40])
+def test_the_axes_drawn_over_the_floor_follow_the_view(project, azim):
+    client, _ = project
+    panel = _panel(client, "3DHistogram", "Graph1")
+    patches = [*panel["patches"], {"gid": "axes_0", "prop": "azim", "value": azim}]
+    svg = _view(client, {**panel, "patches": patches})["svg"]
+    group = svg[svg.index('id="axes_0.artists_0-front"') :].split("</g>")[0]
+    edges = [
+        [(float(x0), float(y0)), (float(x1), float(y1))]
+        for x0, y0, x1, y1 in re.findall(r'd="M (\S+) (\S+)\s+L (\S+) (\S+)', group)
+    ]
+    # 正对视线的是底面最低的那个角：压在柱体之上的只有从它出发的两条。
+    nearest = max((point for edge in edges for point in edge), key=lambda point: point[1])
+    assert len(edges) == 2 and all(nearest in edge for edge in edges)
