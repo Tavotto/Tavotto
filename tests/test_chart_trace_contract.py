@@ -93,3 +93,29 @@ def test_overlay_repaints_each_series_and_stays_while_either_one_is_visible():
     line_only = key(_patch(marker, "visible", False))
     assert "#ff0000" in line_only and "#0000ff" not in line_only
     assert "Pair" not in key(_patch(line, "visible", False), _patch(marker, "visible", False))
+
+
+def test_changing_opacity_composites_only_distinct_runs_independently():
+    from tavotto.engine import chartmodel
+
+    _, model, _, frame = setup_chart()
+    series = model["series"][0]
+    series.update(x="visits", missing_rows="break")
+    model["dataset"]["columns"].update(
+        visits=[0.1, 0.9, 0.1, "", 0.1, 0.9],
+        y1=[0.2, 0.8, 0.2, "", 0.2, 0.8],
+    )
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    gid = "axes_0.lines_0"
+
+    def paths(*patches):
+        root = ET.fromstring(native(model, frame, list(patches))["fragment"])
+        return root.findall(f".//*[@id='{gid}']/{{*}}path")
+
+    translucent = _patch(gid, "alpha", 0.5)
+    assert len(paths(translucent)) == 1
+    series["separate_strokes"] = True
+    assert len(paths()) == 1
+    assert [p.get("d").count("L") for p in paths(translucent)] == [2, 1]
+    dashed = paths(translucent, _patch(gid, "linestyle", "--"))
+    assert len(dashed) == 2 and all("stroke-dasharray" in p.get("style") for p in dashed)

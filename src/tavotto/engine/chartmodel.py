@@ -4447,6 +4447,14 @@ def _validate_series(
                 isinstance(v, str) for v in columns[sr["y"]]
             ):
                 raise ChartModelError("chart_data_invalid", "unaligned worksheet rows")
+        if "separate_strokes" in sr and (
+            sr["separate_strokes"] is not True
+            or sr["kind"] != "line"
+            or sr.get("missing_rows") != "break"
+        ):
+            raise ChartModelError(
+                "chart_model_invalid", "independent strokes require a broken line"
+            )
         if "missing_rows" in sr or "skip_missing" in sr:
             _validate_missing_rows(sr, axis, columns, projection)
         if "bar_volume" in sr or "bar_plane" in sr:

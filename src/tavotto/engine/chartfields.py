@@ -217,6 +217,7 @@ SERIES_KEYS = (
     "dash_stroke",
     "line_cap",
     "line_join",
+    "separate_strokes",
     "connection",
     "event_span",
     "region",
@@ -1025,6 +1026,7 @@ MISSING_ROWS_SERIES_KEYS = (
     "dash_stroke",
     "line_cap",
     "line_join",
+    "separate_strokes",
     "y2",
 )
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
@@ -1298,6 +1300,7 @@ ERROR_SYMBOL_SERIES_KEYS = (
     "dash_stroke",
     "line_cap",
     "line_join",
+    "separate_strokes",
 )
 # Row positions can host measured markers, but an error anchor uses the original X column.
 MARKER_GEOMETRY_SERIES_KEYS = (*ERROR_SYMBOL_SERIES_KEYS, "row_x_start")

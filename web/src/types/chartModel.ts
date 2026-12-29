@@ -511,6 +511,7 @@ export interface ChartSeries {
   dash_stroke?: ChartDashStroke & { unit_pt?: number }
   line_cap?: ChartDashStroke['capstyle']
   line_join?: ChartStrokeJoin
+  separate_strokes?: true
   /** 分组极坐标柱（轴须有 bar_inner_ratio）；grouped_intervals 为分组横向区间柱。 */
   radial_bars?: { group_column: string; gap_fraction: number; colors: string[] }
   grouped_intervals?: { gap_fraction: number; colors: string[]; labels_visible?: boolean; group_column?: string; row_label_colors?: string[]; row_labels_visible?: boolean }
@@ -2936,6 +2937,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || ('line_join' in sr && !oneOf(contract.STROKE_JOIN_VALUES, sr.line_join))
         || ('dash_stroke' in sr && !validDashStroke(sr.dash_stroke, true))) return invalid()
     }
+    if ('separate_strokes' in sr && (sr.separate_strokes !== true || sr.kind !== 'line' || sr.missing_rows !== 'break')) return invalid()
     if ((sr.kind === 'scatter' || sr.kind === 'line') && keysAllowed(sr, contract.ERROR_SYMBOL_SERIES_KEYS) &&
       !(sr.style && typeof sr.style === 'object' && 'marker_stride' in sr.style) && !projection) {
       symbolParents.set(sr.id, sr as unknown as ChartSeries)

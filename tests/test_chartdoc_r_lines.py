@@ -504,3 +504,26 @@ p <- ggplot(d, aes(hour,pressure)) + geom_line() +
     ticks = opened["chart"]["model"]["axes"][0]["named_ticks"]
     for dim in ("x", "y"):
         assert [t["label"] for t in ticks[dim]] == ["4", "5", "6"]
+
+
+def test_only_a_missing_value_starts_a_fresh_stroke_on_a_translucent_path(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(1,3,1,NA,1,3), y=c(1,3,1,NA,1,3))
+p <- ggplot(d, aes(x,y,group=1)) + geom_path(colour="#0044EE", alpha=.5, linewidth=3)
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_edit(0, "linestyle", "--")],
+        """
+data <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(is.na(data$x[4]), all(data$alpha == .5), all(data$linetype == "44"))
+""",
+    )
+    assert len(opened["chart"]["model"]["series"]) == 1
+    for name in ("a.svg", "b.svg", "c.svg"):
+        # The first run doubles back over itself but is still just one stroke.
+        strokes = _strokes(tmp_path / name, "#0044ee")
+        assert [d.count("L") for d in strokes] == [2, 1]

@@ -1348,6 +1348,21 @@ def _radial_and_xy_cases(binding):
         )
         line["style"]["marker"] = "s"
         yield case("line-with-gaps-and-markers-" + join, model, "ok", binding)
+    for name, change, verdict in (
+        ("broken", dict(missing_rows="break"), "ok"),
+        ("ordinary", {}, "chart_model_invalid"),
+        ("connected", dict(missing_rows="connect"), "chart_model_invalid"),
+        ("number", dict(missing_rows="break", separate_strokes=1), "chart_model_invalid"),
+        ("false", dict(missing_rows="break", separate_strokes=False), "chart_model_invalid"),
+        (
+            "scatter",
+            dict(kind="scatter", missing_rows="break", style=dict(marker="o", markersize=5)),
+            "chart_model_invalid",
+        ),
+    ):
+        model = copy.deepcopy(curve) if "missing_rows" in change else base_model()
+        model["series"][0].update({"separate_strokes": True, **change})
+        yield case("separate-strokes-" + name, model, verdict, binding)
     for name, changes, verdict in (
         ("full-circle", {}, "ok"),
         ("zero-step", {"angular_step_deg": 0}, "chart_model_invalid"),

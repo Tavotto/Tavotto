@@ -164,7 +164,7 @@ def build(layer, sections, marks, names, put):
         else:
             item.update(stroke(rows[0]["linetype"], layer.scale["cap"], layer.scale["join"]))
             if any(row["x"] is None or row["y"] is None for row in rows):
-                item["missing_rows"] = "break"
+                item.update(missing_rows="break", separate_strokes=True)
         sections["series"].append(item)
 
 
