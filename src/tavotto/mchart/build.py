@@ -322,7 +322,7 @@ def _grid(panel, axis, draft) -> None:
             drawn = [("bottom", "x"), ("left", "y")]
             drawn += [("top", "x"), ("right", "y")] if panel["border"] else []
             axis["axis_paint"] = [
-                dict(side=side, cap="butt")
+                dict(side=side, cap="projecting")  # 来源框线与刻度线一样，两端各伸出半个线宽
                 for side, dim in drawn
                 if panel["border"] or panel[dim]["line"]
             ]

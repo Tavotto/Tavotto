@@ -428,3 +428,9 @@ def test_errorbars_the_document_cannot_hold_are_refused(change, what):
     with pytest.raises(Refusal) as refused:
         build.build(facts, page)
     assert refused.value.params == {"what": what}
+
+
+def test_a_thick_frame_over_bars_keeps_the_source_corners(engine):
+    facts, page = _load("thick_frame")
+    axis = cm.from_page(facts, page, engine)["chart"]["model"]["axes"][0]
+    assert [entry["cap"] for entry in axis["axis_paint"]] == ["projecting", "projecting"]
