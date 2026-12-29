@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import math
 import shutil
@@ -399,6 +400,7 @@ class Job:
     used: set = field(default_factory=set)
     titles: dict = field(default_factory=dict)  # 认定为序号的单图标题 {面板: gid}
     fixed: list = field(default_factory=list)
+    shown: dict = field(default_factory=dict)  # 已交给前端的版式 → 候选 id，同一排法只给一次
     cancelled: threading.Event = field(default_factory=threading.Event)
     lock: threading.Lock = field(default_factory=threading.Lock)
     touched: float = field(default_factory=time.monotonic)
@@ -730,11 +732,12 @@ def _summary(c: object, job: Job) -> dict:
         "blank": _number(c.get("blank"), 0, 1),
         "order": list(order),
         "ops": c.get("ops"),
+        "layout": c.get("layout") if isinstance(c.get("layout"), dict) else None,
     }
 
 
 def _public(c: dict) -> dict:
-    return {k: v for k, v in c.items() if k not in ("ops", "order")}
+    return {k: v for k, v in c.items() if k not in ("ops", "order", "layout")}
 
 
 # ---------------------------------------------------------------------------
@@ -1031,10 +1034,16 @@ def preview(
         crowded: dict[str, int] = {}
         while True:
             panels, labels, added, contents, payload, candidate = _draw(
-                job, payload, candidate, renders, solver, pick=None if crowded else chosen
+                job, payload, candidate, renders, solver
             )
             try:
-                return _finish(job, chosen, candidate, payload, panels, labels, added, label_pt)
+                if _stray_gap(candidate, payload):
+                    raise QuickLayoutError("not_converged", "gap")
+                out = _finish(job, candidate, payload, panels, labels, added, label_pt)
+                out["candidate"]["id"] = chosen["id"]
+                if job.shown.setdefault(_arrangement(candidate), chosen["id"]) != chosen["id"]:
+                    raise QuickLayoutError("not_converged", "duplicate")
+                return out
             except QuickLayoutError as exc:
                 # 整块图缩小后撞字：只让它多占地方（跨两列，再不行按原大小独占一行），不拖垮整批
                 more = [k for k in exc.refs if k in blocks and crowded.get(blocks[k], 0) < 2]
@@ -1043,6 +1052,7 @@ def preview(
                 for key in more:
                     crowded[blocks[key]] = crowded.get(blocks[key], 0) + 1
                 payload = deepcopy(payload)
+                payload["options"].pop("keep", None)  # 撞字重问可以换列
                 payload["options"]["columns"] = chosen["columns"]
                 for sent in payload["panels"]:
                     if sent["ref"] in crowded:
@@ -1053,7 +1063,39 @@ def preview(
                 candidate = _summary(got["candidates"][0], job)
 
 
-def _draw(job, payload, candidate, renders, solver, *, pick):
+def _arrangement(candidate: dict) -> str:
+    """版面长什么样（不含名称）：列数、行列分配；旧组件没带分配时按候选 id 认。"""
+    layout = candidate["layout"]
+    if layout is None:
+        return str(candidate["id"]) + candidate["name_code"]
+    return json.dumps(
+        [layout.get(k) for k in ("width_mm", "columns", "side", "rows")], sort_keys=True
+    )
+
+
+def _stray_gap(candidate: dict, payload: dict) -> bool:
+    """最后一道保险：全是单图时空格只许在最后一行行尾。组图、宽图例、撞字放大的情形不查。"""
+    layout = candidate["layout"]
+    if layout is None or layout.get("side"):
+        return False
+    for sent in payload["panels"]:
+        plots = sent["plots"]
+        if len(plots) != 1 or any(plots[0].get(k) for k in ("tiles", "outside", "crowded")):
+            return False
+    rows, columns = layout.get("rows") or [], layout.get("columns")
+    for i, row in enumerate(rows):
+        filled = sorted((c, k) for _ref, _plot, c, k in row)
+        end = 0
+        for c, k in filled:
+            if c != end:
+                return True
+            end += k
+        if i < len(rows) - 1 and end != columns:
+            return True
+    return False
+
+
+def _draw(job, payload, candidate, renders, solver):
     """把一版几何落到各图并真渲染；实测边距比报出去的大就重问（至多 `MAX_REASK` 次）。"""
     for attempt in range(MAX_REASK + 1):
         panels = {}
@@ -1075,19 +1117,27 @@ def _draw(job, payload, candidate, renders, solver, *, pick):
             quicklayout._fix_legends(p, grow=True)  # noqa: SLF001
             if not pre.plots[0].gid:
                 _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
-        if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
+        if (more := _short(payload, panels, job)) is None:
             break
-        got = _ask(solver, more)
-        found = got["candidates"]
-        if pick is not None:  # 同一种版式；撞字重问时取组件给的第一个
-            found = [c for c in found if c.get("name_code") == pick["name_code"]]
+        if attempt == MAX_REASK:
+            raise QuickLayoutError("not_converged", "margins")
+        keep = candidate["layout"]  # 只改边距，行列分配不许变；没有这个字段的组件按同名同行列认
+        more["options"].pop("keep", None)
+        if keep is not None:
+            more["options"]["keep"] = keep
+        found = [
+            c
+            for c in _ask(solver, more)["candidates"]
+            if (c.get("columns"), c.get("rows")) == (candidate["columns"], candidate["rows"])
+            and (keep is not None or c.get("name_code") == candidate["name_code"])
+        ]
         if not found:
-            break
+            raise QuickLayoutError("not_converged", "margins")
         payload, candidate = more, _summary(found[0], job)
     return panels, labels, added, contents, payload, candidate
 
 
-def _finish(job, chosen, candidate, payload, panels, labels, added, label_pt) -> dict:
+def _finish(job, candidate, payload, panels, labels, added, label_pt) -> dict:
     opts = job.options
     keys = {sent["ref"]: pre.key for pre, sent in zip(job.prepared, payload["panels"], strict=True)}
     had = {pre.key: pre.had for pre in job.prepared}
@@ -1142,7 +1192,7 @@ def _finish(job, chosen, candidate, payload, panels, labels, added, label_pt) ->
     notes = [{"code": "spec_not_fixed", "ref": p.key} for p in ordered if p.specfix_ok is False]
     return {
         "ok": True,
-        "candidate": {**_public(chosen), "page": page_out},
+        "candidate": {**_public(candidate), "page": page_out},
         "result": {
             "ok": True,
             "page": page_out,
