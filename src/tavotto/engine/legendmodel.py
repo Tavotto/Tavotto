@@ -464,6 +464,7 @@ class LegendEntries:
         #: 手动隐藏的项此刻的示意线（脚本原样的副本 + 文档里的 handle_*），见 `_hidden_handle`
         self.hidden_handles: dict[int, object] = {}
         self.sources: list = [None] * n
+        self.overlays: dict[int, list] = {}
         self.source_gids: list[str | None] = [None] * n
         #: 源是柱系列时：脚本原样里与第一根柱长得一样的那些柱（序号），见 `_bar_source`
         self.bar_peers: dict[int, list[int]] = {}
@@ -2231,7 +2232,9 @@ def follow_visibility(leg: Legend, state: RebuildState) -> tuple[float, float] |
     hidden = {
         j
         for j in model.shown()
-        if (source := model.sources[j]) is not None and not source_visible(source)
+        if (source := model.sources[j]) is not None
+        and not source_visible(source)
+        and not source_visible(model.overlays.get(j, []))
     }
     if not hidden:
         return

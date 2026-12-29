@@ -49,7 +49,9 @@ def _profile(name, code):
         width = height = math.sqrt(math.pi) / 2
     elif code == 23:
         width = height = math.sqrt(math.pi / 2)
-    return dict(shape=name, width=width, height=height, offset_y=dy)
+    return dict(
+        shape=name, width=width, height=height, offset_y=dy, stroke_cap="round", stroke_join="round"
+    )
 
 
 def profiles(row):

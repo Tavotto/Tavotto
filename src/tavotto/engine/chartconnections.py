@@ -410,7 +410,9 @@ def set_group_shape(line, marker, *, native_stroke=False):
     rays = marker["shape"] == "*" and "interior" not in marker
     custom = "stroke_width" in marker and (not native_stroke or rays)
     shape = MarkerStyle(
-        _symbol_path(marker, outline=not native_stroke) if custom else marker["shape"]
+        _symbol_path(marker, outline=not native_stroke) if custom else marker["shape"],
+        capstyle=marker.get("stroke_cap"),
+        joinstyle=marker.get("stroke_join"),
     )
     if native_stroke and marker["shape"] in ("_", "|"):
         # A rotated horizontal path can have a tiny nonzero height. Stretching

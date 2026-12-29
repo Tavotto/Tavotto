@@ -61,7 +61,6 @@ def build(facts: dict, put) -> dict:
     named = {
         dim: [{"value": v, "label": _plain(t)} for v, t in zip(scale["major"], scale["labels"])]
         for dim, scale in scales.items()
-        if scale["kind"] != "log"
     }
     axes = dict(
         id="panel",
@@ -103,15 +102,30 @@ def build(facts: dict, put) -> dict:
             put(gid, mark_color=tick["color"])
         else:
             put(gid, length=0.0)
-        # Only the ticks R shows; the named labels alone would leave the automatic ones.
-        put(gid, major_mode="fixed", major_values=scales[dim]["major"])
+        scale = scales[dim]
+        minor = sorted(scale["minor"]) if f"{dim}_minor" in axes["gridlines"] else []
+        steps = [b - a for a, b in zip(minor, minor[1:])]
+        uniform = (not minor) or (
+            steps
+            and min(steps) > 0
+            and max(steps) - min(steps) < 1e-9 * max(steps)
+            and math.isclose(minor[0] / steps[0], round(minor[0] / steps[0]), abs_tol=1e-9)
+        )
+        if scale["kind"] in ("date", "log") or not uniform:
+            axes.setdefault("fixed_ticks", {})[dim] = dict(
+                major=named.pop(dim), minor=sorted(set(minor) - set(scale["major"]))
+            )
+            put(gid, minor_length=0.0)
+        else:
+            # Only the ticks R shows; the named labels alone would leave the automatic ones.
+            put(gid, major_mode="fixed", major_values=scale["major"])
     for dim in ("x", "y"):
         if scales[dim]["title"]:
             title = facts["text"][f"title_{dim}"]
             put(f"axes_0.{dim}label", fontsize=title["size"], color=title["color"])
     for dim in ("x", "y"):
         minor = sorted(scales[dim]["minor"])
-        if f"{dim}_minor" not in axes["gridlines"] or len(minor) <= 1:
+        if dim not in named or f"{dim}_minor" not in axes["gridlines"] or len(minor) <= 1:
             continue
         steps = [b - a for a, b in zip(minor, minor[1:])]
         _need(max(steps) - min(steps) < 1e-9 * max(steps), "r_minor_grid_uneven")
@@ -174,12 +188,8 @@ def prepare(result: dict) -> None:
     below = first["y"] - panel["y1"]
     axes["tick_label_baseline"] = {"x": round(below, 3)}
     if first["angle"]:  # slanted names hang from R's anchor, beside their tick
-        major = next(
-            o["value"]
-            for o in result["overrides"]
-            if o["gid"] == "axes_0.xticks" and o["prop"] == "major_values"
-        )
-        value = major[-1] if axes["invert_x"] else major[0]
+        major = axes["named_ticks"].get("x") or axes["fixed_ticks"]["x"]["major"]
+        value = major[-1 if axes["invert_x"] else 0]["value"]
         t = _fraction(value, axes["xlim"], axes["xscale"] == "log", axes["invert_x"])
         tick = t * (panel["x1"] - panel["x0"])
         axes["tick_label_baseline"].update(

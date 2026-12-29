@@ -1024,6 +1024,11 @@ def _add_chart_axes(
         for dim, policy in calendars.items():
             chartcalendar.install(getattr(ax, dim + "axis"), policy)
     named = ax_cfg.get("named_ticks", {})
+    if fixed := ax_cfg.get("fixed_ticks"):
+        from . import chartnamedticks
+
+        for dim, spec in fixed.items():
+            chartnamedticks.install_fixed(getattr(ax, dim + "axis"), spec)
     hidden = ax_cfg.get("hidden_bound_labels", {})
     if named or hidden:
         from . import chartnamedticks
@@ -2469,6 +2474,11 @@ def _scaffold_fragment(
                 **plot_style,
             )
             artists = [ax.lines[-1]]
+            if "line_cap" in sr:
+                artists[0].set_solid_capstyle(sr["line_cap"])
+            if "line_join" in sr:
+                artists[0].set_solid_joinstyle(sr["line_join"])
+                artists[0].set_dash_joinstyle(sr["line_join"])
             if stroke := sr.get("dash_stroke"):
                 chartconnections.apply_dash_stroke(
                     artists[0], stroke, unit=stroke.get("unit_pt", 0) / render_scale, curve=True
@@ -4023,7 +4033,7 @@ def _keyed_legend(background: str, inset: float, rise: float):
     return HandlerPatch(patch_func=patch, update_func=update), KeyPatch
 
 
-def _line_key(backing):
+def _line_key(backing, overlay):
     """Sample a line or scatter artist in a sized key cell, centred on its label."""
     from matplotlib.legend_handler import HandlerLine2D
     from matplotlib.patches import Rectangle
@@ -4040,23 +4050,27 @@ def _line_key(backing):
                         (left, bottom), width, height, facecolor=backing["color"], edgecolor="none"
                     )
                 )
-            line = self.create_artists(
-                legend,
-                orig_handle,
-                -left,
-                -bottom,
-                width,
-                height,
-                fontsize,
-                handlebox.get_transform(),
-            )[0]
-            line.set_data(
-                [left + inset, left + width / 2, left + width - inset],
-                [bottom + height / 2] * 3,
-            )
-            line.set_markevery([1])
-            handlebox.add_artist(line)
-            return line
+            samples = []
+            for source in (orig_handle, *overlay):
+                line = self.create_artists(
+                    legend,
+                    source,
+                    -left,
+                    -bottom,
+                    width,
+                    height,
+                    fontsize,
+                    handlebox.get_transform(),
+                )[0]
+                points = [left + inset, left + width - inset]
+                if line.get_marker() not in (None, "", "None", "none", " "):
+                    points.insert(1, left + width / 2)
+                    line.set_markevery([1])
+                line.set_data(points, [bottom + height / 2] * len(points))
+                line.set_visible(source.get_visible())
+                handlebox.add_artist(line)
+                samples.append(line)
+            return samples[0]
 
     return LineKey()
 
@@ -4184,7 +4198,9 @@ def _scaffold_legends(
                 if entry.get("sample") == "series_style":
                     series_roles.append({"series_style": role})
                 else:
-                    series_roles.append(entry if "when_hidden" in entry else role)
+                    series_roles.append(
+                        entry if "when_hidden" in entry or "overlay" in entry else role
+                    )
         # 第一条挂 axes（instrument 登记 axes_0.legend）；同 axes 的第二条会被
         # matplotlib 顶掉，所以后续挂 figure 级（fig.legends，登记 fig.legend_i）
         owners = {series_axes[e["series"]] for e in entries if "series" in e}
@@ -4234,14 +4250,16 @@ def _scaffold_legends(
             from matplotlib.container import BarContainer
             from matplotlib.patches import Patch
 
-            for handle in handles:
-                if isinstance(handle, Line2D):
-                    kwargs.setdefault("handler_map", {})[handle] = _line_key(backing)
-                elif not isinstance(handle, (BarContainer, Patch)):
-                    raise ValueError("a key background requires a line or patch")
+            if not all(isinstance(handle, (BarContainer, Patch, Line2D)) for handle in handles):
+                raise ValueError("a key background requires a line or patch")
             # By type, never by object: a legend hands a bar group's key to another
             # of its bars when one bar is edited, unless that object has its own handler.
             kwargs.setdefault("handler_map", {}).update({BarContainer: handler, key_class: handler})
+        for entry, handle in zip(entries, handles):
+            if isinstance(handle, Line2D) and ("key_background" in item or "overlay" in entry):
+                backing = item.get("key_background", {"color": "none", "inset": 0})
+                overlay = [ownership[f"series:{sid}"][0] for sid in entry.get("overlay", ())]
+                kwargs.setdefault("handler_map", {})[handle] = _line_key(backing, overlay)
         if "title_align" in item:
             kwargs["alignment"] = item["title_align"]
         for entry in entries:

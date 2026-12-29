@@ -42,9 +42,7 @@ def readers():
 
 
 def translucent(layer):
-    return layer.kind == "points" and any(
-        0 < r["alpha"] < 1 or 0 < r["fill_alpha"] < 1 for r in layer.rows
-    )
+    return any(0 < r["alpha"] < 1 or 0 < r.get("fill_alpha", 0) < 1 for r in layer.rows)
 
 
 def _location(layer, panel, row):
@@ -96,7 +94,7 @@ def verify(source, drawn):
     return []
 
 
-def _dash_style(line):
+def dash_style(line):
     if line in _TYPES:
         line = _DASHES[_TYPES.index(line)]
     elif line in ("1", "2", "3", "4", "5", "6"):
@@ -109,18 +107,22 @@ def _dash_style(line):
 
 
 def _line(row):
-    style, _ = _dash_style(row["linetype"])
+    style, _ = dash_style(row["linetype"])
     return dict(
         color=row["colour"], alpha=row["alpha"], linewidth=row["linewidth"], linestyle=style
     )
 
 
-def _stroke(row, scale):
-    _, patterns = _dash_style(row["linetype"])
-    cap = {"square": "projecting"}.get(scale["cap"], scale["cap"])
+def stroke(linetype, cap="butt", join="round"):
+    _, patterns = dash_style(linetype)
+    cap = {"square": "projecting"}.get(cap, cap)
     return dict(
-        capstyle=cap,
-        patterns={k: [int(c, 16) * 4 / 3 for c in digits] for k, digits in patterns.items()},
+        line_cap=cap,
+        line_join={"mitre": "miter"}.get(join, join),
+        dash_stroke=dict(
+            capstyle=cap,
+            patterns={k: [int(c, 16) * 4 / 3 for c in digits] for k, digits in patterns.items()},
+        ),
     )
 
 
@@ -153,7 +155,7 @@ def build(layer, sections, marks, names, put):
         if point:
             item["marker_geometry"] = markers.profiles(rows[0])
         else:
-            item["dash_stroke"] = _stroke(rows[0], layer.scale)
+            item.update(stroke(rows[0]["linetype"], layer.scale["cap"], layer.scale["join"]))
             if any(row["x"] is None or row["y"] is None for row in rows):
                 item["missing_rows"] = "break"
         sections["series"].append(item)
@@ -188,7 +190,7 @@ def plan(layer, level, record, at, given):
             record["reason"] = "r_shape_unrecognised"
             return
     elif column == "linetype":
-        value = {"-": "solid", **_dash_style(row["linetype"])[1]}.get(value)
+        value = {"-": "solid", **dash_style(row["linetype"])[1]}.get(value)
         if value is None:
             record["reason"] = "r_line_style"
             return

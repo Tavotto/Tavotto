@@ -91,7 +91,7 @@ def paint(svg: str, left: float, guide=None) -> list:
     }
     found, seen = [], {}
     for _, node in _items(root):
-        if node.tag not in (_SVG + "rect", _SVG + "path"):
+        if node.tag not in (_SVG + "rect", _SVG + "path", _SVG + "polygon"):
             continue
         box = _box(node)
         if not box or box[0] < left:
@@ -211,6 +211,9 @@ def build(facts, guide: Guide | None, boxes, put, targets, steps) -> list:
                 ],
             )
         )
+        for entry, row in zip(legends[0]["entries"], rows):
+            if isinstance(row["color"], tuple) and len(row["samples"]) > 1:
+                entry["overlay"] = [sid for sid, _ in row["samples"][1:]]
         put(
             "axes_0.legend",
             frameon=False,
