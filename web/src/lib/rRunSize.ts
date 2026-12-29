@@ -1,3 +1,4 @@
+import type { RScriptSizes } from './api'
 import type { PageColumn } from './pageColumns'
 
 /**
@@ -10,4 +11,12 @@ export function rRunDefaultSizeMm(columns: PageColumn[]): { width: number; heigh
   if (!column || !Number.isFinite(column.w) || column.w <= 0) return null
   const round = (v: number) => Math.round(v * 10) / 10
   return { width: round(column.w), height: round((column.w * 2) / 3) }
+}
+
+/** 脚本自己写过的尺寸：先看这个图形对象的，再看全脚本唯一的那一种；都没有给 null（再退到单栏宽） */
+export function rScriptSizeMm(sizes: RScriptSizes | null, object: string): { width: number; height: number } | null {
+  if (!sizes) return null
+  const own = Object.hasOwn(sizes.objects, object) ? sizes.objects[object] : null
+  const size = own ?? sizes.size_mm
+  return size ? { width: size[0], height: size[1] } : null
 }
