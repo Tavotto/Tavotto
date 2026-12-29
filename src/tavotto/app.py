@@ -17014,7 +17014,7 @@ def _quick_layout_letters(item: dict) -> list[int]:
         return []
 
 
-def _quick_layout_setup(body: dict, raw_panels: list):
+def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = None):
     """一键排版请求里的图 → `(渲染状态, 可排的 Panel, 固定盒子)`；某张图请求不合规或起不来时直接回响应。"""
     states: list[dict] = []
     panels: list = []
@@ -17034,6 +17034,13 @@ def _quick_layout_setup(body: dict, raw_panels: list):
         rel_id, box = str(raw.get("id") or ""), raw.get("box")
         if not (isinstance(box, list) and len(box) == 4):
             return jsonify({"error": "box 形状不对", "code": "invalid_panels"}), 400
+        # 位图（只有格子版收）：整块照片，不起 worker
+        if rasters is not None and Path(rel_id).suffix.lower() in IMG_EXT:
+            safe_resolve(rel_id)
+            rasters.append(
+                {"key": str(raw.get("key") or ""), "id": rel_id, "box": [float(v) for v in box]}
+            )
+            continue
         # 同一张图摆了两次、native 图：只当固定盒子参与排位（ADR 0199 §一 / §二）
         if rel_id in seen or _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
             fixed.append(
@@ -17267,16 +17274,17 @@ def api_pro_quick_layout_grid():
         return jsonify({"error": "page / gap_mm 不合规", "code": "invalid_options"}), 400
     if not engine_quicklayout.licensed():
         return jsonify({"ok": False, "code": "not_licensed"})
-    setup = _quick_layout_setup(body, raw_panels)
+    rasters: list[dict] = []
+    setup = _quick_layout_setup(body, raw_panels, rasters)
     if not (isinstance(setup, tuple) and len(setup) == 3):
         return setup
     states, panels, fixed = setup
-    if not panels:
+    if not panels and not rasters:
         return _quick_layout_grid_failure(engine_quicklayout.QuickLayoutError("too_few"), [], [])
     # 量之前先留一份原样的渲染闭包：回滚必须真画一次，不能撞上任务里的缓存
     untouched = [dataclasses.replace(p) for p in panels]
     used = engine_quicklayout.used_letters(
-        [list(p.box) for p in panels],
+        [list(p.box) for p in panels] + [r["box"] for r in rasters],
         fixed,
         [
             {"text": str(t.get("text") or ""), "x": float(t["x"]), "y": float(t["y"])}
@@ -17284,7 +17292,7 @@ def api_pro_quick_layout_grid():
             if isinstance(t, dict) and all(isinstance(t.get(k), int | float) for k in ("x", "y"))
         ],
     )
-    _pro_note(feature="quick_layout_multi", figures=len(panels))
+    _pro_note(feature="quick_layout_multi", figures=len(panels) + len(rasters))
     job = engine_quicklayoutgrid.open_job(current_ctx().id)
     columns = body.get("columns")
     try:
@@ -17307,6 +17315,7 @@ def api_pro_quick_layout_grid():
                 if isinstance(r.get("layout_aspects"), list)
             },
             taken=used,
+            rasters=rasters,
         )
     except BaseException as exc:
         engine_quicklayoutgrid.close_job(job.id, job.project)
@@ -17355,6 +17364,7 @@ def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
     raw_panels = [
         {"key": pre.key, "id": pre.rel_id, "patches": list(pre.base), "box": list(pre.box)}
         for pre in job.prepared
+        if not pre.raster
     ]
     setup = _quick_layout_setup({}, raw_panels)
     if not (isinstance(setup, tuple) and len(setup) == 3):
