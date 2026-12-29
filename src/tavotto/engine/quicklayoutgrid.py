@@ -244,11 +244,48 @@ def _region(manifest: dict, by_gid: dict, members: list[str], size) -> list[floa
     return _union(rects) if rects else None
 
 
+def _shared_bar(a: quicklayoutfig.Analysis, by_gid: dict):
+    """整组共用一根色条、色条在整组右侧或下方、各格同大：这种组图能拆开折行。回那根色条，否则 None。"""
+    if len(a.mains) < 2 or len(a.colorbars) != 1:
+        return None
+    if a.locked or a.obstacles or a.shared or a.insets or _broken_axes(a, by_gid):
+        return None
+    if any(e.get("role") == "axes3d" for e in by_gid.values()):
+        return None
+    if any(_projected(m, by_gid) or m.twins for m in a.mains):
+        return None
+    bar = a.colorbars[0]
+    if sorted(bar.hosts) != sorted(m.gid for m in a.mains):
+        return None
+    widths = [m.plot[2] - m.plot[0] for m in a.mains]
+    heights = [m.plot[3] - m.plot[1] for m in a.mains]
+    if max(widths) - min(widths) > 0.5 or max(heights) - min(heights) > 0.5:
+        return None
+    edge = 2 if bar.vertical else 3  # 右缘 / 下缘
+    if bar.rect[edge - 2] < max(m.plot[edge] for m in a.mains) - 0.5:
+        return None
+    # 折行后每一格要能自己读出横坐标（藏掉的刻度打不开）
+    own = [any(g.startswith(f"{m.gid}.xticklabels") for g in by_gid) for m in a.mains]
+    return bar if all(own) or not any(own) else None
+
+
+def _bar_spec(bar, mains) -> dict:
+    """组件据此在组图外沿留位：间距、条宽、刻度与标题伸出条外的量（mm）。"""
+    edge = 2 if bar.vertical else 3
+    return {
+        "at": "right" if bar.vertical else "bottom",
+        "gap_mm": round(max(0.0, bar.rect[edge - 2] - max(m.plot[edge] for m in mains)), 2),
+        "size_mm": round(bar.rect[edge] - bar.rect[edge - 2], 2),
+        "text_mm": round(max(0.0, bar.ink[edge] - bar.rect[edge]) + quicklayout.FRAME_PAD_MM, 2),
+    }
+
+
 @dataclass
 class PlotFacts:
     gid: str  # 空 = 整块（整张图）
     entry: dict  # 发给组件的字段（不含 ref）
     attached: list[tuple[str, dict]] = field(default_factory=list)  # (gid, 组件字段)
+    bars: list[tuple[str, dict]] = field(default_factory=list)  # 整组共用的色条（只记在第一个上）
 
 
 def _tiles(a: quicklayoutfig.Analysis) -> dict:
@@ -429,7 +466,10 @@ def measure(
     together = None
     if members and a is not None and all(g in by_gid for g in members):
         together = _region(manifest, by_gid, members, size)
-    if a is None or (together is None and (whole or _split_reason(manifest, a, by_gid))):
+    bar = _shared_bar(a, by_gid) if a is not None and together is None else None
+    if a is None or (
+        together is None and bar is None and (whole or _split_reason(manifest, a, by_gid))
+    ):
         ratio = round(size[0] / size[1], 5)
         return [
             PlotFacts(
@@ -562,6 +602,8 @@ def measure(
         if topped:
             entry["legend_above"] = True
         out.append(PlotFacts(gid=m.gid, entry=entry, attached=spec))
+    if bar is not None:
+        out[0].bars = [(bar.gid, _bar_spec(bar, a.mains))]
     _rescue_weak(out, by_gid)
     return out
 
@@ -936,6 +978,16 @@ def list_candidates(
                     }
                     for j, plot in enumerate(pre.plots)
                 ],
+                **(
+                    {
+                        "shared_bars": [
+                            {"ref": f"b{k + 1}", **spec}
+                            for k, (_gid, spec) in enumerate(pre.plots[0].bars)
+                        ]
+                    }
+                    if pre.plots[0].bars
+                    else {}
+                ),
             }
             for i, pre in enumerate(prepared)
         ],
@@ -1105,6 +1157,9 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
             table[entry["ref"]] = (plot.gid, entry)
             for (gid, _spec), a in zip(plot.attached, entry.get("attached") or [], strict=True):
                 table[a["ref"]] = (gid, None)
+        shared = sent.get("shared_bars") or []
+        for (gid, _spec), b in zip(pre.plots[0].bars, shared, strict=True):
+            table[b["ref"]] = (gid, None)
         plots[sent["ref"]] = table
     bitmaps = {
         sent["ref"] for pre, sent in zip(job.prepared, payload["panels"], strict=True) if pre.raster
@@ -1177,6 +1232,9 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
             else:  # 整块：给的是整张图内容在画板里的矩形，各轴一起缩进去
                 staged[ref]["content"] = [x, y, w, h]
                 staged[ref]["pos"] = _block_positions(panels[ref].manifest, x, y, w, h)
+    for pre, sent in zip(job.prepared, payload["panels"], strict=True):
+        if any(gid not in staged[sent["ref"]]["pos"] for gid, _spec in pre.plots[0].bars):
+            raise QuickLayoutError("invalid_plan", "shared bar not placed")
     added = {}
     for ref, s in staged.items():
         p = panels[ref]
@@ -1349,6 +1407,13 @@ def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
                     entry["margins"] = [
                         round(m + v, 2) for m, v in zip(entry["margins"], over, strict=True)
                     ]
+                worse = True
+        fresh = got.get(pre.plots[0].gid)
+        for bar, (_gid, now_bar) in zip(
+            sent.get("shared_bars") or [], fresh.bars if fresh else [], strict=False
+        ):
+            if now_bar["text_mm"] > bar["text_mm"] + MARGIN_TOL_MM:
+                bar["text_mm"] = now_bar["text_mm"]
                 worse = True
         for plot, entry in zip(pre.plots, sent["plots"], strict=True):
             if not plot.gid or (now := got.get(plot.gid)) is None:
