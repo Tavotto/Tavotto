@@ -204,6 +204,8 @@ class ReadOptions(_Standalone):
     native_box_summaries: bool = True
     native_mean_markers: bool = True
     native_calendar: bool = True
+    # 旧读法把凹口箱线的均值槽位排在所有箱体之后，画面上盖住中位线。
+    native_mean_slots: bool = True
     native_y_stack: bool = True
     native_spatial_view: bool = True
     native_spatial_titles: bool = True
@@ -280,6 +282,12 @@ def _archived_features(model):
         ),
         native_shaded_symbols=any("marker_shading" in s.get("style", {}) for s in series),
     )
+
+
+def means_painted_last(source_svg):
+    """归档来源里均值槽位在中位线槽位之后。只有凹口箱线的读法看这一项。"""
+    mean, median = (source_svg.find(f'id="plot1_{part}"'.encode()) for part in ("mean", "median"))
+    return 0 <= median < mean
 
 
 def drawing_options(displayed, today):

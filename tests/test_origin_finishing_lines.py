@@ -1,0 +1,83 @@
+"""直方图前沿轴线、凹口箱线的均值圆点，对照 Origin 2027 的导出图。"""
+
+from pathlib import Path
+
+from tavotto import app
+from tavotto.engine import originchart, originreplay
+from test_chart_native_api import project as _native_project
+from test_origin_plot_visibility import _open, _view
+
+project = _native_project
+FIXTURES = Path(__file__).parent / "fixtures" / "origin" / "originlab"
+ENGINE = {"tavotto": "1", "matplotlib": "3.11.1", "numpy": "2.5.2"}
+
+
+def _panel(client, name, page):
+    raw = (FIXTURES / f"{name}.opju").read_bytes()
+    return _open(client, raw, "finishing", page)
+
+
+def test_a_new_import_draws_the_front_axis_over_the_floor_and_an_older_panel_does_not(
+    project, monkeypatch
+):
+    client, _ = project
+    mark = "artists_0-front"
+    svg = _view(client, _panel(client, "3DHistogram", "Graph1"))["svg"]
+    # 压在全部柱体之后画
+    assert svg.index(mark) > svg.rindex('id="axes_0.bar')
+    producer = app._chart_scaffold_via_worker
+    with monkeypatch.context() as former:
+        former.setattr(
+            app,
+            "_chart_scaffold_via_worker",
+            lambda *args, **kwargs: producer(*args, **{**kwargs, "former_looks": ["front_rules"]}),
+        )
+        panel = _panel(client, "3DHistogram", "Graph1")
+        before = _view(client, panel)
+    assert mark not in before["svg"]
+    reopened = _view(client, panel)
+    assert reopened["svg"] == before["svg"]
+    copied = client.post(
+        "/api/assets/origin-copy", json={**panel, "chart_revision": reopened["chart_revision"]}
+    )
+    assert copied.status_code == 201, copied.get_json()
+
+
+def _order(svg, part):
+    return svg.index(f'id="axes_0.lines_{part}"')
+
+
+def test_the_median_line_is_painted_over_the_mean_dot(project, monkeypatch):
+    client, _ = project
+    panel = _panel(client, "Notch", "Graph1")
+    svg = _view(client, panel)["svg"]
+    # 三个箱子各自的中位线是 lines_4 / 10 / 16，均值圆点排在最后编号。
+    for median, mean in ((4, 18), (10, 19), (16, 20)):
+        assert _order(svg, mean) < _order(svg, median)
+
+    producer = originchart.import_view
+    with monkeypatch.context() as former:
+        former.setattr(
+            originchart,
+            "import_view",
+            lambda *a, **kw: producer(*a, **{**kw, "native_mean_slots": False}),
+        )
+        older = _panel(client, "Notch", "Graph1")
+    before = _view(client, older)
+    assert _order(before["svg"], 18) > _order(before["svg"], 4)
+    copied = client.post(
+        "/api/assets/origin-copy", json={**older, "chart_revision": before["chart_revision"]}
+    )
+    assert copied.status_code == 201, copied.get_json()
+
+
+def test_only_an_archive_that_painted_the_mean_last_is_read_that_way():
+    raw = (FIXTURES / "Notch.opju").read_bytes()
+    new, *_ = originchart.import_page(raw, ENGINE)
+    old, chart, *_ = originchart.import_page(raw, ENGINE, native_mean_slots=False)
+    assert originreplay.means_painted_last(old)
+    assert not originreplay.means_painted_last(new)
+    # 只换槽位次序：序列、编号与数据不变。
+    current = originchart.import_page(raw, ENGINE)[1]["model"]
+    assert current["series"] == chart["model"]["series"]
+    assert current["dataset"] == chart["model"]["dataset"]

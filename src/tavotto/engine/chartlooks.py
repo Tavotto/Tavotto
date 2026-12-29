@@ -41,6 +41,9 @@ ORDER = (
     "image_key_drop",
     "strip_seams",
     "scale_end_seams",
+    "area_key_pen",
+    "blank_category_ends",
+    "front_rules",
 )
 
 _applied: set[str] = set()

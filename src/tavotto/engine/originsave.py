@@ -367,6 +367,7 @@ def _plan_origin_page(host, body, project):
         whole_points = originreplay.whole_point_texts(halved, embedded.model, embedded.overrides)
     replay_options["native_half_point_text"] = not whole_points
     replay_options.update(drawing)
+    replay_options["native_mean_slots"] = not originreplay.means_painted_last(hot.source_svg)
     baseline = read_base()
     # Static palette strips live in the source SVG, not in editable series.
     # Match the old source exactly before offering to refresh those drawings.

@@ -5093,6 +5093,7 @@ def _read_layer(
             cfg=vertical_box,
             cfg_span=box_spans[0],
             diagnostics=diagnostics,
+            mean_under_median=reader.native_mean_slots,
         )
     if i_shape:
         if ax["xscale"] != "linear" or ax["yscale"] != "linear":

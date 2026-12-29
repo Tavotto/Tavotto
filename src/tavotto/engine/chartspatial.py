@@ -143,6 +143,7 @@ class SpatialAxes(Axes):
         self.projected_artists = []
         self.plane_guides = []
         self.base_guide = None
+        self.front_rules = None
         self.volume_bars = []
         if "z" in chartmodel.spatial_tick_dimensions(camera):
             # A TickSet owns the depth font just like X and Y. Its positions and
@@ -213,6 +214,11 @@ class SpatialAxes(Axes):
             if owner.get_visible():
                 face.zorder = frame.draw_order() + (owner.get_zorder() - 1)
                 children.append(face)
+        rules = self.front_rules
+        if rules is not None and rules.owner.get_visible() and any(b.cell_grid for b in bars):
+            # 高过全部柱体（它们在 2～2.5 之间），随导线整体的层次一起挪。
+            rules.zorder = 3 + (rules.owner.get_zorder() - 1)
+            children.append(rules)
         return children
 
     def view_init(self, elev, azim, roll):
@@ -566,6 +572,9 @@ def add_guides(ax, projection, scale, gid):
         ax.base_guide = guides
         guides.order_on_base()
     ax.add_artist(guides)
+    ax.front_rules = _FrontRules(guides)
+    ax.front_rules.set_figure(ax.figure)
+    ax.front_rules.axes = ax
     low, high = projection["limits"]
     for index, plane in enumerate(projection["camera"]["planes"]):
         level = plane["fraction"] if "fraction" in plane else (plane["value"] - low) / (high - low)
@@ -692,6 +701,7 @@ class SpatialGuides(Artist):
         self.plane = plane
         self.scale = render_scale
         self.auto_order = 1
+        self.front = []
         self.set_in_layout(False)
 
     def order_on_base(self):
@@ -705,6 +715,7 @@ class SpatialGuides(Artist):
     def draw(self, renderer):
         if not self.get_visible():
             return
+        self.front = []
         ax, spec = self.ax, self.spec
         camera = spec["camera"]
 
@@ -1053,6 +1064,8 @@ class SpatialGuides(Artist):
         rear = [_face_position(basis, dim, "back") for dim in range(3)]
         frame, axes, marks = [], [], []
         axis_pens, mark_pens = [], []
+        # 矩阵直方图的零高格子铺满底面，把前沿两条轴线盖掉一半；Origin 里轴线在上。
+        covered = any(bar.cell_grid for bar in ax.volume_bars)
 
         def add_mark(segment, tick):
             marks.append(segment)
@@ -1110,12 +1123,23 @@ class SpatialGuides(Artist):
                 line = project(edge)
                 if len(line):
                     if side == active or faces:
-                        axes.append(line)
-                        axis_pens.append(
+                        pen = (
                             (ruling.get_color(), ruling.get_linewidth())
                             if ruling is not None
                             else ("black", 1 / self.scale)
                         )
+                        # 只提前沿的底边：它在全部柱体之前，画到上面不会穿过任何一根。
+                        if (
+                            covered
+                            and dim < 2
+                            and side[1] == 0 == rear[2]
+                            and side[0] != rear[1 - dim]
+                            and chartlooks.applies("front_rules")
+                        ):
+                            self.front.append((line, pen))
+                        else:
+                            axes.append(line)
+                            axis_pens.append(pen)
                     else:
                         frame.append(line)
             if faces and components == "line":
@@ -1239,6 +1263,32 @@ class SpatialGuides(Artist):
             )
             collection.set_gid(self.get_gid() + "-" + suffix)
             draw_part(collection)
+
+
+class _FrontRules(Artist):
+    """前沿轴线的第二层：导线整体画在数据之下，这两条要压在底面格子上。"""
+
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+        self.set_in_layout(False)
+
+    def draw(self, renderer):
+        if not self.get_visible() or not self.owner.front:
+            return
+        lines, pens = zip(*self.owner.front, strict=True)
+        colors, widths = zip(*pens, strict=True)
+        collection = LineCollection(
+            lines,
+            colors=colors,
+            linewidths=widths,
+            capstyle="round",
+            transform=IdentityTransform(),
+        )
+        collection.set_figure(self.figure)
+        collection.set_clip_on(False)
+        collection.set_gid(self.owner.get_gid() + "-front")
+        collection.draw(renderer)
 
 
 class _ScreenTitle(Text):
