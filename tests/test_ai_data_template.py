@@ -20,6 +20,7 @@ import statistics
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -849,6 +850,10 @@ def test_worker_draws_exactly_the_expected_data(case, worker_results):
         assert hits is not None and len(hits) == 1, (cid, e["label"], sorted(got))
         assert hits[0].get("status") == "ok", (cid, e["label"])
         assert hits[0]["parts"][e["part"]] == e["digest"], (cid, e["label"])
+        if "spans" in e:
+            assert [
+                c.verdict for c in figureverify.data_matches_expected(man, [e], stage="postcommit")
+            ] == ["verified"], (cid, e["label"])
 
 
 @needs_worker
@@ -902,6 +907,56 @@ def test_awkward_but_correct_boxes_are_not_blocked(tmp_path, values, scale):
         run_in_worker(tmp_path, script, "fig"), T.expected_fingerprints(s, r)
     )
     assert [c.verdict for c in checks] == ["verified"] * 6, checks  # 两组箱线 + 四个小提琴
+
+
+def _bar_figure(tmp_path):
+    rows = "".join(f"{c},{h},{i + 1.5}\n" for i in range(3) for c in "abc" for h in "xy")
+    (tmp_path / "t.csv").write_text("arm,grp,v\n" + rows, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    r = mk("t.csv", "comparison", [("bar", "mean_sd")], ["v"], x="arm", group="grp")
+    return T.render_recipe_script(entry, r, data_rel="t.csv", stem="fig"), T.expected_fingerprints(
+        s, r
+    )
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("old", "new"),
+    [
+        ("ax.bar(pos,", "ax.bar([x + 0.1 for x in pos],"),  # 整组挪了一点
+        ("ax.bar(pos,", "ax.bar(pos[::-1],"),  # 每根都对，次序反了：柱站到别的类别上
+        ("width=(0.8 / ng) * 0.85", "width=0.8"),  # 太宽，盖住旁边那组
+    ],
+)
+def test_bars_with_the_right_heights_in_the_wrong_place_are_refused(tmp_path, old, new):
+    drawn, expected = _bar_figure(tmp_path)
+    assert drawn.script.count(old) == 1
+    man = run_in_worker(tmp_path, replace(drawn, script=drawn.script.replace(old, new)), "fig")
+    checks = figureverify.data_matches_expected(man, expected)
+    assert [(c.verdict, c.observed) for c in checks] == [("failed", {"part": "bar_spans"})] * 2
+    # 底和高没动：只看旧的那一半会放行
+    old_half = [{k: v for k, v in e.items() if k != "spans"} for e in expected]
+    assert {c.verdict for c in figureverify.data_matches_expected(man, old_half)} == {"verified"}
+
+
+@needs_worker
+def test_widening_bars_is_a_style_edit_and_an_unmeasured_place_is_not_verified(tmp_path):
+    """用户改柱宽：`data_fingerprint` 一个字不变，变的只有 `bar_spans`；没量到位置时不能说核过。"""
+    drawn, expected = _bar_figure(tmp_path)
+    before = run_in_worker(tmp_path, drawn, "fig")
+    thin = drawn.script.replace("(0.8 / ng) * 0.85", "(0.8 / ng) * 0.5")
+    after = run_in_worker(tmp_path, replace(drawn, script=thin), "fig")
+    pick = lambda man: [e for e in man["elements"] if e["role"] == "bar_series"]  # noqa: E731
+    assert len(pick(before)) == 2
+    for a, b in zip(pick(before), pick(after), strict=True):
+        assert a["data_fingerprint"] == b["data_fingerprint"] and a["bar_spans"] != b["bar_spans"]
+    assert {c.verdict for c in figureverify.data_unchanged(after, before)} == {"verified"}
+    for el in pick(before):
+        del el["bar_spans"]
+    assert [
+        (c.verdict, c.reason_code) for c in figureverify.data_matches_expected(before, expected)
+    ] == [("unknown", "not_measured")] * 2
 
 
 @needs_worker

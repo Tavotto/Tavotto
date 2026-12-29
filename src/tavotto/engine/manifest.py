@@ -5618,6 +5618,29 @@ def data_fingerprint(artist, budget: list[int]) -> dict | None:
         return {"status": "unavailable"}
 
 
+def bar_spans(artist, budget: list[int]) -> dict | None:
+    """柱组里每根柱占的位置：竖柱「左 + 宽」、横柱「下 + 高」的摘要，次序同 `data_fingerprint` 的 `bars`。
+
+    单列一个字段、不进 `data_fingerprint`：改柱宽是样式修改，不能让「数据没变」判红。只有数据出图拿它核对
+    柱画在了哪里（`figureverify.data_matches_expected`）。不是柱组、量不了、超出配额都回 None（验证记 unknown）。"""
+    if not isinstance(artist, SeriesGroup) or artist.kind != "bar_series":
+        return None
+    try:
+        if 2 * len(artist.artists) > budget[0]:
+            return None
+        horizontal = getattr(artist.container, "orientation", "vertical") == "horizontal"
+        spans = canonical_digest(
+            [
+                (r.get_y(), r.get_height()) if horizontal else (r.get_x(), r.get_width())
+                for r in artist.artists
+            ]
+        )
+    except Exception:  # noqa: BLE001 —— 自定义 artist 的 getter 什么都可能抛；量不了就不写
+        return None
+    budget[0] -= 2 * len(artist.artists)
+    return spans
+
+
 #: `scale_domain` 每一维的 `status` 闭集（V-001 `log-axis-nonpositive` 读它；不是 `ok` 一律不判）
 SCALE_DOMAIN_STATUSES = ("ok", "over_budget", "unavailable")
 
@@ -7790,6 +7813,8 @@ def _measure_manifest(
         fingerprint = data_fingerprint(artist, fingerprint_budget)
         if fingerprint is not None:
             entry["data_fingerprint"] = fingerprint
+        if el["role"] == "bar_series" and (spans := bar_spans(artist, fingerprint_budget)):
+            entry["bar_spans"] = spans
         if detail_budget and (el["role"] == "scatter" or isinstance(artist, (AxesImage, QuadMesh))):
             detail_budget -= 1
             if (detail := _layout_detail(artist, el["role"])) is not None:

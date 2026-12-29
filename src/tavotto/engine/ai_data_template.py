@@ -16,7 +16,7 @@
 `tests/test_ai_data_template.py` 用真 safe worker 对拍：manifest 的数据指纹与这里算的期望逐字节相等。
 
 **哪些层能核**（`engine/manifest.py::data_fingerprint` 的覆盖面 × `figureverify.data_matches_expected` 按 label 匹配）：
-manifest 给指纹的是 Line2D（`xy`）、Collection（`offsets` / `paths`）、柱组（`bars` = 底 + 高）、误差棒（`points` / `bars`），
+manifest 给指纹的是 Line2D（`xy`）、Collection（`offsets` / `paths`）、柱组（`bars` = 底 + 高；位置与宽另在 `bar_spans`）、误差棒（`points` / `bars`），
 散点、线和柱组按 label 唯一匹配。模板画出的误差棒虽没有可编辑的 label，容器仍保存了初始 label 的身份摘要（ADR 0083）。
 将它与坐标区一起核对，逐条比两个端点。误差带与分峰的填充用同样的办法找到，逐个顶点核对。
 box 与 violin 也核（`_box_entry`、`_fill_entry`）；通用脚手架里的仍不核，不折算成 verified。
@@ -6263,6 +6263,19 @@ def _interleave(xs, ys) -> list[float]:
     return [v for pair in zip(xs, ys) for v in pair]
 
 
+def _bar_entry(label, bottoms, heights, positions, width, *, edge=False) -> dict:
+    """一次 `ax.bar`：底和高，加上每根柱的左边与宽（`spans`）。`edge` = 位置就是左边（直方图）。
+
+    matplotlib 把宽换算成「第一根的位置 + 宽 − 第一根的位置」，末位会变，照它的浮点算法。"""
+    w = (positions[0] + width) - positions[0]
+    lefts = [x if edge else x - w / 2 for x in positions]
+    n = len(heights)
+    return {
+        **_entry(label, "bars", _interleave(bottoms, heights), (n, 2)),
+        "spans": adf.digest(_interleave(lefts, [w] * n), (n, 2)),
+    }
+
+
 def _errorbar_entry(
     label, axes, positions, centers, lower, upper, *, horizontal=False, xerr=None
 ) -> dict:
@@ -6626,13 +6639,9 @@ def _expected_composition(values, recipe) -> list[dict]:
     tag = _layer_tags(recipe)[0]
     out = []
     for part in ys:
-        _xs, bottoms, heights, _w = bars[part]
+        xs, bottoms, heights, width = bars[part]
         if heights:
-            out.append(
-                _entry(
-                    make_label(tag, part), "bars", _interleave(bottoms, heights), (len(heights), 2)
-                )
-            )
+            out.append(_bar_entry(make_label(tag, part), bottoms, heights, xs, width))
     return out
 
 
@@ -6735,16 +6744,10 @@ def _expected_comparison(values, recipe) -> list[dict]:
                         name = make_label(tag, g, p, d["cats"][ci])
                         out.append(_fill_entry(name, pi, grid, left, right, sideways=True))
                 elif m == "bar":
-                    _, heights = comparison_bars(cells, gi, ng, s)
+                    pos, heights = comparison_bars(cells, gi, ng, s)
                     if heights:
-                        out.append(
-                            _entry(
-                                lab,
-                                "bars",
-                                _interleave([0.0] * len(heights), heights),
-                                (len(heights), 2),
-                            )
-                        )
+                        floor = [0.0] * len(heights)
+                        out.append(_bar_entry(lab, floor, heights, pos, (0.8 / ng) * 0.85))
             if recipe.err is not None:
                 if recipe.convention == "qualified_errors":
                     pos, centers, (lower, upper) = qualified_error_geometry(
@@ -6854,17 +6857,10 @@ def _expected_distribution_x(values, recipe) -> list[dict]:
                 lab = make_label(tag, g, p)
                 if m == "hist":
                     counts = hist_counts(vals, edges)
-                    heights = hist_heights(
-                        counts, len(vals), edges[1] - edges[0], "density" in marks
-                    )
-                    out.append(
-                        _entry(
-                            lab,
-                            "bars",
-                            _interleave([0.0] * len(heights), heights),
-                            (len(heights), 2),
-                        )
-                    )
+                    width = edges[1] - edges[0]
+                    heights = hist_heights(counts, len(vals), width, "density" in marks)
+                    floor = [0.0] * len(heights)
+                    out.append(_bar_entry(lab, floor, heights, edges[:-1], width, edge=True))
                 elif m == "density":
                     grid, dens = density_curve(vals)
                     out.append(_entry(lab, "xy", _interleave(grid, dens), (len(grid), 2)))

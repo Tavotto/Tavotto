@@ -21,7 +21,7 @@ from tavotto.engine import ai_data_figure as adf, ai_data_template as T
 from tests.test_ai_data_template import WORKER_PY, mk, needs_worker, write_rendered
 
 SEEDS = range(8)
-KINDS = ("lines", "band", "bars", "stacked", "heatmap", "field", "box", "violin")
+KINDS = "lines band bars grouped stacked beside hist heatmap field box violin".split()
 
 #: 跑完一批脚本，把画出来的东西原样倒出来（只认图元，不认产品的标签以外的任何约定）
 PROBE = r"""
@@ -94,16 +94,34 @@ def table(kind, seed):
         order = r.choice(["as_given", "value_asc", "value_desc"])
         rec = mk("t.csv", "comparison", [("bar", "mean_sd")], ["v"], x="arm", order=order)
         return ["arm", "v"], rows, rec
+    if kind in ("grouped", "hist"):
+        arms = ("ctrl", "low", "high")[: r.randint(2, 3)]
+        n = (3, 6) if kind == "grouped" else (12, 40)
+        rows = [
+            [c, g, value()]
+            for c in ("wt", "ko", "resc")
+            for g in arms
+            if (c, g) != ("ko", "low")  # 这一格一行都没有
+            for _ in range(r.randint(*n))
+        ]
+        rows += [["ko", "ctrl", ""]]
+        r.shuffle(rows)
+        if kind == "hist":
+            rec = mk("t.csv", "distribution", ["hist"], ["v"], group="dose")
+        else:
+            rec = mk("t.csv", "comparison", [("bar", "mean_sd")], ["v"], x="arm", group="dose")
+        return ["arm", "dose", "v"], rows, rec
     if kind in ("box", "violin"):
         rows = [[c, value(3, 6)] for c in ("wt", "ko", "resc") for _ in range(r.randint(8, 14))]
         rows += [[c, value(20, 30)] for c in r.sample(("wt", "ko", "resc"), 2)]  # 离群点
         rows += [["ko", ""]]
         r.shuffle(rows)
         return ["arm", "v"], rows, mk("t.csv", "comparison", [kind], ["v"], x="arm")
-    if kind == "stacked":
+    if kind in ("stacked", "beside"):
         rows = [[f"site{i}", value(), value(), value()] for i in range(r.randint(3, 6))]
         r.shuffle(rows)
-        rec = mk("t.csv", "composition", ["stacked_bar"], ["sand", "silt", "clay"], x="site")
+        mark = "stacked_bar" if kind == "stacked" else "bar"
+        rec = mk("t.csv", "composition", [mark], ["sand", "silt", "clay"], x="site")
         return ["site", "sand", "silt", "clay"], rows, rec
     if kind == "heatmap":
         cols = [f"s{i}" for i in range(r.randint(3, 6))]
@@ -268,6 +286,83 @@ def test_each_bar_stands_over_its_own_name(drawn, seed):
     assert set(got) == set(want)
     for name, (bottom, top) in got.items():
         assert bottom == 0 and close(top, statistics.fmean(want[name])), name
+
+
+def side_by_side(d, names):
+    """`{(类别, 系列): (底, 顶)}`：每根柱归到离它最近的类别名；同一类别里各系列依次排开、一样宽、互不重叠。"""
+    ticks = [(p, t.splitlines()[0]) for p, t in d["xticks"] if t]
+    got, room = {}, {}
+    for k, name in enumerate(names):
+        for lo, hi, bottom, top in of_arm(d["bars"], name):
+            at, cat = min(ticks, key=lambda t: abs(t[0] - (lo + hi) / 2))
+            assert at - 0.5 < lo < hi < at + 0.5
+            assert (cat, name) not in got
+            got[cat, name] = bottom, top
+            room.setdefault(cat, []).append((k, lo, hi))
+    widths = [hi - lo for spans in room.values() for _, lo, hi in spans]
+    assert max(widths) - min(widths) < 1e-9
+    for spans in room.values():
+        for (_, _, right), (_, left, _) in zip(spans, spans[1:]):
+            assert right <= left + 1e-9
+    return got
+
+
+@needs_worker
+@each
+def test_grouped_bars_stand_in_their_own_category_without_overlap(drawn, seed):
+    path, d = drawn[f"grouped-{seed}"]
+    want = {}
+    for row in raw(path):
+        if row["v"]:
+            want.setdefault((row["arm"], row["dose"]), []).append(float(row["v"]))
+    arms = sorted({g for _, g in want}, key=("ctrl", "low", "high").index)
+    # 组的次序按表里第一次出现；这里只要求各组不重叠，故按画出来的左右排
+    arms.sort(key=lambda g: min(lo % 1 for lo, *_ in shifted(of_arm(d["bars"], g))))
+    got = side_by_side(d, arms)
+    assert set(got) == set(want)
+    for key, (bottom, top) in got.items():
+        assert bottom == 0 and close(top, statistics.fmean(want[key])), key
+
+
+def shifted(bars):
+    """类别位置是整数：左边加半格，同一类别里的先后就是小数部分的大小。"""
+    return [(lo + 0.5, hi + 0.5) for lo, hi, _bottom, _top in bars]
+
+
+@needs_worker
+@each
+def test_parts_side_by_side_follow_the_row_and_the_column(drawn, seed):
+    path, d = drawn[f"beside-{seed}"]
+    parts = ("sand", "silt", "clay")
+    got = side_by_side(d, parts)
+    want = {(row["site"], p): float(row[p]) for row in raw(path) for p in parts}
+    assert set(got) == set(want)
+    for key, (bottom, top) in got.items():
+        assert bottom == 0 and close(top, want[key]), key
+
+
+@needs_worker
+@each
+def test_each_histogram_bar_counts_the_readings_between_its_own_edges(drawn, seed):
+    path, d = drawn[f"hist-{seed}"]
+    want = {}
+    for row in raw(path):
+        if row["v"]:
+            want.setdefault(row["dose"], []).append(float(row["v"]))
+    every = sorted(v for vs in want.values() for v in vs)
+    q1, _, q3 = statistics.quantiles(every, n=4, method="inclusive")
+    n_bins = math.ceil((every[-1] - every[0]) / (2 * (q3 - q1) * len(every) ** (-1 / 3)))
+    assert len(d["bars"]) == len(want)
+    for dose, vals in want.items():
+        bars = of_arm(d["bars"], dose)
+        assert len(bars) == n_bins
+        assert close(bars[0][0], every[0]) and close(bars[-1][1], every[-1])
+        assert all(close(a[1], b[0]) for a, b in zip(bars, bars[1:]))
+        slack = (every[-1] - every[0]) * 1e-9  # 最小、最大的读数正好在两头的边上
+        for k, (lo, hi, bottom, top) in enumerate(bars):
+            left = lo - slack if k == 0 else lo
+            right = hi + slack if k == n_bins - 1 else hi
+            assert bottom == 0 and top == sum(left <= v < right for v in vals), (dose, k)
 
 
 def by_arm(path):

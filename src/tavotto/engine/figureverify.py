@@ -654,7 +654,7 @@ def data_matches_expected(
     可选的 `gid` 键：存在且非空时按 manifest 元素的 gid 精确匹配（label 只作检查 id），
     用于 label 是展示文案、会撞车或缺失的图表元素。模板的误差棒提供 errorbar_axes 和显式 label，
     由容器的初始身份与坐标区共同认领。容器序号会随着柱组、空组等改变，不能拿它推断系列。
-    `box_axes` 是箱线，线都没有名字，见 `_box_checks`。"""
+    `box_axes` 是箱线，线都没有名字，见 `_box_checks`。`spans` 是柱的位置与宽，与底和高一起比。"""
     out = _box_checks(man, [e for e in expected if "box_axes" in e], stage)
     expected = [e for e in expected if "box_axes" not in e]
     elements = _elements(man)
@@ -710,7 +710,23 @@ def data_matches_expected(
             out.append(CheckResult(**base, verdict=UNKNOWN, reason_code="not_measured"))
             continue
         want = e["digest"]
-        same = got.get("sha256") == want.get("sha256") and got.get("shape") == want.get("shape")
+        same = _digest_key(got) == _digest_key(want)
+        if same and "spans" in e:
+            # 柱：底和高都对，还要站在自己的位置上（`manifest.bar_spans`）
+            spans = hits[0].get("bar_spans")
+            if not isinstance(spans, dict):
+                out.append(CheckResult(**base, verdict=UNKNOWN, reason_code="not_measured"))
+                continue
+            if _digest_key(spans) != _digest_key(e["spans"]):
+                out.append(
+                    CheckResult(
+                        **base,
+                        verdict=FAILED,
+                        reason_code="data_mismatch",
+                        observed={"part": "bar_spans"},
+                    )
+                )
+                continue
         out.append(
             CheckResult(**base, verdict=VERIFIED)
             if same
