@@ -5642,8 +5642,8 @@ export type QuickLayoutResponse =
       /** 请求带了 `intent` 才有 */
       intent?: QuickLayoutIntentResult
     }
-  /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席；`why`：同一个码下的具体原因（目前只有图例压住数据 / 刻度、自动避让后仍重叠） */
-  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap' | 'no_axes'; replay_required?: boolean }
+  /** `refs`：是哪几张图造成的（画布对象 id），说不出就是空 / 缺席；`why`：同一个码下的具体原因（图例避让后仍压住数据 / 刻度、没有主坐标轴、退回版面小到看不清） */
+  | { ok: false; code: QuickLayoutFailureCode; refs?: string[]; why?: 'legend_overlap' | 'no_axes' | 'unreadable'; replay_required?: boolean }
 
 const isBox = (v: unknown): v is [number, number, number, number] =>
   Array.isArray(v) && v.length === 4 && v.every((n) => typeof n === 'number' && Number.isFinite(n))
@@ -5715,7 +5715,7 @@ function isQuickLayoutResponse(body: Record<string, unknown>): boolean {
       isStr(body.code) &&
       QUICK_LAYOUT_FAILURES.has(body.code) &&
       (body.refs === undefined || (Array.isArray(body.refs) && body.refs.every(isStr))) &&
-      (body.why === undefined || body.why === 'legend_overlap' || body.why === 'no_axes')
+      (body.why === undefined || body.why === 'legend_overlap' || body.why === 'no_axes' || body.why === 'unreadable')
     )
   return (
     body.ok === true &&
