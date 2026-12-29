@@ -15360,7 +15360,11 @@ def _build_native_session(session, *, register_ggplot=False):
                     session.cancel_owned()
                 raise
         _svg_native_execution_update(session)
-        _materialize_native(session)
+        try:
+            _materialize_native(session)
+        except engine_inputremap.RemapChanged:
+            session.cancel_owned()  # 只有桌面起的 R 会话带着指认过的数据
+            raise
     out = {
         "ok": True,
         "session": session.public_state(),
@@ -15519,13 +15523,14 @@ def _materialize_native(session, skip=()) -> None:
         if not stem or stem in skip:
             continue
         _capture_svg_snapshot(session, desc)
-        engine_runtimeasset.materialize(
-            root,
-            desc,
-            session.svg_path(stem),
-            patch_hash=_variant_hash([]),
-            fresh_execution=True,
-        )
+        with _landing_provided_data(root, session):
+            engine_runtimeasset.materialize(
+                root,
+                desc,
+                session.svg_path(stem),
+                patch_hash=_variant_hash([]),
+                fresh_execution=True,
+            )
 
 
 def _materialize_runtime(

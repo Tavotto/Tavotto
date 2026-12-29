@@ -472,23 +472,33 @@ def test_climbing_out_in_steps_keeps_the_script_in_place(places, source):
     assert stage(replica, work, source, "r", rule("d.csv", kept)) == []
 
 
-def test_what_is_read_before_the_script_changes_folder_is_still_provided(places):
+@pytest.mark.parametrize("folder_change", ['setwd("out")', 'setwd("out"); setwd("..")', ""])
+def test_named_files_come_along_even_if_the_script_changes_folder(places, folder_change):
     _, replica, work, kept = places
-    (kept.parent / "ref.tsv").write_text("r", encoding="utf-8")
-    source = 'read.csv("data/input.csv"); f <- "data/ref.tsv"\nsetwd("out")\nread.csv("data/z.csv")'
-    (kept.parent / "z.csv").write_text("z", encoding="utf-8")
+    (kept.parent / "ref.csv").write_text("r", encoding="utf-8")
+    source = (
+        f'read.csv("data/input.csv")\n{folder_change}\n'
+        'if (file.exists("data/ref.csv")) read.csv("data/ref.csv")'
+    )
     rules = [{"kind": "prefix", "from": "data", "to": str(kept.parent)}]
-    got = stage(replica, work, source, "r", rules, ["data/input.csv"])
-    assert got == ["data/input.csv", "data/ref.tsv"]
+    assert stage(replica, work, source, "r", rules) == ["data/input.csv", "data/ref.csv"]
 
 
-@pytest.mark.parametrize("other", ['file.path("other", "b.csv")', 'file.path(where, "b.csv")'])
-def test_a_name_that_belongs_to_another_folder_is_not_added_here(places, other):
+def test_a_name_that_belongs_to_another_folder_is_not_added_here(places):
     _, replica, work, kept = places
     (kept.parent / "b.csv").write_text("b", encoding="utf-8")
-    source = f'where <- "other"\nread.csv("data/input.csv"); read.csv({other})'
+    source = 'read.csv("data/input.csv"); read.csv(file.path("other", "b.csv"))'
     rules = [{"kind": "prefix", "from": "data", "to": str(kept.parent)}]
     assert stage(replica, work, source, "r", rules, ["data/input.csv"]) == ["data/input.csv"]
+
+
+def test_one_step_up_inside_the_project_is_allowed(places):
+    project, _, _, kept = places
+    source = 'up <- ".."\nread.csv(file.path(up, "data", "input.csv"))'
+    rules = rule("../data/input.csv", kept)
+    misses = ["../data/input.csv"]
+    got = missingdata.needed(project, project / "plots", source, "r", rules, misses)
+    assert [p.rel for p in got] == ["data/input.csv"]
 
 
 def test_an_excel_lock_file_next_to_the_data_is_ignored(places):

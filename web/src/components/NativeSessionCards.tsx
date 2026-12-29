@@ -227,7 +227,7 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
         <StateIcon state={session.state} alert={!!error} />
         <div className={cn('min-w-0 flex-1', collapsed && 'flex items-baseline gap-1.5')}>
           {/* 标题 12 / 500（此前 11：卡片标题比正文还小一号） */}
-          <p className="min-w-0 text-sm font-medium text-ink" title={session.target_display}>
+          <p className={cn('min-w-0 text-sm font-medium text-ink', collapsed && 'max-w-[50%] shrink-0')} title={session.target_display}>
             <MiddleEllipsis text={session.target_display} kind="path" title={false} />
           </p>
           {rFailure ? (
@@ -237,7 +237,9 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
             </div>
           ) : dataOffer ? (
             <div className="flex items-center gap-3">
-              <p className="min-w-0 flex-1 text-xs leading-relaxed text-ink-3">{stateLine(session)}</p>
+              <p className="min-w-0 flex-1 text-xs leading-relaxed text-ink-3" title={stateLine(session)}>
+                {translate('engine.missingInputTitle', { ns: 'errors' })}
+              </p>
               <Button
                 variant="secondary"
                 size="sm"
@@ -249,7 +251,7 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
               </Button>
             </div>
           ) : error && !collapsed && stateLine(session) === ns('state.failed') ? null : ( // 下面有具体原因时不再重复一句通用的「会话失败」
-            <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>
+            <p className={cn('text-xs text-ink-3', collapsed ? 'min-w-0 truncate' : 'leading-relaxed')} title={collapsed ? stateLine(session) : undefined}>
               {stateLine(session)}
             </p>
           )}

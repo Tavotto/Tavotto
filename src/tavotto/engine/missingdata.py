@@ -43,17 +43,16 @@ DATA_SUFFIXES = tuple(
     " .npy .npz .pkl .gz .bz2 .xz .zip .png .jpg .jpeg .tif .tiff .bmp .svg .shp .geojson .gpkg .tif .asc .nii .dcm"
     " .fa .fasta .fastq .bed .gff .gtf .vcf .bam .nwk .tre .mtx .gmt .cel .fcs .pdb .cif .xyz .edf .abf .r .m .py".split()
 )
+#: 参数全是写明的字符串的拼路径调用
 _PATH_CALL = re.compile(
-    r"(?<![\w.])(?:[\w.]+::?)?(?:file\.path|fullfile|(?:os\.)?path\.join)\(([^()]*)\)"
+    r"(?<![\w.])(?:\w+::?|\w+\.)?(?:file\.path|fullfile|path\.join)"
+    r"\((\s*(?:\"[^\"\\\n]*\"|'[^'\\\"\n]*')(?:\s*,\s*(?:\"[^\"\\\n]*\"|'[^'\\\"\n]*'))*\s*)\)"
 )
-_PATH_PIECE = re.compile(r"\s*(?:\"([^\"\\\n]*)\"|'([^'\\\n]*)'|([A-Za-z_.][\w.]*))\s*(?:,|$)")
 _CALLEE = re.compile(r"([A-Za-z_.][\w.:]*)\s*$")
 _ASSIGNED = re.compile(r"[ \t]*([A-Za-z_.][\w.]*)\s*(?:<<?-|=(?!=))")
 #: 读写两用的打开函数，看后面跟的模式
 _OPENER = re.compile(r"(?:^|[.:])(?:f?open|file|gzfile|bzfile|xzfile)$", re.IGNORECASE)
 _WRITE_MODE = re.compile(r"""[^()\n]*["'][wa][bt+]*["']""")
-#: 脚本自己换目录：之后的相对路径从哪儿算起，开跑前说不准
-_CHDIR = re.compile(r"\b(?:setwd|chdir|cd)\b")
 _FORMAT = re.compile(r"%[-+ 0#]*\d*(?:\.\d+)?[a-zA-Z]|\{[^{}]*\}")
 
 
@@ -75,48 +74,19 @@ class _Text:
 
     value: str
     written: bool
-    #: 在（`_code` 整理过的）源码里的位置
-    at: int
 
 
 def _code(source: str, language: str) -> str:
-    """去掉整行注释（注释里提到的文件不是脚本要的），再把拼路径的调用里都写明了的换成拼好的那一串。
-
-    不拼的话，`file.path("other", "b.csv")` 里的 `b.csv` 会被当成别的文件夹里也要的文件。"""
+    """去掉整行注释（注释里提到的文件不是脚本要的），再把 `file.path("other", "b.csv")` 换成拼好的那一串：
+    不拼的话，`b.csv` 会被当成别的文件夹里也要的文件。"""
     mark = sourcelang.LINE_COMMENT[language]
     code = "\n".join("" if ln.lstrip().startswith(mark) else ln for ln in source.splitlines())
-    for _ in range(4):  # 一层套一层的，至多拼这么深
-        names = _constants(code)
-        code, before = _PATH_CALL.sub(lambda m: _joined(m, names), code), code
-        if code == before:
-            break
-    return code
+    return _PATH_CALL.sub(_joined, code)
 
 
-def _constants(code: str) -> dict[str, str]:
-    """只赋过一次值、值就是一个字符串的变量。"""
-    values: dict[str, set[str | None]] = {}
-    for line in code.splitlines():
-        name = _ASSIGNED.match(line)
-        if name:
-            whole = re.fullmatch(r"\s*(?:\"([^\"\\]*)\"|'([^'\\]*)')\s*;?\s*", line[name.end() :])
-            value = None if whole is None else whole[1] if whole[1] is not None else whole[2]
-            values.setdefault(name[1], set()).add(value)
-    return {k: next(iter(v)) for k, v in values.items() if len(v) == 1 and None not in v}
-
-
-def _joined(call: re.Match, names: dict[str, str]) -> str:
-    pieces, at, args = [], 0, call[1]
-    while at < len(args):
-        piece = _PATH_PIECE.match(args, at)
-        value = piece and next(
-            (g for g in piece.groups()[:2] if g is not None), names.get(piece[3])
-        )
-        if not value or '"' in value:
-            return call[0]
-        pieces.append(value)
-        at = piece.end()
-    return '"' + "/".join(pieces) + '"' if pieces else call[0]
+def _joined(call: re.Match) -> str:
+    pieces = [m[1] if m[1] is not None else m[2] for m in _LITERAL.finditer(call[1])]
+    return '"' + "/".join(pieces) + '"'
 
 
 def _callee(code: str, at: int) -> str | None:
@@ -152,7 +122,7 @@ def _texts(source: str, language: str) -> list[_Text]:
                 users = [_callee(code, m.start()) for m in word.finditer(code, match.end())]
         users = [u for u in users if u is not None]
         written = bool(users) and all(_WRITER.search(u) for u in users)
-        found.append(_Text(value, written, match.start()))
+        found.append(_Text(value, written))
     return found
 
 
@@ -297,7 +267,7 @@ def _may_leave(source: str, language: str, home: str) -> bool:
         else:
             most = max(most, parts.count(".."))
     nested = r"\b(?:dirname|fileparts)\s*\(\s*(?:dirname|fileparts|getwd|pwd)\b"
-    return alone + most + len(re.findall(nested, source)) > room
+    return alone + most + len(re.findall(nested, _code(source, language))) > room
 
 
 def _together(name: str, target: str, texts: list[_Text]) -> Iterable[str]:
@@ -328,7 +298,8 @@ def needed(
 ) -> tuple[Provided, ...]:
     """开跑之前：脚本要的、项目里没有的、改指表又接得上的，都是哪些。说不全就一个都不给，抛 `OverflowError`。
 
-    `misses` 是以前失败时认出来的：路径是拼出来的、或脚本自己换过目录之后才要的，源码里查不到。"""
+    `misses` 是以前失败时认出来的：路径是拼出来的、或脚本换过目录之后才要的，源码里查不到。
+    源码里写着的一律从运行目录算：改指表说的是「这个文件夹在那边」，多放一份脚本点名的文件，好过悄悄少一份。"""
     if not rules:
         return ()
     texts, misses = _texts(source, language), list(misses)
@@ -337,11 +308,7 @@ def needed(
     if _may_leave(source, language, home):
         return ()
     found: dict[str, Provided] = {}
-    moved = _CHDIR.search(_code(source, language))
-    from_home = [
-        t.value for t in texts if not t.written and (moved is None or t.at < moved.start())
-    ]
-    queue = list(dict.fromkeys([*misses, *from_home]))
+    queue = list(dict.fromkeys([*misses, *(t.value for t in texts if not t.written)]))
     for name in queue:  # 边走边添同一个文件夹里的
         rel = _join(home, name) if _relative(name) else None
         target = figcapture.remap_target(rules, name) if rel else None
@@ -355,9 +322,7 @@ def needed(
             raise OverflowError("too many files to provide")
         found[rel] = Provided(name, rel, target, real, seen)
         if name in misses:
-            # 换过目录之后写着的同一串，说的是另一个文件夹
-            elsewhere = {t.value for t in texts} - set(from_home)
-            queue.extend(n for n in _together(name, target, texts) if n not in elsewhere)
+            queue.extend(_together(name, target, texts))
     return tuple(found.values())
 
 
