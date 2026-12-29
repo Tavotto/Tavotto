@@ -121,7 +121,13 @@ def test_real_run_recovers_and_leaves_the_project_alone(language, places):
     def run():
         script.write_text(case.source, encoding="utf-8")
         return subprocess.run(
-            [*case.command, str(script)], cwd=work, capture_output=True, text=True, timeout=60
+            [*case.command, str(script)],
+            cwd=work,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=60,
         )
 
     failed = run()
