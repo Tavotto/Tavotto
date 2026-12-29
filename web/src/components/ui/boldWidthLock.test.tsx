@@ -13,13 +13,15 @@ declare global {
 }
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
+const LABEL = 'Figure 1'
+
 function Probe() {
   const ref = useRef<HTMLSpanElement>(null)
   useBoldWidthLock(ref)
   return (
     <div data-strip>
       <span ref={ref} data-label>
-        第1个
+        {LABEL}
       </span>
     </div>
   )

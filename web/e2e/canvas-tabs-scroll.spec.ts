@@ -244,15 +244,14 @@ test('页签少但放不下时也给「全部画布」菜单，能切到条外�
 
 /**
  * 加粗不一定更宽：Windows 的 Segoe UI Semibold 配微软雅黑 Bold 里「第1个」「11」加粗反而窄 1–2px。
- * 别的系统上没有这套字体，这里用 `size-adjust` 造一个「400 放大、600 缩小」的字族，把同一个
- * 形状摆到任何平台上：页签激活不许改宽度，条滚到最右不许被量宽夹回、终点侧不许还画着渐隐。
+ * 别的系统上没有这套字体，这里用字距造同一个形状：页签文字常规时拉开、600 时收紧。后两条认的是
+ * 量宽时写在元素上的内联字重，前两条是选中 / 未选中实际画出来的样子。
  */
-const NARROW_BOLD_FACES = `
-  @font-face { font-family: 'e2e-narrow-bold'; font-weight: 400; size-adjust: 112%;
-    src: local('Arial'), local('DejaVu Sans'), local('Liberation Sans'); }
-  @font-face { font-family: 'e2e-narrow-bold'; font-weight: 600 700; size-adjust: 92%;
-    src: local('Arial Bold'), local('DejaVu Sans Bold'), local('Liberation Sans Bold'); }
-  :root, :root:lang(zh-CN) { --font-sans: 'e2e-narrow-bold', sans-serif; }
+const NARROW_BOLD_CSS = `
+  [data-canvas-tab] > span { letter-spacing: 1px; }
+  [data-canvas-tab][data-active] > span { letter-spacing: -0.5px; }
+  [data-canvas-tab] > span[style*='font-weight: 600'] { letter-spacing: -0.5px; }
+  [data-canvas-tab] > span[style*='font-weight: 400'] { letter-spacing: 1px; }
 `
 
 test('加粗比常规窄的字体里：激活页签不改宽度，滚到最右就没有终点侧渐隐', async ({ app, page }) => {
@@ -261,21 +260,24 @@ test('加粗比常规窄的字体里：激活页签不改宽度，滚到最右�
   await page.goto(a.baseURL)
   await waitForDocumentReady(page)
   await closeOverlayDrawer(page)
-  await page.addStyleTag({ content: NARROW_BOLD_FACES })
-  await page.evaluate(() => document.fonts.load("12px 'e2e-narrow-bold'").then(() => document.fonts.load("600 12px 'e2e-narrow-bold'")))
+  await page.addStyleTag({ content: NARROW_BOLD_CSS })
 
   const strip = page.locator('[data-canvas-tabs]')
   const newCanvas = page.getByRole('button', { name: '新建画布', exact: true }).first()
   for (let i = 0; i < 9; i++) await newCanvas.click()
   await expect(strip.getByRole('tab')).toHaveCount(10)
 
-  // 前提：这套字在本机真的装上了、加粗确实更窄——否则下面两条断言什么都没考
-  const widths = await page.evaluate(() => {
-    const ctx = document.createElement('canvas').getContext('2d')!
-    return ['400', '600'].map((w) => {
-      ctx.font = `${w} 12px e2e-narrow-bold`
-      return ctx.measureText('Figure 10').width
+  // 前提：加粗在这里确实更窄——否则下面两条断言什么都没考
+  const widths = await strip.evaluate((el) => {
+    const label = el.querySelector<HTMLElement>('[data-canvas-tab] > span')!
+    const { fontWeight, minWidth } = label.style
+    label.style.minWidth = ''
+    const measured = ['400', '600'].map((w) => {
+      label.style.fontWeight = w
+      return label.getBoundingClientRect().width
     })
+    Object.assign(label.style, { fontWeight, minWidth })
+    return measured
   })
   expect(widths[1], JSON.stringify(widths)).toBeLessThan(widths[0] - 1)
 
