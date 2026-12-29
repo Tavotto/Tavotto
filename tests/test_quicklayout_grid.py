@@ -792,7 +792,6 @@ def test_numbering_that_skipped_a_taken_letter_survives_repeated_layouts(spawn, 
             result = grid.preview(job, "g1", renders, label_pt=8, solver=solver)["result"]
         finally:
             grid.close_job(job.id, "p")
-        print("DBG", job.titles, job.used, [(pre.key, pre.numbered, pre.had) for pre in job.prepared], result["labels"])
         assert result["labels"] == []
         state = {p["key"]: (p["patches"], p["box"]) for p in result["panels"]}
         titles = {}
