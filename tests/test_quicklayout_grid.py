@@ -429,6 +429,26 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
     figures = tmp_path / "w" / "figures"
     (figures / "photo.png").write_bytes(b"\x89PNG\r\n\x1a\n")  # 位图只看后缀与框，不解码
     body["panels"].append({"key": "c", "id": "photo.png", "patches": [], "box": [0, 90, 40, 30]})
+    # R 图、没有脚本的矢量图、native 图混进来：固定不动，不起 worker，也不报错
+    for i, name in enumerate(("r.pdf", "loose.pdf", "native.pdf")):
+        body["panels"].append(
+            {"key": name, "id": name, "patches": [], "box": [i * 50, 300, 40, 30]}
+        )
+    for name in ("a.pdf", "b.pdf", "r.pdf", "loose.pdf", "native.pdf"):
+        (figures / name).write_bytes(b"%PDF-1.4\n")
+    scripts = {"a.pdf": "fig.py", "b.pdf": "fig.py", "r.pdf": "plot.R", "native.pdf": "fig.py"}
+    monkeypatch.setattr(
+        m,
+        "_disk_panel",
+        lambda path: (path.stem, {"script": scripts[path.name]} if path.name in scripts else None),
+    )
+    started: list = []
+    monkeypatch.setattr(
+        m, "_engine_worker", lambda rel, **_k: (started.append(rel), (handle, "s"))[1]
+    )
+    monkeypatch.setattr(
+        m, "_specfix_profile", lambda rel: "native" if rel == "native.pdf" else "safe"
+    )
     m.open_project(str(figures))
     client = m.app.test_client()
     listed = client.post("/api/pro/quick-layout/grid", json=body).get_json()
@@ -439,6 +459,8 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
     assert got["ok"], got
     assert worker.calls[-1] == b0 and got["result"]["replay_required"] is False
     assert [x["patches"] for x in got["result"]["panels"] if x["key"] == "c"] == [[]]
+    assert sorted(x["key"] for x in got["result"]["panels"]) == ["a", "b", "c"]
+    assert set(started) == {"a.pdf", "b.pdf"}
     assert client.delete(url).get_json() == {"ok": True}
     assert client.post(f"{url}/candidates/g1", json={}).get_json() == {
         "ok": False,

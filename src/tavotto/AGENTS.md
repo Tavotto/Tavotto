@@ -88,6 +88,7 @@ TS + Tailwind v4）。
 | `rendercore/`、`fonts_allowlist.json`、`pdfbackend/canvas_coverage.json`、`scripts/fetch_fonts.py`、pyproject 的 native 依赖（模块分层见细则） | RenderCore → `rendercore.md` | 纯模型只许标准库、整包零 `import pymupdf`；`facade.py` 是契约的唯一实现；离开本机的只有 `inspector.public_projection()` |
 | `engine/browser.py`、`browser_imports.py`、`ENGINE_FILES` | 浏览器 playground（引擎侧） → `browser-playground-engine.md` | 平铺 import 与 worker 同一条 sys.path 纪律；加 flat import 同步 `ENGINE_FILES` |
 | `engine/agenttools/` | Agent 工具目录 / 路线对拍 → `agent-tool-catalog.md` | 新加或改名任何 Agent 工具（宿主 MCP、内置 runner 工具集、fixtools）都要同步登记目录；全文在细则里 |
+| `engine/quicklayoutgrid.py`、`/api/pro/quick-layout/grid*`、清单的 `layout_shape`、`figcapture.install_aspect_capture` | 一键排版格子版 → `quick-layout-grid.md` | 组件没声明 `layout_grid` 时发给它的请求一个字节不变；不过核验的候选不给前端 |
 <!-- END GENERATED: agents-routes -->
 
 ## 验证

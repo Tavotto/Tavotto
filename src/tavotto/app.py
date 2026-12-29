@@ -17014,6 +17014,15 @@ def _quick_layout_letters(item: dict) -> list[int]:
         return []
 
 
+def _quick_layout_redrawable(rel_id: str) -> bool:
+    """格子版能不能重画这张图：有 Python 脚本。R 图、没有脚本的矢量图不能，固定不动。"""
+    if engine_runtimeasset.is_runtime_id(rel_id):
+        info = _resolve_runtime_asset(rel_id)
+    else:
+        info = _disk_panel(safe_resolve(rel_id))[1]
+    return info is not None and Path(info["script"]).suffix.lower() != ".r"
+
+
 def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = None):
     """一键排版请求里的图 → `(渲染状态, 可排的 Panel, 固定盒子)`；某张图请求不合规或起不来时直接回响应。"""
     states: list[dict] = []
@@ -17040,6 +17049,10 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
             rasters.append(
                 {"key": str(raw.get("key") or ""), "id": rel_id, "box": [float(v) for v in box]}
             )
+            continue
+        # 格子版：重画不了的图只当固定盒子，不起任何 worker
+        if rasters is not None and not _quick_layout_redrawable(rel_id):
+            fixed.append({"key": str(raw.get("key") or ""), "box": [float(v) for v in box]})
             continue
         # 同一张图摆了两次、native 图：只当固定盒子参与排位（ADR 0199 §一 / §二）
         if rel_id in seen or _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
