@@ -111,7 +111,7 @@ def build(facts: dict, source: str) -> dict:
     box = cells.get("legend")
     # The cell edge and a legend's own box share a coordinate up to rounding.
     left = box["x0"] - 0.5 if box else float("inf")
-    keys = legend.collect(entries)
+    keys = legend.collect(entries, facts["legend_key"])
     marks = landmarks(source, left, {color for samples in keys for _, color in samples})
     measured = layers.measure(entries, source, left, facts)
     family = theme.font(marks)
@@ -132,6 +132,9 @@ def build(facts: dict, source: str) -> dict:
     axis = axes.build(facts, put)
     guide = legend.read(facts, marks, keys)
     sections = layers.build(entries, marks, guide.names if guide else {}, put)
+    # A layer can produce both a range and its point. Clip by emitted series.
+    if facts["clip"] and any(s["kind"] == "scatter" for s in sections["series"]):
+        axis["clip_data"] = True
     texts, titled, own_steps = text.build(facts, marks, put)
     targets, steps = axes.targets(facts, marks, titled, put)
     boxes = legend.paint(source, left, guide)
