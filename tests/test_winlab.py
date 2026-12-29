@@ -3751,11 +3751,13 @@ def _staged_pro_package(where: Path) -> Path:
     where.mkdir(parents=True)
     name = "tavotto-pro-0.0.1-windows-x64.zip"
     (where / name).write_bytes(b"zip")
-    (where / f"{name}.sha256").write_text(hashlib.sha256(b"zip").hexdigest())
-    (where / f"{name}.release.json").write_text('{"payload": "", "sig": "", "kid": "pro-test"}')
-    (where / "pro-test-release.pub").write_text("cHVi")
+    (where / f"{name}.sha256").write_text(hashlib.sha256(b"zip").hexdigest(), encoding="utf-8")
+    (where / f"{name}.release.json").write_text(
+        '{"payload": "", "sig": "", "kid": "pro-test"}', encoding="utf-8"
+    )
+    (where / "pro-test-release.pub").write_text("cHVi", encoding="utf-8")
     (where / "pro-test-license.json").write_text(
-        json.dumps({"token_file": {"v": 1}, "device_seed": "AAAA"})
+        json.dumps({"token_file": {"v": 1}, "device_seed": "AAAA"}), encoding="utf-8"
     )
     return where / name
 
