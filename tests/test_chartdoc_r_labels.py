@@ -90,6 +90,40 @@ def test_labels_follow_flipped_bars_after_title_reflow(tmp_path):
     assert [t["data_anchor"]["y"] for t in labels] == [1, 2, 3, 4]
 
 
+@pytest.mark.parametrize("clip", ["on", "off"])
+def test_bar_label_in_title_cell(tmp_path, clip):
+    # The top label and title say the same thing and occupy the same title band.
+    source = _plot(
+        tmp_path,
+        'geom_text(aes(y=n+2,label=n),vjust=-2.3,colour="#243757") + '
+        f'coord_cartesian(clip="{clip}") + ggtitle("5")',
+    )
+    if clip == "on":
+        original = source.read_bytes()
+        output = tmp_path / "clipped.json"
+        result = chartdoc.open_source(source, output)
+        assert not result["ok"] and result["code"] == "r_label_clipped"
+        assert source.read_bytes() == original and not output.exists()
+        return
+    opened, records = _round_trip(
+        source,
+        [
+            dict(object="fig.texts_0", prop="text", value="Total"),
+            dict(object="fig.texts_2", prop="color", value="#915B22"),
+        ],
+        """
+rows <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(printed[[1]]$labels$title == "Total", rows$label[2] == 5,
+          identical(rows$colour, c("#243757","#915B22","#243757","#243757")))
+""",
+    )
+    title, _, top, *_ = opened["chart"]["model"]["texts"]
+    assert title["text"] == top["text"] == "5" and "band" in title
+    assert top["data_anchor"] == dict(axes="panel", x=2, y=7)
+    assert records[0]["locators"] == [dict(title="title")]
+    assert records[1]["layer"] == 2 and records[1]["locators"][0]["row"] == 2
+
+
 @pytest.mark.parametrize(
     ("extra", "code"),
     [

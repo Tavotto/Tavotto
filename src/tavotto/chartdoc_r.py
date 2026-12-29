@@ -115,14 +115,15 @@ def build(facts: dict, source: str) -> dict:
         )
 
     axis = axes.build(facts, put)
-    guide = legend.read(facts, marks, keys)
+    panel_labels, page_marks = labels.split(indexed, facts, marks)
+    guide = legend.read(facts, page_marks, keys)
     sections = layers.build(entries, marks, guide.names if guide else {}, put)
     # A layer can produce both a range and its point. Clip by emitted series.
     if facts["clip"] and any(s["kind"] == "scatter" for s in sections["series"]):
         axis["clip_data"] = True
-    texts, titled, own_steps = text.build(facts, marks, put)
-    labels.build(indexed, facts, marks, texts, titled, put)
-    targets, steps = axes.targets(facts, marks, titled, put)
+    texts, titled, own_steps = text.build(facts, page_marks, put)
+    labels.build(panel_labels, panel, texts, put)
+    targets, steps = axes.targets(facts, page_marks, titled, put)
     boxes = legend.paint(source, left, guide)
     legends = legend.build(facts, guide, boxes, put, targets, steps)
 

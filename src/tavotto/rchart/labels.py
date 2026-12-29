@@ -39,19 +39,22 @@ def _check_clip(row, mark, panel):
             _need(_inside(point, panel), code="r_label_clipped")
 
 
-def build(layers, facts, marks, texts, titled, put):
-    """Take each panel label once, in R's paint order, including duplicate strings."""
+def split(layers, facts, marks):
+    """Claim panel labels before matching titles, ticks and guides by their cells."""
     rows = [(layer, row) for layer in layers if layer.kind == "labels" for row in layer.rows]
     if not rows:
-        return
+        return [], marks
     panel = facts["cells"]["panel"]
     if facts["clip"]:
-        drawn = [t for t in marks["texts"] if _inside(t, panel)]
+        drawn, remaining = [], []
+        for mark in marks["texts"]:
+            (drawn if _inside(mark, panel) else remaining).append(mark)
     else:
         # With clipping disabled labels may lie outside the panel. In a ggplot
         # gtable the panel is drawn before its axes, titles and guides.
-        drawn = marks["texts"][: len(rows)]
+        drawn, remaining = marks["texts"][: len(rows)], marks["texts"][len(rows) :]
     _need(len(drawn) == len(rows), "r_label_clipped" if facts["clip"] else "r_label_layout")
+    claimed = []
     for (layer, row), mark in zip(rows, drawn):
         _need(
             mark["text"] == row["text"].strip()
@@ -61,6 +64,13 @@ def build(layers, facts, marks, texts, titled, put):
         )
         if facts["clip"]:
             _check_clip(row, mark, panel)
+        claimed.append((layer, row, mark))
+    return claimed, dict(marks, texts=remaining)
+
+
+def build(claimed, panel, texts, put):
+    """Append labels after page titles so their existing figure text IDs stay stable."""
+    for layer, row, mark in claimed:
         key = f"l{layer.index}_label{row['row']}"
         gid = f"fig.texts_{len(texts)}"
         texts.append(
@@ -75,7 +85,6 @@ def build(layers, facts, marks, texts, titled, put):
                 color=row["color"],
             )
         )
-        titled.append(mark)
         if mark["align"] != "left":
             put(gid, ha=mark["align"])
         if mark["angle"]:
