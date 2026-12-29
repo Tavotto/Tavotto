@@ -505,6 +505,8 @@ export interface ChartSeries {
   bar_gradient?: string[]
   /** 替换线型的段长与端帽。 */
   dash_stroke?: ChartDashStroke & { unit_pt?: number }
+  /** 实线的端头；虚线看 dash_stroke.capstyle。缺省为画图库默认。 */
+  line_cap?: 'butt' | 'round'
   /** 分组极坐标柱（轴须有 bar_inner_ratio）；grouped_intervals 为分组横向区间柱。 */
   radial_bars?: { group_column: string; gap_fraction: number; colors: string[] }
   grouped_intervals?: { gap_fraction: number; colors: string[]; labels_visible?: boolean; group_column?: string; row_label_colors?: string[]; row_labels_visible?: boolean }
@@ -2901,6 +2903,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
       lineStyles.set(String(sr.id), { ...lineStyles.get(String(sr.id)), marker: symbols.fixed_shape })
       fixedGroupShapes.set(String(sr.id), new Set(symbols.markers.map(m => m.shape)))
     }
+    if ('line_cap' in sr && (sr.kind !== 'line' || !oneOf(contract.SERIES_LINE_CAP_VALUES, sr.line_cap)
+      || ['row_groups', 'stroke_scale', 'sample_means'].some(key => key in sr))) return invalid()
     if ('dash_stroke' in sr && (sr.kind !== 'line' || ['row_groups', 'stroke_scale', 'sample_means'].some(key => key in sr) || !validDashStroke(sr.dash_stroke, true))) return invalid()
     if ((sr.kind === 'scatter' || sr.kind === 'line') && keysAllowed(sr, contract.ERROR_SYMBOL_SERIES_KEYS) &&
       !(sr.style && typeof sr.style === 'object' && 'marker_stride' in sr.style) && !projection) {

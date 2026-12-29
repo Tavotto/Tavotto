@@ -313,3 +313,36 @@ def test_ligatures_read_from_a_pdf_still_claim_their_words(word):
 def test_a_figure_full_of_ligatures_opens(engine):
     facts, page = _load("ligatures")
     cm.from_page(facts, page, engine)
+
+
+def _pen_page(path, cap, width):
+    from matplotlib.figure import Figure
+
+    figure = Figure(figsize=(2, 2))
+    figure.add_artist(
+        __import__("matplotlib").lines.Line2D(
+            [0.2, 0.8], [0.3, 0.7], linewidth=width, color="k", solid_capstyle=cap
+        )
+    )
+    figure.savefig(path, format="pdf")
+    return paint.read(path)
+
+
+@pytest.mark.parametrize("width, noticed", [(4.0, True), (0.5, False)])
+def test_line_ends_are_compared_when_they_can_be_seen(tmp_path, width, noticed):
+    want = _pen_page(tmp_path / "a.pdf", "butt", width)
+    got = _pen_page(tmp_path / "b.pdf", "projecting", width)
+    codes = {d["code"] for d in paint.compare(want, got)}
+    assert codes == ({"stroke_missing", "stroke_extra"} if noticed else set())
+    assert paint.compare(want, _pen_page(tmp_path / "c.pdf", "butt", width)) == []
+
+
+@pytest.mark.parametrize("name", ["line_over_bars", "nan_dashes_cut"])
+def test_solid_and_dashed_ends_are_flush(name, engine, monkeypatch):
+    drawn = []
+    real = paint.compare
+    monkeypatch.setattr(paint, "compare", lambda a, b: drawn.append(b) or real(a, b))
+    facts, page = _load(name)
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert [sr["line_cap"] for sr in model["series"] if sr["kind"] == "line"] == ["butt"]
+    assert {s["cap"] for s in drawn[-1]["strokes"] if s["cap"] is not None} == {0}

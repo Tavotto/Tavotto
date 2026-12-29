@@ -2473,6 +2473,8 @@ def _scaffold_fragment(
                 **plot_style,
             )
             artists = [ax.lines[-1]]
+            if cap := sr.get("line_cap"):
+                artists[0].set_solid_capstyle(cap)
             if stroke := sr.get("dash_stroke"):
                 chartconnections.apply_dash_stroke(
                     artists[0], stroke, unit=stroke.get("unit_pt", 0) / render_scale, curve=True

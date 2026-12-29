@@ -2246,6 +2246,30 @@ def _worksheet_cases(binding):
         objects[owner].update(fields)
         yield case(name, invalid, reason)
 
+    for name, index, cap, result in (
+        ("butt", 1, "butt", "ok"),
+        ("round", 1, "round", "ok"),
+        ("projecting", 1, "projecting", "chart_model_invalid"),
+        ("on-bars", 0, "butt", "chart_model_invalid"),
+    ):
+        capped = copy.deepcopy(floating)
+        capped["series"][index]["line_cap"] = cap
+        yield case(
+            f"line-cap-{name}",
+            capped,
+            result,
+            dict(
+                binding,
+                entries=[
+                    *binding["entries"],
+                    dict(object="series:joins", node="edges"),
+                    dict(object="text:level", node="word"),
+                ],
+            )
+            if result == "ok"
+            else binding,
+        )
+
     for name, spec, result in (
         ("fixed", {"column": "y1", "mode": "fixed", "digits": 0}, "ok"),
         ("auto", {"column": "y1", "mode": "auto", "digits": 5}, "ok"),
@@ -2501,6 +2525,9 @@ def _grouped_series_cases(binding):
         marker_geometry=[dict(shape="*", width=1.16, height=1.16, offset_y=0, stroke_width=0.08)],
     )
     yield case("line-with-measured-symbol", curve, "ok", binding)
+    flush = copy.deepcopy(curve)
+    flush["series"][0]["line_cap"] = "butt"
+    yield case("line-with-measured-symbol-and-flush-ends", flush, "ok", binding)
     for name, changes in (
         ("unresolved-shape", {"style": {"marker": "D"}}),
         ("unsupported-artist", {"kind": "bar"}),

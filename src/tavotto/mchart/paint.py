@@ -114,6 +114,13 @@ def _dashes(points: list, pattern: list):
         yield run
 
 
+def _visible_cap(raw, obj, points, width):
+    """端头样式；看不出来时返回 None：闭合的路径没有端头，细线的端头伸出不超过容差。"""
+    if width / 2 <= TOLERANCE_PT or points[0] == points[-1]:
+        return None
+    return raw.FPDFPageObj_GetLineCap(obj)
+
+
 def _clip(raw, obj, height):
     """对象裁剪区的外接矩形（页坐标）；没有裁剪区返回 None。多重裁剪取交集。"""
     clip = raw.FPDFPageObj_GetClipPath(obj)
@@ -222,6 +229,7 @@ def read(path) -> dict:
                     for points in subpaths:
                         strokes.append(
                             dict(
+                                cap=_visible_cap(raw, obj, points, pen.value * scale),
                                 color=color,
                                 width=pen.value * scale,
                                 dash=[dash[i] * scale for i in range(max(count, 0))],
@@ -297,6 +305,7 @@ def _same_pen(a, b) -> bool:
     return (
         _near(a["color"], b["color"])
         and abs(a["width"] - b["width"]) <= _WIDTH_SLACK
+        and (None in (a.get("cap"), b.get("cap")) or a["cap"] == b["cap"])
         and len(a["dash"]) == len(b["dash"])
         and all(abs(x - y) <= _WIDTH_SLACK for x, y in zip(a["dash"], b["dash"]))
     )
@@ -352,7 +361,14 @@ def _uncovered(strokes, others) -> list:
     grids: list = []
     missing = []
     for stroke in strokes:
-        grid = next((g for pen, g in grids if _same_pen(pen, stroke)), None)
+        grid = next(
+            (
+                g
+                for pen, g in grids
+                if pen.get("cap") == stroke.get("cap") and _same_pen(pen, stroke)
+            ),
+            None,
+        )
         if grid is None:
             grid = _Grid([o for o in others if _same_pen(stroke, o)])
             grids.append((stroke, grid))

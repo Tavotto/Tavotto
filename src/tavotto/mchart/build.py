@@ -462,7 +462,7 @@ def _shape(spot) -> dict:
 
 def _pen(pen) -> tuple[dict, dict]:
     style = dict(color=pen["color"][:7], linewidth=pen["width"], linestyle="-")
-    extra = {}
+    extra = dict(line_cap="butt")  # MATLAB 的线端齐平；改成虚线时另看 dash_stroke
     if len(pen["color"]) == 9 and not pen["color"].upper().endswith("FF"):
         style["alpha"] = round(int(pen["color"][7:], 16) / 255, 4)
     if dash := pen["dash"]:

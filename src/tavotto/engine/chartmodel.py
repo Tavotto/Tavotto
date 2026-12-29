@@ -4522,6 +4522,12 @@ def _validate_series(
         if "width_column" in sr or "fill_scale" in sr:
             _validate_bar_scale(sr, axis, columns, style)
         styles.validate(sr, style, radar)
+        if "line_cap" in sr and (
+            sr["kind"] != "line"
+            or sr["line_cap"] not in chartfields.SERIES_LINE_CAP_VALUES
+            or any(key in sr for key in ("row_groups", "stroke_scale", "sample_means"))
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid line cap")
         if "dash_stroke" in sr:
             if sr["kind"] != "line" or any(
                 key in sr for key in ("row_groups", "stroke_scale", "sample_means")

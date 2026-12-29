@@ -209,10 +209,12 @@ SERIES_KEYS = (
     "baseline_column",
     "radial_bars",
     "grouped_intervals",
+    # line_cap：实线的端头（虚线看 dash_stroke.capstyle），缺省为画图库默认。
     # dash_stroke：替换线型的段长与端帽。chord：弦图设置，x、y 是每条连接两端的类别。y_offset：整
     # 条线上移（数据单位，仅线，不用于 y_stack 轴）。yerr：非负误差列（y 单位，逐行对齐）。grid：
     # 图像系列用的 dataset.grids id（代替 x、y）。
     "dash_stroke",
+    "line_cap",
     "connection",
     "event_span",
     "region",
@@ -694,6 +696,7 @@ PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes", "trim_to_limits")
 TRIMMED_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "dash_stroke",
+    "line_cap",
     "marker_geometry",
     "orientation",
     "missing_rows",
@@ -1023,6 +1026,7 @@ MISSING_ROWS_SERIES_KEYS = (
     "missing_rows",
     "marker_geometry",
     "dash_stroke",
+    "line_cap",
     "y2",
 )
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
@@ -1292,6 +1296,7 @@ ERROR_SYMBOL_SERIES_KEYS = (
     "marker_geometry",
     "connection",
     "dash_stroke",
+    "line_cap",
 )
 # Row positions can host measured markers, but an error anchor uses the original X column.
 MARKER_GEOMETRY_SERIES_KEYS = (*ERROR_SYMBOL_SERIES_KEYS, "row_x_start")
@@ -1345,6 +1350,7 @@ WORKSHEET_LEGEND_CAPTION_KEYS = ("column", "include_unit", "prefer_comment", "co
 # tuples from the generated contract; a value added here reaches both sides.
 NUMBER_FORMAT_MODE_VALUES = ("auto", "fixed", "significant")
 DASH_CAPSTYLE_VALUES = ("butt", "round", "projecting")
+SERIES_LINE_CAP_VALUES = ("butt", "round")
 GRID_LINESTYLE_VALUES = ("-", "--", ":", "-.")
 PROJECTED_GRID_FACE_VALUES = ("floor", "side", "opposite", "sections")
 STROKED_MARKER_SHAPE_VALUES = ("+", "x", "asterisk", "_", "|")
