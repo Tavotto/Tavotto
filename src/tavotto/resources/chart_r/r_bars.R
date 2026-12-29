@@ -52,3 +52,9 @@ bar_fields <- function(layer) {
       edge_width = if (!is.na(painted$colour[i])) stroke(painted$linewidth[i])))
   )
 }
+
+bar_reader <- list(
+  geoms = c("GeomCol", "GeomBar"), wrapper = "tavotto_bar",
+  check = check_bar, check_data = check_bar_data, read = read_bars,
+  locate = locate_bars, fields = bar_fields
+)

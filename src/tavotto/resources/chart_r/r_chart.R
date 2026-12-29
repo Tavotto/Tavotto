@@ -22,12 +22,13 @@ need <- function(ok, code, ...) if (!isTRUE(ok)) refuse(code, ...)
   if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
   here <- dirname(normalizePath(file, mustWork = TRUE))
   modules <- new.env(parent = globalenv())
-  for (part in c("inputs", "theme", "axes", "text", "legend", "bars")) {
+  for (part in c("inputs", "theme", "axes", "text", "legend", "bars", "layers")) {
     sys.source(file.path(here, paste0("r_", part, ".R")), envir = modules)
   }
   modules
 })
 
+# 脚本和 ggplot_build 仍在顶层执行。多包一层调用会改变失败时的参数。
 shown <- list()
 user <- new.env(parent = globalenv())
 user$print <- function(x, ...) if (inherits(x, "ggplot")) shown[[length(shown) + 1L]] <<- x else base::print(x, ...)
@@ -40,28 +41,23 @@ need(length(shown) == 1L, "r_print_count", count = length(shown))
 p <- shown[[1L]]
 
 # 保留拒绝顺序：层数据、坐标轴、分组，再检查文字和图例。
-need(length(p$layers) == 1L, "r_layer_count")
-layer <- p$layers[[1L]]
-fixed <- layer$aes_params$fill # a gradient arrives alone or wrapped in a list
-need(!inherits(fixed, "GridPattern") && !(is.list(fixed) && any(vapply(fixed, inherits, TRUE, "GridPattern"))),
-     "r_gradient_fill")
-need(inherits(layer$geom, "GeomCol") || inherits(layer$geom, "GeomBar"), "r_not_bar")
-.chart$check_bar(layer)
+handlers <- .chart$layer_readers(p$layers)
 .chart$check_panel(p)
+# 分组取自去掉写回样式的图，逐个对象的实际样式取自原图。
+wrappers <- unlist(lapply(handlers, function(reader) reader$wrapper), use.names = FALSE)
 bare <- p
-class(bare) <- setdiff(class(bare), "tavotto_bar")
+class(bare) <- setdiff(class(bare), wrappers)
 built <- ggplot_build(bare)
-data <- built$data[[1L]]
-painted <- if (inherits(p, "tavotto_bar")) ggplot_build(p)$data[[1L]] else data
-.chart$check_bar_data(data)
+painted <- if (any(wrappers %in% class(p))) ggplot_build(p) else built
+for (i in seq_along(handlers)) handlers[[i]]$check_data(built$data[[i]])
 sx <- .chart$category_scale(built)
-layer <- .chart$read_bars(data, painted, built$plot$scales)
+layers <- .chart$read_layers(handlers, built, painted)
 .chart$check_guides(built)
 el <- .chart$theme_reader(p)
 labels <- built$plot$labels
 .chart$check_labels(labels)
 .chart$check_ticks(sx, el)
-.chart$check_legend(p, labels, el, layer$guide)
+for (layer in layers) .chart$check_legend(p, labels, el, layer$guide)
 
 # ---- 版面：gtable 每个格子在页面上的位置（bigpts，左上角为原点） ---------------
 W <- size[1L] * 72
@@ -97,7 +93,7 @@ need(!is.null(cells$panel) && !is.null(cells$axis_x) && !is.null(cells$axis_y), 
 params <- built$layout$panel_params[[1L]]
 positions <- as.numeric(sx$map(sx$get_limits()))
 categories <- as.character(sx$get_limits())
-layer <- .chart$locate_bars(layer, positions)
+layers <- lapply(layers, function(layer) layer$reader$locate(layer, positions))
 titles <- .chart$read_titles(labels, el, doubled)
 background <- .chart$panel_background(el)
 legend <- .chart$legend_layout(gt, cells)
@@ -107,8 +103,9 @@ finish(c(
   list(page = list(width_pt = W, height_pt = H), legend_align = legend$align, cells = legend$cells),
   .chart$axis_fields(params, sx, categories, positions),
   list(titles = titles, xlabel = labels$x %||% "", ylabel = labels$y %||% ""),
-  .chart$legend_fields(layer$guide, el),
-  .chart$bar_fields(layer),
+  do.call(c, lapply(layers, function(layer) {
+    c(.chart$legend_fields(layer$guide, el), layer$reader$fields(layer))
+  })),
   .chart$theme_fields(el, background, !identical(bare$coordinates$clip, "off")),
   list(versions = list(r = as.character(getRversion()), ggplot2 = as.character(packageVersion("ggplot2"))),
        inputs = tryCatch(.chart$inputs(script, home), error = function(e) NULL))

@@ -155,7 +155,7 @@ def plan(layer: Bars, record: dict, at: re.Match, given: set) -> None:
     record["writable"] = True
 
 
-def calls(name: str, record: dict) -> list[str]:
+def calls(name: str, record: dict, at: re.Match) -> list[str]:
     column = {"facecolor": "fill", "edgecolor": "colour", "linewidth": "linewidth"}
     column = column[record["prop"]]
     value = (  # points back to ggplot2's millimetres
@@ -165,7 +165,7 @@ def calls(name: str, record: dict) -> list[str]:
     )
     group = record["locators"][0]["group"]
     where = [(found["category"], found["group"]) for found in record["locators"]]
-    if ".bar_" not in record["object"] and group is not None:
+    if at[2] is None and group is not None:
         # A whole group also repaints its legend key; its fill lives in the scale.
         if column == "fill":
             return [f"{name} <- tavotto_group({name}, group = {_literal(group)}, fill = {value})"]

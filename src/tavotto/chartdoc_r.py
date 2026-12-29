@@ -28,8 +28,8 @@ from tavotto.rchart import (
     Refusal,
     _need,
     axes,
-    bars,
     drawing,
+    layers,
     legend,
     text,
     theme,
@@ -90,8 +90,8 @@ def build(facts: dict, source: str) -> dict:
     # The cell edge and a legend's own box share a coordinate up to rounding.
     left = box["x0"] - 0.5 if box else float("inf")
     marks = landmarks(source, left, set(facts["fills"]))
-    layer = bars.read(facts)
-    drawn = bars.measure(layer, source, left, panel)
+    entries = layers.read(facts)
+    measured = layers.measure(entries, source, left, panel)
     family = theme.font(marks)
     overrides = []
 
@@ -109,15 +109,14 @@ def build(facts: dict, source: str) -> dict:
 
     axis = axes.build(facts, put)
     guide = legend.read(facts, marks)
-    sections = dict(series=[], dataset={"columns": {}}, column_metadata={})
-    bars.build(layer, sections, marks, guide.names if guide else [], put)
+    sections = layers.build(entries, marks, guide.names if guide else [], put)
     texts, titled, own_steps = text.build(facts, marks, put)
     targets, steps = axes.targets(facts, marks, titled, put)
     boxes = legend.paint(source, left)
     legends = legend.build(facts, guide, boxes, put, targets, steps)
 
     # A legend rebuild re-samples the series, so lay the legend out before any
-    # single bar is painted: R's legend does not follow one painted bar.
+    # individual mark is painted. R keeps the key at the group style.
     overrides.sort(key=lambda o: o["gid"] != "axes_0.legend")
     return dict(
         page=facts["page"],
@@ -133,7 +132,7 @@ def build(facts: dict, source: str) -> dict:
         source_keys=marks["keys"],
         panel=panel,
         legend_size=facts["text"]["legend"]["size"] if guide else None,
-        source_bars=drawn,
+        **measured,
         source_paint=boxes,
         source_segments=drawing.segments(source, left),
         source_areas=painted(source, left),
@@ -163,7 +162,7 @@ def verify(found: dict, svg: str) -> list[dict]:
     marks = landmarks(svg, left, set(found["source_keys"]))
     wrong = text.verify(found["source_texts"], marks["texts"])
     wrong += legend.verify(found, marks, svg, left)
-    wrong += bars.verify(found["source_bars"], svg, left, found["panel"])
+    wrong += layers.verify(found, svg, left)
     wrong += drawing.verify(found, svg, left)
     return wrong
 
@@ -317,8 +316,8 @@ def plan(document: dict, view: dict) -> list[dict]:
     """One write-back record for every edit the user made."""
     source = document["source"]
     facts = _facts(Path(source["path"]))
-    layer = bars.read(facts)
-    records = bars.data_records(layer, document)
+    entries = layers.read(facts)
+    records = layers.data_records(entries, document)
     given = {(edit["gid"], edit["prop"]) for edit in document["overrides"]}
     for edit in document["overrides"]:
         record = dict(
@@ -335,10 +334,8 @@ def plan(document: dict, view: dict) -> list[dict]:
         records.append(record)
         if at := text.TITLE.fullmatch(edit["gid"]):
             text.plan(record, document["chart"]["model"]["texts"][int(at[1])]["id"])
-        elif at := bars.OBJECT.fullmatch(record["object"]):
-            bars.plan(layer, record, at, given)
         else:
-            record["reason"] = "r_write_only_bar_colours"
+            layers.plan(entries, record, given)
     return records
 
 
@@ -361,7 +358,7 @@ def write(document: dict, records: list[dict], out_path: Path) -> None:
         if text.TITLE.fullmatch(record["object"]):
             calls.append(text.call(name, record))
         else:
-            calls.extend(bars.calls(name, record))
+            calls.extend(layers.calls(name, record))
     helper = (_R / "r_chart_helpers.R").read_text(encoding="utf-8").rstrip("\n").split("\n")
     output = "\n".join([*lines[: code[-1]], *helper, *calls, *lines[code[-1] :]])
     with tempfile.TemporaryDirectory() as tmp:
