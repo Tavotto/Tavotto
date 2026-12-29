@@ -1131,5 +1131,7 @@ def test_a_long_legend_above_the_plot_goes_in_two_rows(spawn, own):
 def test_block_overflow_counts_text_the_ink_box_leaves_out():
     """matplotlib 3.10 的三维轴名不在整图墨迹框里：文字框逐个并进来。"""
     text = {"gid": "axes_0.zlabel", "role": "axis_label", "bbox": [1.1, 0.4, 0.05, 0.1]}
-    over = grid._overflow({"size_mm": [40.0, 40.0], "elements": [text]}, [0.0, 0.0, 1.0, 1.0])
+    figure = {"gid": "figure", "role": "figure", "bbox": [0.0, 0.0, 1.0, 1.0]}
+    manifest = {"size_mm": [40.0, 40.0], "elements": [figure, text]}
+    over = grid._overflow(manifest, [0.0, 0.0, 1.0, 1.0])
     assert over[2] > 6.0
