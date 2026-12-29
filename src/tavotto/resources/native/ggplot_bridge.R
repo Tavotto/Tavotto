@@ -62,15 +62,27 @@ ggplot_source_plot <- function(path, object_name, before_run = function() NULL) 
 # Watch the page size of every plot the script saves itself. grid calls this
 # hook with the device already open, so ggsave(), pdf() and png(), literal or
 # computed sizes all look the same. A plot that is only printed goes to
-# Rplots.pdf (or no device yet), whose size nobody chose: not recorded.
+# Rplots.pdf (or no device yet) at the pdf.options() size, which nobody chose
+# for this figure: not recorded. An Rplots.pdf of any other size was.
 ggplot_watch_saved_sizes <- function() {
   saved <- list()
   previous <- getHook("before.grid.newpage")
+  default_size <- function() {
+    options <- grDevices::pdf.options()
+    c(options$width, options$height)
+  }
+  # The script may change pdf.options() after the device is already open.
+  initial <- default_size()
+  unchosen <- function(device) {
+    if (!identical(basename(as.character(attr(device, "filepath"))), "Rplots.pdf")) return(FALSE)
+    size <- grDevices::dev.size("in")
+    any(vapply(list(initial, default_size()),
+               function(one) isTRUE(all(abs(size - one) < 0.01)), logical(1L)))
+  }
   watch <- function(...) {
     tryCatch({
       device <- .Device
-      if (identical(as.character(device), "null device") ||
-          identical(basename(as.character(attr(device, "filepath"))), "Rplots.pdf")) return()
+      if (identical(as.character(device), "null device") || unchosen(device)) return()
       plot <- NULL
       for (frame in rev(sys.frames())) {
         for (name in c("x", "plot")) {

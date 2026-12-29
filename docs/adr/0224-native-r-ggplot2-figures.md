@@ -99,7 +99,7 @@ Tavotto 的图内编辑原来只认 Matplotlib。用 R／ggplot2 的人只能把
 
 - **以运行时为准**（请求带 `frame_auto`，用户没手填才带）：桥在 grid 的 `before.grid.newpage` 钩子里读已打开的设备有多大，
   所以变量、函数传参、循环、`pdf()` / `png()`、`cowplot::save_plot` 一视同仁，不必逐种写法去认。先取与被捕获对象
-  `identical` 的最后一次；对不上时，全部存图同一尺寸才用它，否则不猜。只 `print` 到 `Rplots.pdf` 的不算。脚本跑完即撤钩子。
+  `identical` 的最后一次；对不上时，全部存图同一尺寸才用它，否则不猜。只 `print` 到 `Rplots.pdf` 的不算：按「文件名是 `Rplots.pdf` 且尺寸等于 `pdf.options()` 默认值」判，尺寸不同的照常记录（脚本显式按默认尺寸存 `Rplots.pdf` 时同样退回初值）。脚本跑完即撤钩子。
 - 实际图幅随 `script_end` 屏障报回，会话据此固定 `GgplotTarget.frame_pt`，写回重放按同一尺寸画。
 - 连接已有 R 会话时脚本不由我们运行，仍用下面读源码的结果。
 - 对话框里显示的初值来自读源码：`engine/foreignoutputs.r_figure_sizes`，只读源码、不运行；经 `GET /api/native/ggplot2/runtime` 的 `sizes` 交给对话框。

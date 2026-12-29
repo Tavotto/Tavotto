@@ -67,10 +67,26 @@ FALLBACK = [round(pt / 72, 1) for pt in DEFAULT]
         ),
         # 只 print（Rplots.pdf 的 7 × 7 没人选过）、根本没存：用交来的初值
         ("print(p)\nprint(p)", "p", FALLBACK),
+        ("pdf.options(width = 10, height = 4)\nprint(p)\nprint(p)", "p", FALLBACK),
+        ("print(p)\npdf.options(width = 10, height = 4)\nprint(p)", "p", FALLBACK),
+        # 脚本自己存到 Rplots.pdf：尺寸不是默认值，就是它定的
+        ('w <- 12.2\nggsave("Rplots.pdf", p, width = w, height = w / 2)', "p", [12.2, 6.1]),
         ("", "p", FALLBACK),
         ('s <- 5\nggsave("a.pdf", width = s, height = s)', "last_plot()", [5.0, 5.0]),
     ],
-    ids=["variable", "function", "device", "variant", "ambiguous", "print", "none", "last"],
+    ids=[
+        "variable",
+        "function",
+        "device",
+        "variant",
+        "ambiguous",
+        "print",
+        "options",
+        "options-late",
+        "explicit-rplots",
+        "none",
+        "last",
+    ],
 )
 def test_the_size_the_script_saved_wins(tmp_path, body, name, want):
     assert _inches(tmp_path, body, name) == want
