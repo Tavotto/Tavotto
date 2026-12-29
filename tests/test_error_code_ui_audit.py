@@ -71,10 +71,6 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "逐图元核对的差异类别，只进拒绝原因的诊断参数",
         ["page_size"],
     ),
-    "mchart/fit.py": (
-        "逐图元核对的差异类别，只进拒绝原因的诊断参数",
-        ["text_outside", "text_overlap"],
-    ),
     "mchart/layers.py": (
         "逐图元核对的差异类别，只进拒绝原因的诊断参数",
         ["layer_mismatch"],

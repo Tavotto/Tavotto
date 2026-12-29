@@ -714,24 +714,57 @@ def test_a_wrong_greek_title_is_caught(wrong, engine, monkeypatch):
     assert refused.value.reason_code == "matlab_picture_mismatch"
 
 
-def _words(text, left, widen):
-    box = [left, 10, left + 20, 20]
-    return dict(text=text, key=text, size=10, angle=0, origin=[left, 20], box=box, widen=widen)
+def test_greek_letter_takes_the_source_width_until_the_font_changes():
+    import matplotlib
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import mixedtext
+
+    layout = dict(script_size=0.8, script_shift=0.5, symbol_advances={"α": 1.5})
+    with matplotlib.rc_context({"font.family": ["DejaVu Sans"]}):
+        figure = Figure(dpi=72)
+        mixedtext.set_math_layout(figure, layout, 1)
+        text = figure.text(0.5, 0.5, r"$\alpha$B", fontsize=10)
+        plain = figure.text(0.5, 0.2, "B", fontsize=10)
+
+        def slot(artist):  # α 占了几倍字号
+            figure.draw_without_rendering()
+            width = artist.get_window_extent().width - plain.get_window_extent().width
+            return width / artist.get_fontsize()
+
+        assert slot(text) == pytest.approx(1.5, abs=0.05)
+        text.set_color("red")
+        for artist in (text, plain):
+            artist.set_fontsize(20)
+        assert slot(text) == pytest.approx(1.5, abs=0.05)
+        for artist in (text, plain):
+            artist.set_fontfamily("DejaVu Serif")
+        assert slot(text) < 0.9  # 换了字体：用新字体自己的字宽
 
 
-@pytest.mark.parametrize(
-    ("page", "code"),
-    [
-        (dict(page=[100, 50], texts=[_words("α", 75, 8)]), "text_outside"),
-        (dict(page=[100, 50], texts=[_words("α", 20, 30), _words("b", 61, 0)]), "text_overlap"),
-    ],
-)
-def test_a_wider_substitute_that_leaves_the_page_or_hits_text_is_reported(page, code):
-    found = dict(
-        axes=[dict(named_ticks={}, xlabel="", ylabel="")],
-        panel=dict(x0=0, y0=0, x1=100, y1=40),
-        legends=[],
-        texts=[],
-    )
-    _, issues = fit.anchored(found, page)
-    assert code in {issue["code"] for issue in issues}
+def test_a_slot_too_narrow_for_the_glyph_falls_back_to_the_font():
+    from matplotlib.font_manager import FontProperties
+
+    from tavotto.engine import mixedtext
+
+    prop = FontProperties(family="DejaVu Sans", size=10)
+    place = mixedtext._placed_advance  # noqa: SLF001
+    assert place("W", prop, 0.3, 72, 9.9) == 9.9  # 占位装不下，字体自己的更宽
+    assert place("W", prop, 0.3, 72, 2.0) == pytest.approx(3.0)  # 自己的更窄：不换
+    assert place("l", prop, 0.6, 72, 2.8) == pytest.approx(6.0)
+
+
+def test_an_unknown_symbol_code_is_refused():
+    facts, page = _load("greek")
+    page["unknown_symbols"] = ["mwb_cmex10:x"]
+    with pytest.raises(Refusal) as refused:
+        build.build(facts, page)
+    assert refused.value.params["what"] == "symbol"
+
+
+def test_a_different_symbol_width_is_caught(engine):
+    facts, page = _load("greek")
+    page["symbol_advances"]["Δ"] = 1.4
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"

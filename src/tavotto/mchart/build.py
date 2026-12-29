@@ -136,6 +136,8 @@ def build(facts: dict, ref: dict) -> dict:
         )
         need(panel[dim]["minor_grid"] is None, "matlab_not_supported", what="minor_grid")
         need(not panel[dim].get("multiplier"), "matlab_not_supported", what="axis_multiplier")
+    unknown = ref.get("unknown_symbols", [])
+    need(not unknown, "matlab_not_supported", what="symbol", detail=", ".join(unknown))
     facts = _written(facts)
     panel = facts["panels"][0]
     width, height = facts["size"]
@@ -684,6 +686,8 @@ def _math_layout(script, ref: dict) -> dict:
     )
     if pairs:
         layout["script_sizes"] = pairs[:16]
+    if symbols := ref.get("symbol_advances"):
+        layout["symbol_advances"] = dict(sorted(symbols.items()))
     return layout
 
 
