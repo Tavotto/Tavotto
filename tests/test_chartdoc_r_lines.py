@@ -551,3 +551,35 @@ stopifnot(is.na(data$fill[3]), data$alpha[3] == .5)
     for name in ("b.json", "c.json"):
         assert _value(tmp_path / name, 0, "color").lower() == "#ba476a"
         assert [_value(tmp_path / name, n, "alpha") for n in range(3)] == [0, 0.6, 0]
+
+
+def test_recolouring_a_copy_updates_its_combined_key_in_the_same_order(tmp_path):
+    first = tmp_path / "first"
+    first.mkdir()
+    source = _plot(
+        first,
+        """
+d <- data.frame(x=rep(1:3,2), y=c(2,4,1,3,2,7), site=rep(c("A","B"),each=3))
+p <- ggplot(d,aes(x,y,colour=site)) + geom_line() + geom_point(size=3)
+""",
+    )
+    original = source.read_bytes()
+    a, b = first / "a.json", first / "b.json"
+    _ok(chartdoc.open_source(source, a))
+    result = _ok(chartdoc.edit(a, [_edit(0, "color", "#B08008"), _edit(0, "linewidth", 2.5)], b))
+    assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "ok"
+    copy = tmp_path / "first-copy.R"
+    _ok(chartdoc.write_copy(b, copy))
+    _round_trip(
+        copy,
+        [_edit(0, "color", "#334592")],
+        """
+layers <- ggplot_build(printed[[1]])$data
+line <- layers[[1]][layers[[1]]$group==1, ]
+stopifnot(all(line$colour == "#334592"), all(abs(line$linewidth * ggplot2::.pt * .75 - 2.5) < 1e-8))
+stopifnot(!any(layers[[2]]$colour %in% c("#334592", "#B08008")))
+""",
+    )
+    svg = (tmp_path / "redrawn.svg").read_text(encoding="utf-8")
+    assert svg.count("#334592") == 2 and "#B08008" not in svg
+    assert source.read_bytes() == original

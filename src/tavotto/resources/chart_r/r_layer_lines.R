@@ -40,20 +40,32 @@ tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill,
     if (solid_fill) data$fill[hit] <- data$colour[hit]
     data
   }
+  key_style <- list()
+  if (!is.null(key)) draw_key <- plot$layers[[layer]]$geom$draw_key
   prepare <- function(item) {
     if (is.null(key)) return(item)
-    draw <- item$geom$draw_key
+    previous <- item$geom$draw_key
     ggplot2::ggproto(NULL, item, geom = ggplot2::ggproto(NULL, item$geom,
       draw_key = function(data, params, size) {
-        if (isTRUE(data$.id == key)) data <- apply_style(data, TRUE)
-        draw(data, params, size)
+        if (!isTRUE(data$.id == key)) return(previous(data, params, size))
+        for (name in names(key_style)) data[[name]] <- key_style[[name]]
+        draw_key(data, params, size)
       }))
   }
   paint <- function(data, original, built) {
     hit <- original$group %in% groups
     if (!is.null(rows)) hit <- hit & seq_len(nrow(original)) %in% rows
     stopifnot(any(hit))
-    apply_style(data, hit)
+    data <- apply_style(data, hit)
+    if (!is.null(key)) {
+      # Data edits run oldest first, nested key callbacks newest first. Use the
+      # cumulative edits for this key and keep the guide's other aesthetics.
+      fields <- intersect(names(data), c("colour", "fill", "alpha", "size", "shape", "linewidth", "linetype"))
+      changed <- fields[!vapply(fields, function(n) identical(data[[n]][hit], original[[n]][hit]), TRUE)]
+      first <- which(hit)[1L]
+      key_style <<- lapply(data[changed], function(x) x[first])
+    }
+    data
   }
   tavotto_layer(plot, layer, paint, prepare)
 }
