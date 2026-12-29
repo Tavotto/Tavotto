@@ -1146,6 +1146,7 @@
   "tests/test_origin_resaved_layouts.py": 17.78,
   "tests/test_origin_resaved_pens.py": 0.01,
   "tests/test_origin_resaved_ranges.py": 0.02,
+  "tests/test_origin_resaved_writeback.py": 30.0,
   "tests/test_origin_save_flow.py": 90.2,
   "tests/test_origin_scale_switch.py": 64.01,
   "tests/test_origin_schedules_http.py": 46.0,
