@@ -1724,7 +1724,7 @@ def _scaffold_fragment(
                 for j, artist in enumerate(members):
                     artist.set_gid(f"{role}-{j + 1}" if j else role)
             elif mapped_plane:
-                from . import chartdepth
+                from . import chartcells, chartdepth
 
                 mappable = chartdepth.mapped_intervals(
                     ax,
@@ -1735,6 +1735,7 @@ def _scaffold_fragment(
                     norm=norm,
                     linewidth=style.get("linewidth", 0) / render_scale,
                     alpha=style.get("alpha", 1),
+                    seal=chartcells.SEAL_PT / render_scale,
                 )
                 projection = cfg["depth_projection"]
                 level = chartmodel.series_depth(projection, model["column_metadata"], sr["y"])
@@ -1861,6 +1862,11 @@ def _scaffold_fragment(
                 scale_title_gaps[cbar.ax] = title["gap"], pen
             elif scale.get("colorbar_title") and cbar.orientation == "horizontal":
                 scale_title_gaps[cbar.ax] = None, None
+            # 只补 Origin 导入的色条；脚本图的色条存过排版的要照旧画。
+            if "colorbar_rect" in (spec or {}):
+                from . import chartcells
+
+                chartcells.seal_scale(cbar, render_scale)
             edges = scale.get("colorbar_style", {}).get("edges")
             if edges:
                 independent_scale_edges[cbar.ax] = edges
@@ -2818,6 +2824,11 @@ def _scaffold_fragment(
                     if (part := sr.get("quartile_box", {}).get("part"))
                     in ("upper", "lower", "body", "median")
                 },
+                key_edges={
+                    sr["id"]: color
+                    for sr in model["series"]
+                    if (color := sr.get("bar_plane", {}).get("key_edge"))
+                },
                 marker_gaps={
                     line: None if symbols.get("legend_marker_only") else symbols["legend_gap"]
                     for sr in model["series"]
@@ -3495,7 +3506,9 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
     if getattr(ax, "_matrix_sectors", False):
         from . import chartcells
 
-        image = chartcells.draw_sectors(ax, values, spec["extent"], palette, norm, options)
+        image = chartcells.draw_sectors(
+            ax, values, spec["extent"], palette, norm, options, render_scale
+        )
     elif "cell_groups" in spec or "cell_gaps" in spec:
         from . import chartcells
 
@@ -3871,6 +3884,7 @@ def _scaffold_legends(
     region_handles,
     box_handles,
     marker_gaps,
+    key_edges,
     u2pt,
     w_pt,
     h_pt,
@@ -3921,6 +3935,9 @@ def _scaffold_legends(
             if entry.get("sample") == "colormap":
                 # Beside its name the strip reaches 0.09 em under the baseline.
                 drop = 0 if item.get("column_layout") == "stacked" else 0.21
+                # 色条在上、名字在下时，Origin 的色条更贴近名字：只下移色条本身。
+                if not drop and chartlooks.applies("image_key_drop"):
+                    drop = 0.135
                 handle, ramps_for_handle = _colormap_key(ownership[f"series:{sid}"], drop)
                 ramps[handle] = ramps_for_handle
                 handles.append(handle)
@@ -4001,6 +4018,11 @@ def _scaffold_legends(
                 artist: chartregions.legend_handler(center)
                 for artist, center in region_handles.items()
             }
+        for handle, entry in zip(handles, entries, strict=True):
+            if color := key_edges.get(entry.get("series")):
+                from . import chartregions
+
+                kwargs.setdefault("handler_map", {})[handle] = chartregions.edged_key_handler(color)
         if box_handles:
             from . import chartregions
 

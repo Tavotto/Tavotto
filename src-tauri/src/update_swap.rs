@@ -181,18 +181,26 @@ pub fn tidy(work: PathBuf) {
     std::thread::spawn(move || {
         let _ = std::fs::remove_dir_all(&junk);
         if cfg!(windows) {
-            remove_resume_copies(&std::env::temp_dir());
+            remove_used_installers(&std::env::temp_dir(), env!("TAVOTTO_DISPLAY_NAME"));
         }
     });
 }
 
-/// 接着装用过的那份删不掉正在运行的自己，留给下次启动删。还在运行的删不掉，再等下一次
-fn remove_resume_copies(temp: &Path) {
+/// 用过的安装程序删不掉正在运行的自己，留给下次启动删；还在运行的删不掉，再等下一次。
+///
+/// 两种：接着装时放的那一份；更新插件每次安装留下的 `<应用名>-<版本>-updater-<随机>` 目录
+/// （它不清理，整包每次留约 210 MB）。`app` 带上分隔符比，测试版与正式版各清各的
+fn remove_used_installers(temp: &Path, app: &str) {
+    let ours = format!("{app}-");
     for entry in std::fs::read_dir(temp).into_iter().flatten().flatten() {
         let name = entry.file_name();
         let name = name.to_string_lossy();
-        if name.starts_with(RESUME_COPY) && name.ends_with(".exe") {
+        // file_type 不跟随链接：只删真目录
+        let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
+        if !is_dir && name.starts_with(RESUME_COPY) && name.ends_with(".exe") {
             let _ = std::fs::remove_file(entry.path());
+        } else if is_dir && name.starts_with(&ours) && name.contains("-updater-") {
+            let _ = std::fs::remove_dir_all(entry.path());
         }
     }
 }
@@ -281,8 +289,22 @@ mod tests {
         for name in ["Tavotto-update-00ff.exe", "Tavotto-update.txt", "other.exe"] {
             std::fs::write(tmp.0.join(name), "x").unwrap();
         }
-        remove_resume_copies(&tmp.0);
+        let dirs = [
+            "Tavotto-1.1.1-updater-a1B2c3",
+            "Tavotto Beta-1.1.1-beta.164-updater-a1B2c3",
+            "Tavotto-notes",
+            "Other-1.0-updater-a1B2c3",
+        ];
+        for name in dirs {
+            std::fs::create_dir_all(tmp.0.join(name)).unwrap();
+            std::fs::write(tmp.0.join(name).join("setup.exe"), "x").unwrap();
+        }
+        remove_used_installers(&tmp.0, "Tavotto");
         assert!(!tmp.0.join("Tavotto-update-00ff.exe").exists());
+        assert_eq!(
+            dirs.map(|d| tmp.0.join(d).exists()),
+            [false, true, true, true]
+        );
         assert!(tmp.0.join("Tavotto-update.txt").exists() && tmp.0.join("other.exe").exists());
     }
 
