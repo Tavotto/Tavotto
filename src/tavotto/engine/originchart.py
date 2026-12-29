@@ -7520,7 +7520,8 @@ def _read_layer(
         column_symbol_key = any("when_hidden" in item for item in items)
         # 边框只决定画不画框：无框图例里柱的色块仍是 Origin 的标准矩形样本。
         plain_columns = bool(
-            border == 0
+            reader.native_plain_keys
+            and border == 0
             and 203 in plot_types
             and items
             and all(

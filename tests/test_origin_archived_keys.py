@@ -26,3 +26,14 @@ def test_a_panel_saved_before_the_key_edge_is_redrawn_without_it():
     ]
     assert originreplay.drawn_like(chart, stored)["model"]["series"] == stored["series"]
     assert originreplay.drawn_like(chart, chart["model"])["model"] == chart["model"]
+
+
+def test_a_panel_saved_before_the_plain_column_key_is_reread_without_it():
+    chart = _read("tips.opju", "Graph7")
+    new = {"anchor", "handle_height", "sample_ink"}
+    legends = chart["binding"]["legend"]
+    assert new <= legends[0].keys()
+    old = [{k: v for k, v in leg.items() if k not in new} for leg in legends]
+    saved = {**chart, "binding": {**chart["binding"], "legend": old}}
+    options = originreplay.archive_options(saved, saved["model"])
+    assert _read("tips.opju", "Graph7", **options)["binding"]["legend"] == old

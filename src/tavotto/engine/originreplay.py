@@ -124,6 +124,7 @@ class _Standalone:
     native_bare_keys: bool = True
     native_mixed_rows: bool = True
     native_unscaled_box: bool = True
+    native_plain_keys: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -588,6 +589,11 @@ def archive_options(embedded, displayed):
         # Boxes mixing columns with other plots gained the row offset later.
         native_mixed_rows=any(
             "row_offset" in leg and "sample_box" not in leg
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # 无框图例的柱色块后来才按标准样本读；旧面板的图例不带样本尺寸。
+        native_plain_keys=any(
+            {"handle_height", "sample_ink"} & leg.keys()
             for leg in embedded["binding"].get("legend", ())
         ),
         # Unscaled one-row boxes took their saved size later.
