@@ -1076,6 +1076,13 @@ def _add_chart_axes(
     elif depth := ax_cfg.get("depth_projection"):
         ax.depth_projection = depth
         ax.position_guides()
+        if chartlooks.applies("waterfall_back_wall"):
+            wall = chartdepth.DepthBackWall(ax, depth)
+            wall.set_gid("tv-depth-wall-" + ax_cfg["id"])
+            wall.set_zorder(0.55)
+            ax.add_artist(wall)
+            ax.patch.set_facecolor("none")  # still the clip path, without a colour
+            ax.tv_back_wall = wall
         if "floor_fill" in depth:
             floor = chartdepth.DepthFloor(ax, depth)
             floor.set_gid("tv-depth-floor-" + ax_cfg["id"])
@@ -2422,6 +2429,11 @@ def _scaffold_fragment(
                 **plot_style,
             )
             artists = [ax.lines[-1]]
+            # A multipart outline is a drawing on the layer: Origin paints it
+            # over the frame, which shows once its colour differs from the frame's.
+            # Seen on one public graph (Climate Graph4) against Origin's own export.
+            if sr.get("missing_rows") == "close" and chartlooks.applies("outline_over_frame"):
+                artists[0].set_zorder(ax.spines["bottom"].get_zorder() + 0.05)
             if stroke := sr.get("dash_stroke"):
                 chartconnections.apply_dash_stroke(
                     artists[0], stroke, unit=stroke.get("unit_pt", 0) / render_scale, curve=True

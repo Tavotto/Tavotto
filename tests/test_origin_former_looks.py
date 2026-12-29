@@ -51,7 +51,8 @@ def test_an_image_key_drawn_before_its_strip_moved_down_opens_again(project, mon
 
 
 def test_waterfall_strips_drawn_before_their_seams_were_closed_open_again(project, monkeypatch):
-    _reopens(project[0], monkeypatch, "waterfallcolorfill", ["strip_seams", "scale_end_seams"])
+    looks = ["strip_seams", "scale_end_seams", "waterfall_back_wall"]
+    _reopens(project[0], monkeypatch, "waterfallcolorfill", looks)
 
 
 def test_polar_sectors_drawn_before_their_seams_were_closed_open_again(project, monkeypatch):

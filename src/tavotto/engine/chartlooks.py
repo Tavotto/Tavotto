@@ -46,6 +46,8 @@ ORDER = (
     "front_rules",
     "region_key_hairline",
     "open_category_rows",
+    "outline_over_frame",
+    "waterfall_back_wall",
 )
 
 _applied: set[str] = set()

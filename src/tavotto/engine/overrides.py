@@ -6416,7 +6416,11 @@ HANDLERS: dict[tuple[str, str], tuple] = {
     ("axes", "invert_y"): (lambda a: bool(a.yaxis_inverted()), _mk_set_invert("y")),
     ("axes", "aspect"): (lambda a: a.get_aspect(), _set_aspect),
     **spinemodel.HANDLERS_STYLE,
-    ("axes", "facecolor"): (lambda a: a.get_facecolor(), lambda a, v: a.set_facecolor(v)),
+    # A waterfall layer paints its brush on the back wall, so that patch owns the colour.
+    ("axes", "facecolor"): (
+        lambda a: getattr(a, "tv_back_wall", a.patch).get_facecolor(),
+        lambda a, v: getattr(a, "tv_back_wall", a).set_facecolor(v),
+    ),
     ("axes", "grid_x"): (
         lambda a: _grid_visible(a, "x"),
         lambda a, v: a.grid(visible=bool(v), axis="x"),
