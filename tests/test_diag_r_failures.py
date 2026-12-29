@@ -5,6 +5,7 @@ from __future__ import annotations
 import io
 import json
 import re
+import string
 import zipfile
 from types import SimpleNamespace
 
@@ -185,6 +186,30 @@ def test_no_piece_of_a_name_survives(lead, tail, folder, wrap, path):
         assert not PRIVATE.search(out), (raw, out)
 
 
+@pytest.mark.parametrize("quote", ["", "'", '"'])
+@pytest.mark.parametrize(
+    "target",
+    [
+        "/Users/xn/results.csv",
+        "https://xn.example/results.csv",
+        "C:\\xn\\results.csv",
+        "results.csv",
+    ],
+    ids=["unix", "url", "windows", "bare"],
+)
+def test_punctuation_after_an_extension_does_not_end_the_name(target, quote):
+    """`x.csv.姓名`、`x.csv;patient=姓名`：标点后面还有字，就还是名字。"""
+    for mark in [*string.punctuation, " ", *"：；，。）", ". ", "; ", ": ", ") ", "':", " - "]:
+        for rest in ("Zqalice", "patient=Zqalice", "Zqalice failed", "denied Zqalice"):
+            for raw in (
+                f"cannot open file {quote}{target}{mark}{rest}{quote}: No such file or directory",
+                f"cannot open file {quote}{target}{quote}{mark}{rest}",
+                f"Error in read.csv({quote}{target}{mark}{rest}{quote}) : unknown input format",
+            ):
+                out = diagrrun.rows([{"message": raw}], diagdetail.Scrubber().text)[0]["message"]
+                assert "Zq" not in out and "xn" not in out, (raw, out)
+
+
 def test_the_reported_apostrophe_case_does_not_reach_the_sent_rows():
     raw = (
         "cannot open file '/Users/patients' study/Secret Patient 1.csv': No such file or directory"
@@ -214,7 +239,7 @@ def test_same_file_gets_the_same_stand_in():
 def test_a_very_long_message_is_cut_after_it_is_cleaned():
     raw = (
         "x" * (diagrrun.MESSAGE_CHARS - 20)
-        + r" 'C:\Users\Zhang San\课题\scores.csv': "
+        + " 'C:\\Users\\Zhang San\\课题\\scores.csv'\n"
         + "y" * 9000
     )
     out = diagrrun.rows([{"message": raw}], diagdetail.Scrubber().text)[0]["message"]

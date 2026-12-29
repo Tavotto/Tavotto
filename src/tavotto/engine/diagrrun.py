@@ -31,10 +31,16 @@ _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,31}://")
 #: R 给名字加引号（按语言用直引号或弯引号）。紧跟在字母数字后面的是名字里的一个字符，不当开头
 _OPENER = re.compile(r"(?<![A-Za-z0-9])['\"‘“]")
 _CLOSERS = {"'": "'", '"': '"', "‘": "’", "“": "”"}
-#: 收尾引号后面长这样才信它是收尾；否则它可能是名字里的撇号，整行换到底
-_SAFE_TAIL = re.compile(
-    r"\s*(?:$|[:：,，;；.。)）\]】、]|(?:does not|not found|is not|failed|不存在))"
+#: 路径后面可能跟着的固定说法。只认写在这里的整句：标点本身不能说明名字到此为止
+#: （`x.csv.张三`、`x.csv;patient=…` 都还是名字），别的词也可能是名字的后半截
+_REASON = (
+    r"No such file or directory|Permission denied|Access is denied|Operation not permitted|denied|failed"
+    r"|Is a directory|Not a directory|Invalid argument|Too many open files|unknown input format"
+    r"|cannot change working directory|does not exist|doesn't exist|not found|is not a directory"
+    r"|没有那个文件或目录|权限不够|拒绝访问|失败|不存在|不能改变工作目录|不明输入格式"
 )
+#: 名字之后直到行尾只剩标点和一句固定说法，才信它在这里结束；否则换到行尾
+_SAFE_TAIL = re.compile(rf"[^\w/\\]*(?:(?:{_REASON})[^\w/\\]*)?$", re.I)
 #: 没加引号的绝对路径或网址从哪里开始（网址里也可能有空格、括号，与路径同样处理）。
 #: 斜杠只在行首、空白、左括号、等号之后才算根目录：跟在别的字符后面的，前面那截也是名字
 _ABSOLUTE = re.compile(
@@ -43,16 +49,14 @@ _ABSOLUTE = re.compile(
 )
 #: 按词看有没有相对路径、光秃秃的文件名。逐词扫，长行也是线性的
 _WORD = re.compile(r"[^\s'\"<>()=,;\x00]+")
-#: 路径后面的系统错误说明：没有扩展名时换到它前面为止
-_OS_ERROR = re.compile(
-    r"[:：]\s*(?:No such file|Permission denied|Access is denied|Operation not permitted"
-    r"|Is a directory|Not a directory|没有那个文件|权限不够|拒绝访问)",
-    re.I,
-)
+#: 带着扩展名的函数名（`read.csv(`、`utils::write.csv(`）；别的名字后面有左括号也还是文件名
+_READER = re.compile(r"(?:\w{1,30}::)?(?:read|write)\.\w{1,12}")
+#: 行尾的系统错误说明：认不出名字在哪结束时换到它前面为止
+_OS_ERROR = re.compile(rf"\s*[:：]\s*(?:{_REASON})[^\w/\\]*$", re.I)
 #: 行尾单独引起来的系统错误说明（固定文字，不是名字）：先摘下来，免得被前面的引号一起换掉
 _QUOTED_REASON = re.compile(
-    r"[,，][^,，'\"‘“]{0,40}['‘“](?:No such file or directory|Permission denied|Is a directory"
-    r"|没有那个文件或目录|权限不够)['’”]\s*$"
+    rf"[,，]\s*(?:probable reason|可能是因为|可能的原因是|原因是?)?\s*['‘“](?:{_REASON})['’”]\s*$",
+    re.I,
 )
 #: 带斜杠但不是路径的 R 固定说法
 _NOT_PATHS = ("TRUE/FALSE",)
@@ -116,7 +120,7 @@ def _quoted(line: str, hold: Callable[[str], str]) -> str:
             continue
         if risky:
             end = _closes(line, quote, body_at, last=True)
-            if end >= 0 and (not _SAFE_TAIL.match(line, end + 1) or _pathlike(line[end + 1 :])):
+            if end >= 0 and not _SAFE_TAIL.match(line, end + 1):
                 end = -1
                 # 成对的引号后面还是路径、引号里又不是从根开始：它们可能只是某个没加引号的
                 # 名字中间的一截，前面那半截也是名字 —— 整行换掉
@@ -133,13 +137,13 @@ def _quoted(line: str, hold: Callable[[str], str]) -> str:
 
 def _unquoted(line: str, hold: Callable[[str], str]) -> str:
     """没加引号的路径。名字里可以有空格、撇号、逗号，认不出在哪里结束就多换：换到行内最后一个
-    已知扩展名，之后还有分隔符或没有扩展名就换到行尾（或系统错误说明之前）。"""
+    已知扩展名；它后面只要还有固定说法之外的字，就换到行尾（或行尾的系统错误说明之前）。"""
     absolute = _ABSOLUTE.search(line)
     start = absolute.start() if absolute else None
     for word in _WORD.finditer(line, 0, start if start is not None else len(line)):
         text = word.group(0)
-        call = line[word.end() : word.end() + 1] == "(" and "/" not in text and "\\" not in text
-        if _pathlike(text) and not call:  # `read.csv(` 是函数名
+        call = line[word.end() : word.end() + 1] == "(" and _READER.fullmatch(text)
+        if _pathlike(text) and not call:
             # 相对路径与文件名从哪里开始认不出来（目录名带空格、引号）：整行从头换
             start = 0
             break
@@ -148,14 +152,10 @@ def _unquoted(line: str, hold: Callable[[str], str]) -> str:
     end = None
     for ext in _EXT_IN.finditer(line, start):
         end = ext.end()
-    if end is not None and not _SAFE_TAIL.match(line, end):
-        end = None  # `x.csv_备份 姓名`、`x.csv?token=…`：扩展名后面还是名字或查询串
-    if end is None or "/" in line[end:] or "\\" in line[end:]:
-        end = len(line)
-        for error in _OS_ERROR.finditer(line, start):
-            if "/" not in line[error.end() :] and "\\" not in line[error.end() :]:
-                end = error.start()
-                break
+    if end is None or not _SAFE_TAIL.match(line, end):
+        # `x.csv_备份 姓名`、`x.csv.姓名`、`x.csv?token=…`：扩展名后面还是名字或查询串
+        reason = _OS_ERROR.search(line, start)
+        end = reason.start() if reason else len(line)
     return line[:start] + hold(line[start:end]) + line[end:]
 
 
