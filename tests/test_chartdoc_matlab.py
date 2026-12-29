@@ -200,3 +200,20 @@ def test_a_missing_grid_is_noticed(name, engine):
     with pytest.raises(Refusal) as refused:
         cm.from_page(facts, page, engine)
     assert refused.value.reason_code == "matlab_picture_mismatch"
+
+
+def test_a_stroke_cut_in_half_at_the_frame_is_noticed():
+    """中心线在框线上的 3 pt 描边：来源画全宽，我们按框裁掉外侧一半。"""
+    line = ((0, 0, 200), [(0, 10), (100, 10)], 3.0)
+    whole, cut = _page(line), _page(line)
+    cut["strokes"][0]["clip"] = (0, 10, 100, 90)
+    assert layers.differences(whole, whole) == []
+    assert layers.differences(whole, cut)
+
+
+def test_a_thin_stroke_buried_under_a_wider_one_is_not_a_difference():
+    def pen(width, y=10.0):
+        return {"color": (0, 0, 0, 255), "width": width, "dash": [], "points": [(0, y), (90, y)]}
+
+    assert paint._uncovered([pen(3.0), pen(0.5)], [pen(3.0)]) == []
+    assert paint._uncovered([pen(3.0), pen(0.5, 14.0)], [pen(3.0)])

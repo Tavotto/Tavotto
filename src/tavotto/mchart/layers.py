@@ -12,6 +12,7 @@ from . import TOLERANCE_PT
 
 _SLACK = 3  # 颜色分量
 _STEP = 2.0  # 描边取样间距
+_RIM = 0.15  # 两侧取样离描边外缘
 _CELL = 8.0
 _SHIFTS = [
     (dx * TOLERANCE_PT / 2, dy * TOLERANCE_PT / 2)
@@ -90,9 +91,12 @@ class _Page:
         color = (255.0, 255.0, 255.0)
         for ink in self.cells.get((int(x // _CELL), int(y // _CELL)), ()):
             if "width" in ink:
+                if box := ink.get("clip"):
+                    if not (box[0] <= x <= box[2] and box[1] <= y <= box[3]):
+                        continue
                 reach = ink["width"] / 2 + 0.01
                 if not any(
-                    _segment(x, y, p, q) <= reach for p, q in zip(ink["points"], ink["points"][1:])
+                    distance(x, y, p, q) <= reach for p, q in zip(ink["points"], ink["points"][1:])
                 ):
                     continue
             elif not _inside(x, y, ink["points"]):
@@ -102,7 +106,8 @@ class _Page:
         return color
 
 
-def _segment(x, y, p, q) -> float:
+def distance(x, y, p, q) -> float:
+    """点到线段的距离。"""
     dx, dy = q[0] - p[0], q[1] - p[1]
     length = dx * dx + dy * dy
     t = max(0.0, min(1.0, ((x - p[0]) * dx + (y - p[1]) * dy) / length)) if length else 0.0
@@ -111,11 +116,18 @@ def _segment(x, y, p, q) -> float:
 
 def _samples(page):
     for stroke in page["strokes"]:
+        half = stroke["width"] / 2 - _RIM
         for p, q in zip(stroke["points"], stroke["points"][1:]):
-            count = max(int(math.dist(p, q) / _STEP), 1)
+            length = math.dist(p, q)
+            count = max(int(length / _STEP), 1)
             for index in range(count):
                 t = (index + 0.5) / count
-                yield p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])
+                x, y = p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])
+                yield x, y
+                if half > _RIM and length:  # 线宽两侧露出多少也要核：边界上只画了半根时看得出
+                    nx, ny = (p[1] - q[1]) / length * half, (q[0] - p[0]) / length * half
+                    yield x + nx, y + ny
+                    yield x - nx, y - ny
     for fill in page["fills"]:
         if fill["color"][3] < 255:  # 半透明块的几何由逐图元认领把关；交叉处叠色深浅对起笔太敏感
             continue

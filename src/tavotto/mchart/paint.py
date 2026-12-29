@@ -217,7 +217,7 @@ def read(path) -> dict:
                 if count > 0:
                     raw.FPDFPageObj_GetDashArray(obj, dash, count)
                 if color and color[3] and pen.value > 0:
-                    if clip:
+                    if clip:  # 中心线裁进框里；伸出框外的半个线宽另记框（``clip``）
                         subpaths = [r for p in subpaths for r in layers.clip_line(p, clip)]
                     for points in subpaths:
                         strokes.append(
@@ -226,6 +226,7 @@ def read(path) -> dict:
                                 width=pen.value * scale,
                                 dash=[dash[i] * scale for i in range(max(count, 0))],
                                 points=points,
+                                clip=clip,
                                 z=z + 0.5,  # 同一对象先填后描
                             )
                         )
@@ -328,6 +329,25 @@ class _Grid:
         return False
 
 
+def _buried(stroke, strokes) -> bool:
+    """同一页上有同色的更粗实线把这一笔整个盖住：画不画它看不出来。"""
+    points = stroke["points"]
+    samples = points + [((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for p, q in zip(points, points[1:])]
+    for wider in strokes:
+        spare = (wider["width"] - stroke["width"]) / 2
+        if spare <= _WIDTH_SLACK or wider["dash"] or not _near(wider["color"], stroke["color"]):
+            continue
+        if all(
+            any(
+                layers.distance(x, y, p, q) <= spare + 0.05
+                for p, q in zip(wider["points"], wider["points"][1:])
+            )
+            for x, y in samples
+        ):
+            return True
+    return False
+
+
 def _uncovered(strokes, others) -> list:
     grids: list = []
     missing = []
@@ -340,7 +360,7 @@ def _uncovered(strokes, others) -> list:
         samples = points + [
             ((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for p, q in zip(points, points[1:])
         ]
-        if not all(grid.covers(*point) for point in samples):
+        if not all(grid.covers(*point) for point in samples) and not _buried(stroke, strokes):
             missing.append(stroke)
     return missing
 
