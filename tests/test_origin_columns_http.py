@@ -1998,3 +1998,43 @@ def test_the_flat_bar_direction_rule_leaves_3d_gradient_bars_open():
     pages = originchart.ProjectPages(raw)
     engine = dict(tavotto="t", numpy="n", matplotlib="m")
     originchart.import_view(raw, pages.select("Graph3"), engine)
+
+
+def test_column_keys_of_a_frameless_legend_keep_the_standard_sample(project):
+    """边框只决定画不画框，柱的图例色块仍是 2.21 字号长的标准样本。"""
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/tips.opju").read_bytes()
+    response = client.post("/api/assets/import?name=keys.opju&page=Graph7", data=raw)
+    assert response.status_code == 201, response.get_json()
+    panel = response.get_json()["imported_chart"]
+    legend = {p["prop"]: p["value"] for p in panel["overrides"] if p["gid"] == "axes_0.legend"}
+    assert legend["handlelength"] == 2.21
+    assert legend["labelspacing"] == 0.145
+    assert legend["borderpad"] == 0
+    assert legend["frameon"] is False
+    assert "handle_height" in panel["chart"]["binding"]["legend"][0]
+
+
+def test_a_moved_borderless_column_legend_is_written_where_it_is_shown(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/tips.opju").read_bytes()
+    source = client.post("/api/assets/import?name=tips.opju&page=Graph7", data=raw).get_json()
+    panel = source["imported_chart"]
+    shown = _render(client, panel["chart"], panel["overrides"], file=source["id"])
+    x, y, _, height = _element(shown, "axes_0.legend")["bbox"]
+    move = dict(gid="axes_0.legend", prop="loc_frac", value=[x - 0.05, y + height + 0.05])
+    patches = [p for p in panel["overrides"] if (p["gid"], p["prop"]) != (move["gid"], "loc_frac")]
+    patches.append(move)
+    hot = _render(client, panel["chart"], patches, file=source["id"])
+    saved = post_origin_copy(
+        client, source["id"], panel, chart=panel["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
+    assert not saved.get_json().get("not_saved"), saved.get_json()["not_saved"]
+    output = read_origin_copy(saved.get_json())
+    reopened = client.post("/api/assets/import?name=copy.opju&page=Graph7", data=output).get_json()
+    cold = reopened["imported_chart"]
+    after = _render(client, cold["chart"], cold["overrides"], file=reopened["id"])
+    assert _element(after, "axes_0.legend")["bbox"] == pytest.approx(
+        _element(hot, "axes_0.legend")["bbox"], abs=2e-3
+    )
