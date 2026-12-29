@@ -3434,12 +3434,14 @@ def _batch_titles(
 ) -> dict[str, str]:
     """单轴图标题里的 (a) (b)，要把这次一起排的图合起来看才认（ADR 0199）。返回 `{图: 标题 gid}`；拿不准 = 空。
 
-    须同时满足：至少两张单轴图带序号；和多子图图自带的合起来不重复、不断档，从第一个没被占的字母起；标题的对齐方式
+    须同时满足：至少两张单轴图带序号；和多子图图自带的合起来不重复、不断档，从第一个没被占的字母起，
+    或者与按画布阅读顺序照 `_block_starts` 重编一遍完全一致（整段后移会留下空档）；标题的对齐方式
     与带不带正文一致；带序号的单轴图旁边没有画布序号（有 = 上次已按没有序号处理过，再认会叠成两套）。
 
     不带序号的图可以混在里面。上次排版给它们加的画布序号算作补上了空档，所以再点一次结论不变。"""
     singles: dict[str, str] = {}
     letters: list[int] = []
+    blocks: dict[str, list[int]] = {}  # 各图带的字母（自带的，或上次加的画布序号）
     styles: set[tuple[str, bool]] = set()
     unlettered: set[str] = set()
     for key, manifest in manifests.items():
@@ -3451,10 +3453,13 @@ def _batch_titles(
             label, side, body = got
             singles[key] = label.gid
             letters.append(label.letter)
+            blocks[key] = [label.letter]
             styles.add((side, body))
             continue
         own = _numbered_labels(manifest)
-        if not own:
+        if own:
+            blocks[key] = sorted(x.letter for x in own)
+        else:
             unlettered.add(key)
         elements = {e.get("gid"): e for e in (manifest or {}).get("elements") or []}
         for label in own:
@@ -3474,11 +3479,21 @@ def _batch_titles(
             return {}
         if owner in unlettered:
             added.add(ord(found.group(1).lower()) - 97)
+            blocks.setdefault(owner, []).append(ord(found.group(1).lower()) - 97)
     free = [n for n in range(len(used) + len(letters) + len(added)) if n not in used]
     mine = set(letters)
     whole = mine | added
+    reading = _canvas_order(boxes)  # 认不清先后 = 有空档的一律不认
+    order = [key for key in reading[0] if key in blocks] if reading else []
+    starts = _block_starts([len(blocks[key]) for key in order], used)
+    replayed = bool(order) and all(
+        sorted(blocks[key]) == list(range(start, start + len(blocks[key])))
+        for key, start in zip(order, starts)
+    )
     if len(letters) + len(unlettered) > quicklayoutfig.MAX_LETTERS or not (
-        mine == set(free[: len(mine)]) or (not mine & added and whole == set(free[: len(whole)]))
+        mine == set(free[: len(mine)])
+        or (not mine & added and whole == set(free[: len(whole)]))
+        or replayed
     ):
         return {}
     return singles
@@ -3519,6 +3534,18 @@ def _free_block(start: int, size: int, used: set[int]) -> int:
     return start
 
 
+def _block_starts(sizes: list[int], used: set[int]) -> list[int]:
+    """整页编号的分配规则：按阅读顺序，每张图接着前一张取一段连续字母，返回各段第一个。
+
+    `_number_page` 照它编，`_batch_titles` 照它认。放不进被占字母前的空当时整段后移，空当保留。"""
+    out: list[int] = []
+    n = 0
+    for size in sizes:
+        out.append(_free_block(n, size, used))
+        n = out[-1] + size
+    return out
+
+
 def _number_page(
     panels: list[Panel],
     labels: list[dict],
@@ -3544,15 +3571,10 @@ def _number_page(
         order = sorted(panels, key=lambda q: cells[q.key])
     else:  # 没有网格：先按上沿归行（容差与对齐验收相同），行内从左到右
         order = [q for row in _groups(panels, 1) for q in sorted(row, key=lambda q: q.box[0])]
-    first: dict[str, int] = {}
-    n = 0
-    for p in order:
-        if p.key not in own and p.key not in outside:
-            continue
-        size = len(own.get(p.key, [0]))
-        first[p.key] = _free_block(n, size, used)
-        n = first[p.key] + size
-    if n > quicklayoutfig.MAX_LETTERS:
+    keys = [p.key for p in order if p.key in own or p.key in outside]
+    sizes = [len(own.get(key, [0])) for key in keys]
+    first = dict(zip(keys, _block_starts(sizes, used)))
+    if keys and first[keys[-1]] + sizes[-1] > quicklayoutfig.MAX_LETTERS:
         return {}
     for p in order:
         if p.key not in own:

@@ -497,3 +497,34 @@ def test_single_figures_skip_letters_taken_by_figures_left_alone():
     figures = [_single("(b) X"), _single("(c) Y")]
     assert _decide(figures, used={0}) == ["k0", "k1"]
     assert _decide(figures) == []
+
+
+@pytest.mark.parametrize(
+    ("titles", "used", "expected"),
+    [
+        # 组图在前（a 空着）、在中间（b 空着）、在后（c 空着）
+        ([["(d) M", "(e) N"], "(a) X", "(c) Y"], {1}, [[2, 3], [4], [5]]),
+        (["(a) X", ["(d) M", "(e) N"], "(b) Y"], {2}, [[0], [3, 4], [5]]),
+        (["(a) X", "(e) Y", ["(b) M", "(c) N"]], {3}, [[0], [1], [4, 5]]),
+    ],
+)
+def test_single_figures_are_still_recognised_after_numbering_left_a_gap(titles, used, expected):
+    figures = [_paper(t, kind="title") if isinstance(t, list) else _single(t) for t in titles]
+    singles = [f"k{i}" for i, t in enumerate(titles) if isinstance(t, str)]
+    panels = [_panel(f"k{i}", m, at=105 * i) for i, m in enumerate(figures)]
+    grid = {"cells": {p.key: [i, 0] for i, p in enumerate(panels)}}
+    for _ in range(3):
+        now = {p.key: p.manifest for p in panels}
+        boxes = {p.key: p.box for p in panels}
+        found = ql._batch_titles(now, boxes, [], [], used)
+        assert sorted(found) == singles  # 认得出 = 不再另加画布序号
+        ql._number_page(panels, [], grid, used, found)
+        assert [sorted(x.letter for x in ql._numbered_labels(p.manifest, found.get(p.key)))
+                for p in panels] == expected  # fmt: skip
+
+
+def test_a_real_gap_is_still_not_recognised():
+    # 单张图从不跳过空着的字母；组图排在后面时，前面的图也编不出这种空档
+    assert _decide([_single("(c) X"), _single("(d) Y")], used={1}) == []
+    multi = _paper(["(c) M", "(d) N"], kind="title")
+    assert _decide([_single("(e) X"), multi, _single("(f) Y")], used={1}) == []
