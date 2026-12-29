@@ -75,7 +75,7 @@ def test_refuses_transparent_lines():
 @pytest.mark.parametrize(
     ("unsupported", "code"),
     [
-        ({"what": "grid", "detail": ""}, "matlab_not_supported"),
+        ({"what": "errorbars", "detail": ""}, "matlab_not_supported"),
         ([{"what": "extractor error", "detail": "no such property"}], "matlab_unreadable"),
     ],
 )
@@ -184,3 +184,19 @@ def test_clip_box_cuts_geometry():
     assert len(layers.clip_line([(5, 5), (5, 20), (8, 20), (8, 5)], box)) == 2
     area = layers.clip_area(_box(-5, -5, 5, 5), box)
     assert {p[0] for p in area} == {0, 5} and {p[1] for p in area} == {0, 5}
+
+
+def test_translucent_strokes_are_read_as_the_bars_a_source_draws():
+    stroke = {"color": (0, 0, 0, 38), "width": 0.5, "dash": [2.0, 1.0], "z": 3}
+    pens, areas = paint._translucent_as_areas([dict(stroke, points=[(0, 5), (7, 5)])], [])
+    assert pens == []
+    assert [a["box"] for a in areas] == [(0, 4.75, 2, 5.25), (3, 4.75, 5, 5.25), (6, 4.75, 7, 5.25)]
+
+
+@pytest.mark.parametrize("name", ["grid_bars", "grid_dashed"])
+def test_a_missing_grid_is_noticed(name, engine):
+    facts, page = _load(name)
+    facts["panels"][0]["x"]["grid"] = None
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"

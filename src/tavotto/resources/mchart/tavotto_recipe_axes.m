@@ -6,7 +6,7 @@ view = struct();
 view.texts = {};
 drawnow;
 
-expect(bag, ax, 'Visible', 'on');
+hidden = strcmp(ax.Visible, 'off');   % axis off：框、刻度、轴名、网格、底色都不画，标题照画
 expect(bag, ax, 'Clipping', 'on');
 if ~isequal(ax.View, [0 90]), tavotto_rx.refuse(bag, '3-D view'); end
 if ~isequal(ax.Parent, fig) && ~(isa(ax.Parent, 'matlab.graphics.layout.TiledChartLayout') && isequal(ax.Parent.Parent, fig))
@@ -75,7 +75,7 @@ for d = 1:2
     dirRev = strcmp(ax.([U 'Dir']), 'reverse');
     color = ax.([U 'Color']);
     if ischar(color), tavotto_rx.refuse(bag, 'hidden axis', U); return, end
-    expect(bag, ruler, 'Visible', 'on');
+    if ~hidden, expect(bag, ruler, 'Visible', 'on'); end
     if d == 1, side = ax.XAxisLocation; defaultSide = 'bottom'; else, side = ax.YAxisLocation; defaultSide = 'left'; end
     if strcmp(side, 'origin'), tavotto_rx.refuse(bag, 'axis at origin', U); return, end
     if box && ~strcmp(side, defaultSide), tavotto_rx.refuse(bag, 'box with moved axis', U); end
@@ -166,6 +166,18 @@ for d = 1:2
 
     view.(names{d}) = struct('limits', spec.limits, 'log', islog);
 end
+if hidden
+    for d = 1:2
+        spec = axisSpec{d};
+        if isfield(spec, 'tick_text'), spec = rmfield(spec, 'tick_text'); end
+        spec.ticks = {}; spec.minor = {}; spec.show_labels = false;
+        spec.line = NaN; spec.tick = NaN; spec.grid = NaN; spec.minor_grid = NaN; spec.title = NaN;
+        axisSpec{d} = spec;
+    end
+    minor = cell(1, 2);
+    box = false;
+    view.box = false;
+end
 view.minor = minor;
 view.outward = tickLength;
 view.colorbar = [];
@@ -177,6 +189,8 @@ panel = struct();
 panel.id = 'p1';
 panel.rect = rect;
 panel.facecolor = tavotto_rx.color(ax.Color, 1);
+panel.hidden = hidden;
+if hidden, panel.facecolor = NaN; end
 panel.background_line = NaN;
 panel.border = NaN;
 panel.coord = struct('kind', 'cartesian');
@@ -193,7 +207,7 @@ end
 panel.strips = {};
 % 面板不裁（裁剪开着引擎会把边框线宽减半）；超出范围的曲线在系列上单独裁
 panel.clip = false;
-panel.ontop = top && (strcmp(ax.XGrid, 'on') || strcmp(ax.YGrid, 'on'));
+panel.ontop = ~hidden && top && (strcmp(ax.XGrid, 'on') || strcmp(ax.YGrid, 'on'));
 % 默认框与刻度线垫在数据之下
 panel.frame_below = ~top && ~tavotto_rx.rulerOnTop(ax, bag);
 

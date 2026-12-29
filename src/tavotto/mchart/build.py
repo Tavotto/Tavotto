@@ -106,11 +106,7 @@ def build(facts: dict, ref: dict) -> dict:
             "matlab_not_supported",
             what="second_axis",
         )
-        need(
-            panel[dim]["grid"] is None and panel[dim]["minor_grid"] is None,
-            "matlab_not_supported",
-            what="grid",
-        )
+        need(panel[dim]["minor_grid"] is None, "matlab_not_supported", what="minor_grid")
         need(not panel[dim].get("multiplier"), "matlab_not_supported", what="axis_multiplier")
     width, height = facts["size"]
     draft = _Draft(ref)
@@ -118,7 +114,7 @@ def build(facts: dict, ref: dict) -> dict:
     x0, top, w, h = _drawn(ref, [x0, height - y0 - h, w, h])
     axis = _axis(panel, [x0, top, w, h], draft)
     # 透明的线来源导出成填充轮廓，提取结果里也没有透明度；照不透明的线画会画错
-    pens = {m["line"]["color"][:7] for m in facts["marks"] if m.get("line")}
+    pens = {m["line"]["color"][:7] for m in facts["marks"] if m["kind"] == "line" and m.get("line")}
     need(
         not any(
             f["color"][3] < 255 and "#%02X%02X%02X" % tuple(f["color"][:3]) in pens
@@ -128,9 +124,9 @@ def build(facts: dict, ref: dict) -> dict:
         what="line_transparency",
     )
     columns, series, labels = _series(facts["marks"], panel, axis)
-    # 导出页上：纯线、点的图里数据画在框线之上；有柱时框线与刻度线压在柱上
-    if not any(item["kind"] == "bar" for item in series):
+    if panel["frame_below"]:  # 数据画在框线与刻度线之上（纯线、点的图）
         axis["data_on_top"] = True
+    need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
     legends = _legends(facts["guides"], labels, height, ref, draft)
     texts = _titles(facts["texts"], height, draft)
     notices = []
@@ -148,6 +144,7 @@ def build(facts: dict, ref: dict) -> dict:
         nominal_sizes=draft.nominal,
         notices=notices,
         panel=dict(x0=x0, y0=top, x1=x0 + w, y1=top + h),
+        hidden=panel["hidden"],
     )
 
 
@@ -165,12 +162,18 @@ def _axis(panel, rect, draft) -> dict:
         invert_y=False,
         xlabel=(x["title"] or {}).get("text", ""),
         ylabel=(y["title"] or {}).get("text", ""),
-        named_ticks={
-            d: [{"value": t["at"], "label": t["label"]} for t in panel[d]["ticks"]] for d in "xy"
-        },
         tick_label_pad={"x": 3.0, "y": 3.0},
         tick_label_shift={"y": [0.0, 0.0]},
     )
+    named = {
+        d: [{"value": t["at"], "label": t["label"]} for t in panel[d]["ticks"]]
+        for d in "xy"
+        if panel[d]["ticks"]
+    }
+    if panel["hidden"]:  # 不画刻度与文字：每根轴只留一个无名、无长度的刻度
+        named = {d: [{"value": panel[d]["limits"][0], "label": ""}] for d in "xy"}
+    if named:
+        axis["named_ticks"] = named
     if axis["xlabel"]:
         axis["xlabel_tick_clearance"] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
     if axis["ylabel"]:
@@ -179,7 +182,7 @@ def _axis(panel, rect, draft) -> dict:
     for dim in "xy":
         data, tick = panel[dim], panel[dim]["tick"]
         need(
-            data["side"] == ("bottom" if dim == "x" else "left"),
+            panel["hidden"] or data["side"] == ("bottom" if dim == "x" else "left"),
             "matlab_not_supported",
             what="axis_side",
         )
@@ -193,6 +196,7 @@ def _axis(panel, rect, draft) -> dict:
                 cap={"square": "projecting"}.get(tick.get("cap", "butt"), tick.get("cap", "butt")),
             )
     axis["tick_marks"] = marks
+    _grid(panel, axis, draft)
     if panel.get("facecolor"):
         draft.put("axes_0", facecolor=_color(panel["facecolor"]))
     border = panel.get("border")
@@ -207,6 +211,15 @@ def _axis(panel, rect, draft) -> dict:
                     f"spine_{side}_linewidth": line["width"],
                 },
             )
+    if panel["hidden"]:
+        for dim in "xy":
+            draft.put(
+                f"axes_0.{dim}ticks",
+                length=0.0,
+                major_mode="fixed",
+                major_values=[panel[dim]["limits"][0]],
+            )
+        return axis
     for dim in "xy":
         data, tick = panel[dim], panel[dim]["tick"]
         text, gid = data["tick_text"], f"axes_0.{dim}ticks"
@@ -238,6 +251,34 @@ def _axis(panel, rect, draft) -> dict:
                 weight=title["weight"],
             )
     return axis
+
+
+def _grid(panel, axis, draft) -> None:
+    pens = {}
+    for dim in "xy":
+        if pen := panel[dim]["grid"]:
+            color, style = pen["color"], "-"
+            if dash := pen["dash"]:
+                style = _LINE_STYLES[(dash[0] < dash[1], False)]
+                axis.setdefault("grid_dash_stroke", dict(capstyle="butt", patterns={}))["patterns"][
+                    style
+                ] = [v / pen["width"] for v in dash]
+            pens[f"{dim}_major"] = dict(
+                visible=True, color=color[:7], linestyle=style, linewidth=pen["width"]
+            )
+            if len(color) == 9:
+                draft.put("axes_0", grid_alpha=round(int(color[7:], 16) / 255, 4))
+    if pens:
+        axis["gridlines"] = pens
+        if not panel["frame_below"]:  # 网格要在柱下面、框线与刻度线仍压在柱上面
+            axis["data_on_top"] = True
+            drawn = [("bottom", "x"), ("left", "y")]
+            drawn += [("top", "x"), ("right", "y")] if panel["border"] else []
+            axis["axis_paint"] = [
+                dict(side=side, cap="butt")
+                for side, dim in drawn
+                if panel["border"] or panel[dim]["line"]
+            ]
 
 
 def _series(marks, panel, axis):

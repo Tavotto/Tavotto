@@ -117,6 +117,8 @@ def _samples(page):
                 t = (index + 0.5) / count
                 yield p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1])
     for fill in page["fills"]:
+        if fill["color"][3] < 255:  # 半透明块的几何由逐图元认领把关；交叉处叠色深浅对起笔太敏感
+            continue
         xs, ys = [p[0] for p in fill["points"]], [p[1] for p in fill["points"]]
         for i in range(1, 6):
             for j in range(1, 6):

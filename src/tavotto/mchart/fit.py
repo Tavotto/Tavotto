@@ -18,7 +18,7 @@ def _mean(values):
 def _roles(found: dict, page: dict) -> dict:
     """页上的文字按角色分组，每组按键值排好。"""
     axis, panel = found["axes"][0], found["panel"]
-    names = {d: {key(t["label"]) for t in axis["named_ticks"][d]} for d in "xy"}
+    names = {d: {key(t["label"]) for t in axis.get("named_ticks", {}).get(d, [])} for d in "xy"}
     legend = found["legends"][0] if found["legends"] else None
     entries = [key(e["label"]) for e in legend["entries"]] if legend else []
     titles = {key(t["text"]): t["id"] for t in found["texts"]}
@@ -94,6 +94,22 @@ def _value(found, gid, prop):
     return next(e["value"] for e in found["overrides"] if e["gid"] == gid and e["prop"] == prop)
 
 
+def _frame_from_data(axis, ref, page) -> None:
+    """坐标区不画时页上没有框可对齐（来源落笔对齐像素格）：用画出来的图元外框校绘图区。"""
+
+    def extent(source):
+        points = [p for s in source["strokes"] for p in s["points"]]
+        points += [p for f in source["fills"] for p in f["points"]]
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        return min(xs), min(ys), max(xs), max(ys)
+
+    a, b = extent(ref), extent(page)
+    x, y, w, h = axis["rect"]
+    move = [want - got for want, got in zip(a, b)]
+    if max(abs(v) for v in move) < 2:
+        axis["rect"] = [x + move[0], y + move[1], w + move[2] - move[0], h + move[3] - move[1]]
+
+
 def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
     """``draw(草稿) -> 页面图元``。"""
     result = copy.deepcopy(found)
@@ -102,6 +118,8 @@ def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
         page = draw(result)
         got = _roles(result, page)
         axis = result["axes"][0]
+        if result["hidden"]:
+            _frame_from_data(axis, ref, page)
         moved = {role: _deltas(items, got.get(role, [])) for role, items in want.items()}
         pad = axis["tick_label_pad"]
         pad["x"] = max(pad["x"] + _mean([d[2] for d in moved.get("tick_x", [])]), 0.0)

@@ -73,6 +73,47 @@ def _path(raw, obj, matrix, height):
     return [p for p in subpaths if len(p) > 1]
 
 
+def _translucent_as_areas(strokes: list, fills: list) -> tuple[list, list]:
+    """半透明的直线两边写法不同（来源是逐段细矩形，我们是描边加虚线数组）：都当细矩形认。"""
+    pens, areas = [], list(fills)
+    for stroke in strokes:
+        points = stroke["points"]
+        level = [len({round(p[i], 2) for p in points}) == 1 for i in (0, 1)]
+        if stroke["color"][3] == 255 or not any(level):
+            pens.append(stroke)
+            continue
+        half = stroke["width"] / 2
+        for run in _dashes(points, stroke["dash"]) if stroke["dash"] else [points]:
+            xs, ys = [p[0] for p in run], [p[1] for p in run]
+            dx, dy = (half, 0) if level[0] else (0, half)
+            x0, y0, x1, y1 = min(xs) - dx, min(ys) - dy, max(xs) + dx, max(ys) + dy
+            ring = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+            areas.append(
+                dict(color=stroke["color"], box=(x0, y0, x1, y1), points=ring, z=stroke["z"])
+            )
+    return pens, sorted(areas, key=lambda a: a["z"])
+
+
+def _dashes(points: list, pattern: list):
+    """折线按虚线数组切成画出来的段。"""
+    index, left = 0, pattern[0]
+    run = [points[0]]
+    for (ax, ay), (bx, by) in zip(points, points[1:]):
+        length, done = math.hypot(bx - ax, by - ay), 0.0
+        while length - done > left:
+            done += left
+            point = (ax + (bx - ax) * done / length, ay + (by - ay) * done / length)
+            if index % 2 == 0:
+                yield [*run, point]
+            run = [point]
+            index = (index + 1) % len(pattern)
+            left = pattern[index]
+        left -= length - done
+        run.append((bx, by))
+    if index % 2 == 0 and len(run) > 1:
+        yield run
+
+
 def _clip(raw, obj, height):
     """对象裁剪区的外接矩形（页坐标）；没有裁剪区返回 None。多重裁剪取交集。"""
     clip = raw.FPDFPageObj_GetClipPath(obj)
@@ -191,6 +232,7 @@ def read(path) -> dict:
 
         for index in range(raw.FPDFPage_CountObjects(page.raw)):
             visit(raw.FPDFPage_GetObject(page.raw, index), (1, 0, 0, 1, 0, 0))
+        strokes, fills = _translucent_as_areas(strokes, fills)
         return dict(page=(width, height), strokes=strokes, fills=fills, texts=_phrases(glyphs))
     finally:
         document.close()
