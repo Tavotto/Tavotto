@@ -241,6 +241,26 @@ stopifnot(gp$box_gp$colour=="#4183A1", gp$middle_gp$colour=="#B0348F")""",
     "geom,part",
     [
         (f"geom_linerange({_ENDS},linewidth=c(1,.4,.6))", "linewidth"),
+        pytest.param(
+            f'geom_errorbar({_ENDS},colour=c("red","navy","red"))',
+            "colour",
+            id="varied_colour",
+        ),
+        pytest.param(
+            f'geom_linerange({_ENDS},linetype=c("solid","dashed","solid"))',
+            "linetype",
+            id="varied_linetype",
+        ),
+        pytest.param(
+            f'geom_crossbar({_ENDS},fill=c("white","gold","white"))',
+            "fill",
+            id="varied_fill",
+        ),
+        pytest.param(
+            f"geom_pointrange({_ENDS},alpha=c(.35,.85,.35))",
+            "alpha",
+            id="varied_alpha",
+        ),
         (f"geom_crossbar({_ENDS},width=0)", "width"),
         ("geom_linerange(aes(ymin=v+1,ymax=v-1))", "bounds"),
         (f"geom_pointrange({_ENDS},size=c(.5,.7,.8))", "point"),
