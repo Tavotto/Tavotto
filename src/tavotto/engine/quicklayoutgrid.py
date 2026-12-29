@@ -47,6 +47,7 @@ ABOVE_SLACK_MM = 0.5  # 上方图例比绘图区宽出这么多以内不算宽
 KEEP_FONT_PT = 12.0
 FOLD_AT_WIDTH_MM, FOLD_BELOW_MM = 150.0, 22.0  # 双栏宽下最小一格窄于此才折行
 TICK_GAP_MM = 0.3
+MIN_FONT_PT = 5.0
 BAR_GAP_MM, BAR_SIZE_MM = (1.5, 2.5), (2.5, 3.5)
 LEGEND_TIGHTER = {"handlelength": 0.8, "handletextpad": 0.3, "columnspacing": 0.5}
 TIGHTER_GAIN_MM = 4.0  # 收紧一档大致能省出的宽度
@@ -563,9 +564,19 @@ def _keeps_fonts(manifest: dict) -> bool:
 def _crowded_axis(manifest: dict, size) -> tuple[str, str] | None:
     """同一根轴上相邻两个刻度字贴在一起：回 (子图 gid, x|y)。"""
     groups: dict[tuple[str, str], list] = {}
+    # 极坐标、三维的刻度字沿圆周 / 斜轴排，按一条直线比会误判
+    round_axes = {
+        e["gid"]
+        for e in manifest.get("elements") or []
+        if e.get("role") == "axes3d" or (e.get("layout_shape") or {}).get("projected")
+    }
     for e in manifest.get("elements") or []:
         owner, _, tail = str(e.get("gid")).partition(".")
-        if tail[1:].startswith("ticklabels_") and (r := _rect(e, size)) is not None:
+        if (
+            owner not in round_axes
+            and tail[1:].startswith("ticklabels_")
+            and (r := _rect(e, size)) is not None
+        ):
             groups.setdefault((owner, tail[0]), []).append(r)
     for (owner, axis), rects in groups.items():
         i = 0 if axis == "x" else 1
@@ -593,9 +604,11 @@ def _spread_ticks(p: Panel) -> None:
         shown = sorted(v for v in values if lo - slack <= v <= hi + slack)
         if len(shown) < 3:
             return
+        # 隔一个留一个；再少就只留首尾两个
+        rest = shown[::2] if len(shown) > 3 else [shown[0], shown[-1]]
         gid = f"{owner}.{axis}ticks"
         patches = quicklayout._upsert(p.patches, gid, "major_mode", "fixed")  # noqa: SLF001
-        p.patches = quicklayout._upsert(patches, gid, "major_values", shown[::2])  # noqa: SLF001
+        p.patches = quicklayout._upsert(patches, gid, "major_values", rest)  # noqa: SLF001
         quicklayout._render(p, p.patches)  # noqa: SLF001
 
 
@@ -1007,12 +1020,55 @@ def _raster(item: dict) -> Prepared:
         "block": True,
         "cell": [0, 0],
     }
+    if item.get("rigid_script"):  # 不是位图文件：是图，不是照片，组件按图的规则放大缩小
+        entry["rigid"] = True
+        entry |= _rigid_facts(item.get("manifest"), item.get("view"), w, h)
     manifest = _raster_manifest(w, h)
     return Prepared(
         key, rel_id, patches, list(box), patches, manifest, None, {}, manifest,
         [PlotFacts("", entry)], bool(item.get("letters")), None, raster=True,
         aspects=list(item.get("layout_aspects") or []),
     )  # fmt: skip
+
+
+def _rigid_facts(manifest: dict | None, view, width: float, height: float) -> dict:
+    """旋转 / 翻转 / 裁剪过的脚本图：`min_w_mm` = 看得见的外框缩到多宽时最小字刚好 5 pt；`inner` = 最小
+    绘图区占可见外框的比例。`view` = 画布上的取景 `{rotation, crop}`；缺哪样读不出就不报哪样。"""
+    if not manifest or not isinstance(view, dict):
+        return {}
+    try:
+        a = quicklayoutfig.analyze(manifest)
+        turned = int(round(float(view.get("rotation") or 0) / 90)) % 2 == 1
+        crop = view.get("crop") or {"x": 0, "y": 0, "w": 1, "h": 1}
+        cx, cy, cw, ch = (float(crop[k]) for k in ("x", "y", "w", "h"))
+        size = [float(v) for v in manifest["size_mm"]]
+        if not (cw > 0 and ch > 0 and size[0] > 0 and size[1] > 0 and width > 0):
+            return {}
+    except (ValueError, KeyError, TypeError):
+        return {}
+    out = {}
+    # 整图在页面上的宽度：可见框（转过的先换回未转时的方向）除以裁剪比例
+    content = height if turned else width
+    fonts = [
+        float(v)
+        for e in manifest.get("elements") or []
+        if e.get("role") in (*TEXT_ROLES, "ticks", "legend")
+        if (v := quicklayoutfig._editable(e, "fontsize"))  # noqa: SLF001
+    ]
+    if fonts and content > 0:
+        shown = content / cw / size[0]
+        out["min_w_mm"] = round(width * MIN_FONT_PT / (min(fonts) * shown), 2)
+    seen = []
+    for m in a.mains:
+        x0, y0, x1, y1 = (v / size[i % 2] for i, v in enumerate(m.plot))
+        w = min(x1, cx + cw) - max(x0, cx)
+        h = min(y1, cy + ch) - max(y0, cy)
+        if w > 0 and h > 0:
+            seen.append((w / cw, h / ch))
+    if seen:
+        inner = [round(min(1.0, min(v[i] for v in seen)), 4) for i in (0, 1)]
+        out["inner"] = inner[::-1] if turned else inner
+    return out
 
 
 # ---------------------------------------------------------------------------
