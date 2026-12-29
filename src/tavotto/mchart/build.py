@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import math
 
-from . import Refusal, need
+from . import Refusal, key, need
 
 _LINE_STYLES = {(False, False): "--", (True, False): ":"}
 _MARKERS = {m: m for m in ("o", "s", "+", "x", "^", "v", "<", ">", "D", "*", "_", "|")}
@@ -20,10 +20,6 @@ _TRIANGLES = {
     ">": (1, 2 / 3**0.5, 1 / 6, 0),
     "D": (1, 1.3303, 0, 0),  # 菱形比宽高出三分之一
 }
-
-
-def key(text: str) -> str:
-    return "".join(str(text).split()).replace("\u2212", "-")
 
 
 def _color(value):

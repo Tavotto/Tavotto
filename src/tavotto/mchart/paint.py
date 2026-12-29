@@ -10,7 +10,7 @@ import ctypes
 import itertools
 import math
 
-from . import TOLERANCE_PT, layers
+from . import TOLERANCE_PT, key, layers
 
 _COLOR_SLACK, _WIDTH_SLACK, _CELL = 3, 0.1, 4.0
 
@@ -282,7 +282,7 @@ def _phrases(glyphs: list) -> list:
                 continue
         found.append(dict(item))
     for item in found:
-        item["key"] = "".join(item["text"].split()).replace("\u2212", "-")
+        item["key"] = key(item["text"])
     return found
 
 

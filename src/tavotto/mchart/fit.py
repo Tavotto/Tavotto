@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 
-from .build import key
+from . import key
 
 
 def _center(box):

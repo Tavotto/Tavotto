@@ -5,6 +5,9 @@
 
 from __future__ import annotations
 
+import re
+import unicodedata
+
 TOLERANCE_PT = 0.5
 
 
@@ -12,6 +15,16 @@ class Refusal(ValueError):
     def __init__(self, reason_code: str, **params):
         super().__init__(reason_code, params)
         self.reason_code, self.params = reason_code, params
+
+
+def key(text: str) -> str:
+    """按文字认领用的归一形：连写拆开、去空白、减号统一；连续的 f 并成一个。
+
+    PDF 抽字把 ``ff`` 这类连写字形读成“f 加一个补出来的空格”，少掉一个字母；两页与来源字串
+    都过这一道才对得上。
+    """
+    plain = "".join(unicodedata.normalize("NFKC", str(text)).split()).replace("\u2212", "-")
+    return re.sub("f+", "f", plain)
 
 
 def need(condition, reason_code: str, **params) -> None:

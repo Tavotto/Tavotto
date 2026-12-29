@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from tavotto import chartdoc_matlab as cm, chartjob, chartrender
-from tavotto.mchart import Refusal, build, layers, paint
+from tavotto.mchart import Refusal, build, key, layers, paint
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "matlab_chart"
 _NAMES = sorted(p.stem for p in _FIXTURES.glob("*.json"))
@@ -300,3 +300,16 @@ def test_minor_ticks_follow_a_step(engine):
     with pytest.raises(Refusal) as refused:
         cm.from_page(facts, page, engine)
     assert refused.value.params["what"] == "minor_ticks"
+
+
+@pytest.mark.parametrize("word", ["Effect", "efficiency", "fluorescence", "flow", "ﬁt"])
+def test_ligatures_read_from_a_pdf_still_claim_their_words(word):
+    # pdfium 把连写读成“f 加补出来的空格”（Effect → Ef ect），或给连写码位
+    read = word.replace("ff", "f ").replace("fl", "ﬂ")
+    assert key(read) == key(word)
+    assert key("of") != key("on")
+
+
+def test_a_figure_full_of_ligatures_opens(engine):
+    facts, page = _load("ligatures")
+    cm.from_page(facts, page, engine)
