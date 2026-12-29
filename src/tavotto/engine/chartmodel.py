@@ -2073,16 +2073,6 @@ def _validated_dataset(model: Any) -> dict:
                 raise ChartModelError("chart_model_invalid", f"model.math_layout.{key}")
         if "script_sizes" in layout:
             _validate_script_sizes(layout["script_sizes"])
-        if "symbol_advances" in layout:
-            widths = layout["symbol_advances"]
-            if not isinstance(widths, dict) or not 1 <= len(widths) <= 64:
-                raise ChartModelError("chart_model_invalid", "model.math_layout.symbol_advances")
-            for char, width in widths.items():
-                value = _finite(width, "symbol advance")
-                if len(char) != 1 or not 0.05 <= value <= 2:
-                    raise ChartModelError(
-                        "chart_model_invalid", "model.math_layout.symbol_advances"
-                    )
         if "legend_shift" in layout:
             shift = layout["legend_shift"]
             _keys(shift, chartfields.LEGEND_SHIFT_KEYS, "model.math_layout.legend_shift")

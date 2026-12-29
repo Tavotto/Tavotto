@@ -129,6 +129,12 @@ def _font_name(raw, obj) -> str:
     return buffer.value.decode("utf-8", "replace")
 
 
+def _face(name: str) -> tuple:
+    """来源字体名对应哪套随包字体：(家族, 是否粗体)。"""
+    family = "Serif" if "Times" in name else "Mono" if "Courier" in name else "Sans"
+    return family, "Bold" in name
+
+
 def _cjk_face(raw, obj, text):
     """中文段用的字体归到哪张批准脸；没有中文或不认识的字体是 None。"""
     if not any("\u2e80" <= c <= "\u9fff" or "\uff00" <= c <= "\uffef" for c in text):
@@ -176,7 +182,6 @@ def read(path) -> dict:
         textpage = page.get_textpage()
         strokes, fills, glyphs = [], [], []
         substituted: set = set()  # 画面要换掉的来源字体
-        symbols: dict = {}  # 换了字体的字 -> 来源字宽（em）
         unknown: set = set()  # 认不出的 cm 编码
         order = itertools.count()  # 绘制次序
 
@@ -195,6 +200,7 @@ def read(path) -> dict:
                 raw.FPDFTextObj_GetText(obj, textpage.raw, buffer, length)
                 text = bytes(buffer)[: max(length - 2, 0)].decode("utf-16-le", "replace")
                 a, b, c, d, e, f = matrix
+                a_b = math.hypot(a, b)
                 box = [ctypes.c_float() for _ in range(4)]
                 raw.FPDFPageObj_GetBounds(obj, *box)
                 left, bottom, right, top = (v.value for v in box)
@@ -209,18 +215,18 @@ def read(path) -> dict:
                     ux, uy = a / math.hypot(a, b), -b / math.hypot(a, b)
                     reach = max((x - e) * ux + (y - height + f) * uy for x, y in corners)
                     tip = (e + reach * ux, height - f + reach * uy)
-                font, symbol = _font_name(raw, obj), False
+                font = _font_name(raw, obj)
+                swapped = None
                 if cm := re.search(r"mw[ab]_cm[a-z]+\d+", font):
                     code = text.rstrip(" ")  # 抽出的文字可能带着补出来的尾随空格
                     if found := greek.CM.get((cm[0], code)):
                         substituted.add(cm[0].partition("_")[2])
-                        symbols[found[0]] = found[1]
-                        text, symbol = found[0] + text[len(code) :], True
+                        text, swapped = found[0] + text[len(code) :], found[1]
                     elif code:
                         unknown.add(f"{cm[0]}:{code}")
-                elif text.rstrip(" ") == "°" and "SimSun" in font:  # \circ：宋体全角
+                if text == "°" and "SimSun" in font:  # \circ：宋体全角
                     substituted.add("SimSun")
-                    symbols["°"], symbol = 1.0, True
+                    swapped = 1.0
                 if text.strip():
                     glyphs.append(
                         dict(
@@ -233,7 +239,9 @@ def read(path) -> dict:
                             box=(left, height - top, right, height - bottom),
                             color=_color(raw, obj, raw.FPDFPageObj_GetFillColor),
                             cjk=_cjk_face(raw, obj, text),
-                            symbol=symbol,
+                            # 换字体的字记来源字宽（磅）；其余字记所用字面，替换字照它排
+                            swapped=None if swapped is None else swapped * size.value * a_b,
+                            face=None if swapped is not None else _face(font),
                         )
                     )
                 return
@@ -288,14 +296,13 @@ def read(path) -> dict:
         strokes, fills = _translucent_as_areas(strokes, fills)
         texts = _phrases(glyphs)
         found = dict(page=(width, height), strokes=strokes, fills=fills, texts=texts)
-        return dict(
-            found,
-            substituted=sorted(substituted),
-            symbol_advances=symbols,
-            unknown_symbols=sorted(unknown),
-        )
+        return dict(found, substituted=sorted(substituted), unknown_symbols=sorted(unknown))
     finally:
         document.close()
+
+
+def _parts(item) -> list:
+    return [(item["text"], item.get("swapped"), item.get("face"))]
 
 
 def _phrases(glyphs: list) -> list:
@@ -349,11 +356,8 @@ def _phrases(glyphs: list) -> list:
             )
             joined = gap < 0.9 * item["size"] and last["color"] == item["color"]
             if joined and not scripted(before, item):
+                last["parts"] += _parts(item)
                 last["text"] += item["text"]
-                if last["symbol_last"]:
-                    last["steps"].append((last["starts"][-1], item["origin"]))
-                last["starts"].append(item["origin"])
-                last["symbol_last"] = item.get("symbol", False)
                 last["z"] = max(last["z"], item["z"])
                 last["cjk"] = last.get("cjk") or item.get("cjk")
                 last["end"] = item.get("end")  # 行内已按走向排，末段的末端就是整段的
@@ -361,10 +365,19 @@ def _phrases(glyphs: list) -> list:
                     f(a, b) for f, a, b in zip((min, min, max, max), last["box"], item["box"])
                 )
                 continue
-        symbol = item.pop("symbol", False)
-        found.append(dict(item, symbol_last=symbol, starts=[item["origin"]], steps=[]))
+        found.append(dict(item, parts=_parts(item)))
+    # 同一页的正文字体：整段只有替换字时，照它定替换字的字面
+    faces = [g["face"] for g in glyphs if g.get("face")]
+    usual = max(set(faces), key=faces.count) if faces else ("Sans", False)
     for item in found:
         item["key"] = key(item["text"])
+        parts = item.pop("parts")
+        family, bold = next((face for _, width, face in parts if width is None), None) or usual
+        item["widen"] = sum(
+            greek.width(char, family, bold) * item["size"] - width
+            for char, width, _ in parts
+            if width is not None
+        )
     return found
 
 
@@ -511,25 +524,6 @@ def _placed(want, got, turned) -> bool:
     return _box_close(want["origin"], got["origin"])
 
 
-def _same_steps(want, got) -> bool:
-    """换了字体的字到下一字的间距再核一遍：占位字宽不对会让后面挪位，只核整段起点看不出。
-
-    画面里每个记号单独成段，后一字必然另起一个文字对象。比间距而不比位置：来源逐段取整，误差会累加。
-    """
-    starts = got.get("starts", [])
-    for symbol, following in want.get("steps", ()):
-        if not starts:
-            return False
-        at = min(range(len(starts)), key=lambda i: math.dist(starts[i], symbol))
-        if at + 1 >= len(starts):
-            return False
-        ours = [b - a for a, b in zip(starts[at], starts[at + 1])]
-        theirs = [b - a for a, b in zip(symbol, following)]
-        if any(abs(x - y) > TOLERANCE_PT for x, y in zip(ours, theirs)):
-            return False
-    return True
-
-
 def compare(theirs: dict, ours: dict, turned: dict | None = None) -> list[dict]:
     """``theirs`` 是来源导出页。每个认不上的图元记一条；空列表才算一致。
 
@@ -568,7 +562,6 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None) -> list[dict]:
                 and abs(w["size"] - g["size"]) <= 0.05
                 and _near(w["color"], g["color"])
                 and _placed(g, w, turned)
-                and _same_steps(w, g)
                 and w["covered"] == g["covered"]
                 and (not (w.get("cjk") and g.get("cjk")) or w["cjk"] == g["cjk"])
             ),

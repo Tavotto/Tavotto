@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import math
 
 from . import claims, key
 
@@ -15,13 +16,12 @@ def _mean(values):
     return sum(values) / len(values) if values else 0.0
 
 
-def _roles(found: dict, page: dict) -> dict:
-    """页上的文字按角色分组，每组按键值排好。"""
+def _claimed(found: dict, page: dict):
+    """页上的文字各认到哪个角色：``(角色, 文字)``；认不到的角色是 None。"""
     axis, panel = found["axes"][0], found["panel"]
     names = {d: {key(t["label"]) for t in axis.get("named_ticks", {}).get(d, [])} for d in "xy"}
     legend = found["legends"][0] if found["legends"] else None
     entries = [e["label"] for e in legend["entries"]] if legend else []
-    groups: dict = {}
     for item in page["texts"]:
         (cx, cy), text = _center(item["box"]), item["key"]
         role = None
@@ -44,6 +44,14 @@ def _roles(found: dict, page: dict) -> dict:
                 role = "ylabel"
             else:
                 role = next((t["id"] for t in found["texts"] if claims(t["text"], text)), None)
+        yield role, item
+
+
+def _roles(found: dict, page: dict) -> dict:
+    """页上的文字按角色分组，每组按键值排好。"""
+    axis, groups = found["axes"][0], {}
+    for role, item in _claimed(found, page):
+        text = item["key"]
         if role:
             x, y = item["origin"]
             turned = axis.get("tick_label_baseline")
@@ -53,6 +61,85 @@ def _roles(found: dict, page: dict) -> dict:
     for items in groups.values():
         items.sort()
     return groups
+
+
+# 锚在中间、末端的角色：替换字比原字宽多少，起点按这个比例往回挪
+_ANCHORS = {"tick_x": 0.5, "tick_y": 1.0, "xlabel": 0.5, "ylabel": 0.5}
+
+
+def anchored(found: dict, page: dict) -> tuple[dict, list]:
+    """来源页里换了字体的文字（``widen``：随包字体比原字宽多少磅）换算成画面应落的位置。
+
+    同一行里，替换字之后的段顺延，居中、右对齐的整行按锚点回挪。回换算后的页与新出的问题
+    （变长后出页、或压到原先不挨着的文字）。
+    """
+    if not any(item.get("widen") for item in page["texts"]):
+        return page, []
+    centered = {t["id"] for t in found["texts"]}
+    spans = []
+    for role, item in _claimed(found, page):
+        angle = math.radians(item["angle"])
+        u = (math.cos(angle), -math.sin(angle))
+        x, y = item["origin"]
+        left, top, right, bottom = item["box"]
+        start = x * u[0] + y * u[1]
+        reach = max(cx * u[0] + cy * u[1] for cx in (left, right) for cy in (top, bottom))
+        across = x * -u[1] + y * u[0]
+        anchor = 0.5 if role in centered else _ANCHORS.get(role, 0.0)
+        spans.append((item["angle"], across, start, reach, u, anchor if role else None, item))
+    lines: list = []
+    for span in sorted(spans, key=lambda s: (s[0], s[2])):  # 同向的按走向
+        angle, across, start, size = *span[:3], span[6]["size"]
+        line = next(
+            (
+                line
+                for line in reversed(lines)
+                if line[0][0] == angle
+                # 上下标偏离基线不到一个字高；它认不到角色，跟着同行走
+                and abs(line[0][1] - across) < 0.8 * max(size, line[0][6]["size"])
+                and start - max(s[3] for s in line) < size
+            ),
+            None,
+        )
+        if line is None:
+            lines.append(line := [])
+        line.append(span)
+    moved = []  # (行号, 原文字, 换算后的文字)
+    for number, line in enumerate(lines):
+        total, before = sum(s[6].get("widen", 0) for s in line), 0.0
+        anchor = next((s[5] for s in line if s[5] is not None), 0.0)
+        for *_, u, _anchor, item in line:
+            shift, widen = before - anchor * total, item.get("widen", 0)
+            before += widen
+            box = list(item["box"])
+            for axis in (0, 1):
+                box[axis] += shift * u[axis]
+                box[axis + 2] += shift * u[axis]
+                far = axis + 2 if u[axis] > 0 else axis
+                box[far] += widen * u[axis]
+            origin = tuple(v + shift * d for v, d in zip(item["origin"], u))
+            moved.append((number, item, dict(item, origin=origin, box=tuple(box))))
+    width, height = page["page"]
+
+    def inside(box):
+        return min(box[0], box[1]) >= -0.5 and box[2] <= width + 0.5 and box[3] <= height + 0.5
+
+    def overlap(a, b):
+        return min(a[2], b[2]) - max(a[0], b[0]) > 0.5 and min(a[3], b[3]) - max(a[1], b[1]) > 0.5
+
+    issues = []
+    for number, old, new in moved:
+        spot = dict(at=[round(v, 2) for v in new["box"][:2]], text=new["text"])
+        if inside(old["box"]) and not inside(new["box"]):
+            issues.append(dict(code="text_outside", **spot))
+        if any(
+            other != number
+            and overlap(new["box"], later["box"])
+            and not overlap(old["box"], first["box"])
+            for other, first, later in moved
+        ):
+            issues.append(dict(code="text_overlap", **spot))
+    return dict(page, texts=[new for _, _, new in moved]), issues
 
 
 def _deltas(want, got):

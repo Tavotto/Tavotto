@@ -363,8 +363,6 @@ _SYMBOLS = dict(
         "αβγδϵζηθικλμνξπρστυϕχψωΓΔΘΛΞΠΣΥΦΨΩ×±·←→≤≥≈∞∂°",
     )
 )
-# 占位与字形墨迹之间至少留几倍字号
-_INK_ROOM = 0.01
 _SYMBOL = re.compile(r"\\([A-Za-z]+)")
 _SCRIPT = re.compile(r"([\^_])\{(?:([0-9+\-.,]+)|\\(mathrm|mathit|mathbf)\{((?:%s)*)\})\}" % _CHARS)
 
@@ -433,8 +431,7 @@ def math_runs(text: str, scale: float, shift: float) -> list | None:
                     previous = "" if previous else m[1]
                 elif (m := _SYMBOL.match(body, i)) and m[1] in _SYMBOLS:
                     char = _SYMBOLS[m[1]]
-                    face = {"style": "italic"} if char.islower() else {}
-                    runs.append({"text": char, "symbol": True, **face})
+                    runs.append({"text": char, **({"style": "italic"} if char.islower() else {})})
                     previous = ""
                 else:
                     return None
@@ -447,13 +444,10 @@ def set_math_layout(figure, layout: dict, unit: float) -> None:
     """这张图里的上下标与字体切换按 ``layout`` 排；``unit`` 是一个画布字号单位合多少磅。
 
     挂在图上、画每个 Text 时看：标题、轴标题、刻度与图例条目都算，改过字照样。"""
-    import matplotlib
     from matplotlib.legend import Legend
     from matplotlib.text import Text
 
-    # 量过的字宽只对开图时的正文字体有效；用户换了字体就用新字体自己的
-    family = matplotlib.rcParams["font.family"][0]
-    figure._tavotto_math_layout = dict(layout, unit=unit, family=family)  # noqa: SLF001
+    figure._tavotto_math_layout = dict(layout, unit=unit)  # noqa: SLF001
     if getattr(Text.draw, _MARK, False):
         return
     original_layout, original_draw = Text._get_layout, Text.draw  # noqa: SLF001
@@ -471,13 +465,7 @@ def set_math_layout(figure, layout: dict, unit: float) -> None:
             ),
             layout["script_size"],
         )
-        lines = math_runs(artist.get_text(), scale, layout["script_shift"])
-        widths = layout.get("symbol_advances", {})
-        if lines and artist.get_fontfamily()[0] == layout["family"]:
-            for run in (run for line in lines for run in line):
-                if run.get("symbol") and run["text"] in widths:
-                    run["advance_em"] = widths[run["text"]]
-        return lines
+        return math_runs(artist.get_text(), scale, layout["script_shift"])
 
     def grow(artist) -> bool:
         # 图例的行距另行标定，行高不随上下标撑开
@@ -520,22 +508,6 @@ def _run_prop(artist, run):
     return prop
 
 
-def _placed_advance(char: str, prop, em: float, dpi: float, own: float) -> float:
-    """按给定字宽占位。
-
-    占位装不下这款字的墨迹（会压到相邻字）、而字体自己的字宽 ``own`` 更宽时用 ``own``；
-    自己的字宽更窄时换回去只会更挤，仍按给定的。
-    """
-    from matplotlib.textpath import TextPath
-
-    size = prop.get_size_in_points()
-    slot = em * size * dpi / 72
-    ink = TextPath((0, 0), char, prop=prop).get_extents()
-    if ink.width > (em - _INK_ROOM) * size:
-        return max(slot, own)
-    return slot
-
-
 def _flat_lines() -> bool:
     """`Text._get_layout` 每行的形状：3.11 起是 `(文字, (宽, 上, 下), (x, y))`、末项给出整块的框；
     之前是 `(文字, (宽, 高), x, y)`、末项是末行的下伸。"""
@@ -567,20 +539,10 @@ def _run_layout(artist, renderer, lines, pitch=None, *, grow=True):
     rows, y = [], 0.0
     for line in lines:
         pieces, width, above, tall, below = [], 0.0, 0.0, 0.0, 0.0
-        row = line or [{"text": ""}]
-        for index, run in enumerate(row):
+        for run in line or [{"text": ""}]:
             prop = _run_prop(artist, run)
             clean, ismath = artist._preprocess_math(run["text"])  # noqa: SLF001
             advance = renderer.get_text_width_height_descent(clean, prop, ismath)[0] if clean else 0
-            # 后面是空格或没有字时没有可压的相邻字
-            if (
-                "advance_em" in run
-                and row[index + 1 : index + 2]
-                and row[index + 1]["text"].strip()
-            ):
-                advance = _placed_advance(clean, prop, run["advance_em"], dpi, advance)
-            elif "advance_em" in run:
-                advance = run["advance_em"] * prop.get_size_in_points() * dpi / 72
             top, inner, d = _line_metrics(artist, renderer, prop)
             rise = run.get("rise", 0) * artist.get_fontsize() * dpi / 72
             # over：与上一段叠放（同一个字的上下标），从它的起点画起
