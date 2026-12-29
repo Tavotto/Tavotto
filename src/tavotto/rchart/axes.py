@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-from . import _need, theme
+from . import TOLERANCE_PT, _need, theme
 from .svg import Primitive, _inside
 from .text import _find, _line_step, _plain
 
@@ -140,27 +140,63 @@ def build(facts: dict, put) -> dict:
     return axes
 
 
+def _tick_marks(facts, texts, titled):
+    # A tick at the edge can put its baseline outside its own gtable cell.
+    # The two extensions meet at the corner. Never assign one label twice.
+    cells = {d: facts["cells"][f"axis_{d}"] for d in ("x", "y")}
+    extended = cells.copy()
+    for d, cell in cells.items():
+        if cell and facts["axes"][d]["kind"] != "category":
+            reach = facts["text"][f"tick_{d}"]["size"]
+            extended[d] = cell.copy()
+            extended[d][d + "0"] -= reach
+            extended[d][d + "1"] += reach
+    ticks, corner = {"x": [], "y": []}, []
+    for mark in texts:
+        if mark in titled:
+            continue
+        owners = [d for d in cells if _inside(mark, cells[d])]
+        if not owners:
+            owners = [d for d in extended if _inside(mark, extended[d])]
+        if owners:
+            (ticks[owners[0]] if len(owners) == 1 else corner).append(mark)
+    if not corner:
+        return ticks
+    # Decide all ambiguous anchors from the uncontested labels so SVG order
+    # cannot turn an ambiguous assignment into a unique one.
+    needed = [
+        d
+        for d in ticks
+        if len(ticks[d]) < sum(label.count("\n") + 1 for label in facts["axes"][d]["labels"])
+    ]
+    assigned = []
+    for mark in corner:
+        owners = needed
+        if len(owners) == 2:
+            # Both axes still need text. Match an established row or column.
+            owners = [
+                d
+                for d, other in (("x", "y"), ("y", "x"))
+                if any(abs(t[other] - mark[other]) <= TOLERANCE_PT for t in ticks[d])
+            ]
+        _need(len(owners) == 1, "r_tick_text_rearranged")
+        assigned.append(owners[0])
+    for owner, mark in zip(assigned, corner):
+        ticks[owner].append(mark)
+    return ticks
+
+
 def targets(facts: dict, marks: dict, titled: list, put) -> tuple[dict, list]:
     """Anchor ticks and axis titles, excluding marks already assigned to page texts."""
     cells, scales = facts["cells"], facts["axes"]
     targets, steps = {}, []
+    ticks = _tick_marks(facts, marks["texts"], titled)
     for dim, sign in (("x", 1), ("y", -1)):
         labels = scales[dim]["labels"]
         if scales[dim].get("invert"):
             labels = labels[::-1]
-        cell = cells[f"axis_{dim}"]
-        if cell and scales[dim]["kind"] != "category":
-            # A label at the panel's edge reaches past it.
-            reach = facts["text"][f"tick_{dim}"]["size"]
-            cell = cell.copy()
-            cell[dim + "0"] -= reach
-            cell[dim + "1"] += reach
         lines = [label.split("\n") for label in labels]
-        drawn_ticks = sorted(
-            # a title can sit as close to the panel as the label of a break at its edge
-            (m for m in marks["texts"] if _inside(m, cell) and m not in titled),
-            key=lambda m: (sign * m[dim], m["y"]),
-        )
+        drawn_ticks = sorted(ticks[dim], key=lambda m: (sign * m[dim], m["y"]))
         _need(
             [m["text"] for m in drawn_ticks] == [t.strip() for text in lines for t in text],
             "r_tick_text_rearranged",

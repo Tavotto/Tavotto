@@ -487,3 +487,20 @@ stopifnot(all(points$shape == 4), all(points$alpha == .5))
     for name in ("a.svg", "b.svg", "c.svg"):
         strokes = _strokes(tmp_path / name, "#ee3344")
         assert [d.count("L") for d in strokes] == [1, 1, 1, 1]
+
+
+def test_bottom_tick_below_the_panel_is_not_also_an_x_label(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(hour=c(6,4,5), pressure=c(4.2,5.2,5.8))
+p <- ggplot(d, aes(hour,pressure)) + geom_line() +
+    scale_x_continuous(breaks=4:6) +
+    scale_y_continuous(limits=c(4,6), breaks=4:6, expand=expansion(mult=0)) +
+    theme_classic(base_size=12)
+""",
+    )
+    opened, _ = _round_trip(source, [_edit(0, "color", "#113A70")])
+    ticks = opened["chart"]["model"]["axes"][0]["named_ticks"]
+    for dim in ("x", "y"):
+        assert [t["label"] for t in ticks[dim]] == ["4", "5", "6"]

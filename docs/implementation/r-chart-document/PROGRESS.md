@@ -39,6 +39,7 @@ R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的�
 - `r_point_legend_style` 建议提示“同一个图例项内的点有多种样式，无法准确表示。”
 - `r_point_style_limit`（`limit`）建议提示“散点的样式分段超过 {limit} 段，无法打开。”
 - `r_nonfinite_coordinate`（`axis`）建议提示“{axis} 轴上有无法还原位置的坐标。”包括对数轴上的零。ggplot2 把无穷坐标压到面板边界，不能将当时的边界当作数据值。普通缺失值仍按几何规则处理。
+- `r_tick_text_rearranged` 建议提示“无法确定刻度标签的位置或顺序。”两轴交会处按原轴格优先、再按未配对的刻度和已有的锚点位置分配，每枚标签只用一次。文字和顺序仍逐一核对。
 - `r_trace_style_unsupported` 是单项修改的写回说明，建议提示“暂时无法将这项线条或散点修改写回 R 脚本。”其他项分别判断。
 - `r_colour_unrecognised` 和 `r_width_unrecognised` 用于无法写回的颜色、尺寸或数值，建议分别提示“无法写回这个颜色。”和“无法写回这个尺寸或数值。”
 - `r_gradient_fill`（SVG 检查可带 `what`）建议提示“目前无法还原渐变或图案填充。”
