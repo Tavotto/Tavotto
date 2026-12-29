@@ -85,7 +85,14 @@ def test_every_job_the_gates_require_runs_after_merge():
 @pytest.mark.parametrize("job_id", G.SELECTED)
 def test_matrix_cells_equal_what_the_merge_group_runs(job_id):
     mine = [c for j, job in MIRRORED.items() if _source_of(j) == job_id for c in _cells(job)]
-    assert sorted(mine) == sorted(_cells(CI[job_id]))
+    theirs = _cells(CI[job_id])
+    if job_id == "backend-platforms":
+        # 合并组的 macOS 只跑一部分文件、片数更少；这里是全集，片数单独定。Windows 两边相同。
+        mac = [c for c in mine if dict(c)["os"] == "macos-latest"]
+        assert [dict(c)["shard"] for c in mac] == list(range(1, G.MACOS_FULL_SHARDS + 1))
+        mine = [c for c in mine if c not in mac]
+        theirs = [c for c in theirs if dict(c)["os"] != "macos-latest"]
+    assert sorted(mine) == sorted(theirs)
     assert len(mine) == len(set(mine))
 
 
@@ -101,9 +108,21 @@ def _normal_step(step: dict) -> dict:
     return step
 
 
+def _full_macos(step: dict) -> dict:
+    """合并组的 pytest 命令 → 全集该有的样子：去掉名单、macOS 片数换回全集的。"""
+    run, deferred = re.subn(r" \$\{\{ [^}]*--defer-files=[^}]* \}\}", "", step["run"])
+    run, counts = re.subn(
+        r"(matrix\.os == 'macos-latest' && )\d+( \|\|)", rf"\g<1>{G.MACOS_FULL_SHARDS}\g<2>", run
+    )
+    assert (deferred, counts) == (1, 1)
+    return {**step, "run": run}
+
+
 @pytest.mark.parametrize("job_id", sorted(MIRRORED))
 def test_steps_are_the_ci_steps(job_id):
     source = [s for s in CI[_source_of(job_id)]["steps"] if "快速失败" not in s.get("name", "")]
+    if _source_of(job_id) == "backend-platforms":
+        source = [_full_macos(s) if s.get("name") == "pytest" else s for s in source]
     mine = MIRRORED[job_id]
     assert [_normal_step(s) for s in mine["steps"]] == [_normal_step(s) for s in source]
     for key in ("runs-on", "timeout-minutes", "env", "defaults", "name"):

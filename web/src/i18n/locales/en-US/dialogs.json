@@ -1762,7 +1762,7 @@
           "detail_requests": "Recent backend requests (method, route, status, duration, error code only)",
           "detail_overrides": "Style edits of the figure being edited",
           "detail_render_env": "Render environment (Python, matplotlib, installed packages, fonts)",
-          "detail_runs": "Recent render, export and script test-run records, and what AI repair did",
+          "detail_runs": "Recent render, export and script test-run records, error messages from failed R scripts, and what AI repair did",
           "detail_shell": "Desktop shell and install facts (versions, OS, architecture, update result)",
           "detail_storage": "Storage environment (free space, writable, sync folder)",
           "detail_console": "Recent errors and warnings from the interface console",

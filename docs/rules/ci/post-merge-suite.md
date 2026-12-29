@@ -15,7 +15,8 @@ order: 15
 ## 它是什么
 
 `post-merge-suite.yml` 每 3 小时（也可手动，`force=true`）对 main 的最新提交跑一遍合并组的全套检查。
-它不减少任何现有检查、不碰合并队列设置；以后合并组把某些腿挪走时，这里是兜底。
+它不碰合并队列设置。**2026-12-29 起它是一部分测试在 macOS 上唯一跑到的地方**：合并组的 macOS 不跑
+`tests/support/macos_post_merge_only.txt` 里的文件，生成时把那个选项删掉、片数恢复为 `MACOS_FULL_SHARDS`。
 
 * 该提交已有 green / flaky / red 结论就跳过；`uncertain` 会再跑。合并组同时 ≥5 个且 6 小时内有过结论时让路。
 * 同时最多一轮，不取消跑到一半的。只认 main。
