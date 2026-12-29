@@ -32,6 +32,14 @@ _SCRIPT = _DATA + "p <- " + _EXPR + "\n"
 _FILL = dict(object=_BAR, prop="facecolor", value="#AC4327")
 
 
+@pytest.fixture
+def script_dir(tmp_path):
+    # The renderer keeps its font cache under tmp_path. Check the entire project separately.
+    project = tmp_path / "project"
+    project.mkdir()
+    return project
+
+
 def _drawn(path, figure=None):
     with tempfile.TemporaryDirectory() as work:
         args = {} if figure is None else {"figure": figure}
@@ -428,8 +436,8 @@ write_plot("chart.png", p, device = png, width = 900, height = 600, units = "px"
     assert not (tmp_path / "Rplots.pdf").exists()
 
 
-def test_same_plot_in_two_sizes_and_reediting_the_copy(tmp_path):
-    source, copy, next_copy = (tmp_path / name for name in ("plot.R", "changed.R", "revised.R"))
+def test_same_plot_in_two_sizes_and_reediting_the_copy(script_dir):
+    source, copy, next_copy = (script_dir / name for name in ("plot.R", "changed.R", "revised.R"))
     source.write_text(
         _SCRIPT
         + """p
@@ -443,7 +451,7 @@ ggsave("also-wide.pdf", p, width = 8, height = 4)
         dict(index=1, title="Samples", width_in=8, height_in=4),
         dict(index=2, title="Samples", width_in=5, height_in=3),
     ]
-    assert set(tmp_path.iterdir()) == {source}
+    assert set(script_dir.iterdir()) == {source}
     before = _drawn(source, 1)
     short = _round_trip(source, copy, figure=2, inches=(5, 3))
     assert _drawn(copy, 1) == before
@@ -451,17 +459,17 @@ ggsave("also-wide.pdf", p, width = 8, height = 4)
         copy, next_copy, figure=1, edits=[_title(0, "text", "New\nTitle")], inches=(8, 4)
     )
     assert not chartdoc_r._compare(_drawn(next_copy, 2)[1], short)
-    assert not list(tmp_path.glob("*_figures*"))
+    assert not list(script_dir.glob("*_figures*"))
     _standalone(next_copy)
-    output = tmp_path / "revised_figures"
+    output = script_dir / "revised_figures"
     assert not chartdoc_r._compare(_marks(output / "short.svg"), short)
     assert not chartdoc_r._compare(_marks(output / "wide.svg"), wide)
     assert (output / "also-wide.pdf").read_bytes().startswith(b"%PDF")
-    assert not (tmp_path / "changed_figures").exists()
+    assert not (script_dir / "changed_figures").exists()
 
 
-def test_selection_follows_draw_order_in_functions_and_ignores_assignments(tmp_path):
-    source, copy = tmp_path / "plot.R", tmp_path / "edited.R"
+def test_selection_follows_draw_order_in_functions_and_ignores_assignments(script_dir):
+    source, copy = script_dir / "plot.R", script_dir / "edited.R"
     source.write_text(
         _SCRIPT
         + """unused <- p + ggtitle("Unused")
@@ -483,10 +491,10 @@ ggplot(samples, aes(group, value)) + geom_text(aes(label = group)) + ggtitle("Te
         dict(index=4, title="Points"),
         dict(index=5, title="Text"),
     ]
-    result = chartdoc.open_source(source, tmp_path / "unsupported.json", figure=5)
+    result = chartdoc.open_source(source, script_dir / "unsupported.json", figure=5)
     assert not result["ok"] and result["code"] == "r_geometry_unrecognised"
-    assert set(tmp_path.iterdir()) == {source}
-    points, reopened = tmp_path / "points.json", tmp_path / "points-copy.json"
+    assert set(script_dir.iterdir()) == {source}
+    points, reopened = script_dir / "points.json", script_dir / "points-copy.json"
     _ok(chartdoc.open_source(source, points, figure=4))
     before = json.loads(points.read_bytes())
     assert before["chart"]["model"]["series"][0]["kind"] == "scatter"
@@ -629,10 +637,8 @@ def test_callbacks_follow_helpers_defaults_and_formulas(tmp_path, update):
     ("assign", "lookup"),
     [("<-", 'get("prefix")'), ("<-", 'base::get0("prefix")'), ("<<-", "prefix")],
 )
-def test_each_draw_keeps_the_value_seen_by_the_scale(tmp_path, assign, lookup):
-    project = tmp_path / "project"
-    project.mkdir()
-    source = project / "plot.R"
+def test_each_draw_keeps_the_value_seen_by_the_scale(script_dir, assign, lookup):
+    source = script_dir / "plot.R"
     script = (
         _SCRIPT
         + f"""prefix {assign} "prior"
@@ -648,7 +654,7 @@ ggsave("saved.svg", p, width = 5, height = 4)
     assert _choices(source) == [dict(index=i, title="Samples") for i in (1, 2)]
     for i, expected in enumerate(("prior A", "later A"), 1):
         assert any(mark.get("text") == expected for mark in _drawn(source, i)[1])
-    assert list(project.iterdir()) == [source] and source.read_bytes() == script.encode()
+    assert list(script_dir.iterdir()) == [source] and source.read_bytes() == script.encode()
 
 
 @pytest.mark.parametrize(
@@ -675,8 +681,8 @@ label <- function(x) paste(settings$prefix, x)""",
     ],
     ids=["local", "member", "lazy", "active", "lazy-write", "environment"],
 )
-def test_selection_ignores_local_names_and_does_not_force_bindings(tmp_path, callback):
-    source = tmp_path / "plot.R"
+def test_selection_ignores_local_names_and_does_not_force_bindings(script_dir, callback):
+    source = script_dir / "plot.R"
     source.write_text(
         _SCRIPT
         + f"""{callback}
@@ -690,11 +696,11 @@ ggsave("saved.svg", p, width = 6, height = 4)
     page, marks = _drawn(source)
     assert (page["width_pt"], page["height_pt"]) == (432, 288)
     assert any(mark.get("text") == "Study A" for mark in marks)
-    assert list(tmp_path.iterdir()) == [source]
+    assert list(script_dir.iterdir()) == [source]
 
 
-def test_an_unselected_plot_must_still_draw_in_r(tmp_path):
-    source = tmp_path / "plot.R"
+def test_an_unselected_plot_must_still_draw_in_r(script_dir):
+    source = script_dir / "plot.R"
     data = (
         _SCRIPT
         + """ggsave("good.svg", p, width = 6, height = 4)
@@ -703,19 +709,19 @@ ggsave("bad.svg", bad, width = 6, height = 4)
 """
     ).encode()
     source.write_bytes(data)
-    answer = chartdoc.open_source(source, tmp_path / "doc.json", figure=1)
+    answer = chartdoc.open_source(source, script_dir / "doc.json", figure=1)
     assert not answer["ok"] and answer["code"] == "r_script_failed" and answer["params"] == {}
-    assert set(tmp_path.iterdir()) == {source} and source.read_bytes() == data
+    assert set(script_dir.iterdir()) == {source} and source.read_bytes() == data
 
 
 @pytest.mark.parametrize("figure", [False, True, 0, -1, 2, 1.0, "1", 2**40])
-def test_invalid_selection_does_not_write_a_document(tmp_path, figure):
-    source = tmp_path / "plot.R"
+def test_invalid_selection_does_not_write_a_document(script_dir, figure):
+    source = script_dir / "plot.R"
     data = (_SCRIPT + 'ggsave("original.svg", plot = p)\n').encode()
     source.write_bytes(data)
-    answer = chartdoc.open_source(source, tmp_path / "doc.json", figure=figure)
+    answer = chartdoc.open_source(source, script_dir / "doc.json", figure=figure)
     assert not answer["ok"] and answer["code"] == "r_figure_index"
-    assert set(tmp_path.iterdir()) == {source} and source.read_bytes() == data
+    assert set(script_dir.iterdir()) == {source} and source.read_bytes() == data
 
 
 @pytest.mark.parametrize(
@@ -739,19 +745,21 @@ def test_invalid_selection_does_not_write_a_document(tmp_path, figure):
         ((_SCRIPT + 'pdf("result.pdf")\ndev.off()\n').encode(), "r_print_count", {"count": 0}),
     ],
 )
-def test_refusal_leaves_no_output_and_does_not_leak_r_errors(tmp_path, caplog, data, code, params):
-    source = tmp_path / "private name.R"
+def test_refusal_leaves_no_output_and_does_not_leak_r_errors(
+    script_dir, caplog, data, code, params
+):
+    source = script_dir / "private name.R"
     source.write_bytes(data)
-    answer = chartdoc.open_source(source, tmp_path / "doc.json")
+    answer = chartdoc.open_source(source, script_dir / "doc.json")
     if code == "r_script_failed":
         assert answer.pop("local_only") == {"message": "private text"}
     assert answer == {"ok": False, "reason": code, "code": code, "params": params}
     assert "private" not in caplog.text
-    assert set(tmp_path.iterdir()) == {source} and source.read_bytes() == data
+    assert set(script_dir.iterdir()) == {source} and source.read_bytes() == data
 
 
-def test_timeout_keeps_the_command_line_out_of_the_answer_and_logs(tmp_path, monkeypatch, caplog):
-    source = tmp_path / "private name.R"
+def test_timeout_keeps_the_command_line_out_of_the_answer_and_logs(script_dir, monkeypatch, caplog):
+    source = script_dir / "private name.R"
     data = (_SCRIPT + "print(p)\n").encode()
     source.write_bytes(data)
 
@@ -759,7 +767,7 @@ def test_timeout_keeps_the_command_line_out_of_the_answer_and_logs(tmp_path, mon
         raise subprocess.TimeoutExpired(argv, timeout=kwargs["timeout"], stderr=b"private data")
 
     monkeypatch.setattr(chartjob, "run_owned", timeout)
-    answer = chartdoc.open_source(source, tmp_path / "doc.json")
+    answer = chartdoc.open_source(source, script_dir / "doc.json")
     assert not answer["ok"] and answer["code"] == "r_script_failed" and answer["params"] == {}
     assert "private" not in repr(answer) + caplog.text
-    assert set(tmp_path.iterdir()) == {source} and source.read_bytes() == data
+    assert set(script_dir.iterdir()) == {source} and source.read_bytes() == data
