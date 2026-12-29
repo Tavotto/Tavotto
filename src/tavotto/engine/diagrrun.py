@@ -3,7 +3,7 @@
 R 会话的报错只经 SSE 到界面，不写日志；没有这一段，反馈包里只剩「启动请求回了 202」。这里从会话注册表（内存）取最近几次
 失败的事实。**导出包不调本模块。** 报错原文可能带路径：整条路径换成 `<path 短标识.扩展名>`（与 AI 修复审计同一写法），
 看得出是哪一类文件、是不是同一个，看不到目录、用户名与文件名；其余脱敏仍由 `diagdetail.Scrubber` 做。
-认路径按「拿不准就整段换」（`strip_paths`）：不按引号一对一对地猜，撇号总有例外。
+认的是「哪些可以留」（`strip_paths`）：引号里只留对象名、函数名一类，其余一律换；语法与解析错误后面引的原文行整段丢掉。
 """
 
 from __future__ import annotations
@@ -26,7 +26,6 @@ _KNOWN_EXTS = (
 _EXT = re.compile(rf"\.(?:{_KNOWN_EXTS})$", re.I)
 #: 一段里面的已知扩展名（后面不再接字母数字；紧跟中文也算）
 _EXT_IN = re.compile(rf"\.(?:{_KNOWN_EXTS})(?![A-Za-z0-9])", re.I)
-_DOTTED = re.compile(r"\.[^\s.]{1,12}$")
 _URL = re.compile(r"[A-Za-z][A-Za-z0-9+.\-]{0,31}://")
 #: R 给名字加引号（按语言用直引号或弯引号）。紧跟在字母数字后面的是名字里的一个字符，不当开头
 _OPENER = re.compile(r"(?<![A-Za-z0-9])['\"‘“]")
@@ -40,7 +39,11 @@ _REASON = (
     r"|没有那个文件或目录|权限不够|拒绝访问|失败|不存在|不能改变工作目录|不明输入格式"
 )
 #: 名字之后直到行尾只剩标点和一句固定说法，才信它在这里结束；否则换到行尾
-_SAFE_TAIL = re.compile(rf"[^\w/\\]*(?:(?:{_REASON})[^\w/\\]*)?$", re.I)
+_SAFE_TAIL = re.compile(
+    rf"[^\w/\\]*(?:(?:{_REASON})[^\w/\\]*)?$"
+    r"|:\d+:\d+: unexpected (?:symbol|input|end of input|assignment|(?:string|numeric) constant|'[^\w\s]{1,3}')$",
+    re.I,
+)
 #: 没加引号的绝对路径或网址从哪里开始（网址里也可能有空格、括号，与路径同样处理）。
 #: 斜杠只在行首、空白、左括号、等号之后才算根目录：跟在别的字符后面的，前面那截也是名字
 _ABSOLUTE = re.compile(
@@ -59,7 +62,10 @@ _QUOTED_REASON = re.compile(
     re.I,
 )
 #: 带斜杠但不是路径的 R 固定说法
-_NOT_PATHS = re.compile(r"(?<![\w/\\.\-])(?:TRUE ?/ ?FALSE|n/a|and/or)(?![\w/\\.\-])", re.I)
+_NOT_PATHS = re.compile(
+    r"(?<![A-Za-z0-9_/\\.\-])TRUE ?/ ?FALSE(?![A-Za-z0-9_/\\.\-])|(?<![\w/\\.\-])(?:n/a|and/or)(?![\w/\\.\-])",
+    re.I,
+)
 #: 这一行在说打开 / 找文件：引号里的名字没有扩展名也当文件名（R 的报错跟着系统语言走）
 _FILE_WORDS = re.compile(
     r"\bfile|\bopen|director|\bpath|folder|\bhost|打开|打不开|文件|檔案|目录|路径|datei|verzeichnis|ordner|fichier"
@@ -75,15 +81,24 @@ _NAME_FOLLOWS = re.compile(
 )
 #: 名字中间的撇号（`don't` 一类缩写除外）
 _INNER_QUOTE = re.compile(r"\w['’](?!t\b)\w")
-#: 解析 JSON 出错时，后面几行是用户数据的原文
-_QUOTES_DATA = re.compile(r"(?:lexical|parse) error\s*:", re.I)
+#: 语法、解析出错时，后面几行引的是脚本或数据的原文
+_QUOTES_DATA = re.compile(
+    r"(?:lexical|parse|parsing|syntax) (?:error|failure|issue|problem)|:\d+:\d+:\s|unexpected (?:symbol|end|input|string|numeric)",
+    re.I,
+)
+#: `<<…>>`：data.table 引的数据行
+_EXCERPT = re.compile(r"<<(.*?)(?:>>|$)")
+#: 引号里可以留的名字：对象、函数、包的写法，没有空格与其他符号
+_NAME = re.compile(r"[\w.:$@]{1,60}")
+#: R 自己的类型说法
+_TYPE_WORDS = re.compile(r"an? (?:real|integer|logical|complex|string|character)")
 #: 这样结尾的行后面另起一句，不是折行
 _NEW_SENTENCE = re.compile(
     r"\s[:：]$|(?:messages?|Backtrace|警告信息|此外)\s*[:：]$|^Caused by .*:$", re.I
 )
 #: 引号前是这些词 = 对象、函数、包、列的名字，R 里常带点（`my.data`），照原样留
 _OBJECT_WORDS = re.compile(
-    r"(?:object|function|package|namespace|argument|column|variable|对象|函数|程辑包|程序包|参数|变量|叫|objekt|objet|objeto|oggetto|obiekt|объект|オブジェクト|객체|paket|paquet|paquete|pacote|pakiet|пакет|パッケージ|패키지)(?:\s+(?:called|named))?\s*[:：]?\s*$",
+    r"(?:object|function|fonction|funktion|función|função|関数|함수|class|method for|package|namespace|argument|column|variable|对象|函数|程辑包|程序包|参数|变量|叫|objekt|objet|objeto|oggetto|obiekt|объект|オブジェクト|객체|paket|paquet|paquete|pacote|pakiet|пакет|パッケージ|패키지)(?:\s+(?:called|named))?\s*[:：]?\s*$",
     re.I,
 )
 
@@ -118,9 +133,9 @@ def _closes(line: str, quote: str, start: int, *, last: bool) -> int:
     return found
 
 
-def _quoted(line: str, hold: Callable[[str], str]) -> str:
-    """引号里的名字换代号。行里有路径迹象时不再一对一对地认引号（撇号总有例外）：
-    从第一个引号一直换到最后一个同类引号，信不过那个收尾就换到行尾。"""
+def _quoted(line: str, hold: Callable[[str], str]) -> tuple[str, bool]:
+    """引号里的内容换代号，只留对象名、函数名一类（文件名与数据值都可能出现在引号里）。
+    从第一个引号一直换到最后一个同类引号；路径行里信不过那个收尾就换到行尾，并回 True：名字可能折到下一行。"""
     risky = _pathlike(line) or _FILE_WORDS.search(line) is not None
     out: list[str] = []
     done = 0
@@ -129,34 +144,36 @@ def _quoted(line: str, hold: Callable[[str], str]) -> str:
         body_at = m.end()
         quote = _CLOSERS[m.group(0)]
         end = _closes(line, quote, body_at, last=False)
-        body = line[body_at : end if end >= 0 else len(line)]
+        body = line[body_at:end] if end >= 0 else ""
         named = _OBJECT_WORDS.search(line[max(0, m.start() - 40) : m.start()]) is not None
-        keep = named and end >= 0 and (not _pathlike(body) or _READER.fullmatch(body) is not None)
-        if not risky:  # 没收尾 = 报错被截断，不按「不带扩展名」放过
-            keep = keep or named or (end >= 0 and not _DOTTED.search(body.strip()))
-        if keep:
-            pos = end + 1 if end >= 0 else len(line)
+        if _TYPE_WORDS.fullmatch(body) or (
+            named and _NAME.fullmatch(body) and (not _pathlike(body) or _READER.fullmatch(body))
+        ):
+            pos = end + 1
             continue
-        if risky:
-            end = _closes(line, quote, body_at, last=True)
-            if end >= 0 and not _SAFE_TAIL.match(line, end + 1):
-                end = -1
-                # 成对的引号后面还是路径、引号里又不是从根开始：它们可能只是某个没加引号的
-                # 名字中间的一截，前面那半截也是名字 —— 整行换掉
-                if not _ABSOLUTE.match(body):
-                    return hold(line)
+        end = _closes(line, quote, body_at, last=True)
+        if risky and end >= 0 and not _SAFE_TAIL.match(line, end + 1):
+            end = -1
+            # 成对的引号后面还是路径、引号里又不是从根开始：它们可能只是某个没加引号的
+            # 名字中间的一截，前面那半截也是名字 —— 整行换掉
+            if not _ABSOLUTE.match(line, body_at):
+                return hold(line), True
         stop = end if end >= 0 else len(line)
         if stop > body_at:
-            out += [line[done:body_at], hold(line[body_at:stop])]
+            raw = line[body_at:stop]
+            # 不像文件名的可能是数据值：不留短标识，短的值能从标识反推出来
+            out += [line[done:body_at], hold(raw) if risky or _pathlike(raw) else "<text>"]
             done = stop
+        if end < 0:
+            return "".join(out), True
         pos = stop + 1
     out.append(line[done:])
-    return "".join(out)
+    return "".join(out), False
 
 
-def _unquoted(line: str, hold: Callable[[str], str]) -> str:
+def _unquoted(line: str, hold: Callable[[str], str]) -> tuple[str, bool]:
     """没加引号的路径。名字里可以有空格、撇号、逗号，认不出在哪里结束就多换：换到行内最后一个
-    已知扩展名；它后面只要还有固定说法之外的字，就换到行尾（或行尾的系统错误说明之前）。"""
+    已知扩展名；它后面只要还有固定说法之外的字，就换到行尾（或行尾的系统错误说明之前）。换到行尾时回 True。"""
     absolute = _ABSOLUTE.search(line)
     start = absolute.start() if absolute else None
     for word in _WORD.finditer(line, 0, start if start is not None else len(line)):
@@ -169,20 +186,18 @@ def _unquoted(line: str, hold: Callable[[str], str]) -> str:
             start = 0
             break
     if start is None:
-        follows = _NAME_FOLLOWS.search(line)
-        if follows and "\x00" not in line[follows.end() :]:
-            return line[: follows.end()] + hold(line[follows.end() :])
         if _FILE_WORDS.search(line) and _INNER_QUOTE.search(line):
-            return hold(line)
-        return line
+            return hold(line), True
+        return line, False
     end = None
     for ext in _EXT_IN.finditer(line, start):
         end = ext.end()
+    ext_end = end
     if end is None or not _SAFE_TAIL.match(line, end):
         # `x.csv_备份 姓名`、`x.csv.姓名`、`x.csv?token=…`：扩展名后面还是名字或查询串
         reason = _OS_ERROR.search(line, start)
         end = reason.start() if reason else len(line)
-    return line[:start] + hold(line[start:end]) + line[end:]
+    return line[:start] + hold(line[start:end]) + line[end:], end == len(line) and ext_end != end
 
 
 def strip_paths(text: str) -> str:
@@ -203,13 +218,23 @@ def strip_paths(text: str) -> str:
     text = _NOT_PATHS.sub(spare, text)
     lines = []
     for line in _unwrap(text.split("\n")):
-        if _QUOTES_DATA.search(line):
-            lines.append(line.split("\v")[0] if not _pathlike(line) else hold(line))
-            break
+        quotes_data = _QUOTES_DATA.search(line)
+        if quotes_data:
+            line = line.split("\v")[0]
+        line = _EXCERPT.sub("<<text>>", line)
         found = _QUOTED_REASON.search(line)
         reason = found.group(0) if found else ""
-        line = _quoted(line[: len(line) - len(reason)], hold)
-        lines.append(_unquoted(line, hold) + reason)
+        line = line[: len(line) - len(reason)]
+        follows = _NAME_FOLLOWS.search(line)
+        if follows and not _SAFE_TAIL.match(line, follows.end()):
+            line, cut = line[: follows.end()] + hold(line[follows.end() :]), True
+            line = _quoted(line[: follows.end()], hold)[0] + line[follows.end() :]
+        else:
+            line, cut = _quoted(line, hold)
+        line, cut_too = _unquoted(line, hold)
+        lines.append(line + reason)
+        if quotes_data or cut or cut_too:
+            break  # 后面的行可能是原文，也可能是折下来的半截名字
     # 代号里不含占位（后一遍把前一遍的占位包进去时，只留外层代号），所以换一遍就够
     out = re.sub(r"\x00(\d+)\x00", lambda m: held[int(m.group(1))], "\n".join(lines))
     out = re.sub(r"\x01(\d+)\x01", lambda m: spared[int(m.group(1))], out)

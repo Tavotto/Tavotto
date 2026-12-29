@@ -227,13 +227,33 @@ def test_punctuation_after_an_extension_does_not_end_the_name(target, quote):
         "Unable to open file Zqfile.xlsm",
         "Could not resolve host: zqhost.lab.org",
         "lexical error: invalid char in json text.\n        Zqpatient,1,2\n        (right here) ------^",
+        "Cannot use '/Users/Zqa/Zqb Project For The Study/Zqu aaaa\nbbbb cccc 1. Zqv Zqw'.",
+        "s.R:3:5: unexpected symbol\n2: y <- c(1,\n3: Zqi Zqj\n        ^",
+        "scan() expected 'a real', got 'Zqseven'",
+        "invalid multibyte string at '<e9>Zrzq'",
+        "Line starting 'Zqa Zqb no colon ...' is malformed!",
+        "First discarded non-empty line: <<Zqa,Zqb,3>>",
+        "'Zqname'不存在",
+        "Cannot find data file: Zqp '18 Zqq",
     ],
     ids=["cli-wrap", "bare-wrap", "relative-wrap", "apostrophe", "german", "save-to", "path-of"]
-    + ["xlsm", "host", "json-data"],
+    + ["xlsm", "host", "json-data", "flush-wrap", "source-lines", "scan-value", "multibyte"]
+    + ["dcf-line", "fread-line", "chinese-bare", "open-quote"],
 )
 def test_shapes_found_by_the_independent_review(raw):
     out = diagrrun.rows([{"message": raw}], diagdetail.Scrubber().text)[0]["message"]
     assert "zq" not in out.lower(), out
+
+
+def test_a_data_value_leaves_no_fingerprint_and_the_reason_stays():
+    """短的数据值能从散列反推，所以只写 `<text>`。"""
+    assert diagrrun.strip_paths("scan() expected 'a real', got 'Zq'") == (
+        "scan() expected 'a real', got '<text>'"
+    )
+    assert re.fullmatch(
+        rf"<path {ID}\.r>:3:5: unexpected symbol",
+        diagrrun.strip_paths("s.R:3:5: unexpected symbol\n3: Zqi Zqj\n   ^"),
+    )
 
 
 def test_the_reported_apostrophe_case_does_not_reach_the_sent_rows():
