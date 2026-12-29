@@ -369,6 +369,56 @@ def _attached_labels(elements, size, plots) -> list[Label]:
     return list(out.values())
 
 
+def _title_aligned(side: str, r: Rect, plot: Rect) -> bool:
+    """子图标题是否还在它那种对齐方式该在的位置。"""
+    x, _, right, _ = plot
+    if side == "title":
+        return abs(r[0] + r[2] - x - right) / 2 <= 0.15 * (right - x)
+    if side == "title_left":
+        return -0.3 <= (r[0] - x) / (right - x) <= 0.15
+    return side == "title_right" and -0.15 <= (r[2] - right) / (right - x) <= 0.3
+
+
+def single_title(manifest: dict) -> tuple[Label, str, bool] | None:
+    """单主轴图的子图标题序号：`(序号, 哪种标题, 带不带正文)`。
+
+    这里只说「像」：单张图上的 (a) 可能就是标题本身，认不认要看这次一起排的整批图（`quicklayout._batch_titles`）。
+    图里有且只有一个带括号的序号标题，没有别的像序号的字母，才算。"""
+    a = analyze(manifest)
+    if len(a.mains) != 1:
+        return None
+    main = a.mains[0]
+    elements = [e for e in manifest.get("elements") or [] if isinstance(e, dict) and e.get("gid")]
+    if _label_candidates(elements, a.size):
+        return None
+    found = []
+    for e in elements:
+        role = e.get("role")
+        if role not in ("title", "text") or not _nondata_text(e):
+            continue
+        text = str(_editable(e, "text") or "").strip()
+        if role == "text":
+            if _TEXT_LETTER.match(text):
+                return None
+            continue
+        prefix = _TITLE_LETTER.match(text)
+        match = prefix or _BRACKET_LETTER.match(text)
+        if match:
+            found.append((e, match, bool(prefix)))
+        elif _letter(text) and not (len(text) == 1 and text.isupper()):
+            return None
+    if len(found) != 1:
+        return None
+    e, match, body = found[0]
+    gid = e["gid"]
+    placed = _title_at(e, a.size, main.plot)
+    side = gid.removeprefix(main.gid + ".")
+    if _owner(gid) != main.gid or not placed or not _title_aligned(side, placed[0], main.plot):
+        return None
+    r, anchor = placed
+    return Label(gid, r, anchor, ord(match.group(1).lower()) - 97, main.gid), side, body
+
+
 def _set_title_labels(elements, size, plots) -> list[Label]:
     """`ax.set_title` 居中（默认）或靠右的成套序号：带正文的（`_TITLE_LETTER`）或只写序号的（`_BRACKET_LETTER`）。
 
@@ -395,12 +445,7 @@ def _set_title_labels(elements, size, plots) -> list[Label]:
         if not placed or owner in out:
             return []
         r, anchor = placed
-        x, _, right, _ = plots[owner]
-        if side == "title":
-            aligned = abs(r[0] + r[2] - x - right) / 2 <= 0.15 * (right - x)
-        else:
-            aligned = side == "title_right" and -0.15 <= (r[2] - right) / (right - x) <= 0.3
-        if not aligned:
+        if not _title_aligned(side, r, plots[owner]):
             return []
         styles.add((side, bool(prefix)))
         out[owner] = Label(gid, r, anchor, ord(match.group(1).lower()) - 97, owner)

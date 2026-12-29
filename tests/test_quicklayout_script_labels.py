@@ -410,3 +410,90 @@ def test_attached_titles_take_real_space_but_are_not_sent_as_movable_letters(mon
     assert "Area" not in json.dumps(seen) and "Band" not in json.dumps(seen)
     assert all(axis["ink"][1] < axis["bbox"][1] for axis in seen[0]["axes"])
     assert not {p["prop"] for p in out["panels"][0]["patches"]} & {"text", "pos_frac"}
+
+
+def _single(title, *, kind="title"):
+    """单主轴图（夹具同 `_paper`，只留第一个轴）。"""
+    m = _paper([title or "x", "x"], kind=kind)
+    m["elements"] = m["elements"][: 3 if title else 2]
+    return m
+
+
+def _decide(figures, marks=(), used=(), boxes=None):
+    manifests = {f"k{i}": m for i, m in enumerate(figures)}
+    boxes = boxes or {key: [0, 65 * i, 80, 60] for i, key in enumerate(manifests)}
+    return sorted(ql._batch_titles(manifests, boxes, [], list(marks), set(used)))
+
+
+def _mark(letter, figure):
+    return {"text": f"({letter})", "x": 2.0, "y": 65.0 * figure + 2}
+
+
+MULTI = ["(a) One", "(b) Two"]
+
+
+@pytest.mark.parametrize("kind", ["title", "title_left", "title_right"])
+def test_single_figures_that_make_one_series_are_recognised(kind):
+    figures = [_single("(b) Two", kind=kind), _single("(a) One", kind=kind)]
+    assert _decide(figures) == ["k0", "k1"]
+    # 单张单独看仍不算：固定图、图内排版都不把它当序号
+    assert ql.own_letters(figures[0]) == []
+
+
+@pytest.mark.parametrize(
+    "titles",
+    [
+        ["(a) X", "(a) Y"],
+        ["(a) X", None],
+        ["(a) X", "(c) Y"],
+        ["(a) X", None, "(c) Y"],
+        ["(b) X", "(c) Y"],
+        ["(a) X", "(b)"],
+        ["(x) X", "(y) Y"],
+        ["A", "B"],
+        ["X", "Y"],
+    ],
+)
+def test_single_figures_stay_unrecognised_when_in_doubt(titles):
+    assert _decide([_single(t) for t in titles]) == []
+
+
+def test_single_figures_need_one_style_and_no_other_letter():
+    assert _decide([_single("(a) X"), _single("(b) Y", kind="title_left")]) == []
+    noted = _single("(b) Y")
+    noted["elements"] += [
+        e for e in _paper(["(c) note", "d"], kind="texts_0")["elements"] if e["role"] == "text"
+    ][:1]
+    assert _decide([_single("(a) X"), noted]) == []
+
+
+def test_single_figures_join_the_letters_of_multi_panel_figures():
+    multi = _paper(MULTI, kind="title")
+    single = [_single("(c) Three"), _single("(d) Four"), _single(None)]
+    assert _decide([multi, *single]) == ["k1", "k2"]
+    assert _decide([_paper(MULTI, kind="title"), _single("(a) Z"), _single("(b) W")]) == []
+    # 单轴图只有一张带序号：按原样
+    assert _decide([multi, _single("(c) Three")]) == []
+
+
+def test_single_figures_after_a_layout_give_the_same_answer():
+    # 不带序号的图夹在中间：上次排版给它的画布序号补上了空档
+    figures = [_single("(a) X"), _single(None), _single("(c) Y")]
+    assert _decide(figures) == []
+    assert _decide(figures, [_mark("b", 1)]) == ["k0", "k2"]
+    # 带序号的图旁边已经有画布序号：上次按没有序号处理过，这次也一样
+    assert _decide(figures, [_mark("a", 0), _mark("b", 1), _mark("c", 2)]) == []
+    assert _decide([_single("(a) X"), _single("(b) Y")], [_mark("a", 0)]) == []
+
+
+def test_a_neighbours_page_label_is_not_taken_for_the_lettered_figure():
+    figures = [_single("(a) X"), _single(None), _single("(c) Y")]
+    boxes = {"k0": [0, 0, 80, 60], "k1": [83, 0, 80, 60], "k2": [0, 65, 80, 60]}
+    mark = {"text": "(b)", "x": 83.5, "y": 1.0}  # 在 k1 框内，离 k0 也不到 5 mm
+    assert _decide(figures, [mark], boxes=boxes) == ["k0", "k2"]
+
+
+def test_single_figures_skip_letters_taken_by_figures_left_alone():
+    figures = [_single("(b) X"), _single("(c) Y")]
+    assert _decide(figures, used={0}) == ["k0", "k1"]
+    assert _decide(figures) == []

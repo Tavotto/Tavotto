@@ -420,12 +420,66 @@ def test_plan_skips_letters_taken_by_figures_left_alone(licensed):
     assert not any("index" in x for x in _plan(two)["labels"])
 
 
+def _titled(key, title):
+    """单轴假图，绘图区上方有一个居中标题。"""
+    p, _ = _shrinking(key, lambda _n, _w: 0.0)
+    draw = p.render
+
+    def render(patches):
+        response = draw(patches)
+        text = next((x["value"] for x in patches if x["prop"] == "text"), title)
+        response["manifest"]["elements"].append(
+            {
+                "gid": "axes_0.title",
+                "role": "title",
+                "drag_prop": "pos_frac",
+                "bbox": [0.45, 0.07, 0.2, 0.06],
+                "anchor": [0.55, 0.1],
+                "editable": [{"prop": "text", "value": text}],
+            }
+        )
+        return response
+
+    p.render = render
+    return p
+
+
+@pytest.mark.parametrize(
+    ("titles", "marks", "accepted"),
+    [
+        (["(a) One", "(b) Two"], [], True),
+        (["(b) Two", "(a) One"], [], True),
+        (["(a) One", "(a) Two"], [], False),
+        (["(a) One", "(b) Two"], [{"text": "(a)", "x": 1.0, "y": 1.0}], False),
+    ],
+)
+def test_single_figure_title_letters_are_decided_for_the_whole_batch(
+    licensed, titles, marks, accepted
+):
+    """整批认定后：不再加画布序号、告诉组件别留序号带、按阅读顺序写回标题。"""
+    seen: list = []
+
+    def spy(payload):
+        seen.append([bool(p.get("own_labels")) for p in payload["panels"]])
+        return _grid_solver(payload)
+
+    panels = [_titled(k, t) for k, t in zip("ab", titles, strict=True)]
+    out = _plan(panels, solver=spy, page_labels=marks)
+    assert seen[0] == [accepted, accepted]
+    assert len(out["labels"]) == (0 if accepted else 2)
+    written = [[x["value"] for x in p["patches"] if x["prop"] == "text"] for p in out["panels"]]
+    if accepted and titles[0].startswith("(b)"):
+        assert written == [["(a) Two"], ["(b) One"]]
+    else:
+        assert written == [[], []]
+
+
 @pytest.mark.parametrize("how", ["clash", "outside"])
 def test_wider_letters_from_page_numbering_are_checked_before_success(licensed, monkeypatch, how):
     """(a) 换成更宽的 (m) 之后才撞上别的文字、或伸出图外：编号在最终验收之前做，照样减一列；指定了列数的说明排不成。"""
     monkeypatch.setattr(quicklayout, "_inner_widths", lambda _m: {"axes_0": 1.0, "axes_1": 1.0})
 
-    def number(panels, _labels, _grid, _used=None):
+    def number(panels, _labels, _grid, _used=None, _titles=None):
         for p in panels:
             p.manifest["renumbered"] = True
         return {p.key: 12 + i for i, p in enumerate(panels)}
@@ -436,7 +490,10 @@ def test_wider_letters_from_page_numbering_are_checked_before_success(licensed, 
         quicklayout, "_clashes", lambda m: {("text-overlap", "x"): 1.0} if how == "clash" and bad(m) else {}
     )  # fmt: skip
     monkeypatch.setattr(
-        quicklayout, "_letters_inside", lambda m: not (how == "outside" and bad(m)), raising=False
+        quicklayout,
+        "_letters_inside",
+        lambda m, _title=None: not (how == "outside" and bad(m)),
+        raising=False,
     )
     two = lambda: [_shrinking(k, lambda _n, _w: 0.0)[0] for k in "ab"]  # noqa: E731
     out = _plan(two())
@@ -817,8 +874,12 @@ def test_route_collects_the_letters_figures_left_alone_already_use(monkeypatch):
             {"text": "(e)", "x": 300, "y": 300},  # 谁也不挨着
         ],
     }
-    assert _route(monkeypatch, attempt=attempt, extra=extra, seen=seen).get_json()["ok"] is True
+    options: dict = {}
+    res = _route(monkeypatch, attempt=attempt, extra=extra, seen=seen, options=options)
+    assert res.get_json()["ok"] is True
     assert seen == [{0, 1, 2}]
+    # 单轴图标题里的序号认不认，要看画布上已有的序号
+    assert [m["text"] for m in options["page_labels"]] == ["(c)", "(d)", "(e)"]
 
 
 def test_route_names_the_figure_that_cannot_render(monkeypatch):
