@@ -379,12 +379,15 @@ def install_aspect_capture(maxes) -> None:
     def for_aspect(original):
         def aspect_call(self, aspect, *args, **kwargs):
             out = original(self, aspect, *args, **kwargs)
-            who = _aspect_caller(sys._getframe(1))  # noqa: SLF001
-            if who == "script":
-                share = bool(kwargs.get("share", args[2] if len(args) > 2 else False))
-                mark(self, not (isinstance(aspect, str) and aspect == "auto"), share)
-            elif ASPECT_EXPLICIT_ATTR not in self.__dict__:
-                mark(self, False)
+            try:
+                who = _aspect_caller(sys._getframe(1))  # noqa: SLF001
+                if who == "script":
+                    share = bool(kwargs.get("share", args[2] if len(args) > 2 else False))
+                    mark(self, not (isinstance(aspect, str) and aspect == "auto"), share)
+                elif ASPECT_EXPLICIT_ATTR not in self.__dict__:
+                    mark(self, False)
+            except Exception:  # noqa: BLE001 — 观察失败 = 不知道，不拦脚本
+                pass
             return out
 
         return aspect_call
@@ -392,8 +395,11 @@ def install_aspect_capture(maxes) -> None:
     def for_box(original):
         def aspect_call(self, aspect=None, *args, **kwargs):
             out = original(self, aspect, *args, **kwargs)
-            if aspect is not None and _aspect_caller(sys._getframe(1)) == "script":  # noqa: SLF001
-                mark(self, True)
+            try:
+                if aspect is not None and _aspect_caller(sys._getframe(1)) == "script":  # noqa: SLF001
+                    mark(self, True)
+            except Exception:  # noqa: BLE001 — 观察失败 = 不知道，不拦脚本
+                pass
             return out
 
         return aspect_call
@@ -401,9 +407,12 @@ def install_aspect_capture(maxes) -> None:
     def for_image(original):
         def aspect_call(self, *args, **kwargs):
             out = original(self, *args, **kwargs)
-            aspect = kwargs.get("aspect", args[3] if len(args) > 3 else None)
-            if aspect is not None and _aspect_caller(sys._getframe(1)) == "script":  # noqa: SLF001
-                mark(self, aspect != "auto")
+            try:
+                aspect = kwargs.get("aspect", args[3] if len(args) > 3 else None)
+                if aspect is not None and _aspect_caller(sys._getframe(1)) == "script":  # noqa: SLF001
+                    mark(self, aspect != "auto")
+            except Exception:  # noqa: BLE001 — 观察失败 = 不知道，不拦脚本
+                pass
             return out
 
         return aspect_call

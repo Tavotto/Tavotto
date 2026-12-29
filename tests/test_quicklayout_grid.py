@@ -193,11 +193,10 @@ if __name__ == "__main__":
 """
 
 
-@pytest.fixture
-def worker(tmp_path):
+def _spawn(tmp_path, script):
     figs = tmp_path / "figures"
-    figs.mkdir()
-    (figs / "fig.py").write_text(SCRIPT, encoding="utf-8")
+    figs.mkdir(parents=True)
+    (figs / "fig.py").write_text(script, encoding="utf-8")
     log = open(tmp_path / "worker.log", "w", encoding="utf-8")  # noqa: SIM115 — 跟着进程活
     proc = subprocess.Popen(
         [sys.executable, str(engine_pool.WORKER_PY), "--script", str(figs / "fig.py"),
@@ -224,9 +223,27 @@ def worker(tmp_path):
         return got
 
     render.calls = calls
-    yield render
-    proc.kill()
-    proc.wait(timeout=10)
+    render.proc = proc
+    return render
+
+
+@pytest.fixture
+def spawn(tmp_path):
+    started = []
+
+    def make(script, name="w"):
+        started.append(_spawn(tmp_path / name, script))
+        return started[-1]
+
+    yield make
+    for render in started:
+        render.proc.kill()
+        render.proc.wait(timeout=10)
+
+
+@pytest.fixture
+def worker(spawn):
+    return spawn(SCRIPT)
 
 
 def _side_by_side(payload):
@@ -234,6 +251,15 @@ def _side_by_side(payload):
     ops, x, side = [], 1.5, 30.0
     for panel in payload["panels"]:
         (plot,) = panel["plots"]
+        if plot["block"]:  # 整块（含位图）：只给内容矩形，序号另给
+            ref, fw, fh = panel["ref"], side * plot["aspect"], side
+            ops += [
+                {"op": "panel.place", "ref": ref, "x": x, "y": 5.5, "w": fw, "h": fh},
+                {"op": "figure.size", "ref": ref, "w": fw, "h": fh},
+                {"op": "label.place", "ref": ref, "x": x, "y": 1.5},
+            ]  # fmt: skip
+            x += fw + 3.0
+            continue
         left, top, right, bottom = plot["margins"]
         top += 4.0
         fw, fh = left + side + right, top + side + bottom
@@ -387,7 +413,10 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
         "profile": profiles.load(),
         "target": "double",
     }
-    m.open_project(str(tmp_path / "figures"))
+    figures = tmp_path / "w" / "figures"
+    (figures / "photo.png").write_bytes(b"\x89PNG\r\n\x1a\n")  # 位图只看后缀与框，不解码
+    body["panels"].append({"key": "c", "id": "photo.png", "patches": [], "box": [0, 90, 40, 30]})
+    m.open_project(str(figures))
     client = m.app.test_client()
     listed = client.post("/api/pro/quick-layout/grid", json=body).get_json()
     assert listed.get("ok"), listed
@@ -396,8 +425,173 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
     got = client.post(f"{url}/candidates/g1", json={"label_pt": 8}).get_json()
     assert got["ok"], got
     assert worker.calls[-1] == b0 and got["result"]["replay_required"] is False
+    assert [x["patches"] for x in got["result"]["panels"] if x["key"] == "c"] == [[]]
     assert client.delete(url).get_json() == {"ok": True}
     assert client.post(f"{url}/candidates/g1", json={}).get_json() == {
         "ok": False,
         "code": "expired",
     }
+
+
+# ---------------------------------------------------------------------------
+# 要靠原来排法才读得懂的组图整块走；特殊图缩小后文字收回画板里
+# ---------------------------------------------------------------------------
+def _script(body):
+    return f"""
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import numpy as np
+from pathlib import Path
+
+
+def main():
+{body}
+    fig.savefig(Path(__file__).parent / "Line.pdf")
+
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+STACK = """    fig, (a, b) = plt.subplots(2, 1, sharex={share}, figsize=(3.2, 3.2))
+    a.plot([0, 1], [0, 1])
+    b.plot([0, 1], [1, 0])"""
+BROKEN = """    fig, (a, b) = plt.subplots(2, 1, figsize=(3.2, 3.2))
+    a.plot([0, 1], [8, 9])
+    b.plot([0, 1], [0, 1])
+    a.spines["bottom"].set_visible(False)
+    b.spines["top"].set_visible(False)
+    a.set_xticks([])"""
+ABOVE = """    fig, ax = plt.subplots(figsize=(3.2, 2.8))
+    ax.plot([0, 1], [0, 1], label="a rather long series name")
+    ax.plot([0, 1], [1, 0], label="another long series name")
+    fig.subplots_adjust(top=0.75)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.02))"""
+
+
+@pytest.mark.parametrize(
+    ("body", "block"),
+    [(STACK.format(share=True), True), (STACK.format(share=False), False), (BROKEN, True)],
+)
+def test_arrangements_that_carry_meaning_stay_whole(spawn, body, block):
+    facts = grid.measure(spawn(_script(body))([])["manifest"])
+    assert [f.entry["block"] for f in facts] == ([True] if block else [False, False])
+
+
+def test_legend_above_the_plot_is_not_reported_as_beside_it(spawn):
+    (fact,) = grid.measure(spawn(_script(ABOVE))([])["manifest"])
+    assert "outside" not in fact.entry
+    assert max(fact.entry["margins"][0], fact.entry["margins"][2]) < 20
+
+
+def test_a_polar_figure_does_not_spoil_the_batch(spawn, monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    polar = spawn(
+        _script(
+            """    fig = plt.figure(figsize=(3.2, 3.2))
+    fig.add_subplot(projection="polar").plot(np.linspace(0, 6, 40), np.linspace(0, 6, 40))"""
+        ),
+        "polar",
+    )
+    line = spawn(SCRIPT, "line")
+    renders = {"a": polar, "b": line}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=_side_by_side,
+        )  # fmt: skip
+        got = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)
+        assert [p["key"] for p in got["result"]["panels"]] == ["a", "b"]
+    finally:
+        grid.close_job(job.id, "p")
+
+
+# ---------------------------------------------------------------------------
+# 位图：整块照片，只移动和等比缩放
+# ---------------------------------------------------------------------------
+def test_bitmaps_take_part_without_a_worker(monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    rasters = [
+        {"key": "l", "id": "l.png", "box": [0.0, 0.0, 60.0, 40.0]},
+        {"key": "r", "id": "r.jpg", "box": [90.0, 0.0, 30.0, 40.0]},
+    ]
+    seen = []
+
+    def solver(payload):
+        seen.append(payload)
+        return _side_by_side(payload)
+
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, [], [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), rasters=rasters, solver=solver,
+        )  # fmt: skip
+        assert [p["plots"][0]["image"] for p in seen[0]["panels"]] == ["photo", "photo"]
+        result = grid.preview(job, "g1", {}, label_pt=8, solver=solver)["result"]
+        for panel, raw in zip(result["panels"], rasters, strict=True):
+            assert panel["patches"] == []
+            assert panel["box"][2] / panel["box"][3] == pytest.approx(
+                raw["box"][2] / raw["box"][3], rel=1e-3
+            )
+    finally:
+        grid.close_job(job.id, "p")
+
+
+# ---------------------------------------------------------------------------
+# 记录器：脚本的产出与不装时逐字节一致，记录失败也照常跑
+# ---------------------------------------------------------------------------
+UNCHANGED = """
+import io, hashlib, sys, matplotlib
+matplotlib.use("Agg")
+matplotlib.rcParams["svg.hashsalt"] = "x"
+import matplotlib.axes as maxes, matplotlib.pyplot as plt, numpy as np
+mode = sys.argv[1]
+if mode != "off":
+    import figcapture
+    figcapture.install_aspect_capture(maxes)
+if mode == "broken":
+    def boom(_frame):
+        raise RuntimeError("observer failed")
+    figcapture._aspect_caller = boom
+if mode == "overridden":
+    maxes.Axes.set_aspect = maxes.Axes.__mro__[0].set_aspect  # 脚本自己又换了一次
+    inner = maxes.Axes.set_aspect
+    maxes.Axes.set_aspect = lambda self, *a, **k: inner(self, *a, **k)
+fig, axs = plt.subplots(2, 3, figsize=(8, 5))
+data = np.arange(12.0).reshape(3, 4)
+axs[0, 0].imshow(data)
+axs[0, 1].imshow(data, aspect="auto")
+axs[0, 2].matshow(data)
+axs[1, 0].plot([0, 1]); axs[1, 0].set_aspect("equal")
+axs[1, 1].plot([0, 1]); axs[1, 1].axis("equal")
+axs[1, 2].plot([0, 1]); axs[1, 2].set_box_aspect(1)
+for fmt, meta in (("png", None), ("svg", {"Date": None}), ("pdf", {"CreationDate": None})):
+    out = io.BytesIO()
+    fig.savefig(out, format=fmt, metadata=meta)
+    print(hashlib.sha256(out.getvalue()).hexdigest())
+"""
+
+
+def test_recorder_never_changes_what_the_script_produces():
+    def run(mode):
+        return subprocess.run(
+            [sys.executable, "-c", UNCHANGED, mode],
+            capture_output=True,
+            text=True,
+            check=True,
+            timeout=180,
+            env={**os.environ, "PYTHONPATH": str(engine_pool.WORKER_PY.parent)},
+        ).stdout.split()
+
+    plain = run("off")
+    assert len(plain) == 3
+    for mode in ("on", "broken", "overridden"):
+        assert run(mode) == plain, mode
