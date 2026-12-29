@@ -200,6 +200,7 @@ __all__ = [
     "collect_pyplot_figures",
     "fallback_stems",
     "install_relative_read_fallback",
+    "install_aspect_capture",
     "install_colorbar_capture",
     "install_legend_capture",
     "captured_legend_handles",
@@ -321,6 +322,95 @@ def install_colorbar_capture(mfigure) -> None:
 
     colorbar._tavotto_colorbar_capture = True  # noqa: SLF001
     mfigure.FigureBase.colorbar = colorbar
+
+
+#: 脚本有没有写明坐标轴的宽高比（一键排版格子版要保持原比例，ADR 0199）。记在坐标轴实例上：`True` = 写明了，
+#: `False` = 只是缺省（`imshow` 自带的等比例也算缺省），没有这个属性 = 没装记录、不知道
+ASPECT_EXPLICIT_ATTR = "_tavotto_aspect_explicit"
+#: matplotlib 里这些调用自己设比例，不代表脚本的意思（`matshow` / `spy` 的缺省、色条、投影与三维轴的自设）
+_ASPECT_INTERNAL_CALLERS = frozenset({"imshow", "matshow", "spy"})
+_ASPECT_INTERNAL_PATHS = (
+    "/matplotlib/colorbar.py",
+    "/matplotlib/projections/",
+    "/mpl_toolkits/mplot3d/",
+)
+
+
+def _aspect_caller(frame) -> str:
+    """这次设比例是谁叫的：`""` = Tavotto 自己（覆盖与还原，不记）；`"library"` = matplotlib 内部缺省；`"script"`。"""
+    path = frame.f_code.co_filename.replace("\\", "/")
+    if os.path.dirname(frame.f_code.co_filename) == os.path.dirname(__file__):
+        return ""
+    if "/matplotlib/" not in path and "/mpl_toolkits/" not in path:
+        return "script"
+    if frame.f_code.co_name in _ASPECT_INTERNAL_CALLERS or any(
+        part in path for part in _ASPECT_INTERNAL_PATHS
+    ):
+        return "library"
+    return "script"  # `axis("equal")`、`set(aspect=…)`、`add_subplot(aspect=…)` 经 matplotlib 转手
+
+
+def install_aspect_capture(maxes) -> None:
+    """记下脚本对坐标轴宽高比的明说（`set_aspect` / `set_box_aspect` / `imshow(aspect=…)`，含经 `axis()`、
+    `set()`、`add_subplot()` 转到它们的）。只观察：参数、返回值与异常原样。`maxes` = `matplotlib.axes`。"""
+    from functools import wraps
+
+    base = maxes.Axes
+
+    def mark(ax, value: bool, share: bool = False) -> None:
+        try:
+            targets = [ax]
+            if share:
+                for axis in ("x", "y"):
+                    targets += list(ax._shared_axes[axis].get_siblings(ax))  # noqa: SLF001
+            for target in targets:
+                target.__dict__[ASPECT_EXPLICIT_ATTR] = value
+        except Exception:  # noqa: BLE001 — 观察失败 = 不知道，不拦脚本
+            pass
+
+    def wrap(name: str, factory) -> None:
+        original = getattr(base, name)
+        if getattr(original, "_tavotto_aspect_capture", False):
+            return
+        aspect_call = wraps(original)(factory(original))
+        aspect_call._tavotto_aspect_capture = True  # noqa: SLF001
+        setattr(base, name, aspect_call)
+
+    def for_aspect(original):
+        def aspect_call(self, aspect, *args, **kwargs):
+            out = original(self, aspect, *args, **kwargs)
+            who = _aspect_caller(sys._getframe(1))  # noqa: SLF001
+            if who == "script":
+                share = bool(kwargs.get("share", args[2] if len(args) > 2 else False))
+                mark(self, not (isinstance(aspect, str) and aspect == "auto"), share)
+            elif ASPECT_EXPLICIT_ATTR not in self.__dict__:
+                mark(self, False)
+            return out
+
+        return aspect_call
+
+    def for_box(original):
+        def aspect_call(self, aspect=None, *args, **kwargs):
+            out = original(self, aspect, *args, **kwargs)
+            if aspect is not None and _aspect_caller(sys._getframe(1)) == "script":  # noqa: SLF001
+                mark(self, True)
+            return out
+
+        return aspect_call
+
+    def for_image(original):
+        def aspect_call(self, *args, **kwargs):
+            out = original(self, *args, **kwargs)
+            aspect = kwargs.get("aspect", args[3] if len(args) > 3 else None)
+            if aspect is not None and _aspect_caller(sys._getframe(1)) == "script":  # noqa: SLF001
+                mark(self, aspect != "auto")
+            return out
+
+        return aspect_call
+
+    wrap("set_aspect", for_aspect)
+    wrap("set_box_aspect", for_box)
+    wrap("imshow", for_image)
 
 
 #: 捕获器自己持有的记录：Legend → 「第 j 项（与 `legend_handles` 去掉 None 后、`get_texts()` 同一序号）创建时

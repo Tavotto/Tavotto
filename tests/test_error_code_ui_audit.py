@@ -230,6 +230,10 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
             "spec_not_fixed",
         ],
     ),
+    "engine/quicklayoutgrid.py": (
+        "一键排版格子版方案的 notes，与 `engine/quicklayout.py` 同一套：前端按码挑说明，不是错误体",
+        ["spec_not_fixed"],
+    ),
 }
 
 
