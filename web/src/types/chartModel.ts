@@ -73,6 +73,7 @@ interface AxisTitleLayout extends TickClearance {
 }
 
 type ChartDashStroke = { patterns: Partial<Record<'--' | ':' | '-.', number[]>>, capstyle: 'butt' | 'round' | 'projecting' }
+type ChartStrokeJoin = (typeof contract.STROKE_JOIN_VALUES)[number]
 
 interface ChartGridPen {
   visible: boolean
@@ -272,6 +273,8 @@ export interface ChartAxes {
   hidden_bound_labels?: Partial<Record<'x' | 'y', ('lower' | 'upper')[]>>
   /** 常规刻度之外追加的带文字刻度。 */
   named_ticks?: Partial<Record<'x' | 'y', { value: number; label: string }[]>>
+  /** 全部主、次刻度的数据坐标；主刻度文字逐个给定。 */
+  fixed_ticks?: Partial<Record<'x' | 'y', { major: { value: number; label: string }[]; minor: number[] }>>
   /** 整数位置 1..n 的标签。 */
   row_tick_labels?: Partial<Record<'x' | 'y', string | (string | WorksheetCaptionPart)[] | null | ({ column: string } & WorksheetNumberFormat)>>
   /** 主刻度位置取自数值列或序号 1..n；unlabelled_step 在首末之外续无文字刻度。 */
@@ -509,6 +512,9 @@ export interface ChartSeries {
   bar_gradient?: string[]
   /** 替换线型的段长与端帽。 */
   dash_stroke?: ChartDashStroke & { unit_pt?: number }
+  line_cap?: ChartDashStroke['capstyle']
+  line_join?: ChartStrokeJoin
+  separate_strokes?: true
   /** 分组极坐标柱（轴须有 bar_inner_ratio）；grouped_intervals 为分组横向区间柱。 */
   radial_bars?: { group_column: string; gap_fraction: number; colors: string[] }
   grouped_intervals?: { gap_fraction: number; colors: string[]; labels_visible?: boolean; group_column?: string; row_label_colors?: string[]; row_labels_visible?: boolean }
@@ -706,6 +712,8 @@ export interface ChartLegendEntry {
   label: string
   /** 缺席 = custom（保持脚本原样示意）；在场 = follow_source（模型 series id）。 */
   series?: string
+  /** 与首个示意叠放的系列，按图中绘制次序。 */
+  overlay?: string[]
   /** none 只占位；colormap 画图像系列色标条。 */
   sample?: (typeof contract.LEGEND_SAMPLE_VALUES)[number]
   member?: number
@@ -923,7 +931,7 @@ function reject(code: ChartErrorCode): ChartVerdict {
   return { ok: false, code }
 }
 
-type ChartMarker = { shape: string; width: number; height: number; offset_y: number; offset_x?: number; stem_bounds?: [number, number]; stroke_width?: number; min_stroke?: number; interior?: 'open' | 'cross' | 'dot' }
+type ChartMarker = { shape: string; width: number; height: number; offset_y: number; offset_x?: number; stem_bounds?: [number, number]; stroke_width?: number; min_stroke?: number; interior?: 'open' | 'cross' | 'dot'; stroke_cap?: ChartDashStroke['capstyle']; stroke_join?: ChartStrokeJoin }
 
 function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
@@ -965,9 +973,13 @@ function validGridPen(value: unknown): boolean {
 function validMarkers(value: unknown, line = false): value is ChartMarker[] {
   return Array.isArray(value) && value.length > 0 && value.length <= 1024 && value.every(m =>
     keysAllowed(m, contract.GROUP_MARKER_KEYS)
+    && (line || !('stroke_cap' in m || 'stroke_join' in m))
+    && (!('stroke_cap' in m) || oneOf(contract.LINE_CAP_VALUES, m.stroke_cap))
+    && (!('stroke_join' in m) || oneOf(contract.STROKE_JOIN_VALUES, m.stroke_join))
     && ('interior' in m
       ? line && oneOf(contract.MARKER_INTERIOR_VALUES, m.interior) && oneOf(contract.INTERIOR_MARKER_SHAPE_VALUES, m.shape) && 'stroke_width' in m
-      : 'stroke_width' in m ? m.shape === '*' || oneOf(contract.STROKED_MARKER_SHAPE_VALUES, m.shape)
+      : 'stroke_cap' in m && (m.shape === '+' || m.shape === 'x') ? !('stroke_width' in m)
+        : 'stroke_width' in m ? m.shape === '*' || oneOf(contract.STROKED_MARKER_SHAPE_VALUES, m.shape)
         : oneOf(contract.FILLED_MARKER_SHAPE_VALUES, m.shape))
     && (!('stroke_width' in m) || (isFiniteNumber(m.stroke_width) && m.stroke_width > 0 && m.stroke_width <= 1))
     && (!('min_stroke' in m) || ('stroke_width' in m && isFiniteNumber(m.min_stroke) && m.min_stroke > 0 && m.min_stroke <= 1))
@@ -1260,7 +1272,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     axesById.set(ax.id, raw as ChartAxes)
     const numericTickLabels = (dim: string, divided = false) => {
       const has = (key: string) => ax[key] && typeof ax[key] === 'object' && dim in (ax[key] as object)
-      if (['calendar_ticks', 'tick_columns', 'row_tick_labels'].some(has)) return false
+      if (['calendar_ticks', 'tick_columns', 'row_tick_labels', 'fixed_ticks'].some(has)) return false
       const kind = ax.kind ?? 'numeric'
       const scale = ax[dim + 'scale']
       if (divided) {
@@ -1286,6 +1298,29 @@ export function validateChartModel(model: unknown): ChartVerdict {
       for (const [dim, hidden] of Object.entries(bounds)) {
         if (!numericTickLabels(dim) || !Array.isArray(hidden) || !(hidden.length === 1 && ['lower', 'upper'].includes(hidden[0])
           || hidden.length === 2 && hidden[0] === 'lower' && hidden[1] === 'upper')) return invalid()
+      }
+    }
+    if ('fixed_ticks' in ax) {
+      const fixed = ax.fixed_ticks
+      if (!keysAllowed(fixed, contract.XY_KEYS) || !Object.keys(fixed).length || (ax.kind ?? 'numeric') !== 'numeric') return invalid()
+      for (const [dim, spec] of Object.entries(fixed)) {
+        const scale = ax[dim + 'scale']
+        if (!keysAllowed(spec, contract.FIXED_TICK_KEYS) || (scale !== 'linear' && scale !== 'log')
+          || ['linear_ticks', 'log_ticks', 'calendar_ticks', 'tick_columns', 'row_tick_labels', 'secondary_ticks'].some(k =>
+            ax[k] && typeof ax[k] === 'object' && dim in (ax[k] as object))) return invalid()
+        const positions = new Set<number>()
+        for (const kind of ['major', 'minor'] as const) {
+          const ticks = spec[kind]
+          if (!Array.isArray(ticks) || ticks.length > 2048 || (kind === 'major' && !ticks.length)) return invalid()
+          let previous = -Infinity
+          for (const tick of ticks) {
+            if (kind === 'major' && (!keysAllowed(tick, contract.NAMED_TICK_KEYS) || typeof tick.label !== 'string')) return invalid()
+            const value = kind === 'major' ? tick.value : tick
+            if (!isFiniteNumber(value) || (scale === 'log' && value <= 0) || value <= previous || positions.has(value)) return invalid()
+            previous = value
+            positions.add(value)
+          }
+        }
       }
     }
     if ('named_ticks' in ax) {
@@ -2915,7 +2950,13 @@ export function validateChartModel(model: unknown): ChartVerdict {
       lineStyles.set(String(sr.id), { ...lineStyles.get(String(sr.id)), marker: symbols.fixed_shape })
       fixedGroupShapes.set(String(sr.id), new Set(symbols.markers.map(m => m.shape)))
     }
-    if ('dash_stroke' in sr && (sr.kind !== 'line' || ['row_groups', 'stroke_scale', 'sample_means'].some(key => key in sr) || !validDashStroke(sr.dash_stroke, true))) return invalid()
+    if ('dash_stroke' in sr || 'line_cap' in sr || 'line_join' in sr) {
+      if (sr.kind !== 'line' || ['row_groups', 'stroke_scale', 'sample_means'].some(key => key in sr)
+        || ('line_cap' in sr && !oneOf(contract.LINE_CAP_VALUES, sr.line_cap))
+        || ('line_join' in sr && !oneOf(contract.STROKE_JOIN_VALUES, sr.line_join))
+        || ('dash_stroke' in sr && !validDashStroke(sr.dash_stroke, true))) return invalid()
+    }
+    if ('separate_strokes' in sr && (sr.separate_strokes !== true || sr.kind !== 'line' || sr.missing_rows !== 'break')) return invalid()
     if ((sr.kind === 'scatter' || sr.kind === 'line') && keysAllowed(sr, contract.ERROR_SYMBOL_SERIES_KEYS) &&
       !(sr.style && typeof sr.style === 'object' && 'marker_stride' in sr.style) && !projection) {
       symbolParents.set(sr.id, sr as unknown as ChartSeries)
@@ -3528,6 +3569,18 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         const sourceSeries = typeof le.series === 'string' ? seriesById.get(le.series) : undefined
         if ('series' in le && (!sourceSeries || (sourceSeries.kind === 'image') !== ramp)) return invalid()
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
+        if ('overlay' in le) {
+          const others = le.overlay
+          if (!sourceSeries || 'sample' in le || 'when_hidden' in le
+            || !Array.isArray(others) || !others.length || others.length > 255 || !others.every(id => typeof id === 'string')
+            || new Set([le.series, ...others]).size !== others.length + 1
+            || items.filter(entry => entry?.series === le.series).length !== 1) return invalid()
+          for (const id of [sourceSeries.id, ...others]) {
+            const member = seriesById.get(id)
+            if (!member || member.axes !== sourceSeries.axes || !['line', 'scatter'].includes(member.kind)
+              || 'row_groups' in member || 'point_scale' in member || 'stroke_scale' in member) return invalid()
+          }
+        }
         if ('worksheet_label' in le) {
           const link = le.worksheet_label as Partial<NonNullable<ChartLegendEntry['worksheet_label']>>
           if (!keysAllowed(link, contract.WORKSHEET_LEGEND_CAPTION_KEYS) || typeof link.column !== 'string'

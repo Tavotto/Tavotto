@@ -1,0 +1,49 @@
+# Change this series and only its own contribution to a shared legend key.
+# Keep the grouping, trained scales, and data of all the other layers intact.
+tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill, rows = NULL) {
+  force(groups); force(key); force(property); force(value); force(solid_fill); force(rows)
+  apply_style <- function(data, hit) {
+    if (property %in% c("colour", "fill")) {
+      old <- data[[property]][hit]
+      opacity <- grDevices::col2rgb(old, alpha = TRUE)[4L, ] / 255
+      if (property == "fill" && any(opacity == 0)) {
+        empty <- opacity == 0 & data$stroke[hit] > 0
+        opacity[empty] <- grDevices::col2rgb(data$colour[hit][empty], alpha = TRUE)[4L, ] / 255
+      }
+      # Preserve the requested RGB spelling for opaque colours. alpha() can
+      # append FF to a scalar even when it omits that suffix on a vector.
+      ink <- rep(value, length(opacity))
+      faded <- opacity < 1
+      if (any(faded)) ink[faded] <- scales::alpha(value, opacity[faded])
+      data[[property]][hit] <- ink
+    } else if (property == "size") {
+      pen <- data$stroke[hit] * ggplot2::.stroke / 2
+      data$size[hit] <- (value / 0.75 - pen) / ggplot2::.pt
+    } else if (property == "linewidth") {
+      data$linewidth[hit] <- value / (0.75 * ggplot2::.pt)
+    } else {
+      if (property == "shape") data$shape <- ggplot2:::translate_shape_string(data$shape)
+      if (property == "linetype" && is.numeric(data$linetype))
+        data$linetype <- c("blank", "solid", "44", "13", "1343", "73", "2262")[data$linetype + 1L]
+      data[[property]][hit] <- value
+    }
+    if (solid_fill) data$fill[hit] <- data$colour[hit]
+    data
+  }
+  prepare <- function(item) {
+    if (is.null(key)) return(item)
+    draw <- item$geom$draw_key
+    ggplot2::ggproto(NULL, item, geom = ggplot2::ggproto(NULL, item$geom,
+      draw_key = function(data, params, size) {
+        if (isTRUE(data$.id == key)) data <- apply_style(data, TRUE)
+        draw(data, params, size)
+      }))
+  }
+  paint <- function(data, original, built) {
+    hit <- original$group %in% groups
+    if (!is.null(rows)) hit <- hit & seq_len(nrow(original)) %in% rows
+    stopifnot(any(hit))
+    apply_style(data, hit)
+  }
+  tavotto_layer(plot, layer, paint, prepare)
+}

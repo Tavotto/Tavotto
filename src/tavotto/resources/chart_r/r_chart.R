@@ -1,4 +1,4 @@
-# 从以 print(p) 结尾的 ggplot2 脚本读出柱图：theme 与 gtable 给尺寸和样式，层数据给柱。
+# 从以 print(p) 结尾的 ggplot2 脚本读图：theme 与 gtable 给尺寸和样式，按几何读取各层。
 # 用法：Rscript r_chart.R <脚本> <输出目录> [宽in 高in]
 # 输出 r.json 与 source.svg（R 自己画的那张，文字与图例色块的落点从它读）。
 # 表达不了的图只写 {"refuse": {code, params}}，不近似画。
@@ -23,8 +23,8 @@ local({
   # Unix Rscript 把 --file 中的空格编码成 ~+~。
   if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
   here <- dirname(normalizePath(file, mustWork = TRUE))
-  for (part in c("inputs", "theme", "axes", "text", "legend", "bars", "labels", "layers",
-                 "chart_helpers")) {
+  for (part in c("inputs", "theme", "axes", "text", "legend", "bars", "labels",
+                 "layers", "lines", "chart_helpers")) {
     sys.source(file.path(here, paste0("r_", part, ".R")), envir = environment())
   }
   shown <- list()

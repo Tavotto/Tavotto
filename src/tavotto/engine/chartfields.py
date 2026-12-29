@@ -134,6 +134,8 @@ AXES_KEYS = (
     # zero_lines：x 在 y=0（有 y_stack 时在各基线）用上下框线笔画横线，y 在 x=0 用左右框线笔画竖线；
     # 框线隐藏则不画。
     "named_ticks",
+    # fixed_ticks：逐轴列出全部主刻度及其文字和次刻度位置，以原数据值表示。
+    "fixed_ticks",
     "hidden_bound_labels",
     "zero_lines",
     "hidden_axis_lines",
@@ -216,6 +218,9 @@ SERIES_KEYS = (
     # 条线上移（数据单位，仅线，不用于 y_stack 轴）。yerr：非负误差列（y 单位，逐行对齐）。grid：
     # 图像系列用的 dataset.grids id（代替 x、y）。
     "dash_stroke",
+    "line_cap",
+    "line_join",
+    "separate_strokes",
     "connection",
     "event_span",
     "region",
@@ -325,6 +330,7 @@ LEGEND_ITEM_KEYS = (
     "index",
     "sample",
     "series",
+    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。
     "label",
     "member",
     "group_label",
@@ -435,6 +441,9 @@ GROUP_MARKER_KEYS = (
     "min_stroke",
     "interior",
     "stem_bounds",
+    # 仅 marker_geometry 可指定原生描边的端帽、转角，线宽仍由系列的记号边宽控制。
+    "stroke_cap",
+    "stroke_join",
 )
 # x / y：每行连接的源、目标节点文本列；节点序为 x 首现序，两侧节点集须相同且每对须有双向两行。
 # chord 系列须独占线性轴，框隐藏。
@@ -716,6 +725,7 @@ ANCHORED_AXIS_KEYS = ("lower", "upper")
 AXIS_PEN_KEYS = ("visible", "linewidth", "color", "labels")
 # value：数据坐标位置（本轴内唯一）；label：代替数字显示的文字。
 NAMED_TICK_KEYS = ("value", "label")
+FIXED_TICK_KEYS = ("major", "minor")
 DIRECTION_ARROW_KEYS = ("start", "end", "head_pt", "pen", "tick_axis", "space", "dash_stroke")
 # 可见范围超过 max_intervals（2-1000）个主步长时改用自动刻度；minor_count：每个主区间的次刻度数。
 LINEAR_INTERVAL_POLICY_KEYS = ("max_intervals", "minor_count")
@@ -1021,6 +1031,9 @@ MISSING_ROWS_SERIES_KEYS = (
     "missing_rows",
     "marker_geometry",
     "dash_stroke",
+    "line_cap",
+    "line_join",
+    "separate_strokes",
     "y2",
 )
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
@@ -1294,6 +1307,9 @@ ERROR_SYMBOL_SERIES_KEYS = (
     "marker_geometry",
     "connection",
     "dash_stroke",
+    "line_cap",
+    "line_join",
+    "separate_strokes",
 )
 # Row positions can host measured markers, but an error anchor uses the original X column.
 MARKER_GEOMETRY_SERIES_KEYS = (*ERROR_SYMBOL_SERIES_KEYS, "row_x_start")
@@ -1391,6 +1407,7 @@ SPINE_SIDE_VALUES = ("left", "right", "top", "bottom")
 #: 一条坐标轴线怎么画：哪一边、线端形状。
 AXIS_PAINT_KEYS = ("side", "cap")
 LINE_CAP_VALUES = ("butt", "round", "projecting")
+STROKE_JOIN_VALUES = ("round", "miter", "bevel")
 POLAR_RING_UNITS_VALUES = ("percent", "radius")
 FONT_CELL_EDGE_VALUES = ("top", "bottom")
 TEXT_ANCHOR_SPACE_VALUES = ("axes",)

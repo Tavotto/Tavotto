@@ -15,14 +15,20 @@ layer_reader <- function(layer, unknown = "r_geometry_unrecognised", registry = 
   refuse(unknown)
 }
 
-# 图内文字由最后一批文字对象绘制，不能盖住本应画在它上面的图层。
+# The entry point composes the installed families and owns multilayer admission.
 layer_readers <- function(layers) {
   need(length(layers) > 0L, "r_layer_count")
-  registry <- c(geometries, list(label_reader))
-  unknown <- if (length(layers) == 1L) "r_not_bar" else "r_geometry_unrecognised"
-  readers <- lapply(layers, layer_reader, unknown = unknown, registry = registry)
+  registry <- c(geometries, list(label_reader), line_readers())
+  readers <- lapply(layers, function(layer) {
+    unknown <- if (inherits(layer$geom, "GeomBar")) "r_not_bar" else "r_geometry_unrecognised"
+    layer_reader(layer, unknown, registry)
+  })
   kinds <- vapply(readers, function(r) r$name, "")
-  need(kinds[1L] == "bars" && !is.unsorted(kinds == "labels"), "r_layer_count")
+  if (any(kinds %in% c("bars", "labels"))) {
+    # 图内文字由最后一批文字对象绘制，不能盖住本应画在它上面的图层。
+    need(kinds[1L] == "bars" && all(kinds %in% c("bars", "labels")) &&
+         !is.unsorted(kinds == "labels"), "r_layer_count")
+  }
   readers
 }
 
@@ -45,6 +51,7 @@ read_layers <- function(handlers, built, painted) {
     }
     layer <- reader$read(display(built$data[[i]]), display(painted$data[[i]]),
                          scale, painted$plot$layers[[i]])
+    if (!is.null(reader$guide)) layer <- reader$guide(layer, item, scale, built$plot$guides$params)
     layer$index <- i
     layer$reader <- reader
     # 使用 ggplot2 实际合并后的图例。同色不同映射不能合并，同一映射的线、点可以共用键。
