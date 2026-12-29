@@ -26,15 +26,13 @@ def install(ax, artist) -> None:
     else:
         wrap = _points
     artist.set_clip_on(False)
-    artist._tavotto_trim = ax
+    # manifest / pathgeom 凭这个属性取落笔范围，不必 import 本模块
+    artist._tavotto_ink = lambda: ink_box(ax, artist)
     artist.draw = wrap(ax, artist, artist.draw)
 
 
-def ink_box(artist):
-    """装过裁切的图元实际落笔的显示坐标范围：坐标框外扩半个线宽（或半个记号）；没装过回 None。"""
-    ax = getattr(artist, "_tavotto_trim", None)
-    if ax is None:
-        return None
+def ink_box(ax, artist):
+    """装过裁切的图元实际落笔的显示坐标范围：坐标框外扩半个线宽（或半个记号）。"""
     if isinstance(artist, Line2D):
         reach = artist.get_linewidth() if artist.get_linestyle() != "None" else 0
         if artist.get_marker() not in ("None", "none", " ", "", None):

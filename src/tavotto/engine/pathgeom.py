@@ -63,8 +63,6 @@ from matplotlib.patches import FancyArrowPatch, Patch
 from matplotlib.path import Path
 from matplotlib.transforms import Affine2D, Bbox
 
-import charttrim
-
 #: RDP 抽稀容差（display 像素）。0.4px 在任何缩放下都看不出偏差，
 #: 而一条 5000 点的谱线通常能掉到两三百点。
 _TOL_PX = 0.4
@@ -979,8 +977,8 @@ def _clip_rect(artist, W: float, H: float):
     根本没有的墨迹。裁剪路径是任意形状时（`set_clip_path`）这里表达不了，
     宁可不给——前端只会少裁一点，不会画出错的形状。
     """
-    if (ink := charttrim.ink_box(artist)) is not None:
-        bb = Bbox.from_extents(*ink)
+    if ink := getattr(artist, "_tavotto_ink", None):
+        bb = Bbox.from_extents(*ink())
     elif not artist.get_clip_on() or artist.get_clip_path() is not None:
         return None
     else:
@@ -2076,8 +2074,8 @@ def paint_order_of(artist, ranks: dict[int, int]) -> int | None:
 def _clip_key(m):
     """一个成员此刻**实际生效的裁剪**：None = 不裁；"custom" = 任意形状（`set_clip_path` 非矩形，
     geometry 表达不了；矩形裁剪 matplotlib 自己转成 clip box）；否则是 clip box 的范围。"""
-    if (ink := charttrim.ink_box(m)) is not None:
-        return tuple(round(float(v), 3) for v in ink)
+    if ink := getattr(m, "_tavotto_ink", None):
+        return tuple(round(float(v), 3) for v in ink())
     if not m.get_clip_on():
         return None
     if m.get_clip_path() is not None:
