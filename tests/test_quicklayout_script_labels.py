@@ -95,7 +95,15 @@ def test_whole_page_skips_taken_letters_and_replaces_only_one_character(kind, le
         ("title", ["(a) Signal", None]),
         ("title", ["(a) Signal", "(c) Response"]),
         ("title", ["(a) Signal", "(b)"]),
-        ("title", ["(a)Signal", "(b)Response"]),
+        ("title", ["(a)signal", "(b)response"]),
+        ("title", ["(a)(b)", "(b)(c)"]),
+        ("title", ["(n)=5", "(o)=6"]),
+        ("title", ["(a)1号", "(b)2号"]),
+        ("title", ["a)信号", "b)响应"]),
+        ("title", ["（a)信号", "（b)响应"]),
+        ("title_left", ["(a）信号", "(b）响应"]),
+        ("texts_0", ["(a)信号", "(b)响应"]),
+        ("texts_0", ["(a)Signal", "(b)Response"]),
         ("title", ["(x) Trial", "(y) Trial"]),
         ("title", ["(n=5)", "(n=6)"]),
         ("title_right", ["A", "B"]),
@@ -151,6 +159,31 @@ def test_three_figures_mix_left_centred_and_right_titles():
     grid = {"cells": {"A": [0, 0], "B": [1, 0], "C": [2, 0]}}
     assert ql._number_page(panels, [], grid) == {"A": 0, "B": 2, "C": 4}
     assert [p["value"][:3] for x in panels for p in x.patches] == ["(c)", "(d)", "(e)", "(f)"]
+
+
+@pytest.mark.parametrize("kind", ["title_left", "title", "title_right"])
+@pytest.mark.parametrize(
+    ("texts", "expected"),
+    [
+        (["(a)信号", "(b)响应"], ["(c)信号", "(d)响应"]),
+        (["(a)Signal", "(b)Response"], ["(c)Signal", "(d)Response"]),
+        (["（a）信号", "（b）响应"], ["（c）信号", "（d）响应"]),
+        (["（a） 信号", "（b） 响应"], ["（c） 信号", "（d） 响应"]),
+        (["（a）pH", "（b）pKa"], ["（c）pH", "（d）pKa"]),
+        (["（A）", "（B）"], ["（C）", "（D）"]),
+    ],
+)
+def test_full_width_and_unspaced_titles_only_change_the_letter(kind, texts, expected):
+    m = _paper(texts, kind=kind)
+    p = _panel("A", m)
+    assert ql.own_letters(m) == [0, 1]
+    assert ql._number_page([p], [], None, {0, 1}) == {"A": 2}
+    assert [x["value"] for x in p.patches] == expected
+
+
+def test_full_width_plain_text_above_the_axes_is_numbered():
+    m = _paper(["（a）信号", "（b） 响应"], kind="texts_0")
+    assert ql.own_letters(m) == [0, 1]
 
 
 def test_half_bracket_left_titles_are_numbered_but_plain_text_is_not():

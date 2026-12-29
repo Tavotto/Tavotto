@@ -23,8 +23,20 @@ PT_MM = 25.4 / 72.0
 #: 认作「脚本画的子图标签」的文字：`(a)`、`a`、`A)`、`a.`——一个字母，可带括号 / 右括号 / 句点
 LABEL_RE = re.compile(r"^\(?([A-Za-z])\)?\.?$")
 _BOLD_LETTER = re.compile(r"^\$\\mathbf\{([A-Za-z])\}\$$")
-_TITLE_LETTER = re.compile(r"^\(?([A-Za-z])\)[ \t]+\S")  # 「(a) 文字」「a) 文字」
-_BRACKET_LETTER = re.compile(r"^\(?([A-Za-z])\)$")  # 「(a)」「a)」
+# 子图标题里的序号。「(a) 文字」「a) 文字」「（a） 文字」；括号须成对。不留空格的只认带左括号的：半角后面要直接跟汉字
+# 或大写字母（「(a)lpha」这种写法是在拼词），全角后面跟汉字或字母。
+_TITLE_LETTER = re.compile(
+    r"^(?:\((?=[A-Za-z]\))|（(?=[A-Za-z]）)|(?=[A-Za-z]\)[ \t]))([A-Za-z])"
+    r"(?:\)(?:[ \t]+\S|(?=[A-Z\u3400-\u4dbf\u4e00-\u9fff]))"
+    r"|）(?:[ \t]+\S|(?=[A-Za-z\u3400-\u4dbf\u4e00-\u9fff])))"
+)
+#: `ax.text` 写的收得更紧：半角括号后必须有空格，全角同上
+_TEXT_LETTER = re.compile(
+    r"^(?:\((?=[A-Za-z]\)[ \t])|（(?=[A-Za-z]）))([A-Za-z])"
+    r"(?:\)[ \t]+\S|）(?:[ \t]+\S|(?=[A-Za-z\u3400-\u4dbf\u4e00-\u9fff])))"
+)
+#: 只写序号的子图标题：「(a)」「a)」「（a）」
+_BRACKET_LETTER = re.compile(r"^(?:\(?(?=[A-Za-z]\))|（(?=[A-Za-z]）))([A-Za-z])[)）]$")
 #: 整页连续编号最多编到第几个字母（a–t）；也是不从 a 起的序号认到哪为止
 MAX_LETTERS = 20
 #: 标签左上角到它那组轴文字外沿左上角之间的竖向空隙（mm）
@@ -259,7 +271,7 @@ def _letter(text):
 def renumber(value: str, index: int) -> str:
     """只替换识别出的单个字符，保留标题正文、数学命令、括号、大小写和所有空白。"""
     text = value.strip()
-    match = _letter(text) or _TITLE_LETTER.match(text)
+    match = _letter(text) or _BRACKET_LETTER.match(text) or _TITLE_LETTER.match(text)
     if not match:
         return value
     pos = len(value) - len(value.lstrip()) + match.start(1)
@@ -328,12 +340,12 @@ def _attached_labels(elements, size, plots) -> list[Label]:
         if not native and e.get("role") != "text":
             continue
         text = str(_editable(e, "text") or "").strip()
-        # 「a) 文字」这种半括号只认子图标题；轴里的普通文本要写成「(a) 文字」。
-        prefix = _TITLE_LETTER.match(text) if native or text.startswith("(") else None
+        # 半括号、半角括号后不留空格，只认子图标题。
+        prefix = (_TITLE_LETTER if native else _TEXT_LETTER).match(text)
         # 裸大写 A / B 可能是实验组名。普通文本只有明确的「(a) 标题」格式才算。
         if not prefix and (not native or (len(text) == 1 and text.isupper())):
             continue
-        match = prefix or _letter(text)
+        match = prefix or _letter(text) or _BRACKET_LETTER.match(text)
         placed = _title_at(e, size, plots[owner])
         if not match or not placed:
             continue
@@ -358,7 +370,7 @@ def _attached_labels(elements, size, plots) -> list[Label]:
 
 
 def _set_title_labels(elements, size, plots) -> list[Label]:
-    """`ax.set_title` 居中（默认）或靠右的成套序号：「(a) 文字」「a) 文字」或只写「(a)」。
+    """`ax.set_title` 居中（默认）或靠右的成套序号：带正文的（`_TITLE_LETTER`）或只写序号的（`_BRACKET_LETTER`）。
 
     比左标题收得紧，拿不准就不认：没有括号的字母不算；每个主轴恰好一个、全图同一种对齐、同样带或不带正文；
     同一张图的左标题里还有像序号的字母时，说不清哪套才是序号。"""

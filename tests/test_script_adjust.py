@@ -1963,8 +1963,8 @@ import matplotlib.pyplot as plt
 
 def main():
     fig, (a, b) = plt.subplots(1, 2, figsize=(6, 2))
-    a.set_title("(a) Signal")
-    b.set_title("(b) Phase", loc="right")
+    a.set_title("(a)信号")
+    b.set_title("（b） 相位", loc="right")
     fig.savefig("Fig1.pdf")
     with open("titles.txt", "w", encoding="utf-8") as out:
         for ax in (a, b):
@@ -1974,8 +1974,8 @@ if __name__ == "__main__":
     main()
 """
     patches = [
-        {"gid": "axes_0.title", "prop": "text", "value": "(c) Signal"},
-        {"gid": "axes_1.title_right", "prop": "text", "value": "(d) Phase"},
+        {"gid": "axes_0.title", "prop": "text", "value": "(c)信号"},
+        {"gid": "axes_1.title_right", "prop": "text", "value": "（d） 相位"},
     ]
     m, figs = _open_project(tmp_path, monkeypatch, script)
     try:
@@ -1987,8 +1987,8 @@ if __name__ == "__main__":
         (figs / "edited_titles.py").write_bytes(edited.read_bytes())
         subprocess.run([WORKER_PY, "edited_titles.py"], cwd=figs, check=True)
         assert (figs / "titles.txt").read_text(encoding="utf-8").splitlines() == [
-            "|(c) Signal|",
-            "||(d) Phase",
+            "|(c)信号|",
+            "||（d） 相位",
         ]
     finally:
         _close_project(m, figs)
