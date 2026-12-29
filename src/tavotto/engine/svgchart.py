@@ -1469,6 +1469,8 @@ def _scaffold_fragment(
 
     figure_w, figure_h = (w_pt, h_pt) if native else (vb_w, vb_h)
     fig = matplotlib.figure.Figure(figsize=(figure_w / 72.0, figure_h / 72.0), dpi=72)
+    if layout := model.get("math_layout"):
+        mixedtext.set_math_layout(fig, layout, render_scale)
     model, legend = chartmodel.reflow_page_bands(model, patches, legend)
     configs = {cfg["id"]: cfg for cfg in model["axes"]}
     metadata, effective_patches = chartmodel.resolve_tick_captions(model, patches)

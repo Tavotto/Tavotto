@@ -2053,6 +2053,18 @@ def _validated_dataset(model: Any) -> dict:
             raise ChartModelError("chart_model_invalid", "model.fallback_fontfamilies")
         for name in names:
             _str(name, "model.fallback_fontfamilies")
+    if "math_layout" in model:
+        layout = model["math_layout"]
+        _keys(layout, chartfields.MATH_LAYOUT_KEYS, "model.math_layout")
+        for key, low, high in (
+            ("script_size", 0.3, 1),
+            ("script_shift", 0, 1),
+            ("size_step_pt", 0.01, 2),
+        ):
+            if key == "size_step_pt" and key not in layout:
+                continue
+            if not low <= _finite(layout.get(key), f"model.math_layout.{key}") <= high:
+                raise ChartModelError("chart_model_invalid", f"model.math_layout.{key}")
     if "line_step" in model and not 0 < _finite(model["line_step"], "model.line_step") <= 10:
         raise ChartModelError("chart_model_invalid", "model.line_step must be in (0, 10]")
     if "long_minus" in model and not isinstance(model["long_minus"], bool):

@@ -2590,6 +2590,18 @@ def _grouped_series_cases(binding):
         yield case(
             f"fallback-fonts-{name}", fallback, verdict, binding if verdict == "ok" else None
         )
+    scripts = {"script_size": 0.8, "script_shift": 0.5}
+    for name, layout, verdict in (
+        ("ok", scripts, "ok"),
+        ("stepped", {**scripts, "size_step_pt": 0.375}, "ok"),
+        ("no-shift", {"script_size": 0.8}, "chart_model_invalid"),
+        ("oversize", {**scripts, "script_size": 1.2}, "chart_model_invalid"),
+        ("zero-step", {**scripts, "size_step_pt": 0}, "chart_model_invalid"),
+        ("unknown-key", {**scripts, "symbols": "cm"}, "chart_model_invalid"),
+    ):
+        scripted = base_model()
+        scripted["math_layout"] = layout
+        yield case(f"math-layout-{name}", scripted, verdict, binding if verdict == "ok" else None)
     flush = copy.deepcopy(curve)
     flush["series"][0]["line_cap"] = "butt"
     yield case("line-with-measured-symbol-and-flush-ends", flush, "ok", binding)

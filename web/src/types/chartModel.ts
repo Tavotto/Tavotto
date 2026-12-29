@@ -679,6 +679,8 @@ export interface ChartModel {
   default_fontfamily?: string
   /** 来源里正文族缺字时接手的族（照记来源名）。 */
   fallback_fontfamilies?: string[]
+  /** 上下标与 \mathit / \mathbf 段按图表自己的规则排。 */
+  math_layout?: { script_size: number; script_shift: number; size_step_pt?: number }
   long_minus?: boolean
   /** Baseline distance between the lines of any multi-line text, in multiples of its font size. */
   line_step?: number
@@ -1054,6 +1056,12 @@ export function validateChartModel(model: unknown): ChartVerdict {
     const names: unknown = m.fallback_fontfamilies
     if (!('default_fontfamily' in m) || !Array.isArray(names) || names.length < 1 || names.length > 8
       || names.some(name => typeof name !== 'string' || !name)) return invalid()
+  }
+  if ('math_layout' in m) {
+    const layout = m.math_layout as unknown as Record<string, unknown>
+    const within = (key: string, low: number, high: number) => isFiniteNumber(layout[key]) && (layout[key] as number) >= low && (layout[key] as number) <= high
+    if (!keysAllowed(layout, contract.MATH_LAYOUT_KEYS) || !within('script_size', 0.3, 1) || !within('script_shift', 0, 1)
+      || ('size_step_pt' in layout && !within('size_step_pt', 0.01, 2))) return invalid()
   }
   if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
   if ('line_step' in m && !(isFiniteNumber(m.line_step) && m.line_step > 0 && m.line_step <= 10)) return invalid()

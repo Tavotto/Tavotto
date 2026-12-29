@@ -18,6 +18,10 @@ MODEL_KEYS = (
     "default_fontfamily",
     # fallback_fontfamilies：来源里正文族缺字时接手的族（照记来源名，1–8 个，须同时有 default_fontfamily）。
     "fallback_fontfamilies",
+    # math_layout：上下标与 \mathit / \mathbf 段按图表自己的规则排，不用 mathtext 的。
+    # script_size 是上下标相对字号的倍数，script_shift 是基线上下移多少倍字号，size_step_pt
+    # （可缺省）把上下标字号向下取到该步长。缺省不写。
+    "math_layout",
     "long_minus",
     "line_step",
     "tick_label_arms",
@@ -897,6 +901,7 @@ POLAR_LABEL_BOX_KEYS = ("angle_gap", "radial_gap")
 INTERVAL_RIM_KEYS = ("color", "linewidth", "length", "minor_count", "major", "minor")
 
 # Page objects and worksheet references
+MATH_LAYOUT_KEYS = ("script_size", "script_shift", "size_step_pt")
 TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
 PAGE_TEXT_KEYS = (
     "id",
