@@ -877,6 +877,34 @@ def test_every_checkable_layer_has_expected_entries_and_unchecked_ones_have_none
 
 
 @needs_worker
+@pytest.mark.parametrize(
+    ("values", "scale"),
+    [
+        ([5.0] * 6, None),  # 全相同：两根须都没有长度
+        ([0.0] * 6, None),
+        ([1.0, 1.0, 1.0, 2.0, 2.0, 2.0], None),  # 最远的读数就在箱体边上
+        ([5.0] * 8 + [9.0], None),
+        ([0.1 + 0.2, 0.3, 0.3, 0.3, 0.3, 1e6], None),  # 须只有一个浮点舍入那么长
+        ([1.0, 2.0, 2.0, 40.0, 900.0, 2e5], "log_y"),
+    ],
+)
+def test_awkward_but_correct_boxes_are_not_blocked(tmp_path, values, scale):
+    rows = "".join(f"{c},{h},{v!r}\n" for c in "ab" for h in "xy" for v in values)
+    (tmp_path / "t.csv").write_text("arm,grp,v\n" + rows, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    more = {"scale": scale} if scale else {}
+    r = mk(
+        "t.csv", "comparison", ["box", ("violin", "none", Q)], ["v"], x="arm", group="grp", **more
+    )
+    script = T.render_recipe_script(entry, r, data_rel="t.csv", stem="fig")
+    checks = figureverify.data_matches_expected(
+        run_in_worker(tmp_path, script, "fig"), T.expected_fingerprints(s, r)
+    )
+    assert [c.verdict for c in checks] == ["verified"] * 6, checks  # 两组箱线 + 四个小提琴
+
+
+@needs_worker
 def test_labels_in_a_figure_are_unique_among_data_artists(worker_results):
     """验证器按 label 唯一匹配；同一张图里两个数据元素同名 = series_missing。"""
     for cid, (script, man, expected) in worker_results.items():
