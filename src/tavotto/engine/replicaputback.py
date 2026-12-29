@@ -37,12 +37,12 @@ from . import (
     figcapture,
     longpath,
     projectreplica,
-    sourcelang,
     winchangetime,
     writejournal,
 )
 from .projectreplica import (
     CHILD_FILE,
+    INCOMING_FILE,
     SKIP_DIRS,
     SKIP_FILES,
     Identity,
@@ -154,6 +154,7 @@ def start(replica: Replica, *, relative_lands: bool, native: bool, allowed=None)
             "nest": _nest(replica),
             # 崩溃后靠它分出哪些是脚本新写的
             "known": sorted(replica.synced),
+            "sources": replica.sources,
             "provided": {r: pair[1][:2] for r, pair in replica.synced.items() if pair[0] is None},
             "allowed": None if allowed is None else [os.path.realpath(a) for a in allowed],
         },
@@ -458,6 +459,7 @@ class _Backups:
 _OURS = frozenset(
     {
         CHILD_FILE,
+        INCOMING_FILE,
         PENDING_FILE,
         NOTHING_DUE_FILE,
         writejournal.RUN_FILE,
@@ -850,7 +852,10 @@ def _todo(replica: Replica, info: dict, completed: bool, files, twins) -> list[t
         # 改名会动更改时间：只改了名的，内容没动
         if pair is not None and (pair[1] == files[rel] or _only_renamed(rel, twins, pair, files)):
             continue
-        if pair is not None and sourcelang.is_source(rel):
+        # 我们放进去的数据，只改了权限不算脚本的结果
+        if pair is not None and pair[0] is None and pair[1][:2] == files[rel][:2]:
+            continue
+        if pair is not None and rel.lower().endswith(replica.sources):
             continue
         # 上一次放回时脚本已经跑完、只是没放成的，之后没再变过：仍然欠着
         owed = rel in replica.unsaved and replica.unsaved_as.get(rel) == files[rel]
@@ -950,7 +955,7 @@ def _follow_renames(replica: Replica, files, dir_twins, twins, target) -> dict[s
         replica.dirs = (replica.dirs - {dir_twins[new]}) | {new}
     bases = {}
     for new, old in twins.items():
-        if sourcelang.is_source(old):
+        if old.lower().endswith(replica.sources):
             continue  # 用户正在编辑的脚本：名字和内容都不动
         base, copied = replica.synced[old]
         try:
@@ -1083,7 +1088,7 @@ def _remove_gone(replica: Replica, files, dirs, blind, target: _Target, report, 
     project = replica.project
     for rel in sorted(set(replica.synced) - set(files)):
         dst = project / rel
-        if (only is not None and rel not in only) or sourcelang.is_source(rel):
+        if (only is not None and rel not in only) or rel.lower().endswith(replica.sources):
             continue
         if any(_under(rel, b) for b in blind):
             continue
@@ -1203,7 +1208,7 @@ def _owed_after_crash(holder: Path, project: Path, present, info: dict, wide):
             owed.append((rel, None))
         elif (
             any(top == "" or _under(rel, top) for top in wide)
-            and not sourcelang.is_source(rel)
+            and not rel.lower().endswith(tuple(info.get("sources") or (".py",)))
             and then.get(rel) != list(present[rel][:2])
         ):
             owed.append((rel, UNKNOWN_BASE))

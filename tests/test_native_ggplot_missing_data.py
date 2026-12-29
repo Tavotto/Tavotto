@@ -97,6 +97,7 @@ def desk(tmp_path, monkeypatch):
             )
             return Path(out.json["export_dir"]) / f"{name}_edited.R", out.json["outputs"][0]
 
+    Desk.client = client
     yield Desk()
     for session in sessions:
         if session.owned is not None and not session.owned.finished:
@@ -143,23 +144,26 @@ def test_file_names_built_in_a_loop_need_one_answer(desk):
 def test_a_script_that_changes_folder_first(desk):
     (desk.project / "scripts" / "analysis").mkdir()
     desk.write('setwd("analysis")\nd <- read.csv("input.csv")\n' + DRAW)
-    assert desk.run().public_state()["missing_input"]["requested"] == "input.csv"
-    desk.point("input.csv", desk.moved / "input.csv")
+    failed = desk.run().public_state()
+    assert failed["missing_input"]["requested"] == "analysis/input.csv"
+    desk.point("analysis/input.csv", desk.moved / "input.csv")
     session = desk.run()
     assert session.state == nativesession.BARRIER, session.public_state()
+    assert [p.rel for p in session.provided_inputs] == ["scripts/analysis/input.csv"]
 
 
-def test_a_second_file_in_the_same_place_runs_again_without_asking(desk):
-    (desk.moved / "b.csv").write_text("x,y\n1,1\n", encoding="utf-8")
+def test_a_second_file_under_the_same_folder_runs_again_without_asking(desk):
+    (desk.moved / "more").mkdir()
+    (desk.moved / "more" / "b.csv").write_text("x,y\n1,1\n", encoding="utf-8")
     desk.write(
-        'read_one <- function(n) read.csv(file.path("data", n))\n'
-        'd <- read_one("input.csv")\nb <- read_one("b.csv")\n' + DRAW
+        'read_one <- function(...) read.csv(file.path("data", ...))\n'
+        'd <- read_one("input.csv")\nb <- read_one("more", "b.csv")\n' + DRAW
     )
     assert desk.run().public_state()["missing_input"]["requested"] == "data/input.csv"
     desk.point("data/input.csv", desk.moved / "input.csv")
     assert desk.run().public_state()["missing_input"] == {
         "script": "scripts/fig.R",
-        "requested": "data/b.csv",
+        "requested": "data/more/b.csv",
         "absolute": False,
         "via": "open",
         "probe_kind": "file",
@@ -175,9 +179,11 @@ def test_a_second_file_in_the_same_place_runs_again_without_asking(desk):
         'd <- suppressWarnings(read.csv("data/input.csv"))\n',
         'd <- data.frame(x = 1, y = 1)\nwrite.csv(d, "out/table.csv")\n',
         'stop("something else")\n',
+        'try(read.csv("optional.csv"), silent = TRUE)\nstop("did not converge")\n',
+        'con <- file("out/t.csv", open = "wt")\n',
         'd <- read.csv("/no/such/place/input.csv")\n',
     ],
-    ids=["no-name", "output-folder", "other-error", "absolute"],
+    ids=["no-name", "output-folder", "other-error", "optional-file", "output-handle", "absolute"],
 )
 def test_other_failures_only_show_the_original_error(desk, code):
     desk.write(code + DRAW)
@@ -195,3 +201,13 @@ def test_a_wrong_file_is_not_reported_as_missing(desk):
     state = desk.run().public_state()
     assert state["script_error"]["message"]
     assert "missing_input" not in state
+
+
+def test_a_figure_drawn_from_data_pointed_elsewhere_meanwhile_is_dropped(desk):
+    desk.write('d <- read.csv("data/input.csv")\n' + DRAW)
+    desk.run()
+    desk.point("data/input.csv", desk.moved / "input.csv")
+    session = desk.run()
+    (desk.moved / "input.csv").write_text("x,y\n1,2\n2,40\n3,3\n", encoding="utf-8")
+    got = desk.client.post(f"/api/native/sessions/{session.session_id}/build")
+    assert (got.status_code, got.json["code"]) == (409, "input_remap_changed"), got.json

@@ -36,11 +36,6 @@ def by_suffix(name: str) -> str | None:
     return next((lang for lang, ends in SUFFIXES.items() if low.endswith(ends)), None)
 
 
-def is_source(name: str) -> bool:
-    """按后缀看是不是脚本源码。副本放回时用：已有的源码正由用户编辑，不拿副本里的去改它。"""
-    return by_suffix(name) is not None
-
-
 #: 内容体积上限：更大的“脚本”基本不是人写的绘图脚本，也撑不住一次提示词
 MAX_BYTES = 1024 * 1024
 

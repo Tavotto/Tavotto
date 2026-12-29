@@ -101,6 +101,10 @@ class ReplicaUnavailable(Exception):
 Identity = tuple[int, int, int, int]
 
 
+#: 指认的数据拷到一半时的暂存
+INCOMING_FILE = "incoming"
+
+
 def _identity(st: os.stat_result, changed: int | None = None) -> Identity:
     return (st.st_size, st.st_mtime_ns, changed or st.st_ctime_ns, st.st_ino)
 
@@ -240,6 +244,8 @@ class Replica:
     unsaved: dict[str, Identity | None] = field(default_factory=dict, init=False, repr=False)
     #: 它们没放成那一刻在副本里的身份：之后又变了，就不再是跑完时的那份
     unsaved_as: dict[str, Identity] = field(default_factory=dict, init=False, repr=False)
+    #: 这次运行里算脚本源码的后缀：项目里已有的，不拿副本里的去改（正在编辑它的是用户）
+    sources: tuple[str, ...] = field(default=(".py",), init=False, repr=False)
     #: 看不清的那几处（空串 = 整个都没看成），说不准里面还有没有没放回的：同样不许删
     unread: list[str] = field(default_factory=list, init=False, repr=False)
 
@@ -382,39 +388,39 @@ class Replica:
         """记下在里面跑的进程：Tavotto 崩了它可能还在跑，`sweep` 要等它结束。写不下就抛，调用方必须停掉那个进程。"""
         (self.holder / CHILD_FILE).write_text(str(pid), encoding="ascii")
 
-    def provide(self, source: str | os.PathLike, rel: str) -> Path | None:
-        """开跑之前把用户指认的数据放到副本的 `rel`，并登记成「项目里没有、这里原本就是这样」。
+    def provide(self, source: str | os.PathLike, rel: str) -> None:
+        """开跑之前把用户指认的数据放到副本的 `rel`，登记成「项目里没有、这里原本就是这样」。放不成就抛。
 
-        登记过的没变就不放回项目，下次同步也会清掉；脚本改写了它才算脚本的结果。放不了回 None，不覆盖已有的。
-        复制的是链接指向的那份内容：脚本写它、我们改它的权限，都碰不到用户的原件。"""
+        登记过的内容没变就不放回项目，下次同步也会清掉；脚本改写了它才算脚本的结果。先在副本外面拷完整再放进去：
+        拷到一半的数据脚本照样读得出，会画出少了数据的图。`source` 要是真实文件，不能是链接。"""
         check_owned(self)
         top = os.path.realpath(self.root)
-        target = os.path.normpath(os.path.join(top, rel))
-        folder = os.path.realpath(os.path.dirname(target))
-        source = os.path.realpath(source)
+        placed = Path(top, os.path.normpath(rel))
+        folder = os.path.realpath(placed.parent)
+        if os.path.commonpath([top, folder]) != top or os.path.lexists(longpath.long(placed)):
+            raise ReplicaUnavailable(REASON_FAILED)
+        before = os.stat(longpath.long(source), follow_symlinks=False)
+        if not stat.S_ISREG(before.st_mode):
+            raise ReplicaUnavailable(REASON_FAILED)
+        if shutil.disk_usage(top).free < before.st_size + FREE_MARGIN:
+            raise ReplicaUnavailable(REASON_NO_SPACE)
+        whole = self.holder / INCOMING_FILE
         try:
-            inside = os.path.commonpath([top, folder]) == top and target != top
-            if not inside or os.path.lexists(longpath.long(target)):
-                return None
-            size = os.stat(longpath.long(source))
-            if not stat.S_ISREG(size.st_mode):
-                return None
-            if shutil.disk_usage(top).free < size.st_size + FREE_MARGIN:
-                return None
-            placed = Path(folder, os.path.basename(target))
+            _copy_file(longpath.long(source), longpath.long(whole))
+            after = os.stat(longpath.long(source), follow_symlinks=False)
+            size = os.stat(longpath.long(whole)).st_size
+            if _identity(after)[:2] != _identity(before)[:2] or size != before.st_size:
+                raise ReplicaUnavailable(REASON_CHANGED)
             os.makedirs(longpath.long(folder), exist_ok=True)
-            _copy_file(longpath.long(source), longpath.long(placed))
-            now = os.stat(longpath.long(placed), follow_symlinks=False)
-        except (OSError, ValueError) as exc:
-            LOG.warning("指认的数据没有放进副本: %s", type(exc).__name__)
-            return None
-        landed = placed.relative_to(top)
-        self.synced[str(landed)] = (
-            None,
-            _identity(now, winchangetime.of_file(longpath.long(placed))),
-        )
+            os.rename(longpath.long(whole), longpath.long(placed))
+        finally:
+            with suppress(OSError):
+                whole.unlink(missing_ok=True)
+        now = os.stat(longpath.long(placed), follow_symlinks=False)
+        landed = Path(folder, placed.name).relative_to(top)
+        copied = _identity(now, winchangetime.of_file(longpath.long(placed)))
+        self.synced[str(landed)] = (None, copied)
         self.dirs = self.dirs | {str(p) for p in landed.parents if p != Path(".")}
-        return placed
 
     def is_current(self) -> bool:
         """原项目是否还和备好它时一样。"""

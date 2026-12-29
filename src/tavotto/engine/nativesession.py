@@ -736,12 +736,10 @@ class NativeSession:
         if not isinstance(fact, dict) or self.spec is None:
             return
         report, cwd = fact.get("report"), fact.get("cwd")
-        if not isinstance(report, str) or not isinstance(cwd, str):
+        if not isinstance(report, str) or not isinstance(cwd, str) or fact.get("writing") is True:
             return
         try:
-            self.missing_input = missingdata.offer(
-                self.spec.project_root, self.spec.target, report, cwd, self.provided_inputs
-            )
+            self.missing_input = missingdata.offer(self.spec, report, cwd, self.provided_inputs)
         except Exception as exc:  # noqa: BLE001 — 认不出时照旧显示原报错，绝不让 reader 线程死
             pool.LOG.warning("没有认出缺哪个文件: %s", type(exc).__name__)
 

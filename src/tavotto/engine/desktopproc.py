@@ -913,7 +913,7 @@ def _enter_replica(session, launch: OwnedLaunch) -> execspec.ExecutionSpec:
     if not projectreplica.wanted():
         return spec
     language = sourcelang.by_suffix(spec.target)
-    provided = ()
+    provided: tuple[missingdata.Provided, ...] = ()
     if language in sourcelang.FOREIGN:
         provided = _provided_inputs(spec, language)
         if not provided:
@@ -925,11 +925,19 @@ def _enter_replica(session, launch: OwnedLaunch) -> execspec.ExecutionSpec:
         return spec
     try:
         session.replica = projectreplica.create(spec.project_root, recover=replicaputback.recover)
-        session.provided_inputs = missingdata.put(session.replica, provided)
+        if provided:
+            missingdata.put(session.replica, provided)
+            session.provided_inputs = provided
+        if language in sourcelang.FOREIGN:
+            session.replica.sources = (".py", *sourcelang.SUFFIXES[language])
         session.replica.expect_child()
         replicaputback.start(session.replica, relative_lands=True, native=True)
     except projectreplica.ReplicaUnavailable as exc:
         pool.LOG.info("本次运行不用项目副本: %s", exc.reason)
+        if session.replica is not None:  # 备好了，指认的数据却没放全
+            pool.discard_replica(session)
+            session.replica = None
+        session.provided_inputs = ()
         return spec
     except OSError:
         pool.discard_replica(session)
@@ -952,7 +960,7 @@ def _provided_inputs(spec, language: str) -> tuple[missingdata.Provided, ...]:
             inputremap.rules_for(root),
             inputremap.misses(root, spec.target),
         )
-    except (OSError, ValueError) as exc:
+    except (OSError, ValueError, OverflowError) as exc:
         pool.LOG.warning("没有准备指认过的数据: %s", type(exc).__name__)
         return ()
 

@@ -176,6 +176,7 @@ from .engine import (
     managedenv as engine_managedenv,
     mathtypeset as engine_mathtypeset,
     mechanism as engine_mechanism,
+    missingdata as engine_missingdata,
     msixmigrate as engine_msixmigrate,
     nativeedit as engine_nativeedit,
     nativeggplot as engine_nativeggplot,
@@ -15103,6 +15104,9 @@ def api_native_session_build(session_id: str):
                 stems=session.last_build["stems"],
                 descriptors=session.descriptors,
             )
+        # 运行期间别处改了数据位置，或数据换了一份：按旧数据画的图不登记
+        if not engine_missingdata.still_bound(session.project_root, session.provided_inputs):
+            raise engine_inputremap.RemapChanged("The data behind this figure has moved.")
         return _build_native_session(session, register_ggplot=True)
 
 

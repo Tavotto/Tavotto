@@ -20,13 +20,13 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import figcapture, inputremap, longpath, projectreplica, sourcelang
+from . import execspec, figcapture, inputremap, longpath, projectreplica, sourcelang
 
 #: 报错只看这么长；路径总在开头几行
 MAX_REPORT = 20_000
-#: 一次运行至多放这么多份；找同一写法的文件时至多看这么多个
-MAX_PROVIDED = 500
-MAX_LISTED = 5000
+#: 一次运行至多放这么多份、一个文件夹里至多看这么多个。超出就一份都不放：少放几份脚本照样能跑完，图却是错的
+MAX_PROVIDED = 5000
+MAX_LISTED = 100_000
 #: 成对的引号：各语言与各语种的报错用的不一样
 _QUOTED = re.compile(r"'([^'\n]+)'|\"([^\"\n]+)\"|‘([^’\n]+)’|“([^”\n]+)”|`([^`\n]+)`|«([^»\n]+)»")
 _LITERAL = re.compile(r"\"((?:\\.|[^\"\\\n])*)\"|'((?:\\.|[^'\\\n])*)'")
@@ -44,7 +44,12 @@ DATA_SUFFIXES = tuple(
     " .fa .fasta .fastq .bed .gff .gtf .vcf .bam .nwk .tre .mtx .gmt .cel .fcs .pdb .cif .xyz .edf .abf .r .m .py".split()
 )
 _CALLEE = re.compile(r"([A-Za-z_.][\w.:]*)\s*$")
-_ASSIGNED = re.compile(r"([A-Za-z_.][\w.]*)\s*(?:<<?-|=)\s*$")
+_ASSIGNED = re.compile(r"[ \t]*([A-Za-z_.][\w.]*)\s*(?:<<?-|=(?!=))")
+#: 读写两用的打开函数，看后面跟的模式
+_OPENER = re.compile(r"(?:^|[.:])(?:f?open|file|gzfile|bzfile|xzfile)$", re.IGNORECASE)
+_WRITE_MODE = re.compile(r"""[^()\n]*["'][wa][bt+]*["']""")
+#: 脚本自己换目录：之后的相对路径从哪儿算起，开跑前说不准
+_CHDIR = re.compile(r"\b(?:setwd|chdir|cd)\b")
 _FORMAT = re.compile(r"%[-+ 0#]*\d*(?:\.\d+)?[a-zA-Z]|\{[^{}]*\}")
 
 
@@ -96,9 +101,11 @@ def _texts(source: str, language: str) -> list[_Text]:
     for match in _LITERAL.finditer(code):
         value = match[1] if match[1] is not None else match[2]
         users = [_callee(code, match.start())]
+        if users[0] and _OPENER.search(users[0]) and _WRITE_MODE.match(code, match.end()):
+            users = ["write"]
         if users == [None]:
             line = code.rfind("\n", 0, match.start()) + 1
-            name = _ASSIGNED.search(code, line, match.start())
+            name = _ASSIGNED.match(code, line, match.start())
             if name:
                 # 先存进变量再用：看这个变量后来交给了谁
                 word = re.compile(rf"(?<![\w.]){re.escape(name[1])}(?![\w.])")
@@ -192,14 +199,15 @@ def find(source: str, report: str, cwd: str | os.PathLike, language: str) -> Mis
 class Provided:
     """一份要放进运行目录的数据。日常运行和写回重放各有自己的副本，按同一份清单各放一次。"""
 
-    #: 从项目根算起
+    #: 脚本要的那串，从它的运行目录算起
+    requested: str
+    #: 放到哪儿，从项目根算起
     rel: str
+    #: 改指表给出的位置；它可能是链接，`source` 是定清单那一刻链接指向的文件
+    chosen: str
     source: str
-    #: 定下来那一刻它的 `(大小, 修改时间, 编号)`
+    #: 那一刻 `source` 的 `(大小, 修改时间, 编号)`
     seen: tuple[int, int, int]
-
-    def unchanged(self) -> bool:
-        return _seen(self.source) == self.seen
 
 
 def _seen(path: str) -> tuple[int, int, int] | None:
@@ -210,17 +218,54 @@ def _seen(path: str) -> tuple[int, int, int] | None:
     return (st.st_size, st.st_mtime_ns, st.st_ino) if stat.S_ISREG(st.st_mode) else None
 
 
-def _siblings(name: str, target: str, texts: list[_Text]) -> Iterable[str]:
-    """文件名是拼出来的（`paste0("s_", i, ".csv")`）：同一个文件夹里合这个写法的一起放，不必缺一个跑一次。"""
+def _intact(item: Provided) -> bool:
+    return os.path.realpath(item.chosen) == item.source and _seen(item.source) == item.seen
+
+
+def still_bound(project: str | os.PathLike, provided: Iterable[Provided]) -> bool:
+    """用这批数据画出的图还作不作数：改指表没改到它们，文件也还是那一份。"""
+    provided = tuple(provided)
+    rules = inputremap.rules_for(project) if provided else []
+    return all(
+        figcapture.remap_target(rules, p.requested) == p.chosen and _intact(p) for p in provided
+    )
+
+
+def _join(folder: str, name: str) -> str | None:
+    """`name` 从 `folder` 算起，换成一条干净的相对路径；走出去了回 None。"""
+    rel = os.path.normpath(os.path.join(folder, *(_parts(name) or ())))
+    outside = os.path.isabs(rel) or rel.split(os.sep)[0] == os.pardir
+    return None if outside or rel == os.curdir else rel.replace(os.sep, "/")
+
+
+def _may_leave(source: str, language: str, home: str) -> bool:
+    """脚本会不会走到项目的上一级：那里的文件不在副本里，`file.exists` 之类会悄悄跳过它们。
+
+    `file.path("..", "..", "ref.csv")` 每一段单看都没出去，所以同一行的合起来算；说不准的按会算。"""
+    room = 0 if home == os.curdir else len(home.split(os.sep))
+    alone = 0
+    for line in _code(source, language).splitlines():
+        ups = [(_parts(m[1] if m[1] is not None else m[2]) or ()) for m in _LITERAL.finditer(line)]
+        climbs = sum(parts.count("..") for parts in ups)
+        alone += sum(parts == ("..",) for parts in ups)
+        climbs += len(
+            re.findall(r"\b(?:dirname|fileparts)\s*\(\s*(?:dirname|fileparts|getwd|pwd)\b", line)
+        )
+        if climbs > room:
+            return True
+    return alone > room
+
+
+def _together(name: str, target: str, texts: list[_Text]) -> Iterable[str]:
+    """和 `name` 同一个文件夹、脚本也会去读的：一次放齐，不必缺一个跑一次。
+
+    文件名写在别处再拼上文件夹的（`file.path("data", n)`），或文件名本身是拼出来的（`paste0("s_", i, ".csv")`）。"""
     parts = _parts(name)
-    if any(_parts(t.value) and _parts(t.value)[-1] == parts[-1] for t in texts):
-        return
     folder, ext = os.path.dirname(target), os.path.splitext(name)[1]
-    try:
-        with os.scandir(folder) as entries:
-            names = sorted(e.name for e in itertools.islice(entries, MAX_LISTED))
-    except OSError:
-        return
+    with os.scandir(folder) as entries:
+        names = sorted(e.name for e in itertools.islice(entries, MAX_LISTED + 1))
+    if len(names) > MAX_LISTED:
+        raise OverflowError("too many files next to the chosen one")
     for other in names:
         sibling = "/".join([*parts[:-1], other])
         if ext and other.endswith(ext) and _backed(sibling, texts):
@@ -233,79 +278,81 @@ def needed(
     source: str,
     language: str,
     rules: list[dict],
-    misses: Iterable[tuple[str, str]] = (),
+    misses: Iterable[str] = (),
 ) -> tuple[Provided, ...]:
-    """开跑之前：脚本要的、项目里没有的、改指表又接得上的，都是哪些。
+    """开跑之前：脚本要的、项目里没有的、改指表又接得上的，都是哪些。说不全就一个都不给，抛 `OverflowError`。
 
-    `misses` 是以前失败时认出来的 `(当时的目录, 那一串)`：路径是拼出来的、或脚本自己换过目录的，源码里查不到。
-    脚本会走到项目上一级去的不给：那里的文件不在副本里，换了地方跑反而读不到。"""
+    `misses` 是以前失败时认出来的：路径是拼出来的、或脚本自己换过目录的，源码里查不到。"""
     if not rules:
         return ()
     texts, misses = _texts(source, language), list(misses)
     top = os.path.realpath(project)
     home = os.path.relpath(os.path.realpath(cwd), top)
-    texts_here = [t for t in texts if _relative(t.value)]
-    if any(_escapes(home, t.value) for t in texts_here):
+    if _may_leave(source, language, home):
         return ()
     found: dict[str, Provided] = {}
-    queue = list(dict.fromkeys([*misses, *((home, t.value) for t in texts_here if not t.written)]))
-    for folder, name in queue:  # 边走边添同一写法的
-        if len(found) >= MAX_PROVIDED:
-            break
-        if not _relative(name) or _escapes(folder, name):
+    written_here = [] if _CHDIR.search(_code(source, language)) else texts
+    queue = list(dict.fromkeys([*misses, *(t.value for t in written_here if not t.written)]))
+    for name in queue:  # 边走边添同一个文件夹里的
+        rel = _join(home, name) if _relative(name) else None
+        target = figcapture.remap_target(rules, name) if rel else None
+        if target is None or rel in found or not _absent(os.path.join(top, rel)):
             continue
-        rel = os.path.normpath(os.path.join(folder, *_parts(name)))
-        target = figcapture.remap_target(rules, name)
-        if rel in found or target is None or not _absent(os.path.join(top, rel)):
-            continue
-        source_file = os.path.realpath(target)
-        seen = _seen(source_file)
+        real = os.path.realpath(target)
+        seen = _seen(real)
         if seen is None:
             continue
-        found[rel] = Provided(rel, source_file, seen)
-        if (folder, name) in misses:
-            queue.extend((folder, s) for s in _siblings(name, target, texts))
+        if len(found) >= MAX_PROVIDED:
+            raise OverflowError("too many files to provide")
+        found[rel] = Provided(name, rel, target, real, seen)
+        if name in misses:
+            queue.extend(_together(name, target, texts))
     return tuple(found.values())
 
 
-def _escapes(folder: str, name: str) -> bool:
-    rel = os.path.normpath(os.path.join(folder, *_parts(name)))
-    return os.path.isabs(rel) or rel.split(os.sep)[0] == os.pardir
+def put(replica: projectreplica.Replica, provided: Iterable[Provided]) -> None:
+    """都放进这次运行的副本；有一份放不成就抛 `ReplicaUnavailable`，这份副本不能用。"""
+    try:
+        for item in provided:
+            replica.provide(item.source, item.rel)
+            if not _intact(item):
+                raise projectreplica.ReplicaUnavailable(projectreplica.REASON_CHANGED)
+    except (OSError, ValueError) as exc:
+        raise projectreplica.ReplicaUnavailable(projectreplica.REASON_FAILED) from exc
 
 
-def put(replica: projectreplica.Replica, provided: Iterable[Provided]) -> tuple[Provided, ...]:
-    """放进这次运行的副本，回真放成了的。放不了的不出声：脚本照常自己报错。"""
-    return tuple(p for p in provided if replica.provide(p.source, p.rel) is not None)
-
-
-def put_for_replay(workspace: str | os.PathLike, provided: Iterable[Provided]) -> bool:
+def put_for_replay(
+    project: str | os.PathLike, workspace: str | os.PathLike, provided: Iterable[Provided]
+) -> bool:
     """写回重放的独立工作区里照样放一份。数据和运行时用的不是同一份了（或放不了）就回 False：不能拿别的数据去验。"""
+    provided = tuple(provided)
     top = os.path.realpath(workspace)
+    if not still_bound(project, provided):
+        return False
     for item in provided:
         target = os.path.join(top, item.rel)
         folder = os.path.realpath(os.path.dirname(target))
-        if not item.unchanged() or os.path.commonpath([top, folder]) != top:
-            return False
         try:
-            os.makedirs(longpath.long(folder), exist_ok=True)
-            if os.path.lexists(longpath.long(target)):
+            if os.path.commonpath([top, folder]) != top or os.path.lexists(longpath.long(target)):
                 return False
+            os.makedirs(longpath.long(folder), exist_ok=True)
             projectreplica.copy_users_file(longpath.long(item.source), longpath.long(target))
             os.chmod(longpath.long(target), 0o600)
-        except OSError:
+        except (OSError, ValueError):
             return False
-        if not item.unchanged():
+        if not _intact(item):
             return False
     return True
 
 
 def offer(
-    project: str, script: str, report: str, cwd: str, provided: tuple[Provided, ...]
+    spec: execspec.ExecutionSpec, report: str, cwd: str, provided: tuple[Provided, ...]
 ) -> dict | None:
     """这次失败该不该请用户指认数据：弹窗载荷（形状同 `inputremap.payload_for`），不该就回 None。
 
     `linked` 为真 = 已有的规则接得上，只是这一处开跑前还不知道：界面不必再问，直接重跑一次。
     接得上、也早就知道、还是没读到的，不再问也不再跑：照旧显示原报错。"""
+    project, script = spec.project_root, spec.target
     language = sourcelang.by_suffix(script)
     if language is None:
         return None
@@ -313,21 +360,25 @@ def offer(
     missing = find(source, report, cwd, language)
     if missing is None or not _relative(missing.requested):
         return None
-    folder = os.path.relpath(os.path.realpath(cwd), os.path.realpath(project))
-    if _escapes(folder, missing.requested):
-        return None
-    if os.path.normpath(os.path.join(folder, *_parts(missing.requested))) in {
-        p.rel for p in provided
-    }:
+    # 脚本自己换过目录的，从开跑的目录说起：两个文件夹里的同名文件不能算成同一个
+    top, home = os.path.realpath(project), os.path.realpath(spec.cwd)
+    requested = missing.requested
+    if os.path.realpath(cwd) != home:
+        requested = _join(os.path.relpath(os.path.realpath(cwd), home), requested)
+    rel = _join(os.path.relpath(home, top), requested) if requested else None
+    if rel is None or _may_leave(source, language, os.path.relpath(home, top)):
+        return None  # 放不进副本的不问：问了也接不上
+    if rel in {p.rel for p in provided}:
         return None  # 放进去了，读到了，但内容不对：不是找不到
-    target = figcapture.remap_target(inputremap.rules_for(project), missing.requested)
+    target = figcapture.remap_target(inputremap.rules_for(project), requested)
     linked = target is not None and os.path.isfile(target)
-    fresh = inputremap.note_miss(project, script, folder, missing.requested)
+    fresh = inputremap.note_miss(project, script, requested)
     if linked and not fresh:
         return None
     return {
         "script": script,
-        **missing.payload(),
+        "requested": requested,
+        "absolute": False,
         "via": inputremap.VIA_OPEN,
         "probe_kind": inputremap.PROBE_FILE,
         "others": [],

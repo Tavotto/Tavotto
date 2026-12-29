@@ -93,9 +93,10 @@ def stage(replica, work, source, language, rules, misses=()):
         source,
         language,
         rules,
-        [(str(folder), name) for name in misses],
+        misses,
     )
-    return [Path(p.rel).relative_to(folder).as_posix() for p in missingdata.put(replica, wanted)]
+    missingdata.put(replica, wanted)
+    return [Path(p.rel).relative_to(folder).as_posix() for p in wanted]
 
 
 def rule(requested, to):
@@ -193,6 +194,8 @@ def test_an_absolute_path_inside_the_run_folder_is_the_relative_one(places):
         ('write.csv(d, file.path("out", "t.csv"))', "cannot open file 'out/t.csv'"),
         ('o <- "out/t.csv"\nwrite.csv(d, o)', "cannot open file 'out/t.csv'"),
         ('ggsave("out/p.png")', "cannot open file 'out/p.png'"),
+        ('o <- file.path("out", "t.csv")\nwrite.csv(d, o)', "cannot open file 'out/t.csv'"),
+        ('con <- file("out/t.csv", open = "wt")', "cannot open file 'out/t.csv'"),
     ],
 )
 def test_unproven_failures_stay_ordinary_errors(source, report, places):
@@ -273,11 +276,12 @@ def test_the_next_copy_starts_without_the_provided_data(places):
     assert not (again.root / "plots" / "data").exists()
 
 
-@pytest.mark.parametrize("name", ["fig.R", "fig.r", "fig.m", "fig.py"])
+@pytest.mark.parametrize("name", ["fig.R", "fig.r", "fig.py"])
 def test_a_script_that_rewrites_its_own_source_does_not_change_the_users(places, name):
     project, _, _, _ = places
     (project / name).write_text("mine", encoding="utf-8")
     replica = pr.create(project)
+    replica.sources = (".py", ".r")
     rp.start(replica, relative_lands=True, native=True)
     (replica.root / name).write_text("rewritten", encoding="utf-8")
     assert rp.put_back(replica, completed=True) == rp.Report()
@@ -316,7 +320,8 @@ def test_does_not_follow_a_link_out_of_the_copy(places, tmp_path):
     (tmp_path / "outside").mkdir()
     (work / "data").symlink_to(tmp_path / "outside", target_is_directory=True)
     source = 'read.csv("data/input.csv")'
-    assert stage(replica, work, source, "r", rule("data/input.csv", kept)) == []
+    with pytest.raises(pr.ReplicaUnavailable):
+        stage(replica, work, source, "r", rule("data/input.csv", kept))
     assert not list((tmp_path / "outside").iterdir())
 
 
@@ -339,13 +344,115 @@ def test_numbered_files_come_together_and_nothing_else_does(places):
     ]
 
 
-def test_the_replay_refuses_data_that_changed_after_the_run(places, tmp_path):
+def test_the_replay_refuses_data_that_changed_after_the_run(places, tmp_path, monkeypatch):
     project, _, _, kept = places
     source, rules = 'read.csv("d.csv")', rule("d.csv", kept)
+    monkeypatch.setattr(inputremap, "rules_for", lambda _root: rules)
     provided = missingdata.needed(project, project, source, "r", rules)
     (tmp_path / "replay").mkdir()
-    assert missingdata.put_for_replay(tmp_path / "replay", provided)
+    assert missingdata.put_for_replay(project, tmp_path / "replay", provided)
     assert (tmp_path / "replay" / "d.csv").read_bytes() == kept.read_bytes()
     kept.write_text("x,y\n9,9\n", encoding="utf-8")
     (tmp_path / "again").mkdir()
-    assert not missingdata.put_for_replay(tmp_path / "again", provided)
+    assert not missingdata.put_for_replay(project, tmp_path / "again", provided)
+
+
+def test_changing_only_the_permissions_of_provided_data_is_not_a_result(places):
+    project, replica, _, _ = places
+    _provide(places).chmod(0o444)
+    assert rp.put_back(replica, completed=True) == rp.Report()
+    assert not (project / "plots" / "data").exists()
+
+
+@pytest.mark.parametrize("name", ["parameters.m", "tables.R"])
+def test_a_python_script_can_still_update_files_other_languages_read(places, name):
+    project, _, _, _ = places
+    (project / name).write_text("old", encoding="utf-8")
+    replica = pr.create(project)
+    rp.start(replica, relative_lands=True, native=True)
+    (replica.root / name).write_text("new!", encoding="utf-8")
+    assert rp.put_back(replica, completed=True).written == [name]
+
+
+def test_an_interrupted_copy_leaves_nothing_for_the_script_to_read(places, monkeypatch):
+    project, replica, work, kept = places
+
+    def half(source, target):
+        Path(target).write_text("x,y\n1", encoding="utf-8")
+        raise OSError("disk went away")
+
+    monkeypatch.setattr(pr, "_copy_file", half)
+    with pytest.raises(pr.ReplicaUnavailable):
+        stage(replica, work, 'read.csv("d/i.csv")', "r", rule("d/i.csv", kept))
+    assert not (work / "d").exists()
+    assert not (replica.holder / pr.INCOMING_FILE).exists()
+
+
+def test_too_many_files_is_refused_instead_of_cut_short(places, monkeypatch):
+    project, _, _, kept = places
+    for i in range(6):
+        (kept.parent / f"s_{i}.csv").write_text("x", encoding="utf-8")
+    source = 'for (i in 0:5) read.csv(sprintf("raw/s_%d.csv", i))'
+    rules = [{"kind": "prefix", "from": "raw", "to": str(kept.parent)}]
+    got = missingdata.needed(project, project, source, "r", rules, ["raw/s_0.csv"])
+    assert len(got) == 6
+    for limit in ("MAX_PROVIDED", "MAX_LISTED"):
+        with monkeypatch.context() as patch:
+            patch.setattr(missingdata, limit, 5)
+            with pytest.raises(OverflowError):
+                missingdata.needed(project, project, source, "r", rules, ["raw/s_0.csv"])
+
+
+def test_a_climb_joined_from_pieces_also_keeps_the_script_in_place(places):
+    _, replica, work, kept = places
+    source = 'read.csv("d.csv"); ref <- file.path("..", "..", "reference.csv")'
+    assert stage(replica, work, source, "r", rule("d.csv", kept)) == []
+
+
+def test_same_name_in_two_folders_is_two_different_files(places):
+    project, _, _, kept = places
+    source = 'setwd("A"); a <- read.csv("input.csv"); setwd("../B"); b <- read.csv("input.csv")'
+    rules = [inputremap.derive("A/input.csv", str(kept), chosen_is_dir=False)]
+    misses = ["A/input.csv", "B/input.csv"]
+    got = missingdata.needed(project, project / "plots", source, "r", rules, misses)
+    assert [p.rel for p in got] == ["plots/A/input.csv"]
+
+
+def test_a_miss_is_new_only_once_however_many_there_are(places, monkeypatch):
+    project = places[0]
+    monkeypatch.setattr(inputremap, "MAX_MISSES", 3)
+    names = ["a", "b", "c", "d"]
+    assert [inputremap.note_miss(project, "f.R", n) for n in names] == [True, True, True, False]
+    assert not any(inputremap.note_miss(project, "f.R", n) for n in names)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="creating links needs a privilege on Windows")
+def test_the_replay_refuses_a_link_that_now_leads_elsewhere(places, tmp_path, monkeypatch):
+    project, _, _, kept = places
+    link = tmp_path / "latest.csv"
+    link.symlink_to(kept)
+    rules = rule("d.csv", link)
+    monkeypatch.setattr(inputremap, "rules_for", lambda _root: rules)
+    provided = missingdata.needed(project, project, 'read.csv("d.csv")', "r", rules)
+    assert missingdata.still_bound(project, provided)
+    (tmp_path / "b.csv").write_text("x,y\n9,9\n", encoding="utf-8")
+    link.unlink()
+    link.symlink_to(tmp_path / "b.csv")
+    assert not missingdata.still_bound(project, provided)
+
+
+def test_a_figure_drawn_before_the_location_changed_is_not_current(places, monkeypatch):
+    project, _, _, kept = places
+    rules = rule("d.csv", kept)
+    provided = missingdata.needed(project, project, 'read.csv("d.csv")', "r", rules)
+    other = kept.with_name("other.csv")
+    other.write_text("x,y\n9,9\n", encoding="utf-8")
+    monkeypatch.setattr(inputremap, "rules_for", lambda _root: rule("d.csv", other))
+    assert not missingdata.still_bound(project, provided)
+
+
+def test_a_real_name_with_brackets_is_a_file_not_a_pattern(tmp_path):
+    chosen = tmp_path / "sample[1].csv"
+    chosen.write_text("x", encoding="utf-8")
+    got = inputremap.derive("data/sample[1].csv", str(chosen), chosen_is_dir=False)
+    assert got["to"] in (str(chosen), str(tmp_path))

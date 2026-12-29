@@ -1120,9 +1120,9 @@ describe('R 会话找不到数据（ADR 0259）', () => {
 
     vi.mocked(startNativeGgplot).mockResolvedValueOnce({ session: r('b', 'running_script', 1) })
     useEnvStore.setState({ inputRemapSeen: 1 })
-    useEnvStore.getState().onInputRemapChanged(2, 'removed')
+    useEnvStore.getState().onInputRemapChanged(2, 'added') // 别处加的规则与这一问无关
     expect(startNativeGgplot).toHaveBeenCalledTimes(1)
-    useEnvStore.getState().onInputRemapChanged(3, 'added')
+    useEnvStore.setState({ missingInputLinked: offer() as never })
     await vi.waitFor(() => expect(Object.keys(store().sessions)).toEqual(['b']))
     expect(startNativeGgplot).toHaveBeenLastCalledWith(launch)
   })
@@ -1146,11 +1146,38 @@ describe('R 会话找不到数据（ADR 0259）', () => {
     expect(useEnvStore.getState().missingInput).toBeNull()
   })
 
+  it('给一个脚本指认数据，不会把另一个失败的脚本也跑一遍', async () => {
+    const other = { ...launch, script: 'other.R' }
+    vi.mocked(startNativeGgplot)
+      .mockResolvedValueOnce({ session: r('a', 'running_script', 1, { target_display: 'other.R' }) })
+      .mockResolvedValueOnce({ session: r('b', 'running_script', 1) })
+      .mockResolvedValueOnce({ session: r('c', 'running_script', 1) })
+    await store().startGgplot(other)
+    store().applyEvent(r('a', 'ended', 2, { target_display: 'other.R', missing_input: offer({ script: 'other.R' }) }))
+    await store().startGgplot(launch)
+    store().applyEvent(r('b', 'ended', 2, { missing_input: offer() }))
+    useEnvStore.setState({ missingInputLinked: offer() as never })
+    await vi.waitFor(() => expect(Object.keys(store().sessions).sort()).toEqual(['a', 'c']))
+    expect(startNativeGgplot).toHaveBeenCalledTimes(3)
+    expect(startNativeGgplot).toHaveBeenLastCalledWith(launch)
+  })
+
+  it('每次都缺另一个文件：自动再跑有上限，停在卡片上', async () => {
+    let n = 0
+    vi.mocked(startNativeGgplot).mockImplementation(async () => ({ session: r(`s${++n}`, 'running_script', 1) }))
+    await store().startGgplot(launch)
+    for (let i = 1; i <= 20 && i <= n; i++) {
+      store().applyEvent(r(`s${i}`, 'ended', 2, { missing_input: offer({ linked: true }) }))
+      await new Promise((done) => setTimeout(done, 0))
+    }
+    expect(n).toBe(6)
+  })
+
   it('刷新后补拉到的旧失败、别的窗口起的运行：不弹窗、不重跑', () => {
     store().applyEvent(r('old', 'ended', 2, { missing_input: offer() }))
     store().applyEvent(r('other', 'running_script', 1))
     store().applyEvent(r('other', 'ended', 2, { missing_input: offer({ linked: true }) }))
-    store().rerunMissingInput()
+    store().rerunMissingInput(offer() as never)
     expect(useEnvStore.getState().missingInput).toBeNull()
     expect(startNativeGgplot).not.toHaveBeenCalled()
   })

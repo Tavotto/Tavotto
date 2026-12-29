@@ -28,6 +28,7 @@ import hashlib
 import hmac
 import json
 import os
+import re
 import secrets
 import threading
 import time
@@ -269,33 +270,28 @@ def registration_stale(root: str | os.PathLike, script: str, variant: str = "") 
     return raw[script] != current
 
 
-#: 以前失败时认出来的「脚本要的那串」：`{脚本: [[当时的目录, 那一串], …]}`，目录从项目根算起（ADR 0259）。
+#: 以前失败时认出来的「脚本要的那串」：`{脚本: [那一串, …]}`，从脚本的运行目录算起（ADR 0259）。
 #: 改指表只说「去哪儿找」；读文件不经我们手的语言，开跑前还得知道「要放哪几个」
 MISSES_KEY = "input_misses"
-MAX_MISSES = 50
+#: 记满就不再记，**不淘汰旧的**：没记过才肯自动重跑，忘掉旧的会让它一直跑下去
+MAX_MISSES = 200
 
 
-def misses(root: str | os.PathLike, script: str) -> list[tuple[str, str]]:
+def misses(root: str | os.PathLike, script: str) -> list[str]:
     raw = config.project_settings(str(root)).get(MISSES_KEY)
     rows = raw.get(script) if isinstance(raw, dict) else None
-    return [
-        (r[0], r[1])
-        for r in (rows if isinstance(rows, list) else [])
-        if isinstance(r, list) and len(r) == 2 and all(isinstance(v, str) for v in r)
-    ]
+    return [r for r in rows if isinstance(r, str)] if isinstance(rows, list) else []
 
 
-def note_miss(root: str | os.PathLike, script: str, folder: str, requested: str) -> bool:
-    """记下这一处；以前就记过回 False。"""
+def note_miss(root: str | os.PathLike, script: str, requested: str) -> bool:
+    """记下这一处；以前就记过、或记满了，回 False。"""
     with project_mutex(root):
         known = misses(root, script)
-        if (folder, requested) in known:
+        if requested in known or len(known) >= MAX_MISSES:
             return False
         raw = config.project_settings(str(root)).get(MISSES_KEY)
-        rows = [list(r) for r in [*known, (folder, requested)][-MAX_MISSES:]]
-        config.set_project_settings(
-            str(root), {MISSES_KEY: {**(raw if isinstance(raw, dict) else {}), script: rows}}
-        )
+        table = {**(raw if isinstance(raw, dict) else {}), script: [*known, requested]}
+        config.set_project_settings(str(root), {MISSES_KEY: table})
         return True
 
 
@@ -554,7 +550,9 @@ def rule_for_choice(requested, chosen, kind) -> dict:
         raise RemapError(
             ERROR_REQUESTED_INVALID, "需要 requested、chosen 与 chosen_kind（file / dir）"
         )
-    if _has_glob(requested):
+    # `sample[1].csv` 这样的真实文件名看着也像模式：选中的就是同名文件时，按文件推
+    named = kind == "file" and re.split(r"[\\/]", requested)[-1] == os.path.basename(chosen)
+    if _has_glob(requested) and not named:
         # `glob("<文件夹>/*.csv")`：glob 也查改指表（ADR 0106 修订 2026-11-09），规则指向模式所在的文件夹
         return derive_location(requested, chosen, chosen_is_dir=kind == "dir")
     try:

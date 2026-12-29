@@ -2491,7 +2491,7 @@ def _replay(
                 "script_export_run_failed", "The R project could not be copied for replay."
             )
         # The run read data the user pointed to; the replay must read the same files.
-        if not missingdata.put_for_replay(copy, provided):
+        if not missingdata.put_for_replay(project, copy, provided):
             raise scriptadjust.ScriptAdjustError(
                 "script_export_diverged", "The data this figure was drawn from has changed."
             )
