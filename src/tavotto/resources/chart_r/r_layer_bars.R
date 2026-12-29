@@ -41,7 +41,10 @@ tavotto_layer_bar <- function(plot, layer, category, group, fill = NULL, colour 
       if (whole)
         attr(data, "tavotto_fills") <- rbind(attr(data, "tavotto_fills"), data.frame(level, fill))
     }
-    if (!is.null(colour)) data$colour[hit] <- colour
+    if (!is.null(colour)) {
+      data$colour[hit] <- colour
+      if (whole && is.null(group)) attr(data, "tavotto_edge") <- colour
+    }
     if (!is.null(linewidth)) data$linewidth[hit] <- linewidth
     data
   }

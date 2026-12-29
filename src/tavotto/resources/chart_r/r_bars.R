@@ -5,7 +5,7 @@ check_bar <- function(layer) {
 }
 
 check_bar_data <- function(data) {
-  need(any(complete.cases(data[c("xmin", "xmax", "ymin", "ymax")])) &&
+  need(nrow(data) > 0L && any(complete.cases(data[c("xmin", "xmax", "ymin", "ymax")])) &&
        !anyNA(data$fill), "r_missing_values")
 }
 
@@ -13,7 +13,8 @@ read_bars <- function(data, painted, scale, layer) {
   # 按几何真正绘制的行取矩形。写回仍用 ggplot_build() 去缺失值前的下标。
   data$.source_row <- seq_len(nrow(data))
   data <- layer$geom$handle_na(data, layer$computed_geom_params)
-  need(nrow(data) > 0L, "r_missing_values")
+  need(nrow(data) > 0L && all(vapply(data[c("xmin", "xmax", "ymin", "ymax")],
+       function(v) all(is.finite(v)), TRUE)), "r_missing_values")
   horizontal <- any(data$flipped_aes)
   data <- ggplot2::flip_data(data, horizontal)
   need(all(is.na(data$alpha) | data$alpha == 1), "r_translucent_bars")
@@ -39,10 +40,12 @@ read_bars <- function(data, painted, scale, layer) {
     need(!anyDuplicated(fills), "r_shared_group_colour")
     data$fill <- fills[level_of]
   }
+  edge <- attr(painted, "tavotto_edge")
+  sample <- if (!is.null(edge)) list(hex(edge), stroke(painted$linewidth[data$.source_row[1L]]))
   list(data = data, painted = painted[data$.source_row, ], level_of = level_of,
        stack = inherits(layer$position, "PositionStack"),
        guide = list(aesthetic = "fill", scale = fill_scale, levels = levels_shown, fills = fills,
-                    horizontal = horizontal))
+                    horizontal = horizontal, edge = sample))
 }
 
 # 版面确定后才判断类别归属和重复柱，与原来的拒绝顺序一致。
@@ -79,7 +82,7 @@ bar_reader <- list(
   name = "bars", geoms = c("GeomCol", "GeomBar"), wrapper = "tavotto_bar",
   x = c("category", "linear"), y = c("category", "linear"), flip = TRUE,
   scale = function(guide) list(fills = as.list(vapply(guide$fills, hex, "", USE.NAMES = FALSE)),
-                               horizontal = guide$horizontal),
+                               horizontal = guide$horizontal, edge = guide$edge),
   check = check_bar, check_data = check_bar_data, read = read_bars,
   locate = locate_bars, fields = bar_fields
 )

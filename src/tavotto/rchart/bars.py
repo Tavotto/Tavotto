@@ -84,7 +84,7 @@ def build(layer: Layer, sections: dict, marks: dict, names: dict, put) -> None:
         owner = layer.series[index - 1]
         key = owner.id
         # The series carries what its legend key shows, so each bar says its own outline.
-        sample = marks["key_edges"].get(color) if layer.scale["levels"] else None
+        sample = marks["key_edges"].get(color) if layer.scale["levels"] else layer.scale["edge"]
         for at, bar in enumerate(bars):
             gid = f"{owner.gid}.bar_{at}"
             if bar.get("fill"):
@@ -105,7 +105,12 @@ def build(layer: Layer, sections: dict, marks: dict, names: dict, put) -> None:
         item = dict(id=key, kind="bar", axes="panel", node=key, x=position, y=value, style=style)
         if horizontal:
             item.update(orientation="horizontal", x=value, y=position)
-        fields = set(_fields(bars))
+        fields = tuple(_fields(bars))
+        # Stack offsets and bin locations are computed by ggplot2, never input samples.
+        for field in fields[2:]:
+            metadata[f"{field}_{key}"] = {"result": True}
+        if bars[0]["row"] is not None:
+            metadata[position] = {"result": True}
         if "baseline" in fields:
             item["baseline_column"] = f"baseline_{key}"
         if "width" in fields:

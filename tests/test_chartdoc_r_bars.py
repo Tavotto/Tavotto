@@ -2,6 +2,7 @@
 
 import pytest
 
+from tavotto import chartdoc
 from tests.test_chartdoc_r import _renderer as _renderer, pytestmark as pytestmark
 from tests.test_chartdoc_r_multilayer import _round_trip
 
@@ -32,6 +33,30 @@ stopifnot(identical(b$fill, c("#B73729", "#34785B", "#34785B")))""",
     )
 
 
+def test_fixed_outline_keeps_series_and_individual_colours_separate(tmp_path):
+    source = _plot(
+        tmp_path,
+        "x=letters[1:3],y=c(-3,1,-2)",
+        'aes(x,y)) + geom_col(colour="grey30",linewidth=.6)',
+    )
+    _round_trip(
+        source,
+        [
+            dict(object=_GROUP, prop="edgecolor", value="#B33466"),
+            dict(object=_GROUP + ".bar_0", prop="edgecolor", value="#257884"),
+        ],
+        """b <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(b$colour, c("#257884","#B33466","#B33466")))""",
+    )
+
+
+def _read_only(folder, name):
+    output = folder / "data.json"
+    result = chartdoc.set_data(folder / "a.json", name, 0, 19, output)
+    assert not result["ok"] and result["code"] == "chart_data_results_only"
+    assert result["params"] == {"column": name} and not output.exists()
+
+
 @pytest.mark.parametrize(
     "position,base,end",
     [
@@ -50,6 +75,7 @@ def test_mixed_sign_stacks_keep_both_signed_ends(tmp_path, position, base, end):
     series, columns = model["series"][0], model["dataset"]["columns"]
     assert columns[series["baseline_column"]] == pytest.approx(base)
     assert columns[series["y"]] == pytest.approx(end)
+    _read_only(tmp_path, series["baseline_column"])
 
 
 def test_repeated_category_within_a_stack_repaints_only_the_chosen_segment(tmp_path):
@@ -98,3 +124,4 @@ def test_histogram_custom_breaks_keep_each_bin_width(tmp_path):
     opened, _ = _round_trip(source, [_paint()])
     model = opened["chart"]["model"]
     assert model["dataset"]["columns"][model["series"][0]["width_column"]] == [2, 3, 7]
+    _read_only(tmp_path, model["series"][0]["width_column"])
