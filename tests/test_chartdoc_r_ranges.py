@@ -190,6 +190,28 @@ def test_flipped_overlay_uses_the_point_layers_own_rows(tmp_path):
     assert records[0]["geometry"] == "points" and records[0]["layer"] == 2
 
 
+def test_coordinate_flip_also_keeps_the_points_without_a_bar_layer(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA,
+        'aes(arm,v)) + geom_point(size=2.4) + scale_x_discrete(breaks=c("r","p")) + '
+        "scale_y_reverse() + coord_flip()",
+    )
+    opened, records = _round_trip(
+        source,
+        [dict(object=_LINE, prop="color", value="#239654")],
+        """points <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(points$colour == "#239654"), all(points$x == 1:3), all(points$y == c(-4,2,-3)))""",
+    )
+    model = opened["chart"]["model"]
+    (point,) = model["series"]
+    assert model["dataset"]["columns"][point["x"]] == [4, -2, 3]
+    assert model["dataset"]["columns"][point["y"]] == [1, 2, 3]
+    ticks = model["axes"][0]["named_ticks"]["y"]
+    assert [(tick["value"], tick["label"]) for tick in ticks] == [(1, "p"), (3, "r")]
+    assert records[0]["layer"] == 1
+
+
 def test_crossbar_box_and_middle_pen_are_independent(tmp_path):
     source = _plot(
         tmp_path,
@@ -267,3 +289,12 @@ def test_unsupported_interval_edit_is_reported_before_saving(tmp_path):
     copy = tmp_path / "bad.R"
     assert not chartdoc.write_copy(edited, copy)["ok"]
     assert not copy.exists() and source.read_bytes() == original
+
+    # Undoing just the unsupported edit leaves the independent bar edit ready to save.
+    ready = tmp_path / "ready.json"
+    kept = _ok(chartdoc.reset(edited, _LINE, ready))
+    assert chartdoc.copy_status(kept["copy"]["seq"], wait=120)["state"] == "ok"
+    saved = _ok(chartdoc.write_copy(ready, tmp_path / "kept.R"))
+    (record,) = saved["records"]
+    assert record["object"] == _GROUP and record["after"].upper() == "#34785B"
+    assert source.read_bytes() == original
