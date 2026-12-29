@@ -1734,7 +1734,7 @@
           "detail_requests": "최근 백엔드 요청(메서드, 경로, 상태, 소요 시간, 오류 코드만)",
           "detail_overrides": "편집 중인 그림의 스타일 편집 내용",
           "detail_render_env": "렌더링 환경(Python, matplotlib, 설치된 패키지, 글꼴)",
-          "detail_runs": "최근 렌더링, 내보내기, 스크립트 시험 실행 기록과 AI 수정 과정",
+          "detail_runs": "최근 렌더링, 내보내기, 스크립트 시험 실행 기록, 실패한 R 스크립트의 오류 메시지, AI 수정 과정",
           "detail_shell": "데스크탑 앱 셸 및 설치 정보(버전, 운영 체제, 아키텍처, 업데이트 결과)",
           "detail_storage": "저장소 환경(여유 공간, 쓰기 가능 여부, 동기화 폴더 여부)",
           "detail_console": "인터페이스 콘솔의 최근 오류와 경고",

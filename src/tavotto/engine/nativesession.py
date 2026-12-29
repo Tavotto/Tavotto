@@ -64,6 +64,7 @@ import hashlib
 import json
 import logging
 import os
+import re
 import socket
 import threading
 import time
@@ -430,6 +431,8 @@ class NativeSession:
         self.command_fingerprint = str(meta.get("command_fingerprint") or "")
         self.permission_key = str(meta.get("permission_key") or "")
         self.python_version = str(meta.get("python_version") or "")
+        #: R 会话握手时报的 R 版本（形状不对就留空），只给诊断用
+        self.language_version = ""
         self.out_dir = Path(str(descriptor.get("out_dir") or ""))
         self.ggplot_target = ggplot_target
         #: 桌面拥有的进程所有者（`desktopproc.DesktopProcess`，鸭子类型：`finished` / `cancel()` /
@@ -846,6 +849,9 @@ class NativeSession:
 
     def note_hello(self, hello: dict) -> None:
         """收到 Bridge Runner 转发过来的握手帧——用户的 Python 起来了。"""
+        version = hello.get("language_version")
+        if isinstance(version, str) and re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){1,3}", version):
+            self.language_version = version
         self._set_state(WAITING_FOR_FIGURE, process_pid=_as_int(hello.get("pid")))
 
     def _captured_barrier_fact(self, frame: dict) -> tuple[int, str, dict, dict | None] | None:
