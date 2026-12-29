@@ -129,6 +129,44 @@ def test_empty_rectangle_is_still_claimed_but_only_a_closed_path_paints_a_stroke
         assert drawing._compare(drawing.display(rectangle), drawing.display(path))
 
 
+def test_unfilled_closed_rectangles_retain_each_edge_and_its_colour():
+    pen = "stroke: #283950; stroke-width: 1;"
+    original = _source(
+        f'<rect x="38" y="30" width="16" height="14" style="{pen}"/>'
+        f'<rect x="10" y="10" width="16" height="20" style="{pen}"/>'
+    )
+    found = dict(
+        panel=_PANEL,
+        source_background="#FFFFFF",
+        source_segments=drawing.segments(original, 80),
+        source_areas=drawing.painted(original, 80),
+        source_marks=drawing.display(original),
+    )
+    first = "M 10 30 L 26 30 L 26 10 L 10 10"
+    second = "M 38 30 L 54 30 L 54 44 L 38 44 L 38 30 z"
+    preview = (
+        '<svg xmlns="http://www.w3.org/2000/svg">'
+        f'<path d="{first} z" style="fill: none; {pen}"/>'
+        f'<path d="{second}" style="fill: none; {pen}"/></svg>'
+    )
+    assert len(found["source_segments"]) == 8
+    assert drawing.segments(preview, 80) == found["source_segments"]
+    assert not drawing.verify(found, preview, 80)
+    # Three open sides cannot stand in for the closed path.
+    sides = "M 10 30 L 26 30 M 26 30 L 26 10 M 26 10 L 10 10"
+    damaged = preview.replace(first + " z", sides)
+    assert drawing.verify(found, damaged, 80)[0] == dict(
+        code="strokes_missing", count=1, colors=["#283950"]
+    )
+    recoloured = preview.replace("#283950", "#283951", 1)
+    assert drawing.verify(found, recoloured, 80)[:2] == [
+        dict(code="strokes_missing", count=4, colors=["#283950"]),
+        dict(code="strokes_extra", count=4, colors=["#283951"]),
+    ]
+    for fill in ("", "fill: #FFFFFF; "):
+        assert not drawing.segments(preview.replace("fill: none; ", fill), 80)
+
+
 def test_zero_opacity_retains_the_mark_and_removes_its_ink():
     original = _source(
         '<circle cx="22" cy="18" r="3" style="stroke: #903220; fill: #34712A; '
