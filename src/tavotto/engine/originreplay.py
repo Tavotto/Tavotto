@@ -130,6 +130,7 @@ class ReadOptions(_Standalone):
     native_cartesian_scale: bool = True
     native_polar_scale: bool = True
     native_column_widths: bool = True
+    native_device_faces: bool = True
     native_title_share: bool = True
     native_row_positions: bool = True
     saved_column_pens: dict[str, tuple[bool, bool]] | None = None
@@ -607,6 +608,8 @@ def archive_options(embedded, displayed):
             "min_stroke" in mark for s in series for mark in s.get("marker_geometry", ())
         ),
         native_column_widths=any("bar_width_fraction" in s.get("style", {}) for s in series),
+        # Settled by rereading: see the retry in the save plan.
+        native_device_faces=True,
         # A waterfall title took its stored share of the layer width later.
         native_title_share=any(
             "offset_share" in a.get("xlabel_tick_clearance", {}) for a in displayed["axes"]

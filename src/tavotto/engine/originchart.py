@@ -6270,6 +6270,7 @@ def _read_layer(
                 unit,
                 use_square_label,
                 lambda key: use_bound_column(key, first, last, nullable=True),
+                device_faces=reader.native_device_faces,
             )
             if square:
                 spec, table = square

@@ -11,7 +11,7 @@ def has_worksheet_labels(header):
     return header[23] == 1 and header[130:134] == bytes.fromhex("01080300")
 
 
-def read(raw, begin, end, header, ids, unit, use_label, use_values):
+def read(raw, begin, end, header, ids, unit, use_label, use_values, *, device_faces=True):
     result = opju.plot_column_bindings(raw, begin, end, ids, 0x74, probe_role=32)
     if not result or 32 not in result.columns:
         return None
@@ -45,7 +45,8 @@ def read(raw, begin, end, header, ids, unit, use_label, use_values):
     # Windows Arial bold uses its ascent, descent and leading to position the caption.
     # Origin 2027 chooses the label face on a grid of two device units: 3, 4 and
     # 7 pt print at 26, 34 and 58 units, and the line box follows that face.
-    em = device_font_em(size, unit, 0.5)
+    # Panels imported before that grid was read rounded to single units.
+    em = device_font_em(size, unit, 0.5) if device_faces else math.floor(size / unit + 0.5)
     ascent, descent, _ = origintext.windows_font_metrics(em)
     height = ascent + descent
     cell = max(1, height + 2 * (height - em) - 2)
