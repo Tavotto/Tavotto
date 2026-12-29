@@ -81,12 +81,12 @@ def draft(script: Path, home: str = "") -> tuple[dict, dict]:
 
 def build(facts: dict, source: str) -> dict:
     cells, panel = facts["cells"], facts["cells"]["panel"]
-    if found := _unread(source):
+    entries = layers.read(facts)
+    if found := _unread(source, **layers.features(entries)):
         raise Refusal(found[0], what=found[1])
     box = cells.get("legend")
     # The cell edge and a legend's own box share a coordinate up to rounding.
     left = box["x0"] - 0.5 if box else float("inf")
-    entries = layers.read(facts)
     keys = legend.collect(entries)
     marks = landmarks(source, left, {color for samples in keys for _, color in samples})
     measured = layers.measure(entries, source, left, facts)

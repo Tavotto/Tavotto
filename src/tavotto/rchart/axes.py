@@ -2,22 +2,66 @@
 
 from __future__ import annotations
 
+import math
+
 from . import _need, theme
-from .svg import _inside
+from .svg import Primitive, _inside
 from .text import _find, _line_step, _plain
 
 _TITLE_OFFSETS = {"title_x": "xlabel_tick_clearance", "title_y": "left_ylabel_layout"}
+_SCALES = ("category", "linear", "date", "log", "reverse")
+
+
+def _fraction(value, limits, log, invert):
+    low, high = limits
+    if log:
+        low, high, value = map(math.log10, (low, high, value))
+    t = (value - low) / (high - low)
+    return 1 - t if invert else t
+
+
+def position(axes: dict, panel: dict, dim: str, value: float) -> float:
+    """Apply scales and direction just once, including on flipped panels."""
+    scale = axes[dim]
+    start, end = (panel["x0"], panel["x1"]) if dim == "x" else (panel["y1"], panel["y0"])
+    t = _fraction(value, scale["limits"], scale["kind"] == "log", scale.get("invert"))
+    return start + t * (end - start)
+
+
+def scaffold(facts):
+    """Layout strokes to account for separately from the data, once apiece."""
+    panel = facts["cells"]["panel"]
+    x0, x1, y0, y1 = (panel[k] for k in ("x0", "x1", "y0", "y1"))
+    for dim, scale in facts["axes"].items():
+        vertical = dim == "x"
+        if edge := facts["axis_line"][dim]:
+            ends = (x0, y1, x1, y1) if vertical else (x0, y1, x0, y0)
+            yield Primitive("line", ends, (edge["color"],))
+        for kind in ("minor", "major"):
+            grid = facts["grid"][f"{dim}_{kind}"]
+            for value in scale[kind]:
+                point = position(facts["axes"], panel, dim, value)
+                if grid and (kind == "major" or value not in scale["major"]):
+                    ends = (point, y1, point, y0) if vertical else (x0, point, x1, point)
+                    yield Primitive("line", ends, (grid["color"],))
+                if kind == "major" and (tick := facts["ticks"][dim]):
+                    size = tick["length"]
+                    ends = (
+                        (point, y1 + size, point, y1) if vertical else (x0 - size, point, x0, point)
+                    )
+                    yield Primitive("line", ends, (tick["color"],))
 
 
 def build(facts: dict, put) -> dict:
     panel = facts["cells"]["panel"]
     rect = [panel["x0"], panel["y0"], panel["x1"] - panel["x0"], panel["y1"] - panel["y0"]]
     scales = facts["axes"]
-    _need(scales["x"]["kind"] in ("category", "linear"), "r_x_not_categorical")
-    _need(scales["y"]["kind"] == "linear", "r_y_not_linear")
+    _need(scales["x"]["kind"] in _SCALES, "r_x_not_categorical")
+    _need(scales["y"]["kind"] in _SCALES, "r_y_not_linear")
     named = {
         dim: [{"value": v, "label": _plain(t)} for v, t in zip(scale["major"], scale["labels"])]
         for dim, scale in scales.items()
+        if scale["kind"] != "log"
     }
     axes = dict(
         id="panel",
@@ -25,10 +69,10 @@ def build(facts: dict, put) -> dict:
         kind="numeric",
         xlim=scales["x"]["limits"],
         ylim=scales["y"]["limits"],
-        xscale="linear",
-        yscale="linear",
-        invert_x=False,
-        invert_y=False,
+        xscale="log" if scales["x"]["kind"] == "log" else "linear",
+        yscale="log" if scales["y"]["kind"] == "log" else "linear",
+        invert_x=scales["x"].get("invert", False),
+        invert_y=scales["y"].get("invert", False),
         xlabel=_plain(scales["x"]["title"]),
         ylabel=_plain(scales["y"]["title"]),
         named_ticks=named,
@@ -82,8 +126,10 @@ def targets(facts: dict, marks: dict, titled: list, put) -> tuple[dict, list]:
     targets, steps = {}, []
     for dim, sign in (("x", 1), ("y", -1)):
         labels = scales[dim]["labels"]
+        if scales[dim].get("invert"):
+            labels = labels[::-1]
         cell = cells[f"axis_{dim}"]
-        if cell and scales[dim]["kind"] == "linear":
+        if cell and scales[dim]["kind"] != "category":
             # A label at the panel's edge reaches past it.
             reach = facts["text"][f"tick_{dim}"]["size"]
             cell = cell.copy()
@@ -128,12 +174,14 @@ def prepare(result: dict) -> None:
     below = first["y"] - panel["y1"]
     axes["tick_label_baseline"] = {"x": round(below, 3)}
     if first["angle"]:  # slanted names hang from R's anchor, beside their tick
-        low, high = axes["xlim"]
-        tick = (
-            (axes["named_ticks"]["x"][0]["value"] - low)
-            / (high - low)
-            * (panel["x1"] - panel["x0"])
+        major = next(
+            o["value"]
+            for o in result["overrides"]
+            if o["gid"] == "axes_0.xticks" and o["prop"] == "major_values"
         )
+        value = major[-1] if axes["invert_x"] else major[0]
+        t = _fraction(value, axes["xlim"], axes["xscale"] == "log", axes["invert_x"])
+        tick = t * (panel["x1"] - panel["x0"])
         axes["tick_label_baseline"].update(
             dx=round(first["x"] - panel["x0"] - tick, 3), align=first["align"]
         )
