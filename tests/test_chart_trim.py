@@ -1,6 +1,9 @@
 """``trim_to_limits``：先按坐标范围切几何、再按全线宽描边；清单里的数据不变。"""
 
 import io
+import subprocess
+import sys
+from pathlib import Path
 
 import matplotlib
 import pytest
@@ -94,3 +97,10 @@ def test_ink_on_the_limit_keeps_its_full_width():
     canvas.draw()
     ink = charttrim.np.asarray(canvas.buffer_rgba())[:, 75, 0]  # 线段中间一列
     assert (ink < 128).sum() == pytest.approx(10 * 100 / 72, abs=1)
+
+
+def test_path_geometry_loads_by_package_path_alone():
+    """应用进程按包内模块加载 pathgeom，引擎目录不在 ``sys.path`` 上：它不能平铺 import 兄弟模块。"""
+    source = str(Path(charttrim.__file__).parents[2])
+    code = f"import sys; sys.path.insert(0, {source!r}); import tavotto.engine.pathgeom"
+    subprocess.run([sys.executable, "-I", "-c", code], check=True, capture_output=True)
