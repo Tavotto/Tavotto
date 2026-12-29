@@ -1241,6 +1241,10 @@ def test_r_is_not_run_again_for_the_same_inputs(tmp_path, monkeypatch):
     runs = _runs(monkeypatch)
     with chartjob.reusing():
         first = chartdoc_r._facts(source)
+        if Path(first["inputs"]["rhome"], "etc", "Rprofile.site").exists():
+            # Debian and Ubuntu ship one: what it reads is unknown, so R runs every time
+            assert chartdoc_r._facts(source) == first and len(runs) == 2
+            return
         assert chartdoc_r._facts(source) == first and len(runs) == 1
         (tmp_path / "d.csv").write_text("cat,value\nA,1\nB,3\n", encoding="utf-8")
         assert chartdoc_r._facts(source)["bars"] != first["bars"] and len(runs) == 2
