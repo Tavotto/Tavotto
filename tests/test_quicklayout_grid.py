@@ -748,6 +748,68 @@ def test_reordered_figures_get_their_title_letters_rewritten(spawn, monkeypatch)
     assert _titles(result) == {"c": ["(a) run"], "a": ["(b) run"], "b": ["(c) run"]}
 
 
+def test_numbering_that_skipped_a_taken_letter_survives_repeated_layouts(spawn, monkeypatch):
+    """固定图占着 (b)：双子图排在最前只能从 (c) 起，a 空着。之后再排，单图标题里的序号照样认得，
+    不另加画布序号、一个字不改。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    double = """    fig, axes = plt.subplots(1, 2, sharey=True, figsize=(4.4, 2.2))
+    for ax, title in zip(axes, ("(d) left", "(e) right")):
+        ax.plot([0, 1], [0, 1])
+        ax.set_title(title)"""
+    renders = {
+        "m": spawn(_script(double), "m"),
+        "a": spawn(_script(LETTERED.format(letter="a")), "a"),
+        "c": spawn(_script(LETTERED.format(letter="c")), "c"),
+    }
+
+    def solver(payload):
+        got = _side_by_side(payload)
+        numbered = {p["ref"] for p in payload["panels"] if p["numbered"]}
+        got["candidates"][0]["ops"] = [
+            op
+            for op in got["candidates"][0]["ops"]
+            if not (op["op"] == "label.place" and op["ref"] in numbered)
+        ]
+        return got
+
+    state = {
+        k: ([], [i * 120.0, 0.0, *r([])["manifest"]["size_mm"]])
+        for i, (k, r) in enumerate(renders.items())
+    }
+    fixed = [{"box": [0.0, 300.0, 40.0, 30.0], "letters": [1]}]
+    seen = []
+    for _ in range(3):
+        panels = [
+            quicklayout.Panel(k, f"{k}.pdf", patches, list(box), renders[k], patches=list(patches))
+            for k, (patches, box) in state.items()
+        ]
+        job = grid.open_job("p")
+        try:
+            grid.list_candidates(
+                job, panels, fixed, page={"w": 260.0, "h": 120.0, "margin": 0.0}, target="auto",
+                gap_mm=3.0, profile=profiles.load(), solver=solver, taken={1},
+            )  # fmt: skip
+            result = grid.preview(job, "g1", renders, label_pt=8, solver=solver)["result"]
+        finally:
+            grid.close_job(job.id, "p")
+        print("DBG", job.titles, job.used, [(pre.key, pre.numbered, pre.had) for pre in job.prepared], result["labels"])
+        assert result["labels"] == []
+        state = {p["key"]: (p["patches"], p["box"]) for p in result["panels"]}
+        titles = {}
+        for key, (patches, _box) in state.items():
+            elements = renders[key](patches)["manifest"]["elements"]
+            titles[key] = sorted(
+                f["value"]
+                for e in elements
+                if e.get("role") == "title"
+                for f in e.get("editable") or []
+                if f.get("prop") == "text"
+            )
+        seen.append(titles)
+    assert seen[0] == {"m": ["(c) left", "(d) right"], "a": ["(e) run"], "c": ["(f) run"]}
+    assert seen[1] == seen[0] and seen[2] == seen[0]
+
+
 # ---------------------------------------------------------------------------
 # 整块图撞字：只让那一张多占地方，不丢整批
 # ---------------------------------------------------------------------------
@@ -776,7 +838,7 @@ def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypa
     try:
         grid.list_candidates(
             job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
-            gap_mm=3.0, profile=profiles.load(), solver=solver,
+            gap_mm=3.0, profile=profiles.load(), solver=solver, taken={1},
         )  # fmt: skip
         assert asked[0]["panels"][0]["plots"][0]["natural"][0] > 0
         got = grid.preview(job, "g1", renders, label_pt=8, solver=solver)
@@ -809,7 +871,7 @@ def test_a_real_clash_in_a_block_is_what_triggers_the_reask(spawn, monkeypatch):
     try:
         grid.list_candidates(
             job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
-            gap_mm=3.0, profile=profiles.load(), solver=solver,
+            gap_mm=3.0, profile=profiles.load(), solver=solver, taken={1},
         )  # fmt: skip
         assert grid.preview(job, "g1", renders, label_pt=8, solver=solver)["ok"]
         assert crowded[-1] >= 1
