@@ -163,12 +163,18 @@ def test_figure_level_things_make_the_figure_one_block(extra):
     assert only.entry["block"] is True and only.entry["aspect"] == 2.0
 
 
-def test_projected_axes_make_the_figure_one_block():
+def test_only_a_projected_composite_is_one_block():
     m = {
         "size_mm": [60.0, 60.0],
         "elements": [_axes("axes_0", [0.1, 0.1, 0.8, 0.8], layout_shape={"projected": True})],
     }
-    assert grid.measure(m)[0].entry["block"] is True
+    only = grid.measure(m)[0].entry  # 单个极坐标：按绘图区摆，圆保持圆
+    assert only["block"] is False and only["aspect"] == 1.0 and only["explicit"] is True
+    two = {"size_mm": [120.0, 60.0], "elements": [
+        _axes("axes_0", [0.05, 0.1, 0.4, 0.8], layout_shape={"projected": True}),
+        _axes("axes_1", [0.55, 0.1, 0.4, 0.8]),
+    ]}  # fmt: skip
+    assert grid.measure(two)[0].entry["block"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -247,9 +253,9 @@ def worker(spawn):
     return spawn(SCRIPT)
 
 
-def _side_by_side(payload):
+def _side_by_side(payload, side=30.0):
     """最小摆法：各图一行，绘图区同大，画板 = 绘图区 + 边距 + 序号带。"""
-    ops, x, side = [], 1.5, 30.0
+    ops, x = [], 1.5
     for panel in payload["panels"]:
         (plot,) = panel["plots"]
         if plot["block"]:  # 整块（含位图）：只给内容矩形，序号另给
@@ -278,7 +284,7 @@ def _side_by_side(payload):
         x += fw + 3.0
     candidate = {
         "id": "g1", "name_code": "one_row", "recommended": True, "renumber": False,
-        "page": {"w": x, "h": 60.0}, "columns": len(payload["panels"]), "rows": 1,
+        "page": {"w": x, "h": max(60.0, side + 40.0)}, "columns": len(payload["panels"]), "rows": 1,
         "blank": 0.0, "ops": ops, "order": [p["ref"] for p in payload["panels"]],
     }  # fmt: skip
     return {"candidates": [candidate], "ignored_options": [], "reason": None}
@@ -569,7 +575,7 @@ def test_a_special_figure_does_not_spoil_the_batch(spawn, monkeypatch, kind):
             gap_mm=3.0, profile=profiles.load(), solver=_side_by_side,
         )  # fmt: skip
         blocks = [pre.plots[0].entry["block"] for pre in job.prepared]
-        assert blocks == [True, False]
+        assert blocks == [kind != "polar", False]  # 单个极坐标按绘图区摆
         got = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)
         assert [p["key"] for p in got["result"]["panels"]] == ["a", "b"]
     finally:
@@ -779,6 +785,33 @@ def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypa
         grid.close_job(job.id, "p")
 
 
+def test_a_real_clash_in_a_block_is_what_triggers_the_reask(spawn, monkeypatch):
+    """不顶替验收：整块图缩到刻度字真撞在一起，重问时给它大一点就过。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    renders = {"a": spawn(_script(BROKEN), "broken"), "b": spawn(SCRIPT, "line")}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+    crowded = []
+
+    def solver(payload):
+        level = payload["panels"][0]["plots"][0].get("crowded", 0)
+        crowded.append(level)
+        return _side_by_side(payload, side=45.0 if level else 9.0)
+
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=solver,
+        )  # fmt: skip
+        assert grid.preview(job, "g1", renders, label_pt=8, solver=solver)["ok"]
+        assert crowded[-1] >= 1
+    finally:
+        grid.close_job(job.id, "p")
+
+
 # ---------------------------------------------------------------------------
 # 重问不许换版面、同一排法只给一次、空格只在末行行尾
 # ---------------------------------------------------------------------------
@@ -851,3 +884,146 @@ def test_blank_cells_only_trail_the_last_row(rows, stray):
     payload = {"panels": [{"plots": [{}]}]}
     assert grid._stray_gap({"layout": layout}, payload) is stray
     assert grid._stray_gap({"layout": layout}, {"panels": [{"plots": [{}, {}]}]}) is False
+
+
+def test_rigid_figures_move_as_a_whole_and_keep_their_patches(monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    turned = [{"gid": "axes_0", "prop": "xlabel", "value": "t"}]
+    rasters = [
+        {"key": "l", "id": "l.png", "box": [0.0, 0.0, 60.0, 40.0]},
+        {"key": "r", "id": "r.pdf", "box": [90.0, 0.0, 30.0, 45.0], "patches": turned,
+         "layout_aspects": ["axes_0"]},
+    ]  # fmt: skip
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, [], [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), rasters=rasters, solver=_side_by_side,
+        )  # fmt: skip
+        result = grid.preview(job, "g1", {}, label_pt=8, solver=_side_by_side)["result"]
+        right = result["panels"][1]
+        assert right["patches"] == turned and right["layout_aspects"] == ["axes_0"]
+        assert right["box"][2] / right["box"][3] == pytest.approx(30 / 45, rel=1e-3)
+        assert len(result["labels"]) == 2
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def test_only_the_listed_recommendation_is_marked_and_bigger_plots_are_not_duplicates():
+    job = grid.open_job("p")
+    layout = {"order": ["a"], "columns": 1, "side": False, "rows": [[["a", "p", 0, 1]]]}
+    one = [{"key": "a", "box": [0, 0, 60, 40]}]
+    try:
+        grid._once(job, "g1", {"layout": layout}, one)
+        grid._once(job, "g2", {"layout": layout}, [{"key": "a", "box": [0, 0, 80, 52]}])
+        with pytest.raises(quicklayout.QuickLayoutError):
+            grid._once(job, "g3", {"layout": layout}, [{"key": "a", "box": [0, 0, 61, 40.5]}])
+    finally:
+        grid.close_job(job.id, "p")
+
+
+# ---------------------------------------------------------------------------
+# 成品：字在自己的格子里，序号与标题同行时按图元判
+# ---------------------------------------------------------------------------
+LONG_NUMBERS = """    fig, ax = plt.subplots(figsize=(7.0, 5.0))
+    ax.plot([0, 1, 2], [0.0, 0.55, 1.0], label="y")
+    ax.set_ylabel("Normalised response"); ax.set_xlabel("Time (s)")
+    ax.set_title("Response"); ax.legend()"""
+
+
+def test_every_figure_keeps_its_ink_inside_its_own_box(spawn, monkeypatch):
+    """大图缩小后刻度字变宽变多：按最终尺寸量过再重问，成品里没有伸出自己画板的字。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    renders = {"a": spawn(_script(LONG_NUMBERS), "big"), "b": spawn(SCRIPT, "line")}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 190.0, 0.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=_side_by_side,
+        )  # fmt: skip
+        got = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)
+        boxes = []
+        for placed in got["result"]["panels"]:
+            manifest = renders[placed["key"]](placed["patches"])["manifest"]
+            w, h = manifest["size_mm"]
+            assert [w, h] == pytest.approx(placed["box"][2:], abs=0.05)
+            for e in manifest["elements"]:
+                if e.get("role") in grid.TEXT_ROLES:
+                    x, y, ew, eh = e["bbox"]
+                    assert -1e-3 <= x and x + ew <= 1 + 1e-3, (placed["key"], e["gid"])
+                    assert -1e-3 <= y and y + eh <= 1 + 1e-3, (placed["key"], e["gid"])
+            boxes.append(placed["box"])
+        first, second = sorted(boxes)
+        assert first[0] + first[2] <= second[0]
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def _panel_with(title, key="a", at=0.0):
+    elements = [
+        {"gid": "figure", "role": "figure", "bbox": [0, 0, 1, 1], "ink_bbox": [0.05, 0.03, 0.9, 0.9]},
+        {"gid": "axes_0.title", "role": "title", "bbox": title},
+        {"gid": "axes_0", "role": "axes", "bbox": [0.2, 0.2, 0.7, 0.6]},
+    ]  # fmt: skip
+    p = quicklayout.Panel(key, f"{key}.pdf", [], [at, 0.0, 60.0, 40.0], None)
+    p.manifest, p.size_mm = {"size_mm": [60.0, 40.0], "elements": elements}, [60.0, 40.0]
+    return p
+
+
+def test_a_label_on_the_title_row_is_judged_element_by_element():
+    page = {"w": 200.0, "h": 60.0}
+    mark = [{"key": "a", "x": 3.0, "y": 1.5}]
+    short, long = [0.4, 0.04, 0.3, 0.1], [0.05, 0.04, 0.8, 0.1]
+
+    def metrics(title):
+        p = _panel_with(title)
+        return {b["metric"] for b in grid.verify([p], {"a": {}}, mark, 8, page)}
+
+    assert "label_overlap" not in metrics(short)  # 在墨迹外框里、但没压到任何字
+    assert "label_overlap" in metrics(long)
+    for title, key in ((short, "label_inline"), (long, "label_blocked")):
+        p = _panel_with(title)
+        got = grid._title_row(p.manifest["elements"], {"axes_0"}, 3.0, (60.0, 40.0), 8)
+        assert got == {key: True}
+
+
+def test_text_of_neighbouring_figures_keeps_two_millimetres():
+    title = [0.0, 0.04, 1.0, 0.1]
+    page = {"w": 200.0, "h": 60.0}
+
+    def metrics(gap, gap_mm=3.0):
+        pair = [_panel_with(title, "a"), _panel_with(title, "b", 60.0 + gap)]
+        return {
+            b["metric"] for b in grid.verify(pair, {"a": {}, "b": {}}, [], 8, page, gap_mm=gap_mm)
+        }
+
+    assert "crowding" in metrics(1.0)
+    assert "crowding" not in metrics(2.5)
+    assert "crowding" not in metrics(1.0, gap_mm=1.0)
+
+
+@pytest.mark.parametrize(
+    "labels,wide",
+    [(("a", "b", "c", "d"), False), (("a very long series name " * 3,), True)],
+)
+def test_outside_legends_go_above_the_plot(spawn, labels, wide):
+    body = f"""    fig, ax = plt.subplots(figsize=(4.2, 2.6), layout="constrained")
+    for i, name in enumerate({list(labels)!r}):
+        ax.plot([0, 1], [i, i + 1], label=name)
+    ax.legend(loc="center left", bbox_to_anchor=(1.02, 0.5))"""
+    render = spawn(_script(body))
+    got = render([])
+    p = quicklayout.Panel("a", "a.pdf", [], [0, 0, *got["manifest"]["size_mm"]], render)
+    p.manifest, p.size_mm, p.svg_path = got["manifest"], got["manifest"]["size_mm"], got["svg_path"]
+    grid._legends_above(p)
+    by_gid = {e["gid"]: e["bbox"] for e in p.manifest["elements"]}
+    legend, plot = by_gid["axes_0.legend"], by_gid["axes_0"]
+    assert legend[1] + legend[3] <= plot[1] + 0.01
+    (fact,) = grid.measure(p.manifest)
+    assert "outside" not in fact.entry and ("above" in fact.entry) is wide
+    if not wide:
+        assert legend[2] <= plot[2] + 0.01
