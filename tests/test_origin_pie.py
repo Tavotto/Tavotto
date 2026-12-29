@@ -887,13 +887,14 @@ def test_dial_viewports_and_radial_scale_follow_their_native_layers(project):
     c, _ = project
     raw = (FIXTURES / "Speedometer.opju").read_bytes()
     url = "/api/assets/import?name=Gauge.opju"
-    # Windows Viewer Copy Page. Moving the readout's host only moves the readout.
-    # Scaling or moving the pointer layer then only changes the projected needle.
+    # Windows Viewer Copy Page 的基准坐标。指针层按父层百分比放置：Origin 里
+    # 挪读数所在的父层，指针层跟着走（Origin 2027 实测），此后它停在新位置上。
     host = [1229 / 8214, (5144 - 5751) / 5144, 6161 / 8214, 4306 / 5144]
     frame = [1126 / 8214, (5144 - 6779) / 5144, 6162 / 8214, 6162 / 5144]
+    moved_x, moved_y = 200, -200  # 父层这一步在页面上的平移
     for gid, prop, value, native_tip in (
-        ("axes_0", "position", host, (4831, 1571)),
-        ("axes_1", "ylim", [0, 60], (4710, 1942)),
+        ("axes_0", "position", host, (4831 + moved_x, 1571 + moved_y)),
+        ("axes_1", "ylim", [0, 60], (4710 + moved_x, 1942 + moved_y)),
         ("axes_1", "position", frame, (4810, 1842)),
     ):
         current = c.post(url, data=raw)
