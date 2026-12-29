@@ -65,7 +65,9 @@ from . import (
     declaredinputs,
     envlease,
     execspec,
+    inputremap,
     launcher,
+    missingdata,
     nativeggplot,
     nativerelay,
     nativesession,
@@ -76,6 +78,7 @@ from . import (
     runcodes,
     runenv,
     runtime,
+    sourcelang,
 )
 from .runcodes import RunError
 
@@ -796,7 +799,7 @@ def start(
         relay = nativerelay.NativeRelay()
         if launch.ggplot_target is not None:
             argv = launch.ggplot_target.command(
-                spec, host=relay.host, port=relay.child_port, out_dir=out_dir
+                run_spec, host=relay.host, port=relay.child_port, out_dir=out_dir
             )
         else:
             argv = execspec.bridge_argv(
@@ -904,17 +907,25 @@ def start(
 def _enter_replica(session, launch: OwnedLaunch) -> execspec.ExecutionSpec:
     """给这次运行备一份项目副本，回它的执行版；不用副本时原样回去（ADR 0255 第三期之二）。
 
-    `session.spec` 仍是原项目。R 会话有自己的启动器，暂不用副本。"""
+    `session.spec` 仍是原项目。Python 以外的语言只在有用户指认过的数据要放进去时才用副本（ADR 0259）：
+    脚本会不会走到项目外面，现在只对 Python 看得准。"""
     spec = launch.spec
-    if launch.ggplot_target is not None or not projectreplica.wanted():
+    if not projectreplica.wanted():
         return spec
-    if spec.target_kind == execspec.TARGET_SCRIPT and outsidereach.rules_out_copy(
+    language = sourcelang.by_suffix(spec.target)
+    provided = ()
+    if language in sourcelang.FOREIGN:
+        provided = _provided_inputs(spec, language)
+        if not provided:
+            return spec
+    elif spec.target_kind == execspec.TARGET_SCRIPT and outsidereach.rules_out_copy(
         spec.project_root, spec.target
     ):
         pool.LOG.info("本次运行不用项目副本: %s", "outside")
         return spec
     try:
         session.replica = projectreplica.create(spec.project_root, recover=replicaputback.recover)
+        session.provided_inputs = missingdata.put(session.replica, provided)
         session.replica.expect_child()
         replicaputback.start(session.replica, relative_lands=True, native=True)
     except projectreplica.ReplicaUnavailable as exc:
@@ -923,8 +934,27 @@ def _enter_replica(session, launch: OwnedLaunch) -> execspec.ExecutionSpec:
     except OSError:
         pool.discard_replica(session)
         session.replica = None
+        session.provided_inputs = ()
         return spec
     return session.replica.execution_spec(spec)
+
+
+def _provided_inputs(spec, language: str) -> tuple[missingdata.Provided, ...]:
+    """用户指认过、这个脚本又用得上的数据；看不成就当没有，脚本照常在原处跑。"""
+    root = spec.project_root
+    try:
+        source = Path(root, spec.target).read_text(encoding="utf-8", errors="replace")
+        return missingdata.needed(
+            root,
+            spec.cwd,
+            source,
+            language,
+            inputremap.rules_for(root),
+            inputremap.misses(root, spec.target),
+        )
+    except (OSError, ValueError) as exc:
+        pool.LOG.warning("没有准备指认过的数据: %s", type(exc).__name__)
+        return ()
 
 
 def _exit_callback(session, registry, launch_id: str, ticket):

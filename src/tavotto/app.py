@@ -8630,6 +8630,7 @@ def _verify_r_source_render(
         vectors=archive is not None,
         check_cancelled=check_cancelled,
         include_data_fingerprint=include_data_fingerprint,
+        provided=worker.provided_inputs,
     )
     if check_cancelled is not None:
         check_cancelled()
@@ -8661,6 +8662,7 @@ def _verified_windows_r_source(
         fonts=reference["fonts"],
         check_cancelled=check_cancelled,
         include_data_fingerprint=include_data_fingerprint,
+        provided=worker.provided_inputs,
     )
     if check_cancelled is not None:
         check_cancelled()

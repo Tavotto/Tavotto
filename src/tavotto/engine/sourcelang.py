@@ -30,9 +30,15 @@ SUFFIXES = {PYTHON: (".py",), R: (".r",), MATLAB: (".m",)}
 LINE_COMMENT = {PYTHON: "#", R: "#", MATLAB: "%"}
 
 
+def by_suffix(name: str) -> str | None:
+    """已经选定要运行的脚本是哪种语言。要排除同后缀的别种文件用 `detect`。"""
+    low = name.lower()
+    return next((lang for lang, ends in SUFFIXES.items() if low.endswith(ends)), None)
+
+
 def is_source(name: str) -> bool:
     """按后缀看是不是脚本源码。副本放回时用：已有的源码正由用户编辑，不拿副本里的去改它。"""
-    return name.lower().endswith(tuple(s for group in SUFFIXES.values() for s in group))
+    return by_suffix(name) is not None
 
 
 #: 内容体积上限：更大的“脚本”基本不是人写的绘图脚本，也撑不住一次提示词

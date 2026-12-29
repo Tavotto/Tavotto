@@ -19,6 +19,7 @@ import { useAiFixStore } from '@/store/aiFixStore'
 import { aiFixFlow } from './AiFixFlow'
 import { R_ENV_FAILURES, type RFailure, RFixBody } from './RFix'
 import { usePrepSurface } from '@/hooks/usePrepSurface'
+import { useEnvStore } from '@/store/envStore'
 import { useProjectPreparationStore } from '@/store/projectPreparationStore'
 import { Button } from './ui/Button'
 import { CardClose } from './ui/CardClose'
@@ -178,8 +179,9 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
   const rFixUi = rFixEntry ? aiFixFlow(rFixKey(session.session_id), rFixEntry) : null
   const rFix = rFixUi ? rFixEntry : undefined
   // R 环境类失败要给「让 AI 修复」，修复进行中要摆修复流程：都不收成一行
+  const dataOffer = terminal && hasLaunch ? session.missing_input : undefined
   const collapsed =
-    terminal && TONE[session.state] === 'done' && !error && conflicts.length === 0 && !missing.length && !rFailure && !rFix
+    terminal && TONE[session.state] === 'done' && !error && conflicts.length === 0 && !missing.length && !rFailure && !rFix && !dataOffer
   const closeRFix = () => {
     const fixes = useAiFixStore.getState()
     if (rFixEntry?.phase === 'running' || rFixEntry?.phase === 'waiting') void fixes.cancel(rFixKey(session.session_id))
@@ -233,6 +235,19 @@ function SessionCard({ session }: { session: NativeSessionInfo }) {
             <div className="flex items-center gap-3">
               <p className="min-w-0 flex-1 text-xs leading-relaxed text-ink-3">{stateLine(session)}</p>
               <RFixButton session={session} failure={rFailure} />
+            </div>
+          ) : dataOffer ? (
+            <div className="flex items-center gap-3">
+              <p className="min-w-0 flex-1 text-xs leading-relaxed text-ink-3">{stateLine(session)}</p>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="-my-1 shrink-0 whitespace-nowrap"
+                data-native-missing-input
+                onClick={() => useEnvStore.getState().requestMissingInput(dataOffer)}
+              >
+                {translate('engine.missingInputOpen', { ns: 'errors' })}
+              </Button>
             </div>
           ) : error && !collapsed && stateLine(session) === ns('state.failed') ? null : ( // 下面有具体原因时不再重复一句通用的「会话失败」
             <p className={cn('text-xs text-ink-3', collapsed ? 'shrink-0 truncate' : 'leading-relaxed')}>

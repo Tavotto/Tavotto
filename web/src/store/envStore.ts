@@ -142,6 +142,8 @@ interface EnvState {
   noteInputRemapGeneration: (generation: number) => void
   /** 这个窗口已按哪一代作废过（换项目清空；null = 还没见过） */
   inputRemapSeen: number | null
+  /** 最近一次**新增**数据位置的代次：R 会话据此把找不到数据的那次再跑一遍（`nativeSessionStore` 订阅） */
+  inputRemapAdded: number | null
   /** 设置里删一条改指规则；回 null 或一句失败原文 */
   forgetInputRemap: (rule: InputRemapRule) => Promise<string | null>
   /**
@@ -466,7 +468,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
   missingInput: null,
   inputRemapGeneration: 0,
   probeResultsGeneration: 0,
-  inputRemapSeen: null,
+  inputRemapSeen: null, inputRemapAdded: null,
   rewritePreview: null,
   rewriteSkipped: [],
   rewriteError: null,
@@ -637,7 +639,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     // 事件已按 pj 过滤到本项目（`handleServerEvent`）；换项目期间由 `restaleProjectRenders` 自己按代际丢弃
     const seen = get().inputRemapSeen
     if (seen !== null && generation <= seen) return
-    set({ inputRemapSeen: generation })
+    set({ inputRemapSeen: generation, ...(reason === 'added' ? { inputRemapAdded: generation } : {}) })
     const epoch = projectEpoch
     // 删掉：只作废，回到「找不到就报错」；其余（新增 / 换了一处 / 补拉到的不知道是哪种）：因「找不到数据」
     // 失败的脚本也重跑——没有规则救它就再失败一次，不会多错
@@ -932,7 +934,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
     if (env)
       set({
         env: { ...env, project: { open: false } },
-        inputRemapSeen: null,
+        inputRemapSeen: null, inputRemapAdded: null,
         workdirConfirmation: null,
         dependencyPreparation: null,
         originConfirmation: null,
@@ -946,7 +948,7 @@ export const useEnvStore = create<EnvState>((set, get) => ({
       })
     else
       set({
-        inputRemapSeen: null,
+        inputRemapSeen: null, inputRemapAdded: null,
         workdirConfirmation: null,
         dependencyPreparation: null,
         originConfirmation: null,

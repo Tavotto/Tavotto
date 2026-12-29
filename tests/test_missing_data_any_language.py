@@ -10,6 +10,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+from pathlib import Path
 
 import pytest
 
@@ -83,6 +84,20 @@ def places(tmp_path, monkeypatch):
     return project, replica, replica.root / "plots", kept
 
 
+def stage(replica, work, source, language, rules, misses=()):
+    """回放好的那几处，从运行目录算起。`misses` 是在运行目录里缺过的。"""
+    folder = work.relative_to(replica.root)
+    wanted = missingdata.needed(
+        replica.project,
+        replica.project / folder,
+        source,
+        language,
+        rules,
+        [(str(folder), name) for name in misses],
+    )
+    return [Path(p.rel).relative_to(folder).as_posix() for p in missingdata.put(replica, wanted)]
+
+
 def rule(requested, to):
     return [{"kind": "file", "from": requested, "to": str(to)}]
 
@@ -114,7 +129,7 @@ def test_real_run_recovers_and_leaves_the_project_alone(language, places):
     assert found is not None
     rules = [inputremap.derive(found.requested, str(kept), chosen_is_dir=False)]
     script.unlink()
-    placed = missingdata.stage(replica, work, case.source, language, rules, [found.requested])
+    placed = stage(replica, work, case.source, language, rules, [found.requested])
     assert placed == [found.requested]
     rp.start(replica, relative_lands=True, native=True)
 
@@ -189,7 +204,7 @@ def test_never_writes_outside_the_copy_or_over_a_file(places, requested):
     _, replica, work, kept = places
     before = sorted(p for p in replica.home.parent.parent.rglob("*") if p.is_file())
     source = f'read.csv("{requested}")'
-    assert missingdata.stage(replica, work, source, "r", rule(requested, kept)) == []
+    assert stage(replica, work, source, "r", rule(requested, kept)) == []
     assert sorted(p for p in replica.home.parent.parent.rglob("*") if p.is_file()) == before
     assert (work / "here.csv").read_text(encoding="utf-8") == "x\n1\n"
 
@@ -202,14 +217,14 @@ def test_a_folder_rule_serves_every_file_the_script_names(places):
     source = (
         'read.csv("data/input.csv"); read.csv("data/b.csv"); write.csv(d, "data/unrelated.csv")'
     )
-    assert missingdata.stage(replica, work, source, "r", rules) == ["data/input.csv", "data/b.csv"]
+    assert stage(replica, work, source, "r", rules) == ["data/input.csv", "data/b.csv"]
     assert not (work / "data" / "unrelated.csv").exists()
 
 
 def _provide(places):
     _, replica, work, kept = places
     source = 'read.csv("data/input.csv")'
-    assert missingdata.stage(replica, work, source, "r", rule("data/input.csv", kept))
+    assert stage(replica, work, source, "r", rule("data/input.csv", kept))
     rp.start(replica, relative_lands=True, native=True)
     return work / "data" / "input.csv"
 
@@ -286,7 +301,7 @@ def test_a_link_as_the_chosen_file_is_copied_not_linked(places, tmp_path):
     link = tmp_path / "link.csv"
     link.symlink_to(kept)
     kept.chmod(0o444)
-    assert missingdata.stage(replica, work, 'read.csv("d/i.csv")', "r", rule("d/i.csv", link))
+    assert stage(replica, work, 'read.csv("d/i.csv")', "r", rule("d/i.csv", link))
     placed = work / "d" / "i.csv"
     assert not placed.is_symlink()
     placed.write_text("changed", encoding="utf-8")
@@ -301,5 +316,36 @@ def test_does_not_follow_a_link_out_of_the_copy(places, tmp_path):
     (tmp_path / "outside").mkdir()
     (work / "data").symlink_to(tmp_path / "outside", target_is_directory=True)
     source = 'read.csv("data/input.csv")'
-    assert missingdata.stage(replica, work, source, "r", rule("data/input.csv", kept)) == []
+    assert stage(replica, work, source, "r", rule("data/input.csv", kept)) == []
     assert not list((tmp_path / "outside").iterdir())
+
+
+def test_a_script_that_reaches_above_the_project_runs_in_place(places):
+    _, replica, work, kept = places
+    source = 'read.csv("data/input.csv"); read.csv("../../shared/ref.csv")'
+    assert stage(replica, work, source, "r", rule("data/input.csv", kept)) == []
+
+
+def test_numbered_files_come_together_and_nothing_else_does(places):
+    _, replica, work, kept = places
+    for name in ("s_1.csv", "s_2.csv", "other.csv", "s_1.txt"):
+        (kept.parent / name).write_text(name, encoding="utf-8")
+    source = 'for (i in 1:2) read.csv(paste0("raw/s_", i, ".csv"))'
+    rules = [{"kind": "prefix", "from": "raw", "to": str(kept.parent)}]
+    assert stage(replica, work, source, "r", rules) == []
+    assert stage(replica, work, source, "r", rules, ["raw/s_1.csv"]) == [
+        "raw/s_1.csv",
+        "raw/s_2.csv",
+    ]
+
+
+def test_the_replay_refuses_data_that_changed_after_the_run(places, tmp_path):
+    project, _, _, kept = places
+    source, rules = 'read.csv("d.csv")', rule("d.csv", kept)
+    provided = missingdata.needed(project, project, source, "r", rules)
+    (tmp_path / "replay").mkdir()
+    assert missingdata.put_for_replay(tmp_path / "replay", provided)
+    assert (tmp_path / "replay" / "d.csv").read_bytes() == kept.read_bytes()
+    kept.write_text("x,y\n9,9\n", encoding="utf-8")
+    (tmp_path / "again").mkdir()
+    assert not missingdata.put_for_replay(tmp_path / "again", provided)

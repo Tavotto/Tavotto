@@ -4,7 +4,7 @@
 
 * **认**（`find`）：报错里引号括着的路径，磁盘上没有，脚本源码里又写着它（整串，或拼接出它的几段）——三样都对上才算。
   报错的语种、读取函数是哪个都不参与判断。对不上、或看着是要写出的文件，回 None，调用方照旧显示原报错。
-* **放**（`stage`）：开跑之前，按改指表（ADR 0106）把脚本要的、项目里没有的文件复制到副本里它要找的位置。
+* **放**（`needed` 定清单，`put` 放进副本）：开跑之前，按改指表（ADR 0106）把脚本要的、项目里没有的文件复制到副本里它要找的位置。
   脚本用什么方式读、先不先检查存在，看到的都是一份真实文件。不改脚本、不往用户的项目里写、不覆盖已有的文件。
 
 纯标准库（Flask 父进程的 import 链）。
@@ -12,18 +12,21 @@
 
 from __future__ import annotations
 
+import itertools
 import os
 import re
+import stat
 from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import figcapture, projectreplica, sourcelang
+from . import figcapture, inputremap, longpath, projectreplica, sourcelang
 
 #: 报错只看这么长；路径总在开头几行
 MAX_REPORT = 20_000
-#: 一次运行至多放这么多份
-MAX_STAGED = 64
+#: 一次运行至多放这么多份；找同一写法的文件时至多看这么多个
+MAX_PROVIDED = 500
+MAX_LISTED = 5000
 #: 成对的引号：各语言与各语种的报错用的不一样
 _QUOTED = re.compile(r"'([^'\n]+)'|\"([^\"\n]+)\"|‘([^’\n]+)’|“([^”\n]+)”|`([^`\n]+)`|«([^»\n]+)»")
 _LITERAL = re.compile(r"\"((?:\\.|[^\"\\\n])*)\"|'((?:\\.|[^'\\\n])*)'")
@@ -185,31 +188,148 @@ def find(source: str, report: str, cwd: str | os.PathLike, language: str) -> Mis
     return None
 
 
-def stage(
-    replica: projectreplica.Replica,
+@dataclass(frozen=True)
+class Provided:
+    """一份要放进运行目录的数据。日常运行和写回重放各有自己的副本，按同一份清单各放一次。"""
+
+    #: 从项目根算起
+    rel: str
+    source: str
+    #: 定下来那一刻它的 `(大小, 修改时间, 编号)`
+    seen: tuple[int, int, int]
+
+    def unchanged(self) -> bool:
+        return _seen(self.source) == self.seen
+
+
+def _seen(path: str) -> tuple[int, int, int] | None:
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    return (st.st_size, st.st_mtime_ns, st.st_ino) if stat.S_ISREG(st.st_mode) else None
+
+
+def _siblings(name: str, target: str, texts: list[_Text]) -> Iterable[str]:
+    """文件名是拼出来的（`paste0("s_", i, ".csv")`）：同一个文件夹里合这个写法的一起放，不必缺一个跑一次。"""
+    parts = _parts(name)
+    if any(_parts(t.value) and _parts(t.value)[-1] == parts[-1] for t in texts):
+        return
+    folder, ext = os.path.dirname(target), os.path.splitext(name)[1]
+    try:
+        with os.scandir(folder) as entries:
+            names = sorted(e.name for e in itertools.islice(entries, MAX_LISTED))
+    except OSError:
+        return
+    for other in names:
+        sibling = "/".join([*parts[:-1], other])
+        if ext and other.endswith(ext) and _backed(sibling, texts):
+            yield sibling
+
+
+def needed(
+    project: str | os.PathLike,
     cwd: str | os.PathLike,
     source: str,
     language: str,
     rules: list[dict],
-    known: Iterable[str] = (),
-) -> list[str]:
-    """开跑之前把接得上的数据都放进副本，回放好的那几串。`cwd` 是副本里的运行目录。
+    misses: Iterable[tuple[str, str]] = (),
+) -> tuple[Provided, ...]:
+    """开跑之前：脚本要的、项目里没有的、改指表又接得上的，都是哪些。
 
-    `known` 是以前失败时认出来的：路径是拼出来的脚本，源码里没有整串可查。放不了的不出声，脚本照常自己报错。"""
+    `misses` 是以前失败时认出来的 `(当时的目录, 那一串)`：路径是拼出来的、或脚本自己换过目录的，源码里查不到。
+    脚本会走到项目上一级去的不给：那里的文件不在副本里，换了地方跑反而读不到。"""
     if not rules:
-        return []
-    texts = [t.value for t in _texts(source, language) if not t.written]
-    top, base = os.path.realpath(replica.root), os.path.realpath(cwd)
-    placed: list[str] = []
-    for name in dict.fromkeys([*known, *texts]):
-        if len(placed) >= MAX_STAGED:
+        return ()
+    texts, misses = _texts(source, language), list(misses)
+    top = os.path.realpath(project)
+    home = os.path.relpath(os.path.realpath(cwd), top)
+    texts_here = [t for t in texts if _relative(t.value)]
+    if any(_escapes(home, t.value) for t in texts_here):
+        return ()
+    found: dict[str, Provided] = {}
+    queue = list(dict.fromkeys([*misses, *((home, t.value) for t in texts_here if not t.written)]))
+    for folder, name in queue:  # 边走边添同一写法的
+        if len(found) >= MAX_PROVIDED:
             break
-        if not _relative(name):
+        if not _relative(name) or _escapes(folder, name):
             continue
+        rel = os.path.normpath(os.path.join(folder, *_parts(name)))
         target = figcapture.remap_target(rules, name)
-        if target is None or not os.path.isfile(target):
+        if rel in found or target is None or not _absent(os.path.join(top, rel)):
             continue
-        rel = os.path.relpath(Path(base, *_parts(name)), top)
-        if replica.provide(target, rel) is not None:
-            placed.append(name)
-    return placed
+        source_file = os.path.realpath(target)
+        seen = _seen(source_file)
+        if seen is None:
+            continue
+        found[rel] = Provided(rel, source_file, seen)
+        if (folder, name) in misses:
+            queue.extend((folder, s) for s in _siblings(name, target, texts))
+    return tuple(found.values())
+
+
+def _escapes(folder: str, name: str) -> bool:
+    rel = os.path.normpath(os.path.join(folder, *_parts(name)))
+    return os.path.isabs(rel) or rel.split(os.sep)[0] == os.pardir
+
+
+def put(replica: projectreplica.Replica, provided: Iterable[Provided]) -> tuple[Provided, ...]:
+    """放进这次运行的副本，回真放成了的。放不了的不出声：脚本照常自己报错。"""
+    return tuple(p for p in provided if replica.provide(p.source, p.rel) is not None)
+
+
+def put_for_replay(workspace: str | os.PathLike, provided: Iterable[Provided]) -> bool:
+    """写回重放的独立工作区里照样放一份。数据和运行时用的不是同一份了（或放不了）就回 False：不能拿别的数据去验。"""
+    top = os.path.realpath(workspace)
+    for item in provided:
+        target = os.path.join(top, item.rel)
+        folder = os.path.realpath(os.path.dirname(target))
+        if not item.unchanged() or os.path.commonpath([top, folder]) != top:
+            return False
+        try:
+            os.makedirs(longpath.long(folder), exist_ok=True)
+            if os.path.lexists(longpath.long(target)):
+                return False
+            projectreplica.copy_users_file(longpath.long(item.source), longpath.long(target))
+            os.chmod(longpath.long(target), 0o600)
+        except OSError:
+            return False
+        if not item.unchanged():
+            return False
+    return True
+
+
+def offer(
+    project: str, script: str, report: str, cwd: str, provided: tuple[Provided, ...]
+) -> dict | None:
+    """这次失败该不该请用户指认数据：弹窗载荷（形状同 `inputremap.payload_for`），不该就回 None。
+
+    `linked` 为真 = 已有的规则接得上，只是这一处开跑前还不知道：界面不必再问，直接重跑一次。
+    接得上、也早就知道、还是没读到的，不再问也不再跑：照旧显示原报错。"""
+    language = sourcelang.by_suffix(script)
+    if language is None:
+        return None
+    source = Path(project, script).read_text(encoding="utf-8", errors="replace")
+    missing = find(source, report, cwd, language)
+    if missing is None or not _relative(missing.requested):
+        return None
+    folder = os.path.relpath(os.path.realpath(cwd), os.path.realpath(project))
+    if _escapes(folder, missing.requested):
+        return None
+    if os.path.normpath(os.path.join(folder, *_parts(missing.requested))) in {
+        p.rel for p in provided
+    }:
+        return None  # 放进去了，读到了，但内容不对：不是找不到
+    target = figcapture.remap_target(inputremap.rules_for(project), missing.requested)
+    linked = target is not None and os.path.isfile(target)
+    fresh = inputremap.note_miss(project, script, folder, missing.requested)
+    if linked and not fresh:
+        return None
+    return {
+        "script": script,
+        **missing.payload(),
+        "via": inputremap.VIA_OPEN,
+        "probe_kind": inputremap.PROBE_FILE,
+        "others": [],
+        "linked": linked,
+    }

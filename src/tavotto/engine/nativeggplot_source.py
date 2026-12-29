@@ -24,6 +24,7 @@ from . import (
     config,
     execspec,
     executionfact,
+    missingdata,
     nativeggplot,
     nativeggplot_runtime,
     projectenv,
@@ -2396,6 +2397,7 @@ def replay(
     fonts: list[str] | None = None,
     check_cancelled: Callable[[], None] | None = None,
     include_data_fingerprint: bool = False,
+    provided: tuple[missingdata.Provided, ...] = (),
 ) -> ReplayedRSource:
     """Run the candidate in a protected copy using the recorded native interpreter."""
     if target.object_name == nativeggplot.LAST_PLOT:
@@ -2409,6 +2411,7 @@ def replay(
         vectors=vectors,
         fonts=fonts,
         include_data_fingerprint=include_data_fingerprint,
+        provided=provided,
     )
     share = _uses_shared_runtime()
     original = None
@@ -2444,6 +2447,7 @@ def _replay(
     vectors: bool,
     fonts: list[str] | None,
     include_data_fingerprint: bool,
+    provided: tuple[missingdata.Provided, ...],
     original_for_retry: bytes | None = None,
     share: bool = False,
 ) -> ReplayedRSource:
@@ -2485,6 +2489,11 @@ def _replay(
         if not complete:
             raise scriptadjust.ScriptAdjustError(
                 "script_export_run_failed", "The R project could not be copied for replay."
+            )
+        # The run read data the user pointed to; the replay must read the same files.
+        if not missingdata.put_for_replay(copy, provided):
+            raise scriptadjust.ScriptAdjustError(
+                "script_export_diverged", "The data this figure was drawn from has changed."
             )
         staged = copy / script.relative_to(project)
         cwd = copy / Path(spec.cwd).resolve().relative_to(project)

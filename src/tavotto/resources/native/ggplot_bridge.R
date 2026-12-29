@@ -126,6 +126,8 @@ ggplot_serve <- function(spec, token, plot_for) {
   }
 
   script_warning <- NULL
+  # Everything R said, for the parent to work out which file is missing (ADR 0259).
+  said <- character()
   captured <- tryCatch({
     adapter <- ggplot_adapter(spec$adapter)
     native <- dirname(spec$adapter)
@@ -146,7 +148,10 @@ ggplot_serve <- function(spec, token, plot_for) {
     # Record without muffling: R still prints the script's warnings as usual.
     adapter$capture_ggplot(
       withCallingHandlers(plot_for(start_execution),
-                          warning = function(warning) script_warning <<- warning),
+                          warning = function(warning) {
+                            script_warning <<- warning
+                            said <<- utils::tail(c(said, conditionMessage(warning)), 20L)
+                          }),
       spec$frame_pt, palettes
     )
   }, error = function(error) {
@@ -167,7 +172,9 @@ ggplot_serve <- function(spec, token, plot_for) {
       script_error$code <- "r_package_missing"
       script_error$params <- list(package = error$package[[1L]])
     }
-    send(list(bridge_event = "exit", code = 1L, figures = 0L, script_error = script_error))
+    send(list(bridge_event = "exit", code = 1L, figures = 0L, script_error = script_error,
+              failure = list(report = substr(paste(c(message, rev(said)), collapse = "\n"), 1L, 8000L),
+                             cwd = getwd())))
     NULL
   })
   if (is.null(captured)) return(1L)

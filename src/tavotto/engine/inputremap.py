@@ -269,6 +269,36 @@ def registration_stale(root: str | os.PathLike, script: str, variant: str = "") 
     return raw[script] != current
 
 
+#: 以前失败时认出来的「脚本要的那串」：`{脚本: [[当时的目录, 那一串], …]}`，目录从项目根算起（ADR 0259）。
+#: 改指表只说「去哪儿找」；读文件不经我们手的语言，开跑前还得知道「要放哪几个」
+MISSES_KEY = "input_misses"
+MAX_MISSES = 50
+
+
+def misses(root: str | os.PathLike, script: str) -> list[tuple[str, str]]:
+    raw = config.project_settings(str(root)).get(MISSES_KEY)
+    rows = raw.get(script) if isinstance(raw, dict) else None
+    return [
+        (r[0], r[1])
+        for r in (rows if isinstance(rows, list) else [])
+        if isinstance(r, list) and len(r) == 2 and all(isinstance(v, str) for v in r)
+    ]
+
+
+def note_miss(root: str | os.PathLike, script: str, folder: str, requested: str) -> bool:
+    """记下这一处；以前就记过回 False。"""
+    with project_mutex(root):
+        known = misses(root, script)
+        if (folder, requested) in known:
+            return False
+        raw = config.project_settings(str(root)).get(MISSES_KEY)
+        rows = [list(r) for r in [*known, (folder, requested)][-MAX_MISSES:]]
+        config.set_project_settings(
+            str(root), {MISSES_KEY: {**(raw if isinstance(raw, dict) else {}), script: rows}}
+        )
+        return True
+
+
 def _bump(root: str | os.PathLike) -> int:
     """换代（只在项目锁里调）；回新代次。"""
     key = _gen_key(root)
