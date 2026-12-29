@@ -1404,6 +1404,8 @@ def _plan_origin_page(host, body, project):
             "native_bare_keys",
             "native_mixed_rows",
             "native_unscaled_box",
+            "native_tall_image_key",
+            "native_plain_keys",
             *drawing,
         )
     }
