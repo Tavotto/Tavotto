@@ -680,7 +680,7 @@ export interface ChartModel {
   /** 来源里正文族缺字时接手的族（照记来源名）。 */
   fallback_fontfamilies?: string[]
   /** 上下标与 \mathit / \mathbf 段按图表自己的规则排。 */
-  math_layout?: { script_size: number; script_shift: number; size_step_pt?: number }
+  math_layout?: { script_size: number; script_shift: number; script_sizes?: [number, number][]; legend_shift?: { up: number; down: number } }
   long_minus?: boolean
   /** Baseline distance between the lines of any multi-line text, in multiples of its font size. */
   line_step?: number
@@ -983,6 +983,13 @@ function validMarkers(value: unknown, line = false): value is ChartMarker[] {
     && isFiniteNumber(m.offset_y) && Math.abs(m.offset_y) <= 10)
 }
 
+/** 来源实测的上下标字号；与 chartmodel.py `_validate_script_sizes` 同一套判据。 */
+function validScriptSizes(pairs: unknown): boolean {
+  return Array.isArray(pairs) && pairs.length >= 1 && pairs.length <= 16 && pairs.every(pair =>
+    Array.isArray(pair) && pair.length === 2 && pair.every(isFiniteNumber)
+    && pair[1] > 0 && pair[1] <= pair[0] && pair[0] <= 1000)
+}
+
 /** 记号轮廓；与 chartmodel.py `_validate_outline` 同一套判据。 */
 function validOutline(paths: unknown): boolean {
   if (!Array.isArray(paths) || paths.length < 1 || paths.length > 16) return false
@@ -1061,7 +1068,12 @@ export function validateChartModel(model: unknown): ChartVerdict {
     const layout = m.math_layout as unknown as Record<string, unknown>
     const within = (key: string, low: number, high: number) => isFiniteNumber(layout[key]) && (layout[key] as number) >= low && (layout[key] as number) <= high
     if (!keysAllowed(layout, contract.MATH_LAYOUT_KEYS) || !within('script_size', 0.3, 1) || !within('script_shift', 0, 1)
-      || ('size_step_pt' in layout && !within('size_step_pt', 0.01, 2))) return invalid()
+      || ('script_sizes' in layout && !validScriptSizes(layout.script_sizes))) return invalid()
+    if ('legend_shift' in layout) {
+      const shift = layout.legend_shift as Record<string, unknown>
+      if (!keysAllowed(shift, contract.LEGEND_SHIFT_KEYS)
+        || !contract.LEGEND_SHIFT_KEYS.every(key => isFiniteNumber(shift[key]) && (shift[key] as number) >= 0 && (shift[key] as number) <= 2)) return invalid()
+    }
   }
   if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
   if ('line_step' in m && !(isFiniteNumber(m.line_step) && m.line_step > 0 && m.line_step <= 10)) return invalid()

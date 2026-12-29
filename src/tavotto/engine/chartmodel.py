@@ -1329,6 +1329,18 @@ def _validate_image_spec(spec):
         raise ChartModelError("chart_model_invalid", "degenerate image")
 
 
+def _validate_script_sizes(pairs):
+    where = "model.math_layout.script_sizes"
+    if not isinstance(pairs, list) or not 1 <= len(pairs) <= 16:
+        raise ChartModelError("chart_model_invalid", where)
+    for pair in pairs:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ChartModelError("chart_model_invalid", where)
+        body, script = (_finite(v, where) for v in pair)
+        if not 0 < script <= body <= 1000:
+            raise ChartModelError("chart_model_invalid", where)
+
+
 def _validate_outline(marker):
     paths = marker["outline"]
     if (
@@ -2056,15 +2068,17 @@ def _validated_dataset(model: Any) -> dict:
     if "math_layout" in model:
         layout = model["math_layout"]
         _keys(layout, chartfields.MATH_LAYOUT_KEYS, "model.math_layout")
-        for key, low, high in (
-            ("script_size", 0.3, 1),
-            ("script_shift", 0, 1),
-            ("size_step_pt", 0.01, 2),
-        ):
-            if key == "size_step_pt" and key not in layout:
-                continue
+        for key, low, high in (("script_size", 0.3, 1), ("script_shift", 0, 1)):
             if not low <= _finite(layout.get(key), f"model.math_layout.{key}") <= high:
                 raise ChartModelError("chart_model_invalid", f"model.math_layout.{key}")
+        if "script_sizes" in layout:
+            _validate_script_sizes(layout["script_sizes"])
+        if "legend_shift" in layout:
+            shift = layout["legend_shift"]
+            _keys(shift, chartfields.LEGEND_SHIFT_KEYS, "model.math_layout.legend_shift")
+            for key in chartfields.LEGEND_SHIFT_KEYS:
+                if not 0 <= _finite(shift.get(key), "legend shift") <= 2:
+                    raise ChartModelError("chart_model_invalid", "model.math_layout.legend_shift")
     if "line_step" in model and not 0 < _finite(model["line_step"], "model.line_step") <= 10:
         raise ChartModelError("chart_model_invalid", "model.line_step must be in (0, 10]")
     if "long_minus" in model and not isinstance(model["long_minus"], bool):

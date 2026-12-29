@@ -364,16 +364,16 @@ def _spaced(text: str, face: dict | None = None) -> list:
 def center_legend_keys(leg) -> None:
     """带上下标的图例行，示意随文字外框挪：上标行抬、下标行压。"""
     layout = getattr(leg.figure, "_tavotto_math_layout", None)
-    if layout is None:
+    if layout is None or "legend_shift" not in layout:
         return
+    shift = layout["legend_shift"]
     for column in leg._legend_handle_box.get_children():  # noqa: SLF001
         for row in column.get_children():
             key_box, label = row.get_children()
             text = label._text  # noqa: SLF001
             lines = math_runs(text.get_text(), layout["script_size"], layout["script_shift"])
             rises = [run.get("rise", 0) for run in lines[0]] if lines else []
-            # 抬、压各是基线移动量的多少：对着来源导出页量得
-            lift = 0.22 * max([0, *rises]) + 0.46 * min([0, *rises])
+            lift = shift["up"] * max([0, *rises]) + shift["down"] * min([0, *rises])
             if lift or hasattr(key_box, "_tavotto_lift"):
                 _raise(key_box, leg.figure, lift * text.get_fontsize())
 
@@ -441,11 +441,15 @@ def set_math_layout(figure, layout: dict, unit: float) -> None:
         if layout is None or "$" not in artist.get_text() or artist.get_usetex():
             return None
         size = artist.get_fontsize() * layout["unit"]
-        # 名义字号是正文字号向上取整到 1 pt；上下标按步长向下取
-        small = math.ceil(size - 1e-6) * layout["script_size"]
-        if step := layout.get("size_step_pt"):
-            small = math.floor(small / step + 1e-6) * step
-        return math_runs(artist.get_text(), small / size, layout["script_shift"])
+        scale = next(
+            (
+                script / body
+                for body, script in layout.get("script_sizes", ())
+                if abs(body - size) < 0.01
+            ),
+            layout["script_size"],
+        )
+        return math_runs(artist.get_text(), scale, layout["script_shift"])
 
     def grow(artist) -> bool:
         # 图例的行距另行标定，行高不随上下标撑开
