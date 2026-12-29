@@ -378,11 +378,18 @@ describe('摆法', () => {
   })
 
   const pages = (...list: [number, number][]) => list.map(([w, h]) => ({ w, h }))
-  it('推荐版是被宽度卡住的扁页时改成左大右小，推荐版明显变大', () => {
+  it('推荐版是被宽度卡住的扁页时占半个展示区宽：四个排两行两列，三个左大右两格', () => {
     const flat = pages([180, 51], [180, 151], [80, 203], [180, 51])
-    const got = arrange(flat, 1056, 732)
-    expect(got.kind).toBe('lead')
-    expect(flat[0].w * got.cells[0].s).toBeGreaterThan(1056 * 0.4)
+    const four = arrange(flat, 1056, 732)
+    expect(`${four.kind}${four.cols}`).toBe('grid2')
+    expect(flat[0].w * four.cells[0].s).toBeGreaterThan(1056 * 0.4)
+    const three = arrange(flat.slice(0, 3), 1056, 732)
+    expect(three.kind).toBe('lead')
+    expect(flat[0].w * three.cells[0].s).toBeGreaterThan(1056 * 0.4)
+  })
+  it('照片五图在更宽或更矮的窗口下同样是两行两列', () => {
+    const p5 = pages([150, 105.2], [150, 37.3], [150, 220.6], [150, 105.2])
+    for (const [w, h] of [[1488, 900], [912, 570]]) expect(arrange(p5, w, h).cols).toBe(2)
   })
   it('第五版已批的四组在样稿尺寸（1440x860）下摆法不变', () => {
     const at = (list: { w: number; h: number }[]) => {
