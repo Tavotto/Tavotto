@@ -142,12 +142,12 @@ class _Standalone:
     native_unscaled_box: bool = True
     native_tall_image_key: bool = True
     native_key_overflow: bool = True
-    native_line_box: bool = True
     native_plain_keys: bool = True
     native_tall_column_key: bool = True
     native_reduced_keys: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
+    native_line_box: bool = True
 
 
 @dataclass(frozen=True, kw_only=True)
