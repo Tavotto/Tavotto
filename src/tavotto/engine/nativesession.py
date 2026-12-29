@@ -76,6 +76,7 @@ from . import (
     executionfact,
     figcapture,
     inputdeclaration,
+    missingdata,
     nativerelay,
     patchspec,
     pool,
@@ -469,6 +470,9 @@ class NativeSession:
         self.figure_facts: list[dict] = []
         self.script_error: dict | None = None
         self.exception_category: str | None = None
+        #: 用户指认过、这次运行放进副本里的数据；写回重放照着再放一份（ADR 0259）
+        self.provided_inputs: tuple = ()
+        self.missing_input: dict | None = None  # 失败是因为找不到这份数据：弹窗载荷
         self._missing_read: dict | None = None  # private local recovery fact, never an event
         # 「图片内容与扩展名不符」：只随 exit 带来（没到屏障时 script_error 不经屏障上报）；私有，不进事件历史。
         # 校验与换成稳定码在 `pool.image_format_error`
@@ -662,6 +666,8 @@ class NativeSession:
                     self.figure_facts = list(facts)
             script_error = frame.get("script_error")
             if frame.get("reason") == "script_end":
+                if self.ggplot_target is not None:
+                    self.ggplot_target = self.ggplot_target.captured_as(frame.get("frame_pt"))
                 self._put_back(completed=not script_error)  # 先放回再宣布可以编辑
             category = executionfact.valid_exception_category(
                 script_error.get("exception_category") if isinstance(script_error, dict) else None
@@ -690,6 +696,7 @@ class NativeSession:
         elif name == "exit":
             self._put_back(completed=_as_int(frame.get("code")) == 0)
             self._capture_missing_read(frame)
+            self._find_missing_input(frame)
             mismatch = frame.get("image_format_mismatch")
             if isinstance(mismatch, dict):
                 with self._lock:
@@ -724,6 +731,19 @@ class NativeSession:
             pool.settle_replica(self, completed=completed, final=final, heard=not final)
         except Exception as exc:  # noqa: BLE001
             pool.LOG.warning("原生运行的结果没有放回: %s", type(exc).__name__)
+
+    def _find_missing_input(self, frame: dict) -> None:
+        """Python 以外的语言：退出帧带来的原始报错 → 缺的是哪个文件（ADR 0259）。报错只在这里看一眼，不留、不外露。"""
+        fact = frame.get("failure")
+        if not isinstance(fact, dict) or self.spec is None:
+            return
+        report, cwd = fact.get("report"), fact.get("cwd")
+        if not isinstance(report, str) or not isinstance(cwd, str) or fact.get("writing") is True:
+            return
+        try:
+            self.missing_input = missingdata.offer(self.spec, report, cwd, self.provided_inputs)
+        except Exception as exc:  # noqa: BLE001 — 认不出时照旧显示原报错，绝不让 reader 线程死
+            pool.LOG.warning("没有认出缺哪个文件: %s", type(exc).__name__)
 
     def _capture_missing_read(self, frame: dict) -> None:
         """Keep bounded paths privately, never in the event history or public state."""
@@ -1639,6 +1659,7 @@ class NativeSession:
             "descriptors": list(self.descriptors),
             "figure_facts": list(self.figure_facts),
             "script_error": self.script_error,
+            **({"missing_input": dict(self.missing_input)} if self.missing_input else {}),
             "terminal_error": self.terminal_error,
             "exit_code": self.exit_code,
             "cancelled": self.cancelled,

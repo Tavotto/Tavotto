@@ -943,7 +943,7 @@ def pytest_collection_modifyitems(session, config, items):
         return
     try:
         shard, shards = _shard.parse_spec(spec)
-        file_weights = _shard.load_weights()
+        file_weights = _shard.load_weights(_shard.weights_path())
         deferred_files: frozenset[str] = frozenset()
         if defer_path is not None:
             deferred_files = frozenset(
@@ -1036,7 +1036,7 @@ def _write_shard_manifest(path: str, plan, config, deferred_files, deferred_node
         "files_selected": len(plan.selected_files),
         "nodeids_total": sum(len(n) for n in plan.nodeids),
         "nodeids_selected": len(plan.selected_nodeids),
-        "weights_source": _shard.WEIGHTS_PATH.relative_to(config.rootpath).as_posix(),
+        "weights_source": _shard.weights_path().relative_to(config.rootpath).as_posix(),
         "default_weight": plan.default_weight,
         "unknown_files": list(plan.unknown_files),
         "per_shard_estimated_seconds": [round(s, 2) for s in plan.estimated_seconds],

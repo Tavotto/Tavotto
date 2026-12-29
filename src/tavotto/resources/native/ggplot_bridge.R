@@ -59,6 +59,64 @@ ggplot_source_plot <- function(path, object_name, before_run = function() NULL) 
   get(object_name, envir = user, inherits = FALSE)
 }
 
+# Watch the page size of every plot the script saves itself. grid calls this
+# hook with the device already open, so ggsave(), pdf() and png(), literal or
+# computed sizes all look the same. A plot that is only printed goes to
+# Rplots.pdf (or no device yet) at the pdf.options() size, which nobody chose
+# for this figure: not recorded. An Rplots.pdf of any other size was.
+ggplot_watch_saved_sizes <- function() {
+  saved <- list()
+  previous <- getHook("before.grid.newpage")
+  default_size <- function() {
+    options <- grDevices::pdf.options()
+    c(options$width, options$height)
+  }
+  # The script may change pdf.options() after the device is already open.
+  initial <- default_size()
+  unchosen <- function(device) {
+    if (!identical(basename(as.character(attr(device, "filepath"))), "Rplots.pdf")) return(FALSE)
+    size <- grDevices::dev.size("in")
+    any(vapply(list(initial, default_size()),
+               function(one) isTRUE(all(abs(size - one) < 0.01)), logical(1L)))
+  }
+  watch <- function(...) {
+    tryCatch({
+      device <- .Device
+      if (identical(as.character(device), "null device") || unchosen(device)) return()
+      plot <- NULL
+      for (frame in rev(sys.frames())) {
+        for (name in c("x", "plot")) {
+          if (!exists(name, envir = frame, inherits = FALSE)) next
+          value <- tryCatch(get(name, envir = frame, inherits = FALSE), error = function(error) NULL)
+          if (inherits(value, "ggplot")) plot <- value
+          if (!is.null(plot)) break
+        }
+        if (!is.null(plot)) break
+      }
+      if (!is.null(plot)) {
+        saved[[length(saved) + 1L]] <<- list(plot = plot, frame_pt = grDevices::dev.size("in") * 72)
+      }
+    }, error = function(error) NULL)
+  }
+  setHook("before.grid.newpage", watch, "append")
+  list(
+    stop = function() setHook("before.grid.newpage", previous, "replace"),
+    # The last save of this very plot; else the one size every save shares.
+    # Several sizes and no match: NULL, the caller keeps its default.
+    frame_for = function(plot) {
+      usable <- Filter(function(one) {
+        length(one$frame_pt) == 2L && all(is.finite(one$frame_pt)) &&
+          all(one$frame_pt >= 14) && all(one$frame_pt <= 3600)
+      }, saved)
+      if (!length(usable)) return(NULL)
+      own <- Filter(function(one) identical(one$plot, plot), usable)
+      if (length(own)) return(own[[length(own)]]$frame_pt)
+      sizes <- unique(lapply(usable, function(one) round(one$frame_pt, 1)))
+      if (length(sizes) == 1L) usable[[1L]]$frame_pt
+    }
+  )
+}
+
 ggplot_serve <- function(spec, token, plot_for) {
   if (!is.character(token) || length(token) != 1L || !grepl("^[A-Za-z0-9_-]+$", token) ||
       !identical(spec$host, "127.0.0.1")) stop("Invalid native R connection.")
@@ -125,6 +183,7 @@ ggplot_serve <- function(spec, token, plot_for) {
     stop("Tavotto could not authenticate this R session.")
   }
 
+  script_warning <- NULL
   captured <- tryCatch({
     adapter <- ggplot_adapter(spec$adapter)
     native <- dirname(spec$adapter)
@@ -142,9 +201,26 @@ ggplot_serve <- function(spec, token, plot_for) {
       send(list(bridge_event = "execution_started", execution_id = spec$execution,
                 script = spec$relative_script))
     }
-    adapter$capture_ggplot(plot_for(start_execution), spec$frame_pt, palettes)
+    # Record without muffling: R still prints the script's warnings as usual.
+    watch <- if (isTRUE(spec$frame_auto)) ggplot_watch_saved_sizes()
+    plot <- tryCatch(
+      withCallingHandlers(plot_for(start_execution),
+                          warning = function(warning) script_warning <<- warning),
+      finally = if (!is.null(watch)) watch$stop()
+    )
+    saved_frame <- if (!is.null(watch)) watch$frame_for(plot)
+    if (!is.null(saved_frame)) spec$frame_pt <- saved_frame
+    adapter$capture_ggplot(plot, spec$frame_pt, palettes)
   }, error = function(error) {
-    script_error <- list(message = substr(conditionMessage(error), 1L, 2000L))
+    message <- conditionMessage(error)
+    # R leaves the file name to a warning from the same call. Match R's own
+    # translated text: other errors can share a call with an unrelated warning.
+    if (identical(message, gettext("cannot open the connection", domain = "R")) &&
+        !is.null(script_warning) &&
+        identical(conditionCall(script_warning), conditionCall(error))) {
+      message <- paste0(message, ": ", conditionMessage(script_warning))
+    }
+    script_error <- list(message = substr(message, 1L, 2000L))
     if (inherits(error, "tavotto_r_error")) {
       script_error$code <- error$code
       script_error$params <- error$params
@@ -153,11 +229,15 @@ ggplot_serve <- function(spec, token, plot_for) {
       script_error$code <- "r_package_missing"
       script_error$params <- list(package = error$package[[1L]])
     }
-    send(list(bridge_event = "exit", code = 1L, figures = 0L, script_error = script_error))
+    send(list(bridge_event = "exit", code = 1L, figures = 0L, script_error = script_error,
+              # The parent works out from this which file is missing (ADR 0259).
+              failure = list(report = substr(message, 1L, 8000L), cwd = getwd(),
+                             writing = any(grepl("\"[wa][bt+]*\"", deparse(conditionCall(error)))))))
     NULL
   })
   if (is.null(captured)) return(1L)
-  send(list(bridge_event = "barrier", reason = "script_end", stems = list(spec$stem)))
+  send(list(bridge_event = "barrier", reason = "script_end", stems = list(spec$stem),
+            frame_pt = as.list(spec$frame_pt)))
 
   font_notes <- character()
   edits_from <- function(request) {
@@ -299,11 +379,12 @@ main <- function() {
   args <- commandArgs(trailingOnly = TRUE)
   token <- Sys.getenv("TAVOTTO_BRIDGE_TOKEN")
   Sys.unsetenv("TAVOTTO_BRIDGE_TOKEN")
-  if (!length(args) %in% 11:12) stop("Invalid owned R launch.")
+  if (!length(args) %in% 12:13) stop("Invalid owned R launch.")
   spec <- list(console = FALSE, frame_pt = as.numeric(args[3:4]), host = args[[5L]],
                port = args[[6L]], adapter = args[[7L]], stem = args[[8L]],
                execution = args[[9L]], relative_script = args[[10L]], out_dir = args[[11L]],
-               library = if (length(args) == 12L) args[[12L]])
+               frame_auto = identical(args[[12L]], "auto"),
+               library = if (length(args) == 13L) args[[13L]])
   status <- ggplot_serve(spec, token, function(start_execution) {
     ggplot_source_plot(args[[1L]], args[[2L]], start_execution)
   })

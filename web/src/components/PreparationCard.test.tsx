@@ -2461,6 +2461,17 @@ describe('执行结束、捕获到图、首次编辑渲染是三件事', () => {
       }
       afterEach(() => useAiStore.setState({ caps: null, loadCaps: realLoadCaps }))
 
+      it('选中的是走内置的 Key 连接：即使 Codex 可用也不给「允许不受沙盒限制」', async () => {
+        const conn = (id: string, route: string) => ({ id, vendor: id, label: id, logo: id, state: 'ready', route, models: [], default_model: null })
+        useAiStore.setState({ connection: 'deepseek' })
+        await fail('agent_write_denied', { ...(mk('codex', false) as object), vendors: [], connections: [conn('sub:codex', 'cli:codex'), conn('deepseek', 'builtin')] })
+        expect(primary()?.textContent).toBe('重试')
+        useAiStore.setState({ connection: 'sub:codex' })
+        await settle()
+        expect(primary()?.textContent).toBe('允许不受沙盒限制并重试')
+        useAiStore.setState({ connection: null })
+      })
+
       it('条件满足：主按钮文案正确，一句话不变，「重试」降为次按钮；点了先 PUT 再重试', async () => {
         await fail('agent_write_denied', mk('codex', false))
         vi.mocked(setConvertUnsandboxedWindows).mockReset().mockResolvedValue({ convert_unsandboxed_windows: true })

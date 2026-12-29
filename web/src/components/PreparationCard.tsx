@@ -62,7 +62,7 @@ import { useCanvasToolbarVisible } from '@/components/CanvasToolbar'
 import { refreshProjectNow } from '@/store/liveSync'
 import { useRuntimeAssetStore } from '@/store/runtimeAssetStore'
 import { isDesktop, pickAnyFile } from '@/lib/desktop'
-import { aiRevert, type ConvertOutputFile, convertOriginalUrl, convertPreviewUrl, effectiveAgent, hasUsableAi, setConvertUnsandboxedWindows } from '@/lib/api'
+import { aiRevert, type ConvertOutputFile, convertOriginalUrl, convertPreviewUrl, hasUsableAi, setConvertUnsandboxedWindows } from '@/lib/api'
 import { parseRenames } from '@/lib/overrideIdentity'
 import { PRODUCT_NAME } from '@/lib/brand'
 import { useDepRepairStore } from '@/store/depRepairStore'
@@ -87,7 +87,7 @@ import { enterEdit, noteAddedPanelFor, type EnterEditHost } from '@/store/prepEn
 import { findFigurePanel } from '@/store/documentStore'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { useAiFixStore } from '@/store/aiFixStore'
-import { useAiStore } from '@/store/aiStore'
+import { runAgentOf, useAiStore } from '@/store/aiStore'
 import { rebindRenamedIdentities } from '@/store/aiRenameRebind'
 import { useConvertStore } from '@/store/convertStore'
 import { useDiagSendStore } from '@/store/diagSendStore'
@@ -1533,7 +1533,7 @@ function useConvertFlow(
   }
   useConvertTick(c?.phase === 'running')
   const sandboxOff = useAiStore((s) => s.caps?.convert_unsandboxed_windows === false)
-  const isCodex = useAiStore((s) => effectiveAgent(s.agent, s.caps) === 'codex')
+  const isCodex = useAiStore((s) => runAgentOf(s) === 'codex')
   const flow = c && p ? convertFlow(c, p, entry, sandboxOff && isCodex, fileUi) : null
   if (!flow || !p || c?.phase !== 'failed' || !['needs_input', 'convert_reference_invalid'].includes(c.reason ?? '')) return flow
   const text = draft && draft.identity === identity ? draft.text : ''

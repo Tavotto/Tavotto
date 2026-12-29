@@ -8,7 +8,7 @@
 <!-- agents-route
 sheet: .github/AGENTS.md
 order: 50
-改到: `backend-fast` / `backend-platforms` 的 `--shard`、`_lab-qualification.yml` 的常规套件、`tests/support/shard.py`、`shard_weights.json`
+改到: `backend-fast` / `backend-platforms` 的 `--shard`、`_lab-qualification.yml` 的常规套件、`tests/support/shard.py`、`shard_weights*.json`
 主题: pytest 分片（CI03a）→ `pytest-shards.md`
 必守要点: 选项必须 `=` 形式；进程内自验并集 == 全集；不带 `--shard` 是 no-op；权重表只影响平衡不影响覆盖；不加 `-n auto`
 -->
@@ -129,6 +129,10 @@ order: 50
   错分），从 CI 上传的 junit artifact 重算：`python tests/support/shard.py --from-junit …`。
   **2026-12-28 起表里是相对值**：Windows、macOS 各自的逐文件中位耗时先按本系统平均片长折算再合并。只按 Windows / Linux
   的秒数取最大值时，macOS 最慢片达 72 分钟、有一组撞上 75 分钟上限；合并后模拟最慢片 Windows 45→39、macOS 63→59 分钟。
+  **2026-12-29 起 macOS 单独用 `shard_weights_macos.json`**（`shard.weights_path()`；Linux、Windows 的表与分法不变）：
+  15 个成功合并组里只用更早的组定权重、预测后 11 组，macOS 10 片的最慢片平均 71 → 64 分钟，没有一组变慢；跑的测试与台数不变。
+  重算：下载若干成功合并组的 macOS 分片 junit，每组一个目录，`python tests/support/shard.py --from-junit-runs 目录… --source … --measured …`；
+  用到的 run 编号写在表的 `source` 里。
   不许为了并行放宽任何产品断言、不加 `-n auto`。设计、本机实测、负例与已知边界：
   `docs/implementation/ci-foundation/CI03A_PYTEST_SHARDS.md`。
 - **用例级挂死看门狗（#1226，2026-10-21）**：`backend-fast` / `backend-platforms` 的 pytest 步骤设

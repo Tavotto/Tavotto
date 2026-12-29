@@ -405,8 +405,15 @@ ax.add_image(sub)
 nu = NonUniformImage(ax)
 nu.set_data([0.0, 1.0], [0.0, 1.0], np.array([[1.0, 2.0], [3.0, 4.0]]))
 ax.add_image(nu)
+cells = [[1.0, 2.0], [3.0, 4.0]]
+mesh = ax.pcolormesh([0, 1, 2], [0, 1, 2], cells)
+wide = ax.pcolormesh([0, 1, 9], [0, 1, 2], cells)
+skew = ax.pcolormesh([[0, 1, 2], [1, 2, 3], [2, 3, 4]], [[0] * 3, [1] * 3, [2] * 3], cells)
 budget = [8]
 out = {
+    "mesh": manifest.data_fingerprint(mesh, [100]),
+    "mesh_wide": manifest.data_fingerprint(wide, [100]),
+    "mesh_skew": manifest.data_fingerprint(skew, [100]),
     "image_plain": manifest.data_fingerprint(plain, [100]),
     "image_subclass": manifest.data_fingerprint(sub, [100]),
     "image_nonuniform": manifest.data_fingerprint(nu, [100]),
@@ -445,6 +452,10 @@ def test_fingerprint_rules_in_the_worker_interpreter():
     assert out["image_subclass"]["parts"]["array"] == out["image_plain"]["parts"]["array"]
     assert out["image_nonuniform"]["status"] == "ok"
     assert set(out["image_nonuniform"]["parts"]) == {"array"}
+    # 网格色块：同一组颜色画在更宽的格子上，色阵相同、边界不同；倾斜的网格只量色阵
+    mesh, wide = out["mesh"]["parts"], out["mesh_wide"]["parts"]
+    assert mesh["array"] == wide["array"] and mesh["edges"] != wide["edges"]
+    assert mesh["edges"]["shape"] == [6] and set(out["mesh_skew"]["parts"]) == {"array"}
     # 超预算的那一个（10 个数 > 8）不扣配额：排在它后面、装得下的那一个照样量（6 个数）
     assert out["big"] == {"status": "over_budget"} and out["small"]["status"] == "ok"
     assert out["budget_left"] == 2

@@ -243,6 +243,57 @@ test('页签少但放不下时也给「全部画布」菜单，能切到条外�
 })
 
 /**
+ * 加粗不一定更宽：Windows 的 Segoe UI Semibold 配微软雅黑 Bold 里「第1个」「11」加粗反而窄 1–2px。
+ * 别的系统上没有这套字体，这里用字距造同一个形状：页签文字常规时拉开、600 时收紧。后两条认的是
+ * 量宽时写在元素上的内联字重，前两条是选中 / 未选中实际画出来的样子。
+ */
+const NARROW_BOLD_CSS = `
+  [data-canvas-tab] > span { letter-spacing: 1px; }
+  [data-canvas-tab][data-active] > span { letter-spacing: -0.5px; }
+  [data-canvas-tab] > span[style*='font-weight: 600'] { letter-spacing: -0.5px; }
+  [data-canvas-tab] > span[style*='font-weight: 400'] { letter-spacing: 1px; }
+`
+
+test('加粗比常规窄的字体里：激活页签不改宽度，滚到最右就没有终点侧渐隐', async ({ app, page }) => {
+  await page.setViewportSize({ width: 600, height: 700 })
+  const a = await app()
+  await page.goto(a.baseURL)
+  await waitForDocumentReady(page)
+  await closeOverlayDrawer(page)
+  await page.addStyleTag({ content: NARROW_BOLD_CSS })
+
+  const strip = page.locator('[data-canvas-tabs]')
+  const newCanvas = page.locator('[data-new-canvas-tab]')
+  await expect(newCanvas).toHaveCount(1)
+  for (let i = 0; i < 9; i++) await newCanvas.click()
+  await expect(strip.getByRole('tab')).toHaveCount(10)
+
+  // 前提：加粗在这里确实更窄——否则下面两条断言什么都没考
+  const widths = await strip.evaluate((el) => {
+    const label = el.querySelector<HTMLElement>('[data-canvas-tab] > span')!
+    const { fontWeight, minWidth } = label.style
+    label.style.minWidth = ''
+    const measured = ['400', '600'].map((w) => {
+      label.style.fontWeight = w
+      return label.getBoundingClientRect().width
+    })
+    Object.assign(label.style, { fontWeight, minWidth })
+    return measured
+  })
+  expect(widths[1], JSON.stringify(widths)).toBeLessThan(widths[0] - 1)
+
+  await strip.evaluate((el) => (el.scrollLeft = 0))
+  await expectActivationKeepsGeometry(strip, 0)
+
+  await strip.evaluate((el) => (el.scrollLeft = el.scrollWidth))
+  await expect(strip).toHaveAttribute('data-fade-start', 'true')
+  await expect(strip).not.toHaveAttribute('data-fade-end')
+  // 滚到头之后的重渲染（量宽重跑）也不许把条夹回来
+  const atEnd = () => strip.evaluate((el) => el.scrollWidth - el.clientWidth - el.scrollLeft)
+  expect(await atEnd()).toBeLessThanOrEqual(1)
+})
+
+/**
  * 「条放不下」这一条让菜单出现之后，窗口再拉宽，菜单要能收起来（#688）。
  *
  * 菜单自己占着条右边一截：按含菜单的宽度判「放不放得下」的话，宽度落在「不带菜单放得下、
