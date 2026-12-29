@@ -315,7 +315,8 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: `comparison_data` / `relationship_data` 多一个可选的 `every_row`（缺读数的行也定组和面板的先后），tavotto_plot_02b03b62.py → 下列。
 #: 分面名称不拆词（整词放不下先缩字号）、图高封顶 230 mm，tavotto_plot_7b9070be.py → 下列。
 #: 分面位置散点图的长组名图例放到整张图上方（`keep_panels_tall`），tavotto_plot_7c29108b.py → 下列。
-PINNED_RUNTIME_NAME = "tavotto_plot_22e2849e.py"
+#: 平面分布图没测的格子留白，间距不规则时改画散点（`field_edges` / `field_grid`），tavotto_plot_22e2849e.py → 下列。
+PINNED_RUNTIME_NAME = "tavotto_plot_b3faa97a.py"
 
 
 # =========================================================================== 接口
