@@ -9289,9 +9289,8 @@ def api_text_outline():
     return jsonify({"ok": True, "results": results})
 
 
-def _prepare_source_fonts() -> None:
-    """让「画布文字用原图字体」（ADR 0164）找得到原图那张脸：把项目解释器 / 内置 runtime 的 matplotlib
-    字体目录登记为定位线索。**只算路径、不起进程、不改任何东西**；线索只影响「去哪找」，认脸仍只按 sha256。"""
+def _matplotlib_font_dirs() -> list[Path]:
+    """可能画图的那几个解释器的 matplotlib 字体目录：项目解释器、内置 runtime、本进程。只算路径。"""
     from .rendercore import userfonts
 
     pythons: list[str] = []
@@ -9309,7 +9308,15 @@ def _prepare_source_fonts() -> None:
     dirs: list[Path] = []
     for py in pythons:
         dirs += userfonts.matplotlib_font_dirs(py)
-    dirs += userfonts.matplotlib_font_dirs(None)
+    return dirs + userfonts.matplotlib_font_dirs(None)
+
+
+def _prepare_source_fonts() -> None:
+    """让「画布文字用原图字体」（ADR 0164）找得到原图那张脸：把项目解释器 / 内置 runtime 的 matplotlib
+    字体目录登记为定位线索。**只算路径、不起进程、不改任何东西**；线索只影响「去哪找」，认脸仍只按 sha256。"""
+    from .rendercore import userfonts
+
+    dirs = _matplotlib_font_dirs()
     # 英文留在内置字体、中文选本机字体时，`source_font` 的正文脸点名的是批准字体（ADR 0169）
     dirs.append(userfonts.approved_font_dir())
     userfonts.default_locator().add_hint_dirs(dirs)
@@ -9361,6 +9368,67 @@ def api_source_fonts_catalog():
 
     _prepare_source_fonts()
     return jsonify({"ok": True, **fontcatalog.default_catalog().snapshot()})
+
+
+#: 图表预览 SVG 按名字点到的 matplotlib 自带字体（前端对照表 `lib/sourceFontCache.FIGURE_FONTS`）
+FIGURE_FONT_FILES = frozenset(
+    {
+        "DejaVuSans.ttf",
+        "DejaVuSans-Bold.ttf",
+        "DejaVuSans-Oblique.ttf",
+        "DejaVuSans-BoldOblique.ttf",
+        "DejaVuSansDisplay.ttf",
+        "DejaVuSansMono.ttf",
+        "DejaVuSansMono-Bold.ttf",
+        "DejaVuSansMono-Oblique.ttf",
+        "DejaVuSansMono-BoldOblique.ttf",
+        "DejaVuSerif.ttf",
+        "DejaVuSerif-Bold.ttf",
+        "DejaVuSerif-Italic.ttf",
+        "DejaVuSerif-BoldItalic.ttf",
+        "DejaVuSerifDisplay.ttf",
+        "STIXGeneral.ttf",
+        "STIXGeneralBol.ttf",
+        "STIXGeneralItalic.ttf",
+        "STIXGeneralBolIta.ttf",
+        "STIXNonUni.ttf",
+        "STIXNonUniBol.ttf",
+        "STIXNonUniIta.ttf",
+        "STIXNonUniBolIta.ttf",
+        "STIXSizOneSymReg.ttf",
+        "STIXSizOneSymBol.ttf",
+        "STIXSizTwoSymReg.ttf",
+        "STIXSizTwoSymBol.ttf",
+        "STIXSizThreeSymReg.ttf",
+        "STIXSizThreeSymBol.ttf",
+        "STIXSizFourSymReg.ttf",
+        "STIXSizFourSymBol.ttf",
+        "STIXSizFiveSymReg.ttf",
+        "cmb10.ttf",
+        "cmex10.ttf",
+        "cmmi10.ttf",
+        "cmr10.ttf",
+        "cmss10.ttf",
+        "cmsy10.ttf",
+        "cmti10.ttf",
+        "cmtt10.ttf",
+    }
+)
+
+
+@app.get("/api/source-fonts/matplotlib/<name>")
+def api_source_fonts_figure(name: str):
+    """图表预览用的 matplotlib 自带字体，按闭集里的文件名取；画布与导出的轮廓就是照这几张脸画的。"""
+    if name not in FIGURE_FONT_FILES:
+        return jsonify({"ok": False, "error": "unknown_font"}), 404
+    path = next((d / name for d in _matplotlib_font_dirs() if (d / name).is_file()), None)
+    if path is None:
+        return jsonify({"ok": False, "error": "unknown_font"}), 404
+    resp = Response(path.read_bytes(), mimetype="font/ttf")
+    resp.headers["Cache-Control"] = (
+        "private, max-age=86400"  # 按文件名取，升级 matplotlib 后要能换新
+    )
+    return resp
 
 
 @app.get("/api/source-fonts/<sha256>/<int:face>")

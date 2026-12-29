@@ -123,3 +123,36 @@ describe('原图字体的本机状态缓存（ADR 0164）', () => {
     expect(sourceFontMissingOf(obj({ sourceFont: undefined }))).toBeUndefined()
   })
 })
+
+describe('图表预览的自带字体', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.resetModules()
+  })
+
+  it('系统没装 DejaVu 时，预览点名的自带字体按本机地址登记，不抢先取字节', async () => {
+    const made: { family: string; source: string; descriptors: FontFaceDescriptors }[] = []
+    const added: unknown[] = []
+    class LazyFontFace {
+      constructor(family: string, source: string, descriptors: FontFaceDescriptors) {
+        made.push({ family, source, descriptors })
+      }
+      load(): never {
+        throw new Error('浏览器用到才取，这里不许主动加载')
+      }
+    }
+    vi.stubGlobal('FontFace', LazyFontFace)
+    Object.defineProperty(document, 'fonts', { configurable: true, value: { add: (f: unknown) => added.push(f) } })
+    const { registerFigureFonts, FIGURE_FONTS } = await import('./sourceFontCache')
+
+    registerFigureFonts()
+    registerFigureFonts()
+
+    expect(added).toHaveLength(FIGURE_FONTS.length)
+    const bold = made.find((f) => f.family === 'DejaVu Sans' && f.descriptors.weight === '700' && f.descriptors.style === 'italic')
+    expect(bold?.source).toBe(
+      'url("/api/source-fonts/matplotlib/DejaVuSans-BoldOblique.ttf") format("truetype"), local("DejaVu Sans Bold Oblique")',
+    )
+    expect(made.every((f) => f.descriptors.display === 'swap')).toBe(true)
+  })
+})
