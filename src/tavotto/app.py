@@ -122,6 +122,7 @@ from .engine import (
     diagnostics as engine_diagnostics,
     diagnostics_frontend as engine_diagnostics_frontend,
     diagreport as engine_diagreport,
+    diagrrun as engine_diagrrun,
     diagsend as engine_diagsend,
     discover as engine_discover,
     doclock as engine_doclock,
@@ -11453,6 +11454,11 @@ def _build_diagnostics_bundle(
         fix_journey=engine_prepsession.SESSIONS.fix_journeys(pid) if pid else None,
         fix_sessions=engine_fixsession.SESSIONS.diagnostics_for(pid) if pid else None,
         fix_memory=_fix_memory_entries(),
+        r_failures=engine_diagrrun.failures(
+            engine_nativesession.REGISTRY.list(str(ctx.path.resolve()))
+        )
+        if ctx is not None
+        else None,
         data_figure=engine_datafigfeedback.attempts_for(str(ctx.path.resolve()))
         if ctx is not None
         else None,

@@ -4,6 +4,7 @@ import base64
 import io
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -21,6 +22,7 @@ from PIL import Image
 from support.foundation_app import COLD_START_TIMEOUT_S, R_WRITEBACK_TIMEOUT_S, sidecar_app
 from tavotto.engine import (
     desktopproc,
+    diagrrun,
     envlease,
     execspec,
     figcapture,
@@ -8971,3 +8973,37 @@ def test_mcp_on_an_r_capture_reports_width_as_unmet_and_names_r_in_refusals(tmp_
             assert "R 会话" in replay["structuredContent"]["error"]
         finally:
             mcp.close()
+
+
+def test_failed_r_session_leaves_its_reason_for_the_feedback_bundle(tmp_path):
+    rscript = _rscript_with_capture_packages()
+    version = subprocess.run(
+        [rscript, "--vanilla", "-e", 'cat(R.version$major, R.version$minor, sep = ".")'],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=True,
+    ).stdout.strip()
+    script = tmp_path / "图.R"
+    script.write_text(
+        "stop(\"cannot open file '课题/scores.csv': No such file\")\n", encoding="utf-8"
+    )
+    spec = execspec.desktop_native_spec(
+        str(script), interpreter=rscript, cwd=str(tmp_path), project_root=str(tmp_path)
+    )
+    registry = nativesession.NativeSessionRegistry()
+    session = desktopproc.start(
+        desktopproc.OwnedLaunch(spec, ggplot_target=nativeggplot.GgplotTarget("plot", (432, 288))),
+        registry=registry,
+    )
+    try:
+        session.wait_for_state(nativesession.TERMINAL_STATES, timeout=COLD_START_TIMEOUT_S)
+        (row,) = diagrrun.rows(diagrrun.failures(registry.list(str(tmp_path))), str)
+        assert row["r_version"] == version
+        assert row["exit_code"] == 1 and row["script_started"] is True and row["code"] is None
+        assert re.fullmatch(
+            r"cannot open file '<path [0-9a-f]{10}\.csv>': No such file", row["message"]
+        )
+    finally:
+        if session.state not in nativesession.TERMINAL_STATES:
+            session.cancel_owned()

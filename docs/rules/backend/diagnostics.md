@@ -516,6 +516,15 @@ worker 回的是 `safe_file_operation_blocked` 时再带 `operations`（拦下�
   **新增顶层条目 = 同时改三处**：`ENTRY_KINDS`（+ 两份 `settings.diagnostics.send.kind.*` 文案）、infra 诊断服务的已知文件名表（漏了每个包都被打 `unknown_entry`：TVD-MYV0 漏 `detail-*`，TVD-E03P 漏 `exec-traces.json`）。`tests/test_diag_send.py::…::test_every_top_level_entry_the_writers_can_emit_is_registered` 按 AST 收源码里写得出的全部条目名，不靠某一份包碰巧带了哪些（按条件才写的文件真包往返看不见）。
 - 看护：`tests/test_diag_send_detail.py`（每类在且非空、家目录 / 用户名 / 秘密金丝雀全文 0、源码金丝雀、选项默认 false 不记忆、截断顺序与 64 MiB 上限、ZIP 规则（最大配置 ≤ 32 条且名字合规、重复日志不触发压缩比、自检）、导出路径无 detail 且忽略 detail 载荷、请求环不含查询串 / 请求体、探针失败降级、`sanitize_detail` 限界）。
 
+## 「用 R 运行」失败的原因（`detail-runs.json` 的 `r_failures`，`engine/diagrrun.py`，#3753）
+
+维护者 2026-12-29 定：**只进用户逐次确认的发送包，导出包不带**。R 会话的报错只经 SSE 到界面、不写日志，没有这一段反馈包里只剩「启动请求回了 202」。
+出处是会话注册表（内存，重启后没有），只取当前项目最近 10 次失败；用户自己停止的、Python 会话不算。每条：结束时刻、状态、脚本是否已开始、退出码、R 版本（握手帧的 `language_version`）、闭集失败码、报错。
+
+- 报错里的路径、文件名、网址**整条**换成 `<path 短标识.扩展名>` / `<url 短标识>`：不留目录、用户名、文件名、主机名；扩展名只留认得的那几种。分不清是不是文件名时按文件名换；对象名、函数名、包名、列名保留（定位要用）。
+- 顺序：先换路径 → 再过 `Scrubber` → 最后截到 1000 字。先截断会把引号或口令从中间切开，后面就认不出来。
+- 发送框 `detail_runs` 一句与 `docs/privacy*.md` 如实写明。只多一个键，不升 schema（同 `fix_sessions` / `fix_memory`）。看护 `tests/test_diag_r_failures.py`；真 R：`tests/test_native_ggplot_capture.py::test_failed_r_session_leaves_its_reason_for_the_feedback_bundle`。
+
 ## 数据出图一节 `detail-data-figure.json`（ADR 0231 一期；子开关 `ai.data_figure.feedback`，默认关，bundle schema 20）
 
 数据页「反馈绘图问题」的后端取材：`engine/datafigfeedback.py` 在**进程内存**里按「项目 + 表」覆盖写最近一次出图尝试（每项目最近 8 张表、最多 16 个项目、LRU；不写盘、不进日志、一期没有任何出站），
