@@ -1,3 +1,4 @@
+import { resolveCanvasMode } from '@/lib/quickLayoutPrefs'
 import { useDocumentStore } from '@/store/documentStore'
 import {
   applyQuickLayoutCandidate,
@@ -12,7 +13,13 @@ import { QuickLayoutDialog } from './QuickLayoutDialog'
 export function QuickLayoutPanel() {
   const s = useQuickLayoutGridStore()
   const userSized = useDocumentStore((d) => d.doc.page.userSized)
-  const canWiden = s.reason === 'no_fit_width' && s.options.target !== 'double' && s.options.target !== 'page'
+  // 能换到的更宽一档：单栏 → 双栏，双栏（含自动）→ 整页；保持画布时宽度不起作用
+  const widen =
+    resolveCanvasMode(s.options.canvas, userSized) === 'keep' || s.options.target === 'page'
+      ? null
+      : s.options.target === 'single'
+        ? 'double'
+        : 'page'
   return (
     <QuickLayoutDialog
       open={s.open}
@@ -37,7 +44,8 @@ export function QuickLayoutPanel() {
       onApply={applyQuickLayoutCandidate}
       ignored={s.ignored}
       userSized={userSized}
-      onUseDouble={canWiden ? () => setQuickLayoutGridOptions({ ...s.options, target: 'double' }) : undefined}
+      widen={widen}
+      onWiden={(target) => setQuickLayoutGridOptions({ ...s.options, target })}
     />
   )
 }

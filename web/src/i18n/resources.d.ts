@@ -10730,6 +10730,8 @@ export default interface Resources {
           }
         },
         "noFit": "当前宽度排不下这些图，可改用双栏",
+        "noFitPage": "当前宽度排不下这些图，可改用整页",
+        "noFitReduce": "当前设置排不下这些图，请减少所选的图后重试",
         "page": "版面",
         "pageHeight": "页面高 {{mm}} mm",
         "recommended": "推荐",
@@ -10738,6 +10740,7 @@ export default interface Resources {
         "textLines": "文字和线条",
         "undoTip": "应用后撤销一次即可还原",
         "useDouble": "改用双栏",
+        "usePage": "改用整页",
         "viewLarger": "查看大图"
       },
       "previewBody": "自动排列各图、对齐坐标轴并统一字号。",
