@@ -118,6 +118,7 @@ def test_paths_become_a_stand_in_that_keeps_only_the_file_type(name):
         "valeur manquante là où TRUE / FALSE est requis",
         "Objekt 'my.data' nicht gefunden",
         'could not find function "read.xlsx"',
+        "object of type 'closure' is not subsettable",
         "Error in `f()`:\n! Problem while computing.\nCaused by error:\n! object 'dose' not found",
         "non-numeric argument to binary operator",
         "arguments imply differing number of rows: 3, 4",
@@ -235,10 +236,15 @@ def test_punctuation_after_an_extension_does_not_end_the_name(target, quote):
         "First discarded non-empty line: <<Zqa,Zqb,3>>",
         "'Zqname'不存在",
         "Cannot find data file: Zqp '18 Zqq",
+        "Error in `f()`:\n! Unknown colour name: Zqasmith",
+        "Discrete value supplied to a continuous scale.\nℹ Example values: Zq734511 and 2.",
+        "invalid fontface Zqasmith",
+        "3:5: 意外的符号\n2: y <- c(1,\n3: Zqc Zqd",
     ],
     ids=["cli-wrap", "bare-wrap", "relative-wrap", "apostrophe", "german", "save-to", "path-of"]
     + ["xlsm", "host", "json-data", "flush-wrap", "source-lines", "scan-value", "multibyte"]
-    + ["dcf-line", "fread-line", "chinese-bare", "open-quote"],
+    + ["dcf-line", "fread-line", "chinese-bare", "open-quote"]
+    + ["colour-value", "example-values", "fontface", "local-syntax"],
 )
 def test_shapes_found_by_the_independent_review(raw):
     out = diagrrun.rows([{"message": raw}], diagdetail.Scrubber().text)[0]["message"]
@@ -253,6 +259,12 @@ def test_a_data_value_leaves_no_fingerprint_and_the_reason_stays():
     assert re.fullmatch(
         rf"<path {ID}\.r>:3:5: unexpected symbol",
         diagrrun.strip_paths("s.R:3:5: unexpected symbol\n3: Zqi Zqj\n   ^"),
+    )
+
+
+def test_a_syntax_error_in_another_language_keeps_its_position():
+    assert re.fullmatch(
+        rf"<path {ID}\.r>:1:3:", diagrrun.strip_paths("syn.R:1:3: 意外的符号\n1: Zqa Zqb")
     )
 
 

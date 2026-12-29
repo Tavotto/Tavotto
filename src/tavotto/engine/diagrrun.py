@@ -83,22 +83,28 @@ _NAME_FOLLOWS = re.compile(
 _INNER_QUOTE = re.compile(r"\w['’](?!t\b)\w")
 #: 语法、解析出错时，后面几行引的是脚本或数据的原文
 _QUOTES_DATA = re.compile(
-    r"(?:lexical|parse|parsing|syntax) (?:error|failure|issue|problem)|:\d+:\d+:\s|unexpected (?:symbol|end|input|string|numeric)",
+    r"(?:lexical|parse|parsing|syntax) (?:error|failure|issue|problem)|(?:^|:)\d+:\d+:\s|unexpected (?:symbol|end|input|string|numeric)",
     re.I,
 )
+#: ggplot2 会把数据值不加引号地写在这些说法后面
+_BARE_VALUE = re.compile(r"(unknown colou?r name:|example values?:|fontface)\s+\S.*$", re.I | re.S)
+#: 扩展名后面的行列号；其余的话认不出来时，位置仍然留下
+_POSITION = re.compile(r":\d+:\d+:")
 #: `<<…>>`：data.table 引的数据行
 _EXCERPT = re.compile(r"<<(.*?)(?:>>|$)")
 #: 引号里可以留的名字：对象、函数、包的写法，没有空格与其他符号
 _NAME = re.compile(r"[\w.:$@]{1,60}")
 #: R 自己的类型说法
-_TYPE_WORDS = re.compile(r"an? (?:real|integer|logical|complex|string|character)")
+_TYPE_WORDS = re.compile(
+    r"an? (?:real|integer|logical|complex|string|character)|closure|builtin|special|environment|S4|language"
+)
 #: 这样结尾的行后面另起一句，不是折行
 _NEW_SENTENCE = re.compile(
     r"\s[:：]$|(?:messages?|Backtrace|警告信息|此外)\s*[:：]$|^Caused by .*:$", re.I
 )
 #: 引号前是这些词 = 对象、函数、包、列的名字，R 里常带点（`my.data`），照原样留
 _OBJECT_WORDS = re.compile(
-    r"(?:object|function|fonction|funktion|función|função|関数|함수|class|method for|package|namespace|argument|column|variable|对象|函数|程辑包|程序包|参数|变量|叫|objekt|objet|objeto|oggetto|obiekt|объект|オブジェクト|객체|paket|paquet|paquete|pacote|pakiet|пакет|パッケージ|패키지)(?:\s+(?:called|named))?\s*[:：]?\s*$",
+    r"(?:object|function|fonction|funktion|función|função|関数|함수|class|method for|package|namespace|argument|column|variable|对象|函数|程辑包|程序包|参数|变量|叫|物件|函式|套件|obiektu|funkcji|objekt|objet|objeto|oggetto|obiekt|объект|オブジェクト|객체|paket|paquet|paquete|pacote|pakiet|пакет|パッケージ|패키지)(?:\s+(?:called|named|namens|nommé|llamado|chamado|chiamato))?\s*[:：]?\s*$",
     re.I,
 )
 
@@ -193,6 +199,8 @@ def _unquoted(line: str, hold: Callable[[str], str]) -> tuple[str, bool]:
     for ext in _EXT_IN.finditer(line, start):
         end = ext.end()
     ext_end = end
+    if end is not None and not _SAFE_TAIL.match(line, end) and (at := _POSITION.match(line, end)):
+        return line[:start] + hold(line[start:end]) + at.group(0), True
     if end is None or not _SAFE_TAIL.match(line, end):
         # `x.csv_备份 姓名`、`x.csv.姓名`、`x.csv?token=…`：扩展名后面还是名字或查询串
         reason = _OS_ERROR.search(line, start)
@@ -221,7 +229,7 @@ def strip_paths(text: str) -> str:
         quotes_data = _QUOTES_DATA.search(line)
         if quotes_data:
             line = line.split("\v")[0]
-        line = _EXCERPT.sub("<<text>>", line)
+        line = _BARE_VALUE.sub(r"\1 <text>", _EXCERPT.sub("<<text>>", line))
         found = _QUOTED_REASON.search(line)
         reason = found.group(0) if found else ""
         line = line[: len(line) - len(reason)]
