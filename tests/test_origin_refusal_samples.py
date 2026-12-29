@@ -289,7 +289,9 @@ def test_a_hidden_and_a_restacked_curve_are_listed_and_the_rest_is_saved(project
 @pytest.mark.parametrize("name", ["gStackedLines", "xrdpdf", "OffsetStackArea"])
 def test_a_dragged_end_label_is_listed_and_the_rest_is_saved(project, name):  # noqa: F811
     client, _ = project
-    raw = next(FIXTURES.rglob(f"{name}.opju")).read_bytes()
+    # A re-saved copy of the same name offers no write-back: take the original.
+    found = (p for p in FIXTURES.rglob(f"{name}.opju") if p.parent.name != "resaved")
+    raw = next(found).read_bytes()
     query = {"page": "Graph2"} if name == "OffsetStackArea" else {}
     page = _page(client, raw, "labels.opju", **query)
     base = _shown(client, page)[1]

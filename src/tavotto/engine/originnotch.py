@@ -21,6 +21,13 @@ def add_layer(
     alpha = 1 - head[286] / 255
     # This template draws the mean as a circle. The layer owns its size and fill.
     mean = originbox.mean_style(cfg, symbol="o")
+    # Origin 2027 writes the zero width of this template's symbol edge back as
+    # "automatic" and still draws the same page.
+    limit = locations[1][0] if len(locations) > 1 else stop
+    first_box, _ = originbox._results(raw, locations[0][1], limit, 0x54)
+    if mean and first_box[152] != 0x54 and mean.pop("edge_width_ratio", None) is not None:
+        mean["markeredgewidth"] = 0.0
+        opju.note_resaved_layout("notch mean symbol")
     if not mean or mean["markeredgecolor"] != "auto" or mean.get("markeredgewidth") != 0:
         # An unread symbol style leaves the boxes usable; the notice says what is missing.
         diagnostics.append("drawing_overlay")

@@ -867,7 +867,11 @@ def add_plane_bars(raw, curves, locations, records, use, add, remember, *, index
                 plane["shape"] = chartmodel.VOLUME_SHAPES[head[434]]
             # Preserve the archived mode-3 brush. Mode 5 uses the header pen
             # for the physical rims and for the outline of its legend keys.
-            if group_mode == 3 and head[210:214] == b"\x13\0\0\0":
+            # Origin 2027 re-saves mode 3 as mode 5 and draws the columns the
+            # same. Cylinders (shape 1) are the ones known to rim in mode 5.
+            if (group_mode == 3 or head[434] != 1) and head[210:214] == b"\x13\0\0\0":
+                if group_mode != 3:
+                    opju.note_resaved_layout("column rim")
                 # 实体不描这支笔（模式 3 的旧画刷），但图例色块仍按它加框。
                 plane["key_edge"] = opju.color(head, 210)
                 if index == 0:

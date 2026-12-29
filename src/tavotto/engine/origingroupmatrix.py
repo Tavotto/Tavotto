@@ -338,8 +338,10 @@ def read_virtual(
     parent, child = (v + 4 for v in table.length_fields[2:4])
     count = struct.unpack_from("<I", body, parent + 12)[0]
     links = dict(struct.iter_unpack("<II", body[parent + 16 : parent + 16 + count * 8]))
-    plain = opju.plot_style_version(body, child) == 0x54 and count == 0
+    plain = opju.plot_style_version(body, child) in (0x54, 0x7C) and count == 0
     numeric_labels = None
+    if plain and opju.plot_style_version(body, child) == 0x7C:
+        opju.note_resaved_layout("plain heatmap cells")
     if plain:
         size = struct.unpack_from("<I", body, child + 8)[0]
         fmt = child + 12 + size

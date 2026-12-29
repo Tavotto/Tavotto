@@ -16,13 +16,18 @@ def _label_settings(plot, *, caption):
     _, body = plot.packet
     child = plot.child
     style = child + 13
+    head = body[style : style + 8]
+    # Origin 2027 writes a longer block: five more settings in 16 more bytes.
+    sizes = {struct.pack("<II", 39, 600): 608, struct.pack("<II", 44, 616): 624}
     if (
         body[child + 8 : style] != bytes.fromhex("01000000 00")
-        or body[style : style + 8] != struct.pack("<II", 39, 600)
+        or bytes(head) not in sizes
         or body[style + 46 : style + 47] != bytes([24 if caption else 8])
     ):
         raise opju.OriginFormatError("Unsupported grouped plot label mode")
-    pos = style + 608
+    if sizes[bytes(head)] != 608:
+        opju.note_resaved_layout("pyramid label block")
+    pos = style + sizes[bytes(head)]
 
     def take(size=None):
         nonlocal pos

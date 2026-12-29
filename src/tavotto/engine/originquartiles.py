@@ -121,7 +121,10 @@ def add_layer(
     ):
         raise OriginFormatError("Unsupported box width parameter or scaling factor")
     pen_frame, pen = opju.plot_settings(raw, locations[0][1], stop)
-    report_pens = opju.plot_style_version(pen, 148) == 0x76
+    version = opju.plot_style_version(pen, 148)
+    report_pens = version == 0x76 or (
+        version == 0x7C and pen.count(opju.resaved_symbols(report=True)) == 1
+    )
     if proportional and not report_pens:
         raise OriginFormatError("Unsupported proportional box settings")
     increments = ((1,), (1, 0), (0, 1)) if report_pens else ((0,), (0, 1))
@@ -150,10 +153,11 @@ def add_layer(
         raise OriginFormatError("Unsupported grouped box pens")
     # The length-framed component-symbol record contains independent marker selectors.
     signature = bytes.fromhex(("e5000000" if report_pens else "8a000000") + " 75111111 0c000100")
-    if pen.count(signature) != 1:
+    found = opju.component_symbols(pen, signature)
+    if found is None:
         raise OriginFormatError("Unknown box outlier symbol settings")
-    symbol = pen.index(signature) + 4
-    settings = pen[symbol : symbol + 138]
+    symbol, settings, _ = found
+    settings = settings[:138]
     if report_pens:
         # A report box draws both kinds of outlier as hollow circles. Only that
         # stored choice has been checked against Origin.
@@ -310,10 +314,13 @@ def add_horizontal(
     width = 0.8 * leader[20] / 100
     pen_frame, pen = opju.plot_settings(raw, record[1], stop)
     signature = bytes.fromhex("86000000 75111111 0b000100")
-    if not 0 < width <= 0.8 or pen.count(signature) != 1:
+    found = opju.component_symbols(pen, signature)
+    if not 0 < width <= 0.8 or found is None:
         raise OriginFormatError("Unsupported horizontal quartile settings")
-    symbol = pen.index(signature) + 4
-    marks = pen[symbol : symbol + 134]
+    symbol, marks, shift = found
+    marks = marks[:134]
+    # The newer record also states a value the older one left empty.
+    empty = (bytes.fromhex("010000000000"), *([bytes.fromhex("010300000000")] if shift else []))
     if len(marks) != 134 or marks[121] not in (1, 5):
         raise OriginFormatError("Unsupported horizontal mean symbol")
     # The plot packet owns the mean shape; the layer independently owns its size and fill.
@@ -329,7 +336,8 @@ def add_horizontal(
         or leader[286]
         or leader[302:310] != opju.AUTO_COLOR * 2
         or marks[57:69] != bytes.fromhex("010000 f7ffffff f7ffffff 00")
-        or marks[70:84] != bytes.fromhex("010000000000 f7ffffff f7ffffff")
+        or marks[70:76] not in empty
+        or marks[76:84] != bytes.fromhex("f7ffffff f7ffffff")
         or any(pen[j : j + 8] != bytes.fromhex("f7ffffff 0000ff00") for j in (209, 217, 225))
         or struct.unpack_from("<d", pen, 233)[0] != 0
         or pen[244] != 0x30
@@ -413,7 +421,7 @@ def add_horizontal(
         remember(owner, "color", record, 210, "shared_color")
         remember(owner, "markersize", cfg_span, 108, "box_symbol")
         remember(owner, "markerfacecolor", cfg_span, 276, "box_symbol")
-        remember(owner, "marker", pen_frame, symbol + 121, "shared_packet_box_marker")
+        remember(owner, "marker", pen_frame, symbol + 121 + shift, "shared_packet_box_marker")
         for part in ("inner_outliers", "extreme_outliers"):
             primary = i == 1 and part == "inner_outliers"
             style = dict(markeredgewidth=0)

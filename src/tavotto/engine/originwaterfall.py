@@ -95,7 +95,8 @@ def axis_frames(raw, start, end):
     Waterfall edge records can name a different Origin font than the grids.
     Their physical framing, not the font in the sparse prefix, delimits an axis.
     """
-    for match in opju.AXIS_FORMAT.finditer(raw, start, end):
+    for match in opju.AXIS_GROUP_FORMAT.finditer(raw, start, end):
+        opju.note_axis_group(raw, match)
         pos = match.start()
         groups = []
         for _ in range(3):

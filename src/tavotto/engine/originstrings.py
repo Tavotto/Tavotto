@@ -63,8 +63,13 @@ def box_group_labels(raw, records):
         size, body = opju.varint(raw, end + 2)
         style = opju.lz4_object(raw, body + size, first_column, limit=1 << 20)
         # One category-label row in the worksheet display settings.
-        if style[:11] != bytes.fromhex("f383f7d3 05250100 000201"):
+        # Byte 5 is the writer's version: 0x25 before, 0x28 from Origin 2027.
+        if style[:5] != bytes.fromhex("f383f7d3 05") or style[5] not in (0x25, 0x28):
             continue
+        if style[6:11] != bytes.fromhex("0100000201"):
+            continue
+        if style[5] == 0x28:
+            opju.note_resaved_layout("worksheet style")
         ncols, i = opju.varint(style, 11)
         prefix = bytes.fromhex("0002041ea2020000010901")
         if ncols != count or style[i : i + len(prefix)] != prefix:

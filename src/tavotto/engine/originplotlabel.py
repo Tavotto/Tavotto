@@ -107,19 +107,27 @@ def parse_end_expression(packet):
     )
 
 
+_BLOCKS = ((26, 280), (44, 616))  # setting count and byte length
+
+
 def circular_mode(plot, expected):
     """Validate which worksheet value supplies every radial label, including row selection."""
     _, body = plot.packet
     at = plot.child + 8
-    if body[at : at + 13] != struct.pack("<I", 1) + b"\0" + struct.pack("<II", 26, 280):
+    # The block states its own length; Origin 2027 writes the longer one.
+    blocks = [struct.pack("<I", 1) + b"\0" + struct.pack("<II", n, size) for n, size in _BLOCKS]
+    head = bytes(body[at : at + 13])
+    if head not in blocks:
         raise OriginFormatError("Unsupported radial label expression")
+    if head == blocks[1]:
+        opju.note_resaved_layout("radial label block")
     style = at + 5
     if body[style + 46 : style + 47] != bytes([expected]):
         raise OriginFormatError("Unsupported radial label source")
     # The variable-length frame, source and colour table precede four pairs of
     # position/selection records. A custom origin, row list or offset changes
     # which points have labels and where those labels belong.
-    pos = style + 288
+    pos = style + 8 + _BLOCKS[blocks.index(head)][1]
     for i in range(12):
         if pos + 4 > len(body):
             raise OriginFormatError("Incomplete radial label settings")

@@ -1,6 +1,7 @@
 """Translate a keyed correlation network DataPlot into the shared XY chart model."""
 
 import math
+import re
 import struct
 
 from . import opju, originmatrix, originrowgroups, origintext
@@ -44,11 +45,14 @@ def add_network(
     # other node symbols are drawn as that circle too.
     if record[23] != 2:
         notes.append("symbol_appearance")
-    tag = bytes.fromhex("8f111111 03000100")
-    at = settings.find(tag)
+    # Origin 2027 writes version 4 of the same record.
+    tags = [bytes.fromhex("8f111111" + v + "0100") for v in ("0300", "0400")]
+    found = [m.start() for tag in tags for m in re.finditer(re.escape(tag), settings)]
+    at = found[0] if len(found) == 1 else -1
+    if found and settings.startswith(tags[1], at):
+        opju.note_resaved_layout("network settings")
     if (
         at < 4
-        or settings.find(tag, at + 1) >= 0
         or at + 92 > len(settings)
         or not 92 <= struct.unpack_from("<I", settings, at - 4)[0] <= len(settings) - at
         or settings[at + 8 : at + 18] != bytes.fromhex("50000000 18000000 0200")

@@ -5,6 +5,8 @@ import struct
 from . import opju, originbox, origingroupstyle, originquartiles
 from .opju import OriginFormatError
 
+_RESAVED_GAPS = bytes.fromhex("9a9999999999993f") * 2
+
 
 def add_layer(
     raw, curves, locations, stop, cfg, cfg_span, data, use, add, remember, layout, linestyles
@@ -26,8 +28,20 @@ def add_layer(
     settings, after = originbox._packet(raw, pen_at, stop)
     pen_frame = (pen_at, after - 1)
     pen = opju.sparse(settings, 0, 950)
-    if pen[929:937] != bytes.fromhex("75111111 0c000100") or pen[947] >= len(linestyles):
+    shift = 0
+    if opju.plot_style_version(pen, 148) == 0x7C:
+        # Origin 2027 adds two doubles before the pens read at the end.
+        pen = opju.sparse(settings, 0, 950 + len(_RESAVED_GAPS))
+        if pen[769:785] == _RESAVED_GAPS:
+            del pen[769:785]
+            shift = len(_RESAVED_GAPS)
+            opju.note_resaved_layout("connected box pens")
+    # Version 14 is what Origin 2027 writes; the pen code keeps its place.
+    records = [bytes.fromhex("75111111" + v + "0100") for v in ("0c00", "0e00")]
+    if pen[929:937] not in records or pen[947] >= len(linestyles):
         raise OriginFormatError("Unresolved box connector pen")
+    if pen[929:937] == records[1]:
+        opju.note_resaved_layout("connected box pens")
     cap_fraction = struct.unpack_from("<d", pen, 233)[0] / 100
     if (
         not 0 < cap_fraction <= 1
@@ -122,6 +136,6 @@ def add_layer(
         ("linewidth", 945, "packet_points"),
         ("linestyle", 947, "packet_linestyle"),
     ):
-        remember("series:means", prop, pen_frame, offset, encoding)
+        remember("series:means", prop, pen_frame, offset + shift, encoding)
     remember("series:means", "markersize", cfg_span, 108, "box_symbol")
     remember("series:means", "markerfacecolor", cfg_span, 272, "box_symbol")

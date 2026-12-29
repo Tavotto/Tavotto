@@ -141,6 +141,11 @@ _LAYER_FLAGS = (0x1F, 0x5F)
 CARTESIAN_AXIS_OBJECT = b"\x17_cart_object\x05\x01"
 _CURVE = re.compile(rb"\x01\x01[\x80\x81][\x01-\x0f]")
 AXIS_FORMAT = re.compile(rb"\x80(?:[\x00-\x7f]|[\x80-\xff][\x01-\x7f])(?=\x01\x11\x82\x01\x0b)")
+# Byte 6 of an axis record is 0x0b on the first X record; Origin 2027 writes it
+# back as 0x01. Readers that only need where a framed axis group starts use this.
+AXIS_GROUP_FORMAT = re.compile(
+    rb"\x80(?:[\x00-\x7f]|[\x80-\xff][\x01-\x7f])(?=\x01\x11\x82\x01[\x0b\x01])"
+)
 # Each FPC byte describes two predictions, low nibble first.
 _FPC_CODES = tuple((delta, n) for delta in (False, True) for n in (0, 1, 2, 3, 5, 6, 7, 8))
 _FPC_PAIRS = tuple((lo, hi) for hi in _FPC_CODES for lo in _FPC_CODES)
@@ -558,6 +563,23 @@ def property_mask(record):
     return mask if end <= len(record) else None
 
 
+def note_axis_group(raw, match):
+    """Record a group only Origin 2027's rewritten first record can start."""
+    if raw[match.end() + 4] != 0x0B:
+        note_resaved_layout("axis group start")
+
+
+def without_resaved_property(bits, values):
+    """Drop property 212, which Origin 2027 adds with one fixed value on re-save.
+
+    Nothing on the page depends on it.
+    """
+    if 212 not in bits:
+        return bits, values
+    note_resaved_layout("added axis property")
+    return tuple(b for b in bits if b != 212), values.replace(b"\x80\x80\x08", b"", 1)
+
+
 def property_bits(mask):
     """Native property indices in the order their values follow a decoded mask."""
     return tuple(
@@ -642,6 +664,42 @@ def plot_style_version(body, at):
         return None
     tag, version, fmt = struct.unpack_from("<IHH", body, at)
     return version if tag == 0x11111151 and fmt == 1 else None
+
+
+# Origin 2027 writes every component symbol record at version 14, with 12 more
+# bytes from offset 108. The fields before them keep their places. A report box's
+# record stays the longer of the two.
+_REPORT_SYMBOLS = 229
+_RESAVED_SYMBOL_BLOCK = bytes.fromhex("00000000 f4010001 01000000")
+_SYMBOL_INSERT = 108
+
+
+def resaved_symbols(*, report):
+    """The signature Origin 2027 writes for a component symbol record."""
+    return struct.pack("<I", 245 if report else 154) + bytes.fromhex("75111111 0e000100")
+
+
+def component_symbols(body, signature):
+    """Find the one component symbol record with ``signature`` (size, tag, version).
+
+    Returns ``(start, record, shift)``: ``record`` reads at the old offsets, and
+    ``shift`` is added to a write offset at or after byte 108. ``None`` when the
+    record is missing or repeated.
+    """
+    size = 4 + struct.unpack_from("<I", signature)[0]
+    if body.count(signature) == 1:
+        start = body.index(signature) + 4
+        return start, bytes(body[start : start + size]), 0
+    resaved = resaved_symbols(report=size - 4 == _REPORT_SYMBOLS)
+    if body.count(resaved) != 1:
+        return None
+    start = body.index(resaved) + 4
+    at, extra = start + _SYMBOL_INSERT, len(_RESAVED_SYMBOL_BLOCK)
+    if body[at : at + extra] != _RESAVED_SYMBOL_BLOCK:
+        return None
+    note_resaved_layout("component symbols")
+    record = bytes(body[start:at]) + bytes(body[at + extra : start + size + extra])
+    return start, record, extra
 
 
 # Origin 2027 (10.4) writes this DataPlot style version; releases up to 10.3

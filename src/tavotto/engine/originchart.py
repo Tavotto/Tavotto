@@ -387,12 +387,29 @@ def _title_offsets(
             and header[113] & ~0x41 != (40 if right else 8)
             and not (ordinal and header[113] == 41)
         )
-        # 15、16 两个字节不是偏移量（左侧标题带着它们照样按计数摆），下方标题不因它们放弃。
+        # 15、16 两个字节是计数旁的百分步（见 _title_offset_pt），下方标题不因它们放弃。
         or (bottom and any(header[11:15]))
         or style[102:103] != b"\x80"
     ):
         return None
     return _title_offset_units(raw, header, box, unit)
+
+
+def _title_offset_pt(raw, span, steps, counts, full_steps):
+    """The stored offset in points: the counts, plus a full step kept beside them.
+
+    Bytes 15 and 16 hold hundredths of a step per axis. A whole offset can be
+    stored as the count next to it and 99 or 100 hundredths, which is what Origin
+    2027 does when it saves a project again. Other values do not move the page:
+    Arial exports of RngLabelsHisto and 2Ys_StackedCol (-98, 97) sit at the
+    counts. Panels imported before these bytes were read hold the counts alone.
+    """
+    header = opju.sparse(memoryview(raw)[slice(*span)], 0, 17)
+    parts = [int.from_bytes(header[i : i + 1], "little", signed=True) for i in (15, 16)]
+    return [
+        step * (count + (part / 100 if full_steps and abs(part) in (99, 100) else 0))
+        for step, count, part in zip(steps, counts, parts, strict=True)
+    ]
 
 
 def _title_share(value):
@@ -3824,7 +3841,10 @@ def _read_layer(
                 elif abscissa:
                     steps, counts = abscissa
                     ax["xlabel_tick_clearance"] = dict(
-                        _XTITLE_ARMS, offset_pt=[s * n for s, n in zip(steps, counts, strict=True)]
+                        _XTITLE_ARMS,
+                        offset_pt=_title_offset_pt(
+                            raw, span, steps, counts, reader.native_title_full_steps
+                        ),
                     )
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
                 elif _automatic_title(raw, style, span) or (
@@ -3857,7 +3877,9 @@ def _read_layer(
                 if position:
                     steps, counts = position
                     ax["right_ylabel_layout" if right_y else "left_ylabel_layout"] = dict(
-                        offset_pt=[step * n for step, n in zip(steps, counts, strict=True)],
+                        offset_pt=_title_offset_pt(
+                            raw, span, steps, counts, reader.native_title_full_steps
+                        ),
                         **_XTITLE_ARMS,
                     )
                     remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")
@@ -3879,7 +3901,9 @@ def _read_layer(
                     steps, counts = position
                     policy = dict(
                         alignment=aligned,
-                        offset_pt=[s * n for s, n in zip(steps, counts, strict=True)],
+                        offset_pt=_title_offset_pt(
+                            raw, span, steps, counts, reader.native_title_full_steps
+                        ),
                         **_XTITLE_ARMS,
                     )
                     if font_families.get(label) == "":
@@ -7015,6 +7039,8 @@ def _read_layer(
     ):
         ax["mean_lines"] = {}
         for dim, line in cartesian.mean_lines.items():
+            if line.upgraded:
+                opju.note_resaved_layout("mean reference line")
             ax["mean_lines"][dim] = dict(columns=[s[dim] for s in series], **line.style)
             for prop in line.pen:
                 remember(
@@ -7518,6 +7544,18 @@ def _read_layer(
         )
         if anchor and anchor[0] == 8 and not bottom_left_drag:
             anchor = None
+        # A 10.4 column legend has a shorter key on wider rows, unless it keeps
+        # the frame insets an older release stored: saving such a project again
+        # changes the style version and nothing on the page. Panels imported
+        # before the insets were read hold the shorter key for those too.
+        short_key = bool(
+            style_104
+            and column_keys
+            and not (
+                reader.native_tall_column_key
+                and any(opju.sparse(memoryview(raw)[slice(*legend_header)], 0, 50)[42:50])
+            )
+        )
         upright_keys = bool(stacks and not scale_owners and anchor and anchor[0] == 2)
         column_symbol_key = any("when_hidden" in item for item in items)
         # 边框只决定画不画框：无框图例里柱的色块仍是 Origin 的标准矩形样本。
@@ -7680,10 +7718,10 @@ def _read_layer(
         elif bar_sample or inline:
             # Matplotlib removes a font-relative descent from handleheight. Native
             # rectangular samples are one Windows text line high, less the outline.
-            # Arial samples saved by 10.4 show a key 1.01 em high.
-            line = 0.95 if style_104 and column_keys else 1.09
+            short = short_key
+            line = originreplay.SHORT_COLUMN_KEY_EM if short else 1.09
             placement["handle_height"] = (line - 0.35 * 0.7) / 0.65
-            if line != 0.95:
+            if not short:
                 placement["sample_ink"] = _SAMPLE_INK
             if boxed_keys:
                 # Flat column keys pad their own box up to the saved margin.
@@ -7808,8 +7846,7 @@ def _read_layer(
                 spacing["labelspacing"] = 0.145
             if volume_stack:
                 spacing["borderpad"] = 0
-            if style_104 and column_keys:
-                # Keeps the 1.23 em row pitch with the shorter key.
+            if short_key:
                 spacing["labelspacing"] = 0.205
             # 无框时没有框线要让开，色块贴着保存框的左边。
             if boxed_keys and plane_rows or plain_columns:
@@ -8550,7 +8587,9 @@ def _read_layer(
             if position:
                 steps, counts = position
                 right["right_ylabel_layout"] = dict(
-                    offset_pt=[step * n for step, n in zip(steps, counts, strict=True)],
+                    offset_pt=_title_offset_pt(
+                        raw, span, steps, counts, reader.native_title_full_steps
+                    ),
                     **_XTITLE_ARMS,
                 )
                 remember(gid, "pos_frac", span, (steps, counts, (w, h)), "axis_title_offset")

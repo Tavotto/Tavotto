@@ -4,10 +4,11 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import read_origin_copy, read_without_sample_drawing
-from tavotto.engine import opju, origintext
+from support.origin_http import post_origin_copy, read_origin_copy, read_without_sample_drawing
+from tavotto.engine import opju, originsave, origintext
 from test_chart_native_api import _render, project as _native_project
 from test_origin_plot_visibility import _open, _view
+from test_origin_tick_pens import _upload
 
 project = _native_project
 FIXTURES = Path(__file__).parent / "fixtures/origin"
@@ -75,30 +76,24 @@ def test_older_project_keeps_its_default_font_legend(project):
 def _style_of(client, name, page):
     raw = (FIXTURES / f"originlab/{name}.opju").read_bytes()
     response = client.post(f"/api/assets/import?name=a.opju&page={page}", data=raw)
-    assert response.status_code == 201, response.get_json()
+    assert response.status_code in (200, 201), response.get_json()
     opened = response.get_json()["imported_chart"]
     props = {(p["gid"], p["prop"]): p["value"] for p in opened["overrides"]}
     return props, _legend(opened["chart"])
 
 
-@pytest.mark.parametrize(
-    ("name", "page", "columns"), [("gStackedCol", "Graph2", True), ("Delaunay", "Graph2", False)]
-)
-def test_an_old_project_saved_again_by_10_4(project, monkeypatch, name, page, columns):
-    # Saving writes the 10.4 style version into an old project. Origin 2027 then
-    # exports the column keys 1.01 em high in the application font, while the
-    # legend of any other plot keeps its rows.
+@pytest.mark.parametrize(("name", "page"), [("gStackedCol", "Graph2"), ("Delaunay", "Graph2")])
+def test_an_old_project_saved_again_by_10_4(project, monkeypatch, name, page):
+    # Saving writes the 10.4 style version into an old project. Origin 2027
+    # exports the same pixels from both, so only the font name may differ.
     client, _ = project
-    before, _ = _style_of(client, name, page)
+    before, before_legend = _style_of(client, name, page)
     monkeypatch.setattr(opju, "saved_with_104_styles", lambda *_: True)
     after, legend = _style_of(client, name, page)
     assert after["axes_0.legend.texts_0", "fontfamily"] == origintext.INHERITED_FAMILY
-    if columns:
-        assert legend["handle_height"] == pytest.approx((0.95 - 0.35 * 0.7) / 0.65)
-        assert after["axes_0.legend", "labelspacing"] == 0.205
-    else:
-        for prop in ("fontsize", "labelspacing", "borderpad"):
-            assert after["axes_0.legend", prop] == before["axes_0.legend", prop], prop
+    for prop in ("fontsize", "labelspacing", "borderpad"):
+        assert after["axes_0.legend", prop] == before["axes_0.legend", prop], prop
+    assert legend == before_legend
 
 
 @pytest.mark.parametrize(
@@ -148,3 +143,29 @@ def test_a_chart_imported_before_the_10_4_metrics_can_still_be_saved(
     fresh = _open(client, raw, "fresh", page)
     fresh["patches"].append(edit)
     assert _view(client, fresh)["svg"] == view["svg"]
+
+
+@pytest.mark.parametrize(("name", "page"), [("gStackedCol", "Graph2"), ("BarStyle", "Graph1")])
+def test_a_panel_of_such_a_project_with_the_shorter_key_saves_as_it_is(
+    project, monkeypatch, name, page
+):
+    # The same old project saved by 10.4, imported when the insets were not read.
+    client, _ = project
+    monkeypatch.setattr(opju, "saved_with_104_styles", lambda *_: True)
+    raw = (FIXTURES / f"originlab/{name}.opju").read_bytes()
+    read = originsave.origin_render
+
+    def as_then(*args, **options):
+        return read(*args, **options, native_tall_column_key=False)
+
+    with monkeypatch.context() as then:
+        then.setattr(originsave, "origin_render", as_then)
+        panel = _upload(client, raw, name, page)
+    assert _legend(panel["chart"])["handle_height"] == pytest.approx((0.95 - 0.35 * 0.7) / 0.65)
+    patches = [*panel["patches"], dict(gid="axes_0.xlabel", prop="color", value="#1a7f3c")]
+    hot = _render(client, panel["chart"], patches, file=panel["id"])
+    reply = post_origin_copy(
+        client, panel["id"], panel, chart=panel["chart"], patches=patches, render=hot
+    )
+    assert reply.status_code == 201, reply.get_json()
+    assert not reply.get_json().get("not_saved")

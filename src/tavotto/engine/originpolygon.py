@@ -17,6 +17,42 @@ _STYLE = {
 }
 
 
+# Origin 2027 writes a longer brush block, with one more zero word before the
+# length at 140. A polygon also becomes version 2, and the last zero word after
+# its vertices gives way to a 32-byte block.
+_BRUSH = bytes.fromhex("54000000 12111111 03000100 1c000000")
+_RESAVED_BRUSH = bytes.fromhex("58000000 12111111 05000100 1c000000")
+_POLYGON = bytes.fromhex("15111111 01000100")
+_RESAVED_POLYGON = bytes.fromhex("15111111 02000100")
+_OUTLINE = bytes.fromhex("32111111 02000100")
+_RESAVED_TAIL = bytes.fromhex("01000000 18000000")
+
+
+def _layout(body):
+    """The body in the older layout, and the way back to the stored one."""
+    head = bytes(body[:8])
+    polygon = head == _RESAVED_POLYGON
+    if not (
+        (polygon or head == _OUTLINE)
+        and bytes(body[48:64]) == _RESAVED_BRUSH
+        and len(body) >= 208
+        and not any(body[136:140])
+        and (not polygon or bytes(body[-32:-24]) == _RESAVED_TAIL)
+    ):
+        return body, None
+    tail = bytes(body[-32:]) if polygon else b""
+    older = bytearray(body[:136] + body[140 : len(body) - len(tail)] + bytes(4 if polygon else 0))
+    older[:8], older[48:64] = _POLYGON if polygon else head, _BRUSH
+
+    def stored(new):
+        end = len(new) - (4 if polygon else 0)
+        new = bytearray(new[:136] + bytes(4) + new[136:end] + tail)
+        new[:8], new[48:64] = head, _RESAVED_BRUSH
+        return new
+
+    return older, stored
+
+
 @dataclass(frozen=True)
 class Drawing:
     header: tuple[int, int]
@@ -27,7 +63,8 @@ class Drawing:
 
     def write(self, raw, changes, columns, edits, encode, replace_header):
         start, end = self.frame
-        original = opju.lz4_object(raw, start, end, limit=_BODY_LIMIT)
+        stored = opju.lz4_object(raw, start, end, limit=_BODY_LIMIT)
+        original, restore = _layout(stored)
         body = bytearray(original)
         if columns is not None:
             xs, ys = (columns[key] for key in self.columns)
@@ -59,9 +96,12 @@ class Drawing:
             body[off : off + len(ink)] = ink
         if body == original:
             return
+        length = len(stored)
+        if restore:
+            body = restore(body)
         if len(body) > _BODY_LIMIT:
             raise OriginFormatError("Edited drawing exceeds the native vertex budget")
-        if len(body) != len(original):
+        if len(body) != length:
             for frame, off, fmt, mask in (
                 (opju.record_frame(raw, self.header[0]), 37, "<H", 0xFFFF),
                 (self.properties, 5, "<I", 0xFFFFFFFF),
@@ -73,7 +113,7 @@ class Drawing:
                     [
                         (
                             off,
-                            struct.pack(fmt, len(original) & mask),
+                            struct.pack(fmt, length & mask),
                             struct.pack(fmt, len(body) & mask),
                         )
                     ],
@@ -97,7 +137,10 @@ def _read(raw, h, at, end, stop, *, layer, counts, reserved):
         or opju.uint16(h, 37) != (size & 0xFFFF)
     ):
         raise OriginFormatError("Inconsistent drawing length")
-    body = opju.lz4_object(raw, start, packed + length, limit=_BODY_LIMIT)
+    body, restore = _layout(opju.lz4_object(raw, start, packed + length, limit=_BODY_LIMIT))
+    if restore:
+        opju.note_resaved_layout("polygon drawing")
+        size = len(body)  # The checks below count the older layout.
     multipart = body[:8] == bytes.fromhex("32111111 02000100")
     if (
         len(body) < 172
