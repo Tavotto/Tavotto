@@ -377,7 +377,17 @@ def write(document: dict, records: list[dict], out_path: Path, home: str = "") -
     block = [*helper, *calls]
     home = home or str(script.parent)
     figure = document["source"].get("figure")
-    output = scripts.copy_bytes(_R, document["source"], home, block, filename=Path(out_path).name)
+    # The scene already records the original physical canvas, including the
+    # 5 x 4 inch default in documents created before we honoured ggsave().
+    _, frame = svgscene.parse_scene(document["scene"].encode("utf-8"))
+    output = scripts.copy_bytes(
+        _R,
+        document["source"],
+        home,
+        block,
+        filename=Path(out_path).name,
+        canvas_pt=(frame["w_pt"], frame["h_pt"]),
+    )
     with tempfile.TemporaryDirectory() as tmp:
         copied = Path(tmp) / script.name
         copied.write_bytes(output)

@@ -231,9 +231,15 @@ run_script <- function(code, edit = NULL, capture = NULL, size = c(5, 4), destin
     if (is.null(requested) && !identical(display, grDevices::dev.cur()))
       requested <- grDevices::dev.size("in")
     i <- identify(x, requested)
-    for (change in edits) if (change$index == i) value <- change$apply(value)
-    if (!is.null(capture))
-      capture(i, value, if (is.null(sizes[[i]])) display_size else sizes[[i]])
+    # 原设备尺寸决定选图与文件输出。只有文档重画沿用保存的画布。
+    # 与场景的六位小数一致时保留原始精度（例如毫米换算的英寸）。
+    canvas <- if (is.null(sizes[[i]])) display_size else sizes[[i]]
+    for (change in edits) if (change$index == i) {
+      value <- change$apply(value)
+      if (!is.null(change$canvas_pt) && any(round(canvas * 72, 6) != change$canvas_pt))
+        canvas <- change$canvas_pt / 72
+    }
+    if (!is.null(capture)) capture(i, value, canvas)
     # 未选中的图不必能转成图表模型，但脚本里的每张图都要能被 R 本身画出来。
     previous(value, ...)
     invisible(x)
