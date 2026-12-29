@@ -263,7 +263,8 @@ test('加粗比常规窄的字体里：激活页签不改宽度，滚到最右�
   await page.addStyleTag({ content: NARROW_BOLD_CSS })
 
   const strip = page.locator('[data-canvas-tabs]')
-  const newCanvas = page.getByRole('button', { name: '新建画布', exact: true }).first()
+  const newCanvas = page.locator('[data-new-canvas-tab]')
+  await expect(newCanvas).toHaveCount(1)
   for (let i = 0; i < 9; i++) await newCanvas.click()
   await expect(strip.getByRole('tab')).toHaveCount(10)
 
