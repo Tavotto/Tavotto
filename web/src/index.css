@@ -295,8 +295,8 @@
   --text-xl: 15px;
   --text-xl--line-height: 20px;
 
-  /* Windows 上英文与数字走 Segoe UI，中文逐字回退到微软雅黑。Segoe UI 必须排在 BlinkMacSystemFont 之前：Chromium 把它当成
-     system-ui，中文 Windows 的 system-ui 就是雅黑，会先把西文也画了。Mac 先命中 -apple-system，不受影响 */
+  /* Windows 上英文与数字走 Segoe UI，中文逐字回退到微软雅黑：雅黑自带一套西文，Segoe UI 要排在它之前才轮得到
+     （Windows Lab 实测用到的字体）。Mac 先命中 -apple-system，不受影响 */
   --font-sans:
     -apple-system, 'Segoe UI', BlinkMacSystemFont, 'SF Pro Text', 'PingFang SC', 'Helvetica Neue',
     'Microsoft YaHei', system-ui, sans-serif;
