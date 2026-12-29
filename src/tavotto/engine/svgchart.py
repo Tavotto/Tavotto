@@ -4047,8 +4047,9 @@ def _scaffold_legends(
         if region_handles:
             from . import chartregions
 
+            cap = 0.48 / render_scale if chartlooks.applies("region_key_hairline") else None
             kwargs["handler_map"] = {
-                artist: chartregions.legend_handler(center)
+                artist: chartregions.legend_handler(center, edge_cap=cap)
                 for artist, center in region_handles.items()
             }
         for handle, entry in zip(handles, entries, strict=True):

@@ -1,6 +1,9 @@
 """直方图前沿轴线、凹口箱线的均值圆点，对照 Origin 2027 的导出图。"""
 
+import re
 from pathlib import Path
+
+import pytest
 
 from tavotto import app
 from tavotto.engine import originchart, originreplay
@@ -111,4 +114,31 @@ def test_stacked_column_edges_follow_the_layer_scale(project, monkeypatch):
         older = _panel(client, "gStackedCol", "Graph2")
     before = _view(client, older)
     copied = _copy(client, older, before)
+    assert copied.status_code == 201, copied.get_json()
+
+
+@pytest.mark.parametrize(("name", "page"), [("ErrorRectangle", "Graph2"), ("ellipse", "Graph1")])
+def test_a_region_legend_symbol_has_a_hairline_edge(project, monkeypatch, name, page):
+    client, _ = project
+
+    def key_edge(view):
+        # 图例框是黑边，色块是图例里唯一的深灰描边。
+        legend = view["svg"][view["svg"].index('id="axes_0.legend"') :]
+        style = next(s for s in re.findall(r'style="([^"]*)"', legend) if "stroke: #515151" in s)
+        # matplotlib 不写默认的 1.0
+        width = re.search(r"stroke-width: ([0-9.]+)", style)
+        return float(width.group(1)) if width else 1.0
+
+    assert key_edge(_view(client, _panel(client, name, page))) == 0.48
+    producer = app._chart_scaffold_via_worker
+    with monkeypatch.context() as former:
+        former.setattr(
+            app,
+            "_chart_scaffold_via_worker",
+            lambda *a, **kw: producer(*a, **{**kw, "former_looks": ["region_key_hairline"]}),
+        )
+        panel = _panel(client, name, page)
+        before = _view(client, panel)
+    assert key_edge(before) == 1.0
+    copied = _copy(client, panel, before)
     assert copied.status_code == 201, copied.get_json()

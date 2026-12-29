@@ -425,7 +425,11 @@ def box_legend_handler(part):
     return BoxHandler()
 
 
-def legend_handler(center):
+def legend_handler(center, *, edge_cap=None):
+    """``edge_cap``：图例色块描边的上限（点）。
+
+    Origin 2027 的图例符号用发线描边，与图内区域的框线宽无关。
+    """
     from matplotlib.legend_handler import HandlerBase
     from matplotlib.lines import Line2D
     from matplotlib.patches import Circle, Rectangle
@@ -439,7 +443,9 @@ def legend_handler(center):
             properties = dict(
                 facecolor=faces[0][:3] if len(faces) and faces[0][3] else "none",
                 edgecolor=edges[0] if len(edges) else "none",
-                linewidth=source.get_linewidth()[0],
+                linewidth=source.get_linewidth()[0]
+                if edge_cap is None or source.region_shape == "radar_polygon"
+                else min(source.get_linewidth()[0], edge_cap),
                 transform=trans,
             )
             if source.region_shape == "radar_polygon":
