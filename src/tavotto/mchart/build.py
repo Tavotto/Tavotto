@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import math
+
 from . import Refusal, need
 
 _LINE_STYLES = {(False, False): "--", (True, False): ":"}
@@ -112,7 +114,7 @@ def build(facts: dict, ref: dict) -> dict:
     draft = _Draft(ref)
     x0, y0, w, h = panel["rect"]
     x0, top, w, h = _drawn(ref, [x0, height - y0 - h, w, h])
-    axis = _axis(panel, [x0, top, w, h], draft)
+    axis = _axis(panel, [x0, top, w, h], draft, facts["marks"])
     # 透明的线来源导出成填充轮廓，提取结果里也没有透明度；照不透明的线画会画错
     pens = {m["line"]["color"][:7] for m in facts["marks"] if m["kind"] == "line" and m.get("line")}
     need(
@@ -148,7 +150,7 @@ def build(facts: dict, ref: dict) -> dict:
     )
 
 
-def _axis(panel, rect, draft) -> dict:
+def _axis(panel, rect, draft, facts_marks) -> dict:
     x, y = panel["x"], panel["y"]
     axis = dict(
         id="panel",
@@ -201,6 +203,7 @@ def _axis(panel, rect, draft) -> dict:
                 cap={"square": "projecting"}.get(tick.get("cap", "butt"), tick.get("cap", "butt")),
             )
     axis["tick_marks"] = marks
+    steps = _minor_ticks(panel, facts_marks, marks)
     _grid(panel, axis, draft)
     if panel.get("facecolor"):
         draft.put("axes_0", facecolor=_color(panel["facecolor"]))
@@ -226,6 +229,8 @@ def _axis(panel, rect, draft) -> dict:
             )
         return axis
     for dim in "xy":
+        if dim in steps:
+            draft.put(f"axes_0.{dim}ticks", minor_mode="step", minor_step=steps[dim])
         data, tick = panel[dim], panel[dim]["tick"]
         text, gid = data["tick_text"], f"axes_0.{dim}ticks"
         angle = text.get("rotation") or 0
@@ -260,6 +265,42 @@ def _axis(panel, rect, draft) -> dict:
                 weight=title["weight"],
             )
     return axis
+
+
+def _minor_ticks(panel, facts_marks, marks) -> dict:
+    """次刻度：提取结果给的是贴边短线；写进 tick_marks 的次刻度组，返回各轴的步长。"""
+    steps = {}
+    for dim, near in (("x", "b"), ("y", "l")):
+        number = 1 if dim == "x" else 2
+        edges = {m["edge"]: m for m in facts_marks if str(m["id"]).startswith(f"minor-{number}-")}
+        if not edges:
+            continue
+        need(near in edges and not panel["hidden"], "matlab_not_supported", what="minor_ticks")
+        found = edges[near]
+        major = [t["at"] for t in panel[dim]["ticks"]]
+        values = sorted({*found["at"], *major})
+        low, high = sorted(panel[dim]["limits"])
+        step = min((b - a for a, b in zip(values, values[1:])), default=0)
+        # 步长定位器画的是 0 起的整倍数：来源的主次刻度须正好是范围内的全部整倍数
+        need(step > 0, "matlab_not_supported", what="minor_ticks")
+        grid = range(math.ceil(low / step - 1e-6), math.floor(high / step + 1e-6) + 1)
+        need(
+            len(grid) == len(values)
+            and all(math.isclose(k * step, v, abs_tol=step * 1e-6) for k, v in zip(grid, values)),
+            "matlab_not_supported",
+            what="minor_ticks",
+        )
+        steps[dim] = step
+        marks[f"{dim}_minor"] = dict(
+            direction=panel[dim]["tick"]["direction"],
+            near=True,
+            far=len(edges) == 2,
+            width=found["line"]["width"],
+            length=abs(found["length"]),
+            color=_color(found["line"]["color"]),
+            cap="projecting",
+        )
+    return steps
 
 
 def _grid(panel, axis, draft) -> None:
@@ -318,6 +359,8 @@ def _series(marks, panel, axis):
     references = [m for m in marks if m["kind"] == "rules" and isinstance(m["at"], list)]
     for mark in marks:
         kind = mark["kind"]
+        if str(mark["id"]).startswith("minor-"):  # 已并进坐标轴的次刻度
+            continue
         if mark in references:
             continue
         if kind == "bars":

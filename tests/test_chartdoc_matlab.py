@@ -288,3 +288,15 @@ def test_reference_lines_over_bars_stay_above_the_frame(engine):
     with pytest.raises(Refusal) as refused:
         cm.from_page(facts, page, engine)
     assert refused.value.params["what"] == "reference_line_mixed"
+
+
+def test_minor_ticks_follow_a_step(engine):
+    facts, page = _load("minor_ticks")
+    overrides = cm.from_page(facts, page, engine)["chart"]["overrides"]
+    steps = {o["gid"]: o["value"] for o in overrides if o["prop"] == "minor_step"}
+    assert steps == {"axes_0.xticks": pytest.approx(0.1), "axes_0.yticks": pytest.approx(0.05)}
+    # 来源的次刻度不是步长的整套倍数时，不照步长画
+    next(m for m in facts["marks"] if str(m["id"]).startswith("minor-1-"))["at"].pop(3)
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.params["what"] == "minor_ticks"
