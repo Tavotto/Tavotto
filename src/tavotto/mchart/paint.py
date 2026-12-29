@@ -1,15 +1,16 @@
 """把一页矢量 PDF 读成描边、填充、文字三类图元，并逐个认领两页之间的图元。
 
 MATLAB 导出的页与我们画面导出的页走同一个读法。坐标一律磅、原点在左上角。
-裁剪区与叠放次序不比。
+裁剪区裁进几何里；叠放次序见 ``layers``。
 """
 
 from __future__ import annotations
 
 import ctypes
+import itertools
 import math
 
-from . import TOLERANCE_PT
+from . import TOLERANCE_PT, layers
 
 _COLOR_SLACK, _WIDTH_SLACK, _CELL = 3, 0.1, 4.0
 
@@ -72,6 +73,35 @@ def _path(raw, obj, matrix, height):
     return [p for p in subpaths if len(p) > 1]
 
 
+def _clip(raw, obj, height):
+    """对象裁剪区的外接矩形（页坐标）；没有裁剪区返回 None。多重裁剪取交集。"""
+    clip = raw.FPDFPageObj_GetClipPath(obj)
+    if not clip:
+        return None
+    box = None
+    for index in range(max(raw.FPDFClipPath_CountPaths(clip), 0)):
+        xs, ys = [], []
+        for at in range(raw.FPDFClipPath_CountPathSegments(clip, index)):
+            x, y = ctypes.c_float(), ctypes.c_float()
+            raw.FPDFPathSegment_GetPoint(raw.FPDFClipPath_GetPathSegment(clip, index, at), x, y)
+            xs.append(x.value)
+            ys.append(height - y.value)
+        if not xs:
+            continue
+        one = (min(xs), min(ys), max(xs), max(ys))
+        box = (
+            one
+            if box is None
+            else (
+                max(box[0], one[0]),
+                max(box[1], one[1]),
+                min(box[2], one[2]),
+                min(box[3], one[3]),
+            )
+        )
+    return box
+
+
 def read(path) -> dict:
     import pypdfium2 as pdfium
     import pypdfium2.raw as raw
@@ -82,6 +112,7 @@ def read(path) -> dict:
         width, height = page.get_size()
         textpage = page.get_textpage()
         strokes, fills, glyphs = [], [], []
+        order = itertools.count()  # 绘制次序
 
         def visit(obj, outer):
             matrix = _multiply(_matrix(raw, obj), outer)
@@ -104,6 +135,7 @@ def read(path) -> dict:
                 if text.strip():
                     glyphs.append(
                         dict(
+                            z=next(order),
                             text=text,
                             size=size.value * math.hypot(a, b),
                             angle=round(math.degrees(math.atan2(b, a))),
@@ -121,15 +153,20 @@ def read(path) -> dict:
             if not subpaths:
                 return
             scale = math.sqrt(abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]))
+            clip, z = _clip(raw, obj, height), next(order)
             if fill_mode.value:
                 color = _color(raw, obj, raw.FPDFPageObj_GetFillColor)
                 for points in subpaths:
+                    if clip:
+                        points = layers.clip_area(points, clip)
+                    if len(points) < 3:
+                        continue
                     xs, ys = [p[0] for p in points], [p[1] for p in points]
                     box = (min(xs), min(ys), max(xs), max(ys))
                     whole = box[2] - box[0] > width - 2 and box[3] - box[1] > height - 2
                     flat = min(box[2] - box[0], box[3] - box[1]) < 0.05  # 没有面积，画不出东西
                     if not whole and not flat and color and color[3]:  # 页面底色不参与比对
-                        fills.append(dict(color=color, box=box))
+                        fills.append(dict(color=color, box=box, points=points, z=z))
             if stroked.value:
                 color = _color(raw, obj, raw.FPDFPageObj_GetStrokeColor)
                 pen = ctypes.c_float()
@@ -139,6 +176,8 @@ def read(path) -> dict:
                 if count > 0:
                     raw.FPDFPageObj_GetDashArray(obj, dash, count)
                 if color and color[3] and pen.value > 0:
+                    if clip:
+                        subpaths = [r for p in subpaths for r in layers.clip_line(p, clip)]
                     for points in subpaths:
                         strokes.append(
                             dict(
@@ -146,6 +185,7 @@ def read(path) -> dict:
                                 width=pen.value * scale,
                                 dash=[dash[i] * scale for i in range(max(count, 0))],
                                 points=points,
+                                z=z + 0.5,  # 同一对象先填后描
                             )
                         )
 
@@ -192,6 +232,7 @@ def _phrases(glyphs: list) -> list:
             )
             if gap < 0.9 * item["size"] and last["color"] == item["color"]:
                 last["text"] += item["text"]
+                last["z"] = max(last["z"], item["z"])
                 last["box"] = tuple(
                     f(a, b) for f, a, b in zip((min, min, max, max), last["box"], item["box"])
                 )
@@ -300,6 +341,10 @@ def compare(theirs: dict, ours: dict) -> list[dict]:
             dict(code=code, at=_extent(s["points"]), color=list(s["color"]), width=s["width"])
             for s in _uncovered(a, b)
         ]
+    theirs_texts, ours_texts = (
+        [dict(t, covered=layers.covered(t, page["fills"])) for t in page["texts"]]
+        for page in (theirs, ours)
+    )
     for code, a, b, same, spot in (
         (
             "fill",
@@ -310,14 +355,15 @@ def compare(theirs: dict, ours: dict) -> list[dict]:
         ),
         (
             "text",
-            ours["texts"],
-            theirs["texts"],
+            ours_texts,
+            theirs_texts,
             lambda w, g: (
                 w["key"] == g["key"]
                 and w["angle"] == g["angle"]
                 and abs(w["size"] - g["size"]) <= 0.05
                 and _near(w["color"], g["color"])
                 and _box_close(w["origin"], g["origin"])
+                and w["covered"] == g["covered"]
             ),
             lambda i: dict(at=_where(i["box"]), text=i["text"], size=round(i["size"], 3)),
         ),
@@ -325,4 +371,4 @@ def compare(theirs: dict, ours: dict) -> list[dict]:
         missing, extra = _pair(a, b, same)
         found += [dict(code=f"{code}_missing", **spot(i)) for i in missing]
         found += [dict(code=f"{code}_extra", **spot(i)) for i in extra]
-    return found
+    return found + layers.differences(theirs, ours)

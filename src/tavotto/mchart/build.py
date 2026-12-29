@@ -128,6 +128,9 @@ def build(facts: dict, ref: dict) -> dict:
         what="line_transparency",
     )
     columns, series, labels = _series(facts["marks"], panel, axis)
+    # 导出页上：纯线、点的图里数据画在框线之上；有柱时框线与刻度线压在柱上
+    if not any(item["kind"] == "bar" for item in series):
+        axis["data_on_top"] = True
     legends = _legends(facts["guides"], labels, height, ref, draft)
     texts = _titles(facts["texts"], height, draft)
     notices = []
@@ -165,7 +168,6 @@ def _axis(panel, rect, draft) -> dict:
         named_ticks={
             d: [{"value": t["at"], "label": t["label"]} for t in panel[d]["ticks"]] for d in "xy"
         },
-        data_on_top=True,
         tick_label_pad={"x": 3.0, "y": 3.0},
         tick_label_shift={"y": [0.0, 0.0]},
     )

@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from tavotto import chartdoc_matlab as cm, chartjob, chartrender
-from tavotto.mchart import Refusal, build, paint
+from tavotto.mchart import Refusal, build, layers, paint
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "matlab_chart"
 _NAMES = sorted(p.stem for p in _FIXTURES.glob("*.json"))
@@ -95,6 +95,7 @@ def _text(value, x, y, size=10.0):
         "origin": (x, y),
         "box": (x, y - 8, x + 8, y),
         "color": (0, 0, 0, 255),
+        "z": 0,
     }
 
 
@@ -130,3 +131,56 @@ def test_save_calls_are_shadowed():
     assert {"saveas", "print", "exportgraphics", "savefig", "imwrite", "exportapp"} <= names
     for name in names:
         assert f"matlab_chart_note('{name}')" in (shims / f"{name}.m").read_text(encoding="utf-8")
+
+
+def _box(x0, y0, x1, y1):
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+
+
+def _page(*inks):
+    """``(颜色, 点列, 笔宽或 None)``，按给出的次序画。"""
+    page = {"strokes": [], "fills": []}
+    for z, (color, points, width) in enumerate(inks):
+        ink = {"color": (*color, 255), "points": points, "z": z}
+        page["fills" if width is None else "strokes"].append(
+            ink if width is None else dict(ink, width=width)
+        )
+    return page
+
+
+@pytest.mark.parametrize("width", [0.5, 2.0])
+def test_paint_order_is_compared_both_ways(width):
+    bar = ((200, 0, 0), _box(20, 20, 60, 80), None)
+    line = ((0, 0, 200), [(0, 50), (100, 50)], width)
+    over, under = _page(bar, line), _page(line, bar)
+    assert layers.differences(over, over) == []
+    assert layers.differences(over, under)
+    assert layers.differences(under, over)
+
+
+def test_a_reordered_source_page_is_refused(engine):
+    facts, page = _load("line_over_bars")
+    page = copy.deepcopy(page)
+    top = min(i["z"] for i in page["fills"]) + 0.25  # 把曲线压到柱下面
+    for stroke in page["strokes"]:
+        if stroke["width"] > 1:
+            stroke["z"] = top
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    codes = {d["code"] for d in refused.value.params["differences"]}
+    assert codes == {"layer_mismatch"}
+
+
+def test_text_hidden_under_a_later_fill_is_noticed():
+    label = dict(_text("a", 10, 20), z=1)
+    lid = {"color": (255, 255, 255, 255), "points": _box(0, 0, 40, 40)}
+    assert layers.covered(label, [dict(lid, z=2)])
+    assert not layers.covered(label, [dict(lid, z=0)])
+
+
+def test_clip_box_cuts_geometry():
+    box = (0, 0, 10, 10)
+    assert layers.clip_line([(-5, 5), (15, 5)], box) == [[(0, 5), (10, 5)]]
+    assert len(layers.clip_line([(5, 5), (5, 20), (8, 20), (8, 5)], box)) == 2
+    area = layers.clip_area(_box(-5, -5, 5, 5), box)
+    assert {p[0] for p in area} == {0, 5} and {p[1] for p in area} == {0, 5}

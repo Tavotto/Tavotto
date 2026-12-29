@@ -67,6 +67,10 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "逐图元核对的差异类别，只进拒绝原因的诊断参数",
         ["page_size"],
     ),
+    "mchart/layers.py": (
+        "逐图元核对的差异类别，只进拒绝原因的诊断参数",
+        ["layer_mismatch"],
+    ),
     "engine/opju.py": (
         "Origin 导入拒绝的原因码：没有验证过「恢复默认即可打开」，界面走 origin_import_unsupported 通用句，英文原因进「详情」",
         ["origin_plot_settings"],
