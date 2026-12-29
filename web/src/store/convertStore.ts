@@ -29,7 +29,7 @@ import {
 } from '@/lib/api'
 import { captureProjectEpoch } from '@/lib/projectEpoch'
 import { currentProjectId, onCurrentProjectChange } from '@/lib/session'
-import { newRequestId, useAiStore } from '@/store/aiStore'
+import { currentRunSelection, newRequestId, useAiStore } from '@/store/aiStore'
 import { requestConnectAi } from '@/store/connectAiStore'
 import { useEnvStore } from '@/store/envStore'
 import { useUiStore } from '@/store/uiStore'
@@ -428,7 +428,6 @@ export const useConvertStore = create<ConvertState>((set, get) => ({
     try {
       let session = resumable && acceptedSessions.get(key) === resumable ? resumable : undefined
       if (!session) {
-        // 与既有 AI 流程同一套「实际派活的 Agent」：用户选了 Claude 或 Codex 不可用时不能默认成 codex
         const ai = useAiStore.getState()
         if (!ai.caps) await ai.loadCaps().catch(() => undefined)
         // 一个能用的 AI 都没有：先连接，连上自动重来一次（不发请求、不留失败卡）
@@ -437,8 +436,10 @@ export const useConvertStore = create<ConvertState>((set, get) => ({
           connectThenRetry()
           return
         }
+        // 有连接视图时与改图同一口径：带 `connection`。只连了 Key 的人没有可用的 CLI，只发 `agent` 会被后端当成 codex 拒绝
+        const picked = currentRunSelection()
         const { agent: preferred, caps, models, efforts } = useAiStore.getState()
-        const agent = effectiveAgent(preferred, caps)
+        const agent = picked.connection ? null : effectiveAgent(preferred, caps)
         const info = agent ? agentById(caps, agent) : undefined
         const model = agent ? (models[agent] ?? info?.default_model ?? null) : null
         const effort = agent && info?.efforts.length ? (efforts[agent] ?? info.default_effort ?? null) : null
@@ -449,7 +450,7 @@ export const useConvertStore = create<ConvertState>((set, get) => ({
             path,
             ...(references.length ? { reference_files: references } : {}),
             client_request_id: rid,
-            ...(agent ? { agent, model, effort } : {}),
+            ...(picked.connection ? picked : agent ? { agent, model, effort } : {}),
           }
         let posted: { session: string }
         try {

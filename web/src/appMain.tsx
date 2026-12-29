@@ -20,6 +20,7 @@ import { waitForStartupExtras } from './lib/startupProbe'
 import { currentLocale, ensureLocaleLoaded, i18n, initI18n, t } from './i18n'
 import { installInputModality } from './lib/inputModality'
 import { registerChartFallbackFonts } from './lib/chartFallbackFonts'
+import { registerFigureFonts } from './lib/sourceFontCache'
 import { applyTheme } from './lib/theme'
 import { useUiStore } from './store/uiStore'
 import './index.css'
@@ -41,6 +42,8 @@ document.documentElement.lang = currentLocale()
 applyTheme(useUiStore.getState().theme)
 // 输入方式：指针操作之后程序化挪焦点不画键盘焦点环（`lib/inputModality`、index.css）
 installInputModality()
+// 图表预览里点名的自带字体（只登记地址，用到才取）
+registerFigureFonts()
 
 // 原生菜单的文案在壳里另有一份（Rust 在 webview 起来之前就要建菜单）。
 // 这条通知**放在这儿而不是放进 `@/i18n`**：i18n 模块被 store / lib / 单测到处

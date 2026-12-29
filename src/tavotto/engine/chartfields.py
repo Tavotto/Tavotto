@@ -714,6 +714,7 @@ ALIGNED_TITLE_CLEARANCE_KEYS = (
     "tick_fontfamily",
     "arm_gap_pt",
     "lift_em",
+    "offset_share",
     "alignment",
 )
 # outward / inward：刻度朝外（或双向）/ 朝内时，文字间隙相对主刻度臂长的倍数；隐藏的刻度按朝内（按
@@ -1081,7 +1082,9 @@ BAR_PLANE_KEYS = (
     "depth_width",
     "face_inset",
     "face_shading",
+    "key_edge",
 )
+# key_edge（仅实体）：实体本身不描边时，图例色块仍要用的框色。
 # bar_plane：柱画在三维盒内的一个坐标平面上。
 BAR_PLANE_SERIES_KEYS = (*LINKED_SERIES_KEYS, "bar_plane")
 # height_surface：图像网格画成曲面，高为格值、在格心采样，需带 view 的相机。

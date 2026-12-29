@@ -144,8 +144,11 @@ export function feedbackAction(): StatusAction | undefined {
   }
 }
 
+/** 带动作的拖放提示归这个主人：「不在当前项目里 · 打开它所在的项目」说的是当时那个项目，切走后由 projectStore 撤掉 */
+export const CANVAS_DROP_OWNER = 'canvas.drop'
+
 export const sayDrop = (key: string, values: Record<string, unknown>, tone: 'done' | 'error', action?: StatusAction) =>
-  useUiStore.getState().setStatus(msg(`canvasDrop.${key}`, values, 'workspace'), tone, action ? { action } : undefined)
+  useUiStore.getState().setStatus(msg(`canvasDrop.${key}`, values, 'workspace'), tone, action ? { action, owner: CANVAS_DROP_OWNER } : undefined)
 
 /** 接不住的：一句话 + 「发送问题反馈」 */
 export interface IntakeProblem {

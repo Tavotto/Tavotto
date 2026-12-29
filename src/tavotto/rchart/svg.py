@@ -2,16 +2,20 @@
 
 from __future__ import annotations
 
+import math
 import re
+from dataclasses import dataclass, replace
+from itertools import cycle
 from xml.etree import ElementTree as ET
 
-from . import TOLERANCE_PT
+from . import TOLERANCE_PT, _diff, _need
 
 _SVG = "{http://www.w3.org/2000/svg}"
+_COORDINATE = re.compile(r"[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?")
 
 
 def _numbers(text):
-    return [float(v) for v in re.findall(r"-?\d+(?:\.\d+)?", text)]
+    return [float(v) for v in _COORDINATE.findall(text)]
 
 
 def _style(node, name):
@@ -25,10 +29,18 @@ def _fill(node, default):
     return default if found is None else found.upper()
 
 
+def _empty_rect(node):
+    # A zero-sized SVG rectangle paints nothing, including its stroke.
+    # A closed path through the same corners can still stroke a whole side.
+    return node.tag == _SVG + "rect" and any(
+        float(node.get(dim, "0").rstrip("pt%")) == 0 for dim in ("width", "height")
+    )
+
+
 def _edge(node, default):
     """The colour of a shape's outline; a line of no width is no outline."""
     width = _style(node, "stroke-width")
-    if width is not None and float(width) == 0:
+    if _empty_rect(node) or (width is not None and float(width) == 0):
         return "NONE"
     return _style(node, "stroke") or default
 
@@ -54,19 +66,37 @@ def _default_fill(root):
 
 
 def _box(node):
-    """(x0, y0, x1, y1) of a rectangle written as <rect> or as a four-point path."""
+    """Only four corners in perimeter order are a rectangle, never an open path."""
     if node.tag == _SVG + "rect":
         x0, y0 = float(node.get("x", "0")), float(node.get("y", "0"))
         w, h = node.get("width", "0"), node.get("height", "0")
         if w.endswith("%") or h.endswith("%"):
             return None
         return x0, y0, x0 + float(w.rstrip("pt")), y0 + float(h.rstrip("pt"))
-    values = _numbers(node.get("d", ""))
-    if len(values) == 10 and values[:2] == values[8:]:  # closed by going back to the start
-        values = values[:8]
-    if len(values) != 8:
+    values = _vertices(node)
+    if len(values) != 4 or any(
+        x != a and y != b for (x, y), (a, b) in zip(values, values[1:] + values[:1])
+    ):
         return None
-    return min(values[0::2]), min(values[1::2]), max(values[0::2]), max(values[1::2])
+    x, y = zip(*values)
+    if len(set(values)) != len(set(x)) * len(set(y)):
+        return None
+    return min(x), min(y), max(x), max(y)
+
+
+def _vertices(node):
+    if node.tag == _SVG + "polygon":
+        points = _numbers(node.get("points", ""))
+    elif node.tag == _SVG + "path" and node.get("d", "").rstrip().endswith(("z", "Z")):
+        if "C" in node.get("d"):
+            return []
+        points = _numbers(node.get("d"))
+    else:
+        return []
+    pairs = list(zip(points[::2], points[1::2]))
+    if pairs and pairs[0] == pairs[-1] and (len(pairs) != 4 or len(set(pairs)) > 2):
+        return pairs[:-1]
+    return pairs
 
 
 def _default_stroke(root):
@@ -78,6 +108,37 @@ def _defined(root) -> set:
     """Nodes that only define shapes or clip areas and are not drawn themselves."""
     hidden = (_SVG + "defs", _SVG + "clipPath")
     return {n for d in root.iter() if d.tag in hidden for n in d.iter()}
+
+
+def _items(root, *, include_empty=False):
+    """Original node (for clipping and ownership), then the shape in page points.
+
+    The SVG renderer reuses marker paths with <use> and writes all the runs of a
+    broken line as a single path. svglite writes each occurrence and run separately.
+    """
+    hidden = _defined(root)
+    paths = {p.get("id"): p for p in hidden if p.tag == _SVG + "path" and p.get("id")}
+    for node in root.iter():
+        if node in hidden or (not include_empty and _empty_rect(node)):
+            continue
+        if node.tag == _SVG + "use":
+            ref = node.get("{http://www.w3.org/1999/xlink}href") or node.get("href", "")
+            path = paths.get(ref[1:])
+            if path is None:
+                yield node, node
+                continue
+            shifts = (float(node.get("x", 0)), float(node.get("y", 0)))
+            delta = cycle(shifts)
+            d = _COORDINATE.sub(lambda m: " " + str(float(m[0]) + next(delta)), path.get("d", ""))
+            style = path.get("style", "") + ";" + node.get("style", "")
+        elif node.tag == _SVG + "path":
+            d, style = node.get("d", ""), node.get("style", "")
+        else:
+            yield node, node
+            continue
+        for run in re.findall(r"M[^M]+", d):
+            if len(_numbers(run)) > 2:  # a move alone leaves no ink
+                yield node, ET.Element(_SVG + "path", d=run, style=style)
 
 
 def background(svg: str, panel) -> str:
@@ -96,12 +157,6 @@ def background(svg: str, panel) -> str:
     return color
 
 
-def _holds(box, panel) -> bool:
-    return all(a <= b + TOLERANCE_PT for a, b in zip(box[:2], panel[:2])) and all(
-        a >= b - TOLERANCE_PT for a, b in zip(box[2:], panel[2:])
-    )
-
-
 # What may stand in R's drawing: every element, attribute and style value here is either
 # read into the model or compared by ``verify``, or is one of svglite's fixed wrappers.
 # Anything else would be dropped without a word, so a figure that has it is not opened.
@@ -112,6 +167,9 @@ _ATTRIBUTES = {
     "clipPath": {"id"},
     "g": {"class", "clip-path"},
     "rect": {"x", "y", "width", "height", "style"},
+    "circle": {"cx", "cy", "r", "style"},
+    "line": {"x1", "y1", "x2", "y2", "style"},
+    "polygon": {"points", "style"},
     "polyline": {"points", "style"},
     "text": {"x", "y", "transform", "text-anchor", "textLength", "lengthAdjust", "style"},
 }
@@ -125,6 +183,9 @@ _SHAPE_STYLE = {
 }
 _STYLE = {
     "rect": {"fill": rf"{_HEX}|none", **_SHAPE_STYLE},
+    "circle": {"fill": rf"{_HEX}|none", **_SHAPE_STYLE},
+    "polygon": {"fill": rf"{_HEX}|none", **_SHAPE_STYLE},
+    "line": {"fill": "none", **_SHAPE_STYLE},
     "polyline": {"fill": "none", **_SHAPE_STYLE},
     "text": {
         "fill": _HEX,
@@ -157,7 +218,7 @@ _REFUSED_STYLES = {
 _TURNED_TEXT = r"translate\([-\d.]+[ ,]+[-\d.]+\)( rotate\(-?[\d.]+\))?"
 
 
-def _unread(svg: str):
+def _unread(svg: str, *, data_shapes=(), translucent=False):
     """The first thing in R's drawing that is neither read nor compared, as
     (reason code, what it is); None when there is none."""
     root = ET.fromstring(svg.encode("utf-8"))
@@ -166,6 +227,8 @@ def _unread(svg: str):
         tag = node.tag.removeprefix(_SVG)
         if tag not in _ATTRIBUTES:
             return _REFUSED_ELEMENTS.get(tag, "r_shape_unrecognised"), tag
+        if tag in ("circle", "line", "polygon") and tag not in data_shapes:
+            return "r_shape_unrecognised", tag
         for name, value in node.attrib.items():
             if name not in _ATTRIBUTES[tag]:
                 return "r_style_unrecognised", f"{tag}.{name}"
@@ -174,16 +237,16 @@ def _unread(svg: str):
                 return "r_style_unrecognised", f"{tag}.{name}={value}"
             if name == "transform" and not re.fullmatch(_TURNED_TEXT, value):
                 return "r_transform", value
-        if tag == "polyline":  # only level and upright strokes are read
+        if tag == "polyline" and tag not in data_shapes:
             ends = _numbers(node.get("points", ""))
             if len(ends) != 4 or min(abs(ends[0] - ends[2]), abs(ends[1] - ends[3])) > 1e-3:
                 return "r_shape_unrecognised", "polyline that is not level or upright"
-        if tag in _STYLE and (found := _unread_style(node, tag)):
+        if tag in _STYLE and (found := _unread_style(node, tag, tag in data_shapes, translucent)):
             return found
     return None
 
 
-def _unread_style(node, tag: str):
+def _unread_style(node, tag, data, translucent):
     pairs = dict(
         (part.split(":", 1)[0].strip(), part.split(":", 1)[1].strip())
         for part in node.get("style", "").split(";")
@@ -196,6 +259,12 @@ def _unread_style(node, tag: str):
             continue
         if value.lower() == "none" and name == "stroke-dasharray":
             continue
+        if data and name == "stroke-dasharray" and tag in ("line", "polyline"):
+            if re.fullmatch(rf"{_NUMBER}(,\s*{_NUMBER})+", value):
+                continue
+        if (data or (tag == "rect" and translucent)) and name in ("stroke-opacity", "fill-opacity"):
+            if re.fullmatch(_NUMBER, value) and 0 <= float(value) <= 1:
+                continue
         pattern = _STYLE[tag].get(name)
         if pattern and re.fullmatch(pattern, value):
             continue
@@ -240,10 +309,148 @@ def _text(node) -> dict:
     )
 
 
-def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
+@dataclass(frozen=True)
+class Primitive:
+    """Points in page coordinates, plus the style the geometry needs to check."""
+
+    kind: str
+    points: tuple
+    style: tuple
+    owner: str | None = None
+
+    def matches(self, other: Primitive) -> bool:
+        return (
+            self.kind == other.kind
+            and self.style == other.style
+            and len(self.points) == len(other.points)
+            and all(abs(a - b) <= TOLERANCE_PT for a, b in zip(self.points, other.points))
+        )
+
+
+def rectangle(node, fill, stroke) -> Primitive | None:
+    if not (box := _box(node)):
+        return None
+    return Primitive("rect", box, _colors(node, fill, stroke))
+
+
+def _colors(node, fill, stroke):
+    edge = _edge(node, stroke)
+    return _fill(node, fill), None if edge == "NONE" else edge
+
+
+def polyline(node, fill, stroke) -> Primitive | None:
+    if node.tag == _SVG + "line":
+        values = [float(node.get(k, 0)) for k in ("x1", "y1", "x2", "y2")]
+    elif node.tag == _SVG + "polyline":
+        values = _numbers(node.get("points", ""))
+    elif node.tag == _SVG + "path" and re.fullmatch(r"M[\s\d.,+\-eEL]+", node.get("d", "")):
+        values = _numbers(node.get("d"))
+    else:
+        return None
+    if len(values) >= 4 and not len(values) % 2:
+        return Primitive("line", tuple(values), (_edge(node, stroke),))
+    return None
+
+
+def circle(node, fill, stroke) -> Primitive | None:
+    if node.tag == _SVG + "circle":
+        values = tuple(float(node.get(k, 0)) for k in ("cx", "cy", "r"))
+    elif node.tag == _SVG + "path" and node.get("d", "").count("C") == 8:
+        # Matplotlib's unit circle consists of eight cubic arcs. Check both
+        # handles of every arc, not just the four extrema of the path.
+        points = _numbers(node.get("d"))
+        if len(points) != 50:
+            return None
+        x, y = points[0], (points[1] + points[25]) / 2
+        radius = points[1] - y
+        for i in range(8):
+            a, b = i * math.pi / 4, (i + 1) * math.pi / 4
+            u, v, s, t = math.sin(a), math.cos(a), math.sin(b), math.cos(b)
+            h = 0.2652031
+            controls = (u + h * v, v - h * u, s - h * t, t + h * s, s, t)
+            for j, expected in enumerate(controls):
+                if abs(points[2 + 6 * i + j] - (x, y)[j % 2] - radius * expected) > 1e-4:
+                    return None
+        values = x, y, radius
+    else:
+        return None
+    return Primitive("circle", values, _colors(node, fill, stroke))
+
+
+def polygon_points(pairs):
+    """Normalize the starting corner and winding without losing edge adjacency."""
+    start = pairs.index(min(pairs))
+    ring = pairs[start:] + pairs[:start]
+    return tuple(v for p in min(ring, ring[:1] + ring[:0:-1]) for v in p)
+
+
+def polygon(node, fill, stroke) -> Primitive | None:
+    pairs = _vertices(node)
+    if len(pairs) < 3 or _box(node):
+        return None
+    return Primitive("polygon", polygon_points(pairs), _colors(node, fill, stroke))
+
+
+def primitives(
+    source: str, left: float, panel: dict, background, readers, gids, frame, scaffold=()
+) -> list[Primitive]:
+    """The ordered data shapes, before clipping or occlusion. Skip the page,
+    panel background and frame, not a data rectangle that fills the panel."""
+    root = ET.fromstring(source.encode("utf-8"))
+    area = _corners(panel)
+    fill, stroke = _default_fill(root), _default_stroke(root)
+    paper = (background or "none").upper()
+    page = _numbers(root.get("viewBox", ""))
+    groups = {*gids, "axes_0.background"}
+    parents = {
+        n: g.get("id") for g in root.iter(_SVG + "g") if g.get("id") in groups for n in g.iter()
+    }
+    result = []
+    layout = list(scaffold)
+    for original, node in _items(root, include_empty=True):
+        found = [shape for read in readers if (shape := read(node, fill, stroke)) is not None]
+        # Account for layout rectangles even for geometries without a rectangle reader.
+        shape = found[0] if found else rectangle(node, fill, stroke)
+        if shape is None:
+            continue
+        owner = parents.get(original)
+        if shape.kind != "rect" and owner not in gids:
+            if (
+                gids
+                or min(shape.points[::2] if shape.kind != "circle" else shape.points[:1]) >= left
+            ):
+                continue
+            if shape.kind == "line" and len(shape.points) == 4:
+                # A data line can cover a grid line exactly. Only the first
+                # stroke corresponding to each actual grid or tick is layout.
+                match = next((s for s in layout if s.matches(shape)), None)
+                if match:
+                    layout.remove(match)
+                    continue
+        if shape.kind == "rect" and owner not in gids:
+            box, (color, edge) = shape.points, shape.style
+            if box[0] >= left:
+                continue
+            if page and max(abs(x - y) for x, y in zip(box, page)) <= TOLERANCE_PT:
+                page = None
+                continue
+            if max(abs(x - y) for x, y in zip(box, area)) <= TOLERANCE_PT:
+                if paper and (owner == "axes_0.background" or (background and color == paper)):
+                    paper = None
+                    continue
+                if color == "NONE" and edge and frame:
+                    frame = False
+                    continue
+        _need(found, "r_picture_mismatch", differences=[_diff("unclaimed_marks")])
+        _need(len(found) == 1, "r_picture_mismatch", differences=[_diff("duplicate_mark")])
+        result.append(replace(shape, owner=owner) if gids else shape)
+    return result
+
+
+def landmarks(svg: str, legend_left: float, fills) -> dict:
     """Where the texts and legend keys of one drawing sit (top-left origin, pt)."""
     root = ET.fromstring(svg.encode("utf-8"))
-    texts, keys, bars, edges = [], {}, [], {}
+    texts, keys, edges = [], {}, {}
     hidden, unsaid = _defined(root), _default_fill(root)
     for node in root.iter():
         if node.tag == _SVG + "text":
@@ -260,11 +467,8 @@ def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
                     edge = _edge(node, _default_stroke(root))
                     width = float(_style(node, "stroke-width") or 0.75)
                     edges[fill] = (edge, width) if edge not in (None, "NONE") else None
-            elif not (panel and _holds(box, panel)):  # the page and the panel are no bars
-                edge = _edge(node, _default_stroke(root))
-                bars.append((fill, x0, y0, x1, y1, edge if edge != "NONE" else None))
     texts = [m for m in texts if m["text"]]  # a blank line is written but draws nothing
-    return dict(texts=texts, keys=keys, bars=sorted(bars), key_edges=edges)
+    return dict(texts=texts, keys=keys, key_edges=edges)
 
 
 def _corners(panel: dict) -> tuple:

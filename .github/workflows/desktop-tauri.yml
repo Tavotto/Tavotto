@@ -66,7 +66,7 @@ on:
         default: stable
         type: string
       delta:
-        description: "测试版：生成差异包，并在这一版里打开差异更新（ADR 0258）。正式版不许用"
+        description: "生成差异包，并在这一版里打开差异更新（ADR 0258）。只能用在发行构建"
         required: false
         default: false
         type: boolean
@@ -276,14 +276,14 @@ jobs:
             exit 1
           }
 
-      - name: 差异更新（ADR 0258；只在测试版、手动选了才走）
+      - name: 差异更新（ADR 0258：正式版恒开，测试版手动选）
         # 开关是编译时常量，要在编译壳之前写进环境。不选就什么都不写：壳里它是关的，后面几步也都跳过。
         if: inputs.delta
         shell: bash
         run: |
           set -euo pipefail
-          if [ "$CHANNEL" != "beta" ] || [ "$IS_RELEASE_BUILD" != "1" ]; then
-            echo "::error::差异更新只在测试版的发行构建里试用；正式版要维护者另行批准"
+          if [ "$IS_RELEASE_BUILD" != "1" ]; then
+            echo "::error::差异更新要签名过的小安装程序和更新包，只能用在发行构建"
             exit 1
           fi
           { echo "TAVOTTO_DELTA_UPDATE=1"; echo "BUILD_DELTAS=1"; } >> "$GITHUB_ENV"
@@ -490,7 +490,7 @@ jobs:
         if: runner.os == 'macOS' && matrix.arch == 'arm64'
         working-directory: src-tauri
         env:
-          # 单测里有「差异更新必须关着」的编译期断言，试用版打开它时这一步仍按关着编
+          # 单测里有「差异更新必须关着」的编译期断言，发行构建打开它时这一步仍按关着编
           TAVOTTO_DELTA_UPDATE: ""
         run: cargo test
 
@@ -1077,8 +1077,8 @@ jobs:
           if (!(Test-Path "$zip.sig")) { throw "更新包签名没生成" }
           Get-ChildItem out | Format-Table Name, Length
 
-      - name: 差异包（测试版试用；必须在更新包签完之后）
-        # 旧版取自固定预发布里现有的几版。取不到就没有差异包，那些用户照常走整包；还原核对不一致则直接红。
+      - name: 差异包（必须在更新包签完之后）
+        # 旧版取自已发布的更新包（测试版在固定预发布里，正式版在各自的 Release 里）。取不到就没有差异包，那些用户照常走整包；还原核对不一致则直接红。
         if: env.BUILD_DELTAS == '1'
         shell: bash
         env:

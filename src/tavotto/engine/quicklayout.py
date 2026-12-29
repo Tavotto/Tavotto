@@ -2524,11 +2524,13 @@ def plan(
     pro_caps: frozenset[str] | None = None,
     figure_solver: Callable[[dict], dict] | None = None,
     taken: set[int] | None = None,
+    page_labels: list[dict] | None = None,
 ) -> dict:
     """一键排版事务本体。成功返回 `{ok: True, panels: [{key, patches, box}], labels: [...], notes: [...]}`；
     失败抛 `QuickLayoutError`（调用方把每张图渲回 B0）。
 
-    `taken` = 不参与排版的图已用掉的字母（`used_letters`），新编的序号跳过它们。
+    `taken` = 不参与排版的图已用掉的字母（`used_letters`），新编的序号跳过它们。`page_labels` = 画布上的「(a)」形文字
+    `{text, x, y}`，认单轴图标题里的序号时要看（`_batch_titles`）。
 
     `intent`（多图排版助手，ADR 0235 第 3 期）= `{order?: [面板 key], compare?: [[key]], emphasis?: key | None}`：
     组件 `pro_api ≥ 2`（`pro_api` 没给就问组件）原样带 `order` / `groups` / `span`（档 2）；否则把意图翻成目标骨架再按位置排（档 1，
@@ -2556,6 +2558,7 @@ def plan(
     ask = solver or (lambda payload: prohost.call("quick_layout.plan", payload, feature=FEATURE))
     refs = {f"p{i + 1}": p for i, p in enumerate(panels)}
     by_short = {ref: p.key for ref, p in refs.items()}
+    canvas_boxes = {p.key: list(p.box) for p in panels}  # 意图和排版都会改框，认序号看原来的摆放
     reading = _canvas_order({ref: list(p.box) for ref, p in refs.items()})
     reorder = False  # 组件认错过先后：之后都发认得出先后的框
     intent_info: dict | None = None
@@ -2690,7 +2693,15 @@ def plan(
         if modern and columns is None and not ratios and not intent
         else {}
     )
-    own_labels = {p.key for p in panels if _has_own_labels(p.manifest)}
+    # 整批只判一次，之后各处照这个结论，不各自再认
+    titles = _batch_titles(
+        original,
+        canvas_boxes,
+        [f["box"] for f in fixed],
+        page_labels or [],
+        taken or set(),
+    )
+    own_labels = {p.key for p in panels if _has_own_labels(p.manifest, titles.get(p.key))}
     needs = _space_needs(original, fit=canvas == "fit") if source_plots else {}
     font_targets = _match_axis_fonts(panels, profile) if fix_spec and match_axis_text else {}
 
@@ -2700,7 +2711,7 @@ def plan(
     compounds = set()
     if source_plots and canvas == "fit" and (solver is None or figure_solver is not None):
         for p in panels:
-            if not p.equal_aspect or p.key not in own_labels:
+            if not p.equal_aspect or p.key not in own_labels or p.key in titles:
                 continue
             compounds.add(p.key)
             if (
@@ -3246,15 +3257,22 @@ def plan(
         _each(panels, lambda p: _lift_bar_labels(p, had[p.key]), bind)
         # 编号也在验收之前：(a) 换成更宽的 (m) 可能撞上别的文字、伸出图外，页高也要按换过的量
         numbers = _number_page(
-            panels, [{"key": by_short[x["ref"]]} for x in labels], _grid_out(grid, by_short), taken
+            panels,
+            [{"key": by_short[x["ref"]]} for x in labels],
+            _grid_out(grid, by_short),
+            taken,
+            titles,
         )
         # 换过字母再挪：挪多少按最后那个字的宽窄算
         _each(panels, lambda p: _clear_letters(p, had[p.key]), bind)
         return [
             p
             for p in panels
-            if len(base_inner[p.key]) >= 2
-            and (_new_overlaps(p, had[p.key]) or (numbers and not _letters_inside(p.manifest)))
+            if (len(base_inner[p.key]) >= 2 or p.key in titles)
+            and (
+                _new_overlaps(p, had[p.key])
+                or (numbers and not _letters_inside(p.manifest, titles.get(p.key)))
+            )
         ]  # fmt: skip
 
     worse = finish()
@@ -3381,13 +3399,104 @@ def _initial_widths(p: Panel, target: float) -> dict[str, float]:
     return {gid: boxes[gid][2] for gid in measured}
 
 
-def _numbered_labels(manifest: dict | None) -> list[quicklayoutfig.Label]:
-    """整页编号、跳过固定图和排版验收使用同一份识别结果。"""
+def _numbered_labels(manifest: dict | None, title: str | None = None) -> list[quicklayoutfig.Label]:
+    """整页编号、跳过固定图和排版验收使用同一份识别结果。
+
+    `title` = 这批图里认定为序号的单轴图标题（`_batch_titles` 的结论）；不传 = 单轴图一律不算自带序号。"""
     try:
         a = quicklayoutfig.analyze(manifest or {})
+        if len(a.mains) >= 2:
+            return a.numbering
+        got = quicklayoutfig.single_title(manifest or {}) if title else None
     except ValueError:
         return []
-    return a.numbering if len(a.mains) >= 2 else []
+    return [got[0]] if got and got[0].gid == title else []
+
+
+def _mark_owner(mark: dict, boxes: dict[str, list[float]]) -> str | None:
+    """画布上的一个序号归哪张图：框包含它的，否则 `LABEL_NEAR_MM` 内最近的；同样近取左上角更近的。"""
+    near = []
+    for key, (x, y, w, h) in boxes.items():
+        away = math.hypot(
+            max(x - mark["x"], 0.0, mark["x"] - x - w), max(y - mark["y"], 0.0, mark["y"] - y - h)
+        )
+        if away <= LABEL_NEAR_MM:
+            near.append((away, math.hypot(mark["x"] - x, mark["y"] - y), key))
+    return min(near)[2] if near else None
+
+
+def _batch_titles(
+    manifests: dict[str, dict | None],
+    boxes: dict[str, list[float]],
+    fixed_boxes: list[list[float]],
+    marks: list[dict],
+    used: set[int],
+) -> dict[str, str]:
+    """单轴图标题里的 (a) (b)，要把这次一起排的图合起来看才认（ADR 0199）。返回 `{图: 标题 gid}`；拿不准 = 空。
+
+    须同时满足：至少两张单轴图带序号；和多子图图自带的合起来不重复、不断档，从第一个没被占的字母起，
+    或者与按画布阅读顺序照 `_block_starts` 重编一遍完全一致（整段后移会留下空档）；标题的对齐方式
+    与带不带正文一致；带序号的单轴图旁边没有画布序号（有 = 上次已按没有序号处理过，再认会叠成两套）。
+
+    不带序号的图可以混在里面。上次排版给它们加的画布序号算作补上了空档，所以再点一次结论不变。"""
+    singles: dict[str, str] = {}
+    letters: list[int] = []
+    blocks: dict[str, list[int]] = {}  # 各图带的字母（自带的，或上次加的画布序号）
+    styles: set[tuple[str, bool]] = set()
+    unlettered: set[str] = set()
+    for key, manifest in manifests.items():
+        try:
+            got = quicklayoutfig.single_title(manifest or {})
+        except ValueError:
+            got = None
+        if got:
+            label, side, body = got
+            singles[key] = label.gid
+            letters.append(label.letter)
+            blocks[key] = [label.letter]
+            styles.add((side, body))
+            continue
+        own = _numbered_labels(manifest)
+        if own:
+            blocks[key] = sorted(x.letter for x in own)
+        else:
+            unlettered.add(key)
+        elements = {e.get("gid"): e for e in (manifest or {}).get("elements") or []}
+        for label in own:
+            letters.append(label.letter)
+            side = label.gid.rpartition(".")[2]
+            if side.startswith("title"):
+                text = str(quicklayoutfig._editable(elements[label.gid], "text")).strip()
+                styles.add((side, not quicklayoutfig._BRACKET_LETTER.match(text)))
+    if len(singles) < 2 or len(styles) != 1 or len(set(letters)) != len(letters):
+        return {}
+    everyone = dict(boxes) | {f"fixed {i}": box for i, box in enumerate(fixed_boxes)}
+    added: set[int] = set()
+    for mark in marks:
+        found = quicklayoutfig.LABEL_RE.match(str(mark.get("text") or "").strip())
+        owner = _mark_owner(mark, everyone) if found else None
+        if owner in singles:
+            return {}
+        if owner in unlettered:
+            added.add(ord(found.group(1).lower()) - 97)
+            blocks.setdefault(owner, []).append(ord(found.group(1).lower()) - 97)
+    free = [n for n in range(len(used) + len(letters) + len(added)) if n not in used]
+    mine = set(letters)
+    whole = mine | added
+    reading = _canvas_order(boxes)  # 认不清先后 = 有空档的一律不认
+    order = [key for key in reading[0] if key in blocks] if reading else []
+    starts = _block_starts([len(blocks[key]) for key in order], used)
+    replayed = bool(order) and all(
+        sorted(blocks[key]) == list(range(start, start + len(blocks[key])))
+        for key, start in zip(order, starts)
+    )
+    if len(letters) + len(unlettered) > quicklayoutfig.MAX_LETTERS or not (
+        mine == set(free[: len(mine)])
+        or (not mine & added and whole == set(free[: len(whole)]))
+        or replayed
+    ):
+        return {}
+    return singles
 
 
 def own_letters(manifest: dict | None) -> list[int]:
@@ -3425,8 +3534,24 @@ def _free_block(start: int, size: int, used: set[int]) -> int:
     return start
 
 
+def _block_starts(sizes: list[int], used: set[int]) -> list[int]:
+    """整页编号的分配规则：按阅读顺序，每张图接着前一张取一段连续字母，返回各段第一个。
+
+    `_number_page` 照它编，`_batch_titles` 照它认。放不进被占字母前的空当时整段后移，空当保留。"""
+    out: list[int] = []
+    n = 0
+    for size in sizes:
+        out.append(_free_block(n, size, used))
+        n = out[-1] + size
+    return out
+
+
 def _number_page(
-    panels: list[Panel], labels: list[dict], grid: dict | None, used: set[int] | None = None
+    panels: list[Panel],
+    labels: list[dict],
+    grid: dict | None,
+    used: set[int] | None = None,
+    titles: dict[str, str] | None = None,
 ) -> dict[str, int]:
     """整页序号连续（维护者 2026-12-26 定）：按阅读顺序，画布上加序号的图占一个字母，自带序号的图有几个占几个。
 
@@ -3436,7 +3561,7 @@ def _number_page(
     used = used or set()
     own: dict[str, list] = {}
     for p in panels:
-        if marked := _numbered_labels(p.manifest):
+        if marked := _numbered_labels(p.manifest, (titles or {}).get(p.key)):
             own[p.key] = sorted(marked, key=lambda x: x.letter)
     outside = {x["key"] for x in labels}
     if not own and not used:
@@ -3446,15 +3571,10 @@ def _number_page(
         order = sorted(panels, key=lambda q: cells[q.key])
     else:  # 没有网格：先按上沿归行（容差与对齐验收相同），行内从左到右
         order = [q for row in _groups(panels, 1) for q in sorted(row, key=lambda q: q.box[0])]
-    first: dict[str, int] = {}
-    n = 0
-    for p in order:
-        if p.key not in own and p.key not in outside:
-            continue
-        size = len(own.get(p.key, [0]))
-        first[p.key] = _free_block(n, size, used)
-        n = first[p.key] + size
-    if n > quicklayoutfig.MAX_LETTERS:
+    keys = [p.key for p in order if p.key in own or p.key in outside]
+    sizes = [len(own.get(key, [0])) for key in keys]
+    first = dict(zip(keys, _block_starts(sizes, used)))
+    if keys and first[keys[-1]] + sizes[-1] > quicklayoutfig.MAX_LETTERS:
         return {}
     for p in order:
         if p.key not in own:
@@ -3476,22 +3596,23 @@ def _number_page(
     return first
 
 
-def _letters_inside(manifest: dict | None) -> bool:
+def _letters_inside(manifest: dict | None, title: str | None = None) -> bool:
     """自带的序号都完整落在图幅里。"""
     try:
         a = quicklayoutfig.analyze(manifest or {})
     except ValueError:
         return True
     w, h = a.size
+    marked = _numbered_labels(manifest, title) if title else a.numbering
     return all(
         x.rect[0] >= -0.05 and x.rect[1] >= -0.05 and x.rect[2] <= w + 0.05 and x.rect[3] <= h + 0.05
-        for x in a.numbering
+        for x in marked
     )  # fmt: skip
 
 
-def _has_own_labels(manifest: dict | None) -> bool:
+def _has_own_labels(manifest: dict | None, title: str | None = None) -> bool:
     """脚本自己给各子图画了 a / b / c（认得出、一一对应，判据唯一出处 `quicklayoutfig.analyze`）。"""
-    return bool(_numbered_labels(manifest))
+    return bool(_numbered_labels(manifest, title))
 
 
 def figure_main_axes(manifest: dict) -> int:
