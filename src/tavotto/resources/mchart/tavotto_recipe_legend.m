@@ -69,6 +69,7 @@ try
             % 只有这几类进图例键；柱图的基线之类不算
             if ~any(strcmp(m.kind, {'line', 'points', 'errorbars', 'bars', 'band', 'polygons'})), continue, end
             marks{j}.label = item.label;
+            if isfield(item, 'math'), marks{j}.math = item.math; end
             marks{j}.keys = keys;
             switch m.kind
                 case 'line'

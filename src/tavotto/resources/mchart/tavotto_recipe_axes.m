@@ -407,7 +407,7 @@ end
 function style = rotatedTicks(bag, style, U, angle, ticks)
 % 旋转的刻度文字（只接横轴）：锚点是基线末端（负角度是起点），绕它旋转；落点由打开时的自动
 % 标定从导出页量，与字体、字号无关。
-plain = ~any(cellfun(@(t) isfield(t, 'math') || contains(t.label, newline), ticks));
+plain = ~any(cellfun(@(t) contains(t.label, newline), ticks));
 if U ~= 'X' || abs(angle) > 90 || ~plain
     tavotto_rx.refuse(bag, 'rotated tick labels', sprintf('%s %g', U, angle)); return
 end

@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 
 from ..rendercore.svgfonts import cjk_substitute
-from . import Refusal, key, need
+from . import Refusal, claims, key, need
 
 _LINE_STYLES = {(False, False): "--", (True, False): ":"}
 _MARKERS = {m: m for m in ("o", "s", "+", "x", "^", "v", "<", ">", "D", "*", "_", "|")}
@@ -90,7 +90,21 @@ class _Draft:
     def size(self, gid, text, nominal):
         """画面用导出页上量到的字号，原值记下。"""
         self.nominal[gid] = nominal
-        return self.sizes.get(key(text), nominal)
+        if (found := self.sizes.get(key(text))) is not None:
+            return found
+        return max((v for k, v in self.sizes.items() if claims(text, k)), default=nominal)
+
+
+def _written(value):
+    """带公式的文字按公式写法用：``text`` / ``label`` 换成同一处的 ``math``。"""
+    if isinstance(value, list):
+        return [_written(v) for v in value]
+    if not isinstance(value, dict):
+        return value
+    out = {name: _written(v) for name, v in value.items()}
+    if isinstance(math_text := out.pop("math", None), str):
+        out["label" if "label" in out else "text"] = math_text
+    return out
 
 
 def build(facts: dict, ref: dict) -> dict:
@@ -121,6 +135,8 @@ def build(facts: dict, ref: dict) -> dict:
         )
         need(panel[dim]["minor_grid"] is None, "matlab_not_supported", what="minor_grid")
         need(not panel[dim].get("multiplier"), "matlab_not_supported", what="axis_multiplier")
+    facts = _written(facts)
+    panel = facts["panels"][0]
     width, height = facts["size"]
     # 页面与图窗大小的差只放到 2 pt（厘米尺寸经整像素取整实测差到 1.3）；图元位置另按 0.5 pt 逐个核对
     need(
@@ -163,6 +179,7 @@ def build(facts: dict, ref: dict) -> dict:
         page=dict(width_pt=width, height_pt=height),
         default_fontfamily=facts["font"]["family"],
         fallback_fontfamilies=fallback,
+        math_layout=_math_layout(facts["font"].get("script")),
         axes=[axis],
         series=series,
         dataset=dict(columns=columns),
@@ -639,14 +656,17 @@ def _legends(guides, labels, height, ref, draft) -> list:
     return [item]
 
 
+def _math_layout(script) -> dict:
+    """MATLAB 的上下标：正文字号取整后乘倍数、再向下取到 0.375 pt（R2025a 实测）。"""
+    if not script:
+        return {}
+    return dict(script_size=script["size"], script_shift=script["shift"], size_step_pt=0.375)
+
+
 def _titles(texts, height, draft) -> list:
     found = []
     for item in texts:
-        need(
-            item["role"] == "title" and "math" not in item,
-            "matlab_not_supported",
-            what="figure_text",
-        )
+        need(item["role"] == "title", "matlab_not_supported", what="figure_text")
         need(
             item["weight"] == "normal" or item["role"] == "title",
             "matlab_not_supported",

@@ -602,3 +602,35 @@ def test_an_asterisk_stays_an_asterisk_through_save_and_export(edits, engine, tm
     )
     reopened = dict(scene=bundle.source_svg, chart=bundle.chart, overrides=bundle.overrides)
     assert _asterisk_arms(_drawn(reopened, facts["size"], tmp_path)[1]) == arms
+
+
+@pytest.mark.parametrize("case", ["scripts", "scripts_styles", "scripts_turned"])
+def test_scripts_and_font_switches_open_on_the_source_page(case, engine):
+    # 打开这一步就在逐个核对：标题、轴标题（含竖排）、斜排刻度、图例
+    facts, page = _load(case)
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert model["math_layout"] == dict(script_size=0.8, script_shift=0.5, size_step_pt=0.375)
+
+
+def test_an_edited_label_keeps_the_same_script_layout(engine, tmp_path):
+    facts, page = _load("scripts")
+    opened = cm.from_page(facts, page, engine)
+    opened["overrides"].append(dict(gid="axes_0.xlabel", prop="text", value="Q$_{7}$ and W$^{8}$"))
+    _, drawn = _drawn(opened, facts["size"], tmp_path)
+    by_text = {item["text"].strip(): item for item in drawn["texts"]}
+    base, low, high = by_text["Q"], by_text["7"], by_text["8"]
+    # 名义 11 pt × 0.8 向下取到 0.375 → 8.625；基线各移正文字号的一半
+    assert low["size"] == high["size"] == pytest.approx(8.625, abs=0.01)
+    half = base["size"] / 2
+    assert low["origin"][1] - base["origin"][1] == pytest.approx(half, abs=0.05)
+    assert base["origin"][1] - high["origin"][1] == pytest.approx(half, abs=0.05)
+
+
+@pytest.mark.parametrize("wrong", [dict(script_size=1), dict(script_shift=0.3)])
+def test_a_different_script_layout_is_caught(wrong, engine, monkeypatch):
+    facts, page = _load("scripts")
+    rule = build._math_layout
+    monkeypatch.setattr(build, "_math_layout", lambda script: {**rule(script), **wrong})
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"

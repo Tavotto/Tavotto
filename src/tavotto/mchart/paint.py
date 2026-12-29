@@ -292,8 +292,23 @@ def _phrases(glyphs: list) -> list:
             lines[-1].append(item)
         else:
             lines.append([item])
+
+    def scripted(before, after):
+        """两字之间夹着上下标（更小、偏离基线）：在那里断开，不看空多宽。"""
+        high, row = along(after)
+        low = along(before)[0]
+        return any(
+            g["angle"] == after["angle"]
+            and g["size"] < 0.9 * after["size"]
+            and low < along(g)[0] < high
+            and 0.3 <= abs(along(g)[1] - row) < after["size"]
+            for g in glyphs
+        )
+
+    previous = None
     for item in (g for line in lines for g in sorted(line, key=lambda g: along(g)[0])):
         last = found[-1] if found else None
+        before, previous = previous, item
         if last and last["angle"] == item["angle"] and abs(along(last)[1] - along(item)[1]) < 0.3:
             turned = item["angle"] % 180 == 90
             # 基线起点取读序最前的那一段
@@ -304,7 +319,8 @@ def _phrases(glyphs: list) -> list:
                 if not turned
                 else (item["box"][1] - last["box"][3])
             )
-            if gap < 0.9 * item["size"] and last["color"] == item["color"]:
+            joined = gap < 0.9 * item["size"] and last["color"] == item["color"]
+            if joined and not scripted(before, item):
                 last["text"] += item["text"]
                 last["z"] = max(last["z"], item["z"])
                 last["cjk"] = last.get("cjk") or item.get("cjk")

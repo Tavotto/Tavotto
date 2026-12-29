@@ -183,18 +183,35 @@ classdef tavotto_rx
         end
 
         function [plain, math, ok] = tex(str)
-            % 只认上下标（单字符或一层花括号，内容是字母数字与 + - . ,）。
-            % 字母写成 \mathrm{…}，其余裸写（与编辑框的规范段一致）。
+            % 只认上下标（单字符或一层花括号，内容是字母数字与 + - . ,）与 \it \bf \rm（含花括号分组）。
+            % 公式段与编辑框的规范写法一致：正体字母写成 \mathrm{…}，斜体 / 粗体整段 \mathit / \mathbf。
             % 反斜杠记号只认量过、MATLAB 用 cm 字体画的那些（配方带 font.symbols = "cm"）；
             % \circ 是宋体的全角 °；其余没量过，一律拒绝。直接键入的 µ、° 照常。
             plain = ''; math = ''; ok = true; hasScript = false;
             open = '';   % 紧挨着的上一段上下标是哪几种：一上一下要叠放，须并在同一段公式里
+            face = ''; outer = {}; run = '';   % 当前字体、花括号外层的字体、当前字体下攒着的字
             i = 1; n = numel(str);
             while i <= n
                 c = str(i);
-                if c == '\'
+                if c == '\' && any(strncmp(str(i + 1:end), {'it', 'bf', 'rm'}, 2))
+                    next = str(i + 1:i + 2);
+                    next = strrep(next, 'rm', '');
+                    if ~isempty(face) && ~isempty(next) && ~strcmp(face, next), ok = false; return, end
+                    math = [math tavotto_rx.faced(face, run)]; %#ok<AGROW>
+                    run = ''; face = next; open = '';
+                    i = i + 3;
+                elseif c == '{'
+                    outer{end + 1} = face; %#ok<AGROW>
+                    open = '';
+                    i = i + 1;
+                elseif c == '}'
+                    if isempty(outer), ok = false; return, end
+                    math = [math tavotto_rx.faced(face, run)]; %#ok<AGROW>
+                    run = ''; face = outer{end}; outer(end) = []; open = '';
+                    i = i + 1;
+                elseif c == '\'
                     [name, glyph] = tavotto_rx.token(str(i + 1:end));
-                    if isempty(glyph), ok = false; return, end
+                    if isempty(glyph) || ~isempty(face), ok = false; return, end
                     hasScript = true;
                     open = '';
                     plain = [plain glyph]; %#ok<AGROW>
@@ -209,8 +226,14 @@ classdef tavotto_rx
                         inner = body(2:end - 1); used = 1 + numel(body);
                     end
                     hasScript = true;
+                    math = [math tavotto_rx.faced(face, run)]; %#ok<AGROW>
+                    if ~isempty(run), open = ''; run = ''; end
                     plain = [plain inner]; %#ok<AGROW>
-                    if any(isletter(inner)), inner = ['\mathrm{' inner '}']; end
+                    if ~isempty(face)
+                        inner = ['\math' face '{' inner '}'];
+                    elseif any(isletter(inner))
+                        inner = ['\mathrm{' inner '}'];
+                    end
                     if isempty(open)
                         math = [math '$' c '{' inner '}$']; %#ok<AGROW>
                     elseif any(open == c) || numel(open) > 1
@@ -220,16 +243,29 @@ classdef tavotto_rx
                     end
                     open(end + 1) = c; %#ok<AGROW>
                     i = i + used;
-                elseif c == '{' || c == '}'
-                    ok = false; return
                 else
                     open = '';
                     plain = [plain c]; %#ok<AGROW>
-                    if c == '$', math = [math '\$']; else, math = [math c]; end %#ok<AGROW>
+                    if ~isempty(face)
+                        if isempty(regexp(c, '[A-Za-z0-9+\-.,'' ()=/:]', 'once')), ok = false; return, end
+                        hasScript = true;
+                        run = [run c]; %#ok<AGROW>
+                    elseif c == '$'
+                        math = [math '\$']; %#ok<AGROW>
+                    else
+                        math = [math c]; %#ok<AGROW>
+                    end
                     i = i + 1;
                 end
             end
+            ok = isempty(outer);
+            math = [math tavotto_rx.faced(face, run)];
             if ~hasScript, math = ''; end
+        end
+
+        function math = faced(face, run)
+            math = '';
+            if ~isempty(run), math = ['$\math' face '{' run '}$']; end
         end
 
         function [name, glyph] = token(rest)

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import copy
 
-from . import key
+from . import claims, key
 
 
 def _center(box):
@@ -20,27 +20,30 @@ def _roles(found: dict, page: dict) -> dict:
     axis, panel = found["axes"][0], found["panel"]
     names = {d: {key(t["label"]) for t in axis.get("named_ticks", {}).get(d, [])} for d in "xy"}
     legend = found["legends"][0] if found["legends"] else None
-    entries = [key(e["label"]) for e in legend["entries"]] if legend else []
-    titles = {key(t["text"]): t["id"] for t in found["texts"]}
+    entries = [e["label"] for e in legend["entries"]] if legend else []
     groups: dict = {}
     for item in page["texts"]:
         (cx, cy), text = _center(item["box"]), item["key"]
         role = None
         if legend:
             x, y, w, h = legend["rect"]
-            if x - 2 <= cx <= x + w + 2 and y - 2 <= cy <= y + h + 2 and text in entries:
+            if (
+                x - 2 <= cx <= x + w + 2
+                and y - 2 <= cy <= y + h + 2
+                and any(claims(e, text) for e in entries)
+            ):
                 role = "legend"
         if role is None:
             if text in names["x"] and cy > panel["y1"]:
                 role = "tick_x"
             elif text in names["y"] and cx < panel["x0"] and not item["angle"]:
                 role = "tick_y"
-            elif text == key(axis["xlabel"]) and cy > panel["y1"]:
+            elif claims(axis["xlabel"], text) and cy > panel["y1"]:
                 role = "xlabel"
-            elif text == key(axis["ylabel"]) and item["angle"]:
+            elif claims(axis["ylabel"], text) and item["angle"]:
                 role = "ylabel"
             else:
-                role = titles.get(text)
+                role = next((t["id"] for t in found["texts"] if claims(t["text"], text)), None)
         if role:
             x, y = item["origin"]
             turned = axis.get("tick_label_baseline")
@@ -150,9 +153,9 @@ def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
                 offset[0] += _mean([d[1] for d in rows])
                 offset[1] += _mean([d[2] for d in rows])
         for text in result["texts"]:
-            for _, dx, dy in moved.get(text["id"], []):
-                text["x"] += dx
-                text["y"] += dy
+            if rows := moved.get(text["id"]):
+                text["x"] += _mean([d[1] for d in rows])
+                text["y"] += _mean([d[2] for d in rows])
         if result["legends"]:
             _legend(
                 result,
