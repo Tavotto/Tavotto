@@ -216,6 +216,14 @@ if (length(box) == 1L) {
   height <- gt$grobs[[box]]$vp$y
   need(!is.null(height) && identical(unitType(height), "npc"), "r_legend_position")
   legend_align <- as.numeric(height)
+  # 图例比它那一段还高时照样整个画出、按对齐比例向两头伸出：记下它实际占的范围
+  parts <- gt$grobs[[box]]$heights
+  tall <- sum(bp(parts[unitType(parts) != "null"]))
+  spare <- cells$legend$y1 - cells$legend$y0 - tall
+  if (spare < 0) {
+    cells$legend$y0 <- cells$legend$y0 + (1 - legend_align) * spare
+    cells$legend$y1 <- cells$legend$y0 + tall
+  }
 }
 
 finish(list(

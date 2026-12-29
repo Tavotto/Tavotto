@@ -1128,3 +1128,18 @@ def test_a_change_the_fields_do_not_name_is_not_saved(tmp_path, monkeypatch, ext
     got = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
     assert not got["ok"] and got["code"].startswith("r_copy_"), _said(got)
     assert not (tmp_path / "copy.R").exists()
+
+
+@pytest.mark.parametrize(
+    "theme",
+    [
+        "",
+        ' + theme(legend.justification = "top")',
+        ' + theme(legend.justification = "bottom")',
+        " + theme(legend.justification = c(0, 0.2))",
+    ],
+)
+def test_a_legend_taller_than_the_plot_is_written_and_opens_again(tmp_path, theme):
+    _ok(chartdoc.open_source(_script(tmp_path, _THREE + theme), tmp_path / "d.json"))
+    words = ["\n".join("abcdefgh"), "\n".join("abcdefg")]
+    _preview_copy_and_reopened_agree(tmp_path, [(0, "text", words[0]), (1, "text", words[1])])
