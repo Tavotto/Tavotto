@@ -2,6 +2,7 @@ import { useId, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Checkbox } from '@/components/ui/Checkbox'
 import { Row } from '@/components/ui/Field'
+import { FormSection } from '@/components/ui/FormSection'
 import { Select } from '@/components/ui/Select'
 import { Tip } from '@/components/ui/Tooltip'
 import {
@@ -20,8 +21,6 @@ export interface LayoutOptionsRailProps {
   onOptions: (o: LayoutOptions) => void
   /** 对这批图不起作用的勾选项：不画 */
   ignored: readonly LayoutOptionKey[]
-  /** 图内排版（只有一张图）：列数不适用 */
-  inFigure: boolean
   userSized?: boolean
 }
 
@@ -35,17 +34,16 @@ function Field({ label, children }: { label: string; children: ReactNode }) {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col">
-      <h3 className="mb-1 text-sm font-semibold">{title}</h3>
-      {children}
-    </section>
+    <FormSection title={title} className="gap-1">
+      <div className="flex flex-col">{children}</div>
+    </FormSection>
   )
 }
 
 function Check({ name, label, tip, checked, disabled, onChange }: { name: LayoutOptionKey | 'fix_spec'; label: string; tip?: string; checked: boolean; disabled?: boolean; onChange: (v: boolean) => void }) {
   const id = useId()
   const row = (
-    <label htmlFor={id} className={cn('flex min-h-8 cursor-pointer items-center gap-2 py-1 text-sm', disabled && 'cursor-not-allowed text-ink-3')}>
+    <label htmlFor={id} className={cn('flex min-h-8 items-center gap-2 py-1 text-sm', disabled && 'text-ink-3')}>
       <Checkbox id={id} data-layout-check={name} checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span className="min-w-0">{label}</span>
     </label>
@@ -59,7 +57,7 @@ function Check({ name, label, tip, checked, disabled, onChange }: { name: Layout
   )
 }
 
-export function LayoutOptionsRail({ options: o, onOptions, ignored, inFigure, userSized }: LayoutOptionsRailProps) {
+export function LayoutOptionsRail({ options: o, onOptions, ignored, userSized }: LayoutOptionsRailProps) {
   const { t } = useTranslation('workspace')
   const set = (patch: Partial<LayoutOptions>) => onOptions({ ...o, ...patch })
   const applies = (k: LayoutOptionKey) => !ignored.includes(k)
@@ -70,6 +68,7 @@ export function LayoutOptionsRail({ options: o, onOptions, ignored, inFigure, us
     <>
       <Section title={t('quickLayout.panel.page')}>
         <div className="flex flex-col gap-1">
+          <div title={keeping ? t('quickLayout.widthLockedTip') : undefined}>
           <Field label={t('quickLayout.targetLabel')}>
             <Select
               ariaLabel={t('quickLayout.targetLabel')}
@@ -79,6 +78,7 @@ export function LayoutOptionsRail({ options: o, onOptions, ignored, inFigure, us
               options={QUICK_LAYOUT_TARGETS.map((value) => ({ value, label: t(`quickLayout.target.${value}`) }))}
             />
           </Field>
+          </div>
           <Field label={t('quickLayout.canvasLabel')}>
             <Select
               ariaLabel={t('quickLayout.canvasLabel')}
@@ -100,7 +100,6 @@ export function LayoutOptionsRail({ options: o, onOptions, ignored, inFigure, us
             <Select
               ariaLabel={t('quickLayout.columnsLabel')}
               value={columns}
-              disabled={inFigure}
               triggerLabel={o.columns === null ? t('quickLayout.panel.columnsByPosition') : undefined}
               onChange={(v) => set({ columns: (v === 'auto' ? null : Number(v)) as QuickLayoutColumns })}
               options={QUICK_LAYOUT_COLUMNS.map((n) => ({ value: n === null ? 'auto' : String(n), label: t(`quickLayout.columns.${n ?? 'auto'}`) }))}
@@ -119,7 +118,7 @@ export function LayoutOptionsRail({ options: o, onOptions, ignored, inFigure, us
       )}
       <Section title={t('quickLayout.panel.textLines')}>
         <Check name="fix_spec" label={t('quickLayout.fixSpec')} checked={o.fixSpec} onChange={(fixSpec) => set({ fixSpec })} />
-        {!inFigure && applies('match_axis_text') && (
+        {applies('match_axis_text') && (
           <Check name="match_axis_text" label={t('quickLayout.matchAxisText')} disabled={!o.fixSpec} checked={o.fixSpec && o.matchAxisText} onChange={(matchAxisText) => set({ matchAxisText })} />
         )}
       </Section>

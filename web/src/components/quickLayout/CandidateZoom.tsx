@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Button } from '@/components/ui/Button'
-import { CandidateName, PageHeight } from './candidateText'
+import { CandidateName, PageHeight } from './CandidateName'
 import type { LayoutCandidate } from './types'
 
 /** 大图：放得下就整页看全；太高的页按宽度放大、纵向滚动；空格 / 双击 / Esc 退回 */

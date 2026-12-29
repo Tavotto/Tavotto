@@ -49,7 +49,7 @@ export function CandidateArea(p: CandidateAreaProps) {
     const root = ref.current
     const active = document.activeElement
     const idle = !active || active === document.body || active.contains(root) || root?.contains(active)
-    if (idle) root?.querySelector<HTMLElement>('[role=radio][tabindex="0"]')?.focus({ preventScroll: true })
+    if (idle) root?.querySelector<HTMLElement>('[data-layout-candidate][tabindex="0"]')?.focus({ preventScroll: true })
   }, [has, zoomed, ref])
 
   const rove = (e: KeyboardEvent<HTMLDivElement>) => {
@@ -87,7 +87,7 @@ export function CandidateArea(p: CandidateAreaProps) {
         onApply={() => p.onApply(c.id)}
       />
     )
-    const group = { role: 'radiogroup', 'aria-label': t('canvasTools.quickLayout'), onKeyDown: rove } as const
+    const group = { role: 'group', 'aria-label': t('canvasTools.quickLayout'), onKeyDown: rove } as const
     body =
       layout.kind === 'lead' ? (
         <div {...group} data-arrange="lead" className="flex min-h-full items-center justify-center" style={{ gap: GAP, padding: GAP }}>

@@ -36,7 +36,6 @@ export function QuickLayoutPanel() {
       onSelect={selectQuickLayoutCandidate}
       onApply={applyQuickLayoutCandidate}
       ignored={s.ignored}
-      inFigure={false}
       userSized={userSized}
       onUseDouble={canWiden ? () => setQuickLayoutGridOptions({ ...s.options, target: 'double' }) : undefined}
     />

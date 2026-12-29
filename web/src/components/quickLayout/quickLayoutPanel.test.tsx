@@ -1,0 +1,358 @@
+/**
+ * 一键排版格子版面板：打开 → 推荐版先出、其余逐个补 → 改选项（旧结果淡出、旧任务丢掉）→ 排不下 / 某个候选失败 /
+ * 全部失败 → 键盘 → 应用一次提交、撤销一次还原；组件不支持时原样直接排。后端只在这里打桩。
+ */
+import { act } from 'react'
+import { createRoot, type Root } from 'react-dom/client'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { QuickLayoutCandidateMeta, QuickLayoutGridList, QuickLayoutGridResult } from '@/lib/api'
+import type { PanelObject } from '@/types/document'
+
+const gridAvailable = vi.fn<() => Promise<boolean>>()
+const gridList = vi.fn<(...a: unknown[]) => Promise<QuickLayoutGridList>>()
+const gridCandidate = vi.fn<(job: string, id: string, signal: AbortSignal) => Promise<QuickLayoutGridResult>>()
+const gridCancel = vi.fn()
+const preview = vi.fn(async () => new Blob(['png']))
+const plan = vi.fn()
+
+vi.mock('@/lib/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api')>()),
+  quickLayoutGridAvailable: () => gridAvailable(),
+  quickLayoutGridList: (...a: unknown[]) => gridList(...a),
+  quickLayoutGridCandidate: (job: string, id: string, signal: AbortSignal) => gridCandidate(job, id, signal),
+  quickLayoutGridCancel: (job: string) => gridCancel(job),
+  fetchLayoutPreviewPng: () => preview(),
+  quickLayoutPlan: (...a: unknown[]) => plan(...a),
+}))
+vi.mock('@/store/renderScheduler', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/store/renderScheduler')>()),
+  requestRender: vi.fn(),
+}))
+vi.mock('@/lib/timelineCheckpoint', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/timelineCheckpoint')>()),
+  takeCheckpoint: async () => null,
+}))
+vi.mock('@/store/renderStore', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/store/renderStore')>()),
+  exactPanelManifest: (_s: unknown, p: PanelObject) => ({ stem: p.id, size_mm: [80, 60], elements: [] }),
+}))
+
+import { TooltipProvider } from '@/components/ui/Tooltip'
+import { literal } from '@/i18n'
+import { runUndoRedo } from '@/hooks/useKeyboard'
+import { useDocumentStore } from '@/store/documentStore'
+import { closeQuickLayoutGrid, startQuickLayout, useQuickLayoutGridStore } from '@/store/quickLayoutGridStore'
+import { useQuickLayoutStore } from '@/store/quickLayoutActions'
+import { useSelectionStore } from '@/store/selectionStore'
+import { oldProject } from '@/test/oldProject'
+import { arrange } from './arrange'
+import { QuickLayoutPanel } from './QuickLayoutPanel'
+
+declare global {
+  // eslint-disable-next-line no-var
+  var IS_REACT_ACT_ENVIRONMENT: boolean
+}
+globalThis.IS_REACT_ACT_ENVIRONMENT = true
+globalThis.fetch = (async () => new Response('{}', { status: 200 })) as typeof fetch
+class SizedResizeObserver {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+}
+globalThis.ResizeObserver = SizedResizeObserver as unknown as typeof ResizeObserver
+// jsdom 不做布局：给候选区一个尺寸
+Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 1000 })
+Object.defineProperty(HTMLElement.prototype, 'offsetHeight', { configurable: true, get: () => 700 })
+let urls = 0
+URL.createObjectURL = () => `blob:${++urls}`
+const revoked: string[] = []
+URL.revokeObjectURL = (u) => void revoked.push(u)
+
+const panel = (id: string, x: number): PanelObject =>
+  ({
+    id,
+    type: 'panel',
+    x,
+    y: 10,
+    w: 80,
+    h: 60,
+    fileId: `f_${id}`,
+    fileKind: 'pdf',
+    nativeW: 80,
+    nativeH: 60,
+    script: 'fig.py',
+    overrides: [],
+  }) as unknown as PanelObject
+
+const meta = (id: string, patch: Partial<QuickLayoutCandidateMeta> = {}): QuickLayoutCandidateMeta => ({
+  id,
+  name_code: 'columns',
+  columns: 2,
+  rows: 1,
+  recommended: id === 'g1',
+  renumber: false,
+  page: { w: 180, h: 80 },
+  ...patch,
+})
+const METAS = [meta('g1'), meta('g2', { name_code: 'one_row', columns: 5 }), meta('g3', { name_code: 'grouped', renumber: true })]
+const listOf = (job: string, candidates = METAS, extra: Record<string, unknown> = {}): QuickLayoutGridList => ({
+  ok: true,
+  job,
+  candidates: candidates.map((c) => ({ ...c })),
+  ignored_options: [],
+  reason: null,
+  ...extra,
+})
+const resultOf = (id: string): QuickLayoutGridResult => ({
+  ok: true,
+  candidate: meta(id),
+  result: {
+    ok: true,
+    panels: [
+      { key: 'p1', patches: [{ gid: 'figure', prop: 'size_mm', value: [85, 60] }], box: [2, 2, 85, 60], layout_aspects: ['ax0'] },
+      { key: 'p2', patches: [{ gid: 'figure', prop: 'size_mm', value: [85, 60] }], box: [90, 2, 85, 60] },
+    ],
+    labels: [],
+    notes: [],
+    spec_changes: [],
+    page: { w: 177, h: 64 },
+    grid: null,
+    replay_required: false,
+  },
+})
+
+/** 一个手动放行的请求 */
+function deferred<T>() {
+  let resolve!: (v: T) => void
+  const promise = new Promise<T>((r) => (resolve = r))
+  return { promise, resolve }
+}
+
+let root: Root
+const q = <T extends HTMLElement = HTMLElement>(sel: string) => document.querySelector<T>(sel)
+const all = (sel: string) => Array.from(document.querySelectorAll<HTMLElement>(sel))
+const cards = () => all('[data-layout-candidate]')
+const card = (id: string) => q(`[data-layout-candidate="${id}"]`)!
+const apply = () => q<HTMLButtonElement>('[data-layout-apply]')!
+const flush = () => act(async () => void (await new Promise((r) => setTimeout(r, 0))))
+const key = (el: Element, k: string) => act(async () => void el.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })))
+const doc = () => useDocumentStore.getState().doc
+
+async function open() {
+  await act(async () => void (await startQuickLayout()))
+  await flush()
+}
+
+beforeEach(async () => {
+  localStorage.clear()
+  vi.clearAllMocks()
+  revoked.length = 0
+  gridAvailable.mockResolvedValue(true)
+  gridList.mockImplementation(async () => listOf('j1'))
+  gridCandidate.mockImplementation(async (_job, id) => resultOf(id))
+  useSelectionStore.getState().clear()
+  useQuickLayoutStore.setState({ busy: false })
+  useQuickLayoutGridStore.setState({ available: null })
+  await useDocumentStore.getState().switchDocument(oldProject(), 'd_ql_grid')
+  useDocumentStore.getState().commit(literal('放入'), (d) => {
+    d.objects.push(panel('p1', 10), panel('p2', 100))
+  })
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  root = createRoot(host)
+  await act(async () =>
+    root.render(
+      <TooltipProvider>
+        <QuickLayoutPanel />
+      </TooltipProvider>,
+    ),
+  )
+})
+
+afterEach(async () => {
+  await act(async () => {
+    closeQuickLayoutGrid()
+    root.unmount()
+  })
+  document.body.innerHTML = ''
+})
+
+describe('组件不支持格子版', () => {
+  it('不开面板，走原来的直接排版', async () => {
+    gridAvailable.mockResolvedValue(false)
+    plan.mockResolvedValue({ ok: false, code: 'unavailable' })
+    await open()
+    expect(q('[data-dialog="quick-layout"]')).toBeNull()
+    expect(plan).toHaveBeenCalledTimes(1)
+    expect(gridList).not.toHaveBeenCalled()
+  })
+})
+
+describe('打开与出图', () => {
+  it('清单回来前是占位块，没有说明文字，应用不可点', async () => {
+    const list = deferred<QuickLayoutGridList>()
+    gridList.mockReturnValue(list.promise)
+    await open()
+    expect(all('[data-layout-skeletons] [data-layout-skeleton]')).toHaveLength(4)
+    expect(q('[data-layout-candidates]')!.textContent).toBe('')
+    expect(apply().disabled).toBe(true)
+    expect(doc().objects).toHaveLength(2)
+  })
+
+  it('推荐版先出、可应用，其余逐个补', async () => {
+    const second = deferred<QuickLayoutGridResult>()
+    gridCandidate.mockImplementation(async (_job, id) => (id === 'g1' ? resultOf(id) : second.promise))
+    await open()
+    expect(cards()).toHaveLength(3)
+    expect(card('g1').querySelector('img')).not.toBeNull()
+    expect(card('g2').querySelector('[data-layout-skeleton]')).not.toBeNull()
+    expect(card('g1').getAttribute('aria-pressed')).toBe('true')
+    expect(apply().disabled).toBe(false)
+    expect(gridCandidate).toHaveBeenCalledTimes(2)
+    second.resolve(resultOf('g2'))
+    await flush()
+    expect(card('g2').querySelector('img')).not.toBeNull()
+  })
+
+  it('名称、小字与读屏名称', async () => {
+    await open()
+    expect(card('g1').getAttribute('aria-label')).toBe('两列，推荐，页面高 64 mm')
+    expect(card('g2').textContent).toContain('五图一行')
+    expect(card('g3').textContent).toContain('同类图放一起')
+    expect(card('g3').textContent).toContain('重编序号')
+  })
+
+  it('某个候选失败就不列，其余照出', async () => {
+    gridCandidate.mockImplementation(async (_job, id) => (id === 'g2' ? { ok: false, code: 'not_converged' } : resultOf(id)))
+    await open()
+    expect(cards().map((c) => c.dataset.layoutCandidate)).toEqual(['g1', 'g3'])
+  })
+
+  it('全部失败：收起面板，文档不动', async () => {
+    gridCandidate.mockResolvedValue({ ok: false, code: 'render_failed' })
+    const before = JSON.stringify(doc())
+    await open()
+    expect(useQuickLayoutGridStore.getState().open).toBe(false)
+    expect(JSON.stringify(doc())).toBe(before)
+  })
+
+  it('对这批图不起作用的勾选项不显示', async () => {
+    gridList.mockImplementation(async () => listOf('j1', METAS, { ignored_options: ['inner_reorder'] }))
+    await open()
+    expect(q('[data-layout-check="inner_reorder"]')).toBeNull()
+    expect(q('[data-layout-check="same_size"]')).not.toBeNull()
+  })
+})
+
+describe('改选项', () => {
+  it('旧结果淡出且不可应用，旧任务丢掉、请求中止；新的第一张出来再换下', async () => {
+    const stuck = deferred<QuickLayoutGridResult>()
+    let firstSignal: AbortSignal | undefined
+    gridCandidate.mockImplementation(async (job, id, signal) => {
+      if (job === 'j1' && id === 'g2') {
+        firstSignal = signal
+        return stuck.promise
+      }
+      return resultOf(id)
+    })
+    await open()
+    const next = deferred<QuickLayoutGridList>()
+    gridList.mockReturnValue(next.promise)
+    await act(async () => q<HTMLInputElement>('[data-layout-check="same_size"]')!.click())
+    expect(firstSignal?.aborted).toBe(true)
+    expect(gridCancel).toHaveBeenCalledWith('j1')
+    expect(q('[data-layout-candidates]')!.getAttribute('aria-busy')).toBe('true')
+    expect(q('[data-layout-candidates]')!.className).toContain('opacity-40')
+    expect(apply().disabled).toBe(true)
+    expect(cards()).toHaveLength(3)
+    const body = gridList.mock.calls.at(-1)![0] as { options: { same_size: boolean } }
+    expect(body.options.same_size).toBe(false)
+    next.resolve(listOf('j2', [meta('g1')]))
+    await flush()
+    expect(cards()).toHaveLength(1)
+    expect(q('[data-layout-candidates]')!.getAttribute('aria-busy')).toBeNull()
+    expect(revoked.length).toBeGreaterThan(0)
+    // 迟到的旧结果不许写进来
+    stuck.resolve(resultOf('g2'))
+    await flush()
+    expect(cards()).toHaveLength(1)
+  })
+})
+
+describe('排不下', () => {
+  it('一句话 +「改用双栏」，点了按双栏重新列', async () => {
+    gridList.mockImplementationOnce(async () => listOf('j1', [], { reason: 'no_fit_width' }))
+    await open()
+    expect(q('[data-dialog="quick-layout"]')!.textContent).toContain('当前宽度排不下这些图，可改用双栏')
+    expect(q('[data-layout-apply]')).toBeNull()
+    await act(async () => q('[data-layout-use-double]')!.click())
+    await flush()
+    expect((gridList.mock.calls.at(-1)![0] as { target: string }).target).toBe('double')
+    expect(cards()).toHaveLength(3)
+  })
+})
+
+describe('键盘', () => {
+  it('打开后焦点在推荐版；方向键换候选，回车应用', async () => {
+    await open()
+    expect(document.activeElement).toBe(card('g1'))
+    await key(card('g1'), 'ArrowRight')
+    expect(document.activeElement).toBe(card('g2'))
+    expect(card('g2').getAttribute('aria-pressed')).toBe('true')
+    await key(card('g2'), 'ArrowLeft')
+    await key(card('g1'), 'Enter')
+    expect(useQuickLayoutGridStore.getState().open).toBe(false)
+    expect(doc().page.w).toBe(177)
+  })
+
+  it('空格看大图，Esc 先退回再关闭', async () => {
+    await open()
+    await key(card('g1'), ' ')
+    expect(q('[data-layout-zoomed]')).not.toBeNull()
+    await key(q('[data-layout-zoomed]')!, 'Escape')
+    expect(q('[data-layout-zoomed]')).toBeNull()
+    expect(useQuickLayoutGridStore.getState().open).toBe(true)
+    await key(card('g1'), 'Escape')
+    expect(useQuickLayoutGridStore.getState().open).toBe(false)
+  })
+})
+
+describe('应用', () => {
+  it('一次提交；撤销一次还原', async () => {
+    const before = JSON.stringify(doc())
+    const history = useDocumentStore.getState().past.length
+    await open()
+    await act(async () => apply().click())
+    expect(useDocumentStore.getState().past.length).toBe(history + 1)
+    const p1 = doc().objects.find((o) => o.id === 'p1') as PanelObject
+    expect([p1.x, p1.y]).toEqual([2, 2])
+    expect(p1.layoutAspects).toEqual(['ax0'])
+    await act(async () => runUndoRedo(false))
+    expect(JSON.stringify(doc())).toBe(before)
+  })
+
+  it('预览期间文档改过：不套旧方案，重新列', async () => {
+    await open()
+    const lists = gridList.mock.calls.length
+    await act(async () =>
+      useDocumentStore.getState().commit(literal('挪动'), (d) => {
+        d.objects[0].x = 33
+      }),
+    )
+    await act(async () => apply().click())
+    await flush()
+    expect(doc().objects[0].x).toBe(33)
+    expect(gridList.mock.calls.length).toBe(lists + 1)
+  })
+})
+
+describe('摆法', () => {
+  const page = { w: 150, h: 105 }
+  it('每个候选都有非零的格子；两个候选用网格', () => {
+    expect(arrange([page, page, page], 1000, 700).cells).toHaveLength(3)
+    expect(arrange([page, page], 1000, 700).kind).toBe('grid')
+    const four = arrange([page, page, page, page], 1000, 700)
+    expect(four.cells).toHaveLength(4)
+    expect(four.cells.every((c) => c.s > 0)).toBe(true)
+  })
+})

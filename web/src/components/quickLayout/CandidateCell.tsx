@@ -4,7 +4,8 @@ import { ICON_SIZE } from '@/components/ui/Icon'
 import { Maximize2 } from '@/components/ui/icons'
 import { cn } from '@/lib/utils'
 import { PAD, type CellBox } from './arrange'
-import { CandidateName, PageHeight, candidateLabel } from './candidateText'
+import { CandidateName, PageHeight } from './CandidateName'
+import { candidateLabel } from './candidateText'
 import type { LayoutCandidate } from './types'
 
 /** 一个候选的卡格：页面居中，名称行在格底；选中 = 贴着圆角的细黑框 */
@@ -34,8 +35,7 @@ export function CandidateCell({
     <div className="group relative shrink-0" style={{ width: cellW, height: cellH }}>
       <button
         type="button"
-        role="radio"
-        aria-checked={checked}
+        aria-pressed={checked}
         aria-label={candidateLabel(t, candidate)}
         aria-busy={!ready || undefined}
         tabIndex={checked ? 0 : -1}
