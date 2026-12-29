@@ -1,0 +1,100 @@
+"""Compare computed bar extents and the R copy, including its original row identity."""
+
+import pytest
+
+from tests.test_chartdoc_r import _renderer as _renderer, pytestmark as pytestmark
+from tests.test_chartdoc_r_multilayer import _round_trip
+
+_GROUP = "axes_0.barseries_0"
+
+
+def _plot(folder, data, layers):
+    script = folder / "bars.R"
+    script.write_text(
+        f"library(ggplot2)\nd <- data.frame({data})\np <- ggplot(d, {layers}\nprint(p)\n",
+        encoding="utf-8",
+    )
+    return script
+
+
+def _paint(obj=_GROUP, value="#34785B"):
+    return dict(object=obj, prop="facecolor", value=value)
+
+
+@pytest.mark.parametrize("values", ["-6,3,-2", "6,3,2"])
+def test_fixed_fill_changes_the_series_and_keeps_an_individual_paint(tmp_path, values):
+    source = _plot(tmp_path, f"x=letters[1:3],y=c({values})", 'aes(x,y)) + geom_col(fill="gold")')
+    _round_trip(
+        source,
+        [_paint(), _paint(_GROUP + ".bar_0", "#B73729")],
+        """b <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(b$fill, c("#B73729", "#34785B", "#34785B")))""",
+    )
+
+
+@pytest.mark.parametrize(
+    "position,base,end",
+    [
+        ("stack", [-4, 2, 0], [-6, 8, -1]),
+        ("fill", [-2 / 3, 1 / 4, 0], [-1, 1, -1]),
+    ],
+)
+def test_mixed_sign_stacks_keep_both_signed_ends(tmp_path, position, base, end):
+    source = _plot(
+        tmp_path,
+        'x=rep(letters[1:3],2),y=c(-2,6,-1,-4,2,8),g=rep(c("a","b"),each=3)',
+        f'aes(x,y,fill=g)) + geom_col(position="{position}")',
+    )
+    opened, _ = _round_trip(source, [_paint()])
+    model = opened["chart"]["model"]
+    series, columns = model["series"][0], model["dataset"]["columns"]
+    assert columns[series["baseline_column"]] == pytest.approx(base)
+    assert columns[series["y"]] == pytest.approx(end)
+
+
+def test_repeated_category_within_a_stack_repaints_only_the_chosen_segment(tmp_path):
+    source = _plot(tmp_path, 'x=c("B","A","A"),y=c(3,2,6)', "aes(x,y)) + geom_col()")
+    _, records = _round_trip(
+        source,
+        [_paint(_GROUP + ".bar_1")],
+        'stopifnot(identical(which(ggplot_build(printed[[1]])$data[[1]]$fill=="#34785B"), 3L))',
+    )
+    assert records[0]["locators"] == [dict(category="A", group=None, row=3)]
+
+
+def test_numeric_bars_use_the_unsorted_build_row_even_across_missing_values(tmp_path):
+    source = _plot(
+        tmp_path,
+        "t=c(8.2,3,1.25,4.1),v=c(-5,NA,8,-3)",
+        "aes(t,v)) + geom_col(na.rm=TRUE,width=.64)",
+    )
+    opened, records = _round_trip(
+        source,
+        [_paint(_GROUP + ".bar_0")],
+        'stopifnot(identical(which(ggplot_build(printed[[1]])$data[[1]]$fill=="#34785B"), 3L))',
+    )
+    assert records[0]["locators"] == [dict(category=None, group=None, row=3)]
+    assert opened["chart"]["model"]["dataset"]["columns"]["x_g1"] == pytest.approx([1.25, 4.1, 8.2])
+
+
+@pytest.mark.parametrize("position", ["stack", "dodge"])
+def test_grouped_histogram_uses_stat_bins_including_empty_bins(tmp_path, position):
+    source = _plot(
+        tmp_path,
+        'v=c(.1,.5,1.1,1.3,.8,2.2,3.7),g=c(rep("lo",4),rep("hi",3))',
+        f'aes(v,fill=g)) + geom_histogram(binwidth=1,boundary=0,position="{position}")',
+    )
+    opened, _ = _round_trip(source, [_paint(_GROUP + ".bar_2")])
+    assert [s["kind"] for s in opened["chart"]["model"]["series"]] == ["bar", "bar"]
+    assert len(opened["chart"]["model"]["dataset"]["columns"]["x_g1"]) == 4
+
+
+def test_histogram_custom_breaks_keep_each_bin_width(tmp_path):
+    source = _plot(
+        tmp_path,
+        "v=c(1,2,3,5,5,6,8,9,12)",
+        "aes(v)) + geom_histogram(breaks=c(0,2,5,12))",
+    )
+    opened, _ = _round_trip(source, [_paint()])
+    model = opened["chart"]["model"]
+    assert model["dataset"]["columns"][model["series"][0]["width_column"]] == [2, 3, 7]

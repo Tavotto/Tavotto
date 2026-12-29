@@ -51,13 +51,12 @@ def measure(layer: Layer, panel: dict) -> list[Primitive]:
 
     expected = []
     for row in layer.rows:
-        x, half, y = row["x"], row["width"] / 2, row["value"]
-        box = (
-            position("x", x - half),
-            position("y", max(0, y)),
-            position("x", x + half),
-            position("y", min(0, y)),
-        )
+        x, half = row["x"], row["width"] / 2
+        left, right = x - half, x + half
+        low, high = sorted((row["baseline"], row["value"]))
+        if layer.scale["horizontal"]:
+            left, right, low, high = low, high, left, right
+        box = position("x", left), position("y", high), position("x", right), position("y", low)
         fill = row["fill"] or layer.scale["fills"][row["level"] - 1]
         edge = row["edge"] if row["edge_width"] and row["edge"] != "none" else None
         expected.append(
@@ -66,13 +65,22 @@ def measure(layer: Layer, panel: dict) -> list[Primitive]:
     return expected
 
 
+def _fields(bars):
+    yield "x"
+    yield "value"
+    if any(b["baseline"] for b in bars):
+        yield "baseline"
+    if len({round(b["width"], 9) for b in bars}) > 1:
+        yield "width"
+
+
 def build(layer: Layer, sections: dict, marks: dict, names: dict, put) -> None:
     metadata = sections["column_metadata"]
     series = sections["series"]
+    horizontal = layer.scale["horizontal"]
     for index, color in enumerate(layer.scale["fills"], 1):
         bars = layer.data.get(index, [])
         _need(bars, "r_legend_group_without_bar")
-        _need(len({round(b["width"], 9) for b in bars}) == 1, "r_bar_width_mixed")
         owner = layer.series[index - 1]
         key = owner.id
         # The series carries what its legend key shows, so each bar says its own outline.
@@ -85,24 +93,27 @@ def build(layer: Layer, sections: dict, marks: dict, names: dict, put) -> None:
                 put(gid, edgecolor=bar["edge"], linewidth=bar["edge_width"])
             elif sample:
                 put(gid, edgecolor="none", linewidth=0)
-        metadata[f"value_{key}"] = {"label": layer.axes["y"]["title"] or "value", "result": True}
-        series.append(
-            dict(
-                id=key,
-                kind="bar",
-                axes="panel",
-                node=key,
-                x=f"x_{key}",
-                y=f"value_{key}",
-                style=dict(
-                    facecolor=color,
-                    edgecolor=sample[0] if sample else "none",
-                    linewidth=round(sample[1], 2) if sample else 0,
-                    bar_width=bars[0]["width"],
-                    label=names.get(key, ""),
-                ),
-            )
+        position, value = f"x_{key}", f"value_{key}"
+        title = layer.axes["x" if horizontal else "y"]["title"]
+        metadata[value] = {"label": title or "value", "result": True}
+        style = dict(
+            facecolor=color,
+            edgecolor=sample[0] if sample else "none",
+            linewidth=round(sample[1], 2) if sample else 0,
+            label=names.get(key, ""),
         )
+        item = dict(id=key, kind="bar", axes="panel", node=key, x=position, y=value, style=style)
+        if horizontal:
+            item.update(orientation="horizontal", x=value, y=position)
+        fields = set(_fields(bars))
+        if "baseline" in fields:
+            item["baseline_column"] = f"baseline_{key}"
+        if "width" in fields:
+            _need(not horizontal and "baseline" not in fields, "r_bar_width_mixed")
+            item["width_column"] = f"width_{key}"
+        else:
+            style["bar_width"] = bars[0]["width"]
+        series.append(item)
 
 
 def verify(bars: list[Primitive], got: list[Primitive]) -> list[dict]:
@@ -120,7 +131,7 @@ def verify(bars: list[Primitive], got: list[Primitive]) -> list[dict]:
 def data_records(layer: Layer):
     for level, series in enumerate(layer.series, 1):
         bars = layer.data.get(level, [])
-        for field in ("x", "value"):
+        for field in _fields(bars):
             yield series, f"{field}_{series.id}", [bar[field] for bar in bars]
 
 
@@ -149,10 +160,16 @@ def plan(layer: Layer, level: int, record: dict, at: re.Match, given: set) -> No
         if not any((gid, other) in given for gid in owners):
             record["reason"] = "r_edge_not_drawn"
             return
+    horizontal = layer.scale["horizontal"]
+    axis = layer.axes["y" if horizontal else "x"]
+    group = layer.scale["levels"][level - 1] if layer.scale["levels"] else None
+    if horizontal or group is None or bars[0]["row"] is not None:
+        record.update(layer=layer.index, geometry=layer.kind)
     record["locators"] = [
         dict(
-            category=layer.axes["x"]["categories"][bar["category"] - 1],
-            group=layer.scale["levels"][level - 1] if layer.scale["levels"] else None,
+            category=axis["categories"][bar["category"] - 1] if bar["category"] else None,
+            group=group,
+            **({"row": bar["row"]} if bar["row"] is not None else {}),
         )
         for bar in bars
     ]
@@ -177,9 +194,11 @@ def calls(name: str, record: dict, at: re.Match) -> list[str]:
     where = [(found["category"], found["group"]) for found in record["locators"]]
     if "layer" in record:
         category = None if at[2] is None else where[0][0]
+        row = record["locators"][0].get("row") if at[2] is not None else None
+        selector = f"row = {row}L, " if row else ""
         return [
             f"{name} <- tavotto_layer_bar({name}, layer = {record['layer']}L, "
-            f"category = {_literal(category)}, group = {_literal(group)}, {column} = {value})"
+            f"category = {_literal(category)}, group = {_literal(group)}, {selector}{column} = {value})"
         ]
     if at[2] is None and group is not None:
         # A whole group also repaints its legend key; its fill lives in the scale.

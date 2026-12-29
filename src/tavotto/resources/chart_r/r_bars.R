@@ -1,14 +1,21 @@
 # geom_col 和 geom_bar 在 stat 与 position 计算后共用同一种矩形数据。
 check_bar <- function(layer) {
-  need(class(layer$position)[1L] %in% c("PositionDodge", "PositionDodge2", "PositionIdentity", "PositionStack"), "r_bar_position")
+  need(class(layer$position)[1L] %in% c("PositionDodge", "PositionDodge2", "PositionIdentity",
+                                      "PositionStack", "PositionFill"), "r_bar_position")
 }
 
 check_bar_data <- function(data) {
-  need(nrow(data) > 0L && !anyNA(data[c("xmin", "xmax", "ymin", "ymax", "fill")]), "r_missing_values")
+  need(any(complete.cases(data[c("xmin", "xmax", "ymin", "ymax")])) &&
+       !anyNA(data$fill), "r_missing_values")
 }
 
 read_bars <- function(data, painted, scale, layer) {
-  need(all(data$ymin == 0 | data$ymax == 0), "r_stacked_bars")
+  # 按几何真正绘制的行取矩形。写回仍用 ggplot_build() 去缺失值前的下标。
+  data$.source_row <- seq_len(nrow(data))
+  data <- layer$geom$handle_na(data, layer$computed_geom_params)
+  need(nrow(data) > 0L, "r_missing_values")
+  horizontal <- any(data$flipped_aes)
+  data <- ggplot2::flip_data(data, horizontal)
   need(all(is.na(data$alpha) | data$alpha == 1), "r_translucent_bars")
 
   fill_scale <- scale("fill")
@@ -21,44 +28,58 @@ read_bars <- function(data, painted, scale, layer) {
     need(!anyNA(level_of), "r_bar_colour_not_in_legend")
     need(identical(as.character(fill_scale$get_breaks()), levels_shown),
          "r_legend_subset")
-    changed <- attr(painted, "tavotto_fills")
-    if (length(changed)) {
-      fills[changed$level] <- changed$fill
-      data$fill <- fills[level_of]
-    }
   } else {
     need(length(unique(data$fill)) == 1L, "r_fill_without_legend")
     fills <- data$fill[1L]
     level_of <- rep(1L, nrow(data))
   }
-  list(data = data, painted = painted, level_of = level_of,
-       guide = list(aesthetic = "fill", scale = fill_scale, levels = levels_shown, fills = fills))
+  changed <- attr(painted, "tavotto_fills")
+  if (length(changed)) {
+    fills[changed$level] <- changed$fill
+    need(!anyDuplicated(fills), "r_shared_group_colour")
+    data$fill <- fills[level_of]
+  }
+  list(data = data, painted = painted[data$.source_row, ], level_of = level_of,
+       stack = inherits(layer$position, "PositionStack"),
+       guide = list(aesthetic = "fill", scale = fill_scale, levels = levels_shown, fills = fills,
+                    horizontal = horizontal))
 }
 
 # 版面确定后才判断类别归属和重复柱，与原来的拒绝顺序一致。
 locate_bars <- function(layer, axes) {
   data <- layer$data
-  category_of <- match(round((data$xmin + data$xmax) / 2), unlist(axes$x$major))
-  need(!anyNA(category_of), "r_bar_without_category")
-  need(!anyDuplicated(paste(category_of, layer$level_of)), "r_duplicate_bar")
-  layer$category_of <- category_of
+  axis <- if (layer$guide$horizontal) axes$y else axes$x
+  layer$by_row <- axis$kind != "category"
+  if (!layer$by_row) {
+    category <- match(round((data$xmin + data$xmax) / 2), unlist(axis$major))
+    need(!anyNA(category), "r_bar_without_category")
+    layer$by_row <- anyDuplicated(paste(category, layer$level_of)) != 0L
+    need(!layer$by_row || layer$stack, "r_duplicate_bar")
+    layer$category_of <- category
+  }
   layer
 }
 
 bar_fields <- function(layer) {
   data <- layer$data
   painted <- layer$painted
+  # 负向堆叠时 y 在靠零的一端，不能把 y 当作柱长或柱顶。
+  down <- data$ymax <= 0
   lapply(seq_len(nrow(data)), function(i) list(
-      category = layer$category_of[i], level = layer$level_of[i], x = (data$xmin[i] + data$xmax[i]) / 2,
-      width = data$xmax[i] - data$xmin[i], value = if (data$ymin[i] == 0) data$ymax[i] else data$ymin[i],
+      category = layer$category_of[i], row = if (layer$by_row) data$.source_row[i], level = layer$level_of[i],
+      x = (data$xmin[i] + data$xmax[i]) / 2, width = data$xmax[i] - data$xmin[i],
+      baseline = if (down[i]) data$ymax[i] else data$ymin[i],
+      value = if (down[i]) data$ymin[i] else data$ymax[i],
       fill = if (painted$fill[i] != data$fill[i]) hex(painted$fill[i]),
       edge = if (!is.na(painted$colour[i])) hex(painted$colour[i]),
       edge_width = if (!is.na(painted$colour[i])) stroke(painted$linewidth[i])))
 }
 
 bar_reader <- list(
-  name = "bars", geoms = c("GeomCol", "GeomBar"), wrapper = "tavotto_bar", x = "category",
-  scale = function(guide) list(fills = as.list(vapply(guide$fills, hex, "", USE.NAMES = FALSE))),
+  name = "bars", geoms = c("GeomCol", "GeomBar"), wrapper = "tavotto_bar",
+  x = c("category", "linear"), y = c("category", "linear"), flip = TRUE,
+  scale = function(guide) list(fills = as.list(vapply(guide$fills, hex, "", USE.NAMES = FALSE)),
+                               horizontal = guide$horizontal),
   check = check_bar, check_data = check_bar_data, read = read_bars,
   locate = locate_bars, fields = bar_fields
 )
