@@ -1,0 +1,23 @@
+# 一键排版格子版的宿主侧
+
+> 这里是这一主题规则的**唯一全文**；`src/tavotto/AGENTS.md` 只留速查行。决策与理由见
+> [ADR 0199](../../adr/0199-quick-layout.md) 2026-12-29 修订。
+> 看护用例：`tests/test_quicklayout_grid.py`。
+
+<!-- agents-route
+sheet: src/tavotto/AGENTS.md
+order: 350
+改到: `engine/quicklayoutgrid.py`、`/api/pro/quick-layout/grid*`、清单的 `layout_shape`、`figcapture.install_aspect_capture`
+主题: 一键排版格子版 → `quick-layout-grid.md`
+必守要点: 组件没声明 `layout_grid` 时发给它的请求一个字节不变；不过核验的候选不给前端
+-->
+
+- **两条路互不渗漏**：旧路径（`/api/pro/quick-layout/plan`）的请求与回包不因格子版改变；位图参排、重画不了的图固定不动
+  只发生在 `/grid`。清单多出的字段不得进旧路径发给组件的载荷。
+- **如实报，不自己排版**：版式归组件。没把握当锁定比例，拆不开当整块（图级文字与图例、跨轴色条、极坐标与三维、断轴、
+  靠相对位置才读得懂的共享坐标、手摆的嵌入轴）。整块报 `tiles` / `inner`。
+- **比例是不是脚本写明的**：记录器只观察，观察失败脚本照常跑，产出与不装时逐字节一致。`_ASPECT_EXPLICIT_ATTR`
+  在 `manifest.py` 与 `figcapture.py` 各一份（worker 侧平铺导入的约定），测试钉相等。
+- **排版放开的比例记在画布对象名下**（`layout_aspects`）：只撤「记过且值仍是 `auto`」的那条。
+- **单图标题里的序号**用 `quicklayout._batch_titles`，不另写一份。
+- **任务只在内存**：同一张图同一份覆盖只渲染一次；每次请求结束 worker 回到请求时的覆盖。

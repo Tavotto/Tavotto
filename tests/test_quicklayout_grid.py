@@ -252,10 +252,13 @@ def _side_by_side(payload):
     for panel in payload["panels"]:
         (plot,) = panel["plots"]
         if plot["block"]:  # 整块（含位图）：只给内容矩形，序号另给
-            ref, fw, fh = panel["ref"], side * plot["aspect"], side
+            ref, cw = panel["ref"], side * plot["aspect"]
+            fw, fh = cw + 3.0, side + 7.0
             ops += [
-                {"op": "panel.place", "ref": ref, "x": x, "y": 5.5, "w": fw, "h": fh},
+                {"op": "panel.place", "ref": ref, "x": x, "y": 1.5, "w": fw, "h": fh},
                 {"op": "figure.size", "ref": ref, "w": fw, "h": fh},
+                {"op": "axes.position", "ref": ref, "element_ref": plot["ref"],
+                 "x": 1.5 / fw, "y": 5.5 / fh, "w": cw / fw, "h": side / fh},
                 {"op": "label.place", "ref": ref, "x": x, "y": 1.5},
             ]  # fmt: skip
             x += fw + 3.0
@@ -313,6 +316,16 @@ def test_candidate_is_rendered_checked_cached_and_repeatable(worker, monkeypatch
         assert [p["key"] for p in result["panels"]] == ["a", "b"]
         assert [p["layout_aspects"] for p in result["panels"]] == [[], []]
         assert [x["key"] for x in result["labels"]] == ["a", "b"]
+    finally:
+        grid.close_job(job.id, "p")
+    # 关掉面板再开一次（新任务、缓存清空），同一份输入结果相同
+    job, out2 = _listed(worker, _side_by_side)
+    try:
+        assert out2["candidates"] == out["candidates"]
+        assert (
+            grid.preview(job, "g1", {"a": worker, "b": worker}, label_pt=8, solver=_side_by_side)
+            == first
+        )
     finally:
         grid.close_job(job.id, "p")
 
@@ -416,6 +429,26 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
     figures = tmp_path / "w" / "figures"
     (figures / "photo.png").write_bytes(b"\x89PNG\r\n\x1a\n")  # 位图只看后缀与框，不解码
     body["panels"].append({"key": "c", "id": "photo.png", "patches": [], "box": [0, 90, 40, 30]})
+    # R 图、没有脚本的矢量图、native 图混进来：固定不动，不起 worker，也不报错
+    for i, name in enumerate(("r.pdf", "loose.pdf", "native.pdf")):
+        body["panels"].append(
+            {"key": name, "id": name, "patches": [], "box": [i * 50, 300, 40, 30]}
+        )
+    for name in ("a.pdf", "b.pdf", "r.pdf", "loose.pdf", "native.pdf"):
+        (figures / name).write_bytes(b"%PDF-1.4\n")
+    scripts = {"a.pdf": "fig.py", "b.pdf": "fig.py", "r.pdf": "plot.R", "native.pdf": "fig.py"}
+    monkeypatch.setattr(
+        m,
+        "_disk_panel",
+        lambda path: (path.stem, {"script": scripts[path.name]} if path.name in scripts else None),
+    )
+    started: list = []
+    monkeypatch.setattr(
+        m, "_engine_worker", lambda rel, **_k: (started.append(rel), (handle, "s"))[1]
+    )
+    monkeypatch.setattr(
+        m, "_specfix_profile", lambda rel: "native" if rel == "native.pdf" else "safe"
+    )
     m.open_project(str(figures))
     client = m.app.test_client()
     listed = client.post("/api/pro/quick-layout/grid", json=body).get_json()
@@ -426,6 +459,8 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
     assert got["ok"], got
     assert worker.calls[-1] == b0 and got["result"]["replay_required"] is False
     assert [x["patches"] for x in got["result"]["panels"] if x["key"] == "c"] == [[]]
+    assert sorted(x["key"] for x in got["result"]["panels"]) == ["a", "b", "c"]
+    assert set(started) == {"a.pdf", "b.pdf"}
     assert client.delete(url).get_json() == {"ok": True}
     assert client.post(f"{url}/candidates/g1", json={}).get_json() == {
         "ok": False,
@@ -486,17 +521,24 @@ def test_legend_above_the_plot_is_not_reported_as_beside_it(spawn):
     assert max(fact.entry["margins"][0], fact.entry["margins"][2]) < 20
 
 
-def test_a_polar_figure_does_not_spoil_the_batch(spawn, monkeypatch):
+SPECIAL = {
+    "polar": """    fig = plt.figure(figsize=(3.2, 3.2))
+    fig.add_subplot(projection="polar").plot(np.linspace(0, 6, 40), np.linspace(0, 6, 40))""",
+    "3d": """    fig = plt.figure(figsize=(3.2, 3.0))
+    ax = fig.add_subplot(projection="3d")
+    ax.plot([0, 1, 2], [0, 1, 0], [0, 1, 2])
+    ax.set_xlabel("x"); ax.set_ylabel("y"); ax.set_zlabel("z")""",
+    "inset": """    fig, ax = plt.subplots(figsize=(3.2, 2.6))
+    ax.plot([0, 1, 2], [0, 1, 4]); ax.set_ylabel("y")
+    fig.add_axes([0.25, 0.55, 0.28, 0.25]).plot([0, 1], [1, 0])""",
+}
+
+
+@pytest.mark.parametrize("kind", sorted(SPECIAL))
+def test_a_special_figure_does_not_spoil_the_batch(spawn, monkeypatch, kind):
+    """特殊图自己整块走，旁边的普通图照常拆开量、照常排。"""
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
-    polar = spawn(
-        _script(
-            """    fig = plt.figure(figsize=(3.2, 3.2))
-    fig.add_subplot(projection="polar").plot(np.linspace(0, 6, 40), np.linspace(0, 6, 40))"""
-        ),
-        "polar",
-    )
-    line = spawn(SCRIPT, "line")
-    renders = {"a": polar, "b": line}
+    renders = {"a": spawn(_script(SPECIAL[kind]), kind), "b": spawn(SCRIPT, "line")}
     panels = [
         quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
         for i, (k, r) in enumerate(renders.items())
@@ -507,10 +549,22 @@ def test_a_polar_figure_does_not_spoil_the_batch(spawn, monkeypatch):
             job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
             gap_mm=3.0, profile=profiles.load(), solver=_side_by_side,
         )  # fmt: skip
+        blocks = [pre.plots[0].entry["block"] for pre in job.prepared]
+        assert blocks == [True, False]
         got = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)
         assert [p["key"] for p in got["result"]["panels"]] == ["a", "b"]
     finally:
         grid.close_job(job.id, "p")
+
+
+@pytest.mark.parametrize(
+    ("body", "tiles"),
+    [(STACK.format(share=True), [2, 1]), (BROKEN, [2, 1])],
+)
+def test_a_whole_composite_reports_how_many_tiles_it_needs(spawn, body, tiles):
+    (fact,) = grid.measure(spawn(_script(body))([])["manifest"])
+    assert fact.entry["tiles"] == tiles
+    assert 0 < fact.entry["inner"][1] < 0.5 < fact.entry["inner"][0] <= 1
 
 
 # ---------------------------------------------------------------------------
@@ -595,3 +649,112 @@ def test_recorder_never_changes_what_the_script_produces():
     assert len(plain) == 3
     for mode in ("on", "broken", "overridden"):
         assert run(mode) == plain, mode
+
+
+# ---------------------------------------------------------------------------
+# 单图标题里自带的序号：与现有排版同一套整批判断
+# ---------------------------------------------------------------------------
+LETTERED = """    fig, ax = plt.subplots(figsize=(3.2, 2.4))
+    ax.plot([0, 1], [0, 1])
+    ax.set_title("({letter}) run")"""
+
+
+def _lettered(spawn, monkeypatch, solver):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    renders = {k: spawn(_script(LETTERED.format(letter=k)), k) for k in ("a", "b", "c")}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=solver,
+        )  # fmt: skip
+        numbered = [pre.numbered for pre in job.prepared]
+        return numbered, grid.preview(job, "g1", renders, label_pt=8, solver=solver)["result"]
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def _titles(result):
+    return {
+        p["key"]: [x["value"] for x in p["patches"] if x["prop"] == "text"]
+        for p in result["panels"]
+    }
+
+
+def test_lettered_titles_are_not_numbered_twice(spawn, monkeypatch):
+    def solver(payload):
+        got = _side_by_side(payload)
+        ops = got["candidates"][0]["ops"]
+        numbered = {p["ref"] for p in payload["panels"] if p["numbered"]}
+        got["candidates"][0]["ops"] = [
+            op for op in ops if not (op["op"] == "label.place" and op["ref"] in numbered)
+        ]
+        return got
+
+    numbered, result = _lettered(spawn, monkeypatch, solver)
+    assert numbered == [True, True, True] and result["labels"] == []
+    assert _titles(result) == {"a": [], "b": [], "c": []}  # 顺序没变，标题一个字不改
+
+
+def test_reordered_figures_get_their_title_letters_rewritten(spawn, monkeypatch):
+    def solver(payload):
+        got = _side_by_side(payload)
+        candidate = got["candidates"][0]
+        candidate["name_code"], candidate["renumber"] = "grouped", True
+        candidate["order"] = [candidate["order"][i] for i in (2, 0, 1)]
+        numbered = {p["ref"] for p in payload["panels"] if p["numbered"]}
+        candidate["ops"] = [
+            op
+            for op in candidate["ops"]
+            if not (op["op"] == "label.place" and op["ref"] in numbered)
+        ]
+        return got
+
+    _numbered, result = _lettered(spawn, monkeypatch, solver)
+    assert _titles(result) == {"c": ["(a) run"], "a": ["(b) run"], "b": ["(c) run"]}
+
+
+# ---------------------------------------------------------------------------
+# 整块图撞字：只让那一张多占地方，不丢整批
+# ---------------------------------------------------------------------------
+def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    renders = {"a": spawn(_script(BROKEN), "broken"), "b": spawn(SCRIPT, "line")}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+    asked = []
+
+    def solver(payload):
+        asked.append(payload)
+        return _side_by_side(payload)
+
+    real = grid.verify
+
+    def verify(ordered, *args):
+        level = asked[-1]["panels"][0]["plots"][0].get("crowded", 0)
+        clash = [] if level >= 2 else [{"metric": "clash", "ref": "a"}]
+        return real(ordered, *args) + clash
+
+    monkeypatch.setattr(grid, "verify", verify)
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=solver,
+        )  # fmt: skip
+        assert asked[0]["panels"][0]["plots"][0]["natural"][0] > 0
+        got = grid.preview(job, "g1", renders, label_pt=8, solver=solver)
+        # 断口不许被规范修正画回来
+        broken = got["result"]["panels"][0]["patches"]
+        assert not [x for x in broken if x["prop"].startswith("spine_")]
+        last = asked[-1]
+        assert last["options"]["columns"] == 2
+        assert [p["plots"][0].get("crowded") for p in last["panels"]] == [2, None]
+    finally:
+        grid.close_job(job.id, "p")
