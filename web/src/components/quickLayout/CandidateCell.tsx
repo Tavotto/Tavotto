@@ -8,7 +8,7 @@ import { CandidateName, PageHeight } from './CandidateName'
 import { candidateLabel } from './candidateText'
 import type { LayoutCandidate } from './types'
 
-/** 一个候选的卡格：页面居中，名称行在格底；选中 = 贴着圆角的细黑框 */
+/** 一个候选的卡格：页面居中，名称行在格底；选中 = 贴着圆角的细黑框；键盘焦点另有焦点环 */
 export function CandidateCell({
   candidate,
   box: { s, cellW, cellH },
@@ -52,9 +52,9 @@ export function CandidateCell({
         style={{ padding: PAD }}
         className={cn(
           'flex h-full w-full flex-col gap-2 rounded-lg bg-canvas transition-colors duration-fast',
-          checked
-            ? 'outline-solid outline-[1.5px] -outline-offset-[1.5px] outline-ink'
-            : 'outline-none hover:bg-canvas/50 focus-visible:focus-ring',
+          'focus-visible:focus-ring',
+          // 选中框用内阴影画：指针打开时的程序化聚焦会去掉 outline（index.css 的 data-pointer-focus）
+          checked ? 'shadow-[inset_0_0_0_1.5px_var(--color-ink)]' : 'hover:bg-canvas/50',
         )}
       >
         <span className="flex min-h-0 w-full flex-1 items-center justify-center">
