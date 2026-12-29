@@ -179,7 +179,7 @@ def build(facts: dict, ref: dict) -> dict:
         page=dict(width_pt=width, height_pt=height),
         default_fontfamily=facts["font"]["family"],
         fallback_fontfamilies=fallback,
-        math_layout=_math_layout(facts["font"].get("script")),
+        math_layout=_math_layout(facts["font"].get("script"), ref),
         axes=[axis],
         series=series,
         dataset=dict(columns=columns),
@@ -656,11 +656,28 @@ def _legends(guides, labels, height, ref, draft) -> list:
     return [item]
 
 
-def _math_layout(script) -> dict:
-    """MATLAB 的上下标：正文字号取整后乘倍数、再向下取到 0.375 pt（R2025a 实测）。"""
+def _math_layout(script, ref: dict) -> dict:
+    """MATLAB 的上下标排法（R2025a 实测）。
+
+    字号是正文字号向上取整到 1 pt 后乘倍数、再向下取到 0.375 pt；只把页上确实量到的成对字号记下。
+    带上下标的图例行里示意抬、压的比例也对着导出页量得。
+    """
     if not script:
         return {}
-    return dict(script_size=script["size"], script_shift=script["shift"], size_step_pt=0.375)
+    measured = sorted({round(item["size"], 4) for item in ref["texts"]}, reverse=True)
+    pairs = []
+    for body in measured:
+        small = math.floor(math.ceil(body - 1e-6) * script["size"] / 0.375 + 1e-6) * 0.375
+        if any(abs(size - small) < 0.01 for size in measured):
+            pairs.append([body, small])
+    layout = dict(
+        script_size=script["size"],
+        script_shift=script["shift"],
+        legend_shift=dict(up=0.22, down=0.46),
+    )
+    if pairs:
+        layout["script_sizes"] = pairs[:16]
+    return layout
 
 
 def _titles(texts, height, draft) -> list:

@@ -609,7 +609,10 @@ def test_scripts_and_font_switches_open_on_the_source_page(case, engine):
     # 打开这一步就在逐个核对：标题、轴标题（含竖排）、斜排刻度、图例
     facts, page = _load(case)
     model = cm.from_page(facts, page, engine)["chart"]["model"]
-    assert model["math_layout"] == dict(script_size=0.8, script_shift=0.5, size_step_pt=0.375)
+    layout = model["math_layout"]
+    assert (layout["script_size"], layout["script_shift"]) == (0.8, 0.5)
+    for body, script in layout["script_sizes"]:  # 页上量到的成对字号
+        assert script < body * 0.81
 
 
 def test_an_edited_label_keeps_the_same_script_layout(engine, tmp_path):
@@ -630,7 +633,44 @@ def test_an_edited_label_keeps_the_same_script_layout(engine, tmp_path):
 def test_a_different_script_layout_is_caught(wrong, engine, monkeypatch):
     facts, page = _load("scripts")
     rule = build._math_layout
-    monkeypatch.setattr(build, "_math_layout", lambda script: {**rule(script), **wrong})
+
+    def changed(script, ref):
+        layout = rule(script, ref)
+        if "script_size" in wrong:  # 实测表优先于比例，换比例要连表一起拿掉
+            del layout["script_sizes"]
+        return {**layout, **wrong}
+
+    monkeypatch.setattr(build, "_math_layout", changed)
     with pytest.raises(Refusal) as refused:
         cm.from_page(facts, page, engine)
     assert refused.value.reason_code == "matlab_picture_mismatch"
+
+
+@pytest.mark.parametrize(
+    ("fontsize", "script"),
+    [
+        (None, 8.625),  # 命中实测表：11 pt 的上下标是 8.625，不是 8.7
+        (10.2, 8.16),  # 未命中：按比例
+        (20, 16.0),  # 用户改字号后按比例走
+    ],
+)
+def test_script_size_comes_from_the_measured_pair_or_the_ratio(fontsize, script, engine, tmp_path):
+    facts, page = _load("scripts")
+    opened = cm.from_page(facts, page, engine)
+    if fontsize:
+        opened["overrides"].append(dict(gid="axes_0.xlabel", prop="fontsize", value=fontsize))
+    opened["overrides"].append(dict(gid="axes_0.xlabel", prop="text", value="Q$_{7}$"))
+    _, drawn = _drawn(opened, facts["size"], tmp_path)
+    sizes = {item["text"].strip(): item["size"] for item in drawn["texts"]}
+    assert sizes["7"] == pytest.approx(script, abs=0.01)
+
+
+def test_text_without_formulas_is_drawn_byte_for_byte_the_same(engine):
+    facts, page = _load("errorbars")
+    opened = cm.from_page(facts, page, engine)
+    with chartjob.project() as folder:
+        plain = cm.render(folder, opened)
+        opened["chart"]["model"]["math_layout"] = dict(
+            script_size=0.8, script_shift=0.5, legend_shift=dict(up=0.22, down=0.46)
+        )
+        assert cm.render(folder, opened) == plain
