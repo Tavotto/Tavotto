@@ -1,0 +1,135 @@
+"""Labels in the panel must follow the data through reflow and independent R replay."""
+
+import pytest
+
+from tavotto import chartdoc
+from tests.test_chartdoc_r import _ok, _renderer as _renderer, pytestmark as pytestmark
+from tests.test_chartdoc_r_multilayer import _round_trip
+
+
+def _plot(folder, extra):
+    source = folder / "labels.R"
+    source.write_text(
+        """library(ggplot2)
+d <- data.frame(visit=c("A","B","C","D"), n=c(3,5,2,4), note=c("A","A",NA,"A"))
+p <- ggplot(d, aes(visit,n)) + geom_col(fill="#136D73", width=.7) +
+    scale_y_continuous(limits=c(0,7)) + """
+        + extra
+        + "\nprint(p)\n",
+        encoding="utf-8",
+    )
+    return source
+
+
+def test_duplicate_labels_use_the_built_row_even_after_missing_values(tmp_path):
+    source = _plot(
+        tmp_path,
+        'geom_text(aes(label=note),vjust=-.3,colour="#253446",na.rm=TRUE) + '
+        'ggtitle("First") + theme(plot.title=element_text(size=10))',
+    )
+    opened, records = _round_trip(
+        source,
+        [
+            dict(object="fig.texts_0", prop="text", value="First\nSecond"),
+            dict(object="fig.texts_0", prop="fontsize", value=20),
+            dict(object="fig.texts_3", prop="color", value="#84357C"),
+            dict(object="fig.texts_2", prop="text", value='乙_"5"%'),
+        ],
+        r"""
+rows <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(identical(rows$label, c("A",'乙_"5"%',NA,"A")),
+          identical(rows$colour, c(rep("#253446",3),"#84357C")))
+""",
+    )
+    title, *labels = opened["chart"]["model"]["texts"]
+    assert "band" in title
+    assert [t["data_anchor"]["x"] for t in labels] == [1, 2, 4]
+    assert [r["locators"][0]["row"] for r in records[-2:]] == [4, 2]
+
+
+def test_same_text_on_two_layers_is_edited_in_only_one_of_them(tmp_path):
+    source = _plot(
+        tmp_path,
+        'geom_text(aes(label=n),vjust=-.5,size=10,size.unit="pt") + '
+        'geom_text(aes(y=n/2,label=n),size=3.1,colour="white",hjust=1.3)',
+    )
+    _, records = _round_trip(
+        source,
+        [
+            dict(object="fig.texts_5", prop="fontsize", value=14),
+            dict(object="fig.texts_7", prop="text", value="4.00"),
+            dict(object="fig.texts_0", prop="color", value="#3068BF"),
+            dict(object="axes_0.barseries_0.bar_2", prop="facecolor", value="#3D4261"),
+        ],
+        """
+data <- ggplot_build(printed[[1]])$data
+stopifnot(grDevices::dev.cur()==1L, !file.exists("Rplots.pdf"))
+stopifnot(all(data[[2]]$size == 10), abs(data[[3]]$size[2] * .pt - 14) < 1e-5,
+          all(data[[3]]$size[-2] == 3.1), data[[2]]$colour[1] == "#3068BF",
+          all(data[[3]]$colour == "white"), data[[3]]$label[4] == "4.00")
+""",
+    )
+    assert [r["layer"] for r in records] == [3, 3, 2, 1]
+
+
+def test_labels_follow_flipped_bars_after_title_reflow(tmp_path):
+    source = _plot(
+        tmp_path,
+        'geom_text(aes(label=visit),hjust=1.2,colour="white",size=3) + '
+        'coord_flip() + labs(title="Counts")',
+    )
+    opened, _ = _round_trip(
+        source,
+        [
+            dict(object="fig.texts_0", prop="text", value="Counts\nby visit"),
+            dict(object="fig.texts_2", prop="text", value="B-02"),
+        ],
+    )
+    labels = opened["chart"]["model"]["texts"][1:]
+    assert [t["data_anchor"]["x"] for t in labels] == [3, 5, 2, 4]
+    assert [t["data_anchor"]["y"] for t in labels] == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize(
+    ("extra", "code"),
+    [
+        ("geom_text(aes(label=n),parse=TRUE)", "r_formula_text"),
+        ("geom_text(aes(label=n),check_overlap=TRUE)", "r_label_layout"),
+        ('geom_text(aes(label=n),position="jitter")', "r_label_layout"),
+        ("geom_text(aes(label=n),vjust=-9)", "r_label_clipped"),
+        (
+            'geom_text(aes(y=0,label="gyp"),vjust=-.1) + coord_cartesian(expand=FALSE)',
+            "r_label_clipped",
+        ),
+    ],
+)
+def test_unsupported_labels_leave_no_document(tmp_path, extra, code):
+    source = _plot(tmp_path, extra)
+    original = source.read_bytes()
+    output = tmp_path / "labels.json"
+    result = chartdoc.open_source(source, output)
+    assert not result["ok"] and result["code"] == code
+    assert source.read_bytes() == original and not output.exists()
+
+
+def test_unsupported_label_edit_is_reported_separately_from_the_bar(tmp_path):
+    source = _plot(tmp_path, "geom_text(aes(label=n))")
+    raw = source.read_bytes()
+    opened, edited, copy = (tmp_path / f for f in ("a.json", "b.json", "copy.R"))
+    _ok(chartdoc.open_source(source, opened))
+    result = _ok(
+        chartdoc.edit(
+            opened,
+            [
+                dict(object="fig.texts_1", prop="text", value="a\nb"),
+                dict(object="axes_0.barseries_0.bar_1", prop="facecolor", value="#AC5830"),
+            ],
+            edited,
+        )
+    )
+    text, bar = result["records"]
+    assert not text["writable"] and text["reason"] == "r_label_write_unsupported"
+    assert bar["writable"]
+    assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "refused"
+    assert not chartdoc.write_copy(edited, copy)["ok"]
+    assert source.read_bytes() == raw and not copy.exists()

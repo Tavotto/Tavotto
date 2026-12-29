@@ -1,0 +1,117 @@
+"""Draw geom_text labels at their built data positions, with R's baseline offsets."""
+
+from __future__ import annotations
+
+import math
+import re
+
+from . import _literal, _need, axes, text
+from .svg import _inside
+
+OBJECT = text.TITLE
+ID = re.compile(r"l([1-9]\d*)_label([1-9]\d*)")
+
+
+def objects(item):
+    # A label owns a figure text, never a synthetic series.
+    return "texts", "texts", 0
+
+
+def read(item):
+    return {r["row"]: r for r in item["data"]}
+
+
+def data_records(layer):
+    return ()
+
+
+def _check_clip(row, mark, panel):
+    # Unlike a ggplot panel, figure texts have no clip. Check the entire label
+    # on both sides of its SVG baseline, including any descending glyphs.
+    angle = math.radians(mark["angle"])
+    c, s = math.cos(angle), math.sin(angle)
+    width = mark["width"]
+    _need(width is not None, code="r_label_layout")
+    left = -width * {"center": 0.5, "right": 1}.get(mark["align"], 0)
+    for u in (left, left + width):
+        for v in (-row["ascent"], row["descent"]):
+            point = dict(x=mark["x"] + c * u + s * v, y=mark["y"] - s * u + c * v)
+            _need(_inside(point, panel), code="r_label_clipped")
+
+
+def build(layers, facts, marks, texts, titled, put):
+    """Take each panel label once, in R's paint order, including duplicate strings."""
+    rows = [(layer, row) for layer in layers if layer.kind == "labels" for row in layer.rows]
+    if not rows:
+        return
+    panel = facts["cells"]["panel"]
+    if facts["clip"]:
+        drawn = [t for t in marks["texts"] if _inside(t, panel)]
+    else:
+        # With clipping disabled labels may lie outside the panel. In a ggplot
+        # gtable the panel is drawn before its axes, titles and guides.
+        drawn = marks["texts"][: len(rows)]
+    _need(len(drawn) == len(rows), "r_label_clipped" if facts["clip"] else "r_label_layout")
+    for (layer, row), mark in zip(rows, drawn):
+        _need(
+            mark["text"] == row["text"].strip()
+            and mark["color"] == row["color"]
+            and abs(mark["size"] - row["size"]) <= 0.05,
+            "r_label_layout",
+        )
+        if facts["clip"]:
+            _check_clip(row, mark, panel)
+        key = f"l{layer.index}_label{row['row']}"
+        gid = f"fig.texts_{len(texts)}"
+        texts.append(
+            dict(
+                id=key,
+                node=key,
+                data_anchor=dict(axes="panel", x=row["x"], y=row["y"]),
+                x=mark["x"] - axes.position(layer.axes, panel, "x", row["x"]),
+                y=axes.position(layer.axes, panel, "y", row["y"]) - mark["y"],
+                text=text._plain(row["text"]),
+                fontsize=row["size"],
+                color=row["color"],
+            )
+        )
+        titled.append(mark)
+        if mark["align"] != "left":
+            put(gid, ha=mark["align"])
+        if mark["angle"]:
+            put(gid, rotation=mark["angle"])
+
+
+def plan(layers, record, at, before):
+    index, row = int(at[1]), int(at[2])
+    layer = layers[index - 1] if index <= len(layers) else None
+    record.update(layer=index, geometry="labels")
+    prop, value = record["prop"], record["after"]
+    if not (
+        layer
+        and layer.kind == "labels"
+        and row in layer.data
+        and text.writable(prop, value)
+        and (prop != "text" or (value.strip() and not re.search(r"[\r\n]", value)))
+    ):
+        record["reason"] = "r_label_write_unsupported"
+        return
+    anchor = {"center": 0.5, "right": 1}.get(before.get("ha"), 0)
+    record["locators"] = [dict(row=row, anchor=anchor, unit=layer.scale["unit"])]
+    record["writable"] = True
+
+
+def helper():
+    return "r_layer_labels.R"
+
+
+def calls(name, record, at):
+    target = record["locators"][0]
+    field = {"color": "colour", "text": "label", "fontsize": "size"}[record["prop"]]
+    value = record["after"]
+    if field == "label":
+        value = text.shown(value)
+    return [
+        f"{name} <- tavotto_label({name}, {record['layer']}L, {target['row']}L, "
+        f'"{field}", {_literal(value)}, {target["unit"]}, {target["anchor"]})'
+    ]

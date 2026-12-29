@@ -7,9 +7,9 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import Refusal, _diff, _need, axes, bars, svg, text
+from . import Refusal, _diff, _need, axes, bars, labels, svg, text
 
-_GEOMETRIES = {"bars": bars}
+_GEOMETRIES = {"bars": bars, "labels": labels}
 
 
 class Facts(dict):
@@ -206,7 +206,7 @@ def write(folder: Path, name: str, records: list[dict]) -> list[str]:
     target = ".plot" if scoped else name
     helpers, edits = {}, []
     for record in records:
-        if text.TITLE.fullmatch(record["object"]):
+        if text.TITLE.fullmatch(record["object"]) and "geometry" not in record:
             edits.append(text.call(target, record))
         else:
             if scoped:

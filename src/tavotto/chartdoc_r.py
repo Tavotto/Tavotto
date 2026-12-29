@@ -28,6 +28,7 @@ from tavotto.rchart import (
     _need,
     axes,
     drawing,
+    labels,
     layers,
     legend,
     text,
@@ -81,7 +82,8 @@ def draft(script: Path, home: str = "") -> tuple[dict, dict]:
 
 def build(facts: dict, source: str) -> dict:
     cells, panel = facts["cells"], facts["cells"]["panel"]
-    entries = layers.read(facts)
+    indexed = layers.read(facts)
+    entries = [layer for layer in indexed if layer.kind != "labels"]
     if found := _unread(source, **layers.features(entries)):
         raise Refusal(found[0], what=found[1])
     box = cells.get("legend")
@@ -109,6 +111,7 @@ def build(facts: dict, source: str) -> dict:
     guide = legend.read(facts, marks, keys)
     sections = layers.build(entries, marks, guide.names if guide else {}, put)
     texts, titled, own_steps = text.build(facts, marks, put)
+    labels.build(indexed, facts, marks, texts, titled, put)
     targets, steps = axes.targets(facts, marks, titled, put)
     boxes = legend.paint(source, left, guide)
     legends = legend.build(facts, guide, boxes, put, targets, steps)
@@ -333,7 +336,11 @@ def plan(document: dict, view: dict) -> list[dict]:
         if facts["helper_conflict"] or len(entries) > 1 or entries[0].kind != "bars":
             record["scoped"] = True
         if at := text.TITLE.fullmatch(edit["gid"]):
-            text.plan(record, document["chart"]["model"]["texts"][int(at[1])]["id"])
+            key = document["chart"]["model"]["texts"][int(at[1])]["id"]
+            if label := labels.ID.fullmatch(key):
+                labels.plan(entries, record, label, view["before"].get(edit["gid"], {}))
+            else:
+                text.plan(record, key)
         else:
             layers.plan(entries, record, given)
     return records

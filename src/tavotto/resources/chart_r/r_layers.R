@@ -2,11 +2,11 @@
 geometries <- list(bar_reader)
 
 # 图层与 ggplot_build() 的数据按原下标配对。先检查几何与位置，避免在不支持的图上求值。
-layer_reader <- function(layer, unknown = "r_geometry_unrecognised") {
+layer_reader <- function(layer, unknown = "r_geometry_unrecognised", registry = geometries) {
   fixed <- layer$aes_params$fill # a gradient arrives alone or wrapped in a list
   need(!inherits(fixed, "GridPattern") && !(is.list(fixed) && any(vapply(fixed, inherits, TRUE, "GridPattern"))),
        "r_gradient_fill")
-  for (reader in geometries) {
+  for (reader in registry) {
     if (inherits(layer$geom, reader$geoms)) {
       reader$check(layer)
       return(reader)
@@ -15,10 +15,15 @@ layer_reader <- function(layer, unknown = "r_geometry_unrecognised") {
   refuse(unknown)
 }
 
-# R0b 只搭底座。单层柱图的准入和旧拒绝码只在这里保留，通用分派没有层数限制。
+# 图内文字由最后一批文字对象绘制，不能盖住本应画在它上面的图层。
 layer_readers <- function(layers) {
-  need(length(layers) == 1L, "r_layer_count")
-  lapply(layers, layer_reader, unknown = "r_not_bar")
+  need(length(layers) > 0L, "r_layer_count")
+  registry <- c(geometries, list(label_reader))
+  unknown <- if (length(layers) == 1L) "r_not_bar" else "r_geometry_unrecognised"
+  readers <- lapply(layers, layer_reader, unknown = unknown, registry = registry)
+  kinds <- vapply(readers, function(r) r$name, "")
+  need(kinds[1L] == "bars" && !is.unsorted(kinds == "labels"), "r_layer_count")
+  readers
 }
 
 read_layers <- function(handlers, built, painted) {
@@ -30,7 +35,7 @@ read_layers <- function(handlers, built, painted) {
     scale <- function(name) {
       if (length(handlers) == 1L || name %in% mapped) built$plot$scales$get_scales(name)
     }
-    layer <- reader$read(built$data[[i]], painted$data[[i]], scale, item)
+    layer <- reader$read(built$data[[i]], painted$data[[i]], scale, painted$plot$layers[[i]])
     layer$index <- i
     layer$reader <- reader
     # 使用 ggplot2 实际合并后的图例。同色不同映射不能合并，同一映射的线、点可以共用键。

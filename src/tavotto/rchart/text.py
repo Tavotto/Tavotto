@@ -154,26 +154,32 @@ def verify(wanted: list, ours: list) -> list[dict]:
     return wrong
 
 
+def writable(prop, value) -> bool:
+    if prop == "text":
+        return isinstance(value, str)
+    if prop == "fontsize":
+        return type(value) in (int, float) and 0 < value < math.inf
+    return (
+        prop == "color" and isinstance(value, str) and bool(re.fullmatch(r"#[0-9A-Fa-f]{6}", value))
+    )
+
+
+def shown(value: str) -> str:
+    return value.replace(r"\$", "$") if chartmodel.literal_dollars(value) else value
+
+
 def plan(record: dict, name: str) -> None:
     """Whether an edit of the figure's title, subtitle or caption can go into the script."""
-    prop, value = record["prop"], record["after"]
-    if prop == "text" and isinstance(value, str):
+    if writable(record["prop"], record["after"]):
         record["writable"] = True
-    elif prop == "fontsize" and type(value) in (int, float) and 0 < value < math.inf:
-        record["writable"] = True
-    elif prop == "color" and isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value):
-        record["writable"] = True
+        record["locators"] = [dict(title=name)]
     else:
         record["reason"] = "r_write_only_title_text_size_colour"
-    if record["writable"]:
-        record["locators"] = [dict(title=name)]
 
 
 def call(plot: str, record: dict) -> str:
     title, value = record["locators"][0]["title"], record["after"]
     if record["prop"] == "text":
-        if chartmodel.literal_dollars(value):  # show in R what the preview shows
-            value = value.replace(r"\$", "$")
-        return f"{plot} <- {plot} + ggplot2::labs({title} = {_literal(value)})"
+        return f"{plot} <- {plot} + ggplot2::labs({title} = {_literal(shown(value))})"
     setting = f"size = {value:.6g}" if record["prop"] == "fontsize" else f'colour = "{value}"'
     return f"{plot} <- {plot} + ggplot2::theme(plot.{title} = ggplot2::element_text({setting}))"
