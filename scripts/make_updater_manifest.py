@@ -109,6 +109,39 @@ def signed_name(sig: Path) -> str | None:
     return next((f[len("file:") :] for f in fields if f.startswith("file:")), "")
 
 
+def delta_parts(name: str, channel: str = brand.CHANNEL_STABLE) -> dict[str, str] | None:
+    """差异包文件名 → {from, to, platform}（ADR 0258）；不是这个通道的差异包 = None。"""
+    app = re.escape(brand.display_name(channel).replace(" ", "-"))
+    ver = r"\d+\.\d+\.\d+" + (r"-beta\.\d+" if channel == brand.CHANNEL_BETA else "")
+    platforms = "|".join(key for key, _ in PLATFORM_PATTERNS)
+    m = re.fullmatch(
+        rf"{app}_(?P<from>{ver})_to_(?P<to>{ver})_(?P<platform>{platforms})\.delta", name
+    )
+    return m.groupdict() if m else None
+
+
+def collect_deltas(
+    root: Path, version: str, channel: str = brand.CHANNEL_STABLE
+) -> tuple[dict, list[Path]]:
+    """（清单的 `deltas`，要带上的文件）。一份都没有是正常的；有就必须签过名、签的就是这个文件名。"""
+    deltas: dict[str, dict] = {}
+    files: list[Path] = []
+    for p in sorted(root.rglob("*.delta")):
+        d, sig = delta_parts(p.name, channel), p.with_name(p.name + ".sig")
+        if not d or d["to"] != version or d["from"] == version:
+            raise SystemExit(f"认不出的差异包：{p.name}")
+        if not sig.is_file():
+            raise SystemExit(f"{p.name} 没有配套的 .sig")
+        if signed_name(sig) != p.name:
+            raise SystemExit(f"{p.name} 的签名不是给这个文件名的，客户端会拒收")
+        deltas.setdefault(d["platform"], {})[d["from"]] = {
+            "name": p.name,
+            "signature": sig.read_text(encoding="utf-8").strip(),
+        }
+        files += [p, sig]
+    return deltas, files
+
+
 def packaged_version(pkg: Path, sig: Path, channel: str = brand.CHANNEL_STABLE) -> str | None:
     """包自己是哪一版，只看签名覆盖到的内容；读不出、或不是这个通道的应用 = None。
 
@@ -222,6 +255,8 @@ def main(argv: list[str] | None = None) -> int:
         notes_url=args.notes_url,
     )
     check_packaged_versions(args.artifacts, version)
+    if deltas := collect_deltas(args.artifacts, version)[0]:
+        manifest["deltas"] = deltas
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"✓ {args.out}（{', '.join(manifest['platforms'])}）")

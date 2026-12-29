@@ -13,13 +13,17 @@ from .svg import (
     _corners,
     _default_fill,
     _default_stroke,
-    _defined,
     _fill,
+    _items,
     _look,
     _numbers,
     _style,
     _text,
+    _word,
     background,
+    circle,
+    polygon,
+    polyline,
 )
 from .text import _placed
 
@@ -31,8 +35,6 @@ def segments(svg: str, legend_left: float) -> list:
     Covers grid lines, panel border, axis lines and tick marks of both drawings.
     """
     root = ET.fromstring(svg.encode("utf-8"))
-    shapes = {n.get("id"): n for n in root.iter(_SVG + "path") if n.get("id")}
-    defined = _defined(root)
     default = _default_stroke(root)
     found = []
     parents = {child: node for node in root.iter() for child in node}
@@ -47,8 +49,8 @@ def segments(svg: str, legend_left: float) -> list:
             yield from areas.get(used[1], []) if used else []
             node = parents.get(node)
 
-    def add(node, points, shift=(0.0, 0.0)):
-        x0, y0, x1, y1 = (v + shift[i % 2] for i, v in enumerate(points))
+    def add(node, points):
+        x0, y0, x1, y1 = points
         color = _style(node, "stroke") or default
         if color in (None, "NONE") or min(x0, x1) >= legend_left:
             return
@@ -67,22 +69,14 @@ def segments(svg: str, legend_left: float) -> list:
         if high - low > 1e-3 and ends[1] >= ends[0]:
             found.append((color, direction, (low + high) / 2, ends[0], ends[1], high - low))
 
-    for node in root.iter():
-        if node in defined:
-            continue
-        if node.tag == _SVG + "use":
-            shape = shapes.get((node.get("{http://www.w3.org/1999/xlink}href") or "")[1:])
-            ends = _numbers(shape.get("d", "")) if shape is not None else []
-            if len(ends) == 4:
-                add(node, ends, (float(node.get("x", "0")), float(node.get("y", "0"))))
-        elif node.tag == _SVG + "line":
-            add(node, [float(node.get(k)) for k in ("x1", "y1", "x2", "y2")])
-        elif node.tag in (_SVG + "polyline", _SVG + "path"):
-            ends = _numbers(node.get("points") or node.get("d") or "")
-            if len(ends) == 4:
-                add(node, ends)
-        elif node.tag == _SVG + "rect" and _style(node, "fill") in (None, "NONE"):
-            box = _box(node)
+    for node, shape in _items(root):
+        if line := polyline(shape, None, default):
+            if len(line.points) == 4:
+                add(node, line.points)
+        elif shape.tag == _SVG + "rect" or node.tag == _SVG + "use":
+            if _style(shape, "fill") not in (None, "NONE"):
+                continue
+            box = _box(shape)
             if box and box[0] > 0:  # the page's own outline is not part of the axes
                 x0, y0, x1, y1 = box
                 for side in (
@@ -103,8 +97,6 @@ def painted(svg: str, legend_left: float) -> list:
     two drawings of the same lines differ here when a cap or the order differs.
     """
     root = ET.fromstring(svg.encode("utf-8"))
-    shapes = {n.get("id"): n for n in root.iter(_SVG + "path") if n.get("id")}
-    defined = _defined(root)
     stroke_default, fill_default = _default_stroke(root), _default_fill(root)
     cap_default = "ROUND" if stroke_default else "BUTT"
     parents = {child: node for node in root.iter() for child in node}
@@ -126,8 +118,8 @@ def painted(svg: str, legend_left: float) -> list:
         if x1 > x0 and y1 > y0:
             found.append((x0, y0, x1, y1, color))
 
-    def line(node, points, color, width, cap, shift):
-        x0, y0, x1, y1 = (v + shift[i % 2] for i, v in enumerate(points))
+    def line(node, points, color, width, cap):
+        x0, y0, x1, y1 = points
         half = width / 2
         # a round end is taken as two steps, so it differs from a square one at the corners
         ends = {"BUTT": [(0.0, half)], "ROUND": [(0.7 * half, half), (half, 0.7 * half)]}
@@ -137,46 +129,29 @@ def painted(svg: str, legend_left: float) -> list:
             elif abs(x0 - x1) < 1e-3:
                 add(node, color, (x0 - wide, min(y0, y1) - past, x0 + wide, max(y0, y1) + past))
 
-    for node in root.iter():
-        if node in defined:
+    for node, shape in _items(root):
+        trace = polyline(shape, None, stroke_default)
+        box = _box(shape)
+        if not box and (not trace or len(trace.points) != 4):
             continue
-        shift, shape = (0.0, 0.0), node
-        if node.tag == _SVG + "use":
-            shape = shapes.get((node.get("{http://www.w3.org/1999/xlink}href") or "")[1:])
-            shift = float(node.get("x", "0")), float(node.get("y", "0"))
-        if shape is None or shape.tag not in (
-            _SVG + tag for tag in ("rect", "path", "line", "polyline")
-        ):
-            continue
-        stroke = _style(node, "stroke") or stroke_default
-        width = float(_style(node, "stroke-width") or (0.75 if stroke_default else 1.0))
-        cap, join = (
-            re.search(rf"stroke-line{k}: *(\w+)", node.get("style", "")) for k in ("cap", "join")
-        )
-        cap = cap[1].upper() if cap else cap_default
-        join = join[1].upper() if join else "ROUND"
+        stroke = _style(shape, "stroke") or stroke_default
+        width = float(_style(shape, "stroke-width") or (0.75 if stroke_default else 1.0))
+        cap = (_word(shape, "stroke-linecap") or cap_default).upper()
+        join = (_word(shape, "stroke-linejoin") or "ROUND").upper()
         stroked = stroke not in (None, "NONE") and width > 0
         if stroked:
-            stroke += _look(node, "stroke")
-        if shape.tag == _SVG + "line":
-            points = [float(shape.get(k)) for k in ("x1", "y1", "x2", "y2")]
-        else:
-            points = _numbers(shape.get("points") or shape.get("d") or "")
-        if len(points) == 4 and shape.tag != _SVG + "rect":
+            stroke += _look(shape, "stroke")
+        if trace:
             if stroked:
-                line(node, points, stroke, width, cap, shift)
+                line(node, trace.points, stroke, width, cap)
             continue
-        box = _box(shape)
-        if not box:
-            continue
-        box = tuple(v + shift[i % 2] for i, v in enumerate(box))
-        if (color := _fill(node, fill_default)) != "NONE":
-            add(node, color + _look(node, "fill"), box)
+        if (color := _fill(shape, fill_default)) != "NONE":
+            add(node, color + _look(shape, "fill"), box)
         if stroked:
             x0, y0, x1, y1 = box
             for side in ((x0, y0, x1, y0), (x0, y1, x1, y1), (x0, y0, x0, y1), (x1, y0, x1, y1)):
                 corner = "SQUARE" if join.startswith("MIT") else "ROUND"
-                line(node, side, stroke, width, corner, (0.0, 0.0))
+                line(node, side, stroke, width, corner)
     return found
 
 
@@ -235,16 +210,21 @@ def _merged(strokes: list) -> list:
     return out
 
 
+def _dashes(shape):
+    values = _numbers(_word(shape, "stroke-dasharray") or "")
+    if values:
+        values.insert(0, float(_word(shape, "stroke-dashoffset") or 0))
+    return tuple(values)
+
+
 def display(svg: str) -> list:
-    """What a drawing paints, in paint order: filled boxes, straight strokes and texts.
+    """What a drawing paints, in paint order, including the vertices of data marks.
 
     An outline is its four strokes, so a border drawn as one rectangle and one
     drawn as four lines read alike. What a later opaque box or stroke hides
     altogether is left out, as is white paint with nothing under it.
     """
     root = ET.fromstring(svg.encode("utf-8"))
-    shapes = {n.get("id"): n for n in root.iter(_SVG + "path") if n.get("id")}
-    defined = _defined(root)
     stroke_default, fill_default = _default_stroke(root), _default_fill(root)
     cap_default = "ROUND" if stroke_default else "BUTT"
     parents = {child: node for node in root.iter() for child in node}
@@ -263,7 +243,7 @@ def display(svg: str) -> list:
             node = parents.get(node)
         return (x0, y0, x1, y1) if x1 - x0 > 1e-3 and y1 - y0 > 1e-3 else None
 
-    def stroke(node, points, paint, width, cap, corner=False):
+    def stroke(node, points, paint, width, cap, corner=False, dashes=()):
         x0, y0, x1, y1 = points
         half = width / 2
         past = 0.0 if cap == "BUTT" else half
@@ -271,9 +251,8 @@ def display(svg: str) -> list:
             box = (min(x0, x1) - past, y0 - half, max(x0, x1) + past, y0 + half)
         elif abs(x0 - x1) < 1e-3:
             box = (x0 - half, min(y0, y1) - past, x0 + half, max(y0, y1) + past)
-        else:  # no chart of this format has one; keep it so that it is noticed
-            box = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
-            paint += "~slanting"
+        else:
+            return False
         if box := clipped(node, box):
             # how an end looks matters only where clipping leaves it
             ends = (box[0] < min(x0, x1) - 0.05, box[1] < min(y0, y1) - 0.05)
@@ -286,56 +265,88 @@ def display(svg: str) -> list:
                     box=box,
                     cap=cap if any(along) else "",
                     corner=corner,
+                    dashes=dashes,
                 )
             )
+        return True
 
-    for node in root.iter():
-        if node in defined:
-            continue
+    for node, shape in _items(root):
         if node.tag == _SVG + "text":
             if "".join(node.itertext()).strip():
                 found.append(dict(_text(node), kind="text"))
             continue
-        shift, shape = (0.0, 0.0), node
-        if node.tag == _SVG + "use":
-            shape = shapes.get((node.get("{http://www.w3.org/1999/xlink}href") or "")[1:])
-            shift = float(node.get("x", "0")), float(node.get("y", "0"))
-        if shape is None or shape.tag not in (
-            _SVG + tag for tag in ("rect", "path", "line", "polyline")
+        if shape.tag.removeprefix(_SVG) not in (
+            "rect",
+            "path",
+            "line",
+            "polyline",
+            "circle",
+            "polygon",
+            "use",
         ):
             continue
-        color = _style(node, "stroke") or stroke_default
-        width = float(_style(node, "stroke-width") or (0.75 if stroke_default else 1.0))
-        cap, join = (
-            re.search(rf"stroke-line{k}: *(\w+)", node.get("style", "")) for k in ("cap", "join")
-        )
-        cap = cap[1].upper() if cap else cap_default
-        join = join[1].upper() if join else "ROUND"
+        color = _style(shape, "stroke") or stroke_default
+        width = float(_style(shape, "stroke-width") or (0.75 if stroke_default else 1.0))
+        cap = (_word(shape, "stroke-linecap") or cap_default).upper()
+        join = (_word(shape, "stroke-linejoin") or "ROUND").upper()
         stroked = color not in (None, "NONE") and width > 0
         if stroked:
-            color += _look(node, "stroke")
-        if shape.tag == _SVG + "line":
-            points = [float(shape.get(k)) for k in ("x1", "y1", "x2", "y2")]
-        else:
-            points = _numbers(shape.get("points") or shape.get("d") or "")
-        if len(points) == 4 and shape.tag != _SVG + "rect":
-            if stroked:
-                moved = [v + shift[i % 2] for i, v in enumerate(points)]
-                stroke(node, moved, color, width, cap)
+            color += _look(shape, "stroke")
+        fill = _fill(shape, fill_default)
+        if fill != "NONE":
+            fill += _look(shape, "fill")
+        trace = polyline(shape, fill_default, stroke_default)
+        if (
+            trace
+            and len(trace.points) == 4
+            and (
+                not stroked or stroke(node, trace.points, color, width, cap, dashes=_dashes(shape))
+            )
+        ):
+            continue
+        mark = (
+            trace
+            or circle(shape, fill_default, stroke_default)
+            or polygon(shape, fill_default, stroke_default)
+        )
+        if mark:
+            points = mark.points
+            if mark.kind == "circle":
+                x, y, r = points
+                xs, ys = (x - r, x + r), (y - r, y + r)
+            else:
+                xs, ys = points[::2], points[1::2]
+            half = width / 2 if stroked else 0
+            box = min(xs) - half, min(ys) - half, max(xs) + half, max(ys) + half
+            if trace and len(points) == 4:
+                fill = "NONE"  # a single open segment encloses no area
+            if (stroked or fill != "NONE") and (inside := clipped(node, box)):
+                found.append(
+                    dict(
+                        kind=mark.kind,
+                        points=points,
+                        box=inside,
+                        paint=f"{fill}/{color if stroked else 'NONE'}",
+                        cap=cap if trace and stroked else "",
+                        join=join if stroked and len(points) > 4 else "",
+                        width=width if stroked else 0,
+                        dashes=_dashes(shape) if stroked else (),
+                    )
+                )
             continue
         box = _box(shape)
         if not box:
-            if shape.get("d") or shape.get("points"):
+            if shape.get("d") or shape.get("points") or shape.tag == _SVG + "use":
                 found.append(dict(kind="other", paint=shape.tag, box=(0.0, 0.0, 0.0, 0.0)))
             continue
-        x0, y0, x1, y1 = (v + shift[i % 2] for i, v in enumerate(box))
-        if (fill := _fill(node, fill_default)) != "NONE":
+        x0, y0, x1, y1 = box
+        if fill != "NONE":
             if inside := clipped(node, (x0, y0, x1, y1)):
-                found.append(dict(kind="fill", paint=fill + _look(node, "fill"), box=inside))
+                found.append(dict(kind="fill", paint=fill, box=inside))
         if stroked:
             corner = "SQUARE" if join.startswith("MIT") else "ROUND"
             for side in ((x0, y0, x1, y0), (x0, y1, x1, y1), (x0, y0, x0, y1), (x1, y0, x1, y1)):
-                stroke(node, side, color, width, corner, True)
+                stroke(node, side, color, width, corner, True, _dashes(shape))
     return _showing(found)
 
 
@@ -425,6 +436,18 @@ def _apart(want: dict, got: dict):
     if want["paint"] != got["paint"]:
         return None
     off = max(abs(x - y) for x, y in zip(want["box"], got["box"]))
+    before, after = want.get("dashes", ()), got.get("dashes", ())
+    if len(before) != len(after) or any(abs(a - b) > 0.01 for a, b in zip(before, after)):
+        return None
+    if "points" in want:
+        if (
+            want["cap"] != got["cap"]
+            or want["join"] != got["join"]
+            or abs(want["width"] - got["width"]) > 0.1
+            or len(want["points"]) != len(got["points"])
+        ):
+            return None
+        off = max(off, *(abs(a - b) for a, b in zip(want["points"], got["points"])))
     if want["kind"] == "stroke":  # a width shows however thin the line is
         across = [min(m["box"][2] - m["box"][0], m["box"][3] - m["box"][1]) for m in (want, got)]
         # a side of a rectangle turns a corner; only the ends of a line can be told apart

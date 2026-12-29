@@ -159,7 +159,16 @@ def test_a_box_outgrown_by_a_resaved_layer_scale_does_not_stretch_the_legend(pro
     # Origin 2027 saves this project with a layer scale of 1 and the old box; its
     # own export of the saved file still draws the legend as before.
     raw = (FIXTURES / "Delaunay.opju").read_bytes()
-    before = _opened_legend(project[0], raw)
+    padding = []
+
+    def read(client, data):
+        legend = _opened_legend(client, data)
+        chart = client.post("/api/assets/import?name=a.opju&page=Graph2", data=data)
+        binding = chart.get_json()["imported_chart"]["chart"]["binding"]
+        padding.append(binding["legend"][0].get("row_padding"))
+        return legend
+
+    before = read(project[0], raw)
     sparse, reset = opju.sparse, []
 
     def resaved(data, start, size, **options):
@@ -170,8 +179,9 @@ def test_a_box_outgrown_by_a_resaved_layer_scale_does_not_stretch_the_legend(pro
         return record
 
     monkeypatch.setattr(opju, "sparse", resaved)
-    after = _opened_legend(project[0], raw + b"\0")
+    after = read(project[0], raw + b"\0")
     assert reset
+    assert padding[0] == padding[1] is not None
     for prop in ("borderpad", "labelspacing", "handletextpad", "loc_frac"):
         assert after[prop] == pytest.approx(before[prop], abs=2e-3), prop
 

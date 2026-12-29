@@ -2551,7 +2551,7 @@ async fn with_the_switch_off_the_delta_is_never_requested() {
     const {
         assert!(
             !crate::update_delta::ENABLED,
-            "打开要先做完 ADR 0258 第八节"
+            "单测要按关着编：打开只在发行流程里"
         )
     };
     let good = delta::sample().1;

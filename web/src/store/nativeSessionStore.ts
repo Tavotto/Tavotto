@@ -17,9 +17,11 @@ import {
   type NativeGgplotLaunch,
   type NativePending,
   type NativeSessionInfo,
+  type MissingInputOffer,
 } from '@/lib/api'
 import { addRuntimePanelToCanvas, focusLayoutPanel } from '@/store/workspace'
 import { captureProjectEpoch, type ProjectEpochGuard } from '@/lib/projectEpoch'
+import { useEnvStore } from '@/store/envStore'
 import { findFigurePanel, getRestoreGate, useDocumentStore, whenDocumentReady } from '@/store/documentStore'
 import { hasAcceptedFigureExecution } from '@/store/figureSnapshotInvalidation'
 import { observeFigureExecution } from '@/lib/figureExecutionEvents'
@@ -83,6 +85,13 @@ const baselineExecutions = new Set<string>()
 // Pending approvals outlive the current project. Missing authority is explicit,
 // so their later HTTP actions cannot assume the card belongs to this document.
 const sessionProjects = new Map<string, string | null>()
+/** 已知位置接得上时自动再跑的次数，按脚本记；脚本每次都真的执行一遍，不能一直跑下去 */
+const autoReruns = new Map<string, number>()
+const MAX_AUTO_RERUNS = 5
+/** 自动恢复过的会话：事件与启动响应两条路都会走到，一次失败只许接一次 */
+const autoRecovered = new Set<string>()
+/** 指认弹窗正在替哪次运行问 */
+let askedFor: { offer: MissingInputOffer; sessionId: string } | null = null
 const nativeExecutionKey = (sessionId: string, executionId: string) => JSON.stringify([sessionId, executionId])
 function observeNativeExecution(session: NativeSessionInfo, previous: NativeSessionInfo | undefined, pj: string | null): void {
   const fact = session.figure_snapshot_invalidation
@@ -200,6 +209,10 @@ interface NativeSessionStore {
   installGgplotPackages: (sessionId: string) => Promise<void>
   /** 用记住的参数重新运行；没记住就请脚本库打开对话框 */
   rerunGgplot: (sessionId: string) => Promise<void>
+  /** 失败是因为找不到数据：请用户指认；以前指认过的位置就接得上的，直接重跑（ADR 0259） */
+  recoverMissingInput: (sessionId: string, auto?: boolean) => Promise<void>
+  /** 用户指认了数据位置：因找不到数据而失败的都再跑一次 */
+  rerunMissingInput: (offer: MissingInputOffer) => void
   /** R 修复会话记住了另一个 Rscript / 包库：改写这张卡记的启动参数（`null` = 不指定，用 R 默认），之后「重试」「重新运行」都用它 */
   setGgplotRuntime: (sessionId: string, runtime: { rscript: string | null; library: string | null }) => void
   requestGgplotDialog: (script: string | null) => void
@@ -414,6 +427,8 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
         : {}),
     }))
     syncNativePendingInput(session)
+    // 亲眼看着它失败的才问；刷新后补拉到的旧会话只在卡片上留按钮
+    if (prev && !isNativeTerminal(prev.state)) void get().recoverMissingInput(session.session_id, true)
     // 屏障是"可以编辑了"那一刻，图要在这时候进画布。**由界面显式发 build**
     // ——后端不在 reader 线程里自己发，那是自己等自己（ADR 0021 §5.2）。
     // 桌面拥有的会话由准备会话独占展示面（ADR 0125 / 0126）：它的 runner 自己 build 过，图由卡片上的「进入编辑」放进
@@ -557,11 +572,14 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     }),
 
   startGgplot: async (launch) => {
+    autoReruns.delete(launch.script)
     const owner = captureProjectEpoch(() => get().epoch)
     const result = await startNativeGgplot(launch)
     if (!owner.still()) return
     set((s) => ({ ggplotLaunches: { ...s.ggplotLaunches, [result.session.session_id]: launch } }))
     get().applyEvent(result.session)
+    // 很短的脚本：失败的事件比这个响应先到，那时还没有启动参数
+    void get().recoverMissingInput(result.session.session_id, true)
     // 同一脚本再起一次：之前已结束的那些 ggplot 卡片（缺包 / 失败 / 跑完）不再堆着，只留这一次的
     for (const old of Object.values(get().sessions)) {
       if (
@@ -643,11 +661,43 @@ export const useNativeSessionStore = create<NativeSessionStore>((set, get) => ({
     if (owner.still()) get().dismiss(sessionId)
   },
 
+  recoverMissingInput: async (sessionId, auto = false) => {
+    const session = get().sessions[sessionId]
+    const offer = session?.missing_input
+    const launch = get().ggplotLaunches[sessionId]
+    // 没有启动参数就接不上重跑：等 `startGgplot` 记下它再来
+    if (!offer || !launch || !isNativeTerminal(session.state)) return
+    if (auto) {
+      if (autoRecovered.has(sessionId)) return
+      autoRecovered.add(sessionId)
+    }
+    if (auto && offer.linked) {
+      const reruns = autoReruns.get(launch.script) ?? 0
+      if (reruns >= MAX_AUTO_RERUNS) return // 停在卡片上，由用户决定要不要再指认
+      const run = get().rerunGgplot(sessionId) // `startGgplot` 同步清零，所以在它之后记
+      autoReruns.set(launch.script, reruns + 1)
+      return run
+    }
+    const env = useEnvStore.getState()
+    env.requestMissingInput(offer, sessionProjects.get(sessionId))
+    if (useEnvStore.getState().missingInput === offer) askedFor = { offer, sessionId }
+  },
+
+  rerunMissingInput: (offer) => {
+    // 只重跑问了这一处的那次：脚本会写文件，别的失败会话不能跟着再跑一遍
+    const id = askedFor?.offer === offer ? askedFor.sessionId : null
+    askedFor = null
+    if (id && get().sessions[id] && get().ggplotLaunches[id]) void get().rerunGgplot(id)
+  },
+
   requestGgplotDialog: (script) => set({ ggplotDialogRequest: script }),
 
   clear: () => {
     baselineExecutions.clear()
     sessionProjects.clear()
+    autoReruns.clear()
+    autoRecovered.clear()
+    askedFor = null
     set((s) => ({
       epoch: s.epoch + 1,
       // **`pendingQueue` 刻意不清。** 待确认的交接不属于任何一个界面项目：
@@ -813,3 +863,10 @@ function placeNativeFigures(descriptors: CapturedFigureDescriptor[]): void {
   }
   addRuntimePanelToCanvas(only, undefined, undefined, { page: false }) // 交接过来的图是「打开」，不是往页面上摆
 }
+
+// 方向只能是这边订阅那边：envStore 引入本 store 会绕成循环依赖
+useEnvStore.subscribe((s, prev) => {
+  if (s.missingInputLinked && s.missingInputLinked !== prev.missingInputLinked) {
+    useNativeSessionStore.getState().rerunMissingInput(s.missingInputLinked)
+  }
+})

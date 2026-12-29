@@ -311,6 +311,140 @@ def outputs_of(text: str, language: str) -> list[str]:
     return seen
 
 
+# ------------------------------- 图幅 -------------------------------------
+
+#: 没给图形对象名、取 `last_plot()` 时的键（与 `nativeggplot.LAST_PLOT` 同名）
+LAST_PLOT = "last_plot()"
+_MM_PER_INCH = 25.4
+#: ggsave 自己的上限（`limitsize`，50 英寸）；再大多半是把像素当英寸写了，不拿来预填
+_MAX_MM = 50 * _MM_PER_INCH
+_MIN_MM = 5.0
+_UNIT_MM = {"in": _MM_PER_INCH, "inches": _MM_PER_INCH, "cm": 10.0, "mm": 1.0}
+
+_GGSAVE_FORMALS = ("filename", "plot", "device", "path", "scale", "width", "height", "units", "dpi")
+_BITMAP_FORMALS = ("filename", "width", "height", "units", "pointsize", "bg", "res")
+#: 图形设备 → 形参顺序；没写进来的（`dev.copy` 等）不读尺寸
+_DEVICE_FORMALS = {
+    "pdf": ("file", "width", "height"),
+    "cairo_pdf": ("filename", "width", "height"),
+    "svg": ("filename", "width", "height"),
+    "svglite": ("filename", "width", "height"),
+    "png": _BITMAP_FORMALS,
+    "jpeg": ("filename", "width", "height", "units", "pointsize", "quality", "bg", "res"),
+    "tiff": ("filename", "width", "height", "units", "pointsize", "compression", "bg", "res"),
+    "bmp": _BITMAP_FORMALS,
+}
+_NUMBER = re.compile(r"(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?L?")
+_DPI_NAMES = {"screen": 72.0, "print": 300.0, "retina": 320.0}
+
+
+def _bind(args: list[list], formals: tuple[str, ...]) -> dict[str, list]:
+    """按 R 的规则配实参：先按名字，剩下的依次填还空着的形参。"""
+    named: dict[str, list] = {}
+    positional: list[list] = []
+    for arg in args:
+        key, value = _keyword(arg)
+        if key is None:
+            positional.append(value)
+        else:
+            named[key] = value
+    free = [f for f in formals if f not in named]
+    return {**dict(zip(free, positional)), **named}
+
+
+def _number(arg: list | None) -> float | None:
+    """写死的正数：`7`、`12.2`、`7L`，以及 `18 / 2.54`、`2 * 3.5` 这类换算。变量、函数一律不认。"""
+    if not arg or any(kind == "str" for kind, _ in arg):
+        return None
+    parts = re.split(r"([*/])", "".join(value for _, value in arg))
+    if not all(_NUMBER.fullmatch(p) for p in parts[::2]):
+        return None
+    values = [float(p.rstrip("L")) for p in parts[::2]]
+    out = values[0]
+    for op, value in zip(parts[1::2], values[1:]):
+        if op == "/" and value == 0:
+            return None
+        out = out * value if op == "*" else out / value
+    return out if out > 0 else None
+
+
+def _size_mm(bound: dict[str, list], units: str, dpi: float) -> tuple[float, float] | None:
+    """宽高都写死才算；单位 / 分辨率 / 倍率写了却读不懂 → None（宁可不预填，不填错的）。"""
+    width, height = _number(bound.get("width")), _number(bound.get("height"))
+    if width is None or height is None:
+        return None
+    if "units" in bound:
+        written = _literal(bound["units"], frozenset())
+        if written is None:
+            return None
+        units = written
+    if units == "px":
+        for name in ("dpi", "res"):
+            if name in bound and bound[name] != [("id", "NA")]:
+                value = _number(bound[name]) or _DPI_NAMES.get(
+                    _literal(bound[name], frozenset()) or ""
+                )
+                if value is None:
+                    return None
+                dpi = value
+        factor = _MM_PER_INCH / dpi
+    elif units in _UNIT_MM:
+        factor = _UNIT_MM[units]
+    else:
+        return None
+    if "scale" in bound:
+        scale = _number(bound["scale"])
+        if scale is None:
+            return None
+        factor *= scale
+    size = (round(width * factor, 1), round(height * factor, 1))
+    return size if all(_MIN_MM <= v <= _MAX_MM for v in size) else None
+
+
+def r_figure_sizes(text: str) -> dict:
+    """R 脚本自己给图写的尺寸（毫米）：`{"size_mm": [w, h] | None, "objects": {对象名: [w, h]}}`。
+
+    `objects` 按 `ggsave` 的 `plot` 参数记，同一对象存过几次取最后一次；没写 `plot` 的记在 `last_plot()` 下。
+    `size_mm` 是全脚本只有一种尺寸时的那一种；有几种、或有一次保存读不出尺寸，就不替别的对象猜（None）。
+    有 `ggsave` 就只看它；没有才看 `pdf()` / `png()` 这类图形设备。只读源码，不运行。
+    """
+    objects: dict[str, tuple[float, float] | None] = {}
+    saved: list[tuple[float, float] | None] = []
+    opened: list[tuple[float, float] | None] = []
+    for name, args in _calls(_tokens(text, sourcelang.R)):
+        if name == "ggsave":
+            bound = _bind(args, _GGSAVE_FORMALS)
+            size = _size_mm(bound, "in", 300.0)
+            saved.append(size)
+            plot = bound.get("plot")
+            if plot is None:
+                objects[LAST_PLOT] = size
+            elif len(plot) == 1 and plot[0][0] == "id":
+                objects[plot[0][1]] = size
+        elif name in _DEVICE_FORMALS and args:
+            formals = _DEVICE_FORMALS[name]
+            opened.append(_size_mm(_bind(args, formals), "px" if "res" in formals else "in", 72.0))
+    sizes = set(saved or opened)
+    only = sizes.pop() if len(sizes) == 1 else None
+    return {
+        "size_mm": list(only) if only else None,
+        "objects": {name: list(size) for name, size in objects.items() if size},
+    }
+
+
+def r_figure_sizes_of(script: Path) -> dict:
+    """同上，从文件读。尺寸都是 ASCII，GBK 脚本照样读得出；文件读不了就是没有。"""
+    try:
+        data = script.read_bytes()[: sourcelang.MAX_BYTES]
+    except OSError:
+        return {"size_mm": None, "objects": {}}
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        text = data.decode("gb18030", errors="replace")
+    return r_figure_sizes(text)
+
+
 def _project_rel(root: Path, script_rel: str, written: str) -> str | None:
     """脚本里写的路径 → 项目相对路径（`/` 分隔）；相对路径按脚本所在目录解析；出了项目 / `~` 开头 → None。"""
     w = written.replace("\\", "/")
@@ -359,4 +493,10 @@ def output_map(root: Path, *, budget: scanbudget.Budget | None = None) -> dict[s
     return {rel: next(iter(s)) for rel, s in claims.items() if len(s) == 1}
 
 
-__all__ = ["ASSET_SUFFIXES", "output_map", "outputs_of"]
+__all__ = [
+    "ASSET_SUFFIXES",
+    "output_map",
+    "outputs_of",
+    "r_figure_sizes",
+    "r_figure_sizes_of",
+]

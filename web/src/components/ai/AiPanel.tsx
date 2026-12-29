@@ -714,6 +714,10 @@ function AssistantPanelBody() {
   const drawNeedsOwnAi = hasConnectionView(caps) && effectiveConnection(connectionId, caps)?.hosted === true
   const drawOther = drawNeedsOwnAi ? readyConnections(caps).find((c) => !c.hosted) : undefined
   // 输入框收不收拖入 / 粘贴的文件：有目标图收参考附件；没有目标图时，矢量助手收参考图、「从数据出图」收数据文件（整张画布的输入框不收）
+  // 输入框用不了时只淡里面的内容，玻璃底不淡：上下文带的下沿压在它后面 10px，整块变淡会把那一截透出来。
+  // 能从数据出图时输入框总是可用（没有改图用的 AI 也能 `@` 数据文件来出新图；改图的话发不出去，发送钮照旧禁用）；
+  // 有「绘制机理图」图标时也不变淡：没选图时它就是能点的那一样
+  const composerDim = !dataEntry && ((!panel && !vmode && !cmode && drawAccess === 'hidden') || noAgent) && 'opacity-40'
   const dropBlocked = noAgent || (!panel && (cmode || !(vectorAssistantOn || dataEntry)))
   const attachOff = dropBlocked || (!!panel && refItems.length >= ATTACH_MAX)
   // 没有目标图时拖入 / 粘贴的文件：位图进矢量助手的参考图；其余复制进项目的 data/ 后 `@` 它；收不下的说一句——不静默丢弃（#2918）
@@ -1640,7 +1644,7 @@ function AssistantPanelBody() {
               聚焦只把边框加深到 border-strong（§6.5：只变色无环，更安静；插入点是框里唯一的一点 accent）。
               只有一态（2026-10-16）：16px 圆角 [内容 / 工具行 + 发送]，空着就是这个高度，控件行常驻——
               此前空态是 42px 胶囊、首字才长到 96px，整块跳一下，模型 / 推理强度平时也看不见。
-              禁用只有 opacity-40 一档 */}
+              禁用只有 opacity-40 一档，落在内容上、不落在玻璃上（`composerDim`） */}
           <div
             ref={inputBoxRef}
             data-ai-composer
@@ -1671,9 +1675,6 @@ function AssistantPanelBody() {
               "min-h-24 gap-y-2 rounded-panel pb-2 pl-3.5 pr-2 pt-2.5 [grid-template-areas:'content_content'_'start_end']",
               // 弹性边挂着时（只在拖拽 / 回弹那一两秒）：底、投影、模糊与接收态都让给那层 SVG 画；停下就回到上面这套
               elastic.active && 'bg-transparent shadow-none backdrop-blur-none',
-              // 能从数据出图时输入框总是可用（没有改图用的 AI 也能 `@` 数据文件来出新图；改图的话发不出去，发送钮照旧禁用）
-              // 有「绘制机理图」图标时也不整块变淡：没选图时它就是能点的那一样
-              !dataEntry && ((!panel && !vmode && !cmode && drawAccess === 'hidden') || noAgent) && 'opacity-40',
             )}
           >
             {elastic.layer}
@@ -1783,9 +1784,10 @@ function AssistantPanelBody() {
                 'relative block w-full resize-none bg-transparent text-base leading-5 [grid-area:content]',
                 // 占位是要读的字：ink-3，与其它输入框同一档（faint 只给装饰 / 禁用）
                 'min-h-10 self-start text-ink outline-none placeholder:text-ink-3',
+                composerDim,
               )}
             />
-            <div className="relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]">
+            <div className={cn('relative flex h-[26px] min-w-0 items-center gap-0.5 [grid-area:start]', composerDim)}>
               <AttachButton
                 disabled={attachOff}
                 title={attachOff ? (noAgent ? ai('panel.attachOffNoAgent') : panel ? ai('panel.attachOffFull', { max: ATTACH_MAX }) : ai('panel.attachOffNoTarget')) : undefined}
@@ -1794,7 +1796,7 @@ function AssistantPanelBody() {
               <DrawButton drawing={drawing} access={drawAccess} />
               <AgentPills panel={panel} modelOnly={cmode || vmode} element={element} axes={axes} scope={scope} scopes={scopes} />
             </div>
-            <div className="relative flex items-center self-end [grid-area:end]">
+            <div className={cn('relative flex items-center self-end [grid-area:end]', composerDim)}>
               {/* 快捷键只说一次：发送钮的气泡里已经有「↵」，输入框上不再常驻一枚键帽（打磨 A5） */}
               <Tip label={stopShown ? ai('panel.abort') : finishingHere ? ai('panel.finishing') : ai('panel.send', { key: '↵' })}>
                 <Button

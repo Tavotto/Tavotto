@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import Refusal, _diff, _need, bars, svg, text
+from . import Refusal, _diff, _need, axes, bars, svg, text
 
 _GEOMETRIES = {"bars": bars}
 
@@ -88,9 +88,27 @@ def build(layers: list[Layer], marks: dict, names: dict, put) -> dict:
     return sections
 
 
-def _primitives(plan, source, left, panel, background, gids=(), frame=None):
+def features(layers):
+    """Only admit data paint declared by one of this figure's geometries."""
+    readers = {r for layer in layers for r in layer.geometry.readers()}
+    tags = set()
+    if svg.polyline in readers:
+        tags.update(("polyline", "line"))
+    if svg.circle in readers:
+        tags.add("circle")
+    if svg.polygon in readers:
+        tags.add("polygon")
+    options = {"data_shapes": tags} if tags else {}
+    if any(getattr(layer.geometry, "translucent", lambda _: False)(layer) for layer in layers):
+        options["translucent"] = True
+    return options
+
+
+def _primitives(plan, source, left, panel, background, gids=(), facts=None):
     readers = dict.fromkeys(reader for kind, _, _ in plan for reader in _GEOMETRIES[kind].readers())
-    return svg.primitives(source, left, panel, background, readers, gids, frame)
+    scaffold = axes.scaffold(facts) if facts and svg.polyline in readers else ()
+    frame = facts["border"] if facts else None
+    return svg.primitives(source, left, panel, background, readers, gids, frame, scaffold)
 
 
 def measure(layers: list[Layer], source: str, left: float, facts: dict) -> dict:
@@ -99,7 +117,7 @@ def measure(layers: list[Layer], source: str, left: float, facts: dict) -> dict:
     return dict(
         layer_plan=plan,
         panel_fill=background,
-        source_primitives=_primitives(plan, source, left, panel, background, frame=facts["border"]),
+        source_primitives=_primitives(plan, source, left, panel, background, facts=facts),
     )
 
 
