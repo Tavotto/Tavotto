@@ -273,7 +273,8 @@ async function refresh(keepPick: boolean, retried = false): Promise<void> {
         const png = await fetchLayoutPreviewPng(canvasSegmentOf(after), me.abort.signal, undefined, PREVIEW_EDGE)
         if (!live()) return
         ready = { result: res.result, url: URL.createObjectURL(png), page: { w: after.page.w, h: after.page.h } }
-        final = res.candidate
+        // 「推荐」是整张清单里定的，单个出图回包不改它
+        final = { ...res.candidate, recommended: meta.recommended }
       }
     } catch {
       if (!live()) return

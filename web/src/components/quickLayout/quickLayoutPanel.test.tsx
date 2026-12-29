@@ -292,12 +292,14 @@ describe('打开与出图', () => {
   it('出图回包改了版式：名称按回包的更新', async () => {
     gridCandidate.mockImplementation(async (_job, id) => {
       const res = resultOf(id)
-      if (res.ok && id === 'g2') res.candidate = meta('g2', { name_code: 'columns', columns: 3, rows: 2 })
+      if (res.ok && id === 'g2') res.candidate = meta('g2', { name_code: 'columns', columns: 3, rows: 2, recommended: true })
       return res
     })
     await open()
     expect(card('g2').textContent).toContain('三列')
     expect(card('g2').textContent).not.toContain('五图一行')
+    // 「推荐」以清单为准
+    expect(card('g2').textContent).not.toContain('推荐')
   })
 
   it('某个候选失败就不列，其余照出', async () => {
