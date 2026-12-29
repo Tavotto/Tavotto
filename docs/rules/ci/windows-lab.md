@@ -73,6 +73,14 @@ Defender 实时防护开、`LongPathsEnabled=0` 的默认系统，以及真实 A
   有就 `failed`（量的是出站连接，不是日志里的路由名）。结果：每个场景 `captured`（每张图是存在的 PNG）/ `unavailable`（被验提交没有这个功能，例如还没合入的 `ranking_dots`，如实写缺什么）/ `failed`（停在哪一步）；
   全部 captured 才是 `passed`，有失败是 `failed`，没失败但有 `unavailable` 是 `skipped`，驱动没出报告是 `error`。浅 / 深色靠浏览器的 `prefers-color-scheme` 仿真，不是系统主题切换。
   它**不是**真窗口验收：Edge 无头页面不是 WebView2 / 桌面壳，真窗口行为仍走 `desktop-window` / `desktop-native`。
+  - **一键排版面板 `--mode quick-layout`（或单个 `ql-photo` / `ql-colorbar` / `ql-rotated` / `ql-similar`）**：要高级版组件，`--package` 给测试通道的组件 zip，
+    `cache\packages\` 里要的文件与 `pro-smoke` 同一组（zip、`.sha256`、`.release.json`、`pro-test-license.json`、`pro-test-release.pub`），组件同样由产品自己的
+    `proinstall` 从回环假服务装进一次性数据目录（项目与数据目录带中文与空格）。样例图现场生成（`tests/winlab_app/quick-layout/figures.py`）。
+    每组走两遍（1440x900 @100%、1280x720 @150%，浏览器仿真）：打开面板 → 出候选 → 另选一个 → 改一项勾选重算 → 应用 → 撤销，
+    应用后画布必须变、撤销一次必须复位，页面不许报错；报告带每步用时（`timings`）、每次列出的候选（`candidates`）与 `page_errors`。
+    没给 `--package`、测试授权不被认、组件不支持格子版面板 = `unavailable`；`--package` 给了但文件没送齐 = `environment_unavailable`。
+    `all` **不含**这四个（没送组件包不该拖垮别的界面截图）。本机预演：`app_shot.py --scenario quick-layout --pro-dir <组件源码目录>`。
+    任务登记与参数有改动，先 `admin deploy-agent` 才生效。
 - `e2e-exe`（打包产物上的 Playwright）：在 Lab 上复现「只在 Windows 安装包里才有」的界面问题。对象是 CI `windows-exe-smoke` **第 1 片**上传的 artifact `windows-exe-dist-shard1`
   （冻结的 `dist/Tavotto`，含内置 runtime；merge_group / `full-ci` 的 run 才有，保留 5 天），Mac 端 `winlab admin stage-e2e-package --run <CI run id>` 取下、打成
   `tavotto-e2e-<提交>-r<run>.zip`（根上带 `tavotto-e2e-meta.json` 记构建提交）、核散列后经管理员 scp 进 `cache\packages\`（与安装包同一条通道，Lab 端执行前再核）。
