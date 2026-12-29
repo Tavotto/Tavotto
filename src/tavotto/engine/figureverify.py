@@ -600,6 +600,9 @@ def _unnamed_lines(man: dict) -> tuple[dict[str, Counter], set[str]]:
             lines.setdefault(m[1], Counter())[_digest_key(_fingerprint_part(el, "xy"))] += 1
         except _Unobservable:
             unmeasured.add(m[1])
+    # 画了、但在画面上没有大小的线（没有长度的须）：清单不登记成元素，另列在这里
+    for where, digests in (man.get("unseen_lines") or {}).items():
+        lines.setdefault(where.removeprefix("axes_"), Counter()).update(map(_digest_key, digests))
     return lines, unmeasured
 
 
