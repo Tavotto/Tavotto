@@ -1329,11 +1329,37 @@ def _validate_image_spec(spec):
         raise ChartModelError("chart_model_invalid", "degenerate image")
 
 
+def _validate_outline(marker):
+    paths = marker["outline"]
+    if (
+        {"stroke_width", "min_stroke", "interior", "stem_bounds"} & marker.keys()
+        or not isinstance(paths, list)
+        or not 1 <= len(paths) <= 16
+        or not all(isinstance(path, list) and len(path) >= 2 for path in paths)
+        or sum(map(len, paths)) > 64
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid marker outline")
+    for path in paths:
+        points = []
+        for point in path:
+            if not isinstance(point, list) or len(point) != 2:
+                raise ChartModelError("chart_model_invalid", "invalid marker outline point")
+            points.append(tuple(_finite(v, "marker outline point") for v in point))
+            if any(abs(v) > 1 for v in points[-1]):
+                raise ChartModelError("chart_model_invalid", "invalid marker outline point")
+        closed = points[0] == points[-1]
+        # 开口只许直线段：折线会被记号的面色填上
+        if len(set(points)) < (3 if closed else 2) or (not closed and len(points) != 2):
+            raise ChartModelError("chart_model_invalid", "degenerate marker outline")
+
+
 def _validate_markers(markers, *, line=False):
     if not isinstance(markers, list) or not 1 <= len(markers) <= 1024:
         raise ChartModelError("chart_model_invalid", "invalid plot markers")
     for marker in markers:
         _keys(marker, chartfields.GROUP_MARKER_KEYS, "group marker")
+        if "outline" in marker:
+            _validate_outline(marker)
         if "offset_x" in marker and abs(_finite(marker["offset_x"], "marker offset")) > 10:
             raise ChartModelError("chart_model_invalid", "invalid horizontal marker offset")
         if "stem_bounds" in marker:

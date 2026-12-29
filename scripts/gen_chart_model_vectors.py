@@ -2489,6 +2489,28 @@ def _grouped_series_cases(binding):
             shape=shape, interior="open", stroke_width=0.08
         )
         yield case("marker-interior-open-" + name, outlined, "ok", binding)
+    triangle = [[0, -1], [1, 1], [-1, 1], [0, -1]]
+    for name, fields, verdict in (
+        ("closed", dict(outline=[triangle]), "ok"),
+        ("with-a-segment", dict(outline=[triangle, [[-1, 0], [1, 0]]]), "ok"),
+        ("empty", dict(outline=[]), "chart_model_invalid"),
+        ("one-point", dict(outline=[[[0, 0]]]), "chart_model_invalid"),
+        ("flat-segment", dict(outline=[[[0, 0], [0, 0]]]), "chart_model_invalid"),
+        ("flat-ring", dict(outline=[[[0, 0], [1, 1], [0, 0]]]), "chart_model_invalid"),
+        ("bent-open", dict(outline=[[[0, 0], [1, 1], [1, 0]]]), "chart_model_invalid"),
+        ("outside", dict(outline=[[[0, 0], [1.5, 0]]]), "chart_model_invalid"),
+        ("too-many-paths", dict(outline=[triangle] * 17), "chart_model_invalid"),
+        ("at-the-limit", dict(outline=[triangle] * 16), "ok"),
+        (
+            "over-the-points",
+            dict(outline=[triangle[:-1] * 22 + triangle[:1]]),
+            "chart_model_invalid",
+        ),
+        ("with-a-pen", dict(outline=[triangle], stroke_width=0.08), "chart_model_invalid"),
+    ):
+        shaped = copy.deepcopy(calibrated)
+        shaped["series"][0]["marker_geometry"][0].update(fields)
+        yield case("marker-outline-" + name, shaped, verdict, binding)
     crossed = copy.deepcopy(calibrated)
     crossed["series"][0]["marker_geometry"][0].update(shape="+", interior="open", stroke_width=0.08)
     yield case("marker-interior-on-stroke-only-shape", crossed, "chart_model_invalid", binding)

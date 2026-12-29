@@ -432,6 +432,10 @@ GROUP_MARKER_KEYS = (
     "min_stroke",
     "interior",
     "stem_bounds",
+    # outline：记号的实际轮廓。子路径列表，点在 [-1, 1] 内，落点 = (x*width/2 + offset_x,
+    # y*height/2 + offset_y)，按原样画、不按外框拉伸。首尾相同是闭合轮廓（按面色、边色画），
+    # 否则是一段笔画（恰两点，按边线画）。至多 16 条、共 64 点。
+    "outline",
 )
 # x / y：每行连接的源、目标节点文本列；节点序为 x 首现序，两侧节点集须相同且每对须有双向两行。
 # chord 系列须独占线性轴，框隐藏。

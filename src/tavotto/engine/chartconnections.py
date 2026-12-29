@@ -402,9 +402,34 @@ def _marked_interior(shape, interior):
     return MarkerStyle(Path.make_compound_path(outer, *marks)).scaled(2 * radius)
 
 
+def _outlined(marker):
+    """``outline`` 给的轮廓原样当记号：单位是记号大小，拐角尖、线端齐平。"""
+    from matplotlib.markers import MarkerStyle
+
+    half = np.array([marker["width"], marker["height"]]) / 2
+    offset = np.array([marker.get("offset_x", 0), marker["offset_y"]])
+    vertices, codes = [], []
+    for points in marker["outline"]:
+        closed = points[0] == points[-1]
+        vertices += list(np.asarray(points, float) * half + offset)
+        codes += [Path.MOVETO] + [Path.LINETO] * (len(points) - 2)
+        codes.append(Path.CLOSEPOLY if closed else Path.LINETO)
+    path = Path(np.asarray(vertices), codes)
+    # MarkerStyle 把自定义路径归到半个单位半径，乘回原来的尺寸
+    return MarkerStyle(path, capstyle="butt", joinstyle="miter").scaled(
+        2 * float(np.abs(path.vertices).max())
+    )
+
+
 def set_group_shape(line, marker, *, native_stroke=False):
     from matplotlib.markers import MarkerStyle
     from matplotlib.transforms import Affine2D
+
+    if "outline" in marker:
+        line.set_marker(_outlined(marker))
+        # 属性栏仍按记号名显示，再选这个名字时重新套上轮廓
+        line._tavotto_marker_choice = (line.get_marker(), marker["shape"])
+        return
 
     # "*" 只有不带内部样式的描边项是八线星号；带内部样式的是实心星的轮廓
     rays = marker["shape"] == "*" and "interior" not in marker

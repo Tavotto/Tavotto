@@ -922,7 +922,7 @@ function reject(code: ChartErrorCode): ChartVerdict {
   return { ok: false, code }
 }
 
-type ChartMarker = { shape: string; width: number; height: number; offset_y: number; offset_x?: number; stem_bounds?: [number, number]; stroke_width?: number; min_stroke?: number; interior?: 'open' | 'cross' | 'dot' }
+type ChartMarker = { shape: string; width: number; height: number; offset_y: number; offset_x?: number; stem_bounds?: [number, number]; stroke_width?: number; min_stroke?: number; interior?: 'open' | 'cross' | 'dot'; outline?: [number, number][][] }
 
 function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
@@ -975,7 +975,22 @@ function validMarkers(value: unknown, line = false): value is ChartMarker[] {
     && (!('stem_bounds' in m) || (Array.isArray(m.stem_bounds) && m.stem_bounds.length === 2 &&
       m.stem_bounds.every(isFiniteNumber) && m.stem_bounds[0] >= -10 && m.stem_bounds[0] <= 0 &&
       m.stem_bounds[1] >= 0 && m.stem_bounds[1] <= 10))
+    && (!('outline' in m) || (validOutline(m.outline)
+      && !['stroke_width', 'min_stroke', 'interior', 'stem_bounds'].some(key => key in m)))
     && isFiniteNumber(m.offset_y) && Math.abs(m.offset_y) <= 10)
+}
+
+/** 记号轮廓；与 chartmodel.py `_validate_outline` 同一套判据。 */
+function validOutline(paths: unknown): boolean {
+  if (!Array.isArray(paths) || paths.length < 1 || paths.length > 16) return false
+  if (!paths.every((path): path is unknown[] => Array.isArray(path) && path.length >= 2)) return false
+  if (paths.reduce((n, path) => n + path.length, 0) > 64) return false
+  return paths.every(path => {
+    if (!path.every(p => Array.isArray(p) && p.length === 2 && p.every(v => isFiniteNumber(v) && Math.abs(v as number) <= 1))) return false
+    const points = (path as number[][]).map(p => `${p[0]},${p[1]}`)
+    const closed = points[0] === points[points.length - 1]
+    return new Set(points).size >= (closed ? 3 : 2) && (closed || points.length === 2)
+  })
 }
 
 /** 页面文字逐段样式；与 chartmodel.py `_validate_text_runs` 同一套判据。 */
