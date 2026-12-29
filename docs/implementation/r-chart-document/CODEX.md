@@ -113,6 +113,9 @@ python -m pytest tests/test_chartdoc_r.py -q -rs
 真实脚本很少恰好以 `print(p)` 结尾。支持：末尾直接写 `p` 或一整段 ggplot 表达式；`ggsave()`（含 `plot=` 参数与尺寸，图的大小以它为准）；
 `pdf()` / `png()` / `svg()` 加 `dev.off()`；自定义主题函数与包在函数里的画图；`|>` 与 `%>%`；`readr`、`dplyr`、`tidyr` 处理数据；
 `theme_set()` 与 `update_geom_defaults()`；一份脚本里有多张图时能列出来并指定打开哪一张。
+多张图的接口固定为：`chartdoc.open_source(source_path, doc_out, figure=None)`，`figure` 从 1 起，按画出的先后编号。
+脚本画出多张而没有指定时返回 `ok: false`、代码 `r_figure_choice`、`params.figures = [{"index": 1, "title": "…"}, …]`（没有标题时 `title` 为空串）；
+指定的编号记进文档，存回、重开都针对同一张，其余的图不变。不许静默只开其中一张。
 脚本里的中文、空格路径、CRLF 换行、没有末尾换行、GBK 编码都要能读，存副本时保持原编码与换行。
 存副本仍是在不改动原有语句的前提下加入修改。副本不得写到用户原来的输出文件。
 
