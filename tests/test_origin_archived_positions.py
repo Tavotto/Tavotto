@@ -31,7 +31,7 @@ def _archived(tmp_path, name):
 
 
 @pytest.mark.parametrize("retitle", [False, True])
-@pytest.mark.parametrize("name", ["PeriodicTable", "waterfallinset"])
+@pytest.mark.parametrize("name", ["ColumnLine", "PeriodicTable", "waterfallinset"])
 def test_a_panel_imported_before_the_position_fixes_saves(project, tmp_path, name, retitle):
     panel = _archived(tmp_path, name)
     client = m.app.test_client()

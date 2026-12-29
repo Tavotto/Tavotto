@@ -1400,6 +1400,10 @@ def _plan_origin_page(host, body, project):
             # A copy of an older panel is compared in the look that panel has.
             "native_title_share",
             "native_device_faces",
+            "native_key_margins",
+            "native_bare_keys",
+            "native_mixed_rows",
+            "native_unscaled_box",
             *drawing,
         )
     }
