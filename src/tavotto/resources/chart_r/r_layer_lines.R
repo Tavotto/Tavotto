@@ -31,6 +31,33 @@ tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill,
       data$size[hit] <- (value / 0.75 - pen) / ggplot2::.pt
     } else if (property == "linewidth") {
       data$linewidth[hit] <- value / (0.75 * ggplot2::.pt)
+    } else if (property == "alpha" && !is.null(data$shape)) {
+      # A global alpha replaces even a zero alpha byte. Keep an empty face
+      # empty and apply opacity to the fill alone when the edge has no ink.
+      symbols <- ggplot2:::translate_shape_string(data$shape[hit])
+      i <- which(hit)[symbols %in% 21:25 & data$stroke[hit] > 0]
+      before <- data$alpha[i]
+      data$alpha[hit] <- value
+      if (length(i)) {
+        before[before == 0] <- NA_real_
+        painted <- function(ink) grDevices::col2rgb(ink, alpha = TRUE)[4L, ] > 0
+        if (value == 0) {
+          for (name in c("colour", "fill")) {
+            ink <- data[[name]][i]
+            keep <- !is.na(before) & !painted(ink)
+            if (any(keep)) data[[name]][i[keep]] <- scales::alpha(ink[keep], before[keep])
+          }
+        } else {
+          outlined <- painted(scales::alpha(data$colour[i], before))
+          face <- scales::alpha(data$fill[i], before)
+          data$fill[i[outlined & !painted(face)]] <- NA_character_
+          if (any(!outlined)) {
+            face[is.na(face)] <- "transparent"
+            data$fill[i[!outlined]] <- scales::alpha(face[!outlined], value)
+            data$alpha[i[!outlined]] <- NA_real_
+          }
+        }
+      }
     } else {
       if (property == "shape") data$shape <- ggplot2:::translate_shape_string(data$shape)
       if (property == "linetype" && is.numeric(data$linetype))

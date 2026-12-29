@@ -614,3 +614,31 @@ stopifnot(all(points$colour == "#AB2481"), all(points$fill == "#306349"))
     out = tmp_path / "partial.R"
     assert not chartdoc.write_copy(blocked, out)["ok"]
     assert source.read_bytes() == original and not out.exists()
+
+
+def test_opacity_does_not_erase_colour_choices_or_turn_blank_ink_white(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:4, y=c(3,6,4,7), site=LETTERS[1:4],
+                edge=c("#26445F","#26445F","transparent","#26445F"),
+                face=c("#BA476A","transparent","#BA476A",NA))
+p <- ggplot(d, aes(x,y,group=site)) +
+     geom_point(aes(colour=I(edge), fill=I(face)), shape=21, size=4)
+""",
+    )
+    _round_trip(
+        source,
+        [_edit(0, "alpha", 0), _edit(1, "alpha", 0.5), _edit(2, "alpha", 0.5)],
+        """
+points <- ggplot_build(printed[[1]])$data[[1]]
+opacity <- function(ink) col2rgb(scales::alpha(ink, points$alpha), alpha=TRUE)[4,]
+stopifnot(points$colour[1] == "#26445F", points$fill[1] == "#BA476A")
+stopifnot(all(opacity(points$colour) == c(0,128,0,255)))
+stopifnot(all(opacity(points$fill) == c(0,0,128,0)))
+""",
+    )
+    for name in ("b.json", "c.json"):
+        assert _value(tmp_path / name, 0, "color").lower() == "#26445f"
+        assert _value(tmp_path / name, 0, "markerfacecolor").lower() == "#ba476a"
+        assert [_value(tmp_path / name, n, "alpha") for n in range(4)] == [0, 0.5, 0.5, 1]
