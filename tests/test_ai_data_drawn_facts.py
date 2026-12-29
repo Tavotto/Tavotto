@@ -21,7 +21,7 @@ from tavotto.engine import ai_data_figure as adf, ai_data_template as T
 from tests.test_ai_data_template import WORKER_PY, mk, needs_worker, write_rendered
 
 SEEDS = range(8)
-KINDS = "lines band bars grouped stacked beside hist heatmap field box violin".split()
+KINDS = "units lines band bars grouped stacked beside hist heatmap field box violin".split()
 
 #: 跑完一批脚本，把画出来的东西原样倒出来（只认图元，不认产品的标签以外的任何约定）
 PROBE = r"""
@@ -30,6 +30,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
+from matplotlib.colors import to_hex, to_rgba_array
 
 plt.Figure.savefig = lambda *a, **k: None
 num = lambda a: [[None if v != v else float(v) for v in row] for row in np.ma.filled(np.ma.asarray(a, float), np.nan)]
@@ -40,7 +41,9 @@ for case in json.load(sys.stdin):
     sys.path.pop(0)
     ax = plt.gcf().axes[0]
     plt.gcf().canvas.draw()
-    d = {"lines": [[l.get_label(), num(l.get_xydata())] for l in ax.lines], "fills": [], "meshes": [], "bars": []}
+    hexes = lambda c: sorted({to_hex(v) for v in to_rgba_array(c)})
+    leg = ax.get_legend()
+    d = {"legend": [], "colours": [], "lines": [[l.get_label(), num(l.get_xydata())] for l in ax.lines], "fills": [], "meshes": [], "bars": []}
     for c in ax.collections:
         if type(c).__name__ == "QuadMesh":
             d["meshes"].append([num(c.get_coordinates()[0]), num(c.get_coordinates()[:, 0]), num(np.ma.asarray(c.get_array()).reshape(c.get_coordinates().shape[0] - 1, -1))])
@@ -49,6 +52,12 @@ for case in json.load(sys.stdin):
     for k in ax.containers:
         if type(k).__name__ == "BarContainer":
             d["bars"].append([k.get_label(), [[b.get_x(), b.get_x() + b.get_width(), b.get_y(), b.get_y() + b.get_height()] for b in k]])
+    d["colours"] += [[l.get_label(), hexes(l.get_color())] for l in ax.lines]
+    d["colours"] += [[c.get_label(), hexes(c.get_facecolor())] for c in ax.collections if len(c.get_facecolor())]
+    d["colours"] += [[k.get_label(), hexes([b.get_facecolor() for b in k])] for k in ax.containers if type(k).__name__ == "BarContainer"]
+    if leg is not None:
+        for t, h in zip(leg.get_texts(), leg.legend_handles):
+            d["legend"].append([t.get_text(), hexes(h.get_color() if hasattr(h, "get_color") else h.get_facecolor())])
     for n in "xy":
         axis = getattr(ax, n + "axis")
         d[n + "ticks"] = [[float(p), t.get_text()] for p, t in zip(axis.get_ticklocs(), axis.get_ticklabels())]
@@ -67,6 +76,11 @@ def table(kind, seed):
     def value(lo=1.0, hi=9.0):
         return round(r.uniform(lo, hi) * unit, 9)
 
+    if kind == "units":
+        cols = ["volt_mV", "mass_mg", "gap_nm", "load_kPa"]
+        r.shuffle(cols)
+        rows = [[t, *(value() for _ in cols)] for t in range(r.randint(5, 9))]
+        return ["t", *cols], rows, mk("t.csv", "trend", [("line", "none")], cols, x="t")
     if kind in ("lines", "band"):
         xs = sorted(r.sample(range(0, 40), r.randint(5, 9)))
         reps = 1 if kind == "lines" else 4
@@ -262,6 +276,47 @@ def test_a_band_covers_only_measured_stretches_at_the_right_height(drawn, seed):
                 assert close(min(ys), spread[x][0]) and close(max(ys), spread[x][1]), (arm, x)
             seen.update(xs)
         assert seen == set(spread)
+
+
+@needs_worker
+@pytest.mark.parametrize("kind", ["lines", "band", "grouped", "beside", "stacked", "hist"])
+@each
+def test_the_legend_names_each_colour_after_what_is_drawn_in_it(drawn, kind, seed):
+    """上面各条按图元的名字核了数据；这里核读者看到的那条路：颜色 → 图例上的名字 → 就是这个图元的组。"""
+    path, d = drawn[f"{kind}-{seed}"]
+    field = {"lines": "arm", "band": "arm", "grouped": "dose", "hist": "dose"}.get(kind)
+    names = {row[field] for row in raw(path) if row["v"]} if field else {"sand", "silt", "clay"}
+    legend = {}
+    for text, (colour,) in d["legend"]:
+        assert colour not in legend, "两项同色，分不清"
+        legend[colour] = text
+    assert set(legend.values()) == names
+    seen = set()
+    for label, colours in d["colours"]:
+        ((colour,), group) = colours, label.split(" | ")[1]
+        assert legend[colour] == group
+        seen.add(group)
+    assert seen == names
+
+
+@needs_worker
+@each
+def test_columns_with_units_keep_their_own_colour_and_unit(drawn, seed):
+    """图例文字补过单位、与列名不同：按颜色找到线，线上的数要是那一列的，单位也要是那一列的。"""
+    path, d = drawn[f"units-{seed}"]
+    rows = raw(path)
+    colour_of = {label: colour for label, (colour,) in d["colours"]}
+    line_of = {colour_of[label]: pts for label, pts in d["lines"]}
+    assert len(line_of) == len(d["legend"]) == 4
+    left = {c for c in rows[0] if c != "t"}
+    for text, (colour,) in d["legend"]:
+        name, unit = text.rstrip(")").split(" (")
+        column = f"{name}_{unit}"
+        left.remove(column)
+        assert all(
+            close(y, float(row[column])) for (_x, y), row in zip(line_of[colour], rows, strict=True)
+        )
+    assert not left
 
 
 def named_tick(ticks, lo, hi):

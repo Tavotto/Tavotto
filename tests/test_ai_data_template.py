@@ -852,7 +852,9 @@ def test_worker_draws_exactly_the_expected_data(case, worker_results):
         assert hits[0]["parts"][e["part"]] == e["digest"], (cid, e["label"])
         if "spans" in e:
             assert [
-                c.verdict for c in figureverify.data_matches_expected(man, [e], stage="postcommit")
+                c.verdict
+                for c in figureverify.data_matches_expected(man, [e], stage="postcommit")
+                if ".legend." not in c.id
             ] == ["verified"], (cid, e["label"])
 
 
@@ -906,7 +908,9 @@ def test_awkward_but_correct_boxes_are_not_blocked(tmp_path, values, scale):
     checks = figureverify.data_matches_expected(
         run_in_worker(tmp_path, script, "fig"), T.expected_fingerprints(s, r)
     )
-    assert [c.verdict for c in checks] == ["verified"] * 6, checks  # 两组箱线 + 四个小提琴
+    assert [c.verdict for c in checks] == ["verified"] * 8, (
+        checks
+    )  # 两组箱线 + 四个小提琴 + 图例两项
 
 
 def _bar_figure(tmp_path):
@@ -934,7 +938,9 @@ def test_bars_with_the_right_heights_in_the_wrong_place_are_refused(tmp_path, ol
     assert drawn.script.count(old) == 1
     man = run_in_worker(tmp_path, replace(drawn, script=drawn.script.replace(old, new)), "fig")
     checks = figureverify.data_matches_expected(man, expected)
-    assert [(c.verdict, c.observed) for c in checks] == [("failed", {"part": "bar_spans"})] * 2
+    assert [(c.verdict, c.observed) for c in checks if ".legend." not in c.id] == [
+        ("failed", {"part": "bar_spans"})
+    ] * 2
     # 底和高没动：只看旧的那一半会放行
     old_half = [{k: v for k, v in e.items() if k != "spans"} for e in expected]
     assert {c.verdict for c in figureverify.data_matches_expected(man, old_half)} == {"verified"}
@@ -955,8 +961,103 @@ def test_widening_bars_is_a_style_edit_and_an_unmeasured_place_is_not_verified(t
     for el in pick(before):
         del el["bar_spans"]
     assert [
-        (c.verdict, c.reason_code) for c in figureverify.data_matches_expected(before, expected)
+        (c.verdict, c.reason_code)
+        for c in figureverify.data_matches_expected(before, expected)
+        if ".legend." not in c.id
     ] == [("unknown", "not_measured")] * 2
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("old", "new", "wrong"),
+    [
+        (
+            "label=name) for i, name in enumerate(groups)",
+            "label=name) for i, name in enumerate(groups[::-1])",
+            1,
+        ),  # fmt: skip
+        ("color = PALETTE[gi % len(PALETTE)]", "color = PALETTE[(1 - gi) % len(PALETTE)]", 1),
+        ("color = PALETTE[gi % len(PALETTE)]", "color = '#123456'", 0),  # 图例上没有的颜色
+        ("ax.bar(pos,", "ax.bar(pos,", None),
+    ],
+)
+def test_a_legend_that_names_the_wrong_group_is_refused(tmp_path, old, new, wrong):
+    drawn, expected = _bar_figure(tmp_path)
+    assert drawn.script.count(old) == 1
+    man = run_in_worker(tmp_path, replace(drawn, script=drawn.script.replace(old, new)), "fig")
+    checks = figureverify.data_matches_expected(man, expected)
+    legend = [c for c in checks if c.id.startswith("data.legend.")]
+    assert len(legend) == 2 and {c.verdict for c in checks if c not in legend} == {"verified"}
+    if wrong is None:
+        assert {c.verdict for c in legend} == {"verified"}
+    else:
+        want = {"part": "legend_colour", "wrong": wrong, "drawn": 1}
+        assert [(c.verdict, c.observed) for c in legend] == [("failed", want)] * 2
+
+
+def _man(legend, drawn):
+    """`legend`：`(文字, 颜色)`；`drawn`：`(图元名, 颜色)`。"""
+    line = lambda c: {"line": {"color": c, "style": "-", "width": 1}}  # noqa: E731
+    return {
+        "elements": [
+            {
+                "gid": f"axes_0.legend.texts_{i}",
+                "role": "legend_text",
+                "editable": [{"prop": "text", "value": text}],
+                "glyph": line(c),
+            }
+            for i, (text, c) in enumerate(legend)
+        ]
+        + [
+            {
+                "gid": f"axes_0.lines_{i}",
+                "role": "line",
+                "identity": figureverify._errorbar_identity(label),
+                "editable": [],
+                "glyph": line(c),
+                "data_fingerprint": {"status": "ok", "parts": {}},
+            }
+            for i, (label, c) in enumerate(drawn)
+        ]
+    }
+
+
+RED, BLUE, INK, BLACK = "#d55e00", "#0072b2", "#222222", "#000000"
+
+
+@pytest.mark.parametrize(
+    ("legend", "drawn", "verdicts"),
+    [
+        # 组名里有竖线、反斜杠；图例把长名字折了行
+        ([("a|b", RED), ("c\\d\ne", BLUE)], [(("line", "a|b"), RED), (("line", "c\\d e"), BLUE)], "vv"),
+        # 一个名字是另一个的开头：各认各的，不串
+        ([("a", RED), ("a (x)", BLUE)], [(("line", "a"), RED), (("line", "a (x)"), BLUE)], "vv"),
+        ([("v (mV)", RED), ("F (N)", BLUE)], [(("line", "v_mV"), RED), (("line", "F_N"), BLUE)], "vv"),
+        ([("v (mV)", RED), ("F (N)", BLUE)], [(("line", "v_mV"), BLUE), (("line", "F_N"), RED)], "ff"),
+        # 去掉标点后两个组同名：各按原样认，认不出的不判
+        ([("a-1", RED), ("a 1", BLUE), ("a_1", RED)], [(("line", "a-1"), RED), (("line", "a.1"), BLUE)], "v"),
+        ([("a (mV)", RED), ("b (N)", BLUE)], [(("line", "a"), BLUE), (("line", "b"), RED)], "ff"),
+        # 墨色误差线叠在彩色柱上，恰好第三组就是黑色
+        (
+            [("a", RED), ("b", BLUE), ("c", BLACK)],
+            [(("bar", "a"), RED), (("errorbar", "a"), BLACK), (("bar", "b"), BLUE), (("bar", "c"), BLACK)],
+            "vvv",
+        ),
+        # 一组里只有一个图元画错了颜色
+        ([("a", RED), ("b", BLUE)], [(("line", "a"), RED), (("points", "a"), BLUE), (("line", "b"), BLUE)], "fv"),
+        # 分组认颜色、列认线型：两种图例项都算
+        ([("a", RED), ("b", BLUE), ("y", BLACK)], [(("line", "a", "y"), RED), (("line", "b", "y"), BLUE)], "vvv"),
+        # 文字对不上任何一组、只有一种颜色：不判
+        ([("Total A", RED), ("Total B", BLUE)], [(("line", "a"), RED), (("line", "b"), BLUE)], ""),
+        ([("1", INK), ("2", INK)], [(("points", "1"), RED), (("points", "2"), BLUE)], ""),
+    ],
+)  # fmt: skip
+def test_which_legend_entries_are_judged(legend, drawn, verdicts):
+    drawn = [(T.make_label(*parts), c) for parts, c in drawn]
+    checks = figureverify._legend_checks(
+        _man(legend, drawn), [{"label": label} for label, _ in drawn], "precommit"
+    )
+    assert "".join(c.verdict[0] for c in checks) == verdicts, checks
 
 
 @needs_worker
