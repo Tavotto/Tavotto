@@ -36,7 +36,7 @@ codeql.yml 的 `cancel-in-progress` **只对 PR 开**：merge_group 候选与 ma
 产品事件**（细节见 `src/tavotto/AGENTS.md` 的遥测一节）。
 
 **full-ci 不跑 macOS 后端各片；Intel 打包失联在同一轮补跑（2026-12-18，维护者批准）。** `backend-platforms` 的 matrix 用
-`exclude` 按事件去掉 macOS：merge_group 是 macOS 8 片（2026-12-29 起只跑与系统相关的，见 `pytest-shards.md`）+ Windows 20 片（2026-12-27 前为 16 片），`full-ci` PR 只有 Windows 20 片。为什么：当天 PR 上的
+`exclude` 按事件去掉 macOS：merge_group 是 macOS 9 片（2026-12-29 起不跑只起渲染进程的那批，见 `pytest-shards.md`）+ Windows 20 片（2026-12-27 前为 16 片），`full-ci` PR 只有 Windows 20 片。为什么：当天 PR 上的
 `full-ci` 用掉约 118 macOS 机时（前一天约 50），并发碰到 50 的上限，合并组的 macOS job 排队 p90 到 26–32 分钟。代价：只在 macOS
 后端显形的缺陷要到合并组才红；改到 macOS 专有路径的 PR，入队前在本机 Mac 跑相关用例。`package` 的两条 macOS 腿与 `macos-app-smoke`
 在 full-ci 上照跑。`package` 超时 60 → 25 分钟。runner 失联或 job 超时时红腿自己的快速失败步骤跑不到，由 `package-rescue` 在 runner

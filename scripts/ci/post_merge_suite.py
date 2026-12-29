@@ -72,7 +72,7 @@ SELECTED = (
 MACOS_BUDGET = 5
 MACOS_BACKEND_PARALLEL = 5
 MACOS_BACKEND_ID = "backend-platforms-macos"
-#: 合并组的 macOS 只跑与系统相关的后端测试（片数更少）；这里跑全集，片数单独定。
+#: 合并组的 macOS 不跑只起渲染进程的那批后端测试（片数更少）；这里跑全集，片数单独定。
 MACOS_FULL_SHARDS = 10
 _DEFER_LINE = re.compile(
     r"^ +\$\{\{ matrix\.os == 'macos-latest' && '--defer-files=[\w./-]+' \|\| '' \}\}$"

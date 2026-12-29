@@ -24,6 +24,7 @@ from support import (
     render_children as _render_children,
     shard as _shard,
     system_fonts_shim as _system_fonts_shim,
+    system_use as _system_use,
 )
 
 # 模块级设置：app / engine 的路径常量在 import 时求值，必须先于用例模块被
@@ -638,6 +639,62 @@ def pytest_runtest_protocol(item, nextitem):
         note = _hang.slow_note_seconds()
         if note is not None and took >= note:
             _write_past_capture(config, _hang.format_slow_note(item.nodeid, took), resume=True)
+
+
+# ---------------------------------------------------------------------------
+# 合并组 macOS 不跑的那些文件：跑的时候只许起渲染进程（support/system_use.py）
+# ---------------------------------------------------------------------------
+_DEFERRED_FILES: frozenset[str] = frozenset()
+
+
+def pytest_configure(config):
+    global _DEFERRED_FILES
+    # Windows 每个合并组照跑全部，那边收尾要用系统工具，不核
+    if sys.platform != "win32":
+        try:
+            _DEFERRED_FILES = frozenset(_shard.load_deferred(_system_use.LIST, _system_use.ROOT))
+        except _shard.ShardError as exc:
+            raise pytest.UsageError(str(exc)) from exc
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_make_collect_report(collector):
+    """import 测试模块那一刻起的进程也算（模块级的 `skipif` 常这么探工具）。"""
+    file = _system_use.relative(getattr(collector, "path", None))
+    if file not in _DEFERRED_FILES or not isinstance(collector, pytest.Module):
+        return (yield)
+    _system_use.RECORDER.begin(file)
+    report = yield
+    _system_use.RECORDER.end()
+    found = _system_use.RECORDER.take()
+    if found and report.outcome == "passed":
+        report.outcome = "failed"
+        report.longrepr = _system_use.message(file, found)
+        report.result = []
+    return report
+
+
+@pytest.hookimpl(wrapper=True, tryfirst=True)
+def pytest_runtest_setup(item):
+    """包住整个 setup：模块级夹具比函数级的先起，放在 fixture 里就漏掉它们。"""
+    file = _system_use.relative(getattr(item, "path", None))
+    if file in _DEFERRED_FILES:
+        _system_use.RECORDER.begin(file)
+    else:
+        _system_use.RECORDER.end()
+    return (yield)
+
+
+@pytest.hookimpl(wrapper=True)
+def pytest_runtest_makereport(item, call):
+    """teardown 做完才下结论：夹具收尾里起的进程也算。"""
+    report = yield
+    if call.when == "teardown":
+        found = _system_use.RECORDER.take()
+        if found and report.outcome == "passed":
+            report.outcome = "failed"
+            report.longrepr = _system_use.message(_system_use.relative(item.path), found)
+    return report
 
 
 # ---------------------------------------------------------------------------
