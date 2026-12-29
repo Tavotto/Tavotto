@@ -283,6 +283,31 @@ stopifnot(all(abs((points$size * ggplot2::.pt + points$stroke * ggplot2::.stroke
     assert all(_value(tmp_path / "c.json", n, "markersize") == 9 for n in range(7))
 
 
+def test_making_neighbouring_runs_identical_keeps_their_row_boundaries_on_reopen(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:5, y=c(-3,4,-1,3,6),
+                ink=c("#135477","#135477","#A53642","#135477","#135477"))
+p <- ggplot(d,aes(x,y,colour=I(ink))) + geom_point()
+""",
+    )
+    opened, records = _round_trip(
+        source,
+        [_edit(1, "color", "#135477")],
+        """
+points <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(points$colour == "#135477"), all(points$x == 1:5))
+""",
+    )
+    assert records[0]["locators"][0]["rows"] == [3]
+    reopened = json.loads((tmp_path / "c.json").read_bytes())
+    for doc in (opened, reopened):
+        model = doc["chart"]["model"]
+        columns = model["dataset"]["columns"]
+        assert [columns[s["x"]] for s in model["series"]] == [[1, 2], [3], [4, 5]]
+
+
 def test_point_style_limit_counts_runs_across_layers_and_leaves_no_artifact(tmp_path):
     folder = tmp_path / "source"
     folder.mkdir()

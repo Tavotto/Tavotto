@@ -6,7 +6,12 @@ tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill,
     if (property %in% c("colour", "fill")) {
       old <- data[[property]][hit]
       opacity <- grDevices::col2rgb(old, alpha = TRUE)[4L, ] / 255
-      data[[property]][hit] <- scales::alpha(value, opacity)
+      # Preserve the requested RGB spelling for opaque colours. alpha() can
+      # append FF to a scalar even when it omits that suffix on a vector.
+      ink <- rep(value, length(opacity))
+      faded <- opacity < 1
+      if (any(faded)) ink[faded] <- scales::alpha(value, opacity[faded])
+      data[[property]][hit] <- ink
     } else if (property == "size") {
       pen <- data$stroke[hit] * ggplot2::.stroke / 2
       data$size[hit] <- (value / 0.75 - pen) / ggplot2::.pt

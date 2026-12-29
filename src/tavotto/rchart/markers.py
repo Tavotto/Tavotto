@@ -9,7 +9,8 @@ from . import _need, svg
 _OPEN = {"s": 0, "o": 1, "^": 2, "+": 3, "x": 4, "D": 5, "v": 6}
 _SOLID = {"s": 15, "o": 16, "^": 17, "D": 18}
 _FILLED = {"o": 21, "s": 22, "D": 23, "^": 24, "v": 25}
-_TRIANGLE = 1.55512030155621
+# The equilateral symbol and a circle of the nominal diameter have equal area.
+_TRIANGLE = math.sqrt(4 * math.pi / (3 * math.sqrt(3)))
 
 
 def choices(code):
