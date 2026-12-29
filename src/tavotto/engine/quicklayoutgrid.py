@@ -188,22 +188,37 @@ class PlotFacts:
 
 
 def _tiles(a: quicklayoutfig.Analysis) -> dict:
-    """整块的组图按几行几列占格，以及最小那个主子图绘图区占整张图宽、高的比例。单个子图不带。"""
-    if len(a.mains) < 2:
+    """整块的图：`inner` = 最小那个主子图绘图区占整张图宽、高的比例；多子图另报按几行几列占格。"""
+    if not a.mains:
         return {}
-    rows = quicklayoutfig.layout_of(a.mains)
     width, height = a.size
-    return {
-        "tiles": [min(8, len(rows)), min(8, max(len(row) for row in rows))],
+    out = {
         "inner": [
             round(min(1.0, min(m.plot[2] - m.plot[0] for m in a.mains) / width), 4),
             round(min(1.0, min(m.plot[3] - m.plot[1] for m in a.mains) / height), 4),
-        ],
+        ]
     }
+    if len(a.mains) > 1:
+        rows = quicklayoutfig.layout_of(a.mains)
+        out["tiles"] = [min(8, len(rows)), min(8, max(len(row) for row in rows))]
+    return out
 
 
-def measure(manifest: dict, user_aspects: set[str] | frozenset = frozenset()) -> list[PlotFacts]:
-    """一张图的绘图区事实（mm）。`user_aspects` = 用户自己写过比例覆盖（非 auto）的轴 gid。"""
+def split_reason(manifest: dict) -> str:
+    """这张图为什么得整块走（空串 = 能拆开）。"""
+    try:
+        a = quicklayoutfig.analyze(manifest)
+    except ValueError:
+        return "no_axes"
+    by_gid = {e["gid"]: e for e in manifest.get("elements") or [] if e.get("gid")}
+    return _split_reason(manifest, a, by_gid)
+
+
+def measure(
+    manifest: dict, user_aspects: set[str] | frozenset = frozenset(), *, whole: bool = False
+) -> list[PlotFacts]:
+    """一张图的绘图区事实（mm）。`user_aspects` = 用户自己写过比例覆盖（非 auto）的轴 gid；
+    `whole` = 原图已经判过要整块走。"""
     size = tuple(float(v) for v in manifest["size_mm"])
     try:
         a = quicklayoutfig.analyze(manifest)
@@ -211,7 +226,7 @@ def measure(manifest: dict, user_aspects: set[str] | frozenset = frozenset()) ->
         a = None
     elements = [e for e in manifest.get("elements") or [] if isinstance(e, dict) and e.get("gid")]
     by_gid = {e["gid"]: e for e in elements}
-    if a is None or _split_reason(manifest, a, by_gid):
+    if a is None or whole or _split_reason(manifest, a, by_gid):
         ratio = round(size[0] / size[1], 5)
         return [
             PlotFacts(
@@ -571,6 +586,8 @@ def list_candidates(
     prepared = []
     for p in ordered:
         state = states[p.key]
+        # 拆不拆按脚本原图判：规范修正会把断轴藏掉的边框画回来
+        reason = split_reason(state["original"])
         if fix_spec:
             before = {(x.get("gid"), x.get("prop")): x.get("value") for x in p.patches}
             quicklayout._spec_with_fonts(  # noqa: SLF001
@@ -581,6 +598,16 @@ def list_candidates(
                 if k not in before or before[k] != x.get("value"):
                     category = quicklayout.SPEC_CATEGORY.get(str(x.get("prop")))
                     job.spec_changes.add(category or "other")
+            if reason == "broken_axes":
+                kept = [
+                    x
+                    for x in p.patches
+                    if not str(x.get("prop")).startswith("spine_")
+                    or (x.get("gid"), x.get("prop")) in before
+                ]
+                if len(kept) != len(p.patches):  # 补回边框会抹掉断口
+                    p.patches = kept
+                    quicklayout._render(p, kept)  # noqa: SLF001
         prepared.append(
             Prepared(
                 key=p.key,
@@ -592,7 +619,7 @@ def list_candidates(
                 svg=p.svg_path,
                 had=state["had"],
                 original=state["original"],
-                plots=measure(p.manifest, state["users"]),
+                plots=measure(p.manifest, state["users"], whole=bool(reason)),
                 numbered=quicklayout._has_own_labels(p.manifest, job.titles.get(p.key)),  # noqa: SLF001
                 specfix_ok=p.specfix_ok,
             )
@@ -626,6 +653,11 @@ def list_candidates(
                     {
                         "ref": f"a{j + 1}",
                         **plot.entry,
+                        **(
+                            {"natural": [round(float(v), 2) for v in pre.original["size_mm"]]}
+                            if plot.entry["block"]
+                            else {}
+                        ),
                         **(
                             {
                                 "attached": [
@@ -991,36 +1023,68 @@ def preview(
         if chosen is None:
             raise QuickLayoutError("expired", "no such candidate")
         payload, candidate = job.payload, chosen
-        for attempt in range(MAX_REASK + 1):
-            panels = {}
-            for pre, sent in zip(job.prepared, job.payload["panels"], strict=True):
-                render = _no_render if pre.raster else renders[pre.key]
-                p = Panel(pre.key, pre.rel_id, list(pre.base), list(pre.box), render)
-                if not pre.raster:
-                    _cached_render(job, p)
-                p.patches, p.manifest, p.svg_path = list(pre.start), pre.manifest, pre.svg
-                p.size_mm = [float(v) for v in pre.manifest["size_mm"]]
-                p.specfix_ok = pre.specfix_ok
-                panels[sent["ref"]] = p
-            labels, added, contents = _apply(candidate, job, payload, panels)
-            for pre, sent in zip(job.prepared, payload["panels"], strict=True):
-                if pre.raster:
-                    continue
-                p = panels[sent["ref"]]
-                quicklayout._render(p, p.patches)  # noqa: SLF001
-                quicklayout._fix_legends(p, grow=True)  # noqa: SLF001
-                if not pre.plots[0].gid:
-                    _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
-            if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
-                break
-            got = _ask(solver, more)
-            same = next(
-                (c for c in got["candidates"] if c.get("name_code") == chosen["name_code"]), None
+        blocks = {
+            pre.key: sent["ref"]
+            for pre, sent in zip(job.prepared, job.payload["panels"], strict=True)
+            if not pre.plots[0].gid and not pre.raster
+        }
+        crowded: dict[str, int] = {}
+        while True:
+            panels, labels, added, contents, payload, candidate = _draw(
+                job, payload, candidate, renders, solver, pick=None if crowded else chosen
             )
-            if same is None:
-                break
-            payload, candidate = more, _summary(same, job)
-        return _finish(job, chosen, candidate, payload, panels, labels, added, label_pt)
+            try:
+                return _finish(job, chosen, candidate, payload, panels, labels, added, label_pt)
+            except QuickLayoutError as exc:
+                # 整块图缩小后撞字：只让它多占地方（跨两列，再不行按原大小独占一行），不拖垮整批
+                more = [k for k in exc.refs if k in blocks and crowded.get(blocks[k], 0) < 2]
+                if not more:
+                    raise
+                for key in more:
+                    crowded[blocks[key]] = crowded.get(blocks[key], 0) + 1
+                payload = deepcopy(payload)
+                payload["options"]["columns"] = chosen["columns"]
+                for sent in payload["panels"]:
+                    if sent["ref"] in crowded:
+                        sent["plots"][0]["crowded"] = crowded[sent["ref"]]
+                got = _ask(solver, payload)
+                if not got["candidates"]:
+                    raise exc
+                candidate = _summary(got["candidates"][0], job)
+
+
+def _draw(job, payload, candidate, renders, solver, *, pick):
+    """把一版几何落到各图并真渲染；实测边距比报出去的大就重问（至多 `MAX_REASK` 次）。"""
+    for attempt in range(MAX_REASK + 1):
+        panels = {}
+        for pre, sent in zip(job.prepared, job.payload["panels"], strict=True):
+            render = _no_render if pre.raster else renders[pre.key]
+            p = Panel(pre.key, pre.rel_id, list(pre.base), list(pre.box), render)
+            if not pre.raster:
+                _cached_render(job, p)
+            p.patches, p.manifest, p.svg_path = list(pre.start), pre.manifest, pre.svg
+            p.size_mm = [float(v) for v in pre.manifest["size_mm"]]
+            p.specfix_ok = pre.specfix_ok
+            panels[sent["ref"]] = p
+        labels, added, contents = _apply(candidate, job, payload, panels)
+        for pre, sent in zip(job.prepared, payload["panels"], strict=True):
+            if pre.raster:
+                continue
+            p = panels[sent["ref"]]
+            quicklayout._render(p, p.patches)  # noqa: SLF001
+            quicklayout._fix_legends(p, grow=True)  # noqa: SLF001
+            if not pre.plots[0].gid:
+                _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
+        if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
+            break
+        got = _ask(solver, more)
+        found = got["candidates"]
+        if pick is not None:  # 同一种版式；撞字重问时取组件给的第一个
+            found = [c for c in found if c.get("name_code") == pick["name_code"]]
+        if not found:
+            break
+        payload, candidate = more, _summary(found[0], job)
+    return panels, labels, added, contents, payload, candidate
 
 
 def _finish(job, chosen, candidate, payload, panels, labels, added, label_pt) -> dict:
@@ -1070,7 +1134,9 @@ def _finish(job, chosen, candidate, payload, panels, labels, added, label_pt) ->
         if any(b["metric"] == "legend_overlap" for b in bad):
             raise QuickLayoutError("not_converged", "legend_overlap", refs, why="legend_overlap")
         if canvas == "keep":
-            raise QuickLayoutError("page_too_small", ",".join(sorted({b["metric"] for b in bad})))
+            raise QuickLayoutError(
+                "page_too_small", ",".join(sorted({b["metric"] for b in bad})), refs
+            )
         raise QuickLayoutError("not_converged", ",".join(sorted({b["metric"] for b in bad})), refs)
     originals = {pre.key: pre.original for pre in job.prepared}
     notes = [{"code": "spec_not_fixed", "ref": p.key} for p in ordered if p.specfix_ok is False]

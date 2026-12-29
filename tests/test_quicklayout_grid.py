@@ -716,3 +716,45 @@ def test_reordered_figures_get_their_title_letters_rewritten(spawn, monkeypatch)
 
     _numbered, result = _lettered(spawn, monkeypatch, solver)
     assert _titles(result) == {"c": ["(a) run"], "a": ["(b) run"], "b": ["(c) run"]}
+
+
+# ---------------------------------------------------------------------------
+# 整块图撞字：只让那一张多占地方，不丢整批
+# ---------------------------------------------------------------------------
+def test_a_crowded_block_is_reasked_alone_and_the_batch_survives(spawn, monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    renders = {"a": spawn(_script(BROKEN), "broken"), "b": spawn(SCRIPT, "line")}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+    asked = []
+
+    def solver(payload):
+        asked.append(payload)
+        return _side_by_side(payload)
+
+    real = grid.verify
+
+    def verify(ordered, *args):
+        level = asked[-1]["panels"][0]["plots"][0].get("crowded", 0)
+        clash = [] if level >= 2 else [{"metric": "clash", "ref": "a"}]
+        return real(ordered, *args) + clash
+
+    monkeypatch.setattr(grid, "verify", verify)
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=solver,
+        )  # fmt: skip
+        assert asked[0]["panels"][0]["plots"][0]["natural"][0] > 0
+        got = grid.preview(job, "g1", renders, label_pt=8, solver=solver)
+        # 断口不许被规范修正画回来
+        broken = got["result"]["panels"][0]["patches"]
+        assert not [x for x in broken if x["prop"].startswith("spine_")]
+        last = asked[-1]
+        assert last["options"]["columns"] == 2
+        assert [p["plots"][0].get("crowded") for p in last["panels"]] == [2, None]
+    finally:
+        grid.close_job(job.id, "p")
