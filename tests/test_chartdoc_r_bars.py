@@ -50,6 +50,23 @@ stopifnot(identical(b$colour, c("#257884","#B33466","#B33466")))""",
     )
 
 
+def test_hollow_bars_keep_their_outlines_and_empty_fills(tmp_path):
+    source = _plot(
+        tmp_path,
+        'x=c("D","A"),y=c(-3,6)',
+        'aes(x,y)) + geom_col(fill="transparent",colour="#283950")',
+    )
+    _round_trip(
+        source,
+        [
+            dict(object=_GROUP, prop="edgecolor", value="#B33466"),
+            dict(object=_GROUP + ".bar_0", prop="edgecolor", value="#257884"),
+        ],
+        """b <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(b$colour, c("#B33466","#257884")), all(b$fill == "transparent"))""",
+    )
+
+
 def _read_only(folder, name):
     output = folder / "data.json"
     result = chartdoc.set_data(folder / "a.json", name, 0, 19, output)
