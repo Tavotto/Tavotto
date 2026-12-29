@@ -3,11 +3,21 @@
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 from copy import deepcopy
+from pathlib import Path
 
 import pytest
 
-from tavotto.engine import quicklayout as ql, quicklayoutfig as qf
+from tavotto.engine import pool, quicklayout as ql, quicklayoutfig as qf
+
+SRC = Path(__file__).resolve().parent.parent / "src"
+
+try:
+    WORKER_PY = pool.find_worker_python()
+except Exception:  # noqa: BLE001 — 没有带 matplotlib 的解释器：真渲染用例跳过
+    WORKER_PY = None
 
 
 def _paper(texts, *, kind="title_left", in_data=False):
@@ -20,13 +30,15 @@ def _paper(texts, *, kind="title_left", in_data=False):
         if text is None:
             continue
         ty = y + 0.04 if in_data else y - 0.065
+        wide = 0.11 if len(text) > 3 else 0.02
+        tx = x + {"title": (0.33 - wide) / 2, "title_right": 0.33 - wide}.get(kind, 0.0)
         els.append(
             {
                 "gid": f"{axis}.{kind}",
                 "role": "text" if kind == "texts_0" else "title",
                 "drag_prop": "pos_frac",
-                "bbox": [x, ty, 0.11 if len(text) > 3 else 0.02, 0.032],
-                "anchor": [x, ty + 0.02],
+                "bbox": [tx, ty, wide, 0.032],
+                "anchor": [tx, ty + 0.02],
                 "editable": [{"prop": "text", "value": text}],
                 **({"offset_pt": [0.0, 0.0]} if in_data else {}),
             }
@@ -78,7 +90,15 @@ def test_whole_page_skips_taken_letters_and_replaces_only_one_character(kind, le
     ("kind", "texts"),
     [
         ("title", ["A", "B"]),
-        ("title_right", ["(a)", "(b)"]),
+        ("title", ["a", "b"]),
+        ("title", ["a.", "b."]),
+        ("title", ["(a) Signal", None]),
+        ("title", ["(a) Signal", "(c) Response"]),
+        ("title", ["(a) Signal", "(b)"]),
+        ("title", ["(a)Signal", "(b)Response"]),
+        ("title", ["(x) Trial", "(y) Trial"]),
+        ("title", ["(n=5)", "(n=6)"]),
+        ("title_right", ["A", "B"]),
         ("title_left", ["a", "c"]),
         ("title_left", ["a", "a"]),
         ("title_left", ["(a) Replicate", "b"]),
@@ -97,6 +117,161 @@ def test_ambiguous_titles_are_not_rewritten(kind, texts):
     p = _panel("A", m)
     ql._number_page([p], [], None, {0})
     assert p.patches == []
+
+
+@pytest.mark.parametrize("kind", ["title", "title_right"])
+@pytest.mark.parametrize(
+    ("texts", "expected"),
+    [
+        (["(a) Signal", "(b) Response"], ["(c) Signal", "(d) Response"]),
+        (["a) Signal", "b) Response"], ["c) Signal", "d) Response"]),
+        (["(a) 信号", "(b) 响应"], ["(c) 信号", "(d) 响应"]),
+        (["(A)", "(B)"], ["(C)", "(D)"]),
+        (["(a)", "(b)"], ["(c)", "(d)"]),
+    ],
+)
+def test_centred_and_right_titles_number_across_figures(kind, texts, expected):
+    m = _paper(texts, kind=kind)
+    assert qf.analyze(m).label_mode == "attached"
+    a, b = _panel("A", m), _panel("B", deepcopy(m), at=105)
+    grid = {"cells": {"A": [0, 0], "B": [1, 0]}}
+    assert ql._number_page([a, b], [], grid) == {"A": 0, "B": 2}
+    assert a.patches == []
+    assert [(p["gid"], p["prop"], p["value"]) for p in b.patches] == [
+        (f"axes_{i}.{kind}", "text", value) for i, value in enumerate(expected)
+    ]
+
+
+def test_three_figures_mix_left_centred_and_right_titles():
+    texts = ["(a) First", "(b) Second"]
+    panels = [
+        _panel(key, _paper(texts, kind=kind), at=105 * i)
+        for i, (key, kind) in enumerate([("A", "title_left"), ("B", "title"), ("C", "title_right")])
+    ]
+    grid = {"cells": {"A": [0, 0], "B": [1, 0], "C": [2, 0]}}
+    assert ql._number_page(panels, [], grid) == {"A": 0, "B": 2, "C": 4}
+    assert [p["value"][:3] for x in panels for p in x.patches] == ["(c)", "(d)", "(e)", "(f)"]
+
+
+def test_half_bracket_left_titles_are_numbered_but_plain_text_is_not():
+    texts = ["a) First", "b) Second"]
+    assert ql.own_letters(_paper(texts)) == [0, 1]
+    assert not ql.own_letters(_paper(texts, kind="texts_0"))
+
+
+def _title(m, axis, kind, text):
+    """给夹具图再添一个标题；位置照同一种对齐的那一个。"""
+    ref = _paper([text, text], kind=kind)
+    el = next(e for e in ref["elements"] if e["gid"] == f"axes_{axis}.{kind}")
+    m["elements"].append(el)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        [(0, "title_left", "(a) Also"), (1, "title_left", "(b) Also")],
+        [(0, "title_left", "(a) Only")],
+        [(0, "title_left", "c")],
+        [(1, "title_right", "(c)")],
+    ],
+)
+def test_a_second_lettered_title_keeps_centred_titles_as_before(extra):
+    m = _paper(["(b) Signal", "(c) Response"], kind="title")
+    assert ql.own_letters(m) == [1, 2]
+    before = len(m["elements"])
+    for axis, kind, text in extra:
+        _title(m, axis, kind, text)
+    assert len(m["elements"]) == before + len(extra)
+    got = qf.analyze(m).attached
+    # 左标题自己成套时照旧认左标题，其余情形一个都不认
+    assert [lab.gid.rpartition(".")[2] for lab in got] == (
+        ["title_left"] * 2 if len(extra) == 2 else []
+    )
+
+
+def test_unlettered_side_titles_do_not_hide_centred_letters():
+    m = _paper(["(a) Signal", "(b) Response"], kind="title")
+    _title(m, 0, "title_left", "A")
+    _title(m, 1, "title_right", "n = 12")
+    assert ql.own_letters(m) == [0, 1]
+
+
+@pytest.mark.parametrize(
+    "defect", ["mixed_align", "moved", "moved_right", "stray_left", "wrong_owner", "one_axes"]
+)
+def test_centred_letters_need_one_aligned_title_on_every_axes(defect):
+    m = _paper(["(a) Signal", "(b) Response"], kind="title")
+    second = m["elements"][-1]
+    if defect == "mixed_align":
+        m["elements"].pop()
+        _title(m, 1, "title_right", "(b) Response")
+    elif defect == "moved":
+        second["bbox"][0] -= 0.09
+    elif defect == "moved_right":
+        m = _paper(["(a) Signal", "(b) Response"], kind="title_right")
+        m["elements"][-1]["bbox"][0] -= 0.09
+    elif defect == "stray_left":
+        _title(m, 0, "title_left", "(a) Far")
+        m["elements"][-1]["bbox"][0] += 0.2  # 离开左上角，但仍是这张图里的另一套字母
+    elif defect == "wrong_owner":
+        second["gid"] = "axes_2.title"
+    else:
+        m["elements"] = m["elements"][:3]
+    assert qf.analyze(m).label_mode == "canvas"
+    assert not ql.own_letters(m)
+
+
+RENDER = r"""
+import json, sys
+sys.path.insert(0, sys.argv[1]); sys.path.insert(0, sys.argv[2])
+import logging; logging.getLogger("matplotlib.font_manager").setLevel(logging.ERROR)
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+import manifest, overrides
+
+out = []
+for loc, layout in [("center", "constrained"), ("right", "constrained"), ("center", None)]:
+    fig, axes = plt.subplots(1, 2, figsize=(4.7, 2.2), layout=layout)
+    for ax, text in zip(axes, ["(a) Signal intensity over time", "(b) 响应"]):
+        ax.plot([1, 2, 3])
+        ax.set_title(text, loc=loc)
+    state = overrides.FigState(fig)
+    manifest.instrument(state)
+    before = manifest.build_manifest(state, "S")
+    edits = [
+        {"gid": f"axes_{i}.title" + ("" if loc == "center" else "_right"), "prop": "text",
+         "value": f"({c}) New"}
+        for i, c in enumerate("cd")
+    ]
+    warnings = overrides.apply(state, edits)
+    out.append({
+        "loc": loc, "before": before, "after": manifest.build_manifest(state, "S"),
+        "warnings": [str(w) for w in warnings or []],
+        "titles": [[ax.get_title(loc=x) for x in ("left", "center", "right")] for ax in axes],
+    })
+print(json.dumps(out, default=float))
+"""
+
+
+@pytest.mark.skipif(WORKER_PY is None, reason="no worker python with matplotlib")
+def test_real_set_title_is_recognised_and_stays_in_its_alignment():
+    proc = subprocess.run(
+        [str(WORKER_PY), "-c", RENDER, str(SRC), str(SRC / "tavotto" / "engine")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        timeout=120,
+    )
+    assert proc.returncode == 0, proc.stderr
+    for case in json.loads(proc.stdout.splitlines()[-1]):
+        assert not case["warnings"], case["warnings"]
+        assert ql.own_letters(case["before"]) == [0, 1], case["loc"]
+        assert ql.own_letters(case["after"]) == [2, 3], case["loc"]
+        slot = 1 if case["loc"] == "center" else 2
+        assert [t[slot] for t in case["titles"]] == ["(c) New", "(d) New"]
+        assert all(sum(map(bool, t)) == 1 for t in case["titles"])
 
 
 @pytest.mark.parametrize("style", ["{}", "({})", "({})  Area", r"$\mathbf{{{}}}$"])

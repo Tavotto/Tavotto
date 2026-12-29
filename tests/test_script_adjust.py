@@ -1956,6 +1956,45 @@ if __name__ == "__main__":
 
 
 @real_worker
+def test_page_numbering_writes_back_centred_titles_as_centred(tmp_path, monkeypatch):
+    """居中与靠右标题里的序号写回脚本后，仍在原来的对齐位置。"""
+    script = """\
+import matplotlib.pyplot as plt
+
+def main():
+    fig, (a, b) = plt.subplots(1, 2, figsize=(6, 2))
+    a.set_title("(a) Signal")
+    b.set_title("(b) Phase", loc="right")
+    fig.savefig("Fig1.pdf")
+    with open("titles.txt", "w", encoding="utf-8") as out:
+        for ax in (a, b):
+            out.write("|".join(ax.get_title(loc=x) for x in ("left", "center", "right")) + "\\n")
+
+if __name__ == "__main__":
+    main()
+"""
+    patches = [
+        {"gid": "axes_0.title", "prop": "text", "value": "(c) Signal"},
+        {"gid": "axes_1.title_right", "prop": "text", "value": "(d) Phase"},
+    ]
+    m, figs = _open_project(tmp_path, monkeypatch, script)
+    try:
+        body = _export(m.app.test_client(), patches, formats=[])
+        assert body["status"] == "done", body
+        out = _script_output(body)
+        assert out["script_report"]["written"] == len(patches), out
+        edited = Path(body["export_dir"]) / "Fig1_edited.py"
+        (figs / "edited_titles.py").write_bytes(edited.read_bytes())
+        subprocess.run([WORKER_PY, "edited_titles.py"], cwd=figs, check=True)
+        assert (figs / "titles.txt").read_text(encoding="utf-8").splitlines() == [
+            "|(c) Signal|",
+            "||(d) Phase",
+        ]
+    finally:
+        _close_project(m, figs)
+
+
+@real_worker
 def test_panel_annotations_written_before_first_draw(tmp_path, monkeypatch):
     """脚本直接用轴/画布变换标号，第一次保存前注释还没有上次 draw 留下的坐标系。"""
     script = """\
