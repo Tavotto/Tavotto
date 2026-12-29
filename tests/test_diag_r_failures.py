@@ -136,9 +136,9 @@ def test_a_very_long_message_is_cut_after_it_is_cleaned():
 def test_cleaning_stays_fast_on_hostile_text(raw):
     import time
 
-    start = time.perf_counter()
+    start = time.process_time()  # CPU 时间：机器停顿不算数，只抓正则回溯
     diagrrun.strip_paths(raw[:2100])  # R 侧只传 2000 字
-    assert time.perf_counter() - start < 1
+    assert time.process_time() - start < 1
 
 
 def _session(root, **fields):

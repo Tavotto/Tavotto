@@ -8981,6 +8981,8 @@ def test_failed_r_session_leaves_its_reason_for_the_feedback_bundle(tmp_path):
         [rscript, "--vanilla", "-e", 'cat(R.version$major, R.version$minor, sep = ".")'],
         capture_output=True,
         text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=60,
         check=True,
     ).stdout.strip()
