@@ -46,6 +46,12 @@ fn probe(path: &std::path::Path) -> std::io::Result<()> {
         .map(drop)
 }
 
+/// 此刻有安装程序正在往 `dir` 里写（不等）
+#[cfg(windows)]
+pub(super) fn active(dir: &std::path::Path) -> bool {
+    probe(&dir.join(MARKER)).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound)
+}
+
 #[cfg(windows)]
 pub(super) fn wait(dir: &std::path::Path, mut progress: impl FnMut(bool)) -> std::io::Result<()> {
     let path = dir.join(MARKER);

@@ -14,7 +14,11 @@ import json
 
 import pytest
 
-from support import rc_hatch_figure as rc, rc_hatch_text_legend_figure as rctl
+from support import (
+    legend_script_box_figure as legbox,
+    rc_hatch_figure as rc,
+    rc_hatch_text_legend_figure as rctl,
+)
 from tavotto.engine import pool, project_watch
 
 try:
@@ -115,4 +119,20 @@ def test_text_legend_alpha_edit_then_undo_then_write_back_is_not_a_replay_diverg
     assert r.status_code == 200, (
         f"{name}：撤销 alpha 之后写回被拦：{body.get('code')} {body.get('diffs')}"
     )
+    assert (body.get("verification") or {}).get("pixels") == "ok", body
+
+
+@pytest.mark.parametrize("project", [legbox], indirect=True)
+def test_legend_relayout_then_undo_then_write_back_is_not_a_replay_divergence(project):
+    """脚本建完图例又改过间距属性：重排一次再撤销，留着别的修改写回——修复前 409，修复后 200。"""
+    m, client, figs = project
+    keep = [{"gid": "axes_0.legend.texts_0", "prop": "weight", "value": "bold"}]
+    relayout = {"gid": "axes_0.legend", "prop": "fontsize", "value": 6}
+    _render(client, [], legbox.STEM)
+    _render(client, [*keep, relayout], legbox.STEM)
+    _render(client, keep, legbox.STEM)
+
+    r = client.post("/api/engine/update_source", json={"id": f"{legbox.STEM}.pdf", "patches": keep})
+    body = r.get_json()
+    assert r.status_code == 200, f"撤销图例字号之后写回被拦：{body.get('code')} {body.get('diffs')}"
     assert (body.get("verification") or {}).get("pixels") == "ok", body

@@ -27,7 +27,7 @@ pub const SELF: Identity<'static> = Identity {
 };
 
 /// 发版链给 Windows 更新包起名时用的开头：应用名里的空格换成 `-`。
-fn file_stem(display_name: &str) -> String {
+pub fn file_stem(display_name: &str) -> String {
     display_name.replace(' ', "-")
 }
 
@@ -39,20 +39,25 @@ const PLIST_MAX: u64 = 1024 * 1024;
 /// 从签名覆盖的内容里读包的版本；读不出、或不是 `me` 这个应用的包 = `None`，调用方必须按「版本对不上」处理，不能放行。
 /// **只能在验签通过之后调用**：`signature` 与 `bytes` 的可信度全来自那次验签。
 pub fn packaged_version(signature: &str, bytes: &[u8], me: &Identity) -> Option<String> {
-    let raw = base64::engine::general_purpose::STANDARD
-        .decode(signature)
-        .ok()?;
-    // 与插件验签用同一个解析器：不会出现「验的是这一行、读的是那一行」
-    let sig = minisign_verify::Signature::decode(std::str::from_utf8(&raw).ok()?).ok()?;
-    let name = sig
-        .trusted_comment()
-        .split('\t')
-        .find_map(|field| field.strip_prefix("file:"))?;
+    let name = signed_file_name(signature)?;
     if name.ends_with(MAC_SUFFIX) {
         return bundle_version(bytes, me.bundle_id);
     }
     let (stem, version) = name.strip_suffix(WINDOWS_SUFFIX)?.rsplit_once('_')?;
     (stem == file_stem(me.display_name)).then(|| version.to_string())
+}
+
+/// 签名时的文件名（minisign trusted comment，全局签名覆盖它）。同样**只能在验签通过之后**拿来当依据。
+pub fn signed_file_name(signature: &str) -> Option<String> {
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(signature)
+        .ok()?;
+    // 与插件验签用同一个解析器：不会出现「验的是这一行、读的是那一行」
+    let sig = minisign_verify::Signature::decode(std::str::from_utf8(&raw).ok()?).ok()?;
+    sig.trusted_comment()
+        .split('\t')
+        .find_map(|field| field.strip_prefix("file:"))
+        .map(str::to_string)
 }
 
 fn bundle_version(bytes: &[u8], bundle_id: &str) -> Option<String> {

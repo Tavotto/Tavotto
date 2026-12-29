@@ -2385,6 +2385,22 @@
       ]
     },
     {
+      "id": "data.analyte-panels",
+      "status": "active",
+      "platform": "both",
+      "summary": {
+        "zh-CN": "每种被测物单独成图，比较各组的原始读数。可切换到共用纵轴的箱线图，或查看采样位置和读数的关系。",
+        "en-US": "Compare sample groups in one panel per analyte. Switch to box plots with a common scale or inspect measurements by sampling position."
+      },
+      "entry": "数据页 › 样本与被测物长表 › 原始点、箱线或位置散点",
+      "e2e": [
+        {
+          "spec": "data-analyte-panels.spec.ts",
+          "title": "按被测物分面比较样本组，切换画法时显示实际刻度和位置列的用途"
+        }
+      ]
+    },
+    {
       "id": "assistant.figure-from-data",
       "status": "active",
       "platform": "both",

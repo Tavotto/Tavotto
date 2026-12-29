@@ -13,7 +13,7 @@ import re
 import time
 import xml.etree.ElementTree as ET
 
-from . import chartmodel, originwrite
+from . import chartmodel
 
 # One probe replays the page, so both bounds keep a bad page from stalling a save.
 PROBE_LIMIT = 40
@@ -340,11 +340,12 @@ def _outline(geometry):
     return geometry
 
 
-def _objects(manifest: dict) -> dict:
+def _objects(manifest: dict, compared) -> dict:
+    """``compared(gid, values)`` is the source's rule for which values count as equal."""
     return {
         element["gid"]: (
             _outline(element.get("geometry")),
-            originwrite.compared_values(
+            compared(
                 element["gid"], {f["prop"]: f["value"] for f in element["editable"] if "value" in f}
             ),
         )
@@ -358,9 +359,9 @@ def vanished(wanted: dict, actual: dict, items) -> set:
     return {item[1] for item in items if item[0] == "style" and item[2] != "visible"} & lost
 
 
-def object_differences(wanted: dict, actual: dict) -> list[dict]:
+def object_differences(wanted: dict, actual: dict, compared) -> list[dict]:
     """Every editable value or outline of the preview that the copy does not reproduce."""
-    shown, saved = _objects(wanted), _objects(actual)
+    shown, saved = _objects(wanted, compared), _objects(actual, compared)
     found = []
 
     def add(gid, prop, want, got):
@@ -384,11 +385,11 @@ def object_differences(wanted: dict, actual: dict) -> list[dict]:
     return found
 
 
-def _facts(reading) -> dict:
+def _facts(reading, compared) -> dict:
     """Everything one ``(manifest, dataset, captions)`` reading holds, value by value."""
     manifest, dataset, captions = reading
     facts = {}
-    for gid, (shape, values) in _objects(manifest).items():
+    for gid, (shape, values) in _objects(manifest, compared).items():
         facts["object", gid] = True
         facts["shape", gid] = shape
         facts.update({("value", gid, prop): value for prop, value in values.items()})
@@ -399,13 +400,14 @@ def _facts(reading) -> dict:
     return facts
 
 
-def written_wrongly(saved, allowed) -> list[tuple]:
+def written_wrongly(saved, allowed, compared) -> list[tuple]:
     """What a reopened copy holds that none of the ``allowed`` readings does.
 
     The allowed readings are the previews and the untouched original: a copy may
     miss a change, never turn anything into a third value.
     """
-    saved, allowed = _facts(saved), [_facts(reading) for reading in allowed]
+    saved = _facts(saved, compared)
+    allowed = [_facts(reading, compared) for reading in allowed]
     absent = object()
     wrong = []
     for key in dict.fromkeys((*saved, *(key for facts in allowed for key in facts))):

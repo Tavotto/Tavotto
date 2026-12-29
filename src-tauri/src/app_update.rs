@@ -369,6 +369,19 @@ fn platform_key(update: &Update) -> String {
     }
 }
 
+fn delta_identity(update: &Update) -> crate::update_delta::Identity {
+    crate::update_delta::Identity {
+        from: update.current_version.clone(),
+        to: update.version.clone(),
+        platform: platform_key(update),
+    }
+}
+
+/// 整包句柄 → 差异包句柄；这个来源的清单没有「本机版本 → 新版」这一份 = `None`
+fn as_delta(update: &Update) -> Option<Update> {
+    crate::update_delta::retarget(update, &delta_identity(update))
+}
+
 /// 冷却：镜像在本进程里出过问题后，`MIRROR_COOLDOWN` 内顺序里把镜像排到后面，且同一次更新不再回头试镜像。
 #[derive(Default)]
 pub struct Cooldown(std::sync::Mutex<Option<Instant>>);
@@ -665,6 +678,8 @@ pub enum Pace {
 pub struct Plan {
     pub seq: Vec<Source>,
     pub pace: Pace,
+    /// 下差异包而不是整包（ADR 0258）；清单里没有对应项的来源直接跳过
+    pub delta: bool,
 }
 
 impl Plan {
@@ -680,6 +695,7 @@ impl Plan {
         Self {
             seq,
             pace: Pace::Probe,
+            delta: false,
         }
     }
 }
@@ -716,6 +732,7 @@ pub fn plan_for(
         Purpose::Manual => Plan {
             seq: vec![Source::Github, Source::Mirror],
             pace: Pace::Trial,
+            delta: false,
         },
         Purpose::Background => Plan {
             seq: if mirror_first {
@@ -724,6 +741,7 @@ pub fn plan_for(
                 vec![Source::Github, Source::Edge, Source::Mirror]
             },
             pace: Pace::Steady,
+            delta: false,
         },
     }
 }
@@ -854,6 +872,7 @@ async fn challenge<F>(
     limits: &Limits,
     source: Source,
     version: &str,
+    delta: bool,
     relay: &Relay<'_>,
 ) -> Challenge
 where
@@ -864,11 +883,17 @@ where
         Ok(_) => return Challenge::Refused(Kind::VersionMismatch),
         Err(kind) => return Challenge::Refused(kind),
     };
+    if delta {
+        match as_delta(&update) {
+            Some(u) => update = u,
+            None => return Challenge::Refused(Kind::BadManifest),
+        }
+    }
     update.timeout = None;
     let r = update
         .download(|n, t| relay.chunk(1, n, t), || relay.finished(1))
         .await;
-    let r = accept(source, &update, r);
+    let r = accept(source, &update, delta, r);
     Challenge::Done(Box::new(update), r)
 }
 
@@ -878,12 +903,23 @@ where
 fn accept(
     source: Source,
     update: &Update,
+    delta: bool,
     downloaded: Result<Vec<u8>, UpdaterError>,
 ) -> Result<Vec<u8>, Kind> {
     let bytes = downloaded.map_err(|e| {
         eprintln!("[updater] {source:?} 下载失败: {e}");
         classify(&e)
     })?;
+    if delta {
+        // 差异包：签名里的文件名必须正好是「本应用、本机版本 → 这一版、本平台」
+        let want = delta_identity(update).file_name();
+        let signed = crate::update_package::signed_file_name(&update.signature);
+        if signed.as_deref() != Some(want.as_str()) {
+            eprintln!("[updater] {source:?} 的差异包是 {signed:?}，要的是 {want}：不用");
+            return Err(Kind::VersionMismatch);
+        }
+        return Ok(bytes);
+    }
     let packaged = crate::update_package::packaged_version(
         &update.signature,
         &bytes,
@@ -924,7 +960,7 @@ async fn download_watched<F>(
     source: Source,
     update: Update,
     challenger: Option<Source>,
-    pace: Pace,
+    plan: &Plan,
     emit: Emit<'_>,
     cool: &Cooldown,
 ) -> Watched
@@ -933,6 +969,7 @@ where
 {
     use std::collections::VecDeque;
 
+    let (pace, delta) = (plan.pace, plan.delta);
     let rule = limits.slow;
     let relay = Relay::new(emit);
     let version = update.version.clone();
@@ -950,8 +987,11 @@ where
     let mut a_fut = Some(Box::pin(
         update.download(|n, t| relay.chunk(0, n, t), || relay.finished(0)),
     ));
-    let start_b =
-        |next: Source| Box::pin(challenge(make, endpoints, limits, next, &version, &relay));
+    let start_b = |next: Source| {
+        Box::pin(challenge(
+            make, endpoints, limits, next, &version, delta, &relay,
+        ))
+    };
     // 只为让编译器知道试探那一路 future 的类型：async fn 的类型写不出名字
     fn none_of<T>(_: impl FnOnce() -> T) -> Option<T> {
         None
@@ -972,7 +1012,7 @@ where
         tokio::select! {
             r = async { a_fut.as_mut().unwrap().as_mut().await }, if a_fut.is_some() => {
                 a_fut = None;
-                match accept(source, &update, r) {
+                match accept(source, &update, delta, r) {
                     Ok(bytes) => break End::A(Ok(bytes)),
                     Err(kind) => {
                         if b_fut.is_none() {
@@ -1154,11 +1194,16 @@ pub struct Fetched {
     pub bytes: Vec<u8>,
     /// 成功之前失败 / 被放弃的来源（后台下载据此记 GitHub 好不好用）
     pub attempts: Vec<Attempt>,
+    /// 差异包还原出来的才有：交给安装程序之前把版本记进这个文件（`update_swap`）
+    pub tried: Option<std::path::PathBuf>,
 }
 
 /// 安装已下载（且已验签）的包。失败不换来源——那不是来源的错。
 pub fn apply(f: Fetched) -> Result<Source, Failure> {
     let source = f.source;
+    if let Some(file) = &f.tried {
+        crate::update_swap::remember(file, &f.update.version);
+    }
     f.update.install(f.bytes).map(|()| source).map_err(|e| {
         eprintln!("[updater] 安装失败: {e}");
         Failure {
@@ -1224,6 +1269,20 @@ where
                 }
             }
         };
+        if plan.delta {
+            match as_delta(&update) {
+                Some(u) => update = u,
+                None => {
+                    spent.push(source);
+                    attempts.push(Attempt {
+                        source,
+                        stage: Stage::Check,
+                        kind: Kind::BadManifest,
+                    });
+                    continue;
+                }
+            }
+        }
         // check 的 10 s 总超时（`UpdaterBuilder::timeout`）不许带进下载：大包持续在传也会被掐断。
         // 下载只受连接超时与停滞看门狗约束；插件现版本不会把它带进 `Update`，这里显式清掉防升级后回归。
         update.timeout = None;
@@ -1235,7 +1294,7 @@ where
             .map(|(_, s)| *s)
             .filter(|_| plan.pace != Pace::Steady);
         let w = download_watched(
-            make, endpoints, limits, source, update, challenger, plan.pace, emit, cool,
+            make, endpoints, limits, source, update, challenger, plan, emit, cool,
         )
         .await;
         attempts.extend(w.attempts);
@@ -1246,6 +1305,7 @@ where
                 update,
                 bytes,
                 attempts,
+                tried: None,
             });
         }
     }
@@ -1281,6 +1341,8 @@ pub struct UpdateState {
     pub cooldown: Cooldown,
     /// 大陆环境后台下载先 GitHub / 改镜像的跨重启记忆（`update_source_memory`）
     pub memory: crate::update_source_memory::SourceMemory,
+    /// 差异包在哪里还原（ADR 0258）；没填 = 不用差异包，一律整包
+    pub delta: std::sync::OnceLock<crate::update_delta::Place>,
 }
 
 /// `desktop_update_download` 的返回：下好的是哪一版、从哪个来源。
@@ -1464,16 +1526,21 @@ where
     }
     // 大陆环境：先走 GitHub，连续失败 / 超期才改镜像（跨重启记忆）；其余环境不变
     let (plan, mem) = background_plan(state, &pending);
-    let result = fetch(
-        make,
-        endpoints,
-        limits,
-        &pending,
-        &plan,
-        emit,
-        &state.cooldown,
-    )
-    .await;
+    let result = match fetch_delta(make, endpoints, state, limits, &pending, &plan, emit).await {
+        Some(f) => Ok(f),
+        None => {
+            fetch(
+                make,
+                endpoints,
+                limits,
+                &pending,
+                &plan,
+                emit,
+                &state.cooldown,
+            )
+            .await
+        }
+    };
     if let Some(mem) = mem {
         let (won, attempts) = match &result {
             Ok(f) => (Some(f.source), f.attempts.as_slice()),
@@ -1495,6 +1562,67 @@ where
     };
     *state.ready.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
     Ok(out)
+}
+
+/// 先试差异包（ADR 0258）：下载、验签、用本机文件还原出完整新版，换成 `install` 能装的字节。
+/// 没开、没有对应的差异包、任何一步失败都回 `None`，调用方照常下整包。它的失败**不算来源的错**：
+/// 不进 `attempts`、不触发镜像冷却、不计入 GitHub 连续失败（镜像上还没有差异包是正常情况）。
+async fn fetch_delta<F>(
+    make: &F,
+    endpoints: &Endpoints,
+    state: &UpdateState,
+    limits: &Limits,
+    pending: &Pending,
+    plan: &Plan,
+    emit: Emit<'_>,
+) -> Option<Fetched>
+where
+    F: Fn() -> UpdaterBuilder,
+{
+    let place = state.delta.get()?.clone();
+    if crate::update_swap::tried(place.tried.as_deref(), &pending.update.version) {
+        return None;
+    }
+    // 查到的清单里就没有：不为它再去问别的来源
+    as_delta(&pending.update)?;
+    let plan = Plan {
+        delta: true,
+        ..plan.clone()
+    };
+    let cool = Cooldown::default();
+    let got = fetch(make, endpoints, limits, pending, &plan, emit, &cool).await;
+    let Fetched {
+        source,
+        update,
+        bytes,
+        ..
+    } = got
+        .inspect_err(|e| eprintln!("[updater] 差异包没下成，改下整包: {:?}", e.attempts))
+        .ok()?;
+    let id = delta_identity(&update);
+    let tried = place.tried.clone();
+    // 还原要读写几百 MB，不能占着异步线程
+    let done = tauri::async_runtime::spawn_blocking(move || {
+        crate::update_delta::prepare(&place, &bytes, &id)
+    })
+    .await;
+    match done {
+        Ok(Ok(bytes)) => Some(Fetched {
+            source,
+            update,
+            bytes,
+            attempts: Vec::new(),
+            tried,
+        }),
+        Ok(Err(why)) => {
+            eprintln!("[updater] 差异包还原不成，改下整包: {why}");
+            None
+        }
+        Err(e) => {
+            eprintln!("[updater] 差异包还原中断，改下整包: {e}");
+            None
+        }
+    }
 }
 
 /// 后台下载的计划与（大陆环境才有的）记忆。进入时就把「这次试过一次」记下来——哪怕随后被退出打断，
@@ -1574,14 +1702,19 @@ pub(crate) async fn install_pending<F, A>(
     limits: &Limits,
     pending: &Pending,
     emit: Emit<'_>,
-    install: A,
+    mut install: A,
 ) -> Result<Source, Failure>
 where
     F: Fn() -> UpdaterBuilder,
-    A: FnOnce(Fetched) -> Result<Source, Failure>,
+    A: FnMut(Fetched) -> Result<Source, Failure>,
 {
     if let Some(f) = take_ready(state, &pending.update.version) {
-        return install(f);
+        let from_delta = f.tried.is_some();
+        match install(f) {
+            // 差异包还原出来的没装成：不报给用户，接着现下整包
+            Err(e) if from_delta => eprintln!("[updater] 差异包没装成，改下整包: {}", e.code),
+            done => return done,
+        }
     }
     // 句柄保留到成功：失败后用户可以直接再按一次
     let plan = plan_download(pending, Purpose::Manual, false);

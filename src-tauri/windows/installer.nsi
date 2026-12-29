@@ -72,7 +72,13 @@ ${StrLoc}
 !define MAINBINARYSRCPATH "{{main_binary_path}}"
 !define BUNDLEID "{{bundle_id}}"
 !define COPYRIGHT "{{copyright}}"
-!define OUTFILE "{{out_file}}"
+; TAVOTTO PATCH: 同一份脚本带 -DTAVOTTO_SWAP=<输出路径> 再编译一次，就是差异更新用的小安装程序（ADR 0258）：
+; 登记、快捷方式、断开编辑器全部沿用，只把「释放文件」换成「把 .tu\new 里还原好的新版改名换上」。
+!ifdef TAVOTTO_SWAP
+  !define OUTFILE "${TAVOTTO_SWAP}"
+!else
+  !define OUTFILE "{{out_file}}"
+!endif
 !define ARCH "{{arch}}"
 !define ADDITIONALPLUGINSPATH "{{additional_plugins_path}}"
 !define ALLOWDOWNGRADES "{{allow_downgrades}}"
@@ -144,6 +150,35 @@ Var OldMainBinaryName
 ; UninstallString）。目录页只在它为空时出现，见「5. Choose install directory」。
 Var ExistingInstall
 Var InstallGuard
+; TAVOTTO PATCH: 差异更新的换文件步骤（ADR 0258 第五节）------------------
+!ifdef TAVOTTO_SWAP
+Var SwapDir
+Var SwapOk
+; MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH；$SwapOk = 0 是失败。同一个盘上的改名，要么成要么没动
+!macro SwapMove FROM TO
+  System::Call 'kernel32::MoveFileExW(w "${FROM}", w "${TO}", i 9) i .s'
+  Pop $SwapOk
+!macroend
+; 旧版完好时才用：把记号改成 failed（壳下次启动不再接着装，只清暂存），照常把应用拉起来，然后退出
+!macro SwapGiveUp CODE
+  !insertmacro SwapMove "$SwapDir\swapping" "$SwapDir\failed"
+  SetErrorLevel ${CODE}
+  Call .onInstSuccess
+  Quit
+!macroend
+; 只在测试编译里：/HOLD=n 停在第 n 步，好在那里结束进程
+!macro SwapHold N
+  !ifdef TAVOTTO_SWAP_TEST
+    ${GetOptions} $CMDLINE "/HOLD=" $SwapOk
+    ${If} $SwapOk == "${N}"
+      FileOpen $SwapOk "$SwapDir\hold" w
+      FileClose $SwapOk
+      Sleep 120000
+    ${EndIf}
+  !endif
+!macroend
+!endif
+; TAVOTTO PATCH END
 
 Name "${PRODUCTNAME}"
 ; TAVOTTO PATCH: 左下角不放角标文字，界面更安静
@@ -852,6 +887,66 @@ Section Install
   System::Call 'kernel32::CreateFileW(w "$INSTDIR\.tavotto-installing", i 0x40000000, i 0, p 0, i 1, i 0x04200100, p 0) p .s'
   Pop $InstallGuard
 
+  ; TAVOTTO PATCH: 差异更新的小安装程序走这一支，完整安装走 !else（ADR 0258）
+  !ifdef TAVOTTO_SWAP
+  StrCpy $SwapDir "$INSTDIR\.tu"
+  ${If} ${FileExists} "$SwapDir\ready"
+    ; 改名成 swapping 才算动手：之后被中断，壳下次启动会再运行本程序。重跑从任何一步都接得上
+    !insertmacro SwapMove "$SwapDir\ready" "$SwapDir\swapping"
+  ${EndIf}
+  ${IfNot} ${FileExists} "$SwapDir\swapping"
+    ; 没有核对好的还原结果：什么都不动
+    SetErrorLevel 21
+    Call .onInstSuccess
+    Quit
+  ${EndIf}
+  !insertmacro SwapHold 1
+  CreateDirectory "$INSTDIR\sidecar"
+  CreateDirectory "$SwapDir\old"
+  ${If} ${FileExists} "$SwapDir\new\sidecar\Tavotto\*.*"
+    ${If} ${FileExists} "$INSTDIR\sidecar\Tavotto\*.*"
+      ; 里面有任何文件被占用，这一步就失败，此时什么都没动
+      !insertmacro SwapMove "$INSTDIR\sidecar\Tavotto" "$SwapDir\old\engine"
+      ${If} $SwapOk = 0
+        !insertmacro SwapGiveUp 22
+      ${EndIf}
+    ${EndIf}
+    !insertmacro SwapHold 2
+    !insertmacro SwapMove "$SwapDir\new\sidecar\Tavotto" "$INSTDIR\sidecar\Tavotto"
+    ${If} $SwapOk = 0
+      !insertmacro SwapMove "$SwapDir\old\engine" "$INSTDIR\sidecar\Tavotto"
+      ${If} $SwapOk <> 0
+        !insertmacro SwapGiveUp 23
+      ${EndIf}
+      ; 退也退不回去：留着 swapping，下次启动接着装
+      SetErrorLevel 25
+      Quit
+    ${EndIf}
+  ${EndIf}
+  !insertmacro SwapHold 3
+  ${If} ${FileExists} "$SwapDir\new\${MAINBINARYNAME}.exe"
+    !insertmacro SwapMove "$SwapDir\new\${MAINBINARYNAME}.exe" "$INSTDIR\${MAINBINARYNAME}.exe"
+    ${If} $SwapOk = 0
+      ; 主程序换不了：把引擎目录也退回去，不留一新一旧
+      !insertmacro SwapMove "$INSTDIR\sidecar\Tavotto" "$SwapDir\new\sidecar\Tavotto"
+      ${If} $SwapOk <> 0
+        !insertmacro SwapMove "$SwapDir\old\engine" "$INSTDIR\sidecar\Tavotto"
+        ${If} $SwapOk <> 0
+          !insertmacro SwapGiveUp 24
+        ${EndIf}
+      ${EndIf}
+      SetErrorLevel 25
+      Quit
+    ${EndIf}
+  ${EndIf}
+  !insertmacro SwapHold 4
+  !insertmacro SwapMove "$SwapDir\new\LICENSE.txt" "$INSTDIR\LICENSE.txt"
+  !insertmacro SwapMove "$SwapDir\new\THIRD_PARTY_NOTICES.txt" "$INSTDIR\THIRD_PARTY_NOTICES.txt"
+  !else
+  ; 完整安装作废没做完的差异更新：留着它，壳下次启动会「接着装」那一版，把刚装好的新版换回去
+  RMDir /r "$INSTDIR\.tu"
+  ; TAVOTTO PATCH END
+
   ; Copy main executable
   File "${MAINBINARYSRCPATH}"
 
@@ -875,6 +970,7 @@ Section Install
   {{#each binaries}}
     File /a "/oname={{this}}" "{{no-escape @key}}"
   {{/each}}
+  !endif
 
   ${If} $InstallGuard != -1
     Push $InstallGuard
@@ -1001,6 +1097,16 @@ Section Install
     !insertmacro NSIS_HOOK_POSTINSTALL
   !endif
 
+  ; TAVOTTO PATCH: 差异更新全部做完才清暂存。先删大目录、再删记号：中途被打断，下次启动重跑一遍即可
+  !ifdef TAVOTTO_SWAP
+    !insertmacro SwapHold 5
+    RMDir /r "$SwapDir\old"
+    RMDir /r "$SwapDir\new"
+    Delete "$SwapDir\swapping"
+    RMDir /r "$SwapDir"
+  !endif
+  ; TAVOTTO PATCH END
+
   ; Auto close this page for passive mode
   ${If} $PassiveMode = 1
     SetAutoClose true
@@ -1107,6 +1213,10 @@ Section Uninstall
     ${EndIf}
   ${EndIf}
   ; TAVOTTO PATCH END ----------------------------------------------------
+
+  ; TAVOTTO PATCH: 差异更新的暂存（ADR 0258）
+  RMDir /r "$INSTDIR\.tu"
+  RMDir /r "$INSTDIR\.tu.old"
 
   ; Delete the app directory and its content from disk
   ; Copy main executable

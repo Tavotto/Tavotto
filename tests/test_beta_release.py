@@ -208,3 +208,52 @@ def test_beta_downloads_do_not_count_as_distribution():
     snap = metrics.github_release_snapshots
     assert snap([rel | {"tag_name": brand.BETA_RELEASE_TAG}], "2026-12-25") == []
     assert len(snap([rel | {"tag_name": "v1.0.4"}], "2026-12-25")) == 1
+
+
+# --- 差异包（ADR 0258 第四期）-------------------------------------------------
+OLD = "1.0.4-beta.56"
+
+
+def _delta(platform="windows-x86_64", old=OLD, new=V) -> str:
+    return f"Tavotto-Beta_{old}_to_{new}_{platform}.delta"
+
+
+def test_deltas_go_into_the_manifest_and_the_release(artifacts, tmp_path):
+    names = [_delta(), _delta("darwin-aarch64"), _delta(old="1.0.4-beta.55")]
+    for n in names:
+        _package(artifacts, n)
+    out = tmp_path / "out"
+    doc = beta.assemble(artifacts, V, SHA, out)
+    assert set(doc["deltas"]) == {"windows-x86_64", "darwin-aarch64"}
+    assert set(doc["deltas"]["windows-x86_64"]) == {OLD, "1.0.4-beta.55"}
+    assert doc["deltas"]["windows-x86_64"][OLD]["name"] == _delta()
+    assert all((out / n).is_file() and (out / f"{n}.sig").is_file() for n in names)
+
+
+def test_without_deltas_the_manifest_is_unchanged(artifacts, tmp_path):
+    assert "deltas" not in beta.assemble(artifacts, V, SHA, tmp_path / "out")
+
+
+@pytest.mark.parametrize(
+    ("name", "signed_as"),
+    [
+        (_delta(), "别的.delta"),
+        (_delta(new="1.0.4-beta.58"), None),
+        (_delta("linux-x86_64"), None),
+        ("Tavotto_1.1.0_to_1.1.1_windows-x86_64.delta", None),
+    ],
+)
+def test_a_delta_the_client_would_refuse_stops_the_release(artifacts, tmp_path, name, signed_as):
+    _package(artifacts, name, signed_as=signed_as)
+    with pytest.raises(SystemExit):
+        beta.assemble(artifacts, V, SHA, tmp_path / "out")
+
+
+def test_an_unsigned_delta_stops_the_release(artifacts, tmp_path):
+    (artifacts / _delta()).write_bytes(b"x")
+    with pytest.raises(SystemExit, match="没有配套的 .sig"):
+        beta.assemble(artifacts, V, SHA, tmp_path / "out")
+
+
+def test_a_delta_belongs_to_the_version_it_updates_to():
+    assert beta.asset_version(_delta()) == beta.asset_version(_delta() + ".sig") == V

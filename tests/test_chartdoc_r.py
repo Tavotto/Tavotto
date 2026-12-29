@@ -9,9 +9,9 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 import pytest
-import svg_mutants
 
 import tavotto.app as m
+from support import svg_mutants
 from tavotto import chartdoc, chartdoc_r, chartjob
 from tavotto.engine import pool, rlocate
 

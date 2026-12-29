@@ -17,6 +17,9 @@ from . import chartwire, pool
 
 LOG = logging.getLogger("tavotto.engine")
 
+# One save can draw many large pages; the oldest drawings are given up past this.
+MAX_REUSED_BYTES = 64 * 1024 * 1024
+
 # Drawings of the current request only: every thread and request starts with none.
 _DRAWINGS: contextvars.ContextVar[dict | None] = contextvars.ContextVar("drawings", default=None)
 
@@ -46,6 +49,21 @@ def _drawing_key(figures_dir, worker, request: bytes) -> bytes:
     return hashlib.sha256(head + b"\0" + request).digest()
 
 
+def _remember(drawings: dict, key: bytes, result: dict) -> None:
+    """Keep a copy of one drawing, within the byte limit (oldest dropped first)."""
+    size = len(json.dumps(result, ensure_ascii=False, default=str).encode())
+    drawings.pop(key, None)
+    if size > MAX_REUSED_BYTES:
+        return
+    held = size + sum(kept for kept, _ in list(drawings.values()))
+    # A kept store is shared between threads, so another one may drop drawings too.
+    for old in list(drawings):
+        if held <= MAX_REUSED_BYTES:
+            break
+        held -= drawings.pop(old, (0,))[0]
+    drawings[key] = (size, copy.deepcopy(result))
+
+
 @pool.chart_recovery_budget()
 def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> dict:
     """Run one fixed chart operation; retain the existing public result shape."""
@@ -71,7 +89,7 @@ def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> di
         if drawings is not None and "action" not in frozen and not frozen.get("probe"):
             key = _drawing_key(figures_dir, worker, request)
             if (found := drawings.get(key)) is not None:
-                return copy.deepcopy(found)
+                return copy.deepcopy(found[1])
         deadline = time.monotonic() + timeout
         try:
             result = worker.chart_request(frozen, timeout)
@@ -125,7 +143,7 @@ def run_request(figures_dir: str | Path, payload: dict, *, timeout: float) -> di
             raise pool.WorkerError("Chart response exceeded the deadline", code="worker_timeout")
         if key is not None and result.get("ok"):
             # Keyed by the environment that drew it, which recovery may have reopened.
-            drawings[_drawing_key(figures_dir, worker, request)] = copy.deepcopy(result)
+            _remember(drawings, _drawing_key(figures_dir, worker, request), result)
         return result
     except chartwire.ChartWireError as exc:
         if worker is not None:

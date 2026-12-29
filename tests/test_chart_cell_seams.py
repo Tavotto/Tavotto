@@ -9,7 +9,7 @@ from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
 from tavotto import app
-from tavotto.engine import chartcells, chartlooks
+from tavotto.engine import chartcells, chartlooks, originsave
 from test_chart_native_api import project as _native_project
 from test_origin_plot_visibility import _open, _view
 
@@ -73,7 +73,7 @@ def test_the_preview_asks_for_hard_edges_on_an_origin_heatmap(tmp_path):
     app.open_project(str(tmp_path / "p"))
     raw = (Path(__file__).parent / "fixtures/origin/origin104/default-matrix.opju").read_bytes()
     with app.app.test_request_context():
-        svg = app._origin_render(raw, None, "Heatmap")[4]
+        svg = originsave.origin_render(app._origin_host(), raw, None, "Heatmap")[4]
     assert svg.count(b'shape-rendering="crispEdges"') == 1
 
 

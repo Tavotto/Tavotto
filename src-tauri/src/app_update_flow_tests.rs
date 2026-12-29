@@ -261,6 +261,8 @@ fn limits() -> Limits {
 
 fn app(keys: &Keys) -> tauri::App<MockRuntime> {
     let mut ctx = mock_context(noop_assets());
+    // 样本差异包从 1.0.0 出发（testdata/delta）
+    ctx.package_info_mut().version = "1.0.0".parse().unwrap();
     ctx.config_mut().plugins.0.insert(
         "updater".into(),
         json!({
@@ -1307,7 +1309,7 @@ async fn a_pinned_single_source_is_never_probed_even_when_slow() {
 /// 一个「装」的替身：记下收到的包与来源，**不碰磁盘上的应用**。
 type Installed = Arc<Mutex<Vec<(Source, Vec<u8>)>>>;
 
-fn recorder() -> (Installed, impl FnOnce(Fetched) -> Result<Source, Failure>) {
+fn recorder() -> (Installed, impl FnMut(Fetched) -> Result<Source, Failure>) {
     let seen: Installed = Default::default();
     let s2 = seen.clone();
     (seen, move |f: Fetched| {
@@ -2447,4 +2449,344 @@ async fn the_edge_never_joins_a_check_or_a_manual_download() {
     assert_eq!(src, Source::Github);
     assert_eq!(rig.edge.hits("/latest.json"), 0);
     assert_eq!(rig.edge.hits(PKG_PATH), 0);
+}
+
+/* -------------------------------------------------------------------------- */
+/*  差异包（ADR 0258）                                                          */
+/* -------------------------------------------------------------------------- */
+
+use crate::update_delta::tests as delta;
+
+const DELTA_PATH: &str = "/releases/9.9.9/DELTA";
+
+/// 一个来源：整包照常，清单另带「本机版本 → 9.9.9」的差异包。`route` 是差异包地址怎么答，`file` 是签名里的文件名。
+fn with_delta(
+    base: &str,
+    k: &Keys,
+    from: &str,
+    signed_as: &str,
+    signed: &[u8],
+    route: Route,
+) -> Vec<(&'static str, Route)> {
+    let name = delta_file(from);
+    let mut routes = healthy(base, "9.9.9", &k.sign_b64(PKG), PKG);
+    let Route::Ok(raw) = &routes[0].1 else {
+        unreachable!()
+    };
+    let mut doc: serde_json::Value = serde_json::from_slice(raw).unwrap();
+    doc["deltas"] =
+        json!({ TARGET: { from: { "name": name, "signature": k.sign_file(signed_as, signed) } } });
+    routes[0].1 = Route::Ok(doc.to_string().into_bytes());
+    let path = DELTA_PATH.replace("DELTA", &name);
+    routes.push((Box::leak(path.into_boxed_str()), route));
+    routes
+}
+
+fn delta_file(from: &str) -> String {
+    crate::update_delta::Identity {
+        from: from.into(),
+        ..delta::id()
+    }
+    .file_name()
+}
+
+fn delta_path() -> String {
+    DELTA_PATH.replace("DELTA", &delta_file("1.0.0"))
+}
+
+async fn background(
+    rig: &Rig,
+    order: &[Source],
+    on: bool,
+) -> (delta::Tmp, UpdateState, Downloaded) {
+    let tmp = delta::Tmp::new();
+    let state = UpdateState::default();
+    if on {
+        state.delta.set(delta::place(&tmp)).unwrap();
+    }
+    let make = rig.make();
+    run_check(&make, &rig.endpoints(), &state, order, &limits())
+        .await
+        .unwrap()
+        .unwrap();
+    let d = run_download(&make, &rig.endpoints(), &state, &limits(), &|_| {})
+        .await
+        .unwrap();
+    (tmp, state, d)
+}
+
+fn ready_bytes(state: &UpdateState) -> Vec<u8> {
+    take_ready(state, "9.9.9").unwrap().bytes
+}
+
+#[tokio::test]
+async fn a_background_download_uses_the_delta_and_never_asks_for_the_full_package() {
+    let good = delta::sample().1;
+    let rig = Rig::new(
+        Keys::new(),
+        |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
+        |b, k| {
+            with_delta(
+                b,
+                k,
+                "1.0.0",
+                &delta_file("1.0.0"),
+                &good,
+                Route::Ok(good.clone()),
+            )
+        },
+    )
+    .await;
+    let (tmp, state, d) = background(&rig, &WORLD, true).await;
+    assert_eq!((d.version.as_str(), d.source), ("9.9.9", Source::Github));
+    assert_eq!(rig.github.hits(&delta_path()), 1);
+    assert_eq!(rig.github.hits(PKG_PATH) + rig.mirror.hits(PKG_PATH), 0);
+    assert_eq!(delta::unpack(&ready_bytes(&state)), delta::new_tree());
+    assert!(!tmp.0.join("work").exists());
+}
+
+/// 没开（出厂默认）时一个差异包请求都不发
+#[tokio::test]
+async fn with_the_switch_off_the_delta_is_never_requested() {
+    const {
+        assert!(
+            !crate::update_delta::ENABLED,
+            "打开要先做完 ADR 0258 第八节"
+        )
+    };
+    let good = delta::sample().1;
+    let rig = Rig::new(
+        Keys::new(),
+        |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
+        |b, k| {
+            with_delta(
+                b,
+                k,
+                "1.0.0",
+                &delta_file("1.0.0"),
+                &good,
+                Route::Ok(good.clone()),
+            )
+        },
+    )
+    .await;
+    let (_tmp, state, _) = background(&rig, &WORLD, false).await;
+    assert_eq!(rig.github.hits(&delta_path()), 0);
+    assert_eq!(ready_bytes(&state), PKG);
+}
+
+/// 差异包怎么坏都一样：静默改下整包，并且不算来源的错
+#[tokio::test]
+async fn whatever_is_wrong_with_the_delta_the_full_package_is_downloaded() {
+    let good = delta::sample().1;
+    let name = delta_file("1.0.0");
+    let mut flipped = good.clone();
+    flipped[600] ^= 1;
+    let half = good[..good.len() / 2].to_vec();
+    let garbage = b"signed but not a package".to_vec();
+    // （说明，清单里的旧版本，签名里的文件名，被签的内容，怎么答，该不该问差异包地址）
+    let cases = [
+        (
+            "来源上没有",
+            "1.0.0",
+            name.clone(),
+            good.clone(),
+            Route::Status(404),
+            true,
+        ),
+        (
+            "内容被改",
+            "1.0.0",
+            name.clone(),
+            good.clone(),
+            Route::Ok(flipped),
+            true,
+        ),
+        (
+            "下到一半断流",
+            "1.0.0",
+            name.clone(),
+            good.clone(),
+            Route::Stall {
+                prefix: half,
+                declared: good.len(),
+            },
+            true,
+        ),
+        (
+            "真签名但是别的版本的包",
+            "1.0.0",
+            delta_file("0.9.0"),
+            good.clone(),
+            Route::Ok(good.clone()),
+            true,
+        ),
+        (
+            "真签名但内容不是差异包",
+            "1.0.0",
+            name.clone(),
+            garbage.clone(),
+            Route::Ok(garbage),
+            true,
+        ),
+        (
+            "只有别的旧版本的",
+            "0.9.0",
+            delta_file("0.9.0"),
+            good.clone(),
+            Route::Ok(good.clone()),
+            false,
+        ),
+    ];
+    for (why, from, signed_as, signed, route, asked) in cases {
+        let rig = Rig::new(
+            Keys::new(),
+            |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
+            |b, k| with_delta(b, k, from, &signed_as, &signed, route),
+        )
+        .await;
+        let (tmp, state, d) = background(&rig, &WORLD, true).await;
+        assert_eq!(d.source, Source::Github, "{why}");
+        assert_eq!(rig.github.hits(&delta_path()), asked as usize, "{why}");
+        assert_eq!(rig.github.hits(PKG_PATH), 1, "{why}");
+        assert_eq!(ready_bytes(&state), PKG, "{why}");
+        assert!(!tmp.0.join("work").exists(), "{why}：留下了工作目录");
+        assert!(!state.cooldown.active(), "{why}：不该连累镜像");
+    }
+}
+
+/// 本机文件被改过：还原核对不过，改下整包
+#[tokio::test]
+async fn a_modified_installation_gets_the_full_package() {
+    let good = delta::sample().1;
+    let rig = Rig::new(
+        Keys::new(),
+        |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
+        |b, k| {
+            with_delta(
+                b,
+                k,
+                "1.0.0",
+                &delta_file("1.0.0"),
+                &good,
+                Route::Ok(good.clone()),
+            )
+        },
+    )
+    .await;
+    let tmp = delta::Tmp::new();
+    let place = delta::place(&tmp);
+    std::fs::write(place.installed.join("same.txt"), b"edited").unwrap();
+    let state = UpdateState::default();
+    state.delta.set(place).unwrap();
+    let make = rig.make();
+    run_check(&make, &rig.endpoints(), &state, &WORLD, &limits())
+        .await
+        .unwrap();
+    run_download(&make, &rig.endpoints(), &state, &limits(), &|_| {})
+        .await
+        .unwrap();
+    assert_eq!(ready_bytes(&state), PKG);
+}
+
+/// 大陆环境：镜像还没有差异包是正常情况，GitHub 有就用它；都没有时整包照旧，失败不记到 GitHub 头上
+#[tokio::test]
+async fn in_the_mainland_a_missing_delta_changes_nothing_about_sources() {
+    let good = delta::sample().1;
+    for (gh, want_full) in [(Route::Ok(good.clone()), 0), (Route::Status(404), 1)] {
+        let missing = |b: &str, k: &Keys| {
+            with_delta(
+                b,
+                k,
+                "1.0.0",
+                &delta_file("1.0.0"),
+                &good,
+                Route::Status(404),
+            )
+        };
+        let rig = Rig::new(Keys::new(), missing, |b, k| {
+            with_delta(b, k, "1.0.0", &delta_file("1.0.0"), &good, gh.clone())
+        })
+        .await;
+        let (_tmp, state, d) = background(&rig, &CN, true).await;
+        assert_eq!(d.source, Source::Github);
+        assert_eq!(rig.github.hits(PKG_PATH), want_full);
+        assert_eq!(rig.mirror.hits(PKG_PATH), 0);
+        assert!(
+            state.memory.snapshot().is_none(),
+            "GitHub 成功过：从头算，差异包没有不算它失败"
+        );
+    }
+}
+
+/// 已用差异包装过却没换成的那一版不再试差异包，直接整包
+#[tokio::test]
+async fn a_version_that_failed_to_swap_in_goes_straight_to_the_full_package() {
+    let good = delta::sample().1;
+    let rig = Rig::new(
+        Keys::new(),
+        |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
+        |b, k| {
+            let route = Route::Ok(good.clone());
+            with_delta(b, k, "1.0.0", &delta_file("1.0.0"), &good, route)
+        },
+    )
+    .await;
+    let tmp = delta::Tmp::new();
+    let mut place = delta::place(&tmp);
+    let file = crate::update_swap::tried_file(&tmp.0);
+    crate::update_swap::remember(&file, "9.9.9");
+    place.tried = Some(file);
+    let state = UpdateState::default();
+    state.delta.set(place).unwrap();
+    run_check(&rig.make(), &rig.endpoints(), &state, &WORLD, &limits())
+        .await
+        .unwrap();
+    run_download(&rig.make(), &rig.endpoints(), &state, &limits(), &|_| {})
+        .await
+        .unwrap();
+    assert_eq!(rig.github.hits(&delta_path()), 0);
+    assert_eq!(ready_bytes(&state), PKG);
+}
+
+/// 用户点「现在重启」时差异包没装成：不报错，接着现下整包装上
+#[tokio::test]
+async fn a_delta_that_fails_to_install_falls_through_to_the_full_package() {
+    let good = delta::sample().1;
+    let rig = Rig::new(
+        Keys::new(),
+        |b, k| healthy(b, "9.9.9", &k.sign_b64(PKG), PKG),
+        |b, k| {
+            let route = Route::Ok(good.clone());
+            with_delta(b, k, "1.0.0", &delta_file("1.0.0"), &good, route)
+        },
+    )
+    .await;
+    let tmp = delta::Tmp::new();
+    let file = crate::update_swap::tried_file(&tmp.0);
+    let mut place = delta::place(&tmp);
+    place.tried = Some(file.clone());
+    let state = UpdateState::default();
+    state.delta.set(place).unwrap();
+    let (make, ep) = (rig.make(), rig.endpoints());
+    run_check(&make, &ep, &state, &WORLD, &limits())
+        .await
+        .unwrap();
+    run_download(&make, &ep, &state, &limits(), &|_| {})
+        .await
+        .unwrap();
+    let pending = state.pending.try_lock().unwrap().clone().unwrap();
+    let mut asked = Vec::new();
+    let install = |f: Fetched| {
+        asked.push((f.tried.is_some(), f.bytes == PKG));
+        if f.tried.is_some() {
+            Err(Failure::code("install_failed"))
+        } else {
+            Ok(f.source)
+        }
+    };
+    install_pending(&make, &ep, &state, &limits(), &pending, &|_| {}, install)
+        .await
+        .unwrap();
+    assert_eq!(asked, [(true, false), (false, true)]);
 }

@@ -13,7 +13,7 @@ from support.origin_http import (
     worksheet_tsv,
 )
 from tavotto import app as m
-from tavotto.engine import originsoftsave, originwrite
+from tavotto.engine import originsave, originsoftsave, originwrite, pool, saveflow
 from tavotto.engine.opju import not_written
 from tavotto.rendercore.fonts import FontsUnavailable
 from tavotto.rendercore.renderhost import RenderChildError
@@ -93,7 +93,7 @@ def test_writable_save_does_not_enter_the_noted_path(project, monkeypatch):
     def forbidden(*args, **kwargs):
         raise AssertionError("a writable copy took the noted path")
 
-    monkeypatch.setattr(m, "_save_origin_with_notes", forbidden)
+    monkeypatch.setattr(saveflow, "save_with_notes", forbidden)
     body, _ = _shown(client, page, [_patch("axes_0.lines_1", "color", "#985691")])
     assert "not_saved" not in _save(client, body)
 
@@ -330,19 +330,19 @@ def test_a_moved_waterfall_plot_area_reopens_where_it_was_shown(project, name):
 def test_an_accepted_suggestion_that_is_asked_again_falls_to_the_noted_save(project, monkeypatch):
     client, _ = project
     page = _page(client, IRIS, "iris.opju")
-    plan = m._plan_origin_page
+    plan = originsave._plan_origin_page
 
-    def insisting(body, pages):
+    def insisting(host, body, pages):
         values = {(p["gid"], p["prop"]): p["value"] for p in body.get("patches", [])}
         if "xlim" in {prop for _, prop in values}:
             value = [values["axes_0", "xlim"][0], values["axes_0", "xlim"][1] + 1]
-            return m._import_error(
+            return originsave.SaveRefused(
                 "origin_copy_viewport", 409, {"patches": [_patch("axes_0", "xlim", value)]}
             )
-        return plan(body, pages)
+        return plan(host, body, pages)
 
-    monkeypatch.setattr(m, "_plan_origin_page", insisting)
-    monkeypatch.setattr(m, "_ORIGIN_PROMPTS", {})
+    monkeypatch.setattr(originsave, "_plan_origin_page", insisting)
+    monkeypatch.setattr(saveflow, "PROMPTS", {})
     color = _patch("axes_0.lines_1", "color", "#985691")
     body, _ = _shown(client, page, [color, _patch("axes_0", "xlim", [4, 9])])
     first = client.post("/api/assets/origin-copy", json=body)
@@ -437,9 +437,9 @@ def test_an_unmatched_older_panel_only_reports_what_the_user_changed(project, mo
     page = _page(client, IRIS, "iris.opju")
     real = originsoftsave.object_differences
 
-    def differing(wanted, actual):
+    def differing(wanted, actual, compared):
         stray = dict(gid="axes_0.lines_3", prop="color", wanted=1, actual=2, kind="style")
-        return [*real(wanted, actual), stray]
+        return [*real(wanted, actual, compared), stray]
 
     def refuse(*args, **kwargs):
         raise originwrite.OriginFormatError("unmatched panel")
@@ -466,8 +466,10 @@ def test_an_unmatched_older_panel_only_reports_what_the_user_changed(project, mo
         RenderChildError("render_child_died", "child closed its stdout"),
         RenderChildError("render_child_timeout", "no response"),
         MemoryError(),
+        pool.WorkerError("the worker stopped", code="session_dead"),
+        pool.WorkerError("no response", code="worker_timeout"),
     ],
-    ids=["fonts", "child-died", "child-timeout", "memory"],
+    ids=["fonts", "child-died", "child-timeout", "memory", "worker-lost", "worker-timeout"],
 )
 def test_a_redraw_that_breaks_down_asks_to_retry(project, monkeypatch, broke):
     """核对用的重画自己出错，不许说成 Origin 不支持这项改动。"""
@@ -478,9 +480,9 @@ def test_a_redraw_that_breaks_down_asks_to_retry(project, monkeypatch, broke):
     def fail(*args, **kwargs):
         raise broke
 
-    plan = m._plan_origin_page
+    plan = originsave._plan_origin_page
     monkeypatch.setattr(
-        m,
+        originsave,
         "_plan_origin_page",
         lambda *args: dataclasses.replace(plan(*args), reopen=fail, verify=fail),
     )
@@ -514,11 +516,11 @@ def _break_redraw(monkeypatch, broke, graph=None, *, times=None, stage="check"):
 
         monkeypatch.setattr(m, "_render_chart_snapshot", snapshot)
         return calls
-    plan = m._plan_origin_page
+    plan = originsave._plan_origin_page
 
-    def planned(body, project):
-        result = plan(body, project)
-        if not hit(body["id"]) or not isinstance(result, m._OriginPagePlan):
+    def planned(host, body, project):
+        result = plan(host, body, project)
+        if not hit(body["id"]) or not isinstance(result, originsave._OriginPagePlan):
             return result
 
         def checked(run):
@@ -528,7 +530,7 @@ def _break_redraw(monkeypatch, broke, graph=None, *, times=None, stage="check"):
             result, reopen=checked(result.reopen), verify=checked(result.verify)
         )
 
-    monkeypatch.setattr(m, "_plan_origin_page", planned)
+    monkeypatch.setattr(originsave, "_plan_origin_page", planned)
     return calls
 
 

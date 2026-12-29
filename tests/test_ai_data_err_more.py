@@ -131,9 +131,9 @@ def test_bar_err_script_calls_bar_and_errorbar_with_the_tables_numbers(tmp_path)
     assert tpl.comparison_bars(cells, 0, 1, "none") == ([0.0, 1.0, 2.0], [5.0, 8.0, 9.0])
     assert tpl.comparison_error_points(d, "", "", 0, 1)[2] == [0.2, 0.3, 0.4]
     cov = tpl.fingerprint_coverage(rec)
-    assert {(c.mark, c.checked) for c in cov.layers} == {("bar", True), ("errorbar", False)}
+    assert {(c.mark, c.checked) for c in cov.layers} == {("bar", True), ("errorbar", True)}
     labels = {e["label"].split(" |")[0] for e in tpl.expected_fingerprints(values, rec)}
-    assert labels == {"bar"}  # 柱可核（误差线没有 label，核不了）
+    assert labels == {"bar", "errorbar"}
 
 
 @needs_worker

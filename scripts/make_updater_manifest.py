@@ -96,12 +96,8 @@ def collect(root: Path, channel: str = brand.CHANNEL_STABLE) -> dict[str, tuple[
     return found
 
 
-def packaged_version(pkg: Path, sig: Path, channel: str = brand.CHANNEL_STABLE) -> str | None:
-    """包自己是哪一版，只看签名覆盖到的内容；读不出、或不是这个通道的应用 = None。
-
-    与客户端 `src-tauri/src/update_package.rs` 同一判据（ADR 0121 §十一）：Windows 读
-    minisign trusted comment 里签名时的文件名，macOS 读包内顶层 .app 的 Info.plist。
-    """
+def signed_name(sig: Path) -> str | None:
+    """minisign trusted comment 里签名时的文件名；读不出 = None。"""
     try:
         lines = base64.b64decode(sig.read_text(encoding="utf-8")).decode("utf-8").splitlines()
     except ValueError:
@@ -110,7 +106,18 @@ def packaged_version(pkg: Path, sig: Path, channel: str = brand.CHANNEL_STABLE) 
     if len(lines) < 3 or not lines[2].startswith(prefix):
         return None
     fields = lines[2][len(prefix) :].split("\t")
-    name = next((f[len("file:") :] for f in fields if f.startswith("file:")), "")
+    return next((f[len("file:") :] for f in fields if f.startswith("file:")), "")
+
+
+def packaged_version(pkg: Path, sig: Path, channel: str = brand.CHANNEL_STABLE) -> str | None:
+    """包自己是哪一版，只看签名覆盖到的内容；读不出、或不是这个通道的应用 = None。
+
+    与客户端 `src-tauri/src/update_package.rs` 同一判据（ADR 0121 §十一）：Windows 读
+    minisign trusted comment 里签名时的文件名，macOS 读包内顶层 .app 的 Info.plist。
+    """
+    name = signed_name(sig)
+    if name is None:
+        return None
     if not name.endswith(".app.tar.gz"):
         stem = re.escape(brand.display_name(channel).replace(" ", "-"))
         m = re.fullmatch(rf"{stem}_([^_]+)_x64-setup\.nsis\.zip", name)

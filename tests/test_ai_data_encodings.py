@@ -310,7 +310,12 @@ def test_the_common_module_did_not_change_so_its_hash_and_name_stay_put():
 #: 两边合起来 → 下列。
 #: 两边合起来 → 下列。
 #: 分格图的图例挪到上方时，停在格名之上（`build_legend`）。
-PINNED_RUNTIME_NAME = "tavotto_plot_2d12690d.py"
+#: 按样本和被测物核对一行一份读数（`check_analytes`）。
+#: 分面比较图放下长名称、全非负面板纵轴从 0 起：公共模块多了 `wrap_name` / `fit_panel_grid` / `_fit_panel_grid` / `keep_panels_tall` / `zero_floor`，
+#: `comparison_data` / `relationship_data` 多一个可选的 `every_row`（缺读数的行也定组和面板的先后），tavotto_plot_02b03b62.py → 下列。
+#: 分面名称不拆词（整词放不下先缩字号）、图高封顶 230 mm，tavotto_plot_7b9070be.py → 下列。
+#: 分面位置散点图的长组名图例放到整张图上方（`keep_panels_tall`），tavotto_plot_7c29108b.py → 下列。
+PINNED_RUNTIME_NAME = "tavotto_plot_22e2849e.py"
 
 
 # =========================================================================== 接口

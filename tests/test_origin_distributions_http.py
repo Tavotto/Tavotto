@@ -19,8 +19,7 @@ from support.origin_http import (
     worksheet_tsv,
 )
 from support.originbins import manual_bins
-from tavotto import app as m
-from tavotto.engine import chartmodel, opju, originchart, originworksheet, originwrite
+from tavotto.engine import chartmodel, opju, originchart, originsave, originworksheet, originwrite
 from test_chart_native_api import (
     NS,
     NUMBER,
@@ -315,9 +314,11 @@ def test_previous_origin_box_document_keeps_its_stored_summary_when_saving(proje
     client, _ = project
     original = (Path(__file__).parent / "fixtures/origin/penguins_box.opju").read_bytes()
     with monkeypatch.context() as patch:
-        read = m._origin_render
+        read = originsave.origin_render
         patch.setattr(
-            m, "_origin_render", lambda *a, **kw: read(*a, **kw, native_box_summaries=False)
+            originsave,
+            "origin_render",
+            lambda *a, **kw: read(*a, **kw, native_box_summaries=False),
         )
         imported = client.post("/api/assets/import?name=Box.opju", data=original).get_json()
     panel = imported["imported_chart"]

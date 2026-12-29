@@ -30,6 +30,7 @@ const COMPOSITION = ['stacked_bar', 'grouped_bar']
 
 export interface BasisSentence {
   key: 'rowsErr' | 'rowsBar' | 'rowsBars' | 'rowsMulti' | 'seriesEqual' | 'seriesApart' | 'seriesEach' | 'seriesRange' | 'errGap' | 'errColumn' | 'errColumns' | 'errMissing' | 'bandMissing' | 'errMissingOne' | 'bandMissingOne' | 'unitMeans' | 'points' | 'plain' | 'groupsEqual' | 'groupsRange' | 'xAlso' | 'xOnly' | 'skippedMissing' | 'skippedOther' | 'skippedBoth' | 'skippedAll'
+    | 'analytePanels' | 'panelYShared' | 'panelYSeparate' | 'positionUnused'
   /** `errColumns` 的 `columns` 是列名数组（界面各加引号再相连）；别的都是数 / 字符串 */
   values: Record<string, number | string | string[]>
 }
@@ -95,6 +96,13 @@ export function basisOf(c: ErrorSources & {
       } else {
         main.push({ key: 'plain', values: { drawn: f.drawn } })
       }
+    } else if (f.analytes) {
+      const { id_column, samples, factor, groups, panel, panels, shared_y, unused_position } = f.analytes
+      main.push(
+        { key: 'analytePanels', values: { drawn: f.drawn, id: id_column, samples, factor, groups, panel, panels } },
+        { key: shared_y ? 'panelYShared' : 'panelYSeparate', values: {} },
+      )
+      if (unused_position) main.push({ key: 'positionUnused', values: { column: unused_position } })
     } else if (COMPOSITION.includes(c.title_code)) {
       const ys = Array.isArray(c.values?.y) ? c.values.y.length : 0
       // 占比图「一根 100% 的柱」：每行是这根柱里的一段，不是「每行一根柱」

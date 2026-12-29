@@ -888,7 +888,8 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
         "skipped_missing": 0,
         "skipped_other": 0,
     }
-    out["skipped_missing"], out["skipped_other"] = _skipped_split(values, skipped, idx)
+    source = applied if recipe.convention == "analytes" else values
+    out["skipped_missing"], out["skipped_other"] = _skipped_split(source, skipped, idx)
     if recipe.keep_levels:
         out["skipped_unselected"] = len(unselected)
     by = [c for c in (recipe.group, recipe.facet) if c]
@@ -903,6 +904,23 @@ def candidate_facts(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) ->
             out["groups"] = len(cells)
             out["n_min"], out["n_max"] = min(cells.values()), max(cells.values())
     out.update(_unit_facts(recipe, (r[idx[recipe.unit]] for r in usable) if recipe.unit else ()))
+    if recipe.convention == "analytes" and (axes := adf.analyte_columns(values)):
+        subject, factor, panel, _value, position = axes
+
+        def levels(column):
+            return len({r[idx[column]].strip() for r in usable})
+
+        # groups 在普通比较图里数的是分面 × 组别的格子。这里还要分别报样本数、组数和被测物数。
+        out["analytes"] = {
+            "id_column": subject,
+            "samples": levels(subject),
+            "factor": factor,
+            "groups": levels(factor),
+            "panel": panel,
+            "panels": levels(panel),
+            "shared_y": any(layer.mark == "box" for layer in recipe.layers),
+            "unused_position": position if recipe.family == "comparison" else None,
+        }
     if recipe.family in ("trend", "relationship") and recipe.x:
         out["x_values"] = len(
             {r[idx[recipe.x]].strip() for r in usable if r[idx[recipe.x]].strip()}
@@ -1231,6 +1249,11 @@ def unplotted_total(rows: list[dict]) -> int:
 
 def unplotted_rows(values: adf.DataSummary, recipe) -> list[dict]:
     """`_unplotted_rows` 加上读表时就没进图的数字行（`outside_sections`，见 `DataSummary.unread_rows`）。"""
+    if recipe.convention == "analytes" and recipe.cells:
+        # 此处只接受把明确的缺失标记当空值。与真正的空格一起逐行告知，不能因这列
+        # 有处理规则而略过整列的缺值检查。每个面板的 n 也以同一份处理后数据为准。
+        values = recipe_mod.with_cells_applied(values, recipe)
+        recipe = replace(recipe, cells=())
     out = _short_pair_rows(values, recipe, _unplotted_rows(values, recipe))
     if extra := _unread_pair_rows(values, recipe):  # 大表的 `out` 带着总数，没有要加的就原样交回
         seen = {item["row"] for item in out}
@@ -1652,7 +1675,14 @@ def _render_candidates(
         if p.bad:
             return p.recipe, None, p.bad, None, False, False
         reason, png, fb, gaps = _render_planned(sdir, p.stem, p.n, p.expected, pin)
-        return p.recipe, tpl.fingerprint_coverage(p.recipe).to_dict(), reason, png, fb, gaps
+        return (
+            p.recipe,
+            tpl.fingerprint_coverage(p.recipe, expected=p.expected).to_dict(),
+            reason,
+            png,
+            fb,
+            gaps,
+        )
 
     with ThreadPoolExecutor(max_workers=MAX_PARALLEL) as ex:
         return list(ex.map(work, plan))
@@ -2872,6 +2902,7 @@ def _propose(
             values=values,
             picks=picks,
             cells=rules,
+            layout=tpl.analyte_layout(style or tpl.style_from_profile()),
         )
         seen["res"] = res
         if not isinstance(res, (recipe_mod.NeedsChoice, recipe_mod.MixedCells)):
@@ -3090,7 +3121,11 @@ def _propose(
         if auto:
             plan = _plan_candidates(sdir, chosen, values, [c.recipe for c in res.items], style)
             for cand, p in zip(res.items, plan, strict=True):
-                cov = None if p.bad else tpl.fingerprint_coverage(p.recipe).to_dict()
+                cov = (
+                    None
+                    if p.bad
+                    else tpl.fingerprint_coverage(p.recipe, expected=p.expected).to_dict()
+                )
                 ready.append((cand, cov, p.bad, None, p, False))
         else:
             rendered = _render_candidates(

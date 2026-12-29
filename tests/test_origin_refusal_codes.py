@@ -18,6 +18,8 @@ from test_origin_soft_save import IRIS, _missed, _page, _patch, _reopen, _shown,
 __all__ = ["project"]
 
 SOURCE = Path(m.__file__)
+# The save flow moved out of app.py: its codes are classified with the route's.
+SOURCES = (SOURCE, SOURCE.parent / "engine/originsave.py", SOURCE.parent / "engine/saveflow.py")
 
 
 # The panel is updated first and saved next; asked again, the copy is noted.
@@ -70,10 +72,10 @@ ALLOWED = {
 
 
 def _codes_in_source() -> set:
-    tree = ast.parse(SOURCE.read_text(encoding="utf-8"))
     codes = {
         node.value
-        for node in ast.walk(tree)
+        for source in SOURCES
+        for node in ast.walk(ast.parse(source.read_text(encoding="utf-8")))
         if isinstance(node, ast.Constant)
         and isinstance(node.value, str)
         and re.fullmatch(r"origin_copy_[a-z_]+", node.value)

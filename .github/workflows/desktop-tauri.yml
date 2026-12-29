@@ -65,6 +65,11 @@ on:
         required: false
         default: stable
         type: string
+      delta:
+        description: "测试版：生成差异包，并在这一版里打开差异更新（ADR 0258）。正式版不许用"
+        required: false
+        default: false
+        type: boolean
     secrets:
       MACOS_CERTIFICATE:
         required: false
@@ -271,6 +276,18 @@ jobs:
             exit 1
           }
 
+      - name: 差异更新（ADR 0258；只在测试版、手动选了才走）
+        # 开关是编译时常量，要在编译壳之前写进环境。不选就什么都不写：壳里它是关的，后面几步也都跳过。
+        if: inputs.delta
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "$CHANNEL" != "beta" ] || [ "$IS_RELEASE_BUILD" != "1" ]; then
+            echo "::error::差异更新只在测试版的发行构建里试用；正式版要维护者另行批准"
+            exit 1
+          fi
+          { echo "TAVOTTO_DELTA_UPDATE=1"; echo "BUILD_DELTAS=1"; } >> "$GITHUB_ENV"
+
       - name: Windows 保留 PDB（cargo 的 strip=true 在 MSVC 上会连 PDB 一起不产出）
         # Cargo.toml 的 release 档为 macOS 写的是 strip=true + split-debuginfo=packed；MSVC 上
         # strip 会让链接器收到 /DEBUG:NONE，.pdb 根本不生成。MSVC 的 exe 本来就不内嵌调试段
@@ -472,6 +489,9 @@ jobs:
         # 契约的另一半在 Python 侧（tests/test_handoff.py::test_desktop_argv_contract）。
         if: runner.os == 'macOS' && matrix.arch == 'arm64'
         working-directory: src-tauri
+        env:
+          # 单测里有「差异更新必须关着」的编译期断言，试用版打开它时这一步仍按关着编
+          TAVOTTO_DELTA_UPDATE: ""
         run: cargo test
 
       # 这里**刻意没有**「建一个 worker-env 再设 TAVOTTO_WORKER_PYTHON」那一步。
@@ -668,6 +688,11 @@ jobs:
             echo "::warning::没有 TAURI_SIGNING_PRIVATE_KEY——本次不产出更新包，桌面版只能手动下载新版"
             pnpm dlx @tauri-apps/cli@2.11.4 bundle --bundles ${{ matrix.bundles }} ${{ env.CHANNEL_CONFIG }} \
               --config '{"bundle":{"createUpdaterArtifacts":false}}' --config "$CONF"
+          fi
+          if [ "${BUILD_DELTAS:-}" = "1" ]; then
+            # 差异更新的小安装程序：同一份渲染好的安装脚本再编译一次，趁会话还在，与安装包同样签名
+            python scripts/ci/release_deltas.py swap-installer --out "$RUNNER_TEMP/swap/setup.exe"
+            python scripts/ci/windows_pe_signing.py sign-one "$RUNNER_TEMP/swap/setup.exe"
           fi
 
       - name: 清理签名会话（打包之后无论成败都删）
@@ -1051,6 +1076,33 @@ jobs:
           pnpm dlx @tauri-apps/cli@2.11.4 signer sign $zip
           if (!(Test-Path "$zip.sig")) { throw "更新包签名没生成" }
           Get-ChildItem out | Format-Table Name, Length
+
+      - name: 差异包（测试版试用；必须在更新包签完之后）
+        # 旧版取自固定预发布里现有的几版。取不到就没有差异包，那些用户照常走整包；还原核对不一致则直接红。
+        if: env.BUILD_DELTAS == '1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          VER="${RELEASE_TAG#v}"
+          ARGS=()
+          case "${{ matrix.artifact }}" in
+            nsis)
+              PLAT=windows-x86_64
+              PKG="out/${FILE_STEM}_${VER}_x64-setup.nsis.zip"
+              ARGS=(--setup "$RUNNER_TEMP/swap/setup.exe") ;;
+            dmg-intel) PLAT=darwin-x86_64;  PKG="out/${UPDATER_STEM}${MAC_SUFFIX}.app.tar.gz" ;;
+            dmg)       PLAT=darwin-aarch64; PKG="out/${UPDATER_STEM}${MAC_SUFFIX}.app.tar.gz" ;;
+          esac
+          python scripts/ci/release_deltas.py build --platform "$PLAT" --version "$VER" \
+            --package "$PKG" ${ARGS[@]+"${ARGS[@]}"} --out out
+          for f in out/*.delta; do
+            [ -e "$f" ] || continue
+            pnpm dlx @tauri-apps/cli@2.11.4 signer sign "$f"
+            test -f "$f.sig" || { echo "::error::差异包签名没生成：$f"; exit 1; }
+          done
+          ls -l out
 
       # **每条腿都要传**：updater-manifest 只看 desktop-tauri-* 这些 artifact，
       # 「挂到 Release」那步喂不到它。这里曾经写着 runner.os == 'Windows'，

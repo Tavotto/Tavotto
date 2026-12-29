@@ -1,13 +1,14 @@
 """One save request draws each distinct chart once; reading and checking still run."""
 
 import inspect
+import json
 import threading
 
 import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy
 from tavotto import app as m, chartrender
-from tavotto.engine import chartprocess, chartwire, originsoftsave, pool
+from tavotto.engine import chartprocess, chartwire, originsave, originsoftsave, pool
 from test_chart_native_api import project as _native_project
 from test_origin_soft_save import FIXTURES, _render
 
@@ -90,6 +91,17 @@ def test_a_drawing_is_reused_only_for_the_same_request_and_environment(worker):
     assert _draw()["drawing"] == [12]
 
 
+def test_reused_drawings_stay_within_a_byte_limit(worker, monkeypatch):
+    size = len(json.dumps({"ok": True, "drawing": [1]}))
+    monkeypatch.setattr(chartprocess, "MAX_REUSED_BYTES", 2 * size, raising=False)
+    with chartprocess.reuse_drawings():
+        assert [_draw(m)["drawing"] for m in "abc"] == [[1], [2], [3]]
+        assert _draw("c")["drawing"] == [3] and _draw("b")["drawing"] == [2]
+        assert _draw("a")["drawing"] == [4]  # the oldest was given up
+        monkeypatch.setattr(chartprocess, "MAX_REUSED_BYTES", size - 1, raising=False)
+        assert [_draw("d")["drawing"], _draw("d")["drawing"]] == [[5], [6]]  # too big to keep
+
+
 def test_two_requests_at_once_do_not_see_each_other(worker):
     both_drawn = threading.Barrier(2, timeout=10)
     seen = []
@@ -160,7 +172,7 @@ def test_a_worker_that_breaks_down_before_the_search_loses_no_change(project, mo
             searching.append(True)
             super().__init__(*args, **kwargs)
 
-    def plan(*args, _plan=m._plan_origin_page):
+    def plan(*args, _plan=originsave._plan_origin_page):
         tries.append(True)
         return _plan(*args)
 
@@ -174,7 +186,7 @@ def test_a_worker_that_breaks_down_before_the_search_loses_no_change(project, mo
         return run(root, request, timeout=timeout)
 
     monkeypatch.setattr(originsoftsave, "Isolation", Isolation)
-    monkeypatch.setattr(m, "_plan_origin_page", plan)
+    monkeypatch.setattr(originsave, "_plan_origin_page", plan)
     monkeypatch.setattr(chartprocess, "run_request", unsteady)
     response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
     assert response.status_code == 201, response.get_json()

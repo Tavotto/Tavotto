@@ -468,6 +468,12 @@ fn launch_error(target: &Path, e: std::io::Error, locale: crate::i18n::Locale) -
     ))
 }
 
+/// 此刻有安装程序正在往安装目录里写文件（差异更新的「接着装」不许与它抢）
+#[cfg(windows)]
+pub fn installing_now(dir: &Path) -> bool {
+    installation::active(dir)
+}
+
 impl Sidecar {
     /// 启动 sidecar 并等到握手完成，返回 (Sidecar, 端口)。
     /// `project` 是首启交接（`Tavotto --open <目录>`），项目目录原样转成

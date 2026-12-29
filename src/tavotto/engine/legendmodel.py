@@ -357,6 +357,57 @@ _LEGEND_ENTRY_STATE_PROPS = frozenset({"binding", "visible"})
 _LEGEND_HANDLE_MARKER_OPTS = ["None", "o", "s", "D", "^", "v", "<", ">", "x", "+", "*", "."]
 
 
+def _layout_key(leg: Legend) -> tuple:
+    """决定图例盒怎么排的全部构建期参数（字号 / 列数 / 各项间距）此刻的值。"""
+    return (leg._fontsize, *(getattr(leg, attr) for attr in _LEGEND_LAYOUT_ATTRS.values()))  # noqa: SLF001
+
+
+class ScriptLegendBox:
+    """脚本自己建的那个图例盒，任何 override 之前留住。
+
+    重建**不是**恒等：脚本建完图例再改它（逐条改行距，或改 `borderpad` / `_fontsize` 而盒子不会跟着动）时，
+    按当前属性重排出来的盒与脚本画的不是同一个。所以撤销到底不能靠「再重建一次」，得把原来那个盒放回去；
+    否则热态停在重建的样子，全新重放是脚本的样子，写回必然被几何门拦下。
+    """
+
+    _PARTS = ("_legend_box", "_legend_handle_box", "_legend_title_box", "legend_handles", "texts")
+
+    def __init__(self, leg: Legend) -> None:
+        self.key = _layout_key(leg)
+        self.parts = {name: getattr(leg, name) for name in self._PARTS}
+        self.looks = [(t, self._look(t)) for t in (*leg.get_texts(), leg.get_title())]
+
+    @staticmethod
+    def _look(t: Text) -> dict:
+        # `set_fontsize` 之类就地改 FontProperties，浅拷贝留不住
+        return {**vars(t), "_fontproperties": t.get_fontproperties().copy()}
+
+    def applies(self, leg: Legend, model: LegendEntries) -> bool:
+        """布局参数、顺序、显隐都回到脚本原样。图表脚手架的图例自带行布局，仍走重建。"""
+        return (
+            _layout_key(leg) == self.key
+            and model.shown() == list(range(model.n))
+            and len(self.parts["texts"]) == model.n
+            and not any(name.startswith("_tavotto_") for name in vars(leg))
+        )
+
+    def put_back(self, leg: Legend, model: LegendEntries, labels: list[str]) -> None:
+        """放回脚本的盒。盒里的对象可能在它还显示着时被 override 写过，先还原成脚本的样子。"""
+        for name, part in self.parts.items():
+            setattr(leg, name, part)
+        for t, look in self.looks:
+            vars(t).clear()
+            vars(t).update(look, _fontproperties=look["_fontproperties"].copy())
+        for t, label in zip(leg.get_texts(), labels):
+            t.set_text(label)
+        for j, pristine in enumerate(model.pristine):
+            if model.effective_binding(j) == "follow_source":
+                continue  # `sync_legends` 每轮都从源重新派生
+            changed = legend_handle_fingerprint(model.handle_of(j)) != model.orig_fp[j]
+            if changed or model.is_frozen(j):
+                _legend_replace_handle(leg, j, model.base_of(j), copy_of=pristine)
+
+
 class LegendEntries:
     """一个图例的**条目模型**（挂在 `leg._mm_entries` 上，`instrument` 时建）。
 
@@ -428,6 +479,7 @@ class LegendEntries:
         #: 画的是某个映射图元色图的定格格子（色带）：它在色图上的位置，见 `ColormapRamp`
         self.ramps: list = [None] * n
         self.category_values: dict[int, int] = {}
+        self.script_box = ScriptLegendBox(leg)
         for j, t in enumerate(self.texts):
             t._mm_legend_entry = (leg, j)  # noqa: SLF001
 
@@ -1861,6 +1913,7 @@ def _copy_text_look(dst: Text, src: Text) -> None:
     dst.set_alpha(src.get_alpha())
     dst.set_visible(src.get_visible())
     dst.set_path_effects(src.get_path_effects())
+    dst.set_linespacing(src._linespacing)  # noqa: SLF001
 
 
 def _sync_row_padding(leg: Legend) -> None:
@@ -2220,21 +2273,34 @@ def rebuild_legend(leg: Legend, state: RebuildState) -> None:
     仍是误差棒、markerscale 只乘一次）；其余拿它的脚本原样快照——快照
     上 markerscale 已经乘过，重派生会再乘一次，所以事后把 markersize 放回。
     文字对象整批换新：样子从旧对象搬过去，gid / 模型 / override 由
-    `_reindex_legend_children` 接上。
+    `_reindex_legend_children` 接上。参数全回到脚本原样时放回脚本自己的盒（`ScriptLegendBox`）。
     """
     model = legend_entries(leg)
     if model is None:
         return
+    restored = model.script_box.applies(leg, model)
+    if restored and leg._legend_box is model.script_box.parts["_legend_box"]:  # noqa: SLF001
+        return  # 脚本的盒还在用、参数也没变：没有要重排的
     shown = model.shown()
     handles = [model.base_of(j) for j in shown]
     labels = [model.texts[j].get_text() for j in shown]
     old_texts = {j: model.texts[j] for j in shown}
+    if restored:
+        # 旧对象里可能就是脚本盒自己的 Text（隐藏过的项一直留着它），`put_back` 会把它还原成
+        # 脚本样子，整组广播的字号就丢了——先把此刻的样子另存一份
+        for j, t in old_texts.items():
+            old_texts[j] = Text()
+            _copy_text_look(old_texts[j], t)
     title = leg.get_title()
     title_text = title.get_text()
     title_fp = title.get_fontproperties().copy()
     title_color, title_alpha = title.get_color(), title.get_alpha()
-    leg._init_legend_box(handles, labels)  # noqa: SLF001
-    build_row_layout(leg)
+    title_spacing = title._linespacing  # noqa: SLF001
+    if restored:
+        model.script_box.put_back(leg, model, labels)
+    else:
+        leg._init_legend_box(handles, labels)  # noqa: SLF001
+        build_row_layout(leg)
     # _init_legend_box 会换掉 _legend_box，定位回调必须重挂——
     # 否则图例内容画在默认偏移上（导出里整块消失）
     leg._legend_box.set_offset(leg._findoffset)  # noqa: SLF001
@@ -2243,8 +2309,9 @@ def rebuild_legend(leg: Legend, state: RebuildState) -> None:
     leg.set_title(title_text, prop=title_fp)
     leg.get_title().set_color(title_color)
     leg.get_title().set_alpha(title_alpha)
+    leg.get_title().set_linespacing(title_spacing)
     new_handles = [h for h in leg.legend_handles if h is not None]
-    for k, j in enumerate(shown):
+    for k, j in enumerate(shown if not restored else ()):
         if model.effective_binding(j) != "follow_source" and k < len(new_handles):
             fresh, copy = new_handles[k], model.pristine[j]
             if isinstance(fresh, Line2D) and isinstance(copy, Line2D):

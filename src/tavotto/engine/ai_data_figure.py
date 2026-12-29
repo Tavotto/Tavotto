@@ -4312,6 +4312,55 @@ def derived_neutral(mode: str, header, body) -> tuple[dict[str, str], dict[str, 
     return columns, cells
 
 
+def analyte_columns(s: DataSummary | None) -> tuple[str, str, str, str, str | None] | None:
+    """一份样本测若干种物质的长表。只认明确的列名和原表，表外的条件不由程序补。"""
+    if (
+        s is None
+        or len(s.columns) not in (4, 5)
+        or s.large is not None
+        or s.sections
+        or s.frequency
+        or s.stat_rows
+        or s.fill_down
+        or s.unread_rows
+        or s.neutral_columns
+        or s.header_layers
+        or s.units_row
+        or s.region
+        or s.header_row
+        or s.no_header
+    ):
+        return None
+    # 只有完整列名指明编号时才是这里的样本键。不看通用的 id_like：它收「样本类型」，不收「样品」。
+    subjects = [
+        c
+        for c in s.columns
+        if re.fullmatch(
+            r"(?:specimen|sample|patient|subject|participant|individual)(?:[ _.-]*(?:id|number|no\.?|code))?"
+            r"|(?:样品|样本|个体|患者|受试者)(?:编号|编码)?",
+            c,
+            re.I,
+        )
+    ]
+    factors = [c for c in s.groups if conventions.analyte_factor(c)]
+    analytes = [c for c in s.groups if conventions.analyte_heading(c)]
+    readings = [c for c in s.columns if conventions.analyte_reading(c)]
+    if not len(subjects) == len(factors) == len(analytes) == len(readings) == 1:
+        return None
+    subject, x, panel, y = subjects[0], factors[0], analytes[0], readings[0]
+    other = set(s.columns) - {subject, x, panel, y}
+    pos = next(iter(other), None)
+    if len(other) > 1 or (pos and not conventions.plot_position(pos)):
+        return None
+    if (
+        any(s.per_column[c].kind != "text" for c in (x, panel))
+        or s.per_column[y].kind not in ("numeric", "mixed")
+        or (pos and s.per_column[pos].kind != "numeric")
+    ):
+        return None
+    return subject, x, panel, y, pos
+
+
 def outbound_summary(summary: DataSummary) -> DataSummary:
     """发给 AI 的那份摘要：拼出来的列名与文字格换成中性名（本机那份不动）。"""
     columns, cells = summary.neutral_columns, summary.neutral_cells
@@ -4542,6 +4591,174 @@ def summary_label(name):
             key,
         )
     )
+
+
+def wrap_name(text, room, measure, lines=None):
+    """长名称按宽度换行：先在空格、连字符后和汉字、假名之间断，不够再在逗号、右括号后断，不拆单词。
+    放不进 `lines` 行、或有一段断不开又放不下 = None。`lines` 不给 = 照断点换行，放不下的整段原样留着。"""
+    if measure(text) <= room:
+        return text
+    for marks in (r"\s\-‐/_", r"\s\-‐/_,，、)）"):
+        cjk = r"\u3040-\u30ff\u3400-\u9fff"
+        pieces = re.split(rf"(?<=[{marks}])|(?<=[{cjk}])|(?=[{cjk}])", text)
+        out = [""]
+        for piece in filter(None, pieces):
+            if out[-1] and measure((out[-1] + piece).rstrip()) > room:
+                out.append("")
+            out[-1] += piece
+        out = [ln.strip() for ln in out]
+        if all(measure(ln) <= room for ln in out) and (lines is None or len(out) <= lines):
+            return "\n".join(out)
+    return "\n".join(out) if lines is None else None
+
+
+def analyte_grid_fits(
+    panels, groups, width=150.0, smallest=7.0, size=9.0, repeated=False, positions=False
+) -> bool:
+    """出图前的估计：按这张图的栏宽（mm），有没有一种列数（3 / 2 / 1）让名称不拆词地换行、每格短边
+    不小于 25 mm、图高不超过 230 mm。估不出真实字形，按偏宽的字符宽度算（宽到 DejaVu 一档），拿不准就
+    当放不下。`size` 是正文字号，整词放不下时脚本退到 `smallest`；`repeated`：各格样本量不同，组名每行
+    都要写；`positions`：改估位置散点图（横轴是数值，组名在图例里）。"""
+
+    def width_at(pt):
+        def measure(text):
+            em = sum(
+                1.0
+                if ord(c) > 0x2E7F or c in "mwMW%@"
+                else 0.78
+                if c.isupper()
+                else 0.34
+                if c in " .,'ijl|:;"
+                else 0.42
+                if c in "frt-()[]"
+                else 0.63
+                for c in text
+            )
+            return em * pt * 25.4 / 72
+
+        return measure
+
+    def wrap(texts, room, lines):
+        """`(各名称的行数, 用到的字号)`；缩到下限仍有整词放不下或超过 `lines` 行 = None。"""
+        pt = size
+        while any(wrap_name(t, room, width_at(pt), 99) is None for t in texts):
+            if pt <= smallest:
+                return None
+            pt = max(smallest, pt - 0.5)
+        out = [wrap_name(t, room, width_at(pt), lines) for t in texts]
+        return None if None in out else (max(t.count("\n") + 1 for t in out), pt)
+
+    for ncols in (3, 2, 1):
+        room = width / ncols - 20  # 栏宽减去每格的纵轴刻度和标题
+        if room < 25 or ncols > len(panels):
+            continue
+        if positions:
+            titles = wrap(panels, room, 3 if ncols > 1 else 99)
+            # 图例放在整张图上方，一项一行地估
+            entries = wrap(groups, width - 6 * size * 25.4 / 72, 99)
+            if titles is None or entries is None:
+                continue
+            rows = (len(panels) + ncols - 1) // ncols
+            title = titles[0] * 1.3 * titles[1] * 25.4 / 72
+            legend = len(groups) * entries[0] * 1.5 * entries[1] * 25.4 / 72
+            if rows * (28 + title + 12) + legend <= 230:
+                return True
+            continue
+        slot = room / (len(groups) + 0.2) - size * 25.4 / 72 / 2
+        # 单列时脚本不限行数，只受图高约束
+        titles = wrap(panels, room, 3 if ncols > 1 else 99)
+        names = wrap(groups, slot, 4 if ncols > 1 else 99)
+        if titles is None or names is None or width_at(names[1])("(n = 00)") > slot:
+            continue
+        rows = (len(panels) + ncols - 1) // ncols
+        title = titles[0] * 1.3 * titles[1] * 25.4 / 72
+        label = (names[0] + 2) * 1.3 * names[1] * 25.4 / 72
+        height = rows * (28 + title + 3 + (label if repeated else 0)) + (0 if repeated else label)
+        if height <= 230:
+            return True
+    return False
+
+
+def check_analytes(header, rows, axes, max_groups, max_facets, skip_na=False):
+    """一份样本测几种物质。预览和脚本都按列名、样本键复核，列序和行数不作依据。"""
+    sample_column, factor, analyte, value, position = axes
+    expected = [c for c in axes if c is not None]
+    if sorted(header) != sorted(expected):
+        raise ValueError("Column names or units changed. Select the sample table again.")
+    si, fi, ai, yi = (header.index(c) for c in (sample_column, factor, analyte, value))
+    pi = header.index(position) if position else None
+    samples, seen, counts = {}, set(), {}
+    groups, panels = set(), set()
+    positions, first, varied = {}, {}, set()
+    missing = 0
+    for row in rows:
+        if len(row) != len(header):
+            raise ValueError("A sample row has the wrong number of columns.")
+        sample, group, panel = (row[j].strip() for j in (si, fi, ai))
+        at = None
+        if pi is not None:
+            kind, at = parse_cell(row[pi])
+            if kind != "numeric" or "%" in row[pi]:
+                raise ValueError("A sample position is missing or is not numeric.")
+            # 同一位置跨组重现，可能是配对或区组，不能直接把它当背景坐标。
+            if positions.setdefault(at, group) != group:
+                raise ValueError(
+                    "A position occurs in multiple groups. Check the experimental design."
+                )
+        if samples.setdefault(sample, (group, at)) != (group, at):
+            raise ValueError("The same sample occurs in different groups or positions.")
+        if (sample, panel) in seen:
+            raise ValueError("Multiple rows for the same sample and analyte. Check replicates.")
+        seen.add((sample, panel))
+        panels.add(panel)
+        groups.add(group)
+        if len(groups) > max_groups or len(panels) > max_facets:
+            raise ValueError("Too many groups or analytes. Select the table again.")
+        kind, reading = parse_cell(row[yi])
+        if kind == "numeric" and "%" not in row[yi]:
+            counts[group, panel] = counts.get((group, panel), 0) + 1
+            if first.setdefault(sample, reading) != reading:
+                varied.add(sample)
+        elif kind in ("empty", "nan") or (skip_na and row[yi].strip() in ("NA", "N/A", "#N/A")):
+            missing += 1
+        else:
+            raise ValueError("Expected numeric analyte readings in the original units.")
+
+    def suspect(key):
+        return (
+            not key
+            or summary_label(key)
+            or re.fullmatch(
+                r"[-–—.]+|#?n/?a|nan|null|none|missing|n|standard (?:deviation|error(?: of the mean)?)"
+                r"|mean\s*[±+].+|平均值?\s*±.+|总数|样本量",
+                key,
+                re.I,
+            )
+        )
+
+    if any(suspect(key) for key in samples) or any(suspect(key) for key in groups):
+        raise ValueError("A sample or group is missing or is a summary.")
+    if any(parse_cell(key)[0] != "text" for key in groups | panels):
+        raise ValueError("Expected named groups and analytes.")
+    if any(suspect(key) for key in panels):
+        # 按元素分析时 Na 是钠，Se 是硒，N 是氮。只在整列都是规范的元素符号时放行；
+        # 大写 NA 仍是疑似缺失，SE 仍是疑似标准误。这项判定绝不用于样本或组别。
+        elements = (
+            "H He Li Be B C N O F Ne Na Mg Al Si P S Cl Ar K Ca Sc Ti V Cr Mn Fe Co Ni Cu Zn "
+            "Ga Ge As Se Br Kr Rb Sr Y Zr Nb Mo Tc Ru Rh Pd Ag Cd In Sn Sb Te I Xe Cs Ba La "
+            "Ce Pr Nd Pm Sm Eu Gd Tb Dy Ho Er Tm Yb Lu Hf Ta W Re Os Ir Pt Au Hg Tl Pb Bi Po "
+            "At Rn Fr Ra Ac Th Pa U Np Pu Am Cm Bk Cf Es Fm Md No Lr Rf Db Sg Bh Hs Mt Ds Rg "
+            "Cn Nh Fl Mc Lv Ts Og"
+        ).split()
+        if not panels.issubset(elements):
+            raise ValueError("An analyte is missing or is a summary.")
+    if len(groups) < 2 or len(panels) < 2 or len(seen) != len(samples) * len(panels):
+        raise ValueError("Expected one row per sample and analyte across at least two groups.")
+    if any(counts.get((g, a), 0) < 2 for g in groups for a in panels):
+        raise ValueError("Each analyte needs at least two measurements in each group.")
+    if len(varied) < 2:
+        raise ValueError("The values may describe samples, not individual analytes.")
+    return missing
 
 
 def recorded_runs(table, numbers):
