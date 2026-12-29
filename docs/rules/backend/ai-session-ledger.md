@@ -92,7 +92,9 @@ order: 248
   **已知限制**：旧版本进程（不写 rev）与新版本共用数据目录时，旧进程写的行不进增量；水位在前端（页面内存 + `sessionStorage`，见前端细则），后端不存。
 - **收尾写库失败不改结局（`tests/test_ai_end_ledger_busy.py`）**：终态 / 取消 / 中断 / 回滚状态与任务阶段的写入，锁忙按
   `ai_history.BUSY_RETRY_DELAYS_S` 有界重试，仍不成只记日志，会话照样走到终态（不许让异常跑进 `_pump` 的失败分支）。终态因锁忙
-  没记上时 `rev` 留 None（不冒充记上了），由属主心跳线程补记、那时才盖版本号进增量；进程在补记前退出，那一行按属主已死收尾。
+  停止与退出软件这两处只试一次（用户在等），
+  退出时一次锁忙之后不再写。没记上时 `rev` 留 None（不冒充记上了），由属主心跳线程按真实结束时刻补记、那时才盖版本号进增量
+  （`ai_tasks.run_task` 同一套，返回值按手里的事实给）；进程在补记前退出，那一行按属主已死收尾。
 - 会话历史在 `engine/ai_history.py`（SQLite `cache/ai_history.sqlite3`，
   按 project 列过滤）；启动时 running→interrupted + purge(180d，pinned 豁免)；
   历史 API：list（分页/搜索/筛选）/delete/pin。前端默认只显示人类可读目标，

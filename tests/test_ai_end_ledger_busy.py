@@ -1,4 +1,4 @@
-# ruff: noqa: F811 - `bridge` 是从脚本方案用例导入的 fixture，用例参数同名
+# ruff: noqa: F811 - `bridge` / `db` / `adapter` 是从别的用例导入的 fixture，用例参数同名
 """收尾写历史库遇到 `database is locked`：结局照实、会话照样走到终态。
 
 判据的主语：真实 `ai_bridge.run` 起的那个会话线程写下的内存会话与历史库那一行；锁忙用注入的 `OperationalError` 模拟
@@ -9,10 +9,12 @@ from __future__ import annotations
 
 import sqlite3
 import threading
+import time
 
 import pytest
 
-from tavotto.engine import ai_bridge, ai_history
+from tavotto.engine import ai_bridge, ai_history, ai_tasks
+from tests.test_ai_tasks import FakeExecutor, _env, adapter, db  # noqa: F401 —— fixture
 from tests.test_changeplan_script import EDIT, bridge  # noqa: F401 —— fixture
 
 
@@ -21,9 +23,9 @@ def _ledger(monkeypatch):
     monkeypatch.setattr(ai_history, "BUSY_RETRY_DELAYS_S", (0, 0))
     ai_bridge.stop_owner_loop()  # 补记由用例自己触发，心跳线程不插队
     monkeypatch.setattr(ai_bridge, "ensure_owner_loop", lambda: None)
-    ai_bridge._UNRECORDED_ENDS.clear()
+    ai_history.UNRECORDED_ENDS.clear()
     yield
-    ai_bridge._UNRECORDED_ENDS.clear()
+    ai_history.UNRECORDED_ENDS.clear()
 
 
 def _locked(monkeypatch, name: str, times: int | None):
@@ -93,12 +95,14 @@ def test_persistently_busy_still_ends_and_is_recorded_later(bridge, monkeypatch,
 
     seen = ai_history.head_rev()
     ai_bridge._owner_tick()  # 还锁着：留着下次
-    assert sid in ai_bridge._UNRECORDED_ENDS
+    assert sid in ai_history.UNRECORDED_ENDS
     calls["left"] = 0
+    time.sleep(0.02)
     ai_bridge._owner_tick()
-    assert not ai_bridge._UNRECORDED_ENDS
+    assert not ai_history.UNRECORDED_ENDS
     row = ai_history.get(sid)
-    assert row["status"] == "done" and row["ended_ms"] and sess["rev"] > seen
+    assert row["status"] == "done" and sess["rev"] > seen
+    assert row["ended_ms"] == sess["ended_ms"], "补记的是真实结束时刻，不是补记时刻"
     changed = ai_bridge.changes(sess["project"], seen)["sessions"]
     assert [(c["id"], c["status"], c["final"]) for c in changed] == [(sid, "done", True)]
 
@@ -126,3 +130,67 @@ def test_busy_task_phase_does_not_degrade_the_task(bridge, monkeypatch):
     out = ai_bridge.plan_outcome(sid, str(bridge["figs"]))
     assert calls["calls"], "这条路径得真的写过阶段"
     assert out["status"] == "done" and out["new_bytes"], out
+
+
+SLOW = "import time; time.sleep(60)"
+
+
+def _start(state):
+    state["code"] = SLOW
+    return ai_bridge.run("codex", "fig1.py", "把标题改成 new", str(state["figs"]))
+
+
+def _join(sid):
+    for t in threading.enumerate():
+        if t.name == f"ai-{sid}":
+            t.join(120)
+            assert not t.is_alive(), "会话线程没结束"
+
+
+@pytest.mark.parametrize("end_also_busy", [False, True])
+def test_stop_tries_once_and_the_row_still_ends_cancelled(bridge, monkeypatch, end_also_busy):
+    status = _locked(monkeypatch, "update_status", None)
+    end = _locked(monkeypatch, "record_end", None if end_also_busy else 0)
+    sid = _start(bridge)
+    assert ai_bridge.cancel(sid) is True
+    assert status["calls"] == 1, "用户在等：只试一次"
+    _join(sid)
+    assert ai_bridge.SESSIONS[sid]["status"] == "cancelled"
+    if end_also_busy:
+        end["left"] = 0
+        ai_bridge._owner_tick()
+    row = ai_history.get(sid)
+    assert row["status"] == "cancelled" and row["ended_ms"], "不许一直开着"
+
+
+def test_shutdown_waits_for_a_busy_ledger_only_once(bridge, monkeypatch):
+    """`interrupt_all` 逐会话串行：锁着时只写一次，其余会话照样终止。"""
+    monkeypatch.setattr(ai_bridge, "SESSIONS", {})
+    status = _locked(monkeypatch, "update_status", None)
+    sids = []
+    for name in ("fig1.py", "fig2.py"):
+        (bridge["figs"] / name).write_text("x = 1\n", encoding="utf-8")
+        bridge["code"] = SLOW
+        sids.append(ai_bridge.run("codex", name, "改", str(bridge["figs"])))
+    assert ai_bridge.interrupt_all() == 2
+    assert status["calls"] == 1
+    for sid in sids:
+        _join(sid)
+        assert ai_history.get(sid)["status"] == "interrupted"
+
+
+@pytest.mark.parametrize("times", [1, None])
+def test_run_task_reports_the_real_outcome_when_the_ledger_is_busy(adapter, db, monkeypatch, times):
+    calls = _locked(monkeypatch, "record_end", times)
+    woken: list = []
+    monkeypatch.setattr(ai_bridge, "ensure_owner_loop", lambda: woken.append(1))
+    res = ai_tasks.run_task(ai_tasks.TaskEnvelope.from_dict(_env()), FakeExecutor(), db_path=db)
+    assert (res["status"], res["outcome"], res["final"]) == ("done", "completed", True), res
+    assert res["verification"]
+    if times is None:
+        assert calls["calls"] == 3
+        assert woken, "不经 `run()` 的任务也得有人补记"
+        calls["left"] = 0
+        ai_history.flush_unrecorded_ends()
+    row = ai_tasks.load(res["task_id"], db_path=db)
+    assert (row["status"], row["outcome"]) == ("done", "completed")

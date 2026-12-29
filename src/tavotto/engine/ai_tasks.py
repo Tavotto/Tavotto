@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
 import sqlite3
@@ -797,23 +798,44 @@ def run_task(
         error_code=(error or "").split(":", 1)[0] or None,
         attributes={"outcome": outcome},
     )
-    ai_history.record_end(
-        task_id,
-        _status_for(outcome, timed_out),
-        error=error,
-        db_path=db_path,
-        task_result={
-            "outcome": outcome,
-            "verification": {
-                **verification_summary(checks),
-                "unmet": unmet,
-                "explain": _explain(adapter, outcome, unmet),
-                "attempts": list(run.attempts),
-            },
-            "budget_used": run.budget_used(),
+    status = _status_for(outcome, timed_out)
+    task_result = {
+        "outcome": outcome,
+        "verification": {
+            **verification_summary(checks),
+            "unmet": unmet,
+            "explain": _explain(adapter, outcome, unmet),
+            "attempts": list(run.attempts),
         },
+        "budget_used": run.budget_used(),
+    }
+    not_recorded = ai_history.record_end_or_defer(
+        task_id,
+        functools.partial(
+            ai_history.record_end,
+            task_id,
+            status,
+            error=error,
+            db_path=db_path,
+            task_result=task_result,
+            ended_ms=int(time.time() * 1000),
+        ),
     )
-    return {**load(task_id, db_path=db_path), "deduped": False}
+    if not_recorded is None:
+        return {**load(task_id, db_path=db_path), "deduped": False}
+    # 没记上：历史库那一行还停在进行中，照它回会把做成的任务说成没做完。按手里的事实回（不再碰锁着的库）
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "task_id": task_id,
+        "task_type": envelope.task_type,
+        "status": status,
+        "phase": None,
+        **task_result,
+        "error": error,
+        "parent_task_id": envelope.parent_task_id,
+        "final": True,
+        "deduped": False,
+    }
 
 
 def begin_registered(task_id: str, envelope: TaskEnvelope, *, clock=time.monotonic) -> TaskRun:

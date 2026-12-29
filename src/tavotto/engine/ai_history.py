@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -21,6 +22,8 @@ from pathlib import Path
 
 from . import config, msixmigrate
 from .procalive import pid_alive
+
+LOG = logging.getLogger("tavotto.ai")
 
 DB_PATH = config.data_dir() / "cache" / "ai_history.sqlite3"
 
@@ -496,6 +499,43 @@ def retry_busy(write):
     return write()
 
 
+#: 终态因为锁忙没记进历史库的会话：sid → 补记动作。属主心跳线程补（`flush_unrecorded_ends`）。
+#: 不补的话那一行一直开着：任务历史停在「进行中」、别的进程认为脚本忙、增量对账（#1115）看不到结束
+UNRECORDED_ENDS: dict = {}
+#: 有终态留待补记时调用（`ai_bridge` 挂上起心跳线程）；没人挂 = 没有补记的驱动
+on_end_deferred = None
+
+
+def record_end_or_defer(sid: str, write) -> BaseException | None:
+    """写终态（`write` = 一次 `record_end`，结束时刻已定死在里面）：锁忙有界重试；仍不成**不抛**——结局已经发生，
+    记账失败不能把它改掉。因锁忙没记上的留给心跳线程补记。回失败原因（记上了回 None）。"""
+    try:
+        retry_busy(write)
+    except (sqlite3.Error, OSError) as exc:
+        LOG.error("AI 会话终态没能写进历史库（session %s）: %s", sid, exc)
+        if is_busy(exc):
+            UNRECORDED_ENDS[sid] = write
+            if on_end_deferred is not None:
+                on_end_deferred()
+        return exc
+    return None
+
+
+def flush_unrecorded_ends() -> None:
+    """补记没落库的终态，每个试一次；还锁着就整轮作罢，下个 tick 再来（不拖住心跳）。"""
+    for sid, write in list(UNRECORDED_ENDS.items()):
+        try:
+            write()
+        except (sqlite3.Error, OSError) as exc:
+            if is_busy(exc):
+                LOG.warning("AI 会话终态仍未能补记（session %s）: %s", sid, exc)
+                return
+            LOG.error("AI 会话终态补记失败，放弃（session %s）: %s", sid, exc)
+        else:
+            LOG.info("AI 会话终态已补记（session %s）", sid)
+        UNRECORDED_ENDS.pop(sid, None)
+
+
 @contextlib.contextmanager
 def _immediate(db_path: Path | None = None):
     """`BEGIN IMMEDIATE` 事务：开始就拿库的写锁，**跨进程**互斥（两个 Tavotto 服务进程共用同一个数据目录时，
@@ -625,6 +665,7 @@ def record_end(
     run_settings_written: bool = False,
     exports: list | None = None,
     outward: list | None = None,
+    ended_ms: int | None = None,
 ) -> int | None:
     """会话终态落库，回这一行的新版本号 `rev`（行不存在 = None）。`task_result`（TAF 任务）：`{outcome, verification, budget_used}` 与终态字段**同一条 UPDATE**
     写入、`phase` 同时清空——崩溃不会留下「status 已终态、outcome 还空着」的半条记录。"""
@@ -643,7 +684,7 @@ def record_end(
                 int(bool(changed)),
                 error,
                 json.dumps(transcript or [], ensure_ascii=False),
-                int(time.time() * 1000),
+                ended_ms or int(time.time() * 1000),  # 补记时传真实结束时刻
                 None if refresh is None else json.dumps(refresh, ensure_ascii=False),
                 task.get("outcome"),
                 None
