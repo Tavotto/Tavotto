@@ -133,6 +133,29 @@ def test_pointrange_colour_is_shared_but_size_and_linewidth_are_independent(tmp_
     assert colour["layer"] == 2 and colour["affected"] == [_LINE, _POINT]
 
 
+@pytest.mark.parametrize("clip", ["on", "off"])
+def test_enlarged_point_estimate_at_the_panel_edge_follows_its_clip(tmp_path, clip):
+    source = _plot(
+        tmp_path,
+        "arm=letters[1:3],v=c(2,8,-3),s=c(.4,.03,.35)",
+        _PLOT
+        + 'geom_pointrange(aes(ymin=v-s,ymax=v+s),size=1,colour="#452650") + '
+        + "scale_y_continuous(expand=expansion(mult=c(.05,0)),breaks=c(-3,0,3,6)) + "
+        + f'coord_cartesian(clip="{clip}") + labs(title="Estimates") + theme_minimal()',
+    )
+    opened, records = _round_trip(
+        source,
+        [dict(object=_POINT, prop="markersize", value=14.5)],
+        f'''p <- printed[[1]]
+d <- ggplot_build(p)$data[[2]]
+diameter <- (d$size * 4 * ggplot2::.pt + d$stroke * ggplot2::.stroke / 2) * .75
+stopifnot(p$coordinates$clip == "{clip}", all(abs(diameter - 14.5) < .0001))''',
+    )
+    model = opened["chart"]["model"]
+    assert model["axes"][0].get("clip_data", False) == (clip == "on")
+    assert model["series"][2]["style"]["markersize"] < records[0]["after"] == 14.5
+
+
 def test_horizontal_pointrange_keeps_only_the_drawn_estimates_and_intervals(tmp_path):
     source = _plot(
         tmp_path,
