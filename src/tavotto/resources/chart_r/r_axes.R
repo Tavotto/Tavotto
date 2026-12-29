@@ -4,14 +4,25 @@ check_panel <- function(p) {
   need(identical(class(p$coordinates)[1L], "CoordCartesian"), "r_coordinates")
 }
 
-category_scale <- function(built) {
+axis_kind <- function(scale) {
+  if (scale$is_discrete()) return("category")
+  name <- scale$get_transformation()$name
+  if (!is.character(name) || length(name) != 1L || is.na(name)) return("other")
+  if (identical(name, "identity")) return("linear")
+  if (startsWith(name, "log")) return("log")
+  if (name %in% c("date", "time")) return("date")
+  "other"
+}
+
+axis_scales <- function(built, handlers) {
   sx <- built$layout$panel_scales_x[[1L]]
   sy <- built$layout$panel_scales_y[[1L]]
-  need(sx$is_discrete(), "r_x_not_categorical")
-  need(!sy$is_discrete() && identical(sy$get_transformation()$name, "identity"), "r_y_not_linear")
+  x <- axis_kind(sx)
+  need(all(vapply(handlers, function(reader) x %in% reader$x, TRUE)), "r_x_not_categorical")
+  need(axis_kind(sy) == "linear", "r_y_not_linear")
   need(is.null(sx$secondary.axis) || inherits(sx$secondary.axis, "waiver"), "r_secondary_axis")
   need(is.null(sy$secondary.axis) || inherits(sy$secondary.axis, "waiver"), "r_secondary_axis")
-  sx
+  list(x = sx, y = sy)
 }
 
 check_ticks <- function(sx, el) {
@@ -25,15 +36,23 @@ check_ticks <- function(sx, el) {
   }
 }
 
-axis_fields <- function(params, sx, categories, positions) {
-  list(
-    xlim = as.numeric(params$x$continuous_range %||% params$x.range),
-    ylim = as.numeric(params$y$continuous_range %||% params$y.range),
-    categories = as.list(categories),
-    category_labels = as.list(as.character(sx$get_labels(sx$get_breaks()))),
-    positions = as.list(positions),
-    y_major = as.list(as.numeric(na.omit(params$y$get_breaks()))),
-    y_minor = as.list(as.numeric(na.omit(params$y$get_breaks_minor()))),
-    y_labels = as.list(as.character(params$y$get_labels()[!is.na(params$y$get_breaks())]))
-  )
+axis_fields <- function(params, scales, labels) {
+  axis <- function(dim) {
+    scale <- scales[[dim]]
+    panel <- params[[dim]]
+    kind <- axis_kind(scale)
+    fields <- list(kind = kind, title = labels[[dim]] %||% "",
+                   limits = as.numeric(panel$continuous_range %||% params[[paste0(dim, ".range")]]))
+    if (kind == "category") {
+      values <- scale$get_limits()
+      return(c(fields, list(categories = as.list(as.character(values)),
+                            major = as.list(as.numeric(scale$map(values))), minor = list(),
+                            labels = as.list(as.character(scale$get_labels(scale$get_breaks()))))))
+    }
+    breaks <- panel$get_breaks()
+    c(fields, list(major = as.list(as.numeric(na.omit(breaks))),
+                   minor = as.list(as.numeric(na.omit(panel$get_breaks_minor()))),
+                   labels = as.list(as.character(panel$get_labels()[!is.na(breaks)]))))
+  }
+  list(x = axis("x"), y = axis("y"))
 }

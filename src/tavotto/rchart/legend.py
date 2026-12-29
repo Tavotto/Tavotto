@@ -7,11 +7,31 @@ from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
 from . import TOLERANCE_PT, _diff, _need
-from .svg import _SVG, _box, _default_fill, _default_stroke, _defined, _edge, _fill, _inside, _look
+from .svg import (
+    _SVG,
+    _box,
+    _default_fill,
+    _default_stroke,
+    _defined,
+    _edge,
+    _fill,
+    _inside,
+    _look,
+    _style,
+)
 from .text import _joined, _plain
 
 
-def _legend_rows(marks: dict, box: dict, facts: dict):
+def collect(layers) -> list:
+    """One entry per (ggplot guide, scale value), retaining samples in layer order."""
+    entries = {}
+    for layer in layers:
+        for key, sample in layer.geometry.keys(layer):
+            entries.setdefault(key, []).append(sample)
+    return list(entries.values())
+
+
+def _legend_rows(marks: dict, box: dict, facts: dict, entries: list):
     """(title mark or None, rows, key height) as R drew them, rows top to bottom.
 
     Levels are told apart by key colour and texts by where they sit, so labels may
@@ -20,15 +40,19 @@ def _legend_rows(marks: dict, box: dict, facts: dict):
     cell_w = facts["legend_key"]["width"]
     rows = []
     # Two keys of one colour cannot be told apart, so neither can their labels.
-    _need(len(set(facts["fills"])) == len(facts["fills"]), "r_legend_colours_repeated")
-    for level, color in enumerate(facts["fills"], 1):
+    colors = [samples[0][1] for samples in entries]
+    _need(len(set(colors)) == len(colors), "r_legend_colours_repeated")
+    for samples in entries:
+        series, color = samples[0]
         _need(color in marks["keys"], "r_legend_unrecognised")
         # R grows a key to the height of a taller label; the colour box sits the
         # same distance inside it on every side, so read the height off the drawing.
         x0, y0, x1, y1 = marks["keys"][color]
         cell_h = y1 - y0 + cell_w - (x1 - x0)
         left, top = (x0 + x1 - cell_w) / 2, (y0 + y1 - cell_h) / 2
-        rows.append(dict(level=level, color=color, key=(x0, y0, x1, y1), x=left, y=top))
+        rows.append(
+            dict(series=series, samples=samples, color=color, key=(x0, y0, x1, y1), x=left, y=top)
+        )
     rows.sort(key=lambda r: r["y"])
     _need(max(r["x"] for r in rows) - min(r["x"] for r in rows) < 0.5, "r_legend_columns")
     texts = [m for m in marks["texts"] if _inside(m, box)]
@@ -48,7 +72,7 @@ def _legend_rows(marks: dict, box: dict, facts: dict):
     return _joined(title), rows, cell_h
 
 
-def paint(svg: str, left: float) -> list:
+def paint(svg: str, left: float, guide=None) -> list:
     """Visible boxes in the legend area: (fill, outline, x0, y0, x1, y1).
 
     Covers key backgrounds, keys and a legend's own box.
@@ -56,7 +80,12 @@ def paint(svg: str, left: float) -> list:
     root = ET.fromstring(svg.encode("utf-8"))
     default, hidden = _default_stroke(root), _defined(root)
     unsaid = _default_fill(root)
-    found = []
+    shared = {
+        (r["color"], r["key"]): [color for _, color in r["samples"]]
+        for r in (guide.rows if guide else ())
+        if len(r["samples"]) > 1
+    }
+    found, seen = [], {}
     for node in root.iter():
         if node in hidden or node.tag not in (_SVG + "rect", _SVG + "path"):
             continue
@@ -64,12 +93,25 @@ def paint(svg: str, left: float) -> list:
         if not box or box[0] < left:
             continue
         fill, stroke = _fill(node, unsaid), _edge(node, default)
+        # Count every sample before white paint is elided. A merged key can
+        # represent repeated opaque rectangles only if their outlines agree too.
+        if (samples := shared.get((fill, box))) is not None:
+            _need(
+                samples and samples.pop() == fill and not _look(node, "fill"),
+                "r_legend_unrecognised",
+            )
+            edge = stroke, _look(node, "stroke"), _style(node, "stroke-width")
+            if box in seen:
+                _need(edge == seen[box], "r_legend_unrecognised")
+                continue
+            seen[box] = edge
         fill = "" if fill in (None, "NONE", "#FFFFFF") else fill
         stroke = "" if stroke in (None, "NONE") else stroke
         fill = fill and fill + _look(node, "fill")
         stroke = stroke and stroke + _look(node, "stroke")
         if fill or stroke:
             found.append((fill, stroke, *box))
+    _need(not any(shared.values()), "r_legend_unrecognised")
     return sorted(found)
 
 
@@ -81,29 +123,30 @@ def left_edge(found: dict) -> float:
 class Guide:
     box: dict
     keys: dict
-    names: list[str]
+    names: dict[str, str]
     title: dict | None
     rows: list[dict]
     cell_height: float
 
 
-def read(facts: dict, marks: dict) -> Guide | None:
+def read(facts: dict, marks: dict, entries: list) -> Guide | None:
     """Get series names in scale order and entries in drawing order from the same keys."""
-    box, levels = facts["cells"].get("legend"), facts["levels"]
-    if not levels:
+    box = facts["cells"].get("legend")
+    if not entries:
         return None
     _need(box and facts["legend_key"], "r_legend_unrecognised")
-    title, rows, cell_h = _legend_rows(marks, box, facts)
-    names = [""] * len(levels)
+    title, rows, cell_h = _legend_rows(marks, box, facts, entries)
+    names = {}
     for row in rows:
-        names[row["level"] - 1] = _plain(row["text"]["text"]) if row["text"] else ""
+        for series, _ in row["samples"]:
+            names[series] = _plain(row["text"]["text"]) if row["text"] else ""
     return Guide(box, marks["keys"], names, title, rows, cell_h)
 
 
 def build(facts, guide: Guide | None, boxes, put, targets, steps) -> list:
     legends = []
     if guide:
-        _need(len(guide.keys) == len(facts["levels"]), "r_legend_unrecognised")
+        _need(len(guide.keys) == len(guide.rows), "r_legend_unrecognised")
         legend, names = guide.box, guide.names
         title, rows, cell_h = guide.title, guide.rows, guide.cell_height
         size = facts["text"]["legend"]["size"]
@@ -152,9 +195,9 @@ def build(facts, guide: Guide | None, boxes, put, targets, steps) -> list:
                 entries=[
                     dict(
                         index=i,
-                        series=f"g{r['level']}",
+                        series=r["series"],
                         sample="series_style",
-                        label=names[r["level"] - 1],
+                        label=names[r["series"]],
                     )
                     for i, r in enumerate(rows)
                 ],

@@ -1,25 +1,27 @@
-# 目前只接受一个离散填充图例。
-check_guides <- function(built) {
+# 一张图只量一次键尺寸。只接受各层声明过的映射。
+check_guides <- function(built, layers) {
+  mapped <- vapply(layers, function(layer) layer$guide$aesthetic, "")
   others <- setdiff(names(Filter(function(s) !is.null(s), list(colour = built$plot$scales$get_scales("colour"),
     alpha = built$plot$scales$get_scales("alpha"), linetype = built$plot$scales$get_scales("linetype"),
-    linewidth = built$plot$scales$get_scales("linewidth")))), character(0))
+    linewidth = built$plot$scales$get_scales("linewidth")))), mapped)
   need(!length(others), "r_multiple_legends")
 }
 
 check_legend <- function(p, labels, el, guide) {
   if (!length(guide$levels)) return(invisible())
-  fill_scale <- guide$scale
+  scale <- guide$scale
+  chosen <- p$guides$guides[[guide$aesthetic]]
   hidden <- function(guide) identical(guide, "none") || isFALSE(guide) || inherits(guide, "GuideNone")
-  need(!identical(el("legend.position"), "none") && !hidden(p$guides$guides$fill) && !hidden(fill_scale$guide),
+  need(!identical(el("legend.position"), "none") && !hidden(chosen) && !hidden(scale$guide),
        "r_legend_hidden")
   need((el("legend.position") %||% "right") == "right", "r_legend_position")
-  shown_labels <- fill_scale$get_labels(fill_scale$get_breaks())
+  shown_labels <- scale$get_labels(scale$get_breaks())
   need(!is.language(shown_labels) && !any(vapply(shown_labels, is.language, TRUE)), "r_legend_formula_text")
-  need(!any(vapply(list(fill_scale$name, labels$fill, p$guides$guides$fill$params$title), is.language, TRUE)),
+  need(!any(vapply(list(scale$name, labels[[guide$aesthetic]], chosen$params$title), is.language, TRUE)),
        "r_legend_formula_title")
   title_text <- el("legend.title")
   need(blank(title_text) || (prop(title_text, "hjust") %||% 0) == 0, "r_legend_title_align")
-  need((el("legend.title.position") %||% "top") == "top" && (p$guides$guides$fill$params$title.position %||% "top") == "top",
+  need((el("legend.title.position") %||% "top") == "top" && (chosen$params$title.position %||% "top") == "top",
        "r_legend_title_position")
 }
 
@@ -43,13 +45,8 @@ legend_layout <- function(gt, cells) {
   list(align = legend_align, cells = cells)
 }
 
-legend_fields <- function(guide, el) {
-  list(
-    legend_key = if (length(guide$levels)) list(
-      width = bp(el("legend.key.width") %||% el("legend.key.size")),
-      height = bp(el("legend.key.height") %||% el("legend.key.size"))
-    ),
-    levels = as.list(guide$levels),
-    fills = as.list(vapply(guide$fills, hex, "", USE.NAMES = FALSE))
-  )
+legend_key <- function(layers, el) {
+  if (!any(vapply(layers, function(layer) length(layer$guide$levels) > 0L, TRUE))) return(NULL)
+  list(width = bp(el("legend.key.width") %||% el("legend.key.size")),
+       height = bp(el("legend.key.height") %||% el("legend.key.size")))
 }

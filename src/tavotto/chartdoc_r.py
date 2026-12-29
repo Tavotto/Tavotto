@@ -110,9 +110,10 @@ def build(facts: dict, source: str) -> dict:
     box = cells.get("legend")
     # The cell edge and a legend's own box share a coordinate up to rounding.
     left = box["x0"] - 0.5 if box else float("inf")
-    marks = landmarks(source, left, set(facts["fills"]))
     entries = layers.read(facts)
-    measured = layers.measure(entries, source, left, panel)
+    keys = legend.collect(entries)
+    marks = landmarks(source, left, {color for samples in keys for _, color in samples})
+    measured = layers.measure(entries, source, left, facts)
     family = theme.font(marks)
     overrides = []
 
@@ -129,11 +130,11 @@ def build(facts: dict, source: str) -> dict:
         )
 
     axis = axes.build(facts, put)
-    guide = legend.read(facts, marks)
-    sections = layers.build(entries, marks, guide.names if guide else [], put)
+    guide = legend.read(facts, marks, keys)
+    sections = layers.build(entries, marks, guide.names if guide else {}, put)
     texts, titled, own_steps = text.build(facts, marks, put)
     targets, steps = axes.targets(facts, marks, titled, put)
-    boxes = legend.paint(source, left)
+    boxes = legend.paint(source, left, guide)
     legends = legend.build(facts, guide, boxes, put, targets, steps)
 
     # A legend rebuild re-samples the series, so lay the legend out before any
@@ -331,10 +332,10 @@ def _facts(script: Path, figure: int | None = None) -> dict:
     if chartjob.is_reusing() and (found := _KEPT.get(key)):
         used, facts = found
         if _what_it_used(facts["inputs"]) == used:
-            return copy.deepcopy(facts)
+            return layers.Facts(copy.deepcopy(facts))
     facts, _ = _read(script, "", figure)
     _keep(key, copy.deepcopy(facts))
-    return facts
+    return layers.Facts(facts)
 
 
 def plan(document: dict, view: dict) -> list[dict]:
@@ -357,6 +358,8 @@ def plan(document: dict, view: dict) -> list[dict]:
             reason="",
         )
         records.append(record)
+        if len(entries) > 1 or entries[0].kind != "bars":
+            record["scoped"] = True
         if at := text.TITLE.fullmatch(edit["gid"]):
             text.plan(record, document["chart"]["model"]["texts"][int(at[1])]["id"])
         else:
@@ -373,15 +376,7 @@ def write(document: dict, records: list[dict], out_path: Path, home: str = "") -
     """Apply the edits at draw time, leaving the user's statements and objects intact."""
     script = Path(document["source"]["path"])
     _need(records, "r_nothing_to_write")
-    name = ".plot"
-    calls = []
-    for record in records:
-        if text.TITLE.fullmatch(record["object"]):
-            calls.append(text.call(name, record))
-        else:
-            calls.extend(layers.calls(name, record))
-    helper = (_R / "r_chart_helpers.R").read_text(encoding="utf-8").rstrip("\n").split("\n")
-    block = [*helper, *calls]
+    block = layers.write(_R, ".plot", records)
     home = home or str(script.parent)
     figure = document["source"].get("figure")
     # The scene already records the original physical canvas, including the
