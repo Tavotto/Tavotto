@@ -259,6 +259,8 @@ async function refresh(keepPick: boolean, retried = false): Promise<void> {
   let failure: Extract<QuickLayoutResponse, { ok: false }> | null = null
   for (const meta of list.candidates) {
     let ready: GridEntry['ready'] = null
+    /** 名称、行列、页高按出图后的最终版式（可能与清单里说的不同，id 不变） */
+    let final = meta
     try {
       const res = await quickLayoutGridCandidate(me.job, meta.id, me.abort.signal)
       if (!live()) return
@@ -271,14 +273,17 @@ async function refresh(keepPick: boolean, retried = false): Promise<void> {
         const png = await fetchLayoutPreviewPng(canvasSegmentOf(after), me.abort.signal, undefined, PREVIEW_EDGE)
         if (!live()) return
         ready = { result: res.result, url: URL.createObjectURL(png), page: { w: after.page.w, h: after.page.h } }
+        final = res.candidate
       }
     } catch {
       if (!live()) return
       failure ??= { ok: false, code: 'unavailable', replay_required: true }
     }
     // 某个候选失败就不列
-    entries = ready ? entries.map((e) => (e.meta.id === meta.id ? { meta, ready } : e)) : entries.filter((e) => e.meta.id !== meta.id)
+    entries = ready ? entries.map((e) => (e.meta.id === meta.id ? { meta: final, ready } : e)) : entries.filter((e) => e.meta.id !== meta.id)
     if (ready || !get().stale) show()
+    // 改勾选项前挑的那一种，可能出了图才认得出来：用户这会儿没另挑就选回它
+    if (ready && picked && kind(final) === kind(picked) && get().selected === wanted) set({ selected: meta.id })
   }
   if (!entries.length && failure) {
     const why = failure

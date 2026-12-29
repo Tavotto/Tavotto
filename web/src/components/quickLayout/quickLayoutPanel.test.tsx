@@ -113,7 +113,7 @@ const listOf = (job: string, candidates = METAS, extra: Record<string, unknown> 
 })
 const resultOf = (id: string): QuickLayoutGridResult => ({
   ok: true,
-  candidate: meta(id),
+  candidate: { ...(METAS.find((c) => c.id === id) ?? meta(id)) },
   result: {
     ok: true,
     panels: [
@@ -287,6 +287,17 @@ describe('打开与出图', () => {
     const preview = previewDocOf(source, res.result)
     expect((preview.objects[0] as PanelObject).figureSnapshot).toBeUndefined()
     expect((source.objects[0] as PanelObject).figureSnapshot).toEqual(snapshot)
+  })
+
+  it('出图回包改了版式：名称按回包的更新', async () => {
+    gridCandidate.mockImplementation(async (_job, id) => {
+      const res = resultOf(id)
+      if (res.ok && id === 'g2') res.candidate = meta('g2', { name_code: 'columns', columns: 3, rows: 2 })
+      return res
+    })
+    await open()
+    expect(card('g2').textContent).toContain('三列')
+    expect(card('g2').textContent).not.toContain('五图一行')
   })
 
   it('某个候选失败就不列，其余照出', async () => {
@@ -545,6 +556,11 @@ describe('摆法', () => {
 describe('排法代号与位图', () => {
   it('退回原有排法与不认识的代号：不起名、不标推荐，照常显示页高并可应用', async () => {
     gridList.mockResolvedValue(listOf('j1', [meta('g1', { name_code: 'classic' })]))
+    gridCandidate.mockImplementation(async (_job, id) => {
+      const res = resultOf(id)
+      if (res.ok) res.candidate = meta(id, { name_code: 'classic' })
+      return res
+    })
     await open()
     expect(card('g1').textContent).toContain('64 mm')
     expect(card('g1').textContent).not.toContain('推荐')
