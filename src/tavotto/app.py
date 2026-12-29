@@ -17043,12 +17043,18 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
         rel_id, box = str(raw.get("id") or ""), raw.get("box")
         if not (isinstance(box, list) and len(box) == 4):
             return jsonify({"error": "box 形状不对", "code": "invalid_panels"}), 400
-        # 位图（只有格子版收）：整块照片，不起 worker
-        if rasters is not None and Path(rel_id).suffix.lower() in IMG_EXT:
-            safe_resolve(rel_id)
-            rasters.append(
-                {"key": str(raw.get("key") or ""), "id": rel_id, "box": [float(v) for v in box]}
-            )
+        # 只有格子版收：位图、画布上旋转 / 翻转 / 裁剪过的图（`rigid`）整块搬动，不写覆盖
+        rigid = raw.get("rigid") is True
+        if rasters is not None and (rigid or Path(rel_id).suffix.lower() in IMG_EXT):
+            if not engine_runtimeasset.is_runtime_id(rel_id):
+                safe_resolve(rel_id)
+            item = {"key": str(raw.get("key") or ""), "id": rel_id, "box": [float(v) for v in box]}
+            if rigid:
+                item["patches"] = raw["patches"]
+                item["layout_aspects"] = raw.get("layout_aspects")
+                if Path(rel_id).suffix.lower() not in IMG_EXT and _quick_layout_redrawable(rel_id):
+                    item["letters"] = _quick_layout_letters(raw)
+            rasters.append(item)
             continue
         # 格子版：重画不了的图只当固定盒子，不起任何 worker
         if rasters is not None and not _quick_layout_redrawable(rel_id):

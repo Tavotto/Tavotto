@@ -39,6 +39,7 @@ MAX_CANDIDATES = 4
 MARGIN_TOL_MM = 0.3
 #: 一个候选最多重问几次
 MAX_REASK = 3
+SAME_LAYOUT = 0.03  # 图的位置大小都差不到这个比例 = 同一个版面
 #: 图例超出绘图区两侧这么多（mm）才当「轴外图例」报
 OUTSIDE_MIN_MM = 1.0
 #: 组件画板四周固定留 1.5 mm，文字外沿再在画板内：页边欠缺按它判
@@ -154,6 +155,10 @@ def _leans_on_neighbour(a: quicklayoutfig.Analysis, by_gid: dict) -> bool:
     return False
 
 
+def _projected(m, by_gid: dict) -> bool:
+    return bool(m.projected or (by_gid[m.gid].get("layout_shape") or {}).get("projected"))
+
+
 def _split_reason(manifest: dict, a: quicklayoutfig.Analysis, by_gid: dict) -> str:
     """这张图能不能拆成各个绘图区。空串 = 能；否则是整块处理的原因（没把握一律整块）。"""
     if not a.mains:
@@ -168,9 +173,7 @@ def _split_reason(manifest: dict, a: quicklayoutfig.Analysis, by_gid: dict) -> s
         return "shared_text"
     if any(len(c.hosts) != 1 for c in a.colorbars):
         return "shared_colorbar"
-    if any(
-        m.projected or (by_gid[m.gid].get("layout_shape") or {}).get("projected") for m in a.mains
-    ):
+    if len(a.mains) > 1 and any(_projected(m, by_gid) for m in a.mains):
         return "projection"
     if any(not by_gid[gid].get("inset_of") for gid, _r, _h in a.insets):
         return "placed_inset"
@@ -313,6 +316,8 @@ def measure(
         current = quicklayoutfig._editable(by_gid[m.gid], "aspect")  # noqa: SLF001
         locked = current not in (None, "auto") or bool(shape.get("box"))
         image = shape.get("image")
+        if _projected(m, by_gid):  # 极坐标等：圆就是圆
+            locked, shape = True, {**shape, "explicit": True}
         if locked and shape.get("datalim") and not image:
             locked = False  # 框本来就能任意形状
         w, h = plot[2] - plot[0], plot[3] - plot[1]
@@ -383,7 +388,8 @@ class Prepared:
     plots: list[PlotFacts]
     numbered: bool
     specfix_ok: bool | None
-    raster: bool = False  # 位图：不起 worker，只移动与等比缩放
+    raster: bool = False  # 整块只移动与等比缩放：不起 worker、不写覆盖
+    aspects: list = field(default_factory=list)  # 这种图原有的 layout_aspects，原样带回
 
 
 @dataclass
@@ -400,7 +406,7 @@ class Job:
     used: set = field(default_factory=set)
     titles: dict = field(default_factory=dict)  # 认定为序号的单图标题 {面板: gid}
     fixed: list = field(default_factory=list)
-    shown: dict = field(default_factory=dict)  # 已交给前端的版式 → 候选 id，同一排法只给一次
+    shown: dict = field(default_factory=dict)  # 已交给前端的候选 id → (版式, 各图的框)
     cancelled: threading.Event = field(default_factory=threading.Event)
     lock: threading.Lock = field(default_factory=threading.Lock)
     touched: float = field(default_factory=time.monotonic)
@@ -492,7 +498,10 @@ def _no_render(_patches: list) -> dict:
     raise QuickLayoutError("invalid_plan", "bitmap cannot be re-rendered")
 
 
-def _raster(key: str, rel_id: str, box: list) -> Prepared:
+def _raster(item: dict) -> Prepared:
+    """整块只移动与等比缩放的图：位图，或画布上旋转 / 翻转 / 裁剪过的图（`box` = 看得见的外框）。覆盖原样带回。"""
+    key, rel_id, box = item["key"], item["id"], item["box"]
+    patches = list(item.get("patches") or [])
     w, h = float(box[2]), float(box[3])
     if not (math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0):
         raise QuickLayoutError("invalid_plan", "bad bitmap box")
@@ -507,8 +516,9 @@ def _raster(key: str, rel_id: str, box: list) -> Prepared:
     }
     manifest = _raster_manifest(w, h)
     return Prepared(
-        key, rel_id, [], list(box), [], manifest, None, {}, manifest,
-        [PlotFacts("", entry)], False, None, raster=True,
+        key, rel_id, patches, list(box), patches, manifest, None, {}, manifest,
+        [PlotFacts("", entry)], bool(item.get("letters")), None, raster=True,
+        aspects=list(item.get("layout_aspects") or []),
     )  # fmt: skip
 
 
@@ -545,7 +555,7 @@ def list_candidates(
     ):
         raise QuickLayoutError("invalid_plan", "bad options")
     options = options or {}
-    bitmaps = {r["key"]: _raster(r["key"], r["id"], r["box"]) for r in rasters or []}
+    bitmaps = {r["key"]: _raster(r) for r in rasters or []}
     boxes = {p.key: list(p.box) for p in panels}
     boxes |= {key: pre.box for key, pre in bitmaps.items()}
     reading = quicklayout._canvas_order(boxes)  # noqa: SLF001
@@ -908,7 +918,7 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
             if abs(w / h * p.box[3] / p.box[2] - 1) > 0.005:
                 raise QuickLayoutError("invalid_plan", "bitmap aspect changed")
             p.box, p.size_mm, p.manifest = s["box"], [w, h], _raster_manifest(w, h)
-            added[ref] = []
+            added[ref] = list(next(pre.aspects for pre in job.prepared if pre.key == p.key))
             continue
         if s["box"] is None or s["size"] is None:
             raise QuickLayoutError("invalid_plan", "panel not placed")
@@ -1041,8 +1051,8 @@ def preview(
                     raise QuickLayoutError("not_converged", "gap")
                 out = _finish(job, candidate, payload, panels, labels, added, label_pt)
                 out["candidate"]["id"] = chosen["id"]
-                if job.shown.setdefault(_arrangement(candidate), chosen["id"]) != chosen["id"]:
-                    raise QuickLayoutError("not_converged", "duplicate")
+                out["candidate"]["recommended"] = chosen["recommended"]
+                _once(job, chosen["id"], candidate, out["result"]["panels"])
                 return out
             except QuickLayoutError as exc:
                 # 整块图缩小后撞字：只让它多占地方（跨两列，再不行按原大小独占一行），不拖垮整批
@@ -1063,13 +1073,22 @@ def preview(
                 candidate = _summary(got["candidates"][0], job)
 
 
-def _arrangement(candidate: dict) -> str:
-    """版面长什么样（不含名称）：列数、行列分配；旧组件没带分配时按候选 id 认。"""
-    layout = candidate["layout"]
-    if layout is None:
-        return str(candidate["id"]) + candidate["name_code"]
-    return json.dumps(
-        [layout.get(k) for k in ("width_mm", "columns", "side", "rows")], sort_keys=True
+def _once(job: Job, candidate_id: str, candidate: dict, placed: list[dict]) -> None:
+    """同一排法只给一次：行列分配相同、且每张图的位置大小都差不到 `SAME_LAYOUT` 才算同一个。"""
+    layout = candidate["layout"] or {"id": candidate_id}
+    key = json.dumps([layout.get(k) for k in ("id", "order", "columns", "side", "rows")])
+    boxes = {p["key"]: p["box"] for p in placed}
+    for other, (seen, then) in job.shown.items():
+        if other != candidate_id and seen == key and _near(boxes, then):
+            raise QuickLayoutError("not_converged", "duplicate")
+    job.shown[candidate_id] = (key, boxes)
+
+
+def _near(a: dict, b: dict) -> bool:
+    return all(
+        abs(x - y) <= SAME_LAYOUT * max(box[2 + i % 2], 1.0)
+        for name, box in a.items()
+        for i, (x, y) in enumerate(zip(box, b[name], strict=True))
     )
 
 

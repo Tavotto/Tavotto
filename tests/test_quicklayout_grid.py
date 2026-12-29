@@ -163,12 +163,18 @@ def test_figure_level_things_make_the_figure_one_block(extra):
     assert only.entry["block"] is True and only.entry["aspect"] == 2.0
 
 
-def test_projected_axes_make_the_figure_one_block():
+def test_only_a_projected_composite_is_one_block():
     m = {
         "size_mm": [60.0, 60.0],
         "elements": [_axes("axes_0", [0.1, 0.1, 0.8, 0.8], layout_shape={"projected": True})],
     }
-    assert grid.measure(m)[0].entry["block"] is True
+    only = grid.measure(m)[0].entry  # 单个极坐标：按绘图区摆，圆保持圆
+    assert only["block"] is False and only["aspect"] == 1.0 and only["explicit"] is True
+    two = {"size_mm": [120.0, 60.0], "elements": [
+        _axes("axes_0", [0.05, 0.1, 0.4, 0.8], layout_shape={"projected": True}),
+        _axes("axes_1", [0.55, 0.1, 0.4, 0.8]),
+    ]}  # fmt: skip
+    assert grid.measure(two)[0].entry["block"] is True
 
 
 # ---------------------------------------------------------------------------
@@ -569,7 +575,7 @@ def test_a_special_figure_does_not_spoil_the_batch(spawn, monkeypatch, kind):
             gap_mm=3.0, profile=profiles.load(), solver=_side_by_side,
         )  # fmt: skip
         blocks = [pre.plots[0].entry["block"] for pre in job.prepared]
-        assert blocks == [True, False]
+        assert blocks == [kind != "polar", False]  # 单个极坐标按绘图区摆
         got = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)
         assert [p["key"] for p in got["result"]["panels"]] == ["a", "b"]
     finally:
@@ -851,3 +857,39 @@ def test_blank_cells_only_trail_the_last_row(rows, stray):
     payload = {"panels": [{"plots": [{}]}]}
     assert grid._stray_gap({"layout": layout}, payload) is stray
     assert grid._stray_gap({"layout": layout}, {"panels": [{"plots": [{}, {}]}]}) is False
+
+
+def test_rigid_figures_move_as_a_whole_and_keep_their_patches(monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    turned = [{"gid": "axes_0", "prop": "xlabel", "value": "t"}]
+    rasters = [
+        {"key": "l", "id": "l.png", "box": [0.0, 0.0, 60.0, 40.0]},
+        {"key": "r", "id": "r.pdf", "box": [90.0, 0.0, 30.0, 45.0], "patches": turned,
+         "layout_aspects": ["axes_0"]},
+    ]  # fmt: skip
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, [], [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), rasters=rasters, solver=_side_by_side,
+        )  # fmt: skip
+        result = grid.preview(job, "g1", {}, label_pt=8, solver=_side_by_side)["result"]
+        right = result["panels"][1]
+        assert right["patches"] == turned and right["layout_aspects"] == ["axes_0"]
+        assert right["box"][2] / right["box"][3] == pytest.approx(30 / 45, rel=1e-3)
+        assert len(result["labels"]) == 2
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def test_only_the_listed_recommendation_is_marked_and_bigger_plots_are_not_duplicates():
+    job = grid.open_job("p")
+    layout = {"order": ["a"], "columns": 1, "side": False, "rows": [[["a", "p", 0, 1]]]}
+    one = [{"key": "a", "box": [0, 0, 60, 40]}]
+    try:
+        grid._once(job, "g1", {"layout": layout}, one)
+        grid._once(job, "g2", {"layout": layout}, [{"key": "a", "box": [0, 0, 80, 52]}])
+        with pytest.raises(quicklayout.QuickLayoutError):
+            grid._once(job, "g3", {"layout": layout}, [{"key": "a", "box": [0, 0, 61, 40.5]}])
+    finally:
+        grid.close_job(job.id, "p")
