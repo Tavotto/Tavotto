@@ -399,3 +399,32 @@ def test_the_baseline_end_is_read_from_turned_text(tmp_path):
     dx, dy = (b - a for a, b in zip(item["origin"], item["end"]))
     assert math.degrees(math.atan2(-dy, dx)) == pytest.approx(30, abs=0.5)
     assert 60 < math.hypot(dx, dy) < 100
+
+
+def _bars_of_error(facts):
+    return [m for m in facts["marks"] if m["kind"] == "errorbars"]
+
+
+def test_errorbars_open_as_their_own_series_beside_the_curves(engine):
+    facts, page = _load("errorbars")
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert [sr["kind"] for sr in model["series"]] == ["errorbar", "line", "errorbar", "line"]
+    first = model["series"][0]
+    assert model["dataset"]["columns"][first["yerr"]] == [0.3, 0.4, 0.2, 0.5]
+
+
+@pytest.mark.parametrize(
+    ("change", "what"),
+    [
+        (lambda m: m["high"].__setitem__(0, m["high"][0] + 0.1), "asymmetric_errorbars"),
+        (lambda m: m.update(orient="h"), "horizontal_errorbars"),
+        (lambda m: m.update(cap_end="high"), "one_sided_errorbars"),
+        (lambda m: m["low"].__setitem__(0, None), "nan_errorbar"),
+    ],
+)
+def test_errorbars_the_document_cannot_hold_are_refused(change, what):
+    facts, page = _load("errorbars")
+    change(_bars_of_error(facts)[0])
+    with pytest.raises(Refusal) as refused:
+        build.build(facts, page)
+    assert refused.value.params == {"what": what}

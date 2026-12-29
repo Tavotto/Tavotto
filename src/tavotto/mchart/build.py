@@ -413,6 +413,8 @@ def _series(marks, panel, axis):
                 mark["label"],
                 **_shape(mark),
             )
+        elif kind == "errorbars":
+            _errorbar(mark, axis, columns, add)
         elif kind == "rules":
             _baseline(mark, axis, spine, add)
         else:
@@ -447,6 +449,44 @@ def _marker(spot) -> dict:
         markeredgecolor=_color(spot["edge"] or spot["face"]),
         markeredgewidth=spot["edge_width"] if spot["edge"] else 0,
     )
+
+
+def _errorbar(mark, axis, columns, add) -> None:
+    """竖向对称误差棒：单独一条不连线的误差棒系列；连线与记号是另一条曲线。"""
+    need(mark["orient"] == "v", "matlab_not_supported", what="horizontal_errorbars")
+    need("cap_end" not in mark, "matlab_not_supported", what="one_sided_errorbars")
+    x, y, low, high = (mark[k] for k in ("pos", "center", "low", "high"))
+    need(None not in [*x, *y, *low, *high], "matlab_not_supported", what="nan_errorbar")
+    half = [round(b - c, 12) for c, b in zip(y, high)]
+    span = max(abs(axis["ylim"][1] - axis["ylim"][0]), 1e-12)
+    need(
+        all(abs((c - a) - d) <= span * 1e-6 for c, a, d in zip(y, low, half)),
+        "matlab_not_supported",
+        what="asymmetric_errorbars",
+    )
+    # 超界的棒来源按几何裁掉、帽也不画，这里还照搬不了
+    need(
+        all(
+            min(axis[lim]) <= v <= max(axis[lim])
+            for lim, values in (("xlim", x), ("ylim", [*low, *high]))
+            for v in values
+        ),
+        "matlab_not_supported",
+        what="errorbar_beyond_limits",
+    )
+    pen = mark["line"]
+    _opaque(pen["color"], "line_transparency")
+    need(not pen["dash"], "matlab_not_supported", what="dashed_errorbars")
+    style = dict(
+        color=pen["color"][:7],
+        linewidth=pen["width"],
+        linestyle="none",
+        capsize=mark["cap"],
+        cap_thickness="linewidth",
+    )
+    column = f"e{len(columns)}"
+    columns[column] = half
+    add("errorbar", x, y, style, yerr=column)
 
 
 def _shape(spot) -> dict:
@@ -509,6 +549,12 @@ def _legends(guides, labels, height, ref, draft) -> list:
         need(at is not None, "matlab_not_supported", what="legend_entry")
         used.add(at)
         entries.append(dict(index=index, series=f"s{at + 1}", label=entry["label"]))
+    # 误差棒的图例键是横线叠竖须与两个帽，共用图例画不出
+    need(
+        not any(entry["swatch"].get("more") for entry in guide["entries"]),
+        "matlab_not_supported",
+        what="errorbar_legend",
+    )
     first = guide["entries"][0]
     text = guide["entry_text"]
     size = draft.size("axes_0.legend", first["label"], text["size"])
