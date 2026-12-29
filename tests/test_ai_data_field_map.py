@@ -372,11 +372,16 @@ def test_the_script_is_plain_editable_python_with_the_color_choices_up_front(fol
 
 # --------------------------------------------------------------------------- 色图选择与取值
 def test_the_runtime_helpers_pick_the_grid_and_the_colormap_without_interpolating():
-    g = T.field_grid([0, 1, 0, 1], [0, 0, 1, 1], [1.0, 2.0, 3.0, 4.0])
-    assert g == {"x": [0, 1], "y": [0, 1], "z": [[1.0, 2.0], [3.0, 4.0]]}  # 原值，不插值
-    assert T.field_grid([0, 1, 0.5, 1.5], [0, 0, 1, 1], [1, 2, 3, 4]) is None  # 错位：不是规则网格
-    assert T.field_grid([0, 1, 0], [0, 0, 1], [1, 2, 3]) is None  # 缺一格
-    assert T.field_grid([0, 1, 0, 1, 1], [0, 0, 1, 1, 1], [1, 2, 3, 4, 5]) is None  # 同一位置多行
+    xs, ys = [0, 1, 2] * 3, [0] * 3 + [1] * 3 + [2] * 3
+    cs = [float(i) for i in range(9)]
+    g = T.field_grid(xs, ys, cs)
+    assert g["z"] == [[0.0, 1.0, 2.0], [3.0, 4.0, 5.0], [6.0, 7.0, 8.0]]  # 原值，不插值
+    assert (g["x"], g["y"]) == ([0, 1, 2], [0, 1, 2])
+    assert g["x_edges"] == g["y_edges"] == [-0.5, 0.5, 1.5, 2.5]
+    stag = [x + y / 2 for x, y in zip(xs, ys)]
+    assert T.field_grid(stag, ys, cs) is None  # 错位：不是规则网格
+    assert T.field_grid(xs[:-1], ys[:-1], cs[:-1]) is None  # 缺一格
+    assert T.field_grid([*xs, 1], [*ys, 1], [*cs, 5.0]) is None  # 同一位置多行
     assert T.field_limits([-1.0, 3.0]) == (-3.0, 3.0, True)  # 有正有负：以 0 为中心的发散色图
     assert T.field_limits([1.0, 3.0]) == (1.0, 3.0, False)  # 否则按数据范围的顺序色图
 
@@ -620,3 +625,120 @@ def test_repeated_rows_do_not_make_a_plane_or_dilute_a_conflict():
     assert not R.field_planar(*zip(*(xy[:-1] * 10)))
     assert R.field_planar(*zip(*(xy + [(0, 0, None), (0, 0, 0)])))
     assert not R.field_planar(*zip(*(xy + [(0, 0, 1)] + [(1, 0, 1)] * 100)))
+
+
+# --------------------------------------------------------------------------- 没测的地方不上色（2026-12-29）
+def ra(x):
+    return 0.2 if x <= 1 else 2.0
+
+
+#: 44 个 1 nm 的位置，x = 2…8 整列没测（写了位置、数值空着）
+BLANK_STRIPE = [(x, y, "" if 2 <= x <= 8 else ra(x)) for y in range(4) for x in range(11)]
+#: 同一份测量，没测的位置连行都没有
+ABSENT_STRIPE = [r for r in BLANK_STRIPE if r[2] != ""]
+ONE_BLANK = [(x, y, "" if (x, y) == (2, 1) else ra(x)) for y in range(4) for x in range(4)]
+
+
+def painted_cells(grid):
+    """有颜色的格子 `(左, 右, 下, 上)`。"""
+    xe, ye = grid["x_edges"], grid["y_edges"]
+    return [
+        (xe[i], xe[i + 1], ye[j], ye[j + 1])
+        for j, line in enumerate(grid["z"])
+        for i, v in enumerate(line)
+        if v == v
+    ]
+
+
+def grid_of(rows):
+    d = T.field_data(["x", "y", "c"], [[str(v) for v in r] for r in rows], "x", "y", "c")
+    return T.field_grid(d["xs"], d["ys"], d["cs"], d["gap_xs"], d["gap_ys"])
+
+
+def test_a_blank_stripe_stays_blank_instead_of_stretching_its_neighbours():
+    g = grid_of(BLANK_STRIPE)
+    assert g["x_edges"] == [x - 0.5 for x in range(12)]
+    cells = painted_cells(g)
+    assert len(cells) == 16 and all(b <= 1.5 or a >= 8.5 for a, b, _c, _d in cells)
+    turned = grid_of([(y, x, c) for x, y, c in BLANK_STRIPE])  # 整行没测，同一判据
+    assert all(d <= 1.5 or c >= 8.5 for _a, _b, c, d in painted_cells(turned))
+    assert len(painted_cells(grid_of(ONE_BLANK))) == 15
+
+
+def test_without_regular_spacing_there_is_no_grid():
+    assert grid_of(ABSENT_STRIPE) is None
+    assert T.field_edges([0, 1, 3, 4]) is None  # 中间缺一列
+    assert T.field_edges([0, 2, 3, 4]) is None  # 缺的那一列紧挨着边
+    assert T.field_edges([0, 10]) is None  # 只有两列：看不出间距
+    assert T.field_edges([0, 1.02, 1.99, 3.0]) is not None  # 采样时间略有抖动
+    assert T.field_edges([1.2**i for i in range(12)]) is not None  # 对数间距
+
+
+def test_a_position_measured_on_a_second_row_is_not_a_gap():
+    g = grid_of([*ONE_BLANK, (2, 1, 5.0)])
+    assert g is not None and g["z"][1][2] == 5.0
+
+
+def test_no_unmeasured_position_is_ever_inside_a_painted_cell():
+    """性质：随机网格随机挖掉整行、整列、单格（写空或删行），已知没测的位置都不落在有颜色的格子里。"""
+    r = random.Random(20261229)
+    grids = 0
+    for _ in range(600):
+        nx, ny = r.randint(3, 9), r.randint(3, 9)
+        px, py, x0 = r.choice([0.1, 1, 2.5]), r.choice([0.1, 1, 3.3]), r.choice([-7, 0, 100])
+        cut_x = set(r.sample(range(nx), r.randint(0, nx - 1)))
+        cut_y = set(r.sample(range(ny), r.randint(0, ny - 1)))
+        holes = {(r.randrange(nx), r.randrange(ny)) for _ in range(r.randint(0, 2))}
+        keep_rows = r.random() < 0.5
+        rows, missing, measured = [], [], 0
+        for j in range(ny):
+            for i in range(nx):
+                x, y = x0 + i * px, j * py
+                gone = i in cut_x or j in cut_y or (i, j) in holes
+                measured += not gone
+                if gone:
+                    missing.append((x, y))
+                if keep_rows or not gone:
+                    rows.append((x, y, "" if gone else r.random()))
+        g = grid_of(rows) if measured else None
+        if keep_rows and measured:
+            assert g is not None  # 位置都写了：一定画得成留白的网格
+        if g is None:
+            continue
+        grids += 1
+        cells = painted_cells(g)
+        assert len(cells) == measured
+        if keep_rows:
+            for x, y in missing:
+                assert not any(a < x < b and c < y < d for a, b, c, d in cells), (x, y)
+    assert grids > 200
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("rows", "is_grid"), [(BLANK_STRIPE, True), (ONE_BLANK, True), (ABSENT_STRIPE, False)]
+)
+def test_the_worker_leaves_unmeasured_positions_blank(tmp_path, rows, is_grid):
+    write_rows(tmp_path / "t.csv", ["x_nm", "y_nm", "Ra_nm"], rows)
+    prof = adf.profile_folder(tmp_path)
+    (entry,) = prof.tables
+    values = adf.inspect_data_source(tmp_path / "t.csv", None)
+    rec = field_recipe("t.csv", color="Ra_nm", x="x_nm", y="y_nm")
+    assert R.validate_recipe(prof, rec, confirmed=R.Confirmed(), values=values) == []
+    work = tmp_path / "w"
+    work.mkdir()
+    (work / "t.csv").write_bytes((tmp_path / "t.csv").read_bytes())
+    man = run_in_worker(
+        work, T.render_recipe_script(entry, rec, data_rel="t.csv", stem="fig"), "fig"
+    )
+    (fp,) = [
+        el["data_fingerprint"]
+        for el in man["elements"]
+        if {"edges", "offsets"} & set((el.get("data_fingerprint") or {}).get("parts") or {})
+        and "array" in el["data_fingerprint"]["parts"]
+        and any(f.get("prop") == "label" for f in el.get("editable", []))
+    ]
+    expected = T.expected_fingerprints(values, rec)
+    assert {e["part"]: e["digest"] for e in expected} == fp["parts"]
+    assert ("edges" in fp["parts"]) is is_grid
+    assert fp["parts"]["array"]["finite"] == sum(c != "" for _x, _y, c in rows)

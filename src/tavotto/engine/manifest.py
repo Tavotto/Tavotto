@@ -5493,6 +5493,18 @@ def _layout_detail(artist, role, centers=None):
     return None
 
 
+def _mesh_edges(mesh):
+    """横平竖直的网格色块各格的边界：横向 `nx + 1` 个接纵向 `ny + 1` 个。同一组颜色画在更大的格子上就是另一张图，
+    只比色阵看不出来。弯曲 / 倾斜的网格回 None（只比色阵）。"""
+    import numpy as np  # noqa: PLC0415 — worker 侧有科学栈
+
+    xy = np.ma.filled(np.ma.asarray(mesh.get_coordinates(), dtype=float), np.nan)
+    x, y = xy[0, :, 0], xy[:, 0, 1]
+    if np.any(xy[..., 0] != x) or np.any(xy[..., 1] != y[:, None]):
+        return None
+    return np.concatenate((x, y))
+
+
 def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
     """这个元素的**数据**由哪几块数组构成；不是数据类元素回 None（不出字段）。
 
@@ -5568,6 +5580,8 @@ def _fingerprint_parts(artist) -> list[tuple[str, object]] | None:
         array = getattr(artist, "_tavotto_contour_grid", artist.get_array())
         if array is not None:
             parts.append(("array", array))
+        if isinstance(artist, QuadMesh) and (edges := _mesh_edges(artist)) is not None:
+            parts.append(("edges", edges))
         if not parts or (isinstance(artist, LineCollection) and array is not None):
             # A mapped line carries two observations: its vertices and its stroke scalars.
             # 没有 offsets、没有映射值（fill_between 的 PolyCollection、LineCollection）：数据就是路径顶点
