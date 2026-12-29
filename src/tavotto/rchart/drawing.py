@@ -74,8 +74,11 @@ def segments(svg: str, legend_left: float) -> list:
         if line := polyline(shape, None, default):
             if len(line.points) == 4:
                 add(node, shape, line.points)
-        elif shape.tag == _SVG + "rect" or node.tag == _SVG + "use":
-            if _style(shape, "fill") not in (None, "NONE"):
+        elif node.tag in (_SVG + "rect", _SVG + "use", _SVG + "path"):
+            # A standalone SVG path defaults to a black fill. Only explicit
+            # fill:none and a closed perimeter can represent an empty box.
+            fill = _style(shape, "fill")
+            if fill not in (None, "NONE") or (fill is None and node.tag == _SVG + "path"):
                 continue
             box = _box(shape)
             if box and box[0] > 0:  # the page's own outline is not part of the axes
