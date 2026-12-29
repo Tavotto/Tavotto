@@ -126,7 +126,6 @@ class _Standalone:
     native_pen_floor: bool = True
     native_key_margins: bool = True
     native_bare_keys: bool = True
-    native_framed_outset: bool = True
     native_mixed_rows: bool = True
     native_unscaled_box: bool = True
     native_tall_image_key: bool = True
@@ -174,6 +173,8 @@ class ReadOptions(_Standalone):
     archived_bare_star: bool = False
     native_column_bodies: bool = True
     native_far_axes: bool = True
+    # Not reset for composite children: an old layer keeps its row box unmoved.
+    native_framed_outset: bool = True
     # Each of these changed what an archived page looks like; see drawing_options.
     native_opposite_lines: bool = True
     native_density_fill: bool = True

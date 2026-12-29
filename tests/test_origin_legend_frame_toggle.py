@@ -10,8 +10,9 @@ import pytest
 
 from support.origin_http import post_origin_copy, read_origin_copy
 from tavotto import app as m
-from tavotto.engine import originsoftsave
+from tavotto.engine import originchart, originsoftsave
 from test_chart_native_api import _render, project as _native_project
+from test_origin_chart import ENGINE
 from test_origin_plot_visibility import _open
 
 project = _native_project
@@ -125,6 +126,18 @@ def test_switching_off_a_native_frame_asks_before_dropping_its_colour(project, p
     assert reply.status_code == 409, reply.get_json()
     assert {p["prop"] for p in reply.get_json()["params"]["patches"]} == {"facecolor", "edgecolor"}
     _saved_as_shown(client, panel, page, patches, view)
+
+
+def test_an_older_composite_page_rereads_without_the_new_margin():
+    """多层页的每一层也要按旧读法重读，否则旧排版存回时绑定对不上。"""
+    raw = (FIXTURES / "DistBoxData.opju").read_bytes()
+
+    def read(**options):
+        return originchart.import_page(raw, ENGINE, page="Graph1", **options)[1]
+
+    assert any("framed_outset" in leg for leg in read()["binding"]["legend"])
+    older = read(native_framed_outset=False)["binding"]["legend"]
+    assert not any("framed_outset" in leg for leg in older)
 
 
 def test_reset_paints_are_not_written_without_their_switch():
