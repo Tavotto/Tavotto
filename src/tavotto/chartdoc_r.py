@@ -15,7 +15,6 @@ import hashlib
 import json
 import os
 import re
-import subprocess
 import tempfile
 import threading
 from pathlib import Path
@@ -51,10 +50,8 @@ def _run(script: Path, work: Path, home: str = "") -> dict:
     chartjob.checkpoint()
     rscript = rlocate.find_rscript()
     _need(rscript, "r_not_found")
-    done = subprocess.run(
+    done = chartjob.run_owned(
         [rscript, str(_R / "r_chart.R"), str(script), str(work)],
-        capture_output=True,
-        text=True,
         timeout=120,
         env=dict(os.environ, LANG="en_US.UTF-8", TAVOTTO_SCRIPT_DIR=home),
     )
