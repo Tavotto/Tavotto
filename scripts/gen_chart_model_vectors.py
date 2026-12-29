@@ -1350,6 +1350,15 @@ def _radial_and_xy_cases(binding):
         yield case("line-with-gaps-and-markers-" + join, model, "ok", binding)
     for name, change, verdict in (
         ("broken", dict(missing_rows="break"), "ok"),
+        (
+            "with-markers",
+            dict(
+                missing_rows="break",
+                marker_geometry=[dict(shape="s", width=1, height=1, offset_y=0)],
+                style=dict(marker="s", markersize=6),
+            ),
+            "ok",
+        ),
         ("ordinary", {}, "chart_model_invalid"),
         ("connected", dict(missing_rows="connect"), "chart_model_invalid"),
         ("number", dict(missing_rows="break", separate_strokes=1), "chart_model_invalid"),
