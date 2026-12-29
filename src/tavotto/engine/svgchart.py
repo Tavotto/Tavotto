@@ -1111,6 +1111,9 @@ def _follow_frame(leg, margin, framed, corner):
     """
     find = leg._findoffset
 
+    def shift_of(renderer):
+        return renderer.points_to_pixels(margin * leg._fontsize) * (leg.get_frame_on() - framed)
+
     def placed(width, height, xdescent, ydescent, renderer):
         painted = leg.get_frame_on()
         frame = leg.get_frame()
@@ -1121,12 +1124,14 @@ def _follow_frame(leg, margin, framed, corner):
             leg.borderaxespad = pad
             return find(width, height, xdescent, ydescent, renderer)
         x, y = find(width, height, xdescent, ydescent, renderer)
-        shift = renderer.points_to_pixels(margin * leg._fontsize) * (painted - framed)
+        shift = shift_of(renderer)
         # The rows stand in from the top left corner a free position names.
         return x + shift, y - shift
 
     leg._findoffset = placed
     leg._legend_box.set_offset(placed)
+    # A dragged point is shifted again, so the drag anchor has to leave it out.
+    leg._tavotto_free_shift = lambda renderer: (shift_of(renderer), -shift_of(renderer))
 
 
 def _layer_grid(ax, *, on_top=False, refinement="grid_below"):

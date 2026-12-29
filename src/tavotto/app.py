@@ -21531,6 +21531,14 @@ def _manifest_hash(man: dict) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def _drawn_anchor(element: dict, anchor):
+    """画出来的锚点：拖动锚点另扣过一段偏移（`anchor_shift`）的元素加回去再比。"""
+    shift = _vec(element.get("anchor_shift"), 2)
+    if anchor is None or shift is None:
+        return anchor
+    return [a + s for a, s in zip(anchor, shift)]
+
+
 def _compare_manifests(hot: dict, fresh: dict) -> tuple[list[dict], int]:
     """热态 manifest vs 干净重放 manifest → (分歧清单, 逐项比过的元素数)。
 
@@ -21574,6 +21582,9 @@ def _compare_manifests(hot: dict, fresh: dict) -> tuple[list[dict], int]:
             if a is None and b is None:
                 continue
             va, vb = _vec(a, n), _vec(b, n)
+            if field == "anchor":
+                va = _drawn_anchor(hot_els[gid], va)
+                vb = _drawn_anchor(fresh_els[gid], vb)
             if va is None or vb is None:
                 if a != b:
                     diffs.append({"gid": gid, "field": field, "hot": a, "fresh": b})

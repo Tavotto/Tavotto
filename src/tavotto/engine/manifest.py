@@ -8467,6 +8467,12 @@ def _measure_manifest(
                     bb = artist.get_window_extent(renderer)
                     dx, dy = bb.x0, bb.y0
                     drag_prop = "loc_frac"
+                    if free_shift := getattr(artist, "_tavotto_free_shift", None):
+                        shift_x, shift_y = free_shift(renderer)
+                        dx, dy = dx - shift_x, dy - shift_y
+                        if shift_x or shift_y:
+                            # `anchor` + `anchor_shift` 仍是画出来的左下角：重放比对量它。
+                            entry["anchor_shift"] = [shift_x / W, -shift_y / H]
                 anchor = [dx / W, 1.0 - dy / H]
                 if not all(math.isfinite(v) for v in anchor):
                     # 锚点是在总闸之后算的，自己再过一遍（见上面那段说明）

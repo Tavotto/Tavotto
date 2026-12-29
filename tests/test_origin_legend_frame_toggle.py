@@ -190,3 +190,28 @@ def test_switching_the_box_of_a_hidden_legend_changes_nothing(project):
     patches, view = _draw(client, panel, frame)
     assert view["svg"] == base["svg"]
     _saved_as_shown(client, panel, "Graph1", patches, view)
+
+
+@pytest.mark.parametrize("moved_before", [False, True])
+@pytest.mark.parametrize(
+    "name, page", [("ErrorRectangle", "Graph2"), ("Tripartite", "Graph1"), ("LogLog", "Graph2")]
+)
+def test_dragging_after_switching_the_box_stops_where_dropped(project, name, page, moved_before):
+    """拖动写的是 `anchor + 位移`：松手后图例正好挪了这段位移，边距不许再加一次。"""
+    client = m.app.test_client()
+    panel = _open(client, (FIXTURES / f"{name}.opju").read_bytes(), name, page)
+    element, values = _legends(_draw(client, panel)[1])["axes_0.legend"]
+    edits = [dict(gid="axes_0.legend", prop="frameon", value=not values["frameon"])]
+    if moved_before:
+        x, y = element["anchor"]
+        edits.append(dict(gid="axes_0.legend", prop="loc_frac", value=[x - 0.03, y + 0.02]))
+    patches, view = _draw(client, panel, *edits)
+    before = _legends(view)["axes_0.legend"][0]
+    x, y = before["anchor"]
+    drop = dict(gid="axes_0.legend", prop="loc_frac", value=[x - 0.05, y + 0.04])
+    patches = [p for p in edits if p["prop"] != "loc_frac"] + [drop]
+    patches, view = _draw(client, panel, *patches)
+    after = _legends(view)["axes_0.legend"][0]
+    left, top, width, height = before["bbox"]
+    assert after["bbox"] == pytest.approx([left - 0.05, top + 0.04, width, height], abs=0.0015)
+    _saved_as_shown(client, panel, page, patches, view)

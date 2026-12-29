@@ -182,7 +182,9 @@ def pinned_legend_overrides(overrides, manifest):
     for element in manifest.get("elements", ()):
         if element["gid"] in named:
             x, y, _, height = element["bbox"]
-            points.append(make_patch(element["gid"], "loc_frac", [x, y + height]))
+            # The anchor is the coordinate that draws the legend where it is now.
+            point = element.get("anchor") or [x, y + height]
+            points.append(make_patch(element["gid"], "loc_frac", list(point)))
     if not points:
         return None
     pinned = {p["gid"] for p in points}
