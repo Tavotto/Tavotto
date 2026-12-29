@@ -12,6 +12,7 @@ import {
   quickLayoutGridCancel,
   quickLayoutGridCandidate,
   quickLayoutGridList,
+  quickLayoutPlan,
   type QuickLayoutCandidateMeta,
   type QuickLayoutGridList,
   type QuickLayoutResponse,
@@ -31,11 +32,13 @@ import {
   involvedPanels,
   landPlan,
   preparePlan,
+  resizable,
   runQuickLayout,
   sameContext,
   settleNewFigures,
   useQuickLayoutStore,
   type OpContext,
+  type PlanRun,
   type PreparedPlan,
 } from './quickLayoutActions'
 
@@ -177,7 +180,8 @@ function fail(prepared: PreparedPlan, res: Extract<QuickLayoutResponse, { ok: fa
   landPlan(prepared, res)
 }
 
-async function refresh(keepPick: boolean): Promise<void> {
+/** `retried`：这一轮已经因为任务过期重列过一次 */
+async function refresh(keepPick: boolean, retried = false): Promise<void> {
   stop()
   const me: NonNullable<typeof run> = { abort: new AbortController(), job: null, prepared: null }
   run = me
@@ -190,7 +194,7 @@ async function refresh(keepPick: boolean): Promise<void> {
 
   const { options } = get()
   const doc = useDocumentStore.getState().doc
-  const prepared = preparePlan({
+  const planRun: PlanRun = {
     involved: involvedPanels(doc),
     eligible: gridEligible,
     target: options.target,
@@ -204,7 +208,8 @@ async function refresh(keepPick: boolean): Promise<void> {
     checkpoint: true,
     announce: true,
     ctx: base ?? undefined,
-  })
+  }
+  const prepared = preparePlan(planRun)
   if (typeof prepared === 'string') return closeQuickLayoutGrid()
   me.prepared = prepared
 
@@ -226,15 +231,15 @@ async function refresh(keepPick: boolean): Promise<void> {
     if (list.ok) quickLayoutGridCancel(list.job)
     return
   }
-  if (!list.ok) {
-    if ((list.code as string) !== 'cancelled') fail(prepared, list)
-    return
-  }
+  if (!list.ok) return refused(prepared, list, keepPick, retried)
   me.job = list.job
   const ignored = list.ignored_options as LayoutOptionKey[]
   if (!list.candidates.length) {
-    replaceEntries([], { stale: false, selected: null, ignored, reason: list.reason })
-    return
+    const empty = () => replaceEntries([], { stale: false, selected: null, ignored, reason: list.reason })
+    // 换个更宽的版面就能排：给空状态和「改用双栏」。哪个宽度都排不下：先按原来的排法试一次
+    if (list.reason === 'no_fit_width') return empty()
+    set({ ignored })
+    return classic(me, planRun, empty)
   }
   set({ ignored, reason: null })
 
@@ -255,10 +260,8 @@ async function refresh(keepPick: boolean): Promise<void> {
       const res = await quickLayoutGridCandidate(me.job, meta.id, me.abort.signal)
       if (!live()) return
       if (!res.ok) {
-        const code = res.code as string
-        // 任务过期：整轮重新列
-        if (code === 'cancelled') return void refresh(true)
-        if (code === 'not_licensed') return fail(prepared, res)
+        if (res.code === 'expired' || res.code === 'cancelled' || res.code === 'not_licensed')
+          return refused(prepared, res, true, retried)
         failure ??= res
       } else {
         const after = previewDocOf(useDocumentStore.getState().doc, res.result)
@@ -274,7 +277,70 @@ async function refresh(keepPick: boolean): Promise<void> {
     entries = ready ? entries.map((e) => (e.meta.id === meta.id ? { meta, ready } : e)) : entries.filter((e) => e.meta.id !== meta.id)
     if (ready || !get().stale) show()
   }
-  if (!entries.length && failure) fail(prepared, failure)
+  if (!entries.length && failure) {
+    const why = failure
+    await classic(me, planRun, () => fail(prepared, why))
+  }
+}
+
+/** 整轮作废的回包：过期 = 无声重列一次，取消 = 无声收起，其余说原因 */
+function refused(
+  prepared: PreparedPlan,
+  res: Extract<QuickLayoutResponse, { ok: false }>,
+  keepPick: boolean,
+  retried: boolean,
+): void {
+  if (res.code === 'cancelled') return closeQuickLayoutGrid()
+  if (res.code === 'expired' && !retried) return void refresh(keepPick, true)
+  fail(prepared, res)
+}
+
+/**
+ * 格子版一个都给不出时退回原来的排法（`/plan`）：成了就是唯一的候选（不起名字）。
+ * 位图在这条链路里不动。没有可交给它的图 = `none`。
+ */
+async function classic(me: NonNullable<typeof run>, planRun: PlanRun, none: () => void): Promise<void> {
+  const live = () => run === me && !me.abort.signal.aborted
+  if (!planRun.involved.some(resizable)) return none()
+  const prepared = preparePlan({ ...planRun, eligible: resizable })
+  if (typeof prepared === 'string') return closeQuickLayoutGrid()
+  me.prepared = prepared
+
+  let res: QuickLayoutResponse
+  try {
+    res = await quickLayoutPlan(prepared.body)
+  } catch {
+    res = { ok: false, code: 'unavailable', replay_required: true }
+  }
+  if (!res.ok) {
+    if (live()) return fail(prepared, res)
+    if (res.replay_required) prepared.replay(prepared.sentKeys)
+    return
+  }
+  let ready: GridEntry['ready'] = null
+  try {
+    if (live()) {
+      const after = previewDocOf(useDocumentStore.getState().doc, res)
+      const png = await fetchLayoutPreviewPng(canvasSegmentOf(after), me.abort.signal, undefined, PREVIEW_EDGE)
+      if (live()) ready = { result: res, url: URL.createObjectURL(png), page: { w: after.page.w, h: after.page.h } }
+    }
+  } catch {
+    // 预览出不来：当这一种没排成
+  }
+  // `/plan` 通过时 worker 停在候选上，而这里只是给人看：按现在的列表放回去
+  prepared.replay(prepared.sentKeys)
+  if (!live()) return
+  if (!ready) return fail(prepared, { ok: false, code: 'unavailable' })
+  const meta: QuickLayoutCandidateMeta = {
+    id: 'classic',
+    name_code: 'classic',
+    recommended: false,
+    renumber: false,
+    page: res.page,
+    columns: res.grid?.cols ?? 1,
+    rows: res.grid?.rows ?? 1,
+  }
+  replaceEntries([{ meta, ready }], { stale: false, selected: meta.id, reason: null })
 }
 
 export function applyQuickLayoutCandidate(id: string): void {

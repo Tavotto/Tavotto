@@ -44,6 +44,10 @@ import { useDocumentStore } from '@/store/documentStore'
 import { closeQuickLayoutGrid, startQuickLayout, useQuickLayoutGridStore } from '@/store/quickLayoutGridStore'
 import { useQuickLayoutStore } from '@/store/quickLayoutActions'
 import { useSelectionStore } from '@/store/selectionStore'
+import { useUiStore } from '@/store/uiStore'
+import { duplicateSelected } from '@/store/actions'
+import { handleCopyEvent, handlePasteEvent } from '@/lib/clipboard'
+import { normalizeLayout } from '@/lib/migrate'
 import { oldProject } from '@/test/oldProject'
 import { arrange } from './arrange'
 import { candidateName } from './candidateText'
@@ -152,6 +156,8 @@ beforeEach(async () => {
   gridAvailable.mockResolvedValue(true)
   gridList.mockImplementation(async () => listOf('j1'))
   gridCandidate.mockImplementation(async (_job, id) => resultOf(id))
+  plan.mockReset()
+  plan.mockResolvedValue({ ok: false, code: 'not_converged' })
   useSelectionStore.getState().clear()
   useQuickLayoutStore.setState({ busy: false })
   useQuickLayoutGridStore.setState({ available: null })
@@ -177,6 +183,50 @@ afterEach(async () => {
     root.unmount()
   })
   document.body.innerHTML = ''
+})
+
+describe('放开过比例的轴（layoutAspects）', () => {
+  const aspectsOf = () => doc().objects.flatMap((o) => (o.type === 'panel' ? [o.layoutAspects] : []))
+
+  it('应用写进文档；撤销 / 重做、复制、粘贴、存盘重开都不丢', async () => {
+    await open()
+    await act(async () => apply().click())
+    expect(aspectsOf()).toEqual([['ax0'], undefined])
+    await act(async () => runUndoRedo(false))
+    expect(aspectsOf()).toEqual([undefined, undefined])
+    await act(async () => runUndoRedo(true))
+    expect(aspectsOf()).toEqual([['ax0'], undefined])
+
+    await act(async () => {
+      useSelectionStore.getState().set(['p1'])
+      duplicateSelected()
+    })
+    expect(aspectsOf()).toEqual([['ax0'], undefined, ['ax0']])
+
+    let clip = ''
+    const event = () =>
+      ({
+        target: document.body,
+        preventDefault: () => {},
+        clipboardData: { files: [], items: [], setData: (_: string, v: string) => (clip = v), getData: (t: string) => (t === 'text/plain' ? clip : '') },
+      }) as unknown as ClipboardEvent
+    await act(async () => {
+      useSelectionStore.getState().set(['p1'])
+      handleCopyEvent(event())
+      handlePasteEvent(event())
+    })
+    expect(aspectsOf()).toEqual([['ax0'], undefined, ['ax0'], ['ax0']])
+
+    // 存盘 = 项目正文的 JSON；重开走打开排版同一条读取路径
+    const saved = JSON.parse(JSON.stringify(useDocumentStore.getState().buildProject()))
+    await act(async () => {
+      await useDocumentStore.getState().switchDocument(oldProject(), 'd_ql_other')
+    })
+    await act(async () => {
+      await useDocumentStore.getState().switchDocument(normalizeLayout(saved, 'x'), 'd_ql_reopen')
+    })
+    expect(aspectsOf()).toEqual([['ax0'], undefined, ['ax0'], ['ax0']])
+  })
 })
 
 describe('组件不支持格子版', () => {
@@ -230,12 +280,72 @@ describe('打开与出图', () => {
     expect(cards().map((c) => c.dataset.layoutCandidate)).toEqual(['g1', 'g3'])
   })
 
-  it('全部失败：收起面板，文档不动', async () => {
+  it('全部失败、原来的排法也不行：收起面板，文档不动', async () => {
     gridCandidate.mockResolvedValue({ ok: false, code: 'render_failed' })
     const before = JSON.stringify(doc())
     await open()
     expect(useQuickLayoutGridStore.getState().open).toBe(false)
     expect(JSON.stringify(doc())).toBe(before)
+  })
+
+  /** `/plan` 的回包 */
+  const classicPlan = () => {
+    const ok = resultOf('g1')
+    if (!ok.ok) throw new Error('unreachable')
+    return { ...ok.result, page: { w: 177, h: 70 } }
+  }
+
+  it.each([
+    ['候选全部没排成', () => gridCandidate.mockResolvedValue({ ok: false, code: 'not_converged' })],
+    ['清单为空且不是换个宽度能解决的', () => gridList.mockImplementation(async () => listOf('j1', [], { reason: 'no_fit' }))],
+  ])('%s：退回原来的排法当唯一候选，不起名字，可应用', async (_, arrangeFailure) => {
+    arrangeFailure()
+    plan.mockResolvedValue(classicPlan())
+    await act(async () =>
+      useDocumentStore.getState().commit(literal('放照片'), (d) => {
+        d.objects.push({ ...panel('photo', 200), fileKind: 'raster', script: undefined } as PanelObject)
+      }),
+    )
+    const before = JSON.stringify(doc())
+    await open()
+    expect(cards().map((c) => c.dataset.layoutCandidate)).toEqual(['classic'])
+    expect(card('classic').getAttribute('aria-label')).toBe('页面高 70 mm')
+    const body = plan.mock.calls[0][0] as { panels: { key: string }[]; fixed: { key: string }[] }
+    expect(body.panels.map((p) => p.key)).toEqual(['p1', 'p2'])
+    expect(body.fixed.map((p) => p.key)).toEqual(['photo'])
+    expect(JSON.stringify(doc())).toBe(before)
+    await act(async () => apply().click())
+    expect(useQuickLayoutGridStore.getState().open).toBe(false)
+    expect(doc().page.h).toBeGreaterThanOrEqual(70)
+    expect((doc().objects[0] as PanelObject).overrides).toHaveLength(1)
+  })
+
+  it('任务过期：无声重列一次', async () => {
+    gridCandidate.mockImplementationOnce(async () => ({ ok: false, code: 'expired' }))
+    await open()
+    expect(gridList).toHaveBeenCalledTimes(2)
+    expect(cards()).toHaveLength(3)
+    expect(plan).not.toHaveBeenCalled()
+  })
+
+  it('重列后仍过期：收起面板，说通用的没排好', async () => {
+    gridList.mockImplementation(async () => ({ ok: false, code: 'expired' }))
+    await open()
+    expect(gridList).toHaveBeenCalledTimes(2)
+    expect(useQuickLayoutGridStore.getState().open).toBe(false)
+    expect(JSON.stringify(useUiStore.getState().status)).toContain('quickLayoutFailed')
+  })
+
+  it.each([
+    ['列候选', () => gridList.mockImplementation(async () => ({ ok: false, code: 'cancelled' }))],
+    ['出候选', () => gridCandidate.mockImplementation(async () => ({ ok: false, code: 'cancelled' }))],
+  ])('%s被取消：无声收起', async (_, cancelled) => {
+    cancelled()
+    useUiStore.setState({ status: null })
+    await open()
+    expect(useQuickLayoutGridStore.getState().open).toBe(false)
+    expect(useUiStore.getState().status).toBeNull()
+    expect(gridList).toHaveBeenCalledTimes(1)
   })
 
   it('对这批图不起作用的勾选项不显示', async () => {

@@ -5570,6 +5570,9 @@ export type QuickLayoutFailureCode =
   | 'pro_outdated'
   /** 图内排版：图里有认不出归属、又挡路的元素 */
   | 'figure_obstacle'
+  /** 格子版面板：列候选的任务过期了（前端自动重列一次）/ 被后来的一轮取消了（静默） */
+  | 'expired'
+  | 'cancelled'
 
 /** 求解器回的网格：行列数、每张图（画布对象 id）在哪一格、行 / 列相对权重 */
 export interface QuickLayoutGrid {
@@ -5653,6 +5656,8 @@ const QUICK_LAYOUT_FAILURES: ReadonlySet<string> = new Set([
   'page_too_small',
   'pro_outdated',
   'figure_obstacle',
+  'expired',
+  'cancelled',
 ])
 const QUICK_LAYOUT_NOTES: ReadonlySet<string> = new Set(['equal_aspect', 'spec_not_fixed', 'in_figure', 'label_offset_varied', 'columns_reduced', 'crowded'])
 const QUICK_LAYOUT_SPEC_CHANGES: ReadonlySet<string> = new Set([
@@ -5802,7 +5807,7 @@ export type QuickLayoutGridResult =
   | { ok: true; candidate: QuickLayoutCandidateMeta; result: Extract<QuickLayoutResponse, { ok: true }> }
   | Extract<QuickLayoutResponse, { ok: false }>
 
-/** 任务过期 / 被取消：不是失败，重新列候选或直接忽略 */
+/** 任务过期 / 被取消：非 200 也按普通回包交给面板处理，不当请求出错 */
 const QUICK_LAYOUT_GONE: ReadonlySet<string> = new Set(['expired', 'cancelled'])
 
 const isPage = (v: unknown): boolean =>
@@ -5834,7 +5839,7 @@ async function postQuickLayoutGrid(path: string, body: unknown, signal: AbortSig
   }))
   const out = (await res.json().catch(() => ({}))) as Record<string, unknown>
   if (!res.ok) noteProjectGone(res.status, out, claim)
-  if (out.ok === false && isStr(out.code) && QUICK_LAYOUT_GONE.has(out.code)) return { ok: false, code: 'cancelled' }
+  if (out.ok === false && isStr(out.code) && QUICK_LAYOUT_GONE.has(out.code)) return { ok: false, code: out.code }
   if (!res.ok) throw new EngineError(t('render.failed', { ns: 'errors', status: res.status }), '', (out.code as string) || '', '')
   return out
 }
