@@ -4,6 +4,7 @@ import pytest
 
 from tavotto import chartdoc
 from tavotto.engine import chartmodel
+from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
 from tests.test_chartdoc_r import _ok, _renderer as _renderer, pytestmark as pytestmark
 from tests.test_chartdoc_r_bars import _GROUP, _paint, _plot
 from tests.test_chartdoc_r_multilayer import _round_trip
@@ -47,6 +48,22 @@ def test_intervals_and_their_caps_stay_separate_when_repainted(tmp_path, geom, s
         assert observed["cap"] == pytest.approx([0.15 if "coord_flip" in geom else 0.21] * 3)
     assert all(model["column_metadata"][name]["result"] for name in line["interval"].values())
     assert len(chartmodel.series_coordinates(line, columns)[0]) == 3 * segments - 1
+
+
+def test_repainted_translucent_caps_stay_separate_even_at_equal_bounds(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA,
+        _PLOT + 'geom_errorbar(aes(ymin=v-.35,ymax=ifelse(arm=="p",v-.35,v+.42)),'
+        "width=.35,linewidth=1.6,alpha=.5)",
+    )
+    opened, _ = _round_trip(source, [dict(object=_LINE, prop="color", value="#003366")])
+    interval = opened["chart"]["model"]["series"][1]
+    assert interval["style"]["alpha"] == pytest.approx(128 / 255)
+    for path in (tmp_path / "b.svg", tmp_path / "c.svg"):
+        root = parse_svg(strip_matplotlib_doctype(path.read_bytes()))
+        strokes = [p for p in root.findall(".//{*}path") if "stroke: #003366" in p.get("style", "")]
+        assert len(strokes) == 9 and strokes[0].get("d") == strokes[2].get("d")
 
 
 def test_dodged_errorbars_follow_the_computed_centres(tmp_path):
