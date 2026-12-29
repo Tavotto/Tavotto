@@ -6,6 +6,7 @@ and four margins from 86 in tenths of a percent of the font size. The header
 holds the fill transparency at 111.
 """
 
+import re
 import struct
 
 from . import opju
@@ -26,6 +27,35 @@ DEFAULTS = {
     "bbox_alpha": 1.0,
     "bbox_pad": 0.3,
 }
+
+
+# Where a note's text starts inside the box Origin anchors. The reader and the
+# writer both go through `note_offsets`, so a saved copy reads back as drawn.
+#: The Arial baseline under the top of the text rectangle, per em.
+_ARIAL_BASELINE_EM = 0.945
+#: A SimSun install saves one line about 1.0 em high; an Arial one 1.12 to 1.17.
+#: 142 distinct notes in the local samples: one-line heights of 0.99 to 1.02 em
+#: and 1.12 upwards, none between, so anything else keeps the older rule.
+_SIMSUN_LINE_EM = (0.97, 1.05)
+_SCRIPTS = re.compile(r"\\[-+=]\(|\$[_^]\{")
+
+
+def note_offsets(style, *, em, height, rows, drop, text, rotated):
+    """The left and top margins and the last baseline below the text's top, in pt.
+
+    ``height`` is the saved rectangle's, ``em`` the line's largest font size and
+    ``drop`` what several lines take.  Turned notes and notes with scripts are
+    left as they were read before.
+    """
+    plain = not rotated and not _SCRIPTS.search(text)
+    if rows == 1:
+        low, high = _SIMSUN_LINE_EM
+        simsun = plain and low <= height / em <= high
+        drop = _ARIAL_BASELINE_EM * em if simsun else height * 0.8
+    if not plain or len(style) < MARGINS + 8 or not read(style, 0)[0].get("bbox_visible"):
+        return 0.0, 0.0, drop
+    left, top = struct.unpack_from("<2H", style, MARGINS)
+    return left * em / 1000, top * em / 1000, drop
 
 
 def read(style, transparency):

@@ -1,12 +1,14 @@
 """文字说明的起笔位置，对照 Origin 2027（Arial）导出的 PDF：box-solid、box-faded、rich-notes。"""
 
+import hashlib
+import re
 from pathlib import Path
 
 import pytest
 
-from tavotto.engine import originchart
-from test_chart_native_api import _element, project as _native_project
-from test_origin_plot_visibility import _open, _save, _view
+from support.origin_http import post_origin_copy, read_origin_copy
+from tavotto.engine import originchart, origintextbox
+from test_chart_native_api import _element, _render, project as _native_project
 
 project = _native_project
 FIXTURES = Path(__file__).parent / "fixtures" / "origin"
@@ -50,13 +52,145 @@ def test_a_panel_read_before_keeps_where_its_note_was_drawn():
     assert (x, y) != pytest.approx(old[sid], abs=1)
 
 
-def test_a_moved_boxed_note_is_saved_where_it_was_put(project):
-    client, _ = project
-    path = FIXTURES / "textbox" / "box-faded.opju"
-    panel = _open(client, path.read_bytes(), "faded")
-    gid = "fig.texts_0"
-    patches = [dict(gid=gid, prop="pos_frac", value=[0.3, 0.4])]
-    edited = {**panel, "patches": [*panel["patches"], *patches]}
-    view = _view(client, edited)
-    cold = _view(client, _open(client, _save(client, edited, view), "copy"))
-    assert _element(cold, gid)["anchor"] == pytest.approx(_element(view, gid)["anchor"], abs=2e-3)
+def _import(client, data, page, name="a"):
+    response = client.post(f"/api/assets/import?name={name}.opju&page={page}", data=data)
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()["id"], response.get_json()["imported_chart"]
+
+
+def _round_trip(client, file, opened, patches, page):
+    """Preview the edits, save them, and read the copy back under a new name."""
+    hot = _render(client, opened["chart"], patches, file=file)
+    saved = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    )
+    assert saved.status_code == 201, saved.get_json()
+    data = read_origin_copy(saved.get_json())
+    name = f"copy{hashlib.sha256(data).hexdigest()[:8]}"
+    again_file, again = _import(client, data, page, name)
+    cold = _render(client, again["chart"], again["overrides"], file=again_file)
+    return hot, cold, data, again_file, again
+
+
+def _edit(opened, gid, **props):
+    kept = [p for p in opened["overrides"] if p["gid"] != gid or p["prop"] not in props]
+    return kept + [dict(gid=gid, prop=prop, value=value) for prop, value in props.items()]
+
+
+def _note(opened, ending):
+    return (
+        next(
+            p["gid"]
+            for p in opened["overrides"]
+            if p["prop"] == "fontfamily" and p["gid"].startswith("fig.texts_")
+        )
+        if ending is None
+        else "fig.texts_"
+        + str(
+            next(
+                i
+                for i, t in enumerate(opened["chart"]["model"]["texts"])
+                if t["text"].endswith(ending)
+            )
+        )
+    )
+
+
+def _drawn(result):
+    return re.sub(r"tvsrc_\w+", "", result["svg"])
+
+
+BOXED = ("textbox/box-faded.opju", "Sample", "note")
+SOLID = ("textbox/box-solid.opju", "Sample", "note")
+PLAIN = ("markup/rich-notes.opju", "Words", "word")
+TWO_LINES = ("markup/multiline-markup.opju", "Italic", "beta)")
+
+
+@pytest.mark.parametrize(
+    ("sample", "edit"),
+    [
+        (BOXED, dict(pos_frac=[0.3, 0.4])),
+        (BOXED, dict(fontsize=22.0)),
+        (BOXED, dict(bbox_pad=0.6)),
+        (SOLID, dict(fontsize=10.0)),
+        (PLAIN, dict(fontsize=24.0)),
+        (PLAIN, dict(bbox_visible=True, bbox_facecolor="#ffff00")),
+        (PLAIN, dict(text="one\ntwo")),
+        (PLAIN, dict(pos_frac=[0.3, 0.4], fontsize=48.0)),
+        (TWO_LINES, dict(text="plain words")),
+        (TWO_LINES, dict(bbox_visible=True, bbox_facecolor="#ffff00")),
+    ],
+    ids=lambda v: v[1] if isinstance(v, tuple) else "+".join(v),
+)
+def test_the_saved_copy_reads_back_as_previewed(project, sample, edit):
+    client = project[0]
+    name, page, ending = sample
+    file, opened = _import(client, (FIXTURES / name).read_bytes(), page)
+    gid = _note(opened, ending)
+    hot, cold, *_ = _round_trip(client, file, opened, _edit(opened, gid, **edit), page)
+    assert _drawn(cold) == _drawn(hot)
+
+
+@pytest.mark.parametrize(
+    ("sample", "there", "back"),
+    [
+        (BOXED, dict(pos_frac=[0.3, 0.4]), None),
+        (SOLID, dict(fontsize=28.0), dict(fontsize=14.0)),
+        (PLAIN, dict(fontsize=18.0), dict(fontsize=36.0)),
+    ],
+)
+def test_an_edit_taken_back_returns_the_note_to_its_place(project, sample, there, back):
+    client = project[0]
+    name, page, ending = sample
+    file, opened = _import(client, (FIXTURES / name).read_bytes(), page)
+    gid = _note(opened, ending)
+    start = _element(_render(client, opened["chart"], opened["overrides"], file=file), gid)
+    *_, again_file, again = _round_trip(client, file, opened, _edit(opened, gid, **there), page)
+    # None drags the note back to the place it was opened at.
+    if back is None:
+        width, height = 771.84, 547.2
+        was = next(t for t in opened["chart"]["model"]["texts"] if t["text"] == "Sample note")
+        back = dict(pos_frac=[was["x"] / width, was["y"] / height])
+    _, cold, *_ = _round_trip(client, again_file, again, _edit(again, gid, **back), page)
+    end = _element(cold, gid)
+    assert end["anchor"] == pytest.approx(start["anchor"], abs=2e-3)
+    assert end["bbox"] == pytest.approx(start["bbox"], abs=2e-3)
+
+
+def test_a_box_between_the_two_line_heights_keeps_the_older_baseline():
+    style = bytes(103)
+    for height, drop in ((14.2, 13.23), (15.1, 15.1 * 0.8), (16.0, 16.0 * 0.8)):
+        found = origintextbox.note_offsets(
+            style, em=14, height=height, rows=1, drop=height * 0.8, text="a", rotated=False
+        )
+        assert found == (0.0, 0.0, pytest.approx(drop))
+
+
+@pytest.mark.parametrize("page", ["Graph4"])
+def test_a_note_saved_with_arial_line_heights_does_not_move(page):
+    raw = (FIXTURES / "originlab/Climate.opju").read_bytes()
+    _, chart, _, _ = originchart.import_page(raw, ENGINE, page=page)
+    _, before, _, _ = originchart.import_page(
+        raw,
+        ENGINE,
+        page=page,
+        saved_note_positions={t["id"]: (t["x"], t["y"]) for t in chart["model"]["texts"]},
+    )
+    assert chart["model"]["texts"] == before["model"]["texts"]
+    notes = [t for t in chart["model"]["texts"] if t["fontsize"] == 14 and "\n" not in t["text"]]
+    assert notes
+
+
+@pytest.mark.parametrize("sample", [BOXED, SOLID], ids=["faded", "solid"])
+def test_hiding_a_box_is_listed_as_not_saved(project, sample):
+    # Writing a box off is not supported for these notes, with or without margins.
+    client = project[0]
+    name, page, ending = sample
+    file, opened = _import(client, (FIXTURES / name).read_bytes(), page)
+    gid = _note(opened, ending)
+    patches = _edit(opened, gid, bbox_visible=False)
+    hot = _render(client, opened["chart"], patches, file=file)
+    body = post_origin_copy(
+        client, file, opened, chart=opened["chart"], patches=patches, render=hot
+    ).get_json()
+    assert [n["prop"] for n in body["not_saved"]] == ["bbox_visible"]

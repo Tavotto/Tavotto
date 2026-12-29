@@ -1045,6 +1045,74 @@ def _legend_margin(box, values, gid):
     return box.framed_em if values.get((gid, "frameon")) else 0.0
 
 
+def _place_notes(raw, requested, canonical, fields, scaffold, styles, edit_record, native_frames):
+    """Anchor, and where its size changes the rectangle, of every edited note.
+
+    The preview keeps a note's last baseline where it is, so the box and its
+    margins move around it.  A note nothing here changes keeps its bytes.
+    """
+    for (owner, prop), field in fields.items():
+        if prop != "pos_frac" or field[2] != "note_anchor" or len(field[1]) < 6 or not field[1][5]:
+            continue
+        gid = scaffold.get("roles", {}).get(owner, {}).get("primary_gid", owner)
+        span, (page_w, page_h, (left, top, width, height), _, line_box, note), _ = field
+        unit, face = line_box[3:]
+
+        def now(name, fallback=None):
+            return requested.get((gid, name), canonical.get((gid, name), fallback))
+
+        size = canonical.get((gid, "fontsize"))
+        scale = now("fontsize", size) / size if size else 1
+        text = now("text") if now("text") != canonical.get((gid, "text")) else note["source"]
+        rows = text.count("\n") + 1 if text != note["source"] else note["rows"]
+        rect = round(note["height"] / unit)
+        units, drop = rect, note["drop"]
+        if rows != note["rows"]:
+            one_line = note["height"] / note["rows"] * scale
+            units = max(1, round(origintext.plain_box(rows, one_line, face)[1] / unit))
+            drop = origintext.plain_box(rows, units * unit / rows, face)[0]
+        elif rows == 1 and scale != 1:
+            units = max(1, round(note["height"] * scale / unit))
+        payload = note["payload"]
+        before = originchart._title_style(raw, payload)
+        after = bytearray(before)
+        for at, value in styles.get(payload, {}).items():
+            after[at : at + len(value)] = value
+        old = origintextbox.note_offsets(
+            before,
+            em=note["em"],
+            height=note["height"],
+            rows=note["rows"],
+            drop=note["drop"],
+            text=note["source"],
+            rotated=bool(note["rotation"]),
+        )
+        mx, my, drop = origintextbox.note_offsets(
+            bytes(after),
+            em=note["em"] * scale,
+            height=note["height"] if units == rect else units * unit,
+            rows=rows,
+            drop=drop,
+            text=text,
+            rotated=bool(now("rotation", note["rotation"])),
+        )
+        point = requested.get((gid, "pos_frac"))
+        moved = point is not None and point != canonical.get((gid, "pos_frac"))
+        resized = units != rect or rows != note["rows"]
+        if not moved and not resized and all(map(math.isclose, old, (mx, my, drop))):
+            continue
+        x, y = point if moved else (note["at"][0] / page_w, note["at"][1] / page_h)
+        anchor = (x * page_w - mx - left) / width, (y * page_h - drop - my - top) / height
+        if not all(map(math.isfinite, anchor)):
+            raise OriginFormatError("Invalid Origin object anchor")
+        record, resize = edit_record(span), span in native_frames
+        if resized:
+            box_top = round((y * page_h - drop) / unit)
+            _replace_sparse(record, 5, struct.pack("<h", box_top), allow_resize=resize)
+            _replace_sparse(record, 9, struct.pack("<h", box_top + units), allow_resize=resize)
+        _replace_sparse(record, 19, struct.pack("<2d", *anchor), allow_resize=resize)
+
+
 def _field(gid, prop, fields, scaffold):
     if gid == scaffold.get("facts", {}).get("identity_line_gid"):
         return fields.get(("axes:axis", "identity_" + prop))
@@ -2591,7 +2659,6 @@ def _record_changes(
     network_widths = {}
     indexed_headers = {}
     text_changes = {}
-    note_boxes = {}
     moved_notes = {}
     text_formats = {}
     caption_styles = {}
@@ -3387,10 +3454,6 @@ def _record_changes(
             position = _field(gid, "pos_frac", fields, scaffold)
             note_box = position[1][4] if position and position[2] == "note_anchor" else None
             if note_box:
-                begin = _text_layout(memoryview(raw)[start:end])[3]
-                rows = value.count("\n") + 1
-                if rows != origintext.line_count(raw[start + begin : end - 1].decode()):
-                    note_boxes[position[0]] = position[1], rows
                 value = value.replace("\n", "\r\n")
             elif "\n" in value:
                 if not (encoding == "text" and _field(gid, "floor_title", fields, scaffold)) and (
@@ -3536,6 +3599,8 @@ def _record_changes(
                 page_w, page_h, (left, top, width, height), baseline_offset = offset[:4]
                 x, y = value
                 moved_notes[start, end] = x, y
+                if len(offset) > 5 and offset[5]:
+                    continue  # Placed with its box below.
                 anchor = (
                     (x * page_w - left) / width,
                     (y * page_h - baseline_offset - top) / height,
@@ -3831,6 +3896,9 @@ def _record_changes(
             hot_manifest,
             resize=fields[anchor][0] in native_frames,
         )
+    _place_notes(
+        raw, requested, canonical, fields, scaffold, legend_styles, edit_record, native_frames
+    )
     if viewport:
         # A named legend with a parent-relative anchor already moves with its
         # axes. Only a free (page-positioned) legend needs its fractions rebased.
@@ -3861,21 +3929,6 @@ def _record_changes(
                 continue  # This note already stores page-relative fractions.
             record = edit_record(span)
             _retain_page_anchor(record, *viewport, resize=span in native_frames)
-    for span, (placement, rows) in note_boxes.items():
-        # A note with another number of lines takes another box. Its last
-        # baseline stays where the preview drew it, so its top left moves.
-        page_w, page_h, (left, top, width, height), _, line_box = placement
-        x_fraction, y_fraction, one_line, unit, face = line_box
-        x, y = moved_notes.get(span, (x_fraction, y_fraction))
-        units = max(1, round(origintext.plain_box(rows, one_line, face)[1] / unit))
-        drop = origintext.plain_box(rows, units * unit / rows, face)[0]
-        box_top = round((y * page_h - drop) / unit)
-        record = edit_record(span)
-        resize = span in native_frames
-        _replace_sparse(record, 5, struct.pack("<h", box_top), allow_resize=resize)
-        _replace_sparse(record, 9, struct.pack("<h", box_top + units), allow_resize=resize)
-        anchor = (x * page_w - left) / width, (y * page_h - drop - top) / height
-        _replace_sparse(record, 19, struct.pack("<2d", *anchor), allow_resize=resize)
     for ((start, end), encoding), replacements in text_changes.items():
         if encoding == "text":
             changes[start, end] = _rewrite_text(
