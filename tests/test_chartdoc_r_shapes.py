@@ -149,3 +149,25 @@ def test_a_bevel_join_is_an_editable_data_style_and_checked_in_the_picture():
     assert drawing._compare(drawing.display(original), drawing.display(rounded))
     odd = _source(trace.replace("bevel", "arcs"))
     assert svg._unread(odd, data_shapes={"polyline"})[0] == "r_line_style"
+
+
+def test_separate_translucent_strokes_have_two_coats_where_they_cross():
+    style = "fill: none; stroke: #147B9A; stroke-opacity: 0.5; stroke-width: 4"
+    for first, second in (
+        ("M 1,3 L 5,3", "M 3,1 L 3,5"),
+        ("M 1,3 L 5,4", "M 1,3 L 5,4"),
+    ):
+        separate = _source("".join(f'<path d="{d}" style="{style}"/>' for d in (first, second)))
+        joined = _source(f'<path d="{first} {second}" style="{style}"/>')
+        a, b = drawing.display(separate), drawing.display(joined)
+        assert drawing._compare(a, b) == [dict(code="stroke_groups")]
+        assert drawing._compare(b, a) == [dict(code="stroke_groups")]
+        assert not drawing._compare(a, a) and not drawing._compare(b, b)
+        assert not drawing._compare(
+            drawing.display(separate.replace("0.5", "1")),
+            drawing.display(joined.replace("0.5", "1")),
+        )
+    apart = "M 10,12 L 15,12"
+    a = _source(f'<path d="M 1,1 L 5,1" style="{style}"/><path d="{apart}" style="{style}"/>')
+    b = _source(f'<path d="M 1,1 L 5,1 {apart}" style="{style}"/>')
+    assert not drawing._compare(drawing.display(a), drawing.display(b))

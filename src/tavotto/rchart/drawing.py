@@ -244,6 +244,15 @@ def display(svg: str) -> list:
             node = parents.get(node)
         return (x0, y0, x1, y1) if x1 - x0 > 1e-3 and y1 - y0 > 1e-3 else None
 
+    stroke_groups = {}
+
+    def group(node, paint):
+        # An SVG path covers the union of its subpaths in one coat of ink.
+        # Keep the original node's identity when _items splits its geometry.
+        if "@" in paint:
+            return {"stroke_group": stroke_groups.setdefault(node, len(stroke_groups))}
+        return {}
+
     def stroke(node, points, paint, width, cap, corner=False, dashes=()):
         x0, y0, x1, y1 = points
         half = width / 2
@@ -267,6 +276,7 @@ def display(svg: str) -> list:
                     cap=cap if any(along) else "",
                     corner=corner,
                     dashes=dashes,
+                    **group(node, paint),
                 )
             )
         return True
@@ -332,6 +342,7 @@ def display(svg: str) -> list:
                         join=join if stroked and len(points) > 4 else "",
                         width=width if stroked else 0,
                         dashes=_dashes(shape) if stroked else (),
+                        **(group(node, color) if trace and stroked else {}),
                     )
                 )
             continue
@@ -460,6 +471,10 @@ def _apart(want: dict, got: dict):
 
 def _compare(theirs: list, mine: list) -> list[dict]:
     """Every mark against its counterpart, then the order of those that overlap."""
+
+    def together(a, b):
+        return "stroke_group" in a and a["stroke_group"] == b.get("stroke_group")
+
     taken, pairs, lost = set(), [], []
     for i, want in enumerate(theirs):
         near = [
@@ -483,6 +498,10 @@ def _compare(theirs: list, mine: list) -> list[dict]:
     for n, (i, j) in enumerate(pairs):
         for k, m in pairs[n + 1 :]:
             one, other = theirs[i], theirs[k]
+            if together(one, other) != together(mine[j], mine[m]) and (
+                _overlap(one, other, 0) or _overlap(mine[j], mine[m], 0)
+            ):
+                return [*wrong, _diff("stroke_groups")]
             look = "color" if one["kind"] == "text" else "paint"
             if (
                 m < j

@@ -54,7 +54,7 @@ R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的�
 - `r_y_not_linear` 建议提示“这个图层不支持当前的纵轴类型。”
 - `r_legend_position` 建议提示“目前只支持位于右侧的图例。”
 - `chart_open_failed` 建议提示“无法打开此图。”下方的图例间距问题目前只返回这个通用代码。
-- `r_picture_mismatch`（`differences`）建议提示“重画结果与 R 原图不一致，未打开。”
+- `r_picture_mismatch`（`differences`）建议提示“重画结果与 R 原图不一致，未打开。”其中 `stroke_groups` 表示有交叠的半透明线条在两张图中的独立着色次数不同。
 - `r_copy_not_reopenable`（`why`）建议提示“副本无法重新打开，未保存。”
 - `r_copy_differs`（`fields`）建议提示“副本重开后的样式或画面与预览不同，未保存。”
 
