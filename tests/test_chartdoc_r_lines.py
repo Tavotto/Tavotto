@@ -527,3 +527,27 @@ stopifnot(is.na(data$x[4]), all(data$alpha == .5), all(data$linetype == "44"))
         # The first run doubles back over itself but is still just one stroke.
         strokes = _strokes(tmp_path / name, "#0044ee")
         assert [d.count("L") for d in strokes] == [2, 1]
+
+
+def test_changing_only_a_colour_keeps_a_point_without_ink_invisible(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:3, y=c(3, 6, 4), site=c("A", "B", "C"))
+p <- ggplot(d, aes(x, y, group=site)) +
+    geom_point(shape=21, stroke=0, fill=NA, alpha=.5, size=4)
+""",
+    )
+    _round_trip(
+        source,
+        [_edit(0, "color", "#BA476A"), _edit(1, "alpha", 0.6)],
+        """
+data <- ggplot_build(printed[[1]])$data[[1]]
+rgba <- col2rgb(scales::alpha(data$fill, data$alpha), alpha=TRUE)
+stopifnot(all(rgba[,1] == c(186, 71, 106, 0)), all(rgba[,2] == c(255, 255, 255, 153)))
+stopifnot(is.na(data$fill[3]), data$alpha[3] == .5)
+""",
+    )
+    for name in ("b.json", "c.json"):
+        assert _value(tmp_path / name, 0, "color").lower() == "#ba476a"
+        assert [_value(tmp_path / name, n, "alpha") for n in range(3)] == [0, 0.6, 0]

@@ -3,6 +3,16 @@
 tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill, rows = NULL) {
   force(groups); force(key); force(property); force(value); force(solid_fill); force(rows)
   apply_style <- function(data, hit) {
+    # alpha(NA, .5) is still missing, but alpha("#FFFFFF00", .5) is visible.
+    # With no outline, keep the face's effective alpha until it is edited.
+    if (property %in% c("fill", "alpha") && !is.null(data$shape)) {
+      empty <- which(is.na(data$fill[hit]) & data$stroke[hit] == 0 &
+                     ggplot2:::translate_shape_string(data$shape[hit]) %in% 21:25)
+      if (length(empty)) {
+        data$fill[hit][empty] <- "transparent"
+        data$alpha[hit][empty] <- 0
+      }
+    }
     if (property %in% c("colour", "fill")) {
       old <- data[[property]][hit]
       opacity <- grDevices::col2rgb(old, alpha = TRUE)[4L, ] / 255
