@@ -61,6 +61,7 @@ _SOURCE_FILES = (
     "engine/exportjob.py",
     # 离线教程（ADR 0039）：`TutorialError("<code>")` 由 app._tutorial_error 转成 JSON
     "engine/tutorial.py",
+    "rchart/scripts.py",
 )
 
 #: 「自己报得出全部 code」的模块（ADR 0031 的导出管线）。
@@ -1018,6 +1019,10 @@ NON_UI_CODES = {
     # （PR3 的 Waterfall 若展示它们，届时随界面一起登记双语文案）
     "agent_exit_nonzero",
     "agent_spawn_failed",
+    # R 脚本的选择与编码只由试验中的图表文档返回，尚未接入产品界面。
+    "r_figure_choice",
+    "r_figure_index",
+    "r_script_encoding",
 }
 
 

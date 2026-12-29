@@ -1,4 +1,4 @@
-# 从以 print(p) 结尾的 ggplot2 脚本读出柱图：theme 与 gtable 给尺寸和样式，层数据给柱。
+# 从 ggplot2 脚本的实际绘制中选出柱图。未选定时，多图脚本只返回 figures 清单。
 # 用法：Rscript r_chart.R <脚本> <输出目录> [宽in 高in]
 # 输出 r.json 与 source.svg（R 自己画的那张，文字与图例色块的落点从它读）。
 # 表达不了的图只写 {"refuse": {code, params}}，不近似画。
@@ -22,23 +22,17 @@ need <- function(ok, code, ...) if (!isTRUE(ok)) refuse(code, ...)
   if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
   here <- dirname(normalizePath(file, mustWork = TRUE))
   modules <- new.env(parent = globalenv())
-  for (part in c("inputs", "theme", "axes", "text", "legend", "bars", "layers")) {
+  for (part in c("inputs", "scripts", "theme", "axes", "text", "legend", "bars", "layers")) {
     sys.source(file.path(here, paste0("r_", part, ".R")), envir = modules)
   }
   modules
 })
 
-# 脚本和 ggplot_build 仍在顶层执行。多包一层调用会改变失败时的参数。
-shown <- list()
-user <- new.env(parent = globalenv())
-user$print <- function(x, ...) if (inherits(x, "ggplot")) shown[[length(shown) + 1L]] <<- x else base::print(x, ...)
-pdf(NULL)
-# 校验写好的副本时脚本在别处，工作目录仍要是原脚本所在目录
 home <- Sys.getenv("TAVOTTO_SCRIPT_DIR")
-if (nzchar(home)) setwd(home)
-sys.source(script, user, chdir = !nzchar(home))
-need(length(shown) == 1L, "r_print_count", count = length(shown))
-p <- shown[[1L]]
+selected <- .chart$read_script(script, home, size)
+p <- selected$plot
+size <- selected$size
+pdf(NULL)
 
 # 保留拒绝顺序：层数据、坐标轴、分组，再检查文字和图例。
 handlers <- .chart$layer_readers(p$layers)

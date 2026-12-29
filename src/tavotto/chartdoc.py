@@ -3,7 +3,7 @@
 信封::
 
     {"format": "tavotto.chart-document", "version": 1,
-     "source": {"kind", "path", "sha256", "page"?},
+     "source": {"kind", "path", "sha256", "page"?, "figure"?},
      "scene": "<svg …>", "chart": {"model", "binding"},
      "source_overrides": [...],   # 来源自带的样式；「还原」回到这里，不写回
      "overrides": [...]}          # 用户的修改；写回只取它
@@ -11,7 +11,7 @@
 只有 ``open_source`` 与写回（``write_copy``、记录里的定位）按 ``source.kind`` 分派到适配器；
 校验、渲染、编辑不看来源。适配器只被这里调用、不反向导入这里，提供三个函数：
 
-- ``open_source(path, engine) -> {"scene": bytes, "chart", "overrides", "page"?}``
+- ``open_source(path, engine) -> {"scene": bytes, "chart", "overrides", "page"?, "figure"?}``
 - ``plan(document, view) -> [record]``：每处用户修改一条写回记录；``view`` 给出
   ``before``（来源原样的属性值 {gid: {prop: value}}）与 ``owners``（gid → 模型对象）
 - ``write(document, records, out_path)``：写原生副本
@@ -50,7 +50,7 @@ _DOCUMENT_KEYS = {
     "source_overrides",
     "overrides",
 }
-_SOURCE_KEYS = {"kind", "path", "sha256", "page"}
+_SOURCE_KEYS = {"kind", "path", "sha256", "page", "figure"}
 _SUFFIX_KINDS = {".r": "r-script", ".opju": "opju", ".opj": "opju"}
 # 数据单位的属性清单里保留六位小数，按原值核；其余长度类只保留两位，按同样的舍入核。
 _OFF_PAGE = 0.002  # 页面宽高的比例，约半磅
@@ -87,8 +87,9 @@ def _sha256(path) -> str:
 
 def new_document(kind, path, parts: dict) -> dict:
     source = {"kind": kind, "path": str(Path(path).resolve()), "sha256": _sha256(path)}
-    if parts.get("page") is not None:
-        source["page"] = parts["page"]
+    for key in ("page", "figure"):
+        if parts.get(key) is not None:
+            source[key] = parts[key]
     return {
         "format": FORMAT,
         "version": VERSION,
@@ -290,6 +291,7 @@ def _checked(document: dict):
         or not set(source) <= _SOURCE_KEYS
         or not {"kind", "path", "sha256"} <= set(source)
         or source["kind"] not in _SUFFIX_KINDS.values()
+        or ("figure" in source and (type(source["figure"]) is not int or source["figure"] < 1))
     ):
         raise ChartDocError("文档的来源记录不对")
     chart = document["chart"]
@@ -352,13 +354,20 @@ def _answer(action) -> dict:
     return {"ok": True, "reason": "", **extra}
 
 
-def open_source(source_path, doc_out) -> dict:
+def open_source(source_path, doc_out, figure=None) -> dict:
+    """打开源文件中指定的一张图。图号从 1 起，按脚本实际绘图的顺序。"""
+
     def action():
         kind = _SUFFIX_KINDS.get(Path(source_path).suffix.lower())
         adapter, engine = _adapter(kind), engine_identity()
         Path(source_path).stat()  # a missing file is not the adapter's failure
         with _adapting("chart_open_failed"):
-            parts = adapter.open_source(Path(source_path), engine)
+            if figure is None:
+                parts = adapter.open_source(Path(source_path), engine)
+            elif kind == "r-script":
+                parts = adapter.open_source(Path(source_path), engine, figure=figure)
+            else:
+                raise ChartDocError("来源不支持按图号打开", "chart_open_failed")
             document = new_document(kind, source_path, parts)
             with chartjob.reusing():
                 _checked(document)
@@ -577,7 +586,9 @@ def _try_copy(document: dict, records: list[dict]) -> None:
         _make_copy(document, records, Path(folder) / Path(document["source"]["path"]).name)
 
 
-def _make_copy(document: dict, records: list[dict], staged: Path) -> None:
+def _make_copy(
+    document: dict, records: list[dict], staged: Path, destination: Path | None = None
+) -> None:
     """写出副本并核对。存回和编辑时的预判共用这一个判断。"""
     source = document["source"]
     if _sha256(source["path"]) != source["sha256"]:
@@ -587,9 +598,18 @@ def _make_copy(document: dict, records: list[dict], staged: Path) -> None:
     adapter = _adapter(source["kind"])
     with _adapting("chart_write_failed"):
         try:
-            adapter.write(document, records, staged)
             if source["kind"] == "r-script":
-                _check_copy(document, adapter, staged, str(Path(source["path"]).parent))
+                home = str(destination or Path(source["path"]).parent)
+                adapter.write(document, records, staged, home=home)
+                digest = _sha256(staged)
+                _check_copy(document, adapter, staged, home)
+                # 重新运行脚本也可能改变文件本身，核对过的字节才能落盘。
+                if _sha256(staged) != digest:
+                    raise ChartDocError(
+                        "核对期间副本有变动", "r_copy_not_reopenable", why="chart_write_failed"
+                    )
+            else:
+                adapter.write(document, records, staged)
         except ValueError as refused:
             _say_which(records, refused)
             raise
@@ -700,7 +720,9 @@ def _looks(document: dict) -> dict:
 def _check_copy(document: dict, adapter, copied: Path, home: str) -> None:
     """副本要能重新打开，样式逐项相同，画出来和预览一致。"""
     try:
-        parts = adapter.open_source(copied, engine_identity(), home)
+        parts = adapter.open_source(
+            copied, engine_identity(), home, figure=document["source"].get("figure")
+        )
     except Exception as exc:
         if code := getattr(exc, "reason_code", ""):
             refused = ChartDocError("副本打不开", "r_copy_not_reopenable", why=code)
@@ -733,7 +755,7 @@ def write_copy(doc_path, out_path) -> dict:
         records.extend(_plan(document))
         with tempfile.TemporaryDirectory(dir=out.parent) as folder:
             staged = Path(folder) / out.name
-            _make_copy(document, records, staged)
+            _make_copy(document, records, staged, out.parent.resolve())
             os.replace(staged, out)
         return {"notices": []}
 
