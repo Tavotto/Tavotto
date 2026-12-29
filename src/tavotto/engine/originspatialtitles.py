@@ -195,28 +195,31 @@ def _floor_dimension(axis, sides, values, flags, default_format):
     """Resolve per-axis label and grid ownership on the two fixed floor edges."""
     membership, data = values(axis) if axis else (b"", b"")
     bits = int.from_bytes(membership, "little")
-    if bits & ~sum(1 << bit for bit in (2, 93, 117)):
-        return None
+    if unknown := bits & ~sum(1 << bit for bit in (2, 93, 117)):
+        opju.note_unread("axis_format")
     pos = 0
     if bits & 4:
         axis_flags, pos = opju.varint(data, pos)
         if axis_flags & (1 << 18):
+            opju.note_unread("axis_format")
             return None  # independently enabled grid pen
     formatter = default_format
-    if bits & (1 << 93):
+    # 标志字与数字格式之间多出的项长度不明，格式沿用整层的。
+    if bits & (1 << 93) and not unknown & (((1 << 93) - 1) ^ ((1 << 18) - 1)):
         formatter, pos = opju.varint(data, pos)
     visibility = []
     for edge in sides:
         mask, payload = values(edge) if edge else (b"", b"")
         local = int.from_bytes(mask, "little")
         if local & ~(3 | (1 << 92)):
-            return None
+            opju.note_unread("axis_format")
         enabled = flags
         if local & 3:
             override, _ = opju.varint(payload, 0)
             enabled = (flags & ~((local & 3) << 16)) | (override & ((local & 3) << 16))
         labels = bool(enabled & (1 << 17))
         if labels and local & (1 << 92):
+            opju.note_unread("axis_format")
             return None  # explicit labels for this edge have their own table
         line = bool(enabled & (1 << 16))
         if line:
@@ -240,9 +243,13 @@ def _section_grid_axis(dimension, axis, native, slot, values):
     if dimension == "z":
         allowed |= sum(1 << k for k in (2, 38, 42, 43, 94))
     if bits & ~allowed:
-        return None
+        # 不认识的项只提示；认得的开关和墨色照读。
+        opju.note_unread("axis_format")
     if bits & 4:
-        return None if opju.varint(data, 0)[0] & (1 << 18) else dict(depth=False)
+        if opju.varint(data, 0)[0] & (1 << 18):
+            opju.note_unread("axis_format")
+            return None
+        return dict(depth=False)
     if not bits & (1 << 38):
         return {}
     # Property 38 precedes all other retained scalar overrides. Locate it
@@ -277,10 +284,15 @@ def _waterfall_edges(axis, near, far, values, flags):
         mask, data = values(record)
         bits = int.from_bytes(mask, "little")
         if bits & ~allowed:
-            return None
+            # 不认识的一项只在提示里说明；线和标签的开关照读，整条棱不因此丢掉。
+            opju.note_unread("axis_format")
+            if bits & ~allowed & _ARM_MASK:
+                return None
         if bits & (3 | _ARM_MASK):
             local, _ = opju.varint(data, 0)
             if local & ((bits & _ARM_MASK) << 18):
+                # 单侧另开的刻度臂不能并进整根轴：不套这套刻度尺，但要说一声。
+                opju.note_unread("axis_format")
                 return None
             enabled = (bits & 3) << 16
             return inherited & ~enabled | local & enabled
@@ -294,7 +306,7 @@ def _waterfall_edges(axis, near, far, values, flags):
     if axis_flags is None:
         return None
     components = []
-    for edge, allowed in ((near, 3), (far, 3 | _ARM_MASK)):
+    for edge, allowed in ((near, 3 | _EDGE_LABEL_MASK), (far, 3 | _ARM_MASK)):
         current = visibility(edge, axis_flags, allowed)
         if current is None:
             return None
@@ -312,8 +324,11 @@ def _plane_axis(record, values, flags, color, width, style, formatter):
     # The first word packs all enabled Boolean properties. The remaining fields
     # in this axis version are varints in property order.
     scalars = (30, 38, 39, 40, 93, 117, 135, 136, 159, 201)
-    if bits & ~((1 << 18) - 1 | sum(1 << k for k in scalars)):
-        return None
+    unknown = bits & ~((1 << 18) - 1 | sum(1 << k for k in scalars))
+    if unknown:
+        opju.note_unread("axis_format")
+        # 只读排在第一个不认识的项之前的值，之后的位置对不上。
+        scalars = tuple(k for k in scalars if 1 << k < unknown & -unknown)
     pos = 0
     if bits & ((1 << 18) - 1):
         local, pos = opju.varint(data, pos)
@@ -323,10 +338,15 @@ def _plane_axis(record, values, flags, color, width, style, formatter):
     for k in scalars:
         if bits & (1 << k):
             fields[k], pos = opju.varint(data, pos)
-    if pos != len(data):
-        return None
     color, width, style = fields.get(38, color), fields.get(39, width), fields.get(40, style)
-    if not 0 <= color <= 0xFFFFFFFF or not 0 < width <= 65535 or style >= len(opju.LINESTYLES):
+    if (
+        not unknown
+        and pos != len(data)
+        or not 0 <= color <= 0xFFFFFFFF
+        or not 0 < width <= 65535
+        or style >= len(opju.LINESTYLES)
+    ):
+        opju.note_unread("axis_format")
         return None
     return dict(
         line=bool(flags & (1 << 16)),
@@ -400,6 +420,73 @@ _ARM_MASK = sum(3 << bit for bit in _ARM_FIELDS.values())
 _BOLD_MASK = 1 << 10
 _TICK_FLAGS = _ARM_MASK | _BOLD_MASK
 _AFTER_LABEL = _TICK_FIELDS["rotation"] + 1
+# 轴的某一侧自己记的标签属性：加粗 10、白底 11、偏移 13、颜色 34、字号 35、转角 36、
+# 字体 37、除以系数 82、小数位 85/86、数字格式 94/95、公式 113。它们都不改线和标签的开关。
+_EDGE_LABEL_MASK = sum(1 << k for k in (10, 11, 13, 34, 35, 36, 37, 82, 85, 86, 94, 95, 113))
+_FONT, _DIVIDE_BY, _PLACES_SWITCH, _PLACES, _NUMBER_FORMAT, _FORMULA = 37, 82, 85, 86, 94, 113
+
+
+def _edge_labels(mask, data):
+    """Read the label style one edge keeps for itself; say so when part of it is not drawn.
+
+    "divisor" is not a tick property: the camera carries it beside the other scales.
+    """
+    bits = int.from_bytes(mask, "little")
+    if not bits & _EDGE_LABEL_MASK:
+        return {}
+    # A local scale carries numeric payloads ahead of the label scalars.
+    if (bits >> 18) & 0x3FF:
+        opju.note_unread("axis_format")
+        return {}
+    style, pos, local = {}, 0, 0
+    if bits & ((1 << 18) - 1):
+        local, pos = opju.varint(data, 0)
+        if bits & _BOLD_MASK:
+            style["weight"] = "bold" if local & (_BOLD_MASK << 18) else "normal"
+        if bits & (3 << 11):
+            opju.note_unread("axis_format")  # 白底、偏移
+    for k in range(28, bits.bit_length()):
+        if not bits & (1 << k) or k == _PLACES_SWITCH:
+            continue
+        if k in (_DIVIDE_BY, _FORMULA):
+            text = data[pos + 1 : pos + 1 + data[pos]] if pos < len(data) else b""
+            pos += 1 + len(text)
+            divisor = _divisor(text) if k == _DIVIDE_BY else None
+            if divisor is None:
+                opju.note_unread("axis_format")
+            elif divisor != 1:  # 除以 1 等于没设
+                style["divisor"] = divisor
+            continue
+        if not (28 <= k < _AFTER_LABEL or k in (_FONT, _PLACES, _NUMBER_FORMAT)):
+            # 长度不知道的项之后读不下去；认得的部分照用。
+            opju.note_unread("axis_format")
+            break
+        value, pos = opju.varint(data, pos)
+        if k == _TICK_FIELDS["fontsize"]:
+            _check(0 < value <= 32767 * 20)
+            style["fontsize"] = value / 20
+        elif k == _TICK_FIELDS["rotation"]:
+            angle = (value >> 1) ^ -(value & 1)
+            if -3600 <= angle <= 3600:
+                style["rotation"] = angle / 10
+        elif k == _TICK_FIELDS["color"]:
+            try:
+                style["color"] = opju.color(value.to_bytes(4, "little"), 0)
+            except (OverflowError, opju.OriginFormatError):
+                opju.note_unread("axis_format")
+        elif k == _PLACES and (fmt := originaxisstyle.tick_formats(False).get((0x80, value))):
+            style["format"] = fmt
+        else:
+            opju.note_unread("axis_format")
+    return style
+
+
+def _divisor(text):
+    try:
+        value = float(text)
+    except ValueError:
+        return None
+    return value if math.isfinite(value) and value else None
 
 
 def _tick_mask(mask):
@@ -713,6 +800,7 @@ def axis_settings(
     surface=None,
     minor_ticks=None,
     tick_styles=None,
+    edge_labels=None,
 ):
     """Read the shared axis style and its three separately framed directional overrides."""
     parent, _ = frames
@@ -843,6 +931,10 @@ def axis_settings(
         near, p = entry(p + 1)
         far_at = p
         far, p = entry(p)
+        if edge_labels is not None:
+            for side, record in (("near", near), ("far", far)):
+                if record and (style := _edge_labels(*values(record))):
+                    edge_labels[dimension, side] = style
         if waterfall is not None and grid is not None:
             section_axes[dimension] = _section_grid_axis(dimension, axis, native_axis, slot, values)
         if waterfall is not None and slot and actual[28] == 0:

@@ -2409,6 +2409,8 @@ def _validate_camera(projection, has_volume):
         raise ChartModelError("chart_model_invalid", "invalid projected XY axes")
     if "spatial_ticks" in cam:
         _validate_spatial_ticks(cam, projection)
+    if "depth_divisor" in cam and _finite(cam["depth_divisor"], "depth divisor") == 0:
+        raise ChartModelError("chart_model_invalid", "invalid depth divisor")
     if "depth_labels" in cam and type(cam["depth_labels"]) is not bool:
         raise ChartModelError("chart_model_invalid", "invalid depth label visibility")
     if "front_ticks" in cam:

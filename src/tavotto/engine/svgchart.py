@@ -2684,8 +2684,10 @@ def _scaffold_fragment(
             if spatial_ticks["labels"] == "auto_numeric":
                 from .chartplanetext import NumericScaleLabels
 
-                ax.xaxis.set_major_formatter(NumericScaleLabels())
-                ax.yaxis.set_major_formatter(NumericScaleLabels())
+                for axis in (ax.xaxis, ax.yaxis):
+                    units = getattr(axis, "_tavotto_label_units", None)
+                    labels = NumericScaleLabels()
+                    axis.set_major_formatter(units(labels) if units else labels)
 
             def set_arms(level, style, factor=1):
                 inward, outward = style["inward"], style["outward"]

@@ -52,6 +52,12 @@ def drawn_like(chart, like):
         ):
             camera = {k: v for k, v in projection["camera"].items() if k != "front_ticks"}
             axis["depth_projection"] = {**projection, "camera": camera}
+            projection = axis["depth_projection"]
+        if "depth_divisor" in projection.get("camera", {}) and "depth_divisor" not in stored.get(
+            "camera", {}
+        ):
+            camera = {k: v for k, v in projection["camera"].items() if k != "depth_divisor"}
+            axis["depth_projection"] = {**projection, "camera": camera}
         if "edges" in projection and any(
             "label_shift_em" in edge for edge in projection["edges"].values()
         ):
@@ -86,14 +92,6 @@ def drawn_like(chart, like):
                 k: {n: x for n, x in v.items() if n != "width" or k not in thin}
                 for k, v in marks.items()
             }
-    # 只用于图例的实体框色是后来才记的；归档里没有就不补。
-    keyed = {s["id"] for s in like["series"] if "key_edge" in s.get("bar_plane", {})}
-    model["series"] = [
-        s
-        if s["id"] in keyed or "key_edge" not in s.get("bar_plane", {})
-        else {**s, "bar_plane": {k: v for k, v in s["bar_plane"].items() if k != "key_edge"}}
-        for s in model["series"]
-    ]
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])
@@ -177,6 +175,9 @@ class ReadOptions(_Standalone):
     # 旧导入的星号序列没有实测几何，重放时不补
     archived_bare_star: bool = False
     native_column_bodies: bool = True
+    # 旧读法不给模式 3 的实体描边；其中一版另记了只给图例色块用的边色。
+    native_column_rims: bool = True
+    column_key_edges: bool = False
     native_far_axes: bool = True
     # Not reset for composite children: an old layer keeps its row box unmoved.
     native_framed_outset: bool = True
@@ -308,6 +309,7 @@ def whole_step_titles(moved, whole):
 def annotation_options(model):
     """The fresh verification render keeps only the archived annotation bindings."""
     series = model.get("series", ())
+    columns = [s for s in series if "width_fraction" in s.get("bar_plane", {})]
     polar = [ax["polar"] for ax in model["axes"] if "polar" in ax]
     # A caption filled from the worksheet never records its line advance.
     notes = [
@@ -317,6 +319,8 @@ def annotation_options(model):
         and not {"caption_parts", "cell_value"} & t.keys()
     ]
     return dict(
+        native_column_rims=not any(s["style"].get("edgecolor") == "none" for s in columns),
+        column_key_edges=any("key_edge" in s["bar_plane"] for s in columns),
         # Older readers drew every note in one style, 80% down its box.
         native_note_lines=not notes or any("line_step" in t or "runs" in t for t in notes),
         native_cell_notes=any("cell_value" in t for t in model.get("texts", ())),

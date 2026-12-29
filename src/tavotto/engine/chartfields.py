@@ -613,6 +613,8 @@ ORTHOGRAPHIC_CAMERA_KEYS = (
     "floor_axes",
     "base_xy_axes",
     "spatial_ticks",
+    # depth_divisor：深度轴刻度文字显示“值/除数”（平面两轴用 ax.tick_divisors）。
+    "depth_divisor",
     # floor_plane：xy 时 floor 填后侧 x-y 面而非底面。back_planes：带自身网格的后侧填充面，代替底
     # 面（需 axis_edges）。side_wall（只取 true）：描出未填充的 x 向后墙，与 back_planes 互斥。
     # light：三维柱体与高度曲面的方向光，缺省不打光。

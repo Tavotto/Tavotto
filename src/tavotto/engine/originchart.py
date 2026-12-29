@@ -2098,6 +2098,7 @@ def _read_layer(
     distribution = plot_type == 219
     spatial_titles = {}
     spatial_tick_styles = {}
+    spatial_edge_labels = {}
     spatial_tick_marks = {}
     plane_plots = []
     spatial_ordinate = {}
@@ -2141,6 +2142,7 @@ def _read_layer(
             undrawn=undrawn,
             titles=spatial_titles if reader.native_spatial_titles else None,
             tick_styles=spatial_tick_styles,
+            edge_labels=spatial_edge_labels,
             tick_marks=spatial_tick_marks,
             ordinate=spatial_ordinate,
             plot_index=spatial_bars,
@@ -5371,6 +5373,8 @@ def _read_layer(
                 remember,
                 indexed_rows=row_label_key is not None,
                 axis=ax,
+                rims=reader.native_column_rims,
+                key_edges=reader.column_key_edges,
             )
         else:
             owners, spatial_leader = opju.plot_ordinates(
@@ -5403,8 +5407,16 @@ def _read_layer(
                         "length": arm,
                         "clearance": arm * _TICK_LABEL_ARMS["outward"],
                     }
-            for tick_gid in ("axes_0.xticks", "axes_0.yticks", "axes_1.yticks"):
-                patch(tick_gid, "fontsize", spatial_ordinate["tick_size"])
+            # 左右纵轴各记在纵向记录的一侧，单独改过的那根用自己的。
+            for tick_gid, edge in (
+                ("axes_0.xticks", ("x", "near")),
+                ("axes_0.yticks", ("y", "near")),
+                ("axes_1.yticks", ("y", "far")),
+            ):
+                own = spatial_edge_labels.get(edge, {})
+                for prop, value in {"fontsize": spatial_ordinate["tick_size"], **own}.items():
+                    if prop != "divisor":
+                        patch(tick_gid, prop, value)
             span = spatial_ordinate["span"]
             remember("axes:right", "ylim", span, None, "spatial_ordinate")
             remember("axes_1.yticks", "major_step", span, None, "spatial_ordinate")
@@ -5419,6 +5431,13 @@ def _read_layer(
                 {"column": sr["y"], "fallback": labels(curve[2])[1][0]}
                 for sr, curve in zip(plane_plots, curves, strict=True)
             ]
+        for (dim, side), style in spatial_edge_labels.items():
+            if side != "near" or "divisor" not in style:
+                continue
+            if dim == "z":
+                camera["camera"]["depth_divisor"] = style["divisor"]
+            else:
+                ax.setdefault("tick_divisors", {})[dim] = style["divisor"]
         for dim, style in spatial_tick_styles.items():
             for prop, value in style.items():
                 patch(f"axes_0.{dim}ticks", prop, value)
@@ -5498,7 +5517,10 @@ def _read_layer(
                     visible=style["visible"],
                     offset_em=[style["normal_offset"] / 100, style["along_offset"] / 100],
                     tick_gap=20 if flags & (1 << 27) else 5,
-                    tick_fontsize=tick_size,
+                    # 轴标题按它自己那一侧刻度标签的字号让位。
+                    tick_fontsize=spatial_edge_labels.get(
+                        (dim, "far" if edge == "YR" else "near"), {}
+                    ).get("fontsize", tick_size),
                     **title_binding,
                 )
                 if (

@@ -101,6 +101,7 @@ def camera(
     matrix_columns=False,
     surface_ranges=None,
     tick_styles=None,
+    edge_labels=None,
     tick_marks=None,
     secondary_z=None,
     undrawn=None,
@@ -302,6 +303,7 @@ def camera(
             else None,
             minor_ticks=minor_ticks if native_spatial_ticks else None,
             tick_styles=directional,
+            edge_labels=edge_labels,
         )
         if scale and ordinate is not None:
             ordinate.update(scale, tick_size=tick_size)
@@ -592,10 +594,16 @@ def camera(
                             near=bool(direction), far=False, direction=direction or "out"
                         )
             props = {k: v for k, v in props.items() if k in allowed}
+            # 标签那一侧自己记的样式盖过整根轴的；写轴记录改不动它，所以不绑定。
+            own = {
+                k: v for k, v in (edge_labels or {}).get((dim, "near"), {}).items() if k in allowed
+            }
+            props = {k: v for k, v in props.items() if k not in own}
             # An inherited mark is editable but has no override until detached.
             tick_styles[dim] = {
                 "fontsize": tick_size,
                 **{p: v for p, v in props.items() if v is not None},
+                **own,
             }
             if fields is not None:
                 for prop in props:
@@ -805,7 +813,9 @@ def add_grouped_xyz(
         )
 
 
-def add_plane_bars(raw, curves, locations, records, use, add, remember, *, indexed_rows, axis):
+def add_plane_bars(
+    raw, curves, locations, records, use, add, remember, *, indexed_rows, axis, rims, key_edges
+):
     """Read the grouped XYY bar brushes, physical outline and per-plot projection."""
     head = curves[0][0]
     if not origingroupstyle.sequential_group(curves):
@@ -865,15 +875,14 @@ def add_plane_bars(raw, curves, locations, records, use, add, remember, *, index
                 if head[434] >= len(chartmodel.VOLUME_SHAPES):
                     raise opju.OriginFormatError("Unknown spatial column shape")
                 plane["shape"] = chartmodel.VOLUME_SHAPES[head[434]]
-            # Preserve the archived mode-3 brush. Mode 5 uses the header pen
-            # for the physical rims and for the outline of its legend keys.
             # Origin 2027 re-saves mode 3 as mode 5 and draws the columns the
             # same. Cylinders (shape 1) are the ones known to rim in mode 5.
-            if (group_mode == 3 or head[434] != 1) and head[210:214] == b"\x13\0\0\0":
-                if group_mode != 3:
-                    opju.note_resaved_layout("column rim")
-                # 实体不描这支笔（模式 3 的旧画刷），但图例色块仍按它加框。
-                plane["key_edge"] = opju.color(head, 210)
+            if group_mode != 3 and head[434] != 1 and head[210:214] == b"\x13\0\0\0":
+                opju.note_resaved_layout("column rim")
+            # 只为存回旧面板时照它当初的读法比对；新导入一律按工程的笔描边。
+            if not rims and group_mode == 3 and head[210:214] == b"\x13\0\0\0":
+                if key_edges:
+                    plane["key_edge"] = opju.color(head, 210)
                 if index == 0:
                     style["edgecolor"] = "none"
             remember(owner, "bar_shape", locations[0], 434, "shared_bar_shape")

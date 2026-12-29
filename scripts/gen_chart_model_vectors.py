@@ -5494,6 +5494,14 @@ def _projected_axes_cases(binding, bars, projected, camera):
             "front_ticks": front,
         }
         yield case("spatial-front-ticks-" + name, candidate, verdict, binding)
+    for name, divisor, verdict in (
+        ("ok", 10, "ok"),
+        ("zero", 0, "chart_model_invalid"),
+        ("text", "10", "chart_model_invalid"),
+    ):
+        candidate = copy.deepcopy(spatial)
+        candidate["axes"][0]["depth_projection"]["camera"] = {**camera, "depth_divisor": divisor}
+        yield case("spatial-depth-divisor-" + name, candidate, verdict, binding)
     spatial_title = dict(
         axis="y",
         sides=[0, 1],

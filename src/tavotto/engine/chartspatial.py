@@ -17,6 +17,7 @@ from matplotlib.ticker import MultipleLocator, NullLocator
 from matplotlib.transforms import Affine2D, Affine2DBase, IdentityTransform, Transform, offset_copy
 
 from . import chartlooks, chartmodel, chartperspective, chartplanetext
+from .chartlogticks import DividedLabels
 
 
 def series_colors(configs, model):
@@ -167,6 +168,10 @@ class SpatialAxes(Axes):
             axis = getattr(self, dim + "axis")
             axis._tavotto_projected_line = Line2D([], [], color="black", linewidth=1 / render_scale)
             self._tavotto_tick_pens[dim] = axis._tavotto_projected_line
+        if (divisor := camera.get("depth_divisor")) and "z" in chartmodel.spatial_tick_dimensions(
+            camera
+        ):
+            self.zaxis.set_major_formatter(chartplanetext.NumericScaleLabels(divisor))
         self._tavotto_view_angles = "view" in camera
         if self._tavotto_view_angles:
             self.world_basis = np.asarray(camera["basis"])
@@ -948,6 +953,9 @@ class SpatialGuides(Artist):
                 front_ticks = camera.get("front_ticks")
                 for dim, owner, side in (("x", ax, 0), ("y", ax, 0), ("y", right, 1)):
                     axis = getattr(owner, dim + "axis")
+                    # 这些数字按数值直接写；换算单位的轴在这里照除。
+                    units = getattr(axis, "_tavotto_label_units", None)
+                    divisor = units.args[0] if units else 1
                     direction = x_direction if dim == "x" else np.array([1 if side else -1, 0])
                     ends = [(0, floor), (1, floor)] if dim == "x" else [(side, 0), (side, 1)]
                     edge(project([(*point, 0) for point in ends]), 1.25)
@@ -970,7 +978,7 @@ class SpatialGuides(Artist):
                                     va = "baseline"
                                 caption(
                                     pos,
-                                    f"{v:g}",
+                                    f"{v / divisor:g}",
                                     dx,
                                     dy,
                                     ha,
@@ -1320,7 +1328,11 @@ class _TitlePosition(Affine2DBase):
             and edges[axis][0] == "both"
             and isinstance(
                 self.ax.xaxis.get_major_formatter(),
-                (chartplanetext.NumericScaleLabels, chartplanetext.FixedScaleLabels),
+                (
+                    chartplanetext.NumericScaleLabels,
+                    chartplanetext.FixedScaleLabels,
+                    DividedLabels,
+                ),
             )
         ):
             gap = _tick_clearance(self.ax, self.camera, spec, centre, self.scale)
@@ -1341,7 +1353,12 @@ class _TitlePosition(Affine2DBase):
                 ]
             # Approximate printed numeric tick widths in em. The axis-format omission
             # remains until native tick formatting and font metrics are both available.
-            gap += max((len(f"{v:g}") for v in ticks), default=0) * 0.556 * size / self.scale
+            units = None
+            if axis != 2:
+                units = getattr(getattr(owner, dim + "axis"), "_tavotto_label_units", None)
+            divisor = units.args[0] if units else 1
+            widest = max((len(f"{v / divisor:g}") for v in ticks), default=0)
+            gap += widest * 0.556 * size / self.scale
         em = getattr(self.title, "nominal_size", None) or self.title.get_fontsize()
         scale = magnification * self.ax.figure.dpi / 72
         origin = mid + normal * (gap + em / 2) * scale
@@ -1426,6 +1443,8 @@ def _scale_labels(ax, camera, dim, values, depth):
     if dim == 2 and isinstance(formatter, chartplanetext.NumericScaleLabels):
         if isinstance(owner := _depth_axis(ax, depth), _DepthAxis):
             formatter = owner.get_major_formatter()
+    if isinstance(formatter, DividedLabels):  # 换算单位的外壳，只套在平面两轴上
+        return formatter.format_ticks(values)
     if isinstance(formatter, (chartplanetext.NumericScaleLabels, chartplanetext.FixedScaleLabels)):
         if (
             dim < 2

@@ -257,7 +257,11 @@ def read_title(body, *, below=False, implicit=False):
     mask = int.from_bytes(decoded, "little")
     required = (1 << 3) | (1 << 81)
     allowed = required | sum(1 << bit for bit in (*_TITLE_SCALARS, 48, 49, 50, 55))
-    if mask & required != required or mask & ~allowed:
+    if mask & required != required:
+        return None
+    if mask & ~allowed:
+        # 多出的项长度不明，标题沿用原有来源，页面提示里说明。
+        opju.note_unread("colorbar_style")
         return None
     has_text = bool(mask & (1 << 55))
     if not has_text and not implicit:
@@ -285,6 +289,7 @@ def read_title(body, *, below=False, implicit=False):
         or values.get(53, 0) not in (0, 0x6071)
         or any(values.get(bit, 0) > 65535 for bit in (45, 46))
     ):
+        opju.note_unread("colorbar_style")
         return None
     return ScaleTitle(
         mask,
