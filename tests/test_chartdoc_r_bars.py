@@ -3,7 +3,7 @@
 import pytest
 
 from tavotto import chartdoc
-from tests.test_chartdoc_r import _renderer as _renderer, pytestmark as pytestmark
+from tests.test_chartdoc_r import _ok, _renderer as _renderer, pytestmark as pytestmark
 from tests.test_chartdoc_r_multilayer import _round_trip
 
 _GROUP = "axes_0.barseries_0"
@@ -125,3 +125,117 @@ def test_histogram_custom_breaks_keep_each_bin_width(tmp_path):
     model = opened["chart"]["model"]
     assert model["dataset"]["columns"][model["series"][0]["width_column"]] == [2, 3, 7]
     _read_only(tmp_path, model["series"][0]["width_column"])
+
+
+@pytest.mark.parametrize("flip", ["", " + coord_flip()"], ids=["vertical", "horizontal"])
+def test_nonuniform_stacked_histograms_keep_widths_and_offsets(tmp_path, flip):
+    source = _plot(
+        tmp_path,
+        'v=c(1,3,6,7,10,1,2.5,4,6,9),g=rep(c("a","b"),each=5)',
+        "aes(v,fill=g)) + geom_histogram(breaks=c(0,2,5,12))" + flip,
+    )
+    opened, _ = _round_trip(source, [_paint(_GROUP + ".bar_1")])
+    model = opened["chart"]["model"]
+    series, columns = model["series"][0], model["dataset"]["columns"]
+    assert (series.get("orientation") == "horizontal") == bool(flip)
+    assert columns[series["width_column"]] == [2, 3, 7]
+    assert columns[series["baseline_column"]] == [1, 2, 2]
+    assert columns[series["x" if flip else "y"]] == [2, 3, 5]
+    _read_only(tmp_path, series["width_column"])
+    _read_only(tmp_path, series["baseline_column"])
+
+
+@pytest.mark.parametrize(
+    "layers",
+    [
+        'aes(x,y,fill=g)) + geom_col(position="dodge") + coord_flip()',
+        'aes(y,x,fill=g)) + geom_col(position="dodge",orientation="y")',
+    ],
+    ids=["coordinate", "orientation"],
+)
+def test_horizontal_dodge_writes_the_same_category_and_group(tmp_path, layers):
+    source = _plot(
+        tmp_path,
+        'x=rep(c("C","A","B"),2),y=c(6,-2,1,-3,-2,4),g=rep(c("p","q"),each=3)',
+        layers,
+    )
+    opened, records = _round_trip(
+        source,
+        [_paint(_GROUP + ".bar_1")],
+        'stopifnot(identical(which(ggplot_build(printed[[1]])$data[[1]]$fill=="#34785B"), 3L))',
+    )
+    model = opened["chart"]["model"]
+    assert model["series"][0]["orientation"] == "horizontal"
+    assert model["axes"][0]["xlabel"] == "y" and model["axes"][0]["ylabel"] == "x"
+    assert records[0]["locators"] == [dict(category="B", group="p")]
+
+
+def test_horizontal_stacked_histogram_keeps_value_axis_and_baselines(tmp_path):
+    source = _plot(
+        tmp_path,
+        'v=c(1,2,2,4,5,6,1,1,2,4,5,5),g=rep(c("low","high"),each=6)',
+        'aes(y=v,fill=g)) + geom_histogram(orientation="y",binwidth=2,boundary=0)',
+    )
+    opened, _ = _round_trip(source, [_paint()])
+    model = opened["chart"]["model"]
+    s = model["series"][0]
+    assert s["orientation"] == "horizontal"
+    assert model["dataset"]["columns"][s["baseline_column"]] == [3, 1, 2]
+
+
+def test_flipping_the_copy_only_is_a_picture_mismatch(tmp_path, monkeypatch):
+    source = _plot(tmp_path, "x=letters[1:3],y=c(1,2,3)", "aes(x,y)) + geom_col()")
+    original = source.read_bytes()
+    opened, edited = tmp_path / "a.json", tmp_path / "b.json"
+    _ok(chartdoc.open_source(source, opened))
+    _ok(chartdoc.edit(opened, [_paint()], edited))
+    real = chartdoc._check_copy
+
+    def flipped(document, adapter, copied, home):
+        lines = copied.read_text("utf-8").splitlines()
+        lines.insert(-1, "p <- p + ggplot2::coord_flip()")
+        copied.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return real(document, adapter, copied, home)
+
+    monkeypatch.setattr(chartdoc, "_check_copy", flipped)
+    copy = tmp_path / "bad.R"
+    result = chartdoc.write_copy(edited, copy)
+    assert not result["ok"] and result["code"] == "r_copy_differs"
+    assert [(r["writable"], r["reason"]) for r in result["records"]] == [(False, "r_copy_differs")]
+    assert not copy.exists() and source.read_bytes() == original
+
+
+def test_translucent_histograms_keep_the_legend_and_fill_opacity_after_edits(tmp_path):
+    source = _plot(
+        tmp_path,
+        'v=c(1,2,2,4,6,1,2,5,5,6),g=rep(c("one","two"),each=5)',
+        'aes(v,fill=g)) + geom_histogram(position="identity",binwidth=2,boundary=0,alpha=.5)',
+    )
+    opened, _ = _round_trip(source, [_paint()])
+    for series in opened["chart"]["model"]["series"]:
+        assert series["style"]["fill_opacity"] == pytest.approx(128 / 255)
+
+
+def test_empty_bin_remains_addressable_without_drawing_a_spurious_stroke(tmp_path):
+    source = _plot(
+        tmp_path,
+        "v=c(.1,.3,2.6,2.8,3.5)",
+        'aes(v)) + geom_histogram(binwidth=1,boundary=0,colour="black")',
+    )
+    original = source.read_bytes()
+    opened, _ = _round_trip(source, [_paint()])
+    bars = chartdoc.values(opened)
+    assert bars[_GROUP + ".bar_0"]["linewidth"] > 0
+    assert bars[_GROUP + ".bar_1"]["linewidth"] == 0
+    assert bars[_GROUP + ".bar_2"]["linewidth"] > 0
+    edit = [
+        dict(object=_GROUP, prop="linewidth", value=2),
+        dict(object=_GROUP, prop="edgecolor", value="#867915"),
+    ]
+    bad = tmp_path / "bad.json"
+    result = chartdoc.edit(tmp_path / "a.json", edit, bad)
+    assert result["ok"] and [r["reason"] for r in result["records"]] == ["r_zero_bar_edge"] * 2
+    assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "refused"
+    out = tmp_path / "bad.R"
+    assert not chartdoc.write_copy(bad, out)["ok"]
+    assert not out.exists() and source.read_bytes() == original

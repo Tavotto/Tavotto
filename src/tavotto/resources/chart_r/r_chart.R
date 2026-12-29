@@ -42,7 +42,7 @@ local({
 
     # 保留拒绝顺序：层数据、坐标轴、分组，再检查文字和图例。
     handlers <- layer_readers(p$layers)
-    check_panel(p)
+    check_panel(p, handlers)
     # 分组取自去掉写回样式的图，逐个对象的实际样式取自原图。
     wrappers <- unlist(lapply(handlers, function(reader) reader$wrapper), use.names = FALSE)
     if (!is.null(attr(p, "tavotto_layers"))) wrappers <- c(wrappers, "tavotto_layers")
@@ -55,7 +55,7 @@ local({
     layers <- read_layers(handlers, built, painted)
     check_guides(built, layers)
     el <- theme_reader(p)
-    labels <- built$plot$labels
+    labels <- built$layout$coord$labels(built$plot$labels)
     check_labels(labels)
     check_ticks(scales$x, el)
     for (layer in layers) check_legend(p, labels, el, layer$guide)

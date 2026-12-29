@@ -10,7 +10,7 @@ tavotto_layer_bar <- function(plot, layer, category, group, fill = NULL, colour 
       draw_key = function(data, params, size) {
         grob <- key(data, params, size)
         if (identical(data$fill, key_fill)) {
-          if (!is.null(fill)) grob$gp$fill <- fill
+          if (!is.null(fill)) grob$gp$fill <- scales::alpha(fill, data$alpha)
           if (!is.null(colour)) grob$gp$col <- colour
           if (!is.null(linewidth)) grob$gp$lwd <- linewidth * ggplot2::.pt
         }

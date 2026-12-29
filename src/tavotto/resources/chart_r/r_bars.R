@@ -17,7 +17,8 @@ read_bars <- function(data, painted, scale, layer) {
        function(v) all(is.finite(v)), TRUE)), "r_missing_values")
   horizontal <- any(data$flipped_aes)
   data <- ggplot2::flip_data(data, horizontal)
-  need(all(is.na(data$alpha) | data$alpha == 1), "r_translucent_bars")
+  opacity <- unique(ifelse(is.na(data$alpha), 1, data$alpha))
+  need(length(opacity) == 1L && opacity > 0 && opacity <= 1, "r_translucent_bars")
 
   fill_scale <- scale("fill")
   levels_shown <- if (is.null(fill_scale)) character(0) else as.character(fill_scale$get_limits())
@@ -45,7 +46,7 @@ read_bars <- function(data, painted, scale, layer) {
   list(data = data, painted = painted[data$.source_row, ], level_of = level_of,
        stack = inherits(layer$position, "PositionStack"),
        guide = list(aesthetic = "fill", scale = fill_scale, levels = levels_shown, fills = fills,
-                    horizontal = horizontal, edge = sample))
+                    horizontal = horizontal, edge = sample, opacity = round(255 * opacity) / 255))
 }
 
 # 版面确定后才判断类别归属和重复柱，与原来的拒绝顺序一致。
@@ -82,7 +83,7 @@ bar_reader <- list(
   name = "bars", geoms = c("GeomCol", "GeomBar"), wrapper = "tavotto_bar",
   x = c("category", "linear"), y = c("category", "linear"), flip = TRUE,
   scale = function(guide) list(fills = as.list(vapply(guide$fills, hex, "", USE.NAMES = FALSE)),
-                               horizontal = guide$horizontal, edge = guide$edge),
+                               horizontal = guide$horizontal, edge = guide$edge, opacity = guide$opacity),
   check = check_bar, check_data = check_bar_data, read = read_bars,
   locate = locate_bars, fields = bar_fields
 )

@@ -27,6 +27,14 @@ layer_readers <- function(layers) {
 }
 
 read_layers <- function(handlers, built, painted) {
+  # CoordFlip 交换面板方向，不交换 ggplot_build() 返回的列。仅在读取时
+  # 转到画面方向，脚本副本仍按原来的轴和行号选中对象。
+  display <- function(data) {
+    if (!inherits(built$layout$coord, "CoordFlip")) return(data)
+    data <- ggplot2::flip_data(data, TRUE)
+    if (!is.null(data$flipped_aes)) data$flipped_aes <- !data$flipped_aes
+    data
+  }
   lapply(seq_along(handlers), function(i) {
     reader <- handlers[[i]]
     item <- built$plot$layers[[i]]
@@ -35,7 +43,8 @@ read_layers <- function(handlers, built, painted) {
     scale <- function(name) {
       if (length(handlers) == 1L || name %in% mapped) built$plot$scales$get_scales(name)
     }
-    layer <- reader$read(built$data[[i]], painted$data[[i]], scale, painted$plot$layers[[i]])
+    layer <- reader$read(display(built$data[[i]]), display(painted$data[[i]]),
+                         scale, painted$plot$layers[[i]])
     layer$index <- i
     layer$reader <- reader
     # 使用 ggplot2 实际合并后的图例。同色不同映射不能合并，同一映射的线、点可以共用键。
