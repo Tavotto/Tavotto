@@ -11,6 +11,8 @@ import itertools
 import logging
 import os
 import queue
+import signal
+import subprocess
 import sys
 import tempfile
 import threading
@@ -182,6 +184,63 @@ def project():
                 _idle_timer = threading.Timer(IDLE_S, _close_if_idle)
                 _idle_timer.daemon = True
                 _idle_timer.start()
+
+
+# ---- 跟着应用走的外部进程 -------------------------------------------------
+# 跑用户脚本的子进程连同它再起的进程单独成组（Windows 上是一个 Job）：超时整组结束；
+# 应用退出或崩溃时也一起结束，脚本死循环不会留在机器上。
+
+# 应用手里的管道一断（怎么退出的都一样）就结束那一组；收到一行说明已经跑完，什么都不做
+_GUARD = 'read -r _ && exit 0; kill -9 "-$1"'
+
+
+def run_owned(argv: list[str], *, timeout: float, env: dict) -> subprocess.CompletedProcess:
+    """``subprocess.run(capture_output=True)``，按 UTF-8 读输出，外加整组的生命周期。"""
+    windows = os.name == "nt"
+    process = subprocess.Popen(
+        argv,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        encoding="utf-8",
+        errors="replace",  # R 在中文 Windows 上可能按系统编码写报错
+        env=env,
+        start_new_session=not windows,
+    )
+    guard = job = None
+    try:
+        if windows:
+            from .engine import desktopproc
+
+            job = desktopproc._windows_job_for(process)  # noqa: SLF001 —— KILL_ON_JOB_CLOSE
+        else:
+            guard = subprocess.Popen(
+                ["/bin/sh", "-c", _GUARD, "sh", str(process.pid)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                start_new_session=True,  # 终端的 Ctrl-C 不能先把它带走
+            )
+        out, err = process.communicate(timeout=timeout)
+    finally:
+        _end_group(process, job)
+        process.communicate()  # 收尸并关掉管道
+        if guard is not None:
+            with contextlib.suppress(OSError):
+                guard.stdin.write(b"done\n")
+                guard.stdin.close()
+            guard.wait()
+    return subprocess.CompletedProcess(argv, process.returncode, out, err)
+
+
+def _end_group(process: subprocess.Popen, job) -> None:
+    """结束还活着的成员：超时的脚本，或者脚本留在后台的进程。只动自己起的这一组。"""
+    if job is not None:
+        job.kill()
+        job.close()
+    elif os.name != "nt":
+        with contextlib.suppress(ProcessLookupError, PermissionError):
+            os.killpg(process.pid, signal.SIGKILL)
+    process.kill()  # Windows 上没建成 Job 时，至少结束直接子进程
 
 
 # ---- 画图复用 ------------------------------------------------------------
