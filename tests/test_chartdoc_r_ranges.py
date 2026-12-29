@@ -318,16 +318,21 @@ def test_interval_style_refusal_preserves_the_source(tmp_path, geom, part):
 
 
 def test_labels_must_follow_all_interval_layers(tmp_path):
-    before = tmp_path / "under"
-    before.mkdir()
     text = 'geom_text(aes(y=v/2,label=n),size=3,colour="white")'
     interval = f'geom_errorbar({_ENDS},width=.21,lineend="square")'
     data = _DATA + ",n=11:13"
-    source = _plot(before, data, _PLOT + text + " + " + interval)
-    original = source.read_bytes()
-    result = chartdoc.open_source(source, before / "document.json")
-    assert not result["ok"] and result["code"] == "r_layer_count" and not result["params"]
-    assert source.read_bytes() == original and list(before.iterdir()) == [source]
+    for name, layers, reason in (
+        ("text", "aes(arm,v)) + " + text, "r_geometry_unrecognised"),
+        ("interval", "aes(arm,v)) + " + interval, "r_geometry_unrecognised"),
+        ("under", _PLOT + text + " + " + interval, "r_layer_count"),
+    ):
+        before = tmp_path / name
+        before.mkdir()
+        source = _plot(before, data, layers)
+        original = source.read_bytes()
+        result = chartdoc.open_source(source, before / "document.json")
+        assert not result["ok"] and result["code"] == reason and not result["params"]
+        assert source.read_bytes() == original and list(before.iterdir()) == [source]
     # The same geometries in paint order must survive a real edit and redraw.
     reordered = _plot(tmp_path, data, _PLOT + interval + " + " + text)
     _, records = _round_trip(reordered, [dict(object="fig.texts_0", prop="text", value="X")])

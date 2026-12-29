@@ -18,13 +18,15 @@ layer_reader <- function(layer, unknown = "r_geometry_unrecognised", registry = 
 # The entry point composes the installed families and owns multilayer admission.
 layer_readers <- function(layers) {
   need(length(layers) > 0L, "r_layer_count")
-  registry <- c(geometries, list(range_reader, label_reader), line_readers())
+  # 区间与文字只登记为柱上叠加层。单独出现时保留原来的几何拒绝代码。
+  overlays <- if (inherits(layers[[1L]]$geom, bar_reader$geoms)) list(range_reader, label_reader)
+  registry <- c(geometries, overlays, line_readers())
   readers <- lapply(layers, function(layer) {
     unknown <- if (inherits(layer$geom, "GeomBar")) "r_not_bar" else "r_geometry_unrecognised"
     layer_reader(layer, unknown, registry)
   })
   kinds <- vapply(readers, function(r) r$name, "")
-  if (any(kinds %in% c("bars", "ranges", "labels"))) {
+  if ("bars" %in% kinds) {
     # 图内文字由最后一批文字对象绘制，不能盖住本应画在它上面的图层。
     need(kinds[1L] == "bars" && all(kinds %in% c("bars", "ranges", "points", "labels")) &&
          !is.unsorted(kinds == "labels"), "r_layer_count")
