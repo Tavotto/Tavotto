@@ -141,11 +141,12 @@ def test_a_script_still_running_ends_with_the_application(tmp_path, ending):
         [sys.executable, str(program)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=180,
         env=dict(os.environ, PYTHONPATH=str(Path(chartjob.__file__).parents[1])),
     )
     assert done.returncode == (0 if ending == "pass" else -signal.SIGKILL), done.stderr
-    assert _gone([int(x) for x in pids.read_text().split()])
+    assert _gone([int(x) for x in pids.read_text(encoding="utf-8").split()])
 
 
 @pytest.mark.skipif(os.name == "nt", reason="os.kill(pid, 0) 在 Windows 上会结束进程")
@@ -154,7 +155,7 @@ def test_a_script_past_its_time_ends_with_everything_it_started(tmp_path):
     argv = [sys.executable, "-c", _STUCK, str(pids)]
     with pytest.raises(subprocess.TimeoutExpired):
         chartjob.run_owned(argv, timeout=5, env=dict(os.environ))
-    assert _gone([int(x) for x in pids.read_text().split()])
+    assert _gone([int(x) for x in pids.read_text(encoding="utf-8").split()])
 
 
 def test_a_script_that_finishes_answers_as_before(tmp_path):
@@ -188,8 +189,9 @@ def test_a_hanging_r_script_ends_with_the_application(tmp_path):
         [sys.executable, str(program)],
         capture_output=True,
         text=True,
+        encoding="utf-8",
         timeout=180,
         env=dict(os.environ, PYTHONPATH=str(Path(chartjob.__file__).parents[1])),
     )
     assert done.returncode == 0, done.stderr
-    assert _gone([int(pid.read_text())])
+    assert _gone([int(pid.read_text(encoding="utf-8"))])

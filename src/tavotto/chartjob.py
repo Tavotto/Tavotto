@@ -195,13 +195,14 @@ _GUARD = 'read -r _ && exit 0; kill -9 "-$1"'
 
 
 def run_owned(argv: list[str], *, timeout: float, env: dict) -> subprocess.CompletedProcess:
-    """``subprocess.run(capture_output=True, text=True)``，外加整组的生命周期。"""
+    """``subprocess.run(capture_output=True)``，按 UTF-8 读输出，外加整组的生命周期。"""
     windows = os.name == "nt"
     process = subprocess.Popen(
         argv,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
+        errors="replace",  # R 在中文 Windows 上可能按系统编码写报错
         env=env,
         start_new_session=not windows,
     )
