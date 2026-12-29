@@ -1,7 +1,7 @@
 """图表文档的后台核对、画图进程与画图复用：不认识任何来源。
 
 同一份文档只有最后一次提交算数：更早的立即作废，正在跑的在下一个步骤边界停下
-（``checkpoint``），不强杀进程。状态只在本进程里，重开进程后是 ``unknown``。
+（``checkpoint``），画图进程不强杀；正在跑用户脚本的那一组直接结束（``run_owned``）。状态只在本进程里，重开进程后是 ``unknown``。
 """
 
 from __future__ import annotations
@@ -187,11 +187,12 @@ def project():
 
 
 # ---- 跟着应用走的外部进程 -------------------------------------------------
-# 跑用户脚本的子进程连同它再起的进程单独成组（Windows 上是一个 Job）：超时整组结束；
-# 应用退出或崩溃时也一起结束，脚本死循环不会留在机器上。
+# 跑用户脚本的子进程连同它再起的进程单独成组（Windows 上是一个 Job）：超时、核对作废时整组
+# 结束；应用退出或崩溃时也一起结束，脚本死循环不会留在机器上。自己另开会话的后代管不到。
 
 # 应用手里的管道一断（怎么退出的都一样）就结束那一组；收到一行说明已经跑完，什么都不做
 _GUARD = 'read -r _ && exit 0; kill -9 "-$1"'
+_POLL_S = 0.2  # 多久看一次这次核对是否已经作废
 
 
 def run_owned(argv: list[str], *, timeout: float, env: dict) -> subprocess.CompletedProcess:
@@ -220,10 +221,22 @@ def run_owned(argv: list[str], *, timeout: float, env: dict) -> subprocess.Compl
                 stderr=subprocess.DEVNULL,
                 start_new_session=True,  # 终端的 Ctrl-C 不能先把它带走
             )
-        out, err = process.communicate(timeout=timeout)
+        deadline = time.monotonic() + timeout
+        while True:
+            checkpoint()  # 这次核对作废了就不等脚本跑完
+            left = deadline - time.monotonic()
+            try:
+                out, err = process.communicate(timeout=max(min(left, _POLL_S), 0))
+                break
+            except subprocess.TimeoutExpired:
+                if left <= _POLL_S:
+                    raise subprocess.TimeoutExpired(argv, timeout) from None
     finally:
         _end_group(process, job)
-        process.communicate()  # 收尸并关掉管道
+        # 收尸并关掉管道；脱离了这一组的后代可能还攥着管道，不无限等它
+        with contextlib.suppress(subprocess.TimeoutExpired):
+            process.communicate(timeout=5)
+        process.wait()
         if guard is not None:
             with contextlib.suppress(OSError):
                 guard.stdin.write(b"done\n")
