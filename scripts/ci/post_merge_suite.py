@@ -10,6 +10,8 @@
 * `if:` 换成「plan 说要跑」；`needs:` 去掉 `docs-scope`、加上 `plan`；
 * `backend-platforms` 按系统拆成两个 job：macOS 那个排在其他 macOS 腿之后、`max-parallel` 限到
   `MACOS_BACKEND_PARALLEL`，整套同时占用的 macOS 不超过 `MACOS_BUDGET` 台（合并队列要用剩下的）；
+* macOS 后端恢复成**全集**：合并组那条命令里的 `--defer-files=…` 删掉、片数回到 `MACOS_FULL_SHARDS`
+  ——合并组挪走的那些文件，这里是它们在 macOS 上唯一跑到的地方；
 * `upload-artifact` 一律 `overwrite: true`——「只重跑失败的部分」时同一个 run 里名字已被第一次尝试占用；
 * `actions/*@vN` 这类浮动标签换成提交 SHA（顶部 `ACTION_PINS`，值取自本仓库其他 workflow 已在用的 SHA）；
 * `frontend` 的「功能登记表条目不许消失」那一步，base 取被测提交自己、标签取 `null`：它是 PR diff 的门禁，
@@ -70,6 +72,11 @@ SELECTED = (
 MACOS_BUDGET = 5
 MACOS_BACKEND_PARALLEL = 5
 MACOS_BACKEND_ID = "backend-platforms-macos"
+#: 合并组的 macOS 只跑与系统相关的后端测试（片数更少）；这里跑全集，片数单独定。
+MACOS_FULL_SHARDS = 10
+_DEFER_LINE = re.compile(
+    r"^ +\$\{\{ matrix\.os == 'macos-latest' && '--defer-files=[\w./-]+' \|\| '' \}\}$"
+)
 #: macOS 后端排在这些 macOS 腿之后（它们一轮只跑一次、合计 4 台）。
 MACOS_OTHER_JOBS = ("desktop-shell", "package", "macos-app-smoke")
 
@@ -205,6 +212,27 @@ def _set_matrix(job: str, block: list[str], os_name: str, shards: list[int]) -> 
     return block[:start] + matrix + block[end:]
 
 
+def _full_macos_backend(block: list[str], merge_group_shards: int) -> list[str]:
+    """合并组的减量改写回全集：删掉 `--defer-files` 那一行，命令里 macOS 的片数换成全集的片数。
+    两处各必须恰好一处——认不出就抛，绝不生成一份仍带着名单的「全套」。"""
+    job = "backend-platforms"
+    deferred = [i for i, ln in enumerate(block) if _DEFER_LINE.match(ln)]
+    old = f"matrix.os == 'macos-latest' && {merge_group_shards} ||"
+    counts = [i for i, ln in enumerate(block) if "--shard=" in ln and old in ln]
+    if len(deferred) != 1 or len(counts) != 1:
+        raise MirrorError(
+            f"{job}: 认不出合并组的 macOS 减量写法（{len(deferred)} / {len(counts)}）"
+        )
+    out = list(block)
+    out[counts[0]] = out[counts[0]].replace(
+        old, f"matrix.os == 'macos-latest' && {MACOS_FULL_SHARDS} ||"
+    )
+    del out[deferred[0]]
+    if any("--defer-files" in ln for ln in out):
+        raise MirrorError(f"{job}: 还有别处带着 --defer-files")
+    return out
+
+
 def _split_platforms(block: list[str]) -> dict[str, list[str]]:
     """`backend-platforms` → Windows（原 id）与 macOS（限流）两个 job；片号从原矩阵算出来。"""
     job = "backend-platforms"
@@ -216,8 +244,9 @@ def _split_platforms(block: list[str]) -> dict[str, list[str]]:
     for os_name, got in shards.items():
         if sorted(got) != list(range(1, len(got) + 1)):
             raise MirrorError(f"{job}: {os_name} 的片号不是 1..N：{got}")
+    block = _full_macos_backend(block, len(shards["macos-latest"]))
     windows = _set_matrix(job, block, "windows-latest", sorted(shards["windows-latest"]))
-    mac = _set_matrix(job, block, "macos-latest", sorted(shards["macos-latest"]))
+    mac = _set_matrix(job, block, "macos-latest", list(range(1, MACOS_FULL_SHARDS + 1)))
     mac[mac.index(f"  {job}:")] = f"  {MACOS_BACKEND_ID}:"
     mac.insert(mac.index("      matrix:"), f"      max-parallel: {MACOS_BACKEND_PARALLEL}")
     at = mac.index(f"    if: {IF_EXPR}")

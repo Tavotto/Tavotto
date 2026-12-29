@@ -156,6 +156,28 @@ def load_weights(path: Path = WEIGHTS_PATH) -> dict[str, float]:
     return out
 
 
+def load_deferred(path: Path, root: Path) -> tuple[str, ...]:
+    """读 `--defer-files` 名单：一行一个相对 `root` 的 POSIX 路径，`#` 起头是注释。
+
+    名单决定**哪些文件这次不跑**，所以比权重表严：重复、没排序、指向不存在的文件一律抛——
+    改名后留下的旧行会让人以为那个文件还被挪走着，而它其实已经在跑（或反过来）。
+    空名单合法：清空它就是「全部跑」，回退用。
+    """
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError as exc:
+        raise ShardError(f"读不到名单 {path}：{exc}") from exc
+    files = [ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")]
+    if files != sorted(set(files)):
+        raise ShardError(f"名单 {path} 必须按路径排序且不重复")
+    for f in files:
+        if "\\" in f or not re.fullmatch(r"tests/(?:[\w-]+/)*test_\w+\.py", f):
+            raise ShardError(f"名单 {path} 里的行必须是 tests/ 下的测试文件：{f!r}")
+        if not (root / f).is_file():
+            raise ShardError(f"名单 {path} 里的 {f} 不存在（改名或删除后要同步名单）")
+    return tuple(files)
+
+
 def default_weight(weights: Mapping[str, float]) -> float:
     """表里没有的文件用这个：表中各文件权重的第 75 百分位（nearest-rank）。"""
     values = sorted(weights.values())

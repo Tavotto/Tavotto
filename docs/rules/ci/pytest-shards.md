@@ -81,6 +81,14 @@ order: 50
   **2026-12-27 Windows 16 → 20 片（维护者批准）**：run 52093832365 的 Windows 第 10 片分到慢约四成的 runner，撞上 60 分钟会话
   上限（已跑完九成、没有失败），无关的 #3682 被踢出队列；同样带它的另外两组 44、51 分钟通过。取 8 个成功合并组的 junit 留一法
   模拟最慢片 pytest 时间：16 片重算权重后中位约 44 分钟（完全均衡也要 39），20 片约 36；慢四成时约 50，留在上限内。会话上限不变。
+  **2026-12-29 起合并组的 macOS 只跑与系统相关的后端测试、10 → 8 片**（维护者批准，Desk c-33b1b6df49）：
+  `tests/support/macos_post_merge_only.txt` 名单里的文件不在合并组的 macOS 上跑（`--defer-files=…`，先去掉名单再分片，
+  其余文件的并集自验照旧），改由合入后全套检查在 macOS 上跑全集（10 片）。Linux、Windows 每个合并组照跑全部。
+  进名单的条件：源码不提平台 / 进程 / 文件系统 / 网络（`tests/test_macos_merge_scope.py` 逐个核），且在 macOS 上
+  耗时 ≥10 秒——更短的移走没有收益。新文件默认留在合并组；名单里的文件若在合入后只在 macOS 变红，就移出名单。
+  数据：run 52395008180 的 macOS 后端共 603 分钟，名单占约 189；模拟 8 片最慢约 55 分钟（10 片全集 71）。GitHub 已把
+  macOS 并发上限定在 60 并拒绝再提高，每组 macOS job 13 → 11。12-22 至 12-29 只在 macOS 后端失败的 10 个合并组：
+  3 个分片超时，7 个有用例失败、那 7 个用例所在文件都不在名单里。回退：清空名单，片数加回 10。
   改任一个 job 的片数
   要同步改：`tests/test_merge_queue_workflows.py::test_pytest_shards_agree_between_the_matrix_and_the_command`
   按 job_id 各自的期望片数、`tests/test_ci_baseline.py` 里对 `live_workflow[...]["matrix"]`
