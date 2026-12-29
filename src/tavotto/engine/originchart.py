@@ -7556,7 +7556,9 @@ def _read_layer(
         placement = (
             {"anchor": "upper left"}
             if row_profiles
+            # 无框柱图例只换样本尺寸：位置仍按 loc_frac 写，否则挪动后存不进副本。
             or bar_sample
+            and not plain_columns
             or paired_sample
             or arrow_sample
             or text_sample
