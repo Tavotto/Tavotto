@@ -24,6 +24,7 @@ on:
       - "tests/test_core_v02_release_candidate.py"
       - "tests/test_fix_rtools.py"
       - "tests/support/foundation_app.py"
+      - "tests/test_native_ggplot_missing_data.py"
       - "pyproject.toml"
   pull_request:
     branches: [main]
@@ -41,6 +42,7 @@ on:
       - "tests/test_core_v02_release_candidate.py"
       - "tests/test_fix_rtools.py"
       - "tests/support/foundation_app.py"
+      - "tests/test_native_ggplot_missing_data.py"
       - "pyproject.toml"
 
 permissions:
@@ -180,6 +182,7 @@ jobs:
           # Keep statistical layer and line source replays off the canvas shard.
           detail_writebacks+=" or test_native_boxplot_components or test_native_violin_body or test_statistical_layers_share_axis_scale or test_curve_markers or test_mapped_curve_markers or test_native_segments or test_density_fill"
           files=(tests/test_native_ggplot_capture.py tests/test_core_v02_release_candidate.py)
+          detail_files+=(tests/test_native_ggplot_missing_data.py)
           case "$NATIVE_R_SUITE" in
             layers) selector="$layer_replays" ;;
             scoped) selector="not ($layer_replays or $scoped_view) and ($scoped_replays)" ;;

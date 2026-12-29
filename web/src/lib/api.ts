@@ -10386,6 +10386,8 @@ export interface MissingInputOffer {
   probe_kind?: MissingInputProbeKind | string
   /** 脚本里写着、此刻哪儿都找不到的其它路径（这次指认可能顺带修好） */
   others: MissingInputItem[]
+  /** 以前指认过的位置就接得上，只是这一处刚知道：不必再问，直接重跑（ADR 0259） */
+  linked?: boolean
   /**
    * native 运行读不到这条绝对路径、而用户之前指认过这份数据时，后端给的「复制到脚本要的位置」提议（ADR 0173）。
    * `source` = 用户指认的那份；`target` = 脚本要读的路径；`dir` = 要写进的目录（`dir_name` 是它的末段）。
@@ -12895,6 +12897,8 @@ export interface NativeSessionInfo {
   descriptors: CapturedFigureDescriptor[]
   /** ggplot2 来源的已知失败另带稳定 `code` + `params`（R 适配器发出），文案走 `errors:backend.*`。 */
   script_error: { type?: string; message?: string; code?: string; params?: Record<string, string> } | null
+  /** 失败是因为找不到这份数据（Python 以外的语言，ADR 0259）；没认出来就没有 */
+  missing_input?: MissingInputOffer
   terminal_error: { code?: string; message?: string } | null
   exit_code: number | null
   figures_captured: number

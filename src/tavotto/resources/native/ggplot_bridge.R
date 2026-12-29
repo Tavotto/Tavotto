@@ -229,7 +229,10 @@ ggplot_serve <- function(spec, token, plot_for) {
       script_error$code <- "r_package_missing"
       script_error$params <- list(package = error$package[[1L]])
     }
-    send(list(bridge_event = "exit", code = 1L, figures = 0L, script_error = script_error))
+    send(list(bridge_event = "exit", code = 1L, figures = 0L, script_error = script_error,
+              # The parent works out from this which file is missing (ADR 0259).
+              failure = list(report = substr(message, 1L, 8000L), cwd = getwd(),
+                             writing = any(grepl("\"[wa][bt+]*\"", deparse(conditionCall(error)))))))
     NULL
   })
   if (is.null(captured)) return(1L)
