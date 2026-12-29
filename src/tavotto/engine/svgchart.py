@@ -244,6 +244,26 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
         yield orders
 
 
+def _category_rows(seats):
+    """类别刻度；范围改到首末类别之外时，Origin 按同一间距续排（没有名字）。
+
+    不续排的话，半格的次刻度会连整数位置一起补上。
+    """
+    from matplotlib.ticker import FixedLocator
+
+    class Rows(FixedLocator):
+        def __call__(self):
+            consecutive = all(b - a == 1 for a, b in zip(seats, seats[1:]))
+            if not consecutive or not chartlooks.applies("open_category_rows"):
+                return super().__call__()
+            low, high = sorted(self.axis.get_view_interval())
+            before = range(math.ceil(low - seats[0]), 0)
+            after = range(1, math.floor(high - seats[-1]) + 1)
+            return [*(seats[0] + i for i in before), *seats, *(seats[-1] + i for i in after)]
+
+    return Rows(seats)
+
+
 def _draw_data_on_top(ax, *, clip=False):
     """坐标轴垫到数据下面（Origin 的“数据画在坐标轴之上”）。
 
@@ -2612,7 +2632,7 @@ def _scaffold_fragment(
                 if key in grouped_row_ticks
                 else {i: name for name, i in levels.items()}
             )
-            ax.yaxis.set_major_locator(matplotlib.ticker.FixedLocator(list(ticks)))
+            ax.yaxis.set_major_locator(_category_rows(list(ticks)))
             ax.yaxis.set_major_formatter(lambda y, _, names=ticks: names.get(y, ""))
         # 轴家具的 pt 量按用户单位换算（刻度字号/线长/线宽）
         ax.tick_params(

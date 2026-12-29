@@ -142,3 +142,29 @@ def test_a_region_legend_symbol_has_a_hairline_edge(project, monkeypatch, name, 
     assert key_edge(before) == 1.0
     copied = _copy(client, panel, before)
     assert copied.status_code == 201, copied.get_json()
+
+
+def test_category_rows_continue_past_the_last_category(project, monkeypatch):
+    client, _ = project
+
+    def dashes(panel):
+        def count(patches):
+            svg = _view(client, {**panel, "patches": patches})["svg"]
+            return svg[svg.index('id="tv-grid-y_1"') : svg.index('id="tv-grid-x_2"')]
+
+        extended = [
+            *panel["patches"],
+            {"gid": "axes_0", "prop": "ylim", "value": [16.5, -1.1]},
+        ]
+        before, after = (count(p).count("<path ") for p in (panel["patches"], extended))
+        return after - before
+
+    # 多出来的那段里只有 -0.5 与 0.5 两条，和 Origin 2027 一样。
+    assert dashes(_panel(client, "gpyramid", "Graph2")) == 2
+    producer = app._chart_scaffold_via_worker
+    monkeypatch.setattr(
+        app,
+        "_chart_scaffold_via_worker",
+        lambda *a, **kw: producer(*a, **{**kw, "former_looks": ["open_category_rows"]}),
+    )
+    assert dashes(_panel(client, "gpyramid", "Graph2")) == 4

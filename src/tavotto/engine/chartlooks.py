@@ -45,6 +45,7 @@ ORDER = (
     "blank_category_ends",
     "front_rules",
     "region_key_hairline",
+    "open_category_rows",
 )
 
 _applied: set[str] = set()
