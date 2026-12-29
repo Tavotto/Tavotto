@@ -7253,7 +7253,18 @@ def _read_layer(
                         "Unsupported Origin image legend layout", code="origin_key_wrapped_name"
                     )
                 else:
-                    image_key_under = under
+                    # A name SimSun fits beside the strip can be cut off by the
+                    # page edge in the Arial it is drawn in here.
+                    image_key_under = under or (
+                        reader.native_key_overflow
+                        and originlegend.key_overflows(
+                            shown,
+                            size,
+                            (box[2] - box[0]) * unit,
+                            w - box[0] * unit,
+                            auto=auto,
+                        )
+                    )
         if hidden and (unreadable or not image_key):
             # A hidden key this reader cannot bind draws nothing: leave it be.
             legend_name = image_key = None

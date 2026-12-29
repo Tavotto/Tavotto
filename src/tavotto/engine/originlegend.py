@@ -273,6 +273,19 @@ def key_position(name, size, width, *, auto):
     return found.pop() if len(found) == 1 else None
 
 
+def key_overflows(name, size, width, room, *, auto):
+    """Whether a ``name`` drawn beside the strip in Arial runs past the page.
+
+    ``room`` is the distance in pt from the box's left edge to the page's right
+    edge.  With Arial, Origin then writes the name under the strip when the box
+    is narrower than the line; only that one-line layout is answered ``True``.
+    """
+    if size * (_KEY_INDENT + sum(_arial(c) if c.isascii() else 1.0 for c in name)) <= room:
+        return False
+    laid = key_layout(name, size, width, auto=auto, latin=_arial)
+    return laid is not None and laid[0] and len(laid[1]) == 1
+
+
 def key_layout(name, size, width, *, auto, latin=_simsun):
     """Where Origin writes a 10.4 image key's ``name`` in a box ``width`` pt wide.
 

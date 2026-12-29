@@ -134,6 +134,7 @@ class _Standalone:
     native_mixed_rows: bool = True
     native_unscaled_box: bool = True
     native_tall_image_key: bool = True
+    native_key_overflow: bool = True
     native_plain_keys: bool = True
     native_tall_column_key: bool = True
     native_reduced_keys: bool = True
@@ -678,6 +679,10 @@ def archive_options(embedded, displayed):
         native_tall_image_key=not any(
             math.isclose(leg.get("handle_height", 0), (0.9 - 0.35 * 0.7) / 0.65)
             for leg in embedded["binding"].get("legend", ())
+        ),
+        # 会被页面右缘裁掉的图像图例名后来挪到色条下方；旧面板存的是并排的那一种。
+        native_key_overflow=not any(
+            leg.get("column_layout") != "stacked" for leg in embedded["binding"].get("legend", ())
         ),
         # 带旧内距的单组柱图例后来读成与旧版本一样高；旧面板存的是矮的那一档。
         native_tall_column_key=not any(
