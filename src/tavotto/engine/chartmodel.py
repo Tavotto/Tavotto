@@ -2058,6 +2058,7 @@ def _validated_dataset(model: Any) -> dict:
     _validate_series(
         model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths, grids_with_gaps
     )
+    _validate_trimmed(axes, members_by_axis)
     _validate_axis_titles(axes, sources, columns)
     _validate_text_sources(model.get("texts", ()), sources, columns)
     _str(model.get("scene_digest"), "model.scene_digest")
@@ -2567,6 +2568,24 @@ def _validate_spatial_ticks(cam, projection):
         raise ChartModelError("chart_model_invalid", "invalid projected ticks")
 
 
+def _validate_trimmed(axes, members_by_axis):
+    for ax in axes:
+        for key, kinds in (("line_frame", ("line", "scatter")), ("bar_frame", ("bar",))):
+            if not ax.get(key, {}).get("trim_to_limits"):
+                continue
+            members = members_by_axis[ax["id"]]
+            if (
+                ax.get("kind", "numeric") not in ("numeric", "categorical")
+                or "depth_projection" in ax
+                or any(
+                    "boundary_series" in sr
+                    or (sr["kind"] in kinds and sr.keys() - chartfields.TRIMMED_SERIES_KEYS)
+                    for sr in members
+                )
+            ):
+                raise ChartModelError("chart_model_invalid", f"{key}.trim_to_limits")
+
+
 def _validate_axis_frame(ax):
     for key in ("bar_frame", "line_frame"):
         if key not in ax:
@@ -2574,7 +2593,10 @@ def _validate_axis_frame(ax):
         frame = ax[key]
         fields = chartfields.PLOT_FRAME_KEYS
         _keys(frame, fields, key)
-        if any(type(frame.get(k)) is not bool for k in fields):
+        if any(type(frame.get(k)) is not bool for k in ("clip_to_frame", "above_axes")) or (
+            "trim_to_limits" in frame
+            and (frame["trim_to_limits"] is not True or not frame["clip_to_frame"])
+        ):
             raise ChartModelError("chart_model_invalid", f"Invalid {key} options")
     if "tick_label_pad" in ax:
         pads = ax["tick_label_pad"]

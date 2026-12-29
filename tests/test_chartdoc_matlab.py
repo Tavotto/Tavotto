@@ -252,3 +252,25 @@ def test_a_grid_drawn_over_the_data_is_refused(name, engine):
     with pytest.raises(Refusal) as refused:
         cm.from_page(facts, page, engine)
     assert {d["code"] for d in refused.value.params["differences"]} == {"layer_mismatch"}
+
+
+def test_reference_lines_and_gaps_open_as_ordinary_series(engine):
+    facts, page = _load("ref_lines")
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert sum(sr["kind"] == "line" for sr in model["series"]) == 4  # 数据线与三条参考线
+    facts, page = _load("nan_dashes_cut")
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert [sr.get("missing_rows") for sr in model["series"]] == ["break"]
+    assert model["axes"][0]["line_frame"]["trim_to_limits"] is True
+
+
+def test_an_unexpected_error_becomes_a_refusal(monkeypatch, tmp_path, caplog):
+    def broken(*args):
+        raise TypeError("deliberate")
+
+    monkeypatch.setattr(cm, "_from_run", broken)
+    with pytest.raises(Refusal) as refused:
+        cm.from_run(tmp_path, {})
+    assert refused.value.reason_code == "matlab_internal_error"
+    assert isinstance(refused.value.__cause__, TypeError)
+    assert "Traceback" in caplog.text

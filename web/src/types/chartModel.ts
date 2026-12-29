@@ -217,7 +217,7 @@ export interface ChartAxes {
   /** 在对侧（上 / 右）重复主刻度文字。 */
   mirrored_tick_labels?: ('x' | 'y')[]
   /** 是否裁到数据框、是否画在框线之上（柱；line_frame 为线、散点、边界带）。 */
-  bar_frame?: { clip_to_frame: boolean; above_axes: boolean }
+  bar_frame?: { clip_to_frame: boolean; above_axes: boolean; trim_to_limits?: true }
   line_frame?: ChartAxes['bar_frame']
   /** 刻度文字偏出默认位置的量 `[右, 上]`，单位为字号。 */
   tick_label_shift?: { x?: [number, number]; y?: [number, number] }
@@ -1193,7 +1193,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!(key in ax)) continue
       const frame = ax[key] as Partial<NonNullable<ChartAxes['bar_frame']>> | null
       if (!keysAllowed(frame, contract.PLOT_FRAME_KEYS)
-        || typeof frame.clip_to_frame !== 'boolean' || typeof frame.above_axes !== 'boolean') return invalid()
+        || typeof frame.clip_to_frame !== 'boolean' || typeof frame.above_axes !== 'boolean'
+        || ('trim_to_limits' in frame && (frame.trim_to_limits !== true || !frame.clip_to_frame))) return invalid()
     }
     if ('clipped_spines' in ax) {
       const sides = ax.clipped_spines
@@ -1916,6 +1917,15 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if (!members) return invalid()
     members.push(sr)
     seriesById.set(sr.id, sr)
+  }
+  // trim_to_limits 只认数据本身的几何（与 chartmodel._validate_trimmed 同一口径）
+  for (const ax of axes as ChartAxes[]) {
+    for (const [frame, kinds] of [[ax.line_frame, ['line', 'scatter']], [ax.bar_frame, ['bar']]] as const) {
+      if (!frame?.trim_to_limits) continue
+      if (!oneOf(['numeric', 'categorical'], ax.kind ?? 'numeric') || 'depth_projection' in ax
+        || (membersByAxis.get(ax.id) ?? []).some(sr => 'boundary_series' in sr
+          || (oneOf(kinds, sr.kind) && Object.keys(sr).some(key => !contract.TRIMMED_SERIES_KEYS.some(k => k === key))))) return invalid()
+    }
   }
   for (const ax of axes as ChartAxes[]) {
     if ('mean_markers' in ax) {

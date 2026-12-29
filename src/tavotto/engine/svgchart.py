@@ -26,6 +26,7 @@ from tavotto.engine import (
     chartmodel,
     chartprofile,
     chartstacks,
+    charttrim,
     mixedtext,
 )
 from tavotto.engine.chartprofile import LEGACY_PROFILE
@@ -771,7 +772,8 @@ def _draw_zero_line(ax, dim, levels):
 def _frame_options(ax, frame):
     if not frame:
         return {}
-    options = {"clip_on": frame["clip_to_frame"]}
+    # trim_to_limits：由 charttrim 切几何，不带裁剪区
+    options = {"clip_on": frame["clip_to_frame"] and not frame.get("trim_to_limits")}
     if frame["above_axes"]:
         options["zorder"] = math.nextafter(
             max(s.get_zorder() for s in ax.spines.values()), math.inf
@@ -2529,6 +2531,13 @@ def _scaffold_fragment(
                     artist.set_visible(False)
             if (kind in ("line", "scatter") or "boundary_series" in sr) and cfg.get("line_frame"):
                 artist.set(**_frame_options(ax, cfg["line_frame"]))
+            plot_frame = cfg.get("line_frame" if kind in ("line", "scatter") else "bar_frame")
+            if (
+                plot_frame
+                and plot_frame.get("trim_to_limits")
+                and kind in ("line", "scatter", "bar")
+            ):
+                charttrim.install(ax, artist)
             if "bar_plane" in sr and sr["id"] not in solid_planes:
                 chartspatial.place_bar(artist, ax, projection, sr["bar_plane"])
             elif projection and "bar_volume" not in sr and sr["id"] not in solid_planes:

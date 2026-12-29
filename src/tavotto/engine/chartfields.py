@@ -686,8 +686,18 @@ DEPTH_EDGE_KEYS = (
     "label_color",
     "label_shift_em",
 )
-# clip_to_frame：裁到数据框；above_axes：画在框线之上。
-PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes")
+# clip_to_frame：裁到数据框；above_axes：画在框线之上。trim_to_limits（可缺省，只取 true）：裁法改为
+# 先按坐标范围切几何、再按全线宽描边（记号与散点按中心取舍），要求 clip_to_frame 为 true；只认不带
+# 误差、填充带等附属几何的线、散点与柱。
+PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes", "trim_to_limits")
+# 能按 trim_to_limits 画的系列：只有数据本身的几何。
+TRIMMED_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "dash_stroke",
+    "marker_geometry",
+    "orientation",
+    "missing_rows",
+)
 TITLE_CLEARANCE_KEYS = ("outward", "inward", "offset_pt")
 ALIGNED_TITLE_CLEARANCE_KEYS = (
     *TITLE_CLEARANCE_KEYS,

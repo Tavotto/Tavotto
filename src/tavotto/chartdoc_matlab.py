@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import functools
 import json
+import logging
 import os
 import shutil
 import tempfile
@@ -19,6 +20,7 @@ from . import chartjob, chartrender, svgscene
 from .engine import chartmodel, chartpage, chartprofile
 from .mchart import Refusal, build, fit, need, paint
 
+_log = logging.getLogger(__name__)
 _M = Path(__file__).parent / "resources" / "mchart"
 _COPY_LIMIT_BYTES, _COPY_LIMIT_FILES = 200_000_000, 5000
 _TIMEOUT_S = 600  # 冷启动可达数分钟
@@ -74,7 +76,23 @@ def run(script: Path, work: Path) -> Path:
 
 
 def from_run(out: Path, engine: dict, figure: int | None = None) -> dict:
-    """``run`` 写出的目录 → 图表文档的部件。``figure`` 从 1 起。"""
+    """``run`` 写出的目录 → 图表文档的部件。``figure`` 从 1 起。
+
+    没料到的异常一律变成 ``matlab_internal_error``：用户看到的是拒绝码，原始堆栈进日志、
+    挂在 ``__cause__`` 上。
+    """
+    try:
+        return _from_run(out, engine, figure)
+    except Refusal:
+        raise
+    except Exception as error:  # 兜底：任何图都不许让用户看到程序报错
+        _log.exception("打开 MATLAB 图时出错")
+        raise Refusal(
+            "matlab_internal_error", detail=f"{type(error).__name__}: {error}"[:600]
+        ) from error
+
+
+def _from_run(out: Path, engine: dict, figure: int | None) -> dict:
     result = json.loads((out / "result.json").read_text(encoding="utf-8-sig"))
     if error := result.get("error"):
         raise Refusal("matlab_script_failed", detail=str(error.get("message", ""))[:600])

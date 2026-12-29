@@ -5860,6 +5860,31 @@ def _histogram_cases(binding):
         if unit is not None:
             axis["grid_dash_stroke"]["unit_pt"] = unit
         yield _bind_on_success(name, model, verdict, binding)
+    for name, frame, series, verdict in (
+        ("trim-to-limits", dict(clip_to_frame=True, trim_to_limits=True), {}, "ok"),
+        (
+            "trim-to-limits-without-clipping",
+            dict(clip_to_frame=False, trim_to_limits=True),
+            {},
+            "chart_model_invalid",
+        ),
+        (
+            "trim-to-limits-false",
+            dict(clip_to_frame=True, trim_to_limits=False),
+            {},
+            "chart_model_invalid",
+        ),
+        (
+            "trim-to-limits-with-errors",
+            dict(clip_to_frame=True, trim_to_limits=True),
+            dict(yerr="x"),
+            "chart_model_invalid",
+        ),
+    ):
+        model = base_model()
+        model["axes"][0]["line_frame"] = dict(above_axes=False, **frame)
+        model["series"][0].update(series)
+        yield _bind_on_success(name, model, verdict, binding)
 
 
 def main() -> int:

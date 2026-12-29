@@ -121,6 +121,9 @@ def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
         if result["hidden"]:
             _frame_from_data(axis, ref, page)
         moved = {role: _deltas(items, got.get(role, [])) for role, items in want.items()}
+        if (below := axis.get("tick_label_baseline")) and (rows := moved.get("tick_x")):
+            below["x"] = max(below["x"] + _mean([d[2] for d in rows]), 0.0)
+            below["dx"] += _mean([d[1] for d in rows])
         pad = axis["tick_label_pad"]
         pad["x"] = max(pad["x"] + _mean([d[2] for d in moved.get("tick_x", [])]), 0.0)
         pad["y"] = max(pad["y"] - _mean([d[1] for d in moved.get("tick_y", [])]), 0.0)

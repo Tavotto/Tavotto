@@ -162,6 +162,9 @@ def _axis(panel, rect, draft) -> dict:
         invert_y=False,
         xlabel=(x["title"] or {}).get("text", ""),
         ylabel=(y["title"] or {}).get("text", ""),
+        # 导出页上超界的线与柱边是切几何后按全宽描边，没有裁剪区
+        line_frame=dict(clip_to_frame=True, above_axes=False, trim_to_limits=True),
+        bar_frame=dict(clip_to_frame=True, above_axes=False, trim_to_limits=True),
         tick_label_pad={"x": 3.0, "y": 3.0},
         tick_label_shift={"y": [0.0, 0.0]},
     )
@@ -176,6 +179,8 @@ def _axis(panel, rect, draft) -> dict:
         axis["named_ticks"] = named
     if axis["xlabel"]:
         axis["xlabel_tick_clearance"] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
+        if panel["x"]["tick_text"].get("rotation"):  # 斜排下标题落点照偏移量走
+            axis["xlabel_tick_clearance"]["alignment"] = dict(ha="center", va="top")
     if axis["ylabel"]:
         axis["left_ylabel_layout"] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
     marks = {}
@@ -223,7 +228,11 @@ def _axis(panel, rect, draft) -> dict:
     for dim in "xy":
         data, tick = panel[dim], panel[dim]["tick"]
         text, gid = data["tick_text"], f"axes_0.{dim}ticks"
-        need(not text.get("rotation"), "matlab_not_supported", what="rotated_ticks")
+        angle = text.get("rotation") or 0
+        need(not angle or dim == "x", "matlab_not_supported", what="rotated_ticks")
+        if angle:  # 斜排：文字绕基线的一端转；离轴距离与横向偏移由标定量出
+            draft.put(gid, rotation=angle)
+            axis["tick_label_baseline"] = dict(x=10.0, dx=0.0, align=text["ha"])
         first = data["ticks"][0]["label"] if data["ticks"] else ""
         draft.put(
             gid,
@@ -328,17 +337,8 @@ def _series(marks, panel, axis):
             pen, spot = mark["line"], mark.get("marker")
             style, extra = {}, {}
             if pen:
-                color = _opaque(pen["color"], "line_transparency")
-                style = dict(color=color, linewidth=pen["width"], linestyle="-")
-                if dash := pen["dash"]:
-                    need(len(dash) in (2, 4), "matlab_not_supported", what="dash")
-                    style["linestyle"] = (
-                        "-." if len(dash) == 4 else _LINE_STYLES[(dash[0] < dash[1], False)]
-                    )
-                    extra["dash_stroke"] = dict(
-                        capstyle="butt",
-                        patterns={style["linestyle"]: [v / pen["width"] for v in dash]},
-                    )
+                _opaque(pen["color"], "line_transparency")
+                style, extra = _pen(pen)
             if spot:
                 need(
                     "at" not in spot and not mark.get("marker_at"),
@@ -349,7 +349,11 @@ def _series(marks, panel, axis):
                 extra.update(_shape(spot))
                 if not pen:
                     style.update(linestyle="none", color=style["markeredgecolor"])
-            add("line", mark["x"], mark["y"], style, mark["label"], **extra)
+            x, y = mark["x"], mark["y"]
+            if None in x or None in y:  # NaN：线在这里断开，数据行保留
+                extra["missing_rows"] = "break"
+                x, y = (["" if v is None else v for v in column] for column in (x, y))
+            add("line", x, y, style, mark["label"], **extra)
         elif kind == "points":
             need(
                 isinstance(mark["marker"], str) and not isinstance(mark["size"], list),
@@ -400,9 +404,27 @@ def _shape(spot) -> dict:
     )
 
 
+def _pen(pen) -> tuple[dict, dict]:
+    style = dict(color=pen["color"][:7], linewidth=pen["width"], linestyle="-")
+    extra = {}
+    if len(pen["color"]) == 9 and not pen["color"].upper().endswith("FF"):
+        style["alpha"] = round(int(pen["color"][7:], 16) / 255, 4)
+    if dash := pen["dash"]:
+        need(len(dash) in (2, 4), "matlab_not_supported", what="dash")
+        style["linestyle"] = "-." if len(dash) == 4 else _LINE_STYLES[(dash[0] < dash[1], False)]
+        extra["dash_stroke"] = dict(
+            capstyle="butt", patterns={style["linestyle"]: [v / pen["width"] for v in dash]}
+        )
+    return style, extra
+
+
 def _baseline(mark, axis, spine, add) -> None:
     """柱基线：与框线重合时不用另画；框内且框线在时用零线；其余画一条两点线。"""
     across = "x" if mark["orient"] == "h" else "y"  # 基线沿哪根轴
+    if isinstance(mark["at"], list):  # yline / xline：脚本画的参考线，横贯绘图区
+        for value in mark["at"]:
+            _reference(value, across, mark["line"], axis, add)
+        return
     low, high = axis["ylim" if across == "x" else "xlim"]
     at, pen = mark["at"], mark["line"]
     if not low <= at <= high:
@@ -507,3 +529,13 @@ def _titles(texts, height, draft) -> list:
             )
         )
     return found
+
+
+def _reference(at, across, pen, axis, add) -> None:
+    low, high = axis["ylim" if across == "x" else "xlim"]
+    if not low <= at <= high:
+        return
+    ends = axis["xlim" if across == "x" else "ylim"]
+    x, y = (ends, [at, at]) if across == "x" else ([at, at], ends)
+    style, extra = _pen(pen)
+    add("line", x, y, style, **extra)

@@ -407,51 +407,15 @@ pads = [max(0, xi - height - outward), max(0, yi - width - outward)];
 end
 
 function style = rotatedTicks(bag, style, U, angle, ticks)
-% 旋转的刻度文字：锚点是基线末端（负角度是起点），绕它旋转，与字宽无关。R2025a 矢量导出实测：
-% 6–18 号、±30/45/60/90 度，残差 0.3 pt 内。gap 是刻度线外端到 90 度文字末端的距离。
-sizes = [6 7 8 9 10 11 12 14 16 18];
-fine = tavotto_rx.unit() < 0.5;
-switch lower(style.family)
-    case {'arial', 'helvetica'}
-        ascent = 0.905; half = 0.3465; descent = 0.212;
-        if fine, gaps = [1.24 1.26 1.65 2.67 3.69 4.08 4.38 4.82 4.88 5.69];
-        else, gaps = [0.86 1.26 1.65 3.05 3.69 4.08 4.38 4.82 5.25 5.69]; end
-    case {'times new roman', 'times'}
-        ascent = 0.955; half = 0.3375; descent = 0.216;
-        if fine, gaps = [0.86 0.88 1.28 2.30 3.31 3.71 3.63 4.44 4.50 4.57];
-        else, gaps = [0.86 1.26 0.90 2.30 3.69 3.03 3.63 4.07 4.50 4.94]; end
-    otherwise
-        tavotto_rx.refuse(bag, 'rotated tick labels', style.family); return
-end
-at = find(abs(sizes - style.size) < 1e-6, 1);
-plain = ~any(cellfun(@(t) isfield(t, 'math') || tavotto_rx.cjk(t.label) || contains(t.label, newline), ticks));
-if isempty(at) || abs(angle) > 90 || ~plain || (U == 'Y' && angle == -90)
+% 旋转的刻度文字（只接横轴）：锚点是基线末端（负角度是起点），绕它旋转；落点由打开时的自动
+% 标定从导出页量，与字体、字号无关。
+plain = ~any(cellfun(@(t) isfield(t, 'math') || contains(t.label, newline), ticks));
+if U ~= 'X' || abs(angle) > 90 || ~plain
     tavotto_rx.refuse(bag, 'rotated tick labels', sprintf('%s %g', U, angle)); return
 end
-gap = gaps(at);
-size = style.size;
 style.rotation = angle;
 style.va = 'baseline';
 if angle > 0, style.ha = 'right'; else, style.ha = 'left'; end
-if U == 'X'
-    if abs(angle) == 90
-        style.pad = gap;
-        style.shift = sign(angle) * half * size;
-    else
-        style.pad = gap + ascent * size * cosd(angle);
-        style.shift = ascent * size * sind(angle);
-    end
-else
-    style.ha = 'right';
-    if angle == 90
-        style.ha = 'center';
-        style.pad = gap + descent * size;
-        style.shift = 0;
-    else
-        style.pad = gap - half * size * sind(angle);
-        style.shift = -half * size * cosd(angle);
-    end
-end
 end
 
 function restoreLabels(ax, handles, strings, mode, value, outer, position)
