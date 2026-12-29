@@ -6,7 +6,7 @@
 
 ## 三步
 
-1. `tavotto_suggest_plan`：把你的建议交进来，每条一个待办：
+1. `tavotto_suggest mode=plan`：把你的建议交进来，每条一个待办：
    - `label`：一句话说做什么，读图的人看得懂（「纵轴标题加单位 (min)」），不写参数名、gid；
    - `why`：一个短分句说为什么，可省；
    - `kind`：`figure` = 图内能改（带 `changes: [{gid, prop, value}]`，词汇与 `tavotto_apply_overrides` 相同）；
@@ -16,11 +16,11 @@
    不写会话。回 `todos`（每条带 `key`）、`results`（交进来的每条落成了什么）和一张勾满时的修改后图。
 2. 把 `todos` **逐条列给用户**，问要改哪几条（默认都改）。`results` 里 `ok: false` 的照实告诉用户原因
    （会藏掉数据、用户没要求改尺寸、连续曲线逐点加标记、图里没有这个元素、改了看不出变化……），不要偷偷换个改法再交。
-3. 用户点头后 `tavotto_suggest_apply({session_id, plan_id, keys})`：图内的那些一次写进会话；
+3. 用户点头后 `tavotto_suggest mode=apply {session_id, plan_id, keys}`：图内的那些一次写进会话；
    `script_todos` 里的由你接着改脚本——改前告诉用户要改什么，改完 `.py` 下一次调用会按新脚本重跑同一个会话。
    改了画出来的数据（换算单位、过滤点）先问用户。
 
-`tavotto_suggest_status` 只读：方案应用了没有、用了哪几条、出方案之后图有没有被改过（`stale`）。
+`tavotto_suggest mode=status` 只读：方案应用了没有、用了哪几条、出方案之后图有没有被改过（`stale`）。
 
 ## 守卫与拒绝
 
