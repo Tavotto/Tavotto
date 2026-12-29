@@ -13,6 +13,7 @@ from __future__ import annotations
 import csv
 import math
 import random
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -742,10 +743,11 @@ def test_no_unmeasured_position_is_ever_inside_a_painted_cell():
 
 
 @needs_worker
+@pytest.mark.parametrize("shading", [None, "nearest", "gouraud"])
 @pytest.mark.parametrize(
     ("rows", "is_grid"), [(BLANK_STRIPE, True), (ONE_BLANK, True), (ABSENT_STRIPE, False)]
 )
-def test_the_worker_leaves_unmeasured_positions_blank(tmp_path, rows, is_grid):
+def test_the_worker_leaves_unmeasured_positions_blank(tmp_path, rows, is_grid, shading):
     write_rows(tmp_path / "t.csv", ["x_nm", "y_nm", "Ra_nm"], rows)
     prof = adf.profile_folder(tmp_path)
     (entry,) = prof.tables
@@ -755,9 +757,14 @@ def test_the_worker_leaves_unmeasured_positions_blank(tmp_path, rows, is_grid):
     work = tmp_path / "w"
     work.mkdir()
     (work / "t.csv").write_bytes((tmp_path / "t.csv").read_bytes())
-    man = run_in_worker(
-        work, T.render_recipe_script(entry, rec, data_rel="t.csv", stem="fig"), "fig"
-    )
+    rendered = T.render_recipe_script(entry, rec, data_rel="t.csv", stem="fig")
+    if shading:  # 用户自己的 matplotlib 设置不能让脚本画错或报错
+        setting = f'import matplotlib\nmatplotlib.rcParams["pcolor.shading"] = {shading!r}\n'
+        rendered = replace(
+            rendered,
+            script=rendered.script.replace("def main():", f"{setting}\n\ndef main():", 1),
+        )
+    man = run_in_worker(work, rendered, "fig")
     (fp,) = [
         el["data_fingerprint"]
         for el in man["elements"]
