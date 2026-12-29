@@ -1,7 +1,7 @@
 # ADR 0260：脚本适配层各语言共用，语言只交事实
 
 日期：2026-12-29 · 状态：**Proposed**（方向由维护者 2026-12-29 提出：其他语言要有与 Python 一样的适配程度，新语言接入后直接可用）
-相关：[0021](0021-native-session-control-plane.md)、[0106](0106-missing-input-relink.md)、[0255](0255-run-in-project-copy.md)、0259（找不到数据，各语言共用）
+相关：[0021](0021-tavotto-run-product-contract.md)、[0106](0106-missing-input-relink.md)、[0255](0255-run-in-project-copy.md)、0259（找不到数据，各语言共用）
 
 ## 问题
 
