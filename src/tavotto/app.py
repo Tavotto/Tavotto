@@ -17291,6 +17291,10 @@ def api_pro_quick_layout_grid():
         return jsonify({"error": "page / gap_mm 不合规", "code": "invalid_options"}), 400
     if not engine_quicklayout.licensed():
         return jsonify({"ok": False, "code": "not_licensed"})
+    try:
+        label_pt = float(body.get("label_pt") or 8.0)
+    except (TypeError, ValueError):
+        return jsonify({"error": "label_pt 不合规", "code": "invalid_options"}), 400
     rasters: list[dict] = []
     setup = _quick_layout_setup(body, raw_panels, rasters)
     if not (isinstance(setup, tuple) and len(setup) == 3):
@@ -17333,6 +17337,7 @@ def api_pro_quick_layout_grid():
             taken=used,
             rasters=rasters,
             page_labels=page_labels,
+            label_pt=label_pt,
         )
     except BaseException as exc:
         engine_quicklayoutgrid.close_job(job.id, job.project)

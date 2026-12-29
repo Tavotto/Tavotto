@@ -40,6 +40,10 @@ MARGIN_TOL_MM = 0.3
 #: 一个候选最多重问几次
 MAX_REASK = 3
 SAME_LAYOUT = 0.03  # 图的位置大小都差不到这个比例 = 同一个版面
+#: 序号与同一行的字之间至少留这么多；相邻图的字与字之间至少留 `TEXT_APART_MM`
+LABEL_CLEAR_MM, TEXT_APART_MM = 0.5, 2.0
+TEXT_ROLES = frozenset({"ticklabel", "axis_label", "title", "text", "legend"})
+LABEL_AVOIDS = TEXT_ROLES | {"axes", "axes3d"}
 #: 图例超出绘图区两侧这么多（mm）才当「轴外图例」报
 OUTSIDE_MIN_MM = 1.0
 #: 组件画板四周固定留 1.5 mm，文字外沿再在画板内：页边欠缺按它判
@@ -218,8 +222,38 @@ def split_reason(manifest: dict) -> str:
     return _split_reason(manifest, a, by_gid)
 
 
+def _meets(a, b) -> bool:
+    return a[0] < b[2] and b[0] < a[2] and a[1] < b[3] and b[1] < a[3]
+
+
+def _title_row(elements: list, gids: set[str], left: float, size, label_pt: float) -> dict:
+    """有标题的绘图区：序号放在墨迹左缘、与标题同一行起头撞不撞得上这张图自己的字。"""
+    titles = [
+        r
+        for e in elements
+        if e.get("role") == "title" and e["gid"].partition(".")[0] in gids
+        if (r := _rect(e, size)) is not None
+    ]
+    if not titles:
+        return {}
+    lw, lh = layoutframe.label_size(label_pt)
+    top = min(r[1] for r in titles)
+    mark = [left, top, left + lw + LABEL_CLEAR_MM, top + lh]
+    hit = any(
+        _meets(mark, r)
+        for e in elements
+        if e.get("role") in TEXT_ROLES
+        if (r := _rect(e, size)) is not None
+    )
+    return {"label_blocked": True} if hit else {"label_inline": True}
+
+
 def measure(
-    manifest: dict, user_aspects: set[str] | frozenset = frozenset(), *, whole: bool = False
+    manifest: dict,
+    user_aspects: set[str] | frozenset = frozenset(),
+    *,
+    whole: bool = False,
+    label_pt: float = 8.0,
 ) -> list[PlotFacts]:
     """一张图的绘图区事实（mm）。`user_aspects` = 用户自己写过比例覆盖（非 auto）的轴 gid；
     `whole` = 原图已经判过要整块走。"""
@@ -333,6 +367,7 @@ def measure(
         }
         if outside:
             entry["outside"] = outside
+        entry |= _title_row(elements, gids, base[0], size, label_pt)
         out.append(PlotFacts(gid=m.gid, entry=entry, attached=spec))
     _rescue_weak(out, by_gid)
     return out
@@ -543,6 +578,7 @@ def list_candidates(
     taken: set[int] | None = None,
     rasters: list[dict] | None = None,
     page_labels: list[dict] | None = None,
+    label_pt: float = 8.0,
     solver: Callable[[dict], dict] | None = None,
 ) -> dict:
     """`rasters` = `[{key, id, box}]`，参加排版的位图。返回 `{ok: True, job, candidates, ignored_options, reason}`；失败抛 `QuickLayoutError`。"""
@@ -631,7 +667,7 @@ def list_candidates(
                 svg=p.svg_path,
                 had=state["had"],
                 original=state["original"],
-                plots=measure(p.manifest, state["users"], whole=bool(reason)),
+                plots=measure(p.manifest, state["users"], whole=bool(reason), label_pt=label_pt),
                 numbered=quicklayout._has_own_labels(p.manifest, job.titles.get(p.key)),  # noqa: SLF001
                 specfix_ok=p.specfix_ok,
             )
@@ -641,7 +677,13 @@ def list_candidates(
     job.prepared = prepared
     job.fixed = [dict(f) for f in fixed]
     job.used = set(taken or ())
-    job.options = {"canvas": canvas, "page": dict(page), "profile": profile, "gap_mm": gap_mm}
+    job.options = {
+        "canvas": canvas,
+        "page": dict(page),
+        "profile": profile,
+        "gap_mm": gap_mm,
+        "label_pt": label_pt,
+    }
     job.payload = {
         "grid": True,
         "options": {
@@ -938,7 +980,10 @@ def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
     """按这一版的实测边距改大请求里的边距；都放得下回 `None`。"""
     out, worse = deepcopy(payload), False
     for pre, sent in zip(job.prepared, out["panels"], strict=True):
-        got = {f.gid: f for f in measure(panels[sent["ref"]].manifest or {})}
+        got = {
+            f.gid: f
+            for f in measure(panels[sent["ref"]].manifest or {}, label_pt=job.options["label_pt"])
+        }
         if pre.plots[0].gid:  # 非整块：按量法收进去的东西（上下图例的横向部分）仍可能伸出画板
             over = _overflow(panels[sent["ref"]].manifest, [0.0, 0.0, 1.0, 1.0])
             if any(v > MARGIN_TOL_MM for v in over):
@@ -954,11 +999,24 @@ def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
             if any(m > w + MARGIN_TOL_MM for m, w in zip(margins, entry["margins"], strict=True)):
                 entry["margins"] = [max(m, w) for m, w in zip(margins, entry["margins"])]
                 worse = True
+            # 尺寸变了、标题行放不下序号了：改回另占一行（只往保守方向改）
+            if now.entry.get("label_blocked") and entry.pop("label_inline", False):
+                entry["label_blocked"] = True
+                worse = True
             outside = now.entry.get("outside")
             if outside and outside["w"] > (entry.get("outside") or {}).get("w", 0) + MARGIN_TOL_MM:
                 entry["outside"] = outside
                 worse = True
     return out if worse else None
+
+
+def _parts(p: Panel, roles: frozenset) -> list[list[float]]:
+    """这张图里这几类图元在页面上的框。"""
+    out = []
+    for e in (p.manifest or {}).get("elements") or []:
+        if e.get("role") in roles and (r := _rect(e, p.size_mm)) is not None:
+            out.append([p.box[0] + r[0], p.box[1] + r[1], p.box[0] + r[2], p.box[1] + r[3]])
+    return out
 
 
 def verify(
@@ -968,6 +1026,7 @@ def verify(
     label_pt: float,
     page: dict,
     bitmaps: set[str] | frozenset = frozenset(),
+    gap_mm: float = 3.0,
 ) -> list[dict]:
     """格子版的验收：重叠、越界、序号（画布上一眼看得出的那几样）。返回没过的条目。"""
     bad: list[dict] = []
@@ -1006,10 +1065,23 @@ def verify(
         for pb, b in inks[i + 1 :]:
             if cross(a, b):
                 bad.append({"metric": "overlap", "refs": [pa.key, pb.key]})
+    # 序号对自己那张图逐个图元比（和标题同一行时一定落在整图墨迹框里），对别的图按整框
     for x, mark in zip(labels, marks, strict=True):
         for p, a in inks:
-            if cross(mark, a):
+            own = x["key"] == p.key and p.key not in bitmaps
+            if any(cross(mark, r) for r in (_parts(p, LABEL_AVOIDS) if own else [a])):
                 bad.append({"metric": "label_overlap", "refs": [x["key"], p.key]})
+    # 相邻两张图的字与字之间至少留 `TEXT_APART_MM`
+    apart = min(TEXT_APART_MM, gap_mm) - tol
+    texts = [(p, [a] if p.key in bitmaps else _parts(p, TEXT_ROLES)) for p, a in inks]
+    for i, (pa, a) in enumerate(texts):
+        for pb, b in texts[i + 1 :]:
+            if any(
+                max(u[0] - v[2], v[0] - u[2], u[1] - v[3], v[1] - u[3]) < apart
+                for u in a
+                for v in b
+            ):
+                bad.append({"metric": "crowding", "refs": [pa.key, pb.key]})
     return bad
 
 
@@ -1193,7 +1265,7 @@ def _finish(job, candidate, payload, panels, labels, added, label_pt) -> dict:
         page_out["h"] = round(max(page_out["h"] + down, low + PAD_MM), 3)
     elif down:
         page_out["h"] = round(page_out["h"] + down, 3)
-    bad = verify(ordered, had, labels, label_pt, page_out, bitmaps)
+    bad = verify(ordered, had, labels, label_pt, page_out, bitmaps, float(opts["gap_mm"]))
     if bad:
         refs = tuple(
             dict.fromkeys(k for b in bad for k in [b.get("ref"), *(b.get("refs") or [])] if k)

@@ -893,3 +893,87 @@ def test_only_the_listed_recommendation_is_marked_and_bigger_plots_are_not_dupli
             grid._once(job, "g3", {"layout": layout}, [{"key": "a", "box": [0, 0, 61, 40.5]}])
     finally:
         grid.close_job(job.id, "p")
+
+
+# ---------------------------------------------------------------------------
+# 成品：字在自己的格子里，序号与标题同行时按图元判
+# ---------------------------------------------------------------------------
+LONG_NUMBERS = """    fig, ax = plt.subplots(figsize=(7.0, 5.0))
+    ax.plot([0, 1, 2], [0.0, 0.55, 1.0], label="y")
+    ax.set_ylabel("Normalised response"); ax.set_xlabel("Time (s)")
+    ax.set_title("Response"); ax.legend()"""
+
+
+def test_every_figure_keeps_its_ink_inside_its_own_box(spawn, monkeypatch):
+    """大图缩小后刻度字变宽变多：按最终尺寸量过再重问，成品里没有伸出自己画板的字。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    renders = {"a": spawn(_script(LONG_NUMBERS), "big"), "b": spawn(SCRIPT, "line")}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 190.0, 0.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=_side_by_side,
+        )  # fmt: skip
+        got = grid.preview(job, "g1", renders, label_pt=8, solver=_side_by_side)
+        boxes = []
+        for placed in got["result"]["panels"]:
+            manifest = renders[placed["key"]](placed["patches"])["manifest"]
+            w, h = manifest["size_mm"]
+            assert [w, h] == pytest.approx(placed["box"][2:], abs=0.05)
+            for e in manifest["elements"]:
+                if e.get("role") in grid.TEXT_ROLES:
+                    x, y, ew, eh = e["bbox"]
+                    assert -1e-3 <= x and x + ew <= 1 + 1e-3, (placed["key"], e["gid"])
+                    assert -1e-3 <= y and y + eh <= 1 + 1e-3, (placed["key"], e["gid"])
+            boxes.append(placed["box"])
+        first, second = sorted(boxes)
+        assert first[0] + first[2] <= second[0]
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def _panel_with(title, key="a", at=0.0):
+    elements = [
+        {"gid": "figure", "role": "figure", "bbox": [0, 0, 1, 1], "ink_bbox": [0.05, 0.03, 0.9, 0.9]},
+        {"gid": "axes_0.title", "role": "title", "bbox": title},
+        {"gid": "axes_0", "role": "axes", "bbox": [0.2, 0.2, 0.7, 0.6]},
+    ]  # fmt: skip
+    p = quicklayout.Panel(key, f"{key}.pdf", [], [at, 0.0, 60.0, 40.0], None)
+    p.manifest, p.size_mm = {"size_mm": [60.0, 40.0], "elements": elements}, [60.0, 40.0]
+    return p
+
+
+def test_a_label_on_the_title_row_is_judged_element_by_element():
+    page = {"w": 200.0, "h": 60.0}
+    mark = [{"key": "a", "x": 3.0, "y": 1.5}]
+    short, long = [0.4, 0.04, 0.3, 0.1], [0.05, 0.04, 0.8, 0.1]
+
+    def metrics(title):
+        p = _panel_with(title)
+        return {b["metric"] for b in grid.verify([p], {"a": {}}, mark, 8, page)}
+
+    assert "label_overlap" not in metrics(short)  # 在墨迹外框里、但没压到任何字
+    assert "label_overlap" in metrics(long)
+    for title, key in ((short, "label_inline"), (long, "label_blocked")):
+        p = _panel_with(title)
+        got = grid._title_row(p.manifest["elements"], {"axes_0"}, 3.0, (60.0, 40.0), 8)
+        assert got == {key: True}
+
+
+def test_text_of_neighbouring_figures_keeps_two_millimetres():
+    title = [0.0, 0.04, 1.0, 0.1]
+    page = {"w": 200.0, "h": 60.0}
+
+    def metrics(gap, gap_mm=3.0):
+        pair = [_panel_with(title, "a"), _panel_with(title, "b", 60.0 + gap)]
+        return {
+            b["metric"] for b in grid.verify(pair, {"a": {}, "b": {}}, [], 8, page, gap_mm=gap_mm)
+        }
+
+    assert "crowding" in metrics(1.0)
+    assert "crowding" not in metrics(2.5)
+    assert "crowding" not in metrics(1.0, gap_mm=1.0)
