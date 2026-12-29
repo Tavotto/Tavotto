@@ -43,15 +43,15 @@ def _origin() -> str:
 class Recorder:
     def __init__(self) -> None:
         self._file: str | None = None
-        self._older: frozenset[int | None] = frozenset()
+        self._older: frozenset[threading.Thread] = frozenset()
         self._armed = False
         self._found: list[str] = []
 
     def begin(self, file: str) -> None:
         """一条名单内的用例开始。同一文件的后续用例沿用开跑时的线程快照。"""
         if file != self._file:
-            me = threading.get_ident()
-            self._older = frozenset(t.ident for t in threading.enumerate() if t.ident != me)
+            # 记线程对象，不记线程号：旧线程结束后号会被新线程复用
+            self._older = frozenset(threading.enumerate()) - {threading.current_thread()}
             self._file = file
             self._found.clear()
         if not self._armed:  # 审计钩子装上就摘不掉，用到才装
@@ -68,7 +68,7 @@ class Recorder:
     def _hook(self, event: str, args: tuple) -> None:
         if self._file is None or (event not in _SPAWN and event not in _DENIED):
             return
-        if threading.get_ident() in self._older:
+        if threading.current_thread() in self._older:
             return
         origin = _origin()
         if event in _SPAWN and origin in RENDER_LAUNCHERS:

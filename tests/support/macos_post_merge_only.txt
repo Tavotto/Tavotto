@@ -13,7 +13,6 @@ tests/test_chart_rotated_replay.py
 tests/test_clip_path_fill_geometry.py
 tests/test_cmap_facts.py
 tests/test_colorbar_resize.py
-tests/test_data_figure_public_cases.py
 tests/test_declared_input_worker_archive.py
 tests/test_errorbar_capless.py
 tests/test_figure_level_artists.py
@@ -98,13 +97,11 @@ tests/test_render_children_guard.py
 tests/test_scale_group_cmap.py
 tests/test_script_adjust_heldout_a.py
 tests/test_script_adjust_heldout_b.py
-tests/test_script_input_context.py
 tests/test_script_lock.py
 tests/test_series_name_from_legend_proxy.py
 tests/test_subfigure_axes_position.py
 tests/test_text_box_project_default.py
 tests/test_text_drag_anchor.py
-tests/test_tick_mode_completion.py
 tests/test_tick_sides_geometry.py
 tests/test_vecops_kernel.py
 tests/test_vector_edit_eval_loop.py
