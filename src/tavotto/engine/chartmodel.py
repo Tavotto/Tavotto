@@ -6832,6 +6832,11 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             ):
                 raise ChartModelError("chart_model_invalid", "invalid legend sample box")
         if (
+            "framed_outset" in item
+            and not 0 <= _finite(item["framed_outset"], "framed legend outset") <= 10
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid framed legend outset")
+        if (
             "frame_outset" in item
             and not 0 <= _finite(item["frame_outset"], "legend frame outset") <= 10
         ):

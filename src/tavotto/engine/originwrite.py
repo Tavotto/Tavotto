@@ -263,18 +263,23 @@ def dormant_minor_overrides(overrides, defaults):
 
 
 def hidden_legend_paints(fields, defaults, requested):
-    """Preview losing dormant colours before removing a free legend's two native paints."""
-    displayed = {(p["gid"], p["prop"]): p["value"] for p in defaults}
-    displayed.update(requested)
+    """Preview losing dormant colours before removing a free legend's two native paints.
+
+    Switching the box off only asks about paints the user changed. The source's
+    own paints draw nothing once the box is off, so they need no replacement.
+    """
+    imported = {(p["gid"], p["prop"]): p["value"] for p in defaults}
+    displayed = {**imported, **requested}
     resets = []
     for (gid, key), (_, _, encoding) in fields.items():
         if key != "frameon" or encoding != "legend_frame" or displayed.get((gid, key)) is not False:
             continue
         for prop, initial in origintext.LEGEND_FRAME_DEFAULTS.items():
             value = displayed.get((gid, prop), initial)
+            source = imported.get((gid, prop), initial)
             if isinstance(value, str):
-                value = value.upper()
-            if value != initial:
+                value, source = value.upper(), str(source).upper()
+            if value not in (initial, source):
                 resets.append(make_patch(gid, prop, initial))
     return resets
 
@@ -313,19 +318,20 @@ def redrawn_legend_spacing(overrides, replayed, defaults):
 def compared_values(gid, values):
     """Values by property, what paints nothing stated as a fresh import does.
 
-    A legend frame with no paint is off. A text box edge with no width or no ink
+    A legend frame with no paint is off, and a frame that is off shows none of
+    its paints. A text box edge with no width or no ink
     has neither colour nor width.
     """
     if values.get("bbox_visible") is True and (
         values.get("bbox_edgecolor") == "none" or values.get("bbox_linewidth") == 0
     ):
         values = {**values, "bbox_edgecolor": "none", "bbox_linewidth": 0.0}
-    if not (
-        gid.endswith(".legend")
-        and values.get("frameon") is True
+    unpainted = (
+        values.get("frameon") is True
         and values.get("facecolor") == "none"
         and (values.get("edgecolor") == "none" or values.get("frame_linewidth") == 0)
-    ):
+    )
+    if not (gid.endswith(".legend") and (unpainted or values.get("frameon") is False)):
         return values
     off = {"frameon": False}
     for prop, value in origintext.LEGEND_FRAME_DEFAULTS.items():
@@ -979,6 +985,13 @@ def panel_font_preview(facts, edits):
             if nearest != value:
                 out.append(make_patch(patch["gid"], "fontsize", nearest))
     return out
+
+
+def _legend_margin(box, values, gid):
+    """The painted margin of a row box in em, in the frame state of ``values``."""
+    if not box.framed_em:
+        return box.margin_em
+    return box.framed_em if values.get((gid, "frameon")) else 0.0
 
 
 def _field(gid, prop, fields, scaffold):
@@ -3407,15 +3420,32 @@ def _record_changes(
                 page = legend_box.page_width, legend_box.page_height
                 was, now = (
                     [
-                        legend_box.margin_em
+                        _legend_margin(legend_box, values, gid)
                         * values.get((gid, "fontsize"), 0)
                         / (side * legend_box.unit_pt)
                         for side in page
                     ]
                     for values in (canonical, requested)
                 )
-                value = [value[0] - now[0], value[1] - now[1]]
-                ox, nx = ox - was[0], nx - now[0]
+                # The position asked for is in the frame state it was read in; the
+                # drawing then moves the rows, at the new size, if the box is switched.
+                size = requested.get((gid, "fontsize"), 0)
+                read = _legend_margin(legend_box, canonical, gid) * size
+                value = [v - read / (side * legend_box.unit_pt) for v, side in zip(value, page)]
+                # A legend attached to a right edge stands that margin left of its
+                # saved box; a free one stands it right of the box.
+                attached = next(
+                    (
+                        f.get("value")
+                        for el in original_manifest["elements"]
+                        if el["gid"] == gid
+                        for f in el.get("editable", ())
+                        if f["prop"] == "loc"
+                    ),
+                    None,
+                )
+                inset = -was[0] if str(attached).endswith("right") else was[0]
+                ox, nx = ox - inset, nx - now[0]
                 target_corner = 8 if legend_box.bottom_left_drag else 0
                 if corner != target_corner:
                     legend_corners[style_span] = target_corner
@@ -3718,7 +3748,9 @@ def _record_changes(
                 fx, fy = struct.unpack_from("<2d", sparse(record, 0, 35), 19)
                 # A row box draws its margin, which follows the font size, inside the
                 # stored corner: move that corner so the paint stays where it was.
-                grown = legend_box.margin_em * (
+                # The drawing holds that corner as it was read, so it is the frame
+                # state of the source that decides, not the requested one.
+                grown = _legend_margin(legend_box, canonical, "axes_0.legend") * (
                     requested.get(("axes_0.legend", "fontsize"), 0)
                     - canonical.get(("axes_0.legend", "fontsize"), 0)
                 )

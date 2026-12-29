@@ -11,7 +11,16 @@ from tavotto.engine import chartfields, originreplay
 
 CASES = Path(__file__).parent / "fixtures" / "origin_legend_layout_cases.json"
 # Identity of the legend and its text; metrics travel as typographic_legends.
-NEVER_ADDED = {"id", "axes", "node", "entries", "label_metrics", "follow_visibility"}
+# framed_outset is not added to an older panel: its box keeps the former behaviour.
+NEVER_ADDED = {
+    "id",
+    "axes",
+    "node",
+    "entries",
+    "label_metrics",
+    "follow_visibility",
+    "framed_outset",
+}
 
 
 def test_the_reader_returns_the_layouts_the_web_is_checked_against():

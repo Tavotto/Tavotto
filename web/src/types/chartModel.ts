@@ -719,6 +719,7 @@ export interface ChartLegendBinding {
   // handle_height / row_padding 时另让框角落在锚点上。
   /** Distance the frame extends beyond the anchored content box, in font units. */
   frame_outset?: number
+  framed_outset?: number
   /** 矩形示意高占示意框比例；row_offset 为 [名称右移, 各行下移]；sample_box 为 [水平平移, 水平拉伸, 矩形
    *  高]，给出时矩形不用 sample_ink。 */
   sample_ink?: number
@@ -3407,6 +3408,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         if (!Array.isArray(box) || box.length !== 3 || !isFiniteNumber(box[0]) || Math.abs(box[0]) > 1
           || !box.slice(1).every(v => isFiniteNumber(v) && v > 0 && v <= 3)) return invalid()
       }
+      if ('framed_outset' in item && (!isFiniteNumber(item.framed_outset) || item.framed_outset < 0 || item.framed_outset > 10)) return invalid()
       if ('frame_outset' in item && (!isFiniteNumber(item.frame_outset) || item.frame_outset < 0 || item.frame_outset > 10)) return invalid()
       if ('column_layout' in item && !oneOf(contract.LEGEND_COLUMN_LAYOUT_VALUES, item.column_layout)) return invalid()
       if ('label_metrics' in item && !oneOf(contract.LEGEND_LABEL_METRICS_VALUES, item.label_metrics)) return invalid()
