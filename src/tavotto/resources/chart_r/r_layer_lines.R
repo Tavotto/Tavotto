@@ -1,7 +1,7 @@
 # Change this series and only its own contribution to a shared legend key.
 # Keep the grouping, trained scales, and data of all the other layers intact.
-tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill) {
-  force(groups); force(key); force(property); force(value); force(solid_fill)
+tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill, rows = NULL) {
+  force(groups); force(key); force(property); force(value); force(solid_fill); force(rows)
   apply_style <- function(data, hit) {
     if (property %in% c("colour", "fill")) {
       old <- data[[property]][hit]
@@ -32,6 +32,7 @@ tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill)
   }
   paint <- function(data, original, built) {
     hit <- original$group %in% groups
+    if (!is.null(rows)) hit <- hit & seq_len(nrow(original)) %in% rows
     stopifnot(any(hit))
     apply_style(data, hit)
   }

@@ -2,8 +2,10 @@
 
 import json
 
+import pytest
+
 from tavotto import chartdoc
-from tests.test_chartdoc_r import _renderer as _renderer, pytestmark as pytestmark
+from tests.test_chartdoc_r import _ok, _renderer as _renderer, pytestmark as pytestmark
 from tests.test_chartdoc_r_multilayer import _round_trip
 
 
@@ -68,3 +70,278 @@ stopifnot(all(traces$linewidth[1:3] == 0.7), all(traces$linetype[1:3] == "13"))
     assert {r["geometry"] for r in records} == {"paths"}
     assert _value(tmp_path / "c.json", 0, "linestyle") == ":"
     assert _value(tmp_path / "c.json", 1, "linewidth") == 2.5
+
+
+def test_line_and_point_share_a_key_but_keep_independent_edits(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:9, y=c(4,-2,1,5,-6,4,-2,7,9), site=rep(c("Near","Far","East"),each=3))
+p <- ggplot(d, aes(x, y, colour=site, linetype=site)) +
+     geom_line(linewidth=1, alpha=.4) + geom_point(aes(shape=site), size=2.8, alpha=.6)
+""",
+    )
+    opened, records = _round_trip(
+        source,
+        [_edit(0, "linewidth", 3), _edit(1, "color", "#256466"), _edit(3, "marker", "D")],
+        """
+layers <- ggplot_build(printed[[1]])$data
+stopifnot(all(layers[[2]]$shape[layers[[2]]$group==1] == 18))
+stopifnot(all(layers[[1]]$colour[layers[[1]]$group==2] == "#256466"))
+stopifnot(!any(layers[[2]]$colour == "#256466"))
+""",
+    )
+    model = opened["chart"]["model"]
+    entries = opened["chart"]["binding"]["legend"][0]["entries"]
+    assert [(e["series"], e["overlay"]) for e in entries] == [
+        ("g1", ["l2_g1"]),
+        ("g2", ["l2_g2"]),
+        ("g3", ["l2_g3"]),
+    ]
+    assert [s["kind"] for s in model["series"]] == ["line"] * 3 + ["scatter"] * 3
+    assert [r["layer"] for r in records] == [1, 1, 2]
+    assert _value(tmp_path / "c.json", 3, "marker") == "D"
+
+
+def test_grouped_lines_sort_keep_gaps_and_restore_log_and_reverse_values(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(6,4,1,3,2,5), y=c(-6,4,3,NA,-2,5))
+p <- ggplot(d, aes(x,y)) + geom_line(lineend="round", linejoin="bevel") +
+     scale_x_log10() + scale_y_reverse()
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_edit(0, "color", "#12569A"), _edit(0, "linestyle", "--")],
+        """
+line <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(isTRUE(all.equal(line$x, log10(1:6))), is.na(line$y[3]))
+""",
+    )
+    model = opened["chart"]["model"]
+    axis, line = model["axes"][0], model["series"][0]
+    assert line["missing_rows"] == "break"
+    assert line["line_cap"] == "round" and line["line_join"] == "bevel"
+    assert axis["xscale"] == "log" and axis["invert_y"]
+    assert [v["value"] for v in axis["fixed_ticks"]["x"]["major"]] == pytest.approx([1, 3, 5])
+    assert model["dataset"]["columns"]["x_g1"] == pytest.approx([1, 2, 3, 4, 5, 6])
+    assert model["dataset"]["columns"]["value_g1"] == [3, -2, "", 4, 5, -6]
+
+
+@pytest.mark.parametrize(
+    "direction,x,y",
+    [
+        ("hv", [1, 2, 2, 3, 3], [4, 4, 2, 2, 5]),
+        ("vh", [1, 1, 2, 2, 3], [4, 2, 2, 5, 5]),
+        ("mid", [1, 1.5, 1.5, 2.5, 2.5, 3], [4, 4, 2, 2, 5, 5]),
+    ],
+)
+def test_categorical_step_is_drawn_after_the_points(tmp_path, direction, x, y):
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(x=c("Apr","Feb","Mar"), y=c(5,4,2))
+d$x <- factor(d$x, levels=c("Feb","Mar","Apr"))
+p <- ggplot(d, aes(x,y,group=1)) + geom_point(size=4) +
+     geom_step(direction="{direction}", colour="#285773")
+""",
+    )
+    opened, records = _round_trip(
+        source,
+        [_edit(1, "linewidth", 1.7)],
+        """
+step <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(nrow(step)==3, identical(sort(step$y), c(2,4,5)))
+""",
+    )
+    data = opened["chart"]["model"]["dataset"]["columns"]
+    assert data["x_l2_g1"] == x and data["value_l2_g1"] == y
+    assert records[0]["geometry"] == "steps"
+    assert _value(tmp_path / "c.json", 1, "linewidth") == 1.7
+
+
+def test_date_column_and_distinct_stroke_and_fill_survive_marker_change(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(day=as.Date("2024-01-02")+c(1,9,12,54,67,85,101,140,159),
+                y=c(4,-2,1,5,-6,4,-2,7,9))
+p <- ggplot(d,aes(day,y)) + geom_line() +
+     geom_point(shape=21, fill="#DADADA", colour="#334455", size=3) +
+     scale_x_date(date_breaks="1 month", date_labels="%b %d")
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [
+            _edit(1, "marker", "^"),
+            _edit(1, "markerfacecolor", "#216741"),
+            _edit(1, "markersize", 9),
+        ],
+        """
+points <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(all(points$shape==24), all(points$fill=="#216741"), all(points$colour=="#334455"))
+""",
+    )
+    model = opened["chart"]["model"]
+    assert model["dataset"]["columns"]["x_g1"][0] == 19725
+    assert model["axes"][0]["fixed_ticks"]["x"]["major"][0]["label"]
+    assert _value(tmp_path / "c.json", 1, "marker") == "^"
+
+
+@pytest.mark.parametrize(
+    "scale,ticks",
+    [
+        ('breaks=c("East","North")', [(1, "North"), (3, "East")]),
+        (
+            'breaks=c("East","North"),labels=c("Harbour","North gate")',
+            [(1, "North gate"), (3, "Harbour")],
+        ),
+        (
+            'drop=FALSE,breaks=c("West","East","North")',
+            [(1, "North"), (3, "East"), (4, "West")],
+        ),
+    ],
+    ids=("sparse", "renamed", "empty-level"),
+)
+def test_sparse_ticks_keep_data_at_the_original_category_centres(tmp_path, scale, ticks):
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(site=factor(c("North","East","South","East"),
+                levels=c("North","South","East","West")), y=c(2,1,3,5))
+p <- ggplot(d,aes(site,y)) + geom_point() + scale_x_discrete({scale})
+""",
+    )
+    opened, _ = _round_trip(source, [_edit(0, "color", "#280561")])
+    model = opened["chart"]["model"]
+    assert model["dataset"]["columns"]["x_g1"] == [1, 3, 2, 3]
+    actual = model["axes"][0]["named_ticks"]["x"]
+    assert [(tick["value"], tick["label"]) for tick in actual] == ticks
+
+
+def test_point_mapping_keeps_overlaps_and_links_common_symbol_and_opacity(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(time=c(1,1,1,2,3,4), signal=c(3,3,3,2,7,8), weight=c(3,2,1,3,2,1),
+                ink=rep(c("#568721","#275AA1"), 3))
+p <- ggplot(d,aes(time,signal,group=1)) +
+     geom_point(aes(colour=I(ink),size=I(weight)), alpha=0.6)
+""",
+    )
+    opened, records = _round_trip(
+        source,
+        [_edit(1, "marker", "s"), _edit(2, "color", "#802416"), _edit(5, "markersize", 8.5)],
+        """
+points <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(points$shape == 22))
+stopifnot(identical(which(points$colour == "#802416"), 3L))
+stopifnot(all(points$size[1:5] == c(3,2,1,3,2)))
+stopifnot(all(points$x == c(1,1,1,2,3,4)), all(points$y == c(3,3,3,2,7,8)))
+""",
+    )
+    series = opened["chart"]["model"]["series"]
+    assert len(series) == 6
+    shared = {"marker": "g1", "alpha": "g1"}
+    assert all(s["style_sources"] == shared for s in series[1:])
+    assert records[0]["affected"] == [f"axes_0.lines_{i}" for i in range(6)]
+    assert records[1]["locators"][0]["rows"] == [3]
+    assert all(_value(tmp_path / "c.json", n, "marker") == "s" for n in range(6))
+    assert _value(tmp_path / "c.json", 5, "markersize") == 8.5
+    reopened = json.loads((tmp_path / "c.json").read_bytes())["chart"]["model"]
+    assert [s["id"] for s in reopened["series"]] == [s["id"] for s in series]
+    assert all(s["style_sources"] == shared for s in reopened["series"][1:])
+    assert reopened["dataset"] == opened["chart"]["model"]["dataset"]
+
+
+def test_later_point_run_can_change_the_shared_size_and_only_its_own_shape(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:9, y=c(-1,2,5,3,7,1,3,8,0), symbol=c(0,1,2,2,2,3,4,5,6))
+p <- ggplot(d,aes(x,y)) + geom_point(aes(shape=I(symbol)), size=2, colour="#15678A")
+""",
+    )
+    opened, records = _round_trip(
+        source,
+        [_edit(2, "markersize", 9), _edit(2, "marker", "v")],
+        """
+points <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(points$shape == c(0,1,6,6,6,3,4,5,6)))
+stopifnot(all(abs((points$size * ggplot2::.pt + points$stroke * ggplot2::.stroke / 2) * .75 - 9) < 1e-8))
+""",
+    )
+    series = opened["chart"]["model"]["series"]
+    assert len(series) == 7
+    assert all(s["style_sources"]["markersize"] == "g1" for s in series[1:])
+    assert records[0]["affected"] == [f"axes_0.lines_{i}" for i in range(7)]
+    assert records[1]["affected"] == ["axes_0.lines_2"]
+    assert records[1]["locators"][0]["rows"] == [3, 4, 5]
+    assert all(_value(tmp_path / "c.json", n, "markersize") == 9 for n in range(7))
+
+
+def test_point_style_limit_counts_runs_across_layers_and_leaves_no_artifact(tmp_path):
+    folder = tmp_path / "source"
+    folder.mkdir()
+    source = _plot(
+        folder,
+        """
+d <- data.frame(x=1:129, y=rep(3:5,43), ink=rep(c("red","blue"),length.out=129))
+p <- ggplot(d,aes(x,y,colour=I(ink))) + geom_point() + geom_point(size=3)
+""",
+    )
+    original = source.read_bytes()
+    result = chartdoc.open_source(source, folder / "chart.json")
+    assert not result["ok"] and result["code"] == "r_point_style_limit"
+    assert result["params"] == {"limit": 256}
+    assert source.read_bytes() == original and list(folder.iterdir()) == [source]
+
+
+@pytest.mark.parametrize(
+    "geom,code",
+    [
+        ("geom_point(aes(colour=g, size=I(x)))", "r_point_legend_style"),
+        ('geom_point(shape="A")', "r_shape_unrecognised"),
+        ('geom_point(position="jitter")', "r_geometry_unrecognised"),
+        ("geom_path(arrow=grid::arrow())", "r_line_style"),
+        ("geom_line(aes(colour=I(ink)), group=1)", "r_line_style"),
+        ("geom_point(aes(colour=x))", "r_multiple_legends"),
+    ],
+)
+def test_unrepresentable_traces_leave_only_the_original_script(tmp_path, geom, code):
+    folder = tmp_path / "source"
+    folder.mkdir()
+    source = _plot(
+        folder,
+        f"""
+d <- data.frame(x=1:4, y=c(1,5,-2,7), g=c("A","B","B","A"), ink=rep(c("red","blue"),2))
+p <- ggplot(d,aes(x,y)) + {geom}
+""",
+    )
+    original = source.read_bytes()
+    result = chartdoc.open_source(source, folder / "chart.json")
+    assert not result["ok"] and result["code"] == code
+    assert source.read_bytes() == original
+    assert list(folder.iterdir()) == [source]
+
+
+def test_blocked_line_edits_leave_colour_writable_and_never_write_a_partial_copy(tmp_path):
+    source = _plot(tmp_path, "p <- ggplot(data.frame(x=1:4, y=4:1), aes(x,y)) + geom_line()")
+    original = source.read_bytes()
+    chart, changed = tmp_path / "chart.json", tmp_path / "changed.json"
+    _ok(chartdoc.open_source(source, chart))
+    result = _ok(
+        chartdoc.edit(chart, [_edit(0, "color", "#123456"), _edit(0, "visible", False)], changed)
+    )
+    assert [(r["writable"], r["reason"]) for r in result["records"]] == [
+        (True, ""),
+        (False, "r_trace_style_unsupported"),
+    ]
+    status = chartdoc.copy_status(result["copy"]["seq"], wait=120)
+    assert (status["state"], status["code"]) == ("refused", "r_trace_style_unsupported")
+    out = tmp_path / "other.R"
+    assert not chartdoc.write_copy(changed, out)["ok"]
+    assert source.read_bytes() == original and not out.exists()

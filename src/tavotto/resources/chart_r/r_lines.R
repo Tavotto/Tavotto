@@ -1,3 +1,9 @@
+point_shapes <- function(shapes) {
+  symbols <- tryCatch(ggplot2:::translate_shape_string(shapes), error = function(e) NULL)
+  need(is.numeric(symbols) && all(symbols %in% c(0:6, 15:25)), "r_shape_unrecognised")
+  symbols
+}
+
 # Read the coordinates that the geom actually draws. GeomLine sorts in
 # setup_data, GeomPath preserves source order and GeomStep expands at draw time.
 read_trace <- function(data, painted, scale, layer) {
@@ -7,8 +13,7 @@ read_trace <- function(data, painted, scale, layer) {
   painted$.source_row <- seq_len(nrow(painted))
   rows <- suppressWarnings(layer$geom$handle_na(painted, params))
   if (point) {
-    rows$shape <- ggplot2:::translate_shape_string(rows$shape)
-    need(is.numeric(rows$shape) && all(rows$shape %in% c(0:6, 15:25)), "r_shape_unrecognised")
+    rows$shape <- point_shapes(rows$shape)
   } else {
     if (inherits(layer$geom, "GeomStep")) {
       flipped <- isTRUE(params$flipped_aes)
@@ -28,7 +33,7 @@ read_trace <- function(data, painted, scale, layer) {
 
 # Match the trained, merged guide against the *unmodified* aesthetics. Otherwise
 # two groups painted the same colour in a copy could trade their series ids.
-trace_guide <- function(layer, item, scale, guides) {
+trace_guide <- function(layer, item, scale, guides, reserve) {
   data <- layer$original
   mapped <- intersect(setdiff(names(item$computed_mapping), names(item$aes_params)),
                       c("colour", "linetype", "linewidth", "shape", "size", "fill", "alpha"))
@@ -65,6 +70,7 @@ trace_guide <- function(layer, item, scale, guides) {
   drawn <- groups[layer$data$.source_row]
   need(!anyNA(drawn), "r_legend_subset")
   ids <- sort(unique(drawn))
+  if (layer$point) reserve(length(ids))
   layer$data$.level <- match(drawn, ids)
   guide$groups <- lapply(ids, function(id) {
     rows <- which(groups == id)
@@ -81,6 +87,48 @@ trace_guide <- function(layer, item, scale, guides) {
   guide$cap <- layer$cap
   guide$join <- layer$join
   layer$guide <- guide
+  if (layer$point) layer <- point_blocks(layer, reserve)
+  layer
+}
+
+# A common symbol or colour can follow another series in the chart model.
+# Keep runs in source order so a later point can cover an earlier one. Use
+# the unedited rows to recover the same runs even after a colour is changed.
+point_blocks <- function(layer, reserve) {
+  data <- layer$original
+  level <- layer$data$.level
+  groups <- layer$guide$groups
+  blocks <- list()
+  for (i in seq_along(groups)) {
+    group <- groups[[i]]
+    ix <- which(level == i)
+    source <- layer$data$.source_row[ix]
+    styles <- data[source, c("colour", "fill", "size", "shape", "stroke", "alpha"), drop = FALSE]
+    changed <- lapply(styles, function(col) diff(match(col, unique(col))) != 0L)
+    start <- Reduce(`|`, changed)
+    if (!any(start)) {
+      blocks[[length(blocks)+1L]] <- group
+      layer$data$.level[ix] <- length(blocks)
+      next
+    }
+    need(is.null(group$key), "r_point_legend_style")
+    reserve(sum(start))
+    same <- !vapply(changed, any, TRUE)
+    symbols <- point_shapes(styles$shape)
+    simple <- all(symbols < 19L) || all(symbols %in% 19:20)
+    links <- c(if (same["shape"]) "marker",
+               if (all(same[c("size", "stroke")])) "markersize",
+               if (same["colour"] && (simple || all(same[c("fill", "stroke", "shape")]))) "color",
+               if (same["alpha"] && (!anyNA(styles$alpha) || all(same[c("colour","fill")]))) "alpha")
+    head <- length(blocks) + 1L
+    for (run in split(ix, cumsum(c(TRUE, start)))) {
+      rows <- layer$data$.source_row[run]
+      blocks[[length(blocks)+1L]] <- list(groups = as.list(sort(unique(data$group[rows]))),
+          key = NULL, rows = as.list(rows), head = head, links = as.list(links))
+      layer$data$.level[run] <- length(blocks)
+    }
+  }
+  layer$guide$groups <- blocks
   layer
 }
 
@@ -111,12 +159,20 @@ trace_marks <- function(layer) {
 
 line_readers <- function() {
   kinds <- c("category", "linear", "date", "log", "reverse")
+  # A run is a selectable artist. Account for the whole plot before allocating
+  # per-run row lists, including runs in later point layers.
+  limit <- 256L
+  count <- 0L
+  reserve <- function(n) {
+    count <<- count + n
+    need(count <= limit, "r_point_style_limit", limit = limit)
+  }
   reader <- function(name, geom) list(
     name = name, geoms = geom, x = kinds, y = kinds, flip = geom == "GeomPoint",
     check = function(item) need(!inherits(item$position, c("PositionJitter", "PositionJitterdodge")),
                                 "r_geometry_unrecognised"),
     check_data = function(data) need(nrow(data) > 0L, "r_missing_values"),
-    read = read_trace, guide = trace_guide, fields = trace_marks,
+    read = read_trace, guide = function(...) trace_guide(..., reserve = reserve), fields = trace_marks,
     scale = function(g) list(groups = g$groups, cap = g$cap, join = g$join),
     locate = function(layer, axes) {
       for (d in c("x", "y")) layer$data[[d]] <- axis_values(layer$data[[d]], axes[[d]]$kind)

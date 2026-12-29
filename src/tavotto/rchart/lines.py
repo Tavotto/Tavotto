@@ -72,7 +72,8 @@ def measure(layer, panel):
         for series, rows in zip(layer.series, layer.data):
             for run in _runs(rows):
                 points = tuple(v for row in run for v in _location(layer, panel, row))
-                expected.append(svg.Primitive("line", points, (run[0]["colour"],), series.gid))
+                color = run[0]["colour"] if run[0]["alpha"] else "NONE"
+                expected.append(svg.Primitive("line", points, (color,), series.gid))
     _need(expected, "r_missing_values")
     return expected
 
@@ -134,7 +135,7 @@ def data_records(layer):
 
 def build(layer, sections, marks, names, put):
     point = layer.kind == "points"
-    for series, rows in zip(layer.series, layer.data):
+    for series, rows, group in zip(layer.series, layer.data, layer.scale["groups"]):
         key = series.id
         x, y = f"x_{key}", f"value_{key}"
         styles = [markers.style(row) if point else _line(row) for row in rows]
@@ -154,6 +155,12 @@ def build(layer, sections, marks, names, put):
         )
         if point:
             item["marker_geometry"] = markers.profiles(rows[0])
+            if group.get("links"):
+                source = layer.series[group["head"] - 1].id
+                if source != key:
+                    item["style_sources"] = {k: source for k in group["links"]}
+                    for prop in group["links"]:
+                        del item["style"][prop]
         else:
             item.update(stroke(rows[0]["linetype"], layer.scale["cap"], layer.scale["join"]))
             if any(row["x"] is None or row["y"] is None for row in rows):
@@ -202,9 +209,17 @@ def plan(layer, level, record, at, given):
     ):
         record["reason"] = "r_width_unrecognised"
         return
-    target = layer.scale["groups"][level - 1]
+    groups = layer.scale["groups"]
+    target = groups[level - 1]
+    location = dict(groups=target["groups"], key=target["key"])
+    if prop in target.get("links", ()):
+        members = [(s, g) for s, g in zip(layer.series, groups) if g.get("head") == target["head"]]
+        record["affected"] = [s.gid for s, _ in members]
+        location["groups"] = sorted({v for _, g in members for v in g["groups"]})
+    elif "rows" in target:
+        location["rows"] = target["rows"]
     record["locators"] = [
-        dict(target, property=column, value=value, solid_fill=point and row["shape"] in (19, 20))
+        dict(location, property=column, value=value, solid_fill=point and row["shape"] in (19, 20))
     ]
     record["writable"] = True
 
@@ -216,9 +231,12 @@ def helper():
 def calls(name, record, at):
     target = record["locators"][0]
     groups = ", ".join(str(int(group)) for group in target["groups"])
+    rows = ""
+    if "rows" in target:
+        rows = ", rows = c(" + ", ".join(str(int(i)) for i in target["rows"]) + ")"
     return [
         f"{name} <- tavotto_trace({name}, layer = {record['layer']}L, "
         f"groups = c({groups}), key = {_literal(target['key'])}, "
         f"property = {_literal(target['property'])}, value = {_literal(target['value'])}, "
-        f"solid_fill = {'TRUE' if target['solid_fill'] else 'FALSE'})"
+        f"solid_fill = {'TRUE' if target['solid_fill'] else 'FALSE'}{rows})"
     ]
