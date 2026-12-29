@@ -1113,15 +1113,19 @@ def test_a_long_legend_above_the_plot_goes_in_two_rows(spawn, own):
     grid._legends_above(p)
     values = {(q["gid"], q["prop"]): q["value"] for q in p.patches}
     assert values["axes_0.legend", "ncol"] == (2 if own else 3)
-    assert values.get(("axes_0.legend", "handlelength")) == (
-        2.0 if own else grid.LEGEND_TIGHT["handlelength"]
-    )
+    allowed = [t["handlelength"] for t in (grid.LEGEND_TIGHT, grid.LEGEND_TIGHTER)]
+    assert values["axes_0.legend", "handlelength"] in ([2.0] if own else allowed)
     by_gid = {e["gid"]: e["bbox"] for e in p.manifest["elements"]}
     legend, title, plot = (by_gid[g] for g in ("axes_0.legend", "axes_0.title", "axes_0"))
     assert legend[1] + legend[3] <= title[1] + 0.005
     assert title[1] + title[3] <= plot[1] + 0.005
     (fact,) = grid.measure(p.manifest)
-    assert fact.entry["label_blocked"] is True and "label_inline" not in fact.entry
+    # 图例左边让得开序号就同一行，让不开就另占一行；两个字段只给一个
+    inline = fact.entry.get("label_inline", False)
+    assert inline is not fact.entry.get("label_blocked", False)
+    room = grid.layoutframe.label_size(8.0)[0] + grid.LABEL_CLEAR_MM
+    art = grid._artwork(p.manifest, {"axes_0"}, grid._rect({"bbox": plot}, p.size_mm), p.size_mm)
+    assert inline is (legend[0] * p.size_mm[0] >= art[0] + room)
     again = list(p.patches)
     grid._legends_above(p)
     assert p.patches == again  # 重问之后再排一次，结果不变
@@ -1319,3 +1323,129 @@ def test_the_plan_route_gates_only_grid_fallbacks(worker, monkeypatch, tmp_path,
         assert got["ok"] is False and got["code"] == "not_converged" and got["why"] == "unreadable"
     else:
         assert got["ok"] is True
+
+
+# ---------------------------------------------------------------------------
+# 整组共用一根色条的组图：拆开报，可折行
+# ---------------------------------------------------------------------------
+EIGHT = """    fig, axs = plt.subplots(1, 8, figsize=(19.2, 2.4), layout="constrained", sharey=True)
+    for k, ax in enumerate(axs):
+        im = ax.imshow(np.arange(100).reshape(10, 10) % (k + 3))
+        ax.set_title(f"Dose {k + 1}"); ax.set_xlabel("Position")
+    fig.colorbar(im, ax=axs, label="Intensity")"""
+
+
+def _folded(payload, side=25.0):
+    """最小摆法：2 x 4，色条在右侧。"""
+    (panel,) = [p for p in payload["panels"] if len(p["plots"]) > 1]
+    others = [p for p in payload["panels"] if p is not panel]
+    left, top, right, bottom = panel["plots"][0]["margins"]
+    (bar,) = panel["shared_bars"]
+    cw, ch = left + side + right, top + side + bottom
+    fw, fh = cw * 4 + bar["gap_mm"] + bar["size_mm"] + bar["text_mm"], ch * 2 + 4.0
+    ref = panel["ref"]
+    ops = [
+        {"op": "panel.place", "ref": ref, "x": 1.5, "y": 1.5, "w": fw, "h": fh},
+        {"op": "figure.size", "ref": ref, "w": fw, "h": fh},
+        {"op": "label.place", "ref": ref, "x": 1.5, "y": 1.5},
+    ]
+    for k, plot in enumerate(panel["plots"]):
+        x, y = (k % 4) * cw + left, (k // 4) * ch + top + 4.0
+        ops.append({"op": "axes.position", "ref": ref, "element_ref": plot["ref"],
+                    "x": x / fw, "y": y / fh, "w": side / fw, "h": side / fh})  # fmt: skip
+    ops.append({"op": "axes.position", "ref": ref, "element_ref": bar["ref"],
+                "x": (cw * 4 + bar["gap_mm"]) / fw, "y": (top + 4.0) / fh,
+                "w": bar["size_mm"] / fw, "h": (ch + side) / fh})  # fmt: skip
+    rest = dict(payload, panels=others)
+    more = _side_by_side(rest)["candidates"][0]
+    below = [dict(op, y=op["y"] + fh + 3.0) if "element_ref" not in op and "y" in op else op
+             for op in more["ops"]]  # fmt: skip
+    candidate = dict(
+        more, ops=ops + below, order=[p["ref"] for p in payload["panels"]],
+        page={"w": max(fw + 3.0, more["page"]["w"]), "h": fh + more["page"]["h"] + 6.0},
+    )  # fmt: skip
+    return {"candidates": [candidate], "ignored_options": [], "reason": None}
+
+
+@pytest.mark.parametrize("placed", [True, False])
+def test_a_group_with_one_shared_colorbar_folds(spawn, monkeypatch, placed):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    renders = {"a": spawn(_script(EIGHT), "eight"), "b": spawn(SCRIPT, "line")}
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [0, i * 90.0, *r([])["manifest"]["size_mm"]], r)
+        for i, (k, r) in enumerate(renders.items())
+    ]
+
+    def solver(payload):
+        got = _folded(payload)
+        if not placed:  # 不认识 shared_bars 的组件：色条没落位，整版作废
+            ops = got["candidates"][0]["ops"]
+            got["candidates"][0]["ops"] = [o for o in ops if o.get("element_ref") != "b1"]
+        return got
+
+    job = grid.open_job("p")
+    try:
+        grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 240.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=solver,
+        )  # fmt: skip
+        eight = job.prepared[0].plots
+        assert len(eight) == 8 and not any(f.entry["block"] for f in eight)
+        assert job.payload["panels"][0]["shared_bars"][0]["at"] == "right"
+        assert all("attached" not in q for q in job.payload["panels"][0]["plots"])
+        if not placed:
+            with pytest.raises(quicklayout.QuickLayoutError, match="shared bar"):
+                grid.preview(job, "g1", renders, label_pt=8, solver=solver)
+            return
+        result = grid.preview(job, "g1", renders, label_pt=8, solver=solver)["result"]
+    finally:
+        grid.close_job(job.id, "p")
+    manifest = renders["a"](result["panels"][0]["patches"])["manifest"]
+    w, h = manifest["size_mm"]
+    boxes = [grid._rect(e, [w, h]) for e in manifest["elements"] if e.get("role") == "axes"]
+    plots = [r for r in boxes if r[2] - r[0] > 10]
+    assert len(plots) == 8 and len({round(r[1]) for r in plots}) == 2
+    assert all(abs((r[2] - r[0]) - 25.0) < 0.5 for r in plots)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        """    fig, axs = plt.subplots(1, 3, figsize=(8, 2.4), layout="constrained")
+    for ax in axs:
+        im = ax.imshow(np.eye(4))
+    fig.colorbar(im, ax=axs[:2])""",  # 只管两格
+        """    fig, axs = plt.subplots(1, 2, figsize=(6, 2.4), layout="constrained")
+    for ax in axs:
+        im = ax.imshow(np.eye(4))
+    fig.colorbar(im, ax=axs, location="left")""",  # 色条在左
+    ],
+)
+def test_other_shared_colorbar_layouts_stay_whole(spawn, body):
+    facts = grid.measure(spawn(_script(body))([])["manifest"])
+    assert [f.entry["block"] for f in facts] == [True]
+
+
+# ---------------------------------------------------------------------------
+# 整数刻度减少后仍是整数
+# ---------------------------------------------------------------------------
+@pytest.mark.parametrize(
+    "now, expected", [([0.0, 2.5, 5.0, 7.5, 10.0], [0.0, 4.0, 8.0]), ([0.0, 5.0, 10.0], None)]
+)
+def test_integer_ticks_stay_integers(now, expected):
+    def manifest(values):
+        def field(prop, value):
+            return {"prop": prop, "value": value}
+
+        return {
+            "size_mm": [60, 40],
+            "elements": [
+                {"gid": "axes_0", "role": "axes", "editable": [field("ylim", [11.5, -0.5])]},
+                {"gid": "axes_0.yticks", "editable": [field("major_values", values)]},
+            ],
+        }
+
+    p = quicklayout.Panel("a", "a.pdf", [], [0, 0, 60, 40], lambda _p: {"manifest": manifest([])})
+    p.manifest, p.size_mm = manifest(now), [60.0, 40.0]
+    grid._integer_ticks(p, manifest([0.0, 2.0, 4.0, 6.0, 8.0, 10.0]))
+    assert next((q["value"] for q in p.patches if q["prop"] == "major_values"), None) == expected

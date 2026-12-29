@@ -44,6 +44,9 @@ SAME_LAYOUT = 0.03  # 图的位置大小都差不到这个比例 = 同一个版�
 LABEL_CLEAR_MM, TEXT_APART_MM = 0.5, 2.0
 ABOVE_SLACK_MM = 0.5  # 上方图例比绘图区宽出这么多以内不算宽
 # 上方图例要排进两行时收紧到的间距（字号的倍数）
+LEGEND_TIGHTER = {"handlelength": 0.8, "handletextpad": 0.3, "columnspacing": 0.5}
+TIGHTER_GAIN_MM = 4.0  # 收紧一档大致能省出的宽度
+LEGEND_TITLE_MM = 1.0  # 图例框下沿到标题框上沿（无边框图例框内留白归零），字与字约 1.5 mm
 LEGEND_TIGHT = {"handlelength": 1.0, "handletextpad": 0.4, "columnspacing": 0.8}
 TEXT_ROLES = frozenset({"ticklabel", "axis_label", "title", "text", "legend"})
 LABEL_AVOIDS = TEXT_ROLES | {"axes", "axes3d"}
@@ -244,11 +247,48 @@ def _region(manifest: dict, by_gid: dict, members: list[str], size) -> list[floa
     return _union(rects) if rects else None
 
 
+def _shared_bar(a: quicklayoutfig.Analysis, by_gid: dict):
+    """整组共用一根色条、色条在整组右侧或下方、各格同大：这种组图能拆开折行。回那根色条，否则 None。"""
+    if len(a.mains) < 2 or len(a.colorbars) != 1:
+        return None
+    if a.locked or a.obstacles or a.shared or a.insets or _broken_axes(a, by_gid):
+        return None
+    if any(e.get("role") == "axes3d" for e in by_gid.values()):
+        return None
+    if any(_projected(m, by_gid) or m.twins for m in a.mains):
+        return None
+    bar = a.colorbars[0]
+    if sorted(bar.hosts) != sorted(m.gid for m in a.mains):
+        return None
+    widths = [m.plot[2] - m.plot[0] for m in a.mains]
+    heights = [m.plot[3] - m.plot[1] for m in a.mains]
+    if max(widths) - min(widths) > 0.5 or max(heights) - min(heights) > 0.5:
+        return None
+    edge = 2 if bar.vertical else 3  # 右缘 / 下缘
+    if bar.rect[edge - 2] < max(m.plot[edge] for m in a.mains) - 0.5:
+        return None
+    # 折行后每一格要能自己读出横坐标（藏掉的刻度打不开）
+    own = [any(g.startswith(f"{m.gid}.xticklabels") for g in by_gid) for m in a.mains]
+    return bar if all(own) or not any(own) else None
+
+
+def _bar_spec(bar, mains) -> dict:
+    """组件据此在组图外沿留位：间距、条宽、刻度与标题伸出条外的量（mm）。"""
+    edge = 2 if bar.vertical else 3
+    return {
+        "at": "right" if bar.vertical else "bottom",
+        "gap_mm": round(max(0.0, bar.rect[edge - 2] - max(m.plot[edge] for m in mains)), 2),
+        "size_mm": round(bar.rect[edge] - bar.rect[edge - 2], 2),
+        "text_mm": round(max(0.0, bar.ink[edge] - bar.rect[edge]) + quicklayout.FRAME_PAD_MM, 2),
+    }
+
+
 @dataclass
 class PlotFacts:
     gid: str  # 空 = 整块（整张图）
     entry: dict  # 发给组件的字段（不含 ref）
     attached: list[tuple[str, dict]] = field(default_factory=list)  # (gid, 组件字段)
+    bars: list[tuple[str, dict]] = field(default_factory=list)  # 整组共用的色条（只记在第一个上）
 
 
 def _tiles(a: quicklayoutfig.Analysis) -> dict:
@@ -292,7 +332,7 @@ def _artwork(manifest: dict, gids: set[str], plot: list[float], size) -> list[fl
     )
 
 
-def _legends_above(p: Panel) -> None:
+def _legends_above(p: Panel, label_pt: float = 8.0) -> None:
     """轴外右 / 左侧与上方的图例一律放到绘图区上方横排，不超过两行优先：先按原间距在绘图区宽内取最多列；
     排不进两行再收紧条目间距、放宽到轴名那么宽。轴内的、下方的、用户自己挪过的不动。"""
     try:
@@ -328,6 +368,10 @@ def _legends_above(p: Panel) -> None:
         entries = quicklayout._legend_entries(p.manifest, gid)  # noqa: SLF001
         mine = {x.get("prop") for x in p.base if x.get("gid") == gid}
         tight = {k: v for k, v in LEGEND_TIGHT.items() if k in props - mine}
+        frame = quicklayoutfig._editable(el, "frameon")  # noqa: SLF001
+        if frame is False and "borderpad" in props - mine:  # 没有边框时框内留白只是白白隔开标题
+            p.patches = quicklayout._upsert(p.patches, gid, "borderpad", 0.0)  # noqa: SLF001
+            quicklayout._render(p, p.patches)  # noqa: SLF001
 
         def place(columns: int, spacing: dict, wide: bool, gid=gid, up=up, m=m, mine=mine):
             """按这一种排法重画；回 (图例框, 放得进的左右边)。"""
@@ -369,9 +413,67 @@ def _legends_above(p: Panel) -> None:
             if other > best[0]:
                 best = (other, tight, True)
         place(*best)
-        if over is not None:  # 挪过去之后轴高可能变了，离标题的距离按现在的轴高对准
-            p.legend_over.add(gid)
-            quicklayout._retune_over_title(p)  # noqa: SLF001
+        _settle_legend(p, gid, m, titled=over is not None, label_pt=label_pt)
+
+
+def _settle_legend(p: Panel, gid: str, m, *, titled: bool, label_pt: float) -> None:
+    """放好的上方图例再收一下：横向让出序号的位置（让得开时），纵向贴近标题（字与字约 1.5 mm）。"""
+    for attempt in range(3):  # 挪过去之后轴高可能变了，按现在的量再对一次
+        el = quicklayout._legend_el(p.manifest, gid)  # noqa: SLF001
+        ax = quicklayout._legend_el(p.manifest, m.gid)  # noqa: SLF001
+        now = next((q["value"] for q in p.patches if q["gid"] == gid and q["prop"] == "loc_anchor"), None)  # fmt: skip
+        got, plot = _rect(el, p.size_mm), _rect(ax, p.size_mm)
+        if now is None or got is None or plot is None:
+            return
+        art = _artwork(p.manifest, {m.gid, *m.twins}, plot, p.size_mm)
+        x, y = float(now[0]), float(now[1])
+        short = art[0] + layoutframe.label_size(label_pt)[0] + 2 * LABEL_CLEAR_MM - got[0]
+        if short > 0 and got[2] + short <= art[2] + ABOVE_SLACK_MM:
+            x += short / (plot[2] - plot[0])
+        elif short > 0 and attempt == 0:  # 差一点就让得开：条目再收紧一档试一次
+            props = {f.get("prop") for f in el.get("editable") or []}
+            mine = {q.get("prop") for q in p.base if q.get("gid") == gid}
+            tighter = {k: v for k, v in LEGEND_TIGHTER.items() if k in props - mine}
+            if got[2] + short - (art[2] + ABOVE_SLACK_MM) <= TIGHTER_GAIN_MM:
+                for prop, value in tighter.items():
+                    p.patches = quicklayout._upsert(p.patches, gid, prop, value)  # noqa: SLF001
+                quicklayout._render(p, p.patches)  # noqa: SLF001
+                continue
+        title = quicklayout._title_box(p.manifest, gid) if titled else None  # noqa: SLF001
+        if title is not None:  # y 向下为正；锚点的高度向上为正
+            y -= (title[1] * p.size_mm[1] - LEGEND_TITLE_MM - got[3]) / (plot[3] - plot[1])
+        if abs(x - now[0]) < 1e-3 and abs(y - now[1]) < 1e-3:
+            return
+        p.patches = quicklayout._upsert(p.patches, gid, "loc_anchor", [round(x, 4), round(y, 4)])  # noqa: SLF001
+        quicklayout._render(p, p.patches)  # noqa: SLF001
+
+
+def _integer_ticks(p: Panel, original: dict) -> None:
+    """原来全是整数的刻度（行号、计数），改尺寸后自动换出小数的，改回整数。"""
+
+    def shown(manifest: dict, owner: str, axis: str) -> list[float] | None:
+        by_gid = {e["gid"]: e for e in manifest.get("elements") or [] if e.get("gid")}
+        values = quicklayoutfig._editable(by_gid.get(f"{owner}.{axis}ticks") or {}, "major_values")  # noqa: SLF001
+        limits = quicklayoutfig._editable(by_gid.get(owner) or {}, f"{axis}lim")  # noqa: SLF001
+        if not isinstance(values, list) or not isinstance(limits, (list, tuple)):
+            return None
+        lo, hi = sorted(float(v) for v in limits)
+        slack = (hi - lo) * 1e-6
+        return sorted(float(v) for v in values if lo - slack <= float(v) <= hi + slack)
+
+    owners = [e["gid"] for e in (p.manifest or {}).get("elements") or [] if e.get("role") == "axes"]
+    for owner in owners:
+        for axis in "xy":
+            was, now = shown(original, owner, axis), shown(p.manifest, owner, axis)
+            if not was or not now or len(was) < 2:
+                continue
+            if any(v % 1 for v in was) or not any(v % 1 for v in now):
+                continue
+            every = math.ceil(len(was) / len(now))
+            gid = f"{owner}.{axis}ticks"
+            patches = quicklayout._upsert(p.patches, gid, "major_mode", "fixed")  # noqa: SLF001
+            p.patches = quicklayout._upsert(patches, gid, "major_values", was[::every])  # noqa: SLF001
+            quicklayout._render(p, p.patches)  # noqa: SLF001
 
 
 def _meets(a, b) -> bool:
@@ -429,7 +531,10 @@ def measure(
     together = None
     if members and a is not None and all(g in by_gid for g in members):
         together = _region(manifest, by_gid, members, size)
-    if a is None or (together is None and (whole or _split_reason(manifest, a, by_gid))):
+    bar = _shared_bar(a, by_gid) if a is not None and together is None else None
+    if a is None or (
+        together is None and bar is None and (whole or _split_reason(manifest, a, by_gid))
+    ):
         ratio = round(size[0] / size[1], 5)
         return [
             PlotFacts(
@@ -556,12 +661,20 @@ def measure(
         if above:
             entry["above"] = {"w": round(above, 2)}
         row = _title_row(elements, gids, base[0], size, label_pt)
-        if topped and row:  # 标题上面还有图例：这一行的序号放到行顶
-            row = {"label_blocked": True}
+        if topped:  # 上方有图例：序号放到行顶；图例左边让得开时与图例第一行同一行
+            found = by_gid.get(f"{m.gid}.legend")
+            legend = None if found is None else _rect(found, size)
+            art = _artwork(manifest, {m.gid, *m.twins}, plot, size)
+            room = art[0] + layoutframe.label_size(label_pt)[0] + LABEL_CLEAR_MM
+            row = (
+                {"label_inline": True} if legend and legend[0] >= room else {"label_blocked": True}
+            )
         entry |= row
         if topped:
             entry["legend_above"] = True
         out.append(PlotFacts(gid=m.gid, entry=entry, attached=spec))
+    if bar is not None:
+        out[0].bars = [(bar.gid, _bar_spec(bar, a.mains))]
     _rescue_weak(out, by_gid)
     return out
 
@@ -856,7 +969,7 @@ def list_candidates(
         if fix_spec:
             fix()
         if members or not reason:
-            _legends_above(p)
+            _legends_above(p, label_pt)
             # 图例原样比图还宽时自动布局把轴压扁，规范修正整张回退；横排之后再修一次
             if fix_spec and p.specfix_ok is False:
                 fix()
@@ -936,6 +1049,16 @@ def list_candidates(
                     }
                     for j, plot in enumerate(pre.plots)
                 ],
+                **(
+                    {
+                        "shared_bars": [
+                            {"ref": f"b{k + 1}", **spec}
+                            for k, (_gid, spec) in enumerate(pre.plots[0].bars)
+                        ]
+                    }
+                    if pre.plots[0].bars
+                    else {}
+                ),
             }
             for i, pre in enumerate(prepared)
         ],
@@ -1105,6 +1228,9 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
             table[entry["ref"]] = (plot.gid, entry)
             for (gid, _spec), a in zip(plot.attached, entry.get("attached") or [], strict=True):
                 table[a["ref"]] = (gid, None)
+        shared = sent.get("shared_bars") or []
+        for (gid, _spec), b in zip(pre.plots[0].bars, shared, strict=True):
+            table[b["ref"]] = (gid, None)
         plots[sent["ref"]] = table
     bitmaps = {
         sent["ref"] for pre, sent in zip(job.prepared, payload["panels"], strict=True) if pre.raster
@@ -1177,6 +1303,9 @@ def _apply(candidate: dict, job: Job, payload: dict, panels: dict[str, Panel]) -
             else:  # 整块：给的是整张图内容在画板里的矩形，各轴一起缩进去
                 staged[ref]["content"] = [x, y, w, h]
                 staged[ref]["pos"] = _block_positions(panels[ref].manifest, x, y, w, h)
+    for pre, sent in zip(job.prepared, payload["panels"], strict=True):
+        if any(gid not in staged[sent["ref"]]["pos"] for gid, _spec in pre.plots[0].bars):
+            raise QuickLayoutError("invalid_plan", "shared bar not placed")
     added = {}
     for ref, s in staged.items():
         p = panels[ref]
@@ -1322,7 +1451,10 @@ def _thin_ticks(p: Panel) -> None:
             low_end = not low_end
         rest = shown[1:] if low_end else shown[:-1]
         if len(shown) == 2:  # 只有两个时靠缝的那个换成两者的中点，仍能读出尺度
-            rest = sorted([*rest, round((shown[0] + shown[1]) / 2, 6)])
+            middle = (shown[0] + shown[1]) / 2
+            if not any(v % 1 for v in shown):  # 整数刻度的中点也取整数
+                middle = float(math.floor(middle))
+            rest = sorted({*rest, round(middle, 6)})
         shown = rest
         gid = f"{owner}.{axis}ticks"
         patches = quicklayout._upsert(p.patches, gid, "major_mode", "fixed")  # noqa: SLF001
@@ -1349,6 +1481,13 @@ def _short(payload: dict, panels: dict[str, Panel], job: Job) -> dict | None:
                     entry["margins"] = [
                         round(m + v, 2) for m, v in zip(entry["margins"], over, strict=True)
                     ]
+                worse = True
+        fresh = got.get(pre.plots[0].gid)
+        for bar, (_gid, now_bar) in zip(
+            sent.get("shared_bars") or [], fresh.bars if fresh else [], strict=False
+        ):
+            if now_bar["text_mm"] > bar["text_mm"] + MARGIN_TOL_MM:
+                bar["text_mm"] = now_bar["text_mm"]
                 worse = True
         for plot, entry in zip(pre.plots, sent["plots"], strict=True):
             if not plot.gid or (now := got.get(plot.gid)) is None:
@@ -1660,10 +1799,12 @@ def _draw(job, payload, candidate, renders, solver):
             if pre.plots[0].gid:
                 if pre.members and sent["ref"] in regions:
                     _fit_content(p, pre.members, regions[sent["ref"]])
-                _legends_above(p)  # 绘图区定了宽，列数按它重排
+                _legends_above(p, job.options["label_pt"])  # 绘图区定了宽，列数按它重排
             else:
+                _integer_ticks(p, pre.original)
                 _thin_ticks(p)  # 换上的刻度字可能更宽，要赶在收边之前
                 _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
+            _integer_ticks(p, pre.original)
             _thin_ticks(p)
         if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
             break  # 次数用尽时放不放得下由验收说了算（零点几毫米的漂移不算放不下）
