@@ -457,6 +457,7 @@ def solve(
             canvas="keep",
             solver=solver,
             intent=intent,
+            page_labels=texts,
             pro_api=pro_api,
             pro_caps=pro_caps,
             taken=used,
