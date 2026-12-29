@@ -36,6 +36,7 @@ LOCALES = ROOT / "web" / "src" / "i18n" / "locales"
 #: `replace_failed` / `non_finite_number` 早就会落到用户界面上，却一直没人
 #: 要求它们有英文文案。
 _SOURCE_FILES = (
+    "rchart/layers.py",
     "app.py",
     # 声明式图表的脚手架与组合（从 app 挪出）：码由 app 的图表漏斗转成 JSON
     "chartrender.py",
@@ -945,6 +946,8 @@ SCANNED = [n for n in _SOURCE_FILES if (SRC_DIR / n).is_file()]
 #: 分诊）。会话 guard 那几个的拒绝对象是攻击页面/畸形请求，正常界面路径由
 #: main.tsx 的专用启动页兜住；401 的 session_auth_required 另有 backend 文案。
 NON_UI_CODES = {
+    # R 分层草稿的内部拒绝。现有脚本入口仍给原来的单层柱图拒绝码。
+    "r_geometry_unrecognised",
     # S5 `POST /api/engine/stop`：前端总是带着当前图的 id 来停，只有手写的坏请求才会拿到它，不展示文案
     "invalid_id",
     # 画布角标问 PDF 原件字体（ADR 0139 修订 2026-11-24）`GET /api/panel-font-facts`：前端只对 PDF 原件来问，

@@ -18,9 +18,9 @@ class Refusal(ValueError):
         self.reason_code, self.params = reason_code, params
 
 
-def _need(condition, reason_code, **params):
+def _need(condition, code, **params):
     if not condition:
-        raise Refusal(reason_code, **params)
+        raise Refusal(code, **params)
 
 
 def _diff(reason_code: str, **params) -> dict:

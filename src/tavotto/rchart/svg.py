@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import re
+from dataclasses import dataclass, replace
 from xml.etree import ElementTree as ET
 
-from . import TOLERANCE_PT
+from . import TOLERANCE_PT, _diff, _need
 
 _SVG = "{http://www.w3.org/2000/svg}"
 
@@ -94,12 +95,6 @@ def background(svg: str, panel) -> str:
         if fill and fill != "NONE" and box and max(abs(a - b) for a, b in zip(box, panel)) < 0.5:
             color = fill
     return color
-
-
-def _holds(box, panel) -> bool:
-    return all(a <= b + TOLERANCE_PT for a, b in zip(box[:2], panel[:2])) and all(
-        a >= b - TOLERANCE_PT for a, b in zip(box[2:], panel[2:])
-    )
 
 
 # What may stand in R's drawing: every element, attribute and style value here is either
@@ -240,10 +235,85 @@ def _text(node) -> dict:
     )
 
 
-def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
+@dataclass(frozen=True)
+class Primitive:
+    """Points in page coordinates, plus the style the geometry needs to check."""
+
+    kind: str
+    points: tuple
+    style: tuple
+    owner: str | None = None
+
+    def matches(self, other: Primitive) -> bool:
+        return (
+            self.kind == other.kind
+            and self.style == other.style
+            and len(self.points) == len(other.points)
+            and all(abs(a - b) <= TOLERANCE_PT for a, b in zip(self.points, other.points))
+        )
+
+
+def rectangle(node, fill, stroke) -> Primitive | None:
+    if node.tag not in (_SVG + "rect", _SVG + "path") or not (box := _box(node)):
+        return None
+    if node.tag == _SVG + "path":
+        coordinates = _numbers(node.get("d", ""))
+        x0, y0, x1, y1 = box
+        corners = {(x0, y0), (x0, y1), (x1, y0), (x1, y1)}
+        if set(zip(coordinates[::2], coordinates[1::2])) != corners:
+            return None
+    edge = _edge(node, stroke)
+    return Primitive("rect", box, (_fill(node, fill), None if edge == "NONE" else edge))
+
+
+def primitives(
+    source: str, left: float, panel: dict, background, readers, gids, frame
+) -> list[Primitive]:
+    """The ordered data shapes, before clipping or occlusion. Skip the page,
+    panel background and frame, not a data rectangle that fills the panel."""
+    root = ET.fromstring(source.encode("utf-8"))
+    hidden, area = _defined(root), _corners(panel)
+    fill, stroke = _default_fill(root), _default_stroke(root)
+    paper = (background or "none").upper()
+    page = _numbers(root.get("viewBox", ""))
+    groups = {*gids, "axes_0.background"}
+    parents = {
+        n: g.get("id") for g in root.iter(_SVG + "g") if g.get("id") in groups for n in g.iter()
+    }
+    result = []
+    for node in root.iter():
+        if node in hidden:
+            continue
+        found = [shape for read in readers if (shape := read(node, fill, stroke)) is not None]
+        # Account for layout rectangles even for geometries without a rectangle reader.
+        shape = found[0] if found else rectangle(node, fill, stroke)
+        if shape is None:
+            continue
+        owner = parents.get(node)
+        if shape.kind == "rect" and owner not in gids:
+            box, (color, edge) = shape.points, shape.style
+            if box[0] >= left:
+                continue
+            if page and max(abs(x - y) for x, y in zip(box, page)) <= TOLERANCE_PT:
+                page = None
+                continue
+            if max(abs(x - y) for x, y in zip(box, area)) <= TOLERANCE_PT:
+                if paper and (owner == "axes_0.background" or (background and color == paper)):
+                    paper = None
+                    continue
+                if color == "NONE" and edge and frame:
+                    frame = False
+                    continue
+        _need(found, "r_picture_mismatch", differences=[_diff("unclaimed_marks")])
+        _need(len(found) == 1, "r_picture_mismatch", differences=[_diff("duplicate_mark")])
+        result.append(replace(shape, owner=owner) if gids else shape)
+    return result
+
+
+def landmarks(svg: str, legend_left: float, fills) -> dict:
     """Where the texts and legend keys of one drawing sit (top-left origin, pt)."""
     root = ET.fromstring(svg.encode("utf-8"))
-    texts, keys, bars, edges = [], {}, [], {}
+    texts, keys, edges = [], {}, {}
     hidden, unsaid = _defined(root), _default_fill(root)
     for node in root.iter():
         if node.tag == _SVG + "text":
@@ -260,11 +330,8 @@ def landmarks(svg: str, legend_left: float, fills, panel=None) -> dict:
                     edge = _edge(node, _default_stroke(root))
                     width = float(_style(node, "stroke-width") or 0.75)
                     edges[fill] = (edge, width) if edge not in (None, "NONE") else None
-            elif not (panel and _holds(box, panel)):  # the page and the panel are no bars
-                edge = _edge(node, _default_stroke(root))
-                bars.append((fill, x0, y0, x1, y1, edge if edge != "NONE" else None))
     texts = [m for m in texts if m["text"]]  # a blank line is written but draws nothing
-    return dict(texts=texts, keys=keys, bars=sorted(bars), key_edges=edges)
+    return dict(texts=texts, keys=keys, key_edges=edges)
 
 
 def _corners(panel: dict) -> tuple:

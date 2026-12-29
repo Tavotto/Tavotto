@@ -4,60 +4,88 @@ from __future__ import annotations
 
 import math
 import re
-from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from . import TOLERANCE_PT, _diff, _literal, _need
-from .svg import _corners, landmarks
+from . import _diff, _literal, _need
+from .svg import Primitive, rectangle
+
+if TYPE_CHECKING:
+    from .layers import Layer
 
 OBJECT = re.compile(r"axes_0\.barseries_(\d+)(?:\.bar_(\d+))?")
 # r_theme.R's stroke(): ggplot2 linewidth -> points
 _POINTS_PER_LINEWIDTH = 72.27 / 25.4 * 0.75
 
 
-@dataclass
-class Bars:
-    facts: dict
-    groups: dict[int, list[dict]]
+def objects(item: dict) -> tuple[str, str, int]:
+    return "containers", "barseries", len(item["scale"]["fills"])
 
 
-def read(facts: dict) -> Bars:
-    """The x order defines bar ids in both the model and the write-back locators."""
+def read(item: dict) -> dict[int, list[dict]]:
+    """Keep source paint order separate from the category-sorted object ids."""
     groups = {}
-    for row in facts["bars"]:
+    for row in item["data"]:
         groups.setdefault(row["level"], []).append(row)
     for group in groups.values():
         group.sort(key=lambda row: row["x"])
-    return Bars(facts, groups)
+    return groups
 
 
-def measure(layer: Bars, source: str, left: float, panel: dict) -> list:
-    facts = layer.facts
-    colors = set(facts["fills"]) | {b["fill"] for b in facts["bars"] if b.get("fill")}
-    return landmarks(source, left, colors, _corners(panel))["bars"]
+def keys(layer: Layer):
+    scale = layer.scale
+    for series, level, color in zip(layer.series, scale["levels"], scale["fills"]):
+        yield (scale["mapping"], level), (series.id, color)
 
 
-def build(layer: Bars, sections: dict, marks: dict, names: list, put) -> None:
-    facts = layer.facts
-    columns, metadata = sections["dataset"]["columns"], sections["column_metadata"]
+def readers():
+    return (rectangle,)
+
+
+def measure(layer: Layer, panel: dict) -> list[Primitive]:
+    """Claim by actual geometry and layer order, even for equal or invisible fills."""
+
+    def position(d, value):
+        low, high = layer.axes[d]["limits"]
+        start, end = (panel["x0"], panel["x1"]) if d == "x" else (panel["y1"], panel["y0"])
+        return start + (value - low) * (end - start) / (high - low)
+
+    expected = []
+    for row in layer.rows:
+        x, half, y = row["x"], row["width"] / 2, row["value"]
+        box = (
+            position("x", x - half),
+            position("y", max(0, y)),
+            position("x", x + half),
+            position("y", min(0, y)),
+        )
+        fill = row["fill"] or layer.scale["fills"][row["level"] - 1]
+        edge = row["edge"] if row["edge_width"] and row["edge"] != "none" else None
+        expected.append(
+            Primitive("rect", box, (fill.upper(), edge), layer.series[row["level"] - 1].gid)
+        )
+    return expected
+
+
+def build(layer: Layer, sections: dict, marks: dict, names: dict, put) -> None:
+    metadata = sections["column_metadata"]
     series = sections["series"]
-    for index, color in enumerate(facts["fills"], 1):
-        bars = layer.groups.get(index, [])
+    for index, color in enumerate(layer.scale["fills"], 1):
+        bars = layer.data.get(index, [])
         _need(bars, "r_legend_group_without_bar")
         _need(len({round(b["width"], 9) for b in bars}) == 1, "r_bar_width_mixed")
-        key = f"g{index}"
+        owner = layer.series[index - 1]
+        key = owner.id
         # The series carries what its legend key shows, so each bar says its own outline.
-        sample = marks["key_edges"].get(color)
+        sample = marks["key_edges"].get(color) if layer.scale["levels"] else None
         for at, bar in enumerate(bars):
-            gid = f"axes_0.barseries_{index - 1}.bar_{at}"
+            gid = f"{owner.gid}.bar_{at}"
             if bar.get("fill"):
                 put(gid, facecolor=bar["fill"])
             if bar.get("edge"):
                 put(gid, edgecolor=bar["edge"], linewidth=bar["edge_width"])
             elif sample:
                 put(gid, edgecolor="none", linewidth=0)
-        columns[f"x_{key}"] = [b["x"] for b in bars]
-        columns[f"value_{key}"] = [b["value"] for b in bars]
-        metadata[f"value_{key}"] = {"label": facts["ylabel"] or "value", "result": True}
+        metadata[f"value_{key}"] = {"label": layer.axes["y"]["title"] or "value", "result": True}
         series.append(
             dict(
                 id=key,
@@ -71,53 +99,32 @@ def build(layer: Bars, sections: dict, marks: dict, names: list, put) -> None:
                     edgecolor=sample[0] if sample else "none",
                     linewidth=round(sample[1], 2) if sample else 0,
                     bar_width=bars[0]["width"],
-                    label=names[index - 1] if names else "",
+                    label=names.get(key, ""),
                 ),
             )
         )
 
 
-def _place(bar):
-    return bar[1], bar[2]
+def verify(bars: list[Primitive], got: list[Primitive]) -> list[dict]:
+    def place(mark):
+        return mark.owner or "", mark.points[:2]
 
-
-def verify(bars: list, svg: str, left: float, panel: dict) -> list[dict]:
-    got = landmarks(svg, left, {b[0] for b in bars}, _corners(panel))["bars"]
     if len(got) != len(bars) or any(
-        (a[0], a[5]) != (b[0], b[5])
-        or max(abs(x - y) for x, y in zip(a[1:5], b[1:5])) > TOLERANCE_PT
-        for a, b in zip(sorted(bars, key=_place), sorted(got, key=_place))
+        a.owner != b.owner or not a.matches(b)
+        for a, b in zip(sorted(bars, key=place), sorted(got, key=place))
     ):
         return [_diff("bars")]
     return []
 
 
-def data_records(layer: Bars, document: dict) -> list[dict]:
-    source, records = document["source"], []
-    # Data is not an override: without this record a changed value would silently not be written.
-    columns = document["chart"]["model"]["dataset"]["columns"]
-    for level in range(1, len(layer.facts["fills"]) + 1):
-        bars = layer.groups.get(level, [])
-        was, now = [b["value"] for b in bars], columns[f"value_g{level}"]
-        if was != now:
-            records.append(
-                dict(
-                    source={"path": source["path"], "sha256": source["sha256"]},
-                    object=f"series:g{level}",
-                    prop="data",
-                    before=was,
-                    after=now,
-                    locators=[],
-                    affected=[f"axes_0.barseries_{level - 1}"],
-                    writable=False,
-                    reason="r_data_write_unsupported",
-                )
-            )
-    return records
+def data_records(layer: Layer):
+    for level, series in enumerate(layer.series, 1):
+        bars = layer.data.get(level, [])
+        for field in ("x", "value"):
+            yield series, f"{field}_{series.id}", [bar[field] for bar in bars]
 
 
-def plan(layer: Bars, record: dict, at: re.Match, given: set) -> None:
-    facts = layer.facts
+def plan(layer: Layer, level: int, record: dict, at: re.Match, given: set) -> None:
     gid, prop, value = record["object"], record["prop"], record["after"]
     if prop not in ("facecolor", "edgecolor", "linewidth"):
         record["reason"] = "r_write_only_bar_colours"
@@ -129,8 +136,7 @@ def plan(layer: Bars, record: dict, at: re.Match, given: set) -> None:
     elif not (isinstance(value, str) and re.fullmatch(r"#[0-9A-Fa-f]{6}", value)):
         record["reason"] = "r_colour_unrecognised"
         return
-    level = int(at[1]) + 1
-    bars = layer.groups.get(level, [])
+    bars = layer.data.get(level, [])
     if at[2] is not None:  # one bar; without it, the whole group
         bars = bars[int(at[2]) : int(at[2]) + 1]
     if not bars:
@@ -138,21 +144,25 @@ def plan(layer: Bars, record: dict, at: re.Match, given: set) -> None:
         return
     # an outline shows only once it has a colour and a width; a picture without one needs both edits
     other = {"edgecolor": "linewidth", "linewidth": "edgecolor"}.get(prop)
-    owners = {gid, f"axes_0.barseries_{level - 1}"}
+    owners = {gid, layer.series[level - 1].gid}
     if other and not all(bar.get("edge_width") for bar in bars):
         if not any((gid, other) in given for gid in owners):
             record["reason"] = "r_edge_not_drawn"
             return
     record["locators"] = [
         dict(
-            category=facts["categories"][bar["category"] - 1],
-            group=facts["levels"][level - 1] if facts["levels"] else None,
+            category=layer.axes["x"]["categories"][bar["category"] - 1],
+            group=layer.scale["levels"][level - 1] if layer.scale["levels"] else None,
         )
         for bar in bars
     ]
     if at[2] is None:
         record["affected"] += [f"{gid}.bar_{i}" for i in range(len(bars))]
     record["writable"] = True
+
+
+def helper() -> str:
+    return "r_layer_bars.R"
 
 
 def calls(name: str, record: dict, at: re.Match) -> list[str]:
@@ -165,6 +175,12 @@ def calls(name: str, record: dict, at: re.Match) -> list[str]:
     )
     group = record["locators"][0]["group"]
     where = [(found["category"], found["group"]) for found in record["locators"]]
+    if "layer" in record:
+        category = None if at[2] is None else where[0][0]
+        return [
+            f"{name} <- tavotto_layer_bar({name}, layer = {record['layer']}L, "
+            f"category = {_literal(category)}, group = {_literal(group)}, {column} = {value})"
+        ]
     if at[2] is None and group is not None:
         # A whole group also repaints its legend key; its fill lives in the scale.
         if column == "fill":
