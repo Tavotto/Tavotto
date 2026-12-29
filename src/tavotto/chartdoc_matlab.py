@@ -200,7 +200,7 @@ def from_page(facts: dict, ref: dict, engine: dict) -> dict:
 
         try:
             fitted = fit.calibrate(found, ref, draw)
-            wrong = paint.compare(ref, draw(fitted))
+            wrong = paint.compare(ref, draw(fitted), fit.turned_labels(fitted))
         except chartmodel.ChartModelError as error:  # 共用模型装不下的图
             raise Refusal("matlab_not_supported", what="model", detail=str(error)) from error
     if wrong:

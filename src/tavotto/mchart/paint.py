@@ -180,6 +180,17 @@ def read(path) -> dict:
                 box = [ctypes.c_float() for _ in range(4)]
                 raw.FPDFPageObj_GetBounds(obj, *box)
                 left, bottom, right, top = (v.value for v in box)
+                # 文字对象自己方向上的四角：量基线末端落在哪
+                quad = raw.FS_QUADPOINTSF()
+                tip = None
+                if raw.FPDFPageObj_GetRotatedBounds(obj, quad):
+                    corners = [
+                        (getattr(quad, f"x{i}"), height - getattr(quad, f"y{i}"))
+                        for i in range(1, 5)
+                    ]
+                    ux, uy = a / math.hypot(a, b), -b / math.hypot(a, b)
+                    reach = max((x - e) * ux + (y - height + f) * uy for x, y in corners)
+                    tip = (e + reach * ux, height - f + reach * uy)
                 if text.strip():
                     glyphs.append(
                         dict(
@@ -188,6 +199,7 @@ def read(path) -> dict:
                             size=size.value * math.hypot(a, b),
                             angle=round(math.degrees(math.atan2(b, a))),
                             origin=(e, height - f),
+                            end=tip,
                             box=(left, height - top, right, height - bottom),
                             color=_color(raw, obj, raw.FPDFPageObj_GetFillColor),
                         )
@@ -284,6 +296,7 @@ def _phrases(glyphs: list) -> list:
             if gap < 0.9 * item["size"] and last["color"] == item["color"]:
                 last["text"] += item["text"]
                 last["z"] = max(last["z"], item["z"])
+                last["end"] = item.get("end")  # 行内已按走向排，末段的末端就是整段的
                 last["box"] = tuple(
                     f(a, b) for f, a, b in zip((min, min, max, max), last["box"], item["box"])
                 )
@@ -406,8 +419,39 @@ def _extent(points) -> list:
     return _where((min(xs), min(ys), max(xs), max(ys)))
 
 
-def compare(theirs: dict, ours: dict) -> list[dict]:
-    """``theirs`` 是来源导出页。每个认不上的图元记一条；空列表才算一致。"""
+def _turned_close(want, got, align) -> bool:
+    """斜排刻度标签：钉在刻度上的一端与垂直基线方向照常核；另一端随字宽走，按字数放宽、有上限。"""
+    angle = math.radians(want["angle"])
+    ux, uy = math.cos(angle), -math.sin(angle)
+
+    def off(a, b):
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        return abs(dx * ux + dy * uy), abs(dy * ux - dx * uy)
+
+    start, end = off(want["origin"], got["origin"]), off(want["end"], got["end"])
+    held, free = (end, start) if align == "right" else (start, end)
+    loose = min(TOLERANCE_PT + 0.1 * len(want["key"]), 1.5)
+    return max(start[1], held[0]) <= TOLERANCE_PT and free[0] <= loose
+
+
+def _placed(want, got, turned) -> bool:
+    if (
+        turned
+        and want["key"] in turned["keys"]
+        and 0 < abs(want["angle"]) < 90
+        and want["origin"][1] > turned["below"]
+        and want.get("end")
+        and got.get("end")
+    ):
+        return _turned_close(want, got, turned["align"])
+    return _box_close(want["origin"], got["origin"])
+
+
+def compare(theirs: dict, ours: dict, turned: dict | None = None) -> list[dict]:
+    """``theirs`` 是来源导出页。每个认不上的图元记一条；空列表才算一致。
+
+    ``turned``：横轴斜排刻度标签（``keys`` 字串、``align`` 钉住的一端、``below`` 绘图区底边）。
+    """
     found: list[dict] = []
     if not _box_close(theirs["page"], ours["page"]):
         found.append(dict(code="page_size", want=_where(theirs["page"]), got=_where(ours["page"])))
@@ -440,7 +484,7 @@ def compare(theirs: dict, ours: dict) -> list[dict]:
                 and w["angle"] == g["angle"]
                 and abs(w["size"] - g["size"]) <= 0.05
                 and _near(w["color"], g["color"])
-                and _box_close(w["origin"], g["origin"])
+                and _placed(g, w, turned)
                 and w["covered"] == g["covered"]
             ),
             lambda i: dict(at=_where(i["box"]), text=i["text"], size=round(i["size"], 3)),

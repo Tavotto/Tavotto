@@ -43,6 +43,9 @@ def _roles(found: dict, page: dict) -> dict:
                 role = titles.get(text)
         if role:
             x, y = item["origin"]
+            turned = axis.get("tick_label_baseline")
+            if role == "tick_x" and turned and turned["align"] == "right" and item.get("end"):
+                x, y = item["end"]  # 右对齐的斜排标签钉在末端
             groups.setdefault(role, []).append((text, (x, y, x, y)))
     for items in groups.values():
         items.sort()
@@ -108,6 +111,17 @@ def _frame_from_data(axis, ref, page) -> None:
     move = [want - got for want, got in zip(a, b)]
     if max(abs(v) for v in move) < 2:
         axis["rect"] = [x + move[0], y + move[1], w + move[2] - move[0], h + move[3] - move[1]]
+
+
+def turned_labels(found: dict) -> dict | None:
+    """横轴斜排刻度标签的认领条件；没有斜排就没有。"""
+    axis = found["axes"][0]
+    if not (at := axis.get("tick_label_baseline")):
+        return None
+    names = axis.get("named_ticks", {}).get("x", [])
+    return dict(
+        keys={key(t["label"]) for t in names}, align=at["align"], below=found["panel"]["y1"]
+    )
 
 
 def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:

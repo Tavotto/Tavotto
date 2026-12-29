@@ -5,6 +5,7 @@
 
 import copy
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -341,8 +342,60 @@ def test_line_ends_are_compared_when_they_can_be_seen(tmp_path, width, noticed):
 def test_solid_and_dashed_ends_are_flush(name, engine, monkeypatch):
     drawn = []
     real = paint.compare
-    monkeypatch.setattr(paint, "compare", lambda a, b: drawn.append(b) or real(a, b))
+    monkeypatch.setattr(paint, "compare", lambda a, b, *rest: drawn.append(b) or real(a, b, *rest))
     facts, page = _load(name)
     model = cm.from_page(facts, page, engine)["chart"]["model"]
     assert [sr["line_cap"] for sr in model["series"] if sr["kind"] == "line"] == ["butt"]
     assert {s["cap"] for s in drawn[-1]["strokes"] if s["cap"] is not None} == {0}
+
+
+def _label(dx=0.0, dy=0.0, longer=0.0, turn=0, grow=0.0):
+    """一个右对齐、斜 30° 的刻度标签页。``dx``/``dy`` 沿基线与垂直基线平移。"""
+    angle = 30 + turn
+    ux, uy = math.cos(math.radians(30)), -math.sin(math.radians(30))
+    at = (100 + dx * ux - dy * uy, 100 + dx * uy + dy * ux)
+    reach = 40 + longer
+    item = dict(
+        text="February",
+        key="February",
+        size=10.0 + grow,
+        angle=angle,
+        origin=(at[0] - longer * ux, at[1] - longer * uy),  # 右端不动，字宽变化落在左端
+        end=(at[0] + 40 * ux, at[1] + 40 * uy),
+        box=(at[0], at[1] - 30, at[0] + reach, at[1]),
+        color=(0, 0, 0, 255),
+        z=0,
+    )
+    return dict(page=(300, 200), strokes=[], fills=[], texts=[item])
+
+
+@pytest.mark.parametrize(
+    ("change", "claimed"),
+    [
+        (dict(longer=1.2), True),  # 另一端：0.5 + 0.1 × 8 字 = 1.3 pt
+        (dict(longer=1.4), False),
+        (dict(dx=1.0), False),
+        (dict(dy=1.0), False),
+        (dict(turn=3), False),
+        (dict(grow=1.0), False),
+    ],
+)
+def test_turned_tick_labels_are_held_at_the_anchored_end(change, claimed):
+    turned = dict(keys={"February"}, align="right", below=50.0)
+    found = paint.compare(_label(), _label(**change), turned)
+    assert (found == []) is claimed
+    # 不是斜排刻度标签的文字仍按落笔点核
+    if "longer" in change:
+        assert paint.compare(_label(), _label(**change))
+
+
+def test_the_baseline_end_is_read_from_turned_text(tmp_path):
+    from matplotlib.figure import Figure
+
+    figure = Figure(figsize=(3, 2))
+    figure.text(0.3, 0.3, "February", rotation=30, rotation_mode="anchor", size=20)
+    figure.savefig(tmp_path / "a.pdf", format="pdf")
+    item = paint.read(tmp_path / "a.pdf")["texts"][0]
+    dx, dy = (b - a for a, b in zip(item["origin"], item["end"]))
+    assert math.degrees(math.atan2(-dy, dx)) == pytest.approx(30, abs=0.5)
+    assert 60 < math.hypot(dx, dy) < 100
