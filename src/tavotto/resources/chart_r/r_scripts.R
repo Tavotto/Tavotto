@@ -113,24 +113,67 @@ run_script <- function(code, edit = NULL, capture = NULL, size = c(5, 4), destin
   objects <- sizes <- list()
   split <- FALSE
   state <- function(x) if (is.environment(x)) as.list.environment(x, all.names = TRUE) else x
-  values <- function(vars, env) mget(vars, envir = env, inherits = TRUE, ifnotfound = list(NULL))
-  # 自定义函数的外部输入也会变化。只读取函数体与默认参数涉及的名字，
-  # 不求值标签或映射，不把无关的脚本变量算作变化。互相调用的函数只走一次。
+  # 只看脚本作用域。取活动绑定的函数和延迟参数的表达式，不额外执行它们。
+  binding <- function(name, env) {
+    while (!identical(env, proxies) && !identical(env, globalenv()) &&
+           !identical(env, emptyenv()) && !isNamespace(env)) {
+      if (exists(name, envir = env, inherits = FALSE)) {
+        if (bindingIsActive(name, env)) return(activeBindingFunction(name, env))
+        return(eval(call("substitute", as.name(name), env), baseenv()))
+      }
+      env <- parent.env(env)
+    }
+    NULL
+  }
+  # 外部名字不包括 $ 后的成员名和已经在当前函数中赋值的名字。
+  # 赋值前先看右侧，保证 label <- paste(label, x) 仍记下外部的 label。
+  assigns <- function(x) is.call(x) && is.symbol(x[[1L]]) &&
+    as.character(x[[1L]]) %in% c("<-", "=") && is.symbol(x[[2L]])
+  symbols <- function(x, bound = character()) {
+    if (missing(x)) return(character())
+    if (is.symbol(x)) return(setdiff(as.character(x), c(bound, "", "...")))
+    if (!is.call(x)) return(character())
+    op <- if (is.symbol(x[[1L]])) as.character(x[[1L]]) else ""
+    if (op %in% c("::", ":::", "quote", "expression")) return(character())
+    if (op %in% c("$", "@")) {
+      if (identical(x[[2L]], quote(.env))) return(c(".env", as.character(x[[3L]])))
+      return(symbols(x[[2L]], bound))
+    }
+    if (assigns(x)) return(symbols(x[[3L]], bound))
+    if (op == "{") {
+      out <- character()
+      for (part in as.list(x)[-1L]) {
+        out <- c(out, symbols(part, bound))
+        if (assigns(part)) bound <- c(bound, as.character(part[[2L]]))
+      }
+      return(unique(out))
+    }
+    if (op == "function") {
+      bound <- c(bound, names(x[[2L]]))
+      x <- c(as.list(x[[2L]]), list(x[[3L]]))
+    }
+    unique(unlist(lapply(as.list(x), symbols, bound), use.names = FALSE))
+  }
+  values <- function(vars, env) lapply(unique(vars), binding, env = env)
+  # 自定义函数也可能调用其他函数。保留各自的外部输入，互相调用时只走一次。
   dependency <- function(x, seen = list()) {
-    if (!is.function(x) || is.primitive(x)) return(state(x))
+    if (is.environment(x)) {
+      keys <- ls(x, all.names = TRUE)
+      return(stats::setNames(values(keys, x), keys))
+    }
+    if (!is.function(x) || is.primitive(x)) return(x)
     env <- environment(x)
     while (!identical(env, user)) {
       if (isNamespace(env) || identical(env, globalenv()) || identical(env, emptyenv())) return(x)
       env <- parent.env(env)
     }
     if (any(vapply(seen, identical, TRUE, y = x))) return(x)
-    code <- as.expression(c(as.list(formals(x)), list(body(x))))
-    free <- setdiff(all.vars(code, functions = TRUE), names(formals(x)))
+    free <- symbols(call("function", formals(x), body(x)))
     list(x, lapply(values(free, environment(x)), dependency, seen = c(seen, list(x))))
   }
   dependencies <- function(mapping, data) lapply(mapping, function(q) {
     if (!inherits(q, "quosure")) return(NULL)
-    vars <- all.vars(q, functions = TRUE)
+    vars <- symbols(rlang::quo_get_expr(q))
     if (!".env" %in% vars) vars <- setdiff(vars, names(data))
     lapply(values(vars, environment(q)), dependency)
   })

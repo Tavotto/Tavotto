@@ -6,6 +6,7 @@ import struct
 import subprocess
 import tempfile
 from pathlib import Path
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -118,6 +119,22 @@ def test_visible_expressions_and_functions(tmp_path, body):
     _standalone(copy)
     assert (tmp_path / "copy_figures/Rplots.pdf").read_bytes().startswith(b"%PDF")
     assert original.read_bytes() == b"original"
+
+
+def test_millimetre_sizes_keep_the_physical_svg_frame(tmp_path):
+    source, copy = tmp_path / "plot.R", tmp_path / "copy.R"
+    source.write_text(
+        _SCRIPT + 'ggsave("plot.svg", p, width = 110, height = 95, units = "mm")\n',
+        encoding="ascii",
+    )
+    inches = (110 / 25.4, 95 / 25.4)
+    preview = _round_trip(source, copy, inches=inches)
+    doc = json.loads((tmp_path / "open.json").read_text("utf-8"))
+    frame = ET.fromstring(doc["scene"]).get("viewBox").split()
+    assert tuple(map(float, frame[2:])) == pytest.approx(tuple(x * 72 for x in inches), abs=1e-6)
+    _standalone(copy)
+    assert not chartdoc_r._compare(_marks(tmp_path / "copy_figures/plot.svg"), preview)
+    assert not (tmp_path / "plot.svg").exists()
 
 
 @pytest.mark.parametrize(
@@ -515,6 +532,48 @@ def test_callbacks_follow_helpers_defaults_and_formulas(tmp_path, update):
     )
     assert _choices(source) == [dict(index=i, title="Samples") for i in (1, 2)]
     assert _drawn(source, 1) != _drawn(source, 2)
+
+
+@pytest.mark.parametrize(
+    "callback",
+    [
+        'label <- function(x) { prefix <- "Study"; paste(prefix, x) }',
+        """settings <- list(prefix = "Study")
+label <- function(x) paste(settings$prefix, x)""",
+        """factory <- function(use = FALSE, extra = stop("unused argument was forced")) {
+  function(x) if (use) paste(extra, x) else paste("Study", x)
+}
+label <- factory()""",
+        """makeActiveBinding("unused", function() stop("unnecessary lookup"), environment())
+label <- function(x) if (FALSE) paste(unused, x) else paste("Study", x)""",
+        """factory <- function(extra = writeLines("unexpected", "forced.txt")) {
+  function(x) if (FALSE) paste(extra, x) else paste("Study", x)
+}
+label <- factory()""",
+        """settings <- new.env()
+settings$prefix <- "Study"
+delayedAssign("unused", stop("unnecessary lookup"), assign.env = settings)
+makeActiveBinding("other", function() stop("unnecessary lookup"), settings)
+label <- function(x) paste(settings$prefix, x)""",
+    ],
+    ids=["local", "member", "lazy", "active", "lazy-write", "environment"],
+)
+def test_selection_ignores_local_names_and_does_not_force_bindings(tmp_path, callback):
+    source = tmp_path / "plot.R"
+    source.write_text(
+        _SCRIPT
+        + f"""{callback}
+p <- p + scale_x_discrete(labels = label)
+print(p)
+prefix <- "other"
+ggsave("saved.svg", p, width = 6, height = 4)
+""",
+        encoding="utf-8",
+    )
+    page, marks = _drawn(source)
+    assert (page["width_pt"], page["height_pt"]) == (432, 288)
+    assert any(mark.get("text") == "Study A" for mark in marks)
+    assert list(tmp_path.iterdir()) == [source]
 
 
 def test_an_unselected_plot_must_still_draw_in_r(tmp_path):

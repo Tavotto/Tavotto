@@ -182,7 +182,9 @@ def verify(found: dict, svg: str) -> list[dict]:
 
 
 def _parts(found: dict, engine: dict) -> dict:
-    width, height = found["page"]["width_pt"], found["page"]["height_pt"]
+    # Matplotlib writes physical SVG dimensions to six decimal places in points.
+    # Match the frame here without changing R's device size or measured layout.
+    width, height = (round(found["page"][key], 6) for key in ("width_pt", "height_pt"))
     names = ["panel", *(s["id"] for s in found["series"])]
     names += ["legend"] if found["legends"] else []
     names += [t["id"] for t in found["texts"]]
