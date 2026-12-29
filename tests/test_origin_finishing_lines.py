@@ -184,3 +184,19 @@ def test_the_axes_drawn_over_the_floor_follow_the_view(project, azim):
     # 正对视线的是底面最低的那个角：压在柱体之上的只有从它出发的两条。
     nearest = max((point for edge in edges for point in edge), key=lambda point: point[1])
     assert len(edges) == 2 and all(nearest in edge for edge in edges)
+
+
+@pytest.mark.parametrize(
+    "ids, last",
+    [
+        # 组合页：节点号带图层前缀，箱线图可以不在第一层。
+        (["layer2_plot1_median", "layer2_plot1_mean"], True),
+        (["layer2_plot3_median", "layer2_plot3_mean"], True),
+        (["layer1_plot1_mean", "layer1_plot1_median", "layer2_plot1_mean"], False),
+        # 别的图层的中位线不与本层的均值配对。
+        (["layer1_plot1_median", "layer2_plot1_mean", "layer2_plot1_median"], False),
+    ],
+)
+def test_mean_order_is_read_per_layer_and_box(ids, last):
+    svg = "".join(f'<g id="{name}"/>' for name in ids).encode()
+    assert originreplay.means_painted_last(svg) is last

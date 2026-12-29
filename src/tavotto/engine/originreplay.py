@@ -286,10 +286,20 @@ def _archived_features(model):
     )
 
 
+_BOX_SLOT = re.compile(rb'id="((?:layer\d+_)?plot\d+)_(mean|median)"')
+
+
 def means_painted_last(source_svg):
     """归档来源里均值槽位在中位线槽位之后。只有凹口箱线的读法看这一项。"""
-    mean, median = (source_svg.find(f'id="plot1_{part}"'.encode()) for part in ("mean", "median"))
-    return 0 <= median < mean
+    # 组合图层的节点号带图层前缀，同一图层、同一序号的均值与中位线才配对。
+    medians = {}
+    for match in _BOX_SLOT.finditer(source_svg):
+        plot, part = match.groups()
+        if part == b"median":
+            medians[plot] = match.start()
+        elif plot in medians:
+            return True
+    return False
 
 
 def scaled_column_edges(displayed, today):

@@ -420,7 +420,10 @@ def _whole_points(text, packet, size, style_bytes):
     half = type(size) in (int, float) and size % 1 == 0.5 and size > 1
     if half:
         try:
-            origintext.parse(text.decode())
+            # A percentage run scales the half point along with the nominal size,
+            # so such a label keeps its whole size in the percentage.
+            percentages = origintext.parse(text.decode()).percentages
+            half = all(percent == 100 for percent in percentages)
         except (OriginFormatError, UnicodeDecodeError):
             half = False  # Unread runs scale the nominal size; keep it in one place.
     if half:
