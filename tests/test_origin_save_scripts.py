@@ -11,7 +11,7 @@ import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
 from tavotto.engine import origintext
-from test_origin_soft_save import _patch, _render, _values, project
+from test_origin_soft_save import _patch, _render, _shown, _two_pages, _values, project
 
 __all__ = ["project"]
 
@@ -221,3 +221,28 @@ def test_the_fallback_stays_on_the_label_that_needs_it(project, name, gid, wordi
     assert [(e["gid"], e["prop"]) for e in listed] == [(gid, "text")]
     assert cold[gid, "text"] == text and cold[other, "text"] == wording.format(text)
     assert wording.format(text).replace("⁻¹", r"\+(-1)").encode() in copy
+
+
+@pytest.mark.parametrize("fallback", [0, 1], ids=["first-page", "second-page"])
+def test_the_fallback_stays_on_its_page(project, fallback):
+    """两页有同编号的纵轴标题：一页的退回字符，另一页照样写成上下标，清单只列前者。"""
+    client, _ = project
+    pages = _two_pages(client)  # Graph4、Graph2
+    texts = ["N s⁻¹", "N s⁻¹"]
+    texts[fallback] = "$(v) s⁻¹"  # 公式样的文字写成上下标后读不回
+    bodies = [
+        _shown(client, page, [_patch("axes_0.ylabel", "text", text)])[0]
+        for page, text in zip(pages, texts, strict=True)
+    ]
+    saved = post_origin_copy_pages(client, bodies)
+    listed = [(e["page"], e["gid"]) for e in saved.get("not_saved", [])]
+    assert listed == [(("Graph4", "Graph2")[fallback], "axes_0.ylabel")]
+    copy = read_origin_copy(saved)
+    assert rb"N s\+(-1)" in copy and "$(v) s⁻¹".encode() in copy
+    assert "N s⁻¹".encode() not in copy
+
+
+def post_origin_copy_pages(client, bodies):
+    response = client.post("/api/assets/origin-copy", json={"pages": bodies})
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()
