@@ -759,6 +759,16 @@ def _composite_switches(embedded, series, texts):
     return result or None
 
 
+# `archive_options` entries that only locate source fields of the old panel. A
+# written copy is verified without them.
+LOCATING_ONLY = frozenset({"saved_sample_notes", "saved_note_positions"})
+
+
+def verification_reading(options):
+    """How a written copy is reread: every reading switch of the archived panel."""
+    return {k: v for k, v in options.items() if k not in LOCATING_ONLY}
+
+
 def archive_options(embedded, displayed):
     """Match the displayed layout while recovering the original asset's bindings."""
     series = displayed["series"]

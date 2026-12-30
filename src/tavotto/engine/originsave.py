@@ -1427,37 +1427,7 @@ def _plan_origin_page(host, body, project):
         edits = edits.from_sheet(original, record_source, sheet_graph)
 
     # 旧瀑布图面板保持原样、旧的分类极坐标页没有层缩放：像素比对、缩略图与复核都按当时的读法重读。
-    archived_reading = {
-        k: replay_options[k]
-        for k in (
-            "saved_split_ticks",
-            "saved_tick_pad",
-            "native_waterfall_planes",
-            "native_depth_plane",
-            "native_polar_scale",
-            # A copy of an older panel is compared in the look that panel has.
-            "native_title_share",
-            "native_title_full_steps",
-            "native_half_point_text",
-            "native_tall_column_key",
-            "native_reduced_keys",
-            "native_mean_slots",
-            "native_column_edge_scale",
-            "native_device_faces",
-            "native_key_margins",
-            "native_bare_keys",
-            "native_mixed_rows",
-            "native_unscaled_box",
-            "native_tall_image_key",
-            "native_key_overflow",
-            "native_plain_keys",
-            "native_framed_outset",
-            "native_line_box",
-            "layer_standalone",
-            "native_guide_grid_color",
-            *drawing,
-        )
-    }
+    archived_reading = originreplay.verification_reading(replay_options)
 
     def refresh_preview(candidate):
         # Showing a previously hidden object can expose an unsupported native
@@ -1520,12 +1490,14 @@ def _plan_origin_page(host, body, project):
                 page,
                 like=hot.chart["model"],
                 omit_hidden_titles=omitted,
-                legacy_group_rows=replay_options["legacy_group_rows"],
-                native_frame="legacy_frame" not in layout,
-                native_spatial_view=replay_options["native_spatial_view"],
-                native_worksheet_titles=not archived_titles,
-                native_plot_order=not archived_plot_order,
-                **archived_reading,
+                **archived_reading
+                | dict(
+                    legacy_group_rows=replay_options["legacy_group_rows"],
+                    native_frame="legacy_frame" not in layout,
+                    native_spatial_view=replay_options["native_spatial_view"],
+                    native_worksheet_titles=not archived_titles,
+                    native_plot_order=not archived_plot_order,
+                ),
             )
 
         return dataset, cold, cold_layout, candidate_fields, svg, (first, replay), replay_edits
