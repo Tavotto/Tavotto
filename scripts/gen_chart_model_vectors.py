@@ -4261,6 +4261,14 @@ def _legend_cases(good, binding):
         ("drawn", {}, "ok"),
         ("height", {"overlay_height": 0.85}, "ok"),
         ("too-tall", {"overlay_height": 4}, "binding:chart_model_invalid"),
+        ("cap-limit", {"overlay_cap_max": 6}, "ok"),
+        ("cap-zero", {"overlay_cap_max": 0}, "binding:chart_model_invalid"),
+        ("cap-too-wide", {"overlay_cap_max": 1001}, "binding:chart_model_invalid"),
+        (
+            "cap-without-bar",
+            {"overlay_cap_max": 6, "overlay": None},
+            "binding:chart_model_invalid",
+        ),
         (
             "height-without-bar",
             {"overlay_height": 1, "overlay": None},

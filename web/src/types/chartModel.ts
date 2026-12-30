@@ -716,6 +716,8 @@ export interface ChartLegendEntry {
   overlay?: string[]
   /** 误差示意的竖棒高度（图例字号倍数）。 */
   overlay_height?: number
+  /** 误差示意端帽的全宽上限（磅）。 */
+  overlay_cap_max?: number
   /** none 只占位；colormap 画图像系列色标条。 */
   sample?: (typeof contract.LEGEND_SAMPLE_VALUES)[number]
   member?: number
@@ -3609,6 +3611,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         // 叠加项里的误差棒画成竖棒加帽（engine 侧 `_error_overlays`）
         const bars = (Array.isArray(le.overlay) ? le.overlay : []).filter(id => typeof id === 'string' && seriesById.get(id)?.kind === 'errorbar') as string[]
         if ('overlay_height' in le && (!bars.length || !isFiniteNumber(le.overlay_height) || le.overlay_height < 0.2 || le.overlay_height > 3)) return invalid()
+        if ('overlay_cap_max' in le && (!bars.length || !isFiniteNumber(le.overlay_cap_max) || le.overlay_cap_max <= 0 || le.overlay_cap_max > 1000)) return invalid()
         if (bars.some(id => seriesById.get(id)!.axes !== sourceSeries?.axes || !('yerr' in seriesById.get(id)!) || 'key_background' in item)) return invalid()
         if ('overlay' in le) {
           const others = le.overlay

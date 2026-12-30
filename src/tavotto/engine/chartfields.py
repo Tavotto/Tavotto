@@ -347,8 +347,11 @@ LEGEND_ITEM_KEYS = (
     "marker_size",
     # 误差示意的竖棒高度（图例字号的倍数，缺省 0.8，0.2–3）；只用于叠有误差棒系列的条目。
     "overlay_height",
+    # 误差示意端帽的全宽上限（磅，0–1000 不含 0）：系列帽更宽时示意按此画；缺省不限。
+    "overlay_cap_max",
 )
 OVERLAY_HEIGHT_RANGE = (0.2, 3.0)
+OVERLAY_CAP_LIMIT = 1000.0
 # levels：分箱边界（严格递增，比 colors 多一个，末界归末箱）。under/over：越界色或 none，缺省不画。
 # palette：色图名，仅当它能原样复现 colors/under/over 时使用。
 PALETTE_KEYS = ("levels", "colors", "under", "over", "palette")

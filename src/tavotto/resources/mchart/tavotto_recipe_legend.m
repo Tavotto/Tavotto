@@ -80,8 +80,7 @@ try
                     end
                 case 'errorbars'
                     % 误差棒键：横线上叠一根竖须（高 = 图标高）和两个帽（宽 = min(CapSize, 6)）
-                    assert(strcmp(m.orient, 'v') && m.cap <= 3, 'tavotto:legend', ...
-                        '横向误差棒或 CapSize 大于 6 的误差棒图例还不支持');
+                    assert(strcmp(m.orient, 'v'), 'tavotto:legend', '横向误差棒的图例还不支持');
                     swatch.line = m.line;
                     x = [0.5 - 3 / column, 0.5 + 3 / column];
                     y = 0.5 + [-0.5, 0.5] * icon / lg.FontSize;

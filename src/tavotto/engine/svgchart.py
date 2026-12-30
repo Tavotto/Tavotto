@@ -4143,8 +4143,11 @@ def _error_pens(container) -> tuple:
     return cap, pen
 
 
-def _with_error_bars(handler, containers, height):
-    """``handler`` 的示意之下再垫误差竖棒，高 ``height`` 倍图例字号；每次重画都取系列此刻的样子。"""
+def _with_error_bars(handler, containers, height, cap_max=None):
+    """``handler`` 的示意之下再垫误差竖棒，高 ``height`` 倍图例字号；每次重画都取系列此刻的样子。
+
+    ``cap_max``：端帽全宽上限（磅）。
+    """
     if not containers:
         return handler
 
@@ -4157,6 +4160,8 @@ def _with_error_bars(handler, containers, height):
         half = height * fontsize / 2
         for container in containers:
             cap, pen = _error_pens(container)
+            if cap and cap_max:
+                cap["markersize"] = min(cap["markersize"], cap_max)
             if pen:
                 for part in _error_key(x, y - half, y + half, cap, pen):
                     part.set_transform(handlebox.get_transform())
@@ -4387,7 +4392,10 @@ def _scaffold_legends(
                 # 只叠误差棒时，记号限大之类已经配好的处理器接着用
                 base = None if overlay or "key_background" in item else handlers.get(handle)
                 handlers[handle] = _with_error_bars(
-                    base or _line_key(backing, overlay), bars, entry.get("overlay_height", 0.8)
+                    base or _line_key(backing, overlay),
+                    bars,
+                    entry.get("overlay_height", 0.8),
+                    entry.get("overlay_cap_max"),
                 )
         if "title_align" in item:
             kwargs["alignment"] = item["title_align"]

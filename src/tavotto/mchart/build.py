@@ -701,7 +701,8 @@ def _legends(guides, labels, bars, total, axes, height, ref, draft) -> list:
             need(len(more) == 1 and series in bars, "matlab_not_supported", what="errorbar_legend")
             _, low, _, high = more[0]["strokes"][0]
             rise = abs(high - low) * guide["key_size"][1]  # pt
-            entries[-1].update(overlay=[bars[series]], overlay_height=rise)
+            # 图例里的帽宽是 min(CapSize, 6)
+            entries[-1].update(overlay=[bars[series]], overlay_height=rise, overlay_cap_max=6)
         if spot := entry["swatch"].get("marker") or None:
             if spot.get("fixed"):
                 entries[-1]["marker_size"] = _marker(spot)["markersize"]

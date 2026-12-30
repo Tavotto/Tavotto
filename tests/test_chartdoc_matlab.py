@@ -903,7 +903,8 @@ def _whisker(color, cap=6.0):
     [
         (None, _whisker(BLUE)),
         (dict(prop="color", value="#00FF00"), _whisker(GREEN)),
-        (dict(prop="capsize", value=12), _whisker(BLUE, 12.0)),  # 记号大小，即帽全长
+        (dict(prop="capsize", value=3), _whisker(BLUE, 3.0)),  # 记号大小，即帽全长
+        (dict(prop="capsize", value=10), _whisker(BLUE, 6.0)),  # MATLAB 图例里帽最宽 6 pt
         (dict(prop="visible", value=False), []),
     ],
 )
@@ -937,6 +938,13 @@ def test_a_dashed_errorbar_keeps_solid_whiskers(engine, tmp_path):
         if len(stroke["points"]) == 2 and stroke["points"][0][0] == stroke["points"][1][0]
     ]
     assert len(upright) >= 30 and not any(s["dash"] for s in upright)
+
+
+def test_a_wide_cap_is_narrower_in_the_key(engine, tmp_path):
+    facts, page = _load("errorbar_wide_cap_legend")  # CapSize 10
+    opened = cm.from_page(facts, page, engine)
+    assert opened["chart"]["model"]["series"][0]["style"]["capsize"] == 5
+    assert _key_strokes(opened, facts["size"], tmp_path) == sorted(_whisker(BLUE))
 
 
 def test_the_error_key_lies_over_its_own_line_series(engine):

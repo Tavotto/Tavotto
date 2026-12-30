@@ -7100,6 +7100,10 @@ def _error_overlays(entry: dict, item: dict, axes, series_by_id: dict) -> list:
         low, high = chartfields.OVERLAY_HEIGHT_RANGE
         if not bars or not low <= _finite(entry["overlay_height"], "legend bar height") <= high:
             raise ChartModelError("chart_model_invalid", "invalid legend bar height")
+    if "overlay_cap_max" in entry:
+        cap = _finite(entry["overlay_cap_max"], "legend cap width")
+        if not bars or not 0 < cap <= chartfields.OVERLAY_CAP_LIMIT:
+            raise ChartModelError("chart_model_invalid", "invalid legend cap width")
     for name in bars:
         member = series_by_id[name]
         if member["axes"] != axes or "yerr" not in member or "key_background" in item:
@@ -7318,8 +7322,8 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                         raise ChartModelError(
                             "chart_model_invalid", "invalid legend overlay source"
                         )
-            elif "overlay_height" in entry:
-                raise ChartModelError("chart_model_invalid", "invalid legend bar height")
+            elif {"overlay_height", "overlay_cap_max"} & entry.keys():
+                raise ChartModelError("chart_model_invalid", "legend bar without overlay")
             if grouped or "member" in entry or "group_label" in entry:
                 if (
                     (not grouped and (source is None or source["kind"] != "pie"))
