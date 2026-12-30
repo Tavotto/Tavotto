@@ -19,6 +19,7 @@ import tempfile
 import threading
 import time
 import uuid
+from contextlib import AbstractContextManager
 from copy import deepcopy
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -1908,8 +1909,10 @@ def preview(
     renders: dict[str, Callable],
     *,
     solver: Callable[[dict], dict] | None = None,
+    bind: Callable[[], AbstractContextManager] | None = None,
 ) -> dict:
-    """把一个候选真渲染出来并核验。`renders` = `{面板 key: 渲染闭包}`。返回与 `/plan` 成功回包同形的结果。"""
+    """把一个候选真渲染出来并核验。`renders` = `{面板 key: 渲染闭包}`。返回与 `/plan` 成功回包同形的结果。
+    各图并行画（`bind` 见 `quicklayout._each`）。"""
     if not quicklayout.licensed():
         raise QuickLayoutError("not_licensed")
     with job.lock:
@@ -1926,7 +1929,7 @@ def preview(
         crowded: dict[str, int] = {}
         while True:
             panels, labels, added, contents, payload, candidate = _draw(
-                job, payload, candidate, renders, solver
+                job, payload, candidate, renders, solver, bind
             )
             try:
                 if _stray_gap(candidate, payload):
@@ -1996,8 +1999,10 @@ def _stray_gap(candidate: dict, payload: dict) -> bool:
     return False
 
 
-def _draw(job, payload, candidate, renders, solver):
+def _draw(job, payload, candidate, renders, solver, bind=None):
     """把一版几何落到各图并真渲染；实测边距比报出去的大就重问（至多 `MAX_REASK` 次）。"""
+    # 重问只加大边距，格子只会更紧：上一轮挪到轴外的图例，这一轮先试轴外，省掉轴内八次真渲染
+    outside: dict[str, set[str]] = {}
     for attempt in range(MAX_REASK + 1):
         panels = {}
         for pre, sent in zip(job.prepared, job.payload["panels"], strict=True):
@@ -2010,26 +2015,38 @@ def _draw(job, payload, candidate, renders, solver):
             p.specfix_ok = pre.specfix_ok
             panels[sent["ref"]] = p
         labels, added, contents, regions = _apply(candidate, job, payload, panels)
-        for pre, sent in zip(job.prepared, payload["panels"], strict=True):
-            if pre.raster:
-                continue
-            p = panels[sent["ref"]]
+        pres = {sent["ref"]: pre for pre, sent in zip(job.prepared, payload["panels"], strict=True)}
+        refs = {id(p): ref for ref, p in panels.items()}
+
+        def draw(p: Panel) -> None:
+            ref = refs[id(p)]
+            pre = pres[ref]
             quicklayout._render(p, p.patches)  # noqa: SLF001
-            quicklayout._fix_legends(p, grow=True)  # noqa: SLF001
+            quicklayout._fix_legends(p, grow=True, outside_first=outside.get(ref, set()))  # noqa: SLF001
+            outside[ref] = {
+                e["gid"]
+                for e in (p.manifest or {}).get("elements") or []
+                if e.get("role") == "legend" and quicklayout._anchored(p.patches, e["gid"])  # noqa: SLF001
+            }
             if pre.plots[0].gid:
                 if pre.plots[0].bars:
                     _shared_labels(p, pre.original, [f.gid for f in pre.plots])
-                if pre.members and sent["ref"] in regions:
-                    _fit_content(p, pre.members, regions[sent["ref"]])
+                if pre.members and ref in regions:
+                    _fit_content(p, pre.members, regions[ref])
                 _legends_above(p, job.options["label_pt"])  # 绘图区定了宽，列数按它重排
             else:
                 _integer_ticks(p, pre.original)
                 _spread_ticks(p)
                 _thin_ticks(p)  # 换上的刻度字可能更宽，要赶在收边之前
-                _fit_block(p, contents.get(sent["ref"]) or [0.0, 0.0, 1.0, 1.0])
+                _fit_block(p, contents.get(ref) or [0.0, 0.0, 1.0, 1.0])
             _integer_ticks(p, pre.original)
             _spread_ticks(p)
             _thin_ticks(p)
+
+        # 每张图只动自己的 Panel 与自己的热态，按图并行；图例试位一张图就要十几次真渲染
+        quicklayout._each(  # noqa: SLF001
+            [panels[ref] for ref, pre in pres.items() if not pre.raster], draw, bind
+        )
         if attempt == MAX_REASK or (more := _short(payload, panels, job)) is None:
             break  # 次数用尽时放不放得下由验收说了算（零点几毫米的漂移不算放不下）
         keep = candidate["layout"]  # 只改边距，行列分配不许变；没有这个字段的组件按同名同行列认

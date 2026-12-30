@@ -18,6 +18,7 @@ from __future__ import annotations
 import hashlib
 import math
 import re
+import unicodedata
 from collections import Counter
 
 from . import interference, preflight, profiles
@@ -646,6 +647,147 @@ def _box_checks(man: dict, boxes: list[dict], stage: str) -> list[CheckResult]:
     return out
 
 
+def _series_names(label: str) -> list[str]:
+    """`图元 | 分组 | 分面 | …` 里图元之后的各段（`ai_data_template.make_label` 的写法）；没有分段就是整个名字。"""
+    parts = label.split(" | ")
+    return [p.replace("\\|", "|").replace("\\\\", "\\") for p in parts[1:] or parts]
+
+
+def _letters(text: str) -> str:
+    """只留字母和数字（上标 ² 当 2）；全是标点的名字原样返回。"""
+    return "".join(filter(str.isalnum, unicodedata.normalize("NFKC", text))) or text
+
+
+def _drawn_colours(el: dict) -> set[str]:
+    """图元在画面上看得见的颜色（十六进制）：线、标记、柱面、填充、误差线。
+
+    画不出来的一笔不算：无色、整个隐藏或全透明、线宽为 0 的线与描边、没打开的填充。"""
+    facts = {f.get("prop"): f.get("value") for f in el.get("editable") or []}
+    if facts.get("visible") is False or facts.get("alpha") == 0:
+        return set()
+    glyph = el.get("glyph") or {}
+    seen = [(glyph.get("line") or {}).get("color")]
+    seen += [c for paint in (glyph.get("marker") or {}).get("paints") or [] for c in paint]
+    seen += (glyph.get("patch") or {}).values()
+    if not glyph:
+        if facts.get("fill") is not False and not el.get("unfilled"):
+            seen.append(facts.get("facecolor"))
+        if facts.get("linewidth") != 0:
+            seen += [facts.get("color"), facts.get("edgecolor")]
+    return {c.lower() for c in seen if isinstance(c, str) and c.startswith("#")}
+
+
+def _has_field(el: dict, prop: str) -> bool:
+    return any(f.get("prop") == prop for f in el.get("editable") or [])
+
+
+def _grey(colour: str) -> bool:
+    """黑、白、灰：墨色误差线、白心点会用到，恰好也可能是某一组的颜色，不拿它说「画成了别的组」。"""
+    return colour[1:3] == colour[3:5] == colour[5:7]
+
+
+def _others_colours(legend: list, entry_of: dict[int, str]) -> set[str]:
+    """能证明「画成了别的组」的颜色：对得上组名的图例项的颜色，黑白灰除外（`_grey`）。
+
+    对不上组名的图例项说的可能是另一件事（橙色标记＝「实测」），它的颜色不作证，与某组撞色时那个颜色也不作证；
+    但文字里就写着那个组名的（`b fit`）说的还是那一组，不影响。"""
+    owners: dict[str, set[str]] = {}
+    for i, name in entry_of.items():
+        for c in legend[i][1]:
+            owners.setdefault(c, set()).add(name)
+    unrelated = {
+        c
+        for i, (text, colours) in enumerate(legend)
+        if i not in entry_of
+        for c in colours
+        if not any(re.search(rf"(?<!\w){re.escape(n)}(?!\w)", text) for n in owners.get(c, ()))
+    }
+    return {c for c in owners if not _grey(c)} - unrelated
+
+
+def _legend_checks(man: dict, expected: list[dict], stage: str) -> list[CheckResult]:
+    """图例写着某个组名时，画这一组的图元要是那一项的颜色。带着别的组的颜色（哪怕同时也有自己的），或一个图元都不是图例上的颜色 → failed。
+
+    只判图例文字就是组名的（换行、标点、后面补的单位或 n 不计）；文字改写过、对不上组名的，以及清单说不出示意颜色的，
+    不判，也不出检查项。
+    图例上只有一种颜色时颜色不分组，不判。哪些颜色算别的组的，见 `_others_colours`；画不出来的描边与填充不算（`_drawn_colours`）。"""
+    elements = [e for e in man.get("elements") or [] if isinstance(e, dict)]
+    legend = []
+    for el in elements:
+        # 没有 `glyph` = 清单说不出示意长什么样（误差线、元组句柄）；文字自己的颜色不是示意的颜色
+        if el.get("role") == "legend_text" and el.get("glyph") and _has_field(el, "text"):
+            text = " ".join(str(_field(el, "text")).split())
+            if text and (colours := _drawn_colours(el)):
+                legend.append((text, colours))
+    if len(set().union(*(c for _, c in legend))) < 2:
+        return []
+    members: dict[str, set[str]] = {}
+    for e in expected:
+        if isinstance(e.get("label"), str):
+            for name in _series_names(e["label"]):
+                members.setdefault(" ".join(name.split()), set()).add(
+                    _errorbar_identity(e["label"])
+                )
+    members.pop("", None)
+    plain = Counter(map(_letters, members))
+    by_letters = {_letters(n): n for n in members if plain[_letters(n)] == 1}
+    # 图例项 → 组名：写得一模一样的优先；其次只差标点的（`voltage_mV` 写成 `voltage (mV)`）；再次「组名 (单位)」
+    entry_of = {}
+    for i, (text, _) in enumerate(legend):
+        if text in members:
+            entry_of[i] = text
+        elif hit := by_letters.get(_letters(text)):
+            entry_of[i] = hit
+        else:
+            fits = [n for n in members if text.startswith(n + " (")]
+            if fits:
+                entry_of[i] = max(fits, key=len)
+    own: dict[str, set[str]] = {}  # 图元身份 → 它名下各图例项的颜色（分组与列各有一项时都算）
+    for i, name in entry_of.items():
+        for ident in members[name]:
+            own.setdefault(ident, set()).update(legend[i][1])
+    others = _others_colours(legend, entry_of)
+    # 对得上名字的图例项全是黑白灰、彩色的都对不上：颜色分的是另一种组（改写过名字），这些项多半靠线型或标记区分
+    style_only = all(_grey(c) for i in entry_of for c in legend[i][1])
+    unnamed = {c for i, (_, cs) in enumerate(legend) if i not in entry_of for c in cs}
+    painted: dict[str, set[str]] = {}
+    for el in elements:
+        if isinstance(el.get("data_fingerprint"), dict) and (ident := _identity_of(el)) in own:
+            colours = painted.setdefault(ident, set())
+            # 整组柱的颜色字段只读第一根，逐根另取
+            bars = [b for b in elements if str(b.get("gid")).startswith(f"{el.get('gid')}.bar_")]
+            for part in bars if el.get("role") == "bar_series" and bars else [el]:
+                colours |= _drawn_colours(part)
+    out = []
+    for name in dict.fromkeys(entry_of.values()):
+        drawn = {i: painted[i] for i in sorted(members[name]) if painted.get(i)}
+        if not drawn:
+            continue
+        stray = sum(bool(c & (others - own[i])) for i, c in drawn.items())
+        lost = not any(c & own[i] for i, c in drawn.items())
+        if lost and not stray and style_only and any(c & unnamed for c in drawn.values()):
+            continue
+        out.append(
+            CheckResult(
+                id=f"data.legend.{_errorbar_identity(name)}",
+                layer="L2",
+                stage=stage,
+                role="preserve",
+                method="data_fingerprint",
+                verdict=FAILED if stray or lost else VERIFIED,
+                **(
+                    {
+                        "reason_code": "data_mismatch",
+                        "observed": {"part": "legend_colour", "wrong": stray, "drawn": len(drawn)},
+                    }
+                    if stray or lost
+                    else {}
+                ),
+            )
+        )
+    return out
+
+
 def data_matches_expected(
     man: dict, expected: list[dict], *, stage: str = "postcommit"
 ) -> list[CheckResult]:
@@ -657,8 +799,10 @@ def data_matches_expected(
     可选的 `gid` 键：存在且非空时按 manifest 元素的 gid 精确匹配（label 只作检查 id），
     用于 label 是展示文案、会撞车或缺失的图表元素。模板的误差棒提供 errorbar_axes 和显式 label，
     由容器的初始身份与坐标区共同认领。容器序号会随着柱组、空组等改变，不能拿它推断系列。
-    `box_axes` 是箱线，线都没有名字，见 `_box_checks`。`spans` 是柱的位置与宽，与底和高一起比。"""
+    `box_axes` 是箱线，线都没有名字，见 `_box_checks`。`spans` 是柱的位置与宽，与底和高一起比。
+    图例与颜色是否对应另出检查项，见 `_legend_checks`。"""
     out = _box_checks(man, [e for e in expected if "box_axes" in e], stage)
+    out += _legend_checks(man, expected, stage)
     expected = [e for e in expected if "box_axes" not in e]
     elements = _elements(man)
     # 误差棒与填充（误差带、分峰）没有可编辑的 label，按坐标区和容器身份找
