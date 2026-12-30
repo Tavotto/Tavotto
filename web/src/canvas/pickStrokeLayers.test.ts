@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ElementGeometry, Manifest, ManifestElement } from '@/lib/api'
 import { OPAQUE_FILL_ALPHA, STROKE_DIST_BUCKET_MM, strokeDistBucket } from '@/lib/pathGeom'
-import { pickElement, pickElementStack } from './interactions'
+import { cycleElementAt, pickElement, pickElementStack } from './interactions'
 
 type Pt = [number, number]
 
@@ -73,6 +73,48 @@ const man = (...elements: ManifestElement[]): Manifest =>
   ({ size_mm: [100, 100], elements: [axes(), ...elements] }) as unknown as Manifest
 
 const gids = (m: Manifest, x: number, y: number) => pickElementStack(m, x, y).map((e) => e.gid)
+
+describe('交错散点按点击处的绘制次序判断遮挡', () => {
+  const markers = (gid: string, xs: number[], order: Partial<ElementGeometry>) =>
+    mk(gid, 'line', {
+      kind: 'multi_path',
+      paths: xs.map((x) => ({
+        points: [[x - 0.04, 0.46], [x + 0.04, 0.46], [x + 0.04, 0.54], [x - 0.04, 0.54]],
+        closed: true,
+      })),
+      fill: true,
+      fill_alpha: 1,
+      marker_xy: xs.map((x) => [x, 0.5]),
+      marker_pt: 22,
+      ...order,
+    })
+
+  it('左右两处的首选相反，被遮的组仍能轮换选中，锁定不改变遮挡', () => {
+    const a = markers('A', [0.25, 0.75], { path_paint_order: [11, 14] })
+    const b = markers('B', [0.25, 0.75], { paint_order: 13 })
+    for (const m of [man(a, b), man(b, a)]) {
+      expect(gids(m, 0.25, 0.5)).toEqual(['B', 'axes_0', 'A'])
+      expect(gids(m, 0.75, 0.5)).toEqual(['A', 'axes_0', 'B'])
+      expect(pickElement(m, 0.75, 0.5)?.gid).toBe('A')
+      expect(cycleElementAt(m, 0.75, 0.5, [], 'axes_0')?.el.gid).toBe('B')
+      expect(pickElementStack(m, 0.75, 0.5, ['A']).map((e) => e.gid)).toEqual(['axes_0', 'B'])
+    }
+  })
+
+  it('同组有两颗都盖住点击位置时，用较晚画的一颗，即使它的中心更远', () => {
+    const a = markers('A', [0.5, 0.53], { path_paint_order: [11, 14] })
+    const b = markers('B', [0.5], { paint_order: 13 })
+    expect(pickElement(man(b, a), 0.5, 0.5)?.gid).toBe('A')
+    expect(pickElement(man(b, a), 0.47, 0.5)?.gid).toBe('B')
+  })
+
+  it('空心标记在两处的轮廓重合时也用当地的次序', () => {
+    const a = markers('A', [0.25, 0.75], { fill: false, path_paint_order: [11, 14] })
+    const b = markers('B', [0.25, 0.75], { fill: false, paint_order: 13 })
+    expect(gids(man(a, b), 0.25, 0.46)).toEqual(['B', 'A', 'axes_0'])
+    expect(gids(man(a, b), 0.75, 0.46)).toEqual(['A', 'B', 'axes_0'])
+  })
+})
 
 describe('规则 2：描边压过仅落在填充内部的命中', () => {
   // 半透明幕墙盖着一条线：线画在上面（order 2 > 1）

@@ -263,6 +263,8 @@ SERIES_KEYS = (
     "bridge",
     "square_cells",
     "marker_geometry",
+    # 同层相邻的散点系列仍各自可编辑。group 指首个系列，rows 给每个点从零起的绘制次序。
+    "row_order",
     "row_groups",
     "box_summary",
     "stored_box_summary",
@@ -1045,6 +1047,7 @@ MISSING_ROWS_SERIES_KEYS = (
     "separate_strokes",
     "y2",
     "point_offsets",
+    "row_order",
 )
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
 # 色。height_colors：沿高度色带（按最高柱缩放，首色换成系列面色）。
@@ -1317,7 +1320,14 @@ ERROR_SYMBOL_SERIES_KEYS = (
     "separate_strokes",
 )
 # Row positions can host measured markers, but an error anchor uses the original X column.
-MARKER_GEOMETRY_SERIES_KEYS = (*ERROR_SYMBOL_SERIES_KEYS, "row_x_start", "point_offsets")
+MARKER_GEOMETRY_SERIES_KEYS = (
+    *ERROR_SYMBOL_SERIES_KEYS,
+    "row_x_start",
+    "row_order",
+    "point_offsets",
+)
+ROW_ORDER_SERIES_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry", "row_order")
+ROW_ORDER_KEYS = ("group", "rows")
 # symbol：误差棒所跟随的线或散点系列。color：edge 取其记号边色（不给 style.color）。band_fill：误
 # 差上下限连成带，RGB、0-100 的线色刷淡百分比或 none（只留限线）；给出时须 linestyle 为 none，且无
 # capsize/cap_thickness/style_sources。
@@ -1465,4 +1475,4 @@ LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
 # y 依次存下须、下四分位数、中位数、上四分位数、上须。宽度与端帽宽度用位置轴单位。
 SUMMARY_BOX_KEYS = ("part", "width", "orientation", "cap_width", "median_width_ratio", "outliers")
 SUMMARY_OUTLIER_KEYS = ("column", "markersize", "markeredgewidth", "color", "alpha")
-OFFSET_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry", "point_offsets", "missing_rows")
+OFFSET_POINT_KEYS = (*ROW_ORDER_SERIES_KEYS, "point_offsets", "missing_rows")

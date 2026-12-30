@@ -390,3 +390,33 @@ stopifnot(d[[2]]$fill=="#93458666", is.na(d[[2]]$alpha))
     violin, box = opened["chart"]["model"]["series"]
     assert violin["style"]["facecolor"] == "none"
     assert violin["style"]["fill_opacity"] == box["style"]["fill_opacity"] == 0.4
+
+
+def test_box_and_interleaved_jitter_keep_empty_group_and_missing_ranks(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(k=rep(c("cold","warm"),c(3,6)), v=c(NA,2,2,NA,1,1,3,3,NA),
+                g=c("C","B","A","C","B","A","B","A","C"))
+p <- ggplot(d,aes(k,v)) +
+    geom_boxplot(fill="tan",na.rm=TRUE) +
+    geom_point(aes(group=g),position=position_jitter(width=1e-6,height=1e-6,seed=71L),
+               size=7,alpha=.55,colour="blue",na.rm=TRUE)
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_edit(0, "color", "#903437"), _brush(1, "facecolor", "#A6B674")],
+        """d <- ggplot_build(printed[[1]])$data
+stopifnot(identical(d[[1]]$fill,c("tan","#A6B674")))
+stopifnot(all(d[[2]]$colour[d[[2]]$group==1]=="#903437"))
+stopifnot(all(d[[2]]$colour[d[[2]]$group!=1]=="blue"),nrow(d[[2]])==9L)""",
+    )
+    model = opened["chart"]["model"]
+    _, _, a, b, c = model["series"]
+    for s, rows in zip((a, b, c), ([2, 5, 7], [1, 4, 6], [0, 3, 8]), strict=True):
+        assert s["row_order"] == dict(group=a["id"], rows=rows)
+        assert len(s["point_offsets"]) == len(rows)
+    assert model["dataset"]["columns"][c["y"]] == ["", "", ""]
+    assert all(dy == 0 for dx, dy in c["point_offsets"])
+    _again(tmp_path)

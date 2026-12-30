@@ -256,6 +256,38 @@ export function geomIsOpaqueFill(geom: ElementGeometry): boolean {
   return geom.fill && (geom.fill_alpha ?? 0) >= OPAQUE_FILL_ALPHA
 }
 
+/** 一组散点可在一处盖住另一组，又在别处被它盖住。只比较点击处实际画出的路径。 */
+export function geomPaintOrderAt(
+  geom: ElementGeometry,
+  size: readonly [number, number],
+  fx: number,
+  fy: number,
+  inside: boolean,
+): number {
+  const orders = geom.path_paint_order
+  const fallback = geom.paint_order ?? -1
+  if (!orders || orders.length !== geom.paths.length || !inClip(geom, fx, fy)) return fallback
+
+  // 整组的 marker_xy 会把别的点也算进距离。这里只把一条路径交给原有的填充和距离判据。
+  const part: ElementGeometry = { kind: 'path', paths: [], fill: geom.fill, stroke: geom.stroke }
+  let nearest = Infinity
+  let order = fallback
+  for (let i = orders.length - 1; i >= 0; i--) {
+    part.paths[0] = geom.paths[i]
+    if (inside) {
+      if (geomContains(part, fx, fy)) return orders[i]
+      continue
+    }
+    const dist = geomDistMm(part, size, fx, fy)
+    if (geom.stroke && strokeDistBucket(geom, dist) === 0) return orders[i]
+    if (dist < nearest) {
+      nearest = dist
+      order = orders[i]
+    }
+  }
+  return order
+}
+
 /**
  * 光标离**可见墨迹边缘**的距离（mm）量化成的档号：落在墨迹上 = 0，每多 `STROKE_DIST_BUCKET_MM`
  * 加一档。入参 `distMm` 是到中心线的距离；粗线的半宽先扣掉（点在画出来的粗线上就是 0 档，
