@@ -108,6 +108,32 @@ def test_italic_in_a_heavy_family_keeps_its_normal_weight(
         assert notices == [dict(code="r_font_unavailable", params=dict(family=drawn.family_name))]
 
 
+@pytest.mark.parametrize("ordinary_slant", [False, True])
+def test_bold_alone_cannot_introduce_an_extra_slant(monkeypatch, ordinary_slant):
+    from matplotlib import font_manager
+
+    regular = _LATIN / ("DejaVuSans-Oblique.ttf" if ordinary_slant else "DejaVuSans.ttf")
+    selected = str(_LATIN / "DejaVuSans-BoldOblique.ttf")
+    drawn = FT2Font(selected)
+
+    def resolve(prop, *, fallback_to_default):
+        assert not fallback_to_default and prop.get_family() == [drawn.family_name]
+        assert prop.get_style() == "normal" and prop.get_file() is None
+        return selected if prop.get_weight() == "bold" else str(regular)
+
+    monkeypatch.setattr(font_manager, "findfont", resolve)
+    prop = FontProperties(fname=selected, weight="bold")
+    manifest = SimpleNamespace(_readable_faces=lambda *args: [(selected, 0, drawn)])
+    problem = chartmanifest._missing_font_face("Dose", prop, manifest)
+    notices = chartdoc_r._notices([dict(family=drawn.family_name, face="bold")])
+    assert prop.get_file() == selected and prop.get_weight() == "bold"
+    if ordinary_slant:
+        assert problem is None and not notices
+    else:
+        assert problem == dict(family=drawn.family_name, face="bold")
+        assert notices == [dict(code="r_font_unavailable", params=dict(family=drawn.family_name))]
+
+
 def test_a_variable_font_only_counts_at_the_selected_weight_and_slant(tmp_path):
     from fontTools.ttLib import TTFont, newTable
     from fontTools.ttLib.tables._f_v_a_r import Axis, NamedInstance

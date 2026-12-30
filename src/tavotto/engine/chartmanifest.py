@@ -1557,22 +1557,24 @@ def supports_font_style(path, index, font, prop, bold, italic):
     weight, slanted = _font_attributes(path, index, font)
     if (bold and weight < 600) or (italic and not slanted):
         return False
-    if bold or weight < 600:
+    extra_weight, extra_slant = not bold and weight >= 600, not italic and slanted
+    if not (extra_weight or extra_slant):
         return True
-    # Italic alone can resolve to Heavy Italic. Accept that only if Heavy is
-    # this family's ordinary weight, not just the only slanted face installed.
+    # An unrequested style must be inherent in this family's normal face.
+    # Resolve the family even when the drawing pinned the selected file.
     regular = prop.copy()
+    regular.set_file(None)
     regular.set_family([font.family_name])
     regular.set_weight("normal")
     regular.set_style("normal")
     try:
         default = font_manager.findfont(regular, fallback_to_default=False)
-        ordinary, _ = _font_attributes(
+        ordinary, oblique = _font_attributes(
             default, font_face_index(default), font_manager.get_font(default)
         )
     except (OSError, RuntimeError, ValueError):
         return False
-    return weight == ordinary
+    return (not extra_weight or weight == ordinary) and (not extra_slant or oblique)
 
 
 def _missing_font_face(text, prop, manifest):
