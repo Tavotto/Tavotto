@@ -5,7 +5,8 @@ from xml.etree import ElementTree as ET
 import pytest
 
 from tavotto.engine import chartmodel, svgchart
-from tests.test_chart_native import NS, native, setup_chart
+from tavotto.svgcompose import compose_native_scene
+from tests.test_chart_native import NS, element, native, setup_chart
 
 
 def _chart(gap=0.0):
@@ -82,6 +83,33 @@ def test_marker_order_cannot_cross_explicit_layer_boundaries():
     model["axes"][0]["series_order"] = [["s1"], ["s2"]]
     with pytest.raises(chartmodel.ChartModelError, match="chart_model_invalid"):
         chartmodel.validate_model(model)
+
+
+@pytest.mark.parametrize("marker, strokes", [("o", 1), ("+", 2)])
+def test_interleaved_hit_geometry_uses_only_the_final_svg_paint_slots(marker, strokes):
+    source, _, binding, _ = setup_chart()
+    model, frame = _chart()
+    for sr in model["series"]:
+        sr["style"]["marker"] = marker
+    result = compose_native_scene(source, binding, native(model, frame), model)
+    first = element(result, "axes_0.lines_0")["geometry"]
+    middle = element(result, "axes_0.lines_1")["geometry"]
+    assert "paint_order" not in first
+    assert "path_paint_order" not in middle
+    # Both arms of an opaque cross are drawn by the same <use> in the final SVG.
+    rank = middle["paint_order"]
+    assert len(first["paths"]) == 2 * strokes
+    assert first["path_paint_order"] == [rank - 2] * strokes + [rank + 1] * strokes
+
+
+def test_disjoint_groups_need_no_per_path_hit_metadata():
+    source, _, binding, _ = setup_chart()
+    model, frame = _chart(0.25)
+    result = compose_native_scene(source, binding, native(model, frame), model)
+    for sr in model["series"]:
+        del sr["marker_order"]
+    legacy = compose_native_scene(source, binding, native(model, frame), model)
+    assert result["manifest"] == legacy["manifest"]
 
 
 @pytest.mark.parametrize(
