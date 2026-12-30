@@ -245,10 +245,10 @@ def _tick_marks(facts, texts, titled):
     return ticks
 
 
-def _anchor(dim, scale, tick, mark, facts):
+def _anchor(dim, scale, tick, mark, facts, index, row):
     """Invert the first baseline's offset from its live tick, in page points."""
     caption = scale["caption"]
-    at = position(facts["axes"], facts["cells"]["panel"], dim, caption["values"][0])
+    at = position(facts["axes"], facts["cells"]["panel"], dim, caption["values"][index])
     arm = max(tick["length"], 0) if tick else 0
     panel = facts["cells"]["panel"]
     if dim == "x":
@@ -258,8 +258,8 @@ def _anchor(dim, scale, tick, mark, facts):
     align = caption["align"]
     h, v = align
     step, cap = caption["line_step"], caption["cap_em"]
-    lines = caption["labels"][0].count("\n")
-    down = (v * cap - (1 - v) * step * lines) * mark["size"]
+    lines = caption["labels"][index].count("\n")
+    down = (v * cap + (row - (1 - v) * lines) * step) * mark["size"]
     right = -h * mark["width"] if h not in (0, 0.5, 1) else 0
     angle = math.radians(mark["angle"])
     dx = mark["x"] - x - right * math.cos(angle) - down * math.sin(angle)
@@ -283,19 +283,41 @@ def _anchored_targets(facts, marks, targets, put, axis):
             continue
         caption = scale["caption"]
         _need(len(caption["labels"]) == len(caption["values"]) > 0, "r_tick_text_rearranged")
-        for word in caption["labels"]:
-            lines = word.split("\n")
-            drawn = marks["texts"][at : at + len(lines)]
+        anchor = None
+        for index, word in enumerate(caption["labels"]):
+            # An empty caption keeps its tick, and a blank line keeps its
+            # height. Neither contributes a visible text landmark.
+            ink = [(row, line.strip()) for row, line in enumerate(word.split("\n")) if line.strip()]
+            if not ink:
+                continue
+            drawn = marks["texts"][at : at + len(ink)]
             _need(
-                [m["text"] for m in drawn] == [line.strip() for line in lines],
+                [m["text"] for m in drawn] == [line for _, line in ink],
                 "r_tick_text_rearranged",
             )
+            if anchor is None:
+                anchor = _anchor(dim, scale, tick, drawn[0], facts, index, ink[0][0])
+                if angle := drawn[0]["angle"]:
+                    put(f"axes_{number}.{dim}ticks", rotation=angle)
             targets[name].append(drawn[0])
-            at += len(lines)
-        first = targets[name][0]
-        if first["angle"]:
-            put(f"axes_{number}.{dim}ticks", rotation=first["angle"])
-        axis.setdefault("tick_anchors", {})[side] = _anchor(dim, scale, tick, first, facts)
+            at += len(ink)
+        if anchor is None:
+            # No caption contributes to title clearance on this edge.
+            anchor = {k: caption[k] for k in ("align", "cap_em", "line_step")}
+            anchor["offset_pt"] = [0, 0]
+        axis.setdefault("tick_anchors", {})[side] = anchor
+
+
+def _custom_caption(dim, scale):
+    caption = scale.get("caption")
+    if not caption:
+        return False
+    ordinary = [0.5, 1] if dim == "x" else [1, 0.5]
+    return (
+        caption["angle"]
+        or caption["align"] != ordinary
+        or any(not word.strip() or "\n" in word for word in caption["labels"])
+    )
 
 
 def targets(facts: dict, marks: dict, titled: list, put, axis=None) -> tuple[dict, list]:
@@ -303,12 +325,8 @@ def targets(facts: dict, marks: dict, titled: list, put, axis=None) -> tuple[dic
     cells = facts["cells"]
     targets, steps = {}, []
     anchored = axis is not None and any(
-        number
-        or scale.get("far")
-        or (tick and not tick["length"])
-        or scale.get("caption", {}).get("angle")
-        or any("\n" in word for word in scale["labels"])
-        for _, number, scale, tick in _edges(facts)
+        number or scale.get("far") or (tick and tick["length"] <= 0) or _custom_caption(dim, scale)
+        for dim, number, scale, tick in _edges(facts)
     )
     if anchored:
         _anchored_targets(facts, marks, targets, put, axis)

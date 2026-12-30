@@ -53,6 +53,31 @@ def test_hidden_words_do_not_remove_visible_ticks_or_grid(tmp_path, extra, hidde
         assert axis["gridlines"] and axis["tick_marks"]
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        ["A", "", "C"],
+        ["", "", ""],
+        ["", "\nB", "C\n\nThree"],
+    ],
+)
+def test_empty_words_and_lines_leave_their_breaks_in_place(tmp_path, words):
+    labels = ",".join(map(json.dumps, words))
+    source = _script(tmp_path, f" + scale_x_discrete(labels=c({labels}))")
+    opened, _ = _round_trip(source, [_paint()])
+    axis = opened["chart"]["model"]["axes"][0]
+    assert axis["named_ticks"]["x"] == [
+        {"value": i, "label": word} for i, word in enumerate(words, 1)
+    ]
+    assert axis["tick_marks"]["x_major"] and axis["gridlines"]["x_major"]
+    for name in ("a", "b", "c"):
+        texts = [m["text"] for m in _marks(tmp_path, name) if m["kind"] == "text"]
+        assert "cat" in texts
+        assert [t for t in texts if t in ("A", "B", "C", "Three")] == [
+            line for word in words for line in word.split("\n") if line
+        ]
+
+
 @pytest.mark.parametrize("title", ["", ' + labs(title="Readings")'])
 def test_a_void_panel_can_have_no_visible_text_at_all(tmp_path, title):
     source = _plot(
@@ -132,6 +157,8 @@ def test_theme_ink_survives_a_round_trip(tmp_path, name):
         'scale_y_continuous(breaks=c(0,3,6),labels=c("0","Middle","Above"))+'
         "theme(axis.text.y=element_text(angle=90,hjust=.5,vjust=1))",
         "theme(axis.text.x=element_text(angle=-14.5,hjust=.15,vjust=.72,margin=margin(t=11)))",
+        'scale_x_discrete(labels=c("Alpha","B","Long word"))+'
+        "theme(axis.text.x=element_text(hjust=.23,margin=margin(t=8)))",
     ],
 )
 def test_each_caption_uses_its_own_tick_and_line_spacing(tmp_path, extra):
@@ -196,6 +223,17 @@ p <- ggplot(s,aes(t,v)) + geom_point(na.rm=TRUE,size=2.7,colour="#345668") +
   labs(title="Observations",x="Time",y="Amount") + theme_bw() + {extra}
 """,
     )
+
+
+def test_secondary_title_without_breaks_cannot_borrow_the_primary_locator(tmp_path):
+    source = _points(
+        tmp_path, 'scale_y_continuous(sec.axis=sec_axis(~.*2,breaks=NULL,name="Twin"))'
+    )
+    original = source.read_bytes()
+    document = tmp_path / "title.json"
+    result = chartdoc.open_source(source, document)
+    assert not result["ok"] and result["code"] == "r_secondary_axis"
+    assert source.read_bytes() == original and not document.exists()
 
 
 @pytest.mark.parametrize("dim,side", [("x", "top"), ("y", "right")])
