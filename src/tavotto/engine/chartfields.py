@@ -317,6 +317,7 @@ LEGEND_KEYS = (
     "sample_ink",
     "row_offset",
     "sample_box",
+    "grid_layout",
 )
 # plot_align [0, 1]：页面文字让位、绘图区变高变矮时图例按什么比例跟着走——0 贴绘图区上端，
 # 0.5 居中（缺省），1 贴下端。
@@ -330,12 +331,13 @@ LEGEND_ITEM_KEYS = (
     "index",
     "sample",
     "series",
-    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。普通柱色块上只叠散点。
+    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。网格柱色块还可叠区间示意。
     "label",
     "member",
     "group_label",
     "when_hidden",
     "worksheet_label",
+    "sample_style",
 )
 # levels：分箱边界（严格递增，比 colors 多一个，末界归末箱）。under/over：越界色或 none，缺省不画。
 # palette：色图名，仅当它能原样复现 colors/under/over 时使用。
@@ -1457,3 +1459,35 @@ LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
+
+# Reflowable grids. Minimum widths and heights give the column and row counts.
+# Lengths in points, padding left/top/right/bottom, alignments from bottom left.
+LEGEND_GRID_KEYS = (
+    "widths",
+    "heights",
+    "by_row",
+    "gap",
+    "padding",
+    "label",
+    "title",
+    "direction",
+    "spacing",
+    "align",
+    "box_padding",
+    "position",
+    "justify",
+    "sample_fraction",  # relative to the cell width or height, default 0.8
+)
+LEGEND_GRID_TEXT_KEYS = ("side", "align", "padding", "metrics")
+LEGEND_GRID_DIRECTION_VALUES = ("vertical", "horizontal")
+LEGEND_SAMPLE_STYLE_KEYS = (
+    "color",
+    "markerfacecolor",
+    "marker",
+    "markersize",
+    "linestyle",
+    "linewidth",
+    "alpha",
+)
+LEGEND_SAMPLE_MARKER_VALUES = (*INTERIOR_MARKER_SHAPE_VALUES, "+", "x", "_", "|", "none")
+LEGEND_SAMPLE_LINE_VALUES = (*GRID_LINESTYLE_VALUES, "none")
