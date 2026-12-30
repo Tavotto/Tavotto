@@ -2617,6 +2617,29 @@ def _grouped_series_cases(binding):
         del sr["marker_geometry"]
     plain["series"][1].pop("style_sources")
     yield case("scatter-row-order-without-profiles", plain, "ok", grouped_binding)
+    bars = copy.deepcopy(plain)
+    for sr in bars["series"]:
+        sr.update(kind="bar", style=dict(edgecolor="#314557", linewidth=1.25))
+    yield case("bar-row-order", bars, "ok", grouped_binding)
+    for horizontal in (False, True):
+        placed = copy.deepcopy(bars)
+        placed["dataset"]["columns"].update(base=[1, -2, 0], widths=[0.5, 1, 0.75])
+        placed["data_digest"] = cm.digest_of(placed["dataset"])
+        for sr in placed["series"]:
+            sr.update(baseline_column="base", width_column="widths")
+            if horizontal:
+                sr["orientation"] = "horizontal"
+        name = "horizontal" if horizontal else "vertical"
+        yield case(f"bar-row-order-{name}-floating", placed, "ok", grouped_binding)
+    for name, changes in (
+        ("mixed", dict(kind="scatter", style={})),
+        ("error", dict(yerr="x")),
+        ("reordered", dict(row_order=dict(group=marks["id"], rows=[4, 2, 1]))),
+        ("collision", dict(row_order=dict(group=marks["id"], rows=[1, 2, 3]))),
+    ):
+        invalid = copy.deepcopy(bars)
+        invalid["series"][1].update(changes)
+        yield case(f"bar-row-order-{name}", invalid, "chart_model_invalid")
     split = copy.deepcopy(plain)
     split["axes"][0]["series_order"] = [[marks["id"]], ["member"]]
     yield case("scatter-row-order-split-layers", split, "chart_model_invalid")

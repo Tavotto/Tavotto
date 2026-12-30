@@ -629,7 +629,7 @@ export interface ChartSeries {
   style_sources?: Partial<Record<'color' | 'linewidth' | 'linestyle' | 'marker' | 'markersize' | 'markerfacecolor' | 'markeredgecolor' | 'edgecolor' | 'alpha' | 'visible' | 'facecolor' | 'hatch' | 'hatch_linewidth' | 'hatchcolor', string>>
   ternary?: { z: string, x_vertex: 'left' | 'right' }
   marker_geometry?: ChartMarker[]
-  /** 同层首个系列的 id 与各行从零起的绘制次序。目前仅用于散点。 */
+  /** 同层首个系列的 id 与各行从零起的绘制次序。每组均为散点，或均为平面柱。 */
   row_order?: { group: string; rows: number[] }
   /** 三维实体柱：x 与 y_column 定位置、y 为终值；face_inset 与相机 basis 同一单位。 */
   bar_volume?: ChartVolumeSurface & { y_column: string; cell_grid?: { shape: [number, number]; extent: [number, number, number, number]; scale: ChartPalette; depth_fraction?: number; manual_bins?: Record<'x' | 'y', { column: string; start: number; step: number }> }; height_colors?: string[]; width_fraction?: number; width_source?: string; stack_by?: 'comment' | 'all'; depth_axis?: 'secondary' }
@@ -1039,13 +1039,18 @@ function isWorksheetCaptionPart(value: unknown): value is WorksheetCaptionPart {
     && typeof part.include_unit === 'boolean' && typeof part.prefer_comment === 'boolean'
 }
 
-function validRowOrder(series: ChartSeries[], columns: Record<string, unknown[]>): boolean {
+function validRowOrder(series: ChartSeries[], columns: Record<string, unknown[]>, axes: Map<string, ChartAxes>): boolean {
   const blocks = new Map<string, number[]>()
   for (const [i, sr] of series.entries()) {
     if (!('row_order' in sr)) continue
     const spec = sr.row_order
-    if (!keysAllowed(sr, contract.ROW_ORDER_SERIES_KEYS) || !keysAllowed(spec, contract.ROW_ORDER_KEYS)
-      || typeof spec.group !== 'string' || sr.kind !== 'scatter'
+    if (sr.kind === 'bar') {
+      const axis = axes.get(sr.axes)!
+      if (!keysAllowed(sr, contract.PLAIN_BAR_SERIES_KEYS) || 'depth_projection' in axis
+        || !['numeric', 'categorical'].includes(axis.kind ?? 'numeric')) return false
+    } else if (sr.kind !== 'scatter' || !keysAllowed(sr, contract.ROW_ORDER_SERIES_KEYS)) return false
+    if (!keysAllowed(spec, contract.ROW_ORDER_KEYS)
+      || typeof spec.group !== 'string'
       || 'marker_stride' in (sr.style ?? {}) || 'marker_shading' in (sr.style ?? {})
       || !Array.isArray(spec.rows) || !spec.rows.length || spec.rows.length !== columns[sr.y].length) return false
     if (!blocks.has(spec.group)) blocks.set(spec.group, [])
@@ -1057,7 +1062,7 @@ function validRowOrder(series: ChartSeries[], columns: Record<string, unknown[]>
     const count = block.reduce((n, i) => n + series[i].row_order!.rows.length, 0)
     const seen = new Set<number>()
     for (const [offset, i] of block.entries()) {
-      if (i !== block[0] + offset || series[i].axes !== first.axes) return false
+      if (i !== block[0] + offset || series[i].axes !== first.axes || series[i].kind !== first.kind) return false
       let previous = -1
       for (const rank of series[i].row_order!.rows) {
         if (!Number.isInteger(rank) || rank <= previous || rank >= count || seen.has(rank)) return false
@@ -3339,7 +3344,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if ('vmin' in style && 'vmax' in style && (style.vmin as number) >= (style.vmax as number)) return invalid()
     }
   }
-  if (!validRowOrder(series, columns)) return invalid()
+  if (!validRowOrder(series, columns, axesById)) return invalid()
   if (clearances.some(([symbol, parent]) => anchoredMarkers.get(symbol) !== parent)) return invalid()
 
   for (const ax of axes as ChartAxes[]) {
