@@ -102,6 +102,20 @@ def test_zero_length_with_a_visible_tip_cannot_lose_its_ink(tmp_path, cap):
     assert not document.exists() and source.read_bytes() == original
 
 
+@pytest.mark.parametrize("side", ["top", "bottom"])
+def test_only_the_face_of_a_drawn_guide_can_block_an_axis(tmp_path, side):
+    source = _script(tmp_path, f' + theme(axis.text.x.{side}=element_text(face="bold"))')
+    original = source.read_bytes()
+    document = tmp_path / "chart.json"
+    result = chartdoc.open_source(source, document)
+    if side == "top":
+        _ok(result)
+    else:
+        assert not result["ok"] and result["code"] == "r_styled_ticks"
+        assert not document.exists()
+    assert source.read_bytes() == original
+
+
 @pytest.mark.parametrize("name", ["classic", "bw", "minimal", "linedraw", "light", "dark"])
 def test_theme_ink_survives_a_round_trip(tmp_path, name):
     _round_trip(_script(tmp_path, f" + theme_{name}()"), [_paint()])
@@ -226,7 +240,8 @@ def test_moving_a_scale_keeps_its_title_and_the_grid_on_the_primary_breaks(
         (
             "y",
             'scale_y_continuous(sec.axis=sec_axis(~.*10,name="Rate\\nunit",'
-            'breaks=c(10,40,80),labels=c("10\\n开始","40","80\\n终点")))',
+            'breaks=c(10,40,80),labels=c("10\\n开始","40","80\\n终点"))) + '
+            "theme(axis.text.y.right=element_text(angle=15,hjust=.16,vjust=.83,lineheight=.92))",
         ),
         (
             "x",

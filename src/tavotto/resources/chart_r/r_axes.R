@@ -36,15 +36,10 @@ axis_scales <- function(built, handlers) {
   list(x = sx, y = sy)
 }
 
-check_ticks <- function(scales, el) {
+check_ticks <- function(scales) {
   for (scale in scales) {
     words <- scale$get_labels()
     need(is.null(words) || is.character(words), "r_formula_ticks")
-  }
-  for (name in c("axis.text.x.bottom", "axis.text.y.left", "axis.text.x.top", "axis.text.y.right")) {
-    e <- el(name)
-    if (blank(e)) next
-    need((prop(e, "face") %||% "plain") == "plain", "r_styled_ticks")
   }
 }
 
@@ -91,6 +86,9 @@ axis_fields <- function(params, scales, gt) {
       text <- captions[[1L]]$children[[1L]]
       gp <- text$gp
       need(is.character(text$label), "r_formula_ticks")
+      # An unused opposite edge, or a guide with no breaks, has no ink to
+      # reject. Only inspect the face on an actual block of captions.
+      need(all((gp$font %||% 1L) == 1L), "r_styled_ticks")
       align <- c(text$hjust, text$vjust)
       need(is.numeric(align) && length(align) == 2L && all(is.finite(align)),
            "r_tick_text_rearranged")

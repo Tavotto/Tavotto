@@ -52,7 +52,7 @@ local({
     el <- theme_reader(p)
     labels <- built$layout$coord$labels(built$plot$labels)
     check_labels(labels)
-    check_ticks(scales, el)
+    check_ticks(scales)
     for (layer in layers) check_legend(p, labels, el, layer$guide)
 
     # ---- 版面：gtable 每个格子在页面上的位置（bigpts，左上角为原点） ---------------
