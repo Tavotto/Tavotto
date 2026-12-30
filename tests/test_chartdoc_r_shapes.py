@@ -241,3 +241,32 @@ def test_corner_labels_with_the_same_text_belong_to_their_own_axis_once():
         with pytest.raises(Refusal) as exc:
             targets(*corner, x6, y6)
         assert exc.value.reason_code == "r_tick_text_rearranged"
+
+
+@pytest.mark.parametrize(
+    "minor,stepped",
+    [([0.1, 0.2, 0.3], False), ([0, 0.1, 0.2], False), ([0, 0.1, 0.2, 0.3], True)],
+    ids=["first-gap", "last-gap", "edge-to-edge"],
+)
+def test_minor_grid_does_not_extrapolate_an_extra_boundary(minor, stepped):
+    scale = dict(
+        kind="linear", title="", limits=[0, 0.3], major=[0.1, 0.2], labels=["A", "B"], minor=minor
+    )
+    style = dict(size=9, color="#111111")
+    facts = dict(
+        cells=dict(panel=_PANEL),
+        axes=dict(x=scale, y=scale),
+        background=None,
+        border=None,
+        axis_line=dict(x=None, y=None),
+        clip=True,
+        ticks=dict(x=None, y=None),
+        text=dict(tick_x=style, tick_y=style),
+        grid=dict(x_minor=style, y_minor=style),
+    )
+    edits = []
+    axis = axes.build(facts, lambda gid, **values: edits.append(values))
+    assert ("fixed_ticks" not in axis) is stepped
+    assert any(edit.get("minor_mode") == "step" for edit in edits) is stepped
+    if not stepped:
+        assert axis["fixed_ticks"]["x"]["minor"] == sorted(set(minor) - {0.1, 0.2})

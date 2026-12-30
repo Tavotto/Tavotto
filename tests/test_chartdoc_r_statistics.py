@@ -378,3 +378,12 @@ def test_raster_export_keeps_the_saved_dash_origin_after_a_pen_and_range_change(
     for suffix in ("pdf", "eps"):
         fig.savefig(tmp_path / f"reference.{suffix}")
         assert (tmp_path / f"reference.{suffix}").stat().st_size > 100
+
+
+def test_annotation_alone_keeps_the_original_last_gridline(tmp_path):
+    source = _plot(tmp_path, 'p <- ggplot() + annotate("text", x=1, y=2, label="Read")')
+    _round_trip(
+        source,
+        [dict(object="fig.texts_0", prop="text", value="Copy")],
+        'stopifnot(ggplot_build(printed[[1]])$data[[1]]$label == "Copy")',
+    )
