@@ -7470,6 +7470,30 @@ def panel_identity(
 
 
 def _validate_tick_anchors(ax):
+    if "x_axis_side" in ax and (
+        ax["x_axis_side"] not in chartfields.X_AXIS_SIDE_VALUES
+        or ax.get("kind", "numeric") != "numeric"
+        or any(
+            k in ax
+            for k in (
+                "depth_projection",
+                "rotation",
+                "right_y_of",
+                "top_xlabel_layout",
+                "x_axis_at_y_min",
+                "xlabel_tick_clearance",
+                "tick_label_baseline",
+            )
+        )
+        or "x" in ax.get("mirrored_tick_labels", ())
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid top axis placement")
+    if (
+        ax.get("y_axis_side") == "right"
+        and ("tick_anchors" in ax or "opposite_ticks" in ax)
+        and ("y_axis_at_x_min" in ax or "y" in ax.get("mirrored_tick_labels", ()))
+    ):
+        raise ChartModelError("chart_model_invalid", "conflicting right axis placement")
     if "tick_anchors" not in ax:
         return
     anchors = ax["tick_anchors"]
@@ -7485,9 +7509,9 @@ def _validate_tick_anchors(ax):
         raise ChartModelError("chart_model_invalid", "conflicting tick anchors")
     for side, anchor in anchors.items():
         _keys(anchor, chartfields.TICK_ANCHOR_KEYS, "tick anchor")
-        if side in ("top", "right") and {"top": "x", "right": "y"}[side] not in ax.get(
-            "secondary_ticks", {}
-        ):
+        dim = "x" if side in ("bottom", "top") else "y"
+        primary = ax.get(dim + "_axis_side", "bottom" if dim == "x" else "left")
+        if side != primary and dim not in ax.get("secondary_ticks", {}):
             raise ChartModelError("chart_model_invalid", "missing secondary tick anchor")
         for key in ("offset_pt", "align"):
             pair = anchor.get(key)

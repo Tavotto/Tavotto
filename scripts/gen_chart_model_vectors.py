@@ -6122,6 +6122,9 @@ def _anchored_tick_cases(binding, upper):
     far = dict(secondary_ticks=upper, opposite_ticks={"x": marks})
     log = dict(xscale="log", xlim=[1, 10])
     title = dict(point, title_gap_pt=-0.5)
+    top = dict(x_axis_side="top", tick_anchors={"top": title})
+    right = dict(y_axis_side="right", tick_anchors={"right": title})
+    left = dict(secondary_ticks={"y": upper["x"]}, opposite_ticks={"y": marks})
     for name, fields in (
         ("tick-anchors", anchors),
         ("opposite-ticks", far),
@@ -6129,6 +6132,16 @@ def _anchored_tick_cases(binding, upper):
         ("opposite-anchor", dict(far, tick_anchors={"top": point})),
         ("opposite-log", dict(far, **log)),
         ("opposite-title-gap", dict(far, tick_anchors={"top": title})),
+        ("tick-top-alone", top),
+        ("tick-right-alone", right),
+        (
+            "tick-top-bottom",
+            dict(far, x_axis_side="top", tick_anchors={"top": title, "bottom": point}),
+        ),
+        (
+            "tick-right-left",
+            dict(left, y_axis_side="right", tick_anchors={"right": title, "left": point}),
+        ),
     ):
         yield mutated(name, lambda m, v=fields: m["axes"][0].update(v), "ok", binding)
     for name, fields in (
@@ -6153,6 +6166,23 @@ def _anchored_tick_cases(binding, upper):
             dict(log, secondary_ticks=upper, opposite_ticks={"x": dict(marks, minor=[0])}),
         ),
         ("gap-type", dict(tick_anchors={"left": dict(point, title_gap_pt=False)})),
+        ("wrong-host-edge", dict(top, x_axis_side="left")),
+        ("bottom-without-edge", dict(top, tick_anchors={"bottom": title})),
+        ("left-without-edge", dict(right, tick_anchors={"left": title})),
+        ("mirrored-top", dict(top, mirrored_tick_labels=["x"])),
+        ("top-host-pair", dict(top, right_y_of="ax1")),
+        ("top-near-limit", dict(top, x_axis_at_y_min={})),
+        ("top-title-layout", dict(top, top_xlabel_layout={})),
+        ("right-gap", dict(right, right_ylabel_layout=dict(inward=0, outward=1, offset_pt=[0, 0]))),
+        (
+            "left-gap",
+            dict(
+                left,
+                y_axis_side="right",
+                tick_anchors={"left": title},
+                left_ylabel_layout=dict(inward=0, outward=1, offset_pt=[0, 0]),
+            ),
+        ),
         (
             "gap-conflict",
             dict(tick_anchors={"bottom": title}, xlabel_tick_clearance=dict(inward=0, outward=1)),

@@ -184,11 +184,13 @@ AXES_KEYS = (
     "y_stack",
     # depth_projection：增加第三根轴；无 camera 时是沿 offset 的斜投影，有 camera 时是三维相机视图。
     "depth_projection",
-    # 按边定位刻度文字。offset_pt 从外臂端起向右、向下为正，align 从字块左下角量。
+    # 按实际边定位刻度文字。offset_pt 从外臂端起向右、向下为正，align 从字块左下角量。
     # cap_em 和 line_step 分别是大写字面高度与相邻基线距，单位为当前字号。
     "tick_anchors",
-    # 上、右边各自的固定刻度。值沿用主轴数据单位，文字可来自另一种单位。
+    # 主轴对侧的固定刻度。值沿用主轴数据单位，文字可来自另一种单位。主轴在上（右）
+    # 时，副轴在下（左）。网格和数值偏移文字都随主轴。
     "opposite_ticks",
+    "x_axis_side",
 )
 SERIES_KEYS = (
     "bar_plane",
@@ -1464,3 +1466,4 @@ LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
 # title_gap_pt：从最外侧刻度文字到轴标题的距离，无文字时从外臂端（无外臂则从轴线）起算。
 TICK_ANCHOR_KEYS = ("offset_pt", "align", "cap_em", "line_step", "title_gap_pt")
+X_AXIS_SIDE_VALUES = ("top",)
