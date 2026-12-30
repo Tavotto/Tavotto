@@ -128,7 +128,8 @@ def test_native_distribution_box_edit_save_and_reopen(project):
         dict(gid="axes_0.fill_1", prop="facecolor", value="#E3C522"),
         dict(gid="axes_0.lines_15", prop="color", value="#390B81"),
         dict(gid="axes_1.fill_3", prop="linewidth", value=2.4),
-        dict(gid="axes_1", prop="ylim", value=[0.2, 4.9]),
+        # 偏移联动只由父层带子层。
+        dict(gid="axes_0", prop="ylim", value=[-0.1, 4.6]),
     ]
     hot = _render(client, chart, edits, file=asset)
     asset, page = save(asset, page, chart, edits, hot)

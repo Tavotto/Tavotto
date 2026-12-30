@@ -26,7 +26,13 @@ from . import (
 )
 
 # 只决定怎么画、后来才记进模型的字段；旧归档没有它们。
-DRAWING_KEYS = ("default_fontfamily", "long_minus", "tick_label_arms")
+DRAWING_KEYS = (
+    "default_fontfamily",
+    "long_minus",
+    "tick_label_arms",
+    "axis_links",
+    "locked_ranges",
+)
 
 #: 名字在色条下方的图像图例：色条连同行框的高（em）。
 TALL_IMAGE_KEY_EM = 1.01

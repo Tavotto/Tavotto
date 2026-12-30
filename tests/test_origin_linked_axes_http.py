@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import struct
 import xml.etree.ElementTree as ET
 from functools import partial
@@ -16,7 +17,15 @@ from support.origin_http import (
     read_origin_copy,
 )
 from tavotto import app as m
-from tavotto.engine import opju, originaxisstyle, originchart, originsave, originwrite
+from tavotto.engine import (
+    chartregions,
+    opju,
+    originaxisstyle,
+    originchart,
+    originsave,
+    originwrite,
+    paletteplan,
+)
 from test_chart_native_api import (
     NS,
     _element,
@@ -1055,3 +1064,337 @@ def test_exchanged_axis_titles_reopen_with_their_alignment_and_native_drag_offse
     for gid in ("axes_0.xlabel", "axes_0.ylabel"):
         assert title(hot["svg"], gid) == title(restored["svg"], gid)
     assert _values(_element(restored, "axes_0.lines_2"))["color"].lower() == "#675393"
+
+
+@pytest.mark.parametrize(
+    "name, page, child, expected",
+    [
+        # 半边小提琴：x、y 都直链，从哪一层改都一起走。
+        ("ViolinSplitConf", "Graph1", False, {"xlim": [0.5, 3.8], "ylim": [25, 96.5]}),
+        ("ViolinSplitConf", "Graph1", True, {"xlim": [0.5, 3.8], "ylim": [25, 96.5]}),
+        ("gpyramid", "Graph2", False, {"xlim": [-11, 110], "ylim": [-1.1, 16.5]}),
+    ],
+)
+def test_linked_layers_follow_an_edited_range(project, name, page, child, expected):
+    client, _ = project
+    raw = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    file, panel = import_origin_page(client, f"{name}.opju&page={page}", raw)
+    chart = panel["chart"]
+    assert {link["dimension"] for link in chart["model"]["axis_links"]} == {"x", "y"}
+    owner = "axes_1" if child else "axes_0"
+    edits = [*panel["overrides"], *(dict(gid=owner, prop=k, value=v) for k, v in expected.items())]
+    hot = _render(client, chart, edits, file=file)
+    for gid in ("axes_0", "axes_1"):
+        for prop, value in expected.items():
+            # 金字塔一侧是反向轴，只比范围两端。
+            assert sorted(_values(_element(hot, gid))[prop]) == pytest.approx(value)
+    reply = post_origin_copy(client, file, panel, chart=chart, patches=edits, render=hot)
+    assert reply.status_code == 201, reply.json
+    _, saved = import_origin_page(client, f"saved.opju&page={page}", read_origin_copy(reply.json))
+    for axis in saved["chart"]["model"]["axes"]:
+        for prop, value in expected.items():
+            assert axis[prop] == pytest.approx(value)
+
+
+def test_an_offset_link_only_drives_the_linked_layer(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/DistBoxData.opju").read_bytes()
+    file, panel = import_origin_page(client, "dist.opju", raw)
+    chart = panel["chart"]
+
+    def limits(edits):
+        hot = _render(client, chart, [*panel["overrides"], *edits], file=file)
+        # 纵向是反向的类目轴，只比范围两端。
+        return [
+            {k: sorted(_values(_element(hot, gid))[k]) for k in ("xlim", "ylim")}
+            for gid in ("axes_0", "axes_1")
+        ]
+
+    # 页面纵向是 Origin 的 x（自定义偏移 0.3），横向是 Origin 的 y（直链）。
+    parent, child = limits([dict(gid="axes_0", prop="ylim", value=[0, 9])])
+    assert child["ylim"] == pytest.approx([0.3, 9.3])
+    parent, child = limits([dict(gid="axes_1", prop="ylim", value=[1, 9])])
+    assert parent["ylim"] == pytest.approx([0, 4.5]) and child["ylim"] == pytest.approx([1, 9])
+    parent, child = limits([dict(gid="axes_1", prop="xlim", value=[2.7, 5])])
+    assert parent["xlim"] == pytest.approx([2.7, 5])
+
+
+@pytest.mark.parametrize(
+    "name, page, child, turned, followed",
+    [
+        ("ViolinSplitConf", "Graph1", False, "x", True),
+        ("ViolinSplitConf", "Graph1", True, "y", True),
+        # gpyramid 页面横向是恒等公式联动：两侧的反向各管各的。
+        ("gpyramid", "Graph2", False, "x", False),
+    ],
+)
+def test_linked_layers_turn_and_go_logarithmic_together(
+    project, name, page, child, turned, followed
+):
+    client, _ = project
+    raw = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    file, panel = import_origin_page(client, f"{name}.opju&page={page}", raw)
+    chart = panel["chart"]
+    owner, other = ("axes_1", "axes_0") if child else ("axes_0", "axes_1")
+    prop = "invert_" + turned
+
+    def state(extra):
+        hot = _render(client, chart, [*panel["overrides"], *extra], file=file)
+        return {gid: _values(_element(hot, gid)) for gid in (owner, other)}
+
+    before = state([])
+    after = state([dict(gid=owner, prop=prop, value=not before[owner][prop])])
+    assert after[owner][prop] != before[owner][prop]
+    assert (after[other][prop] != before[other][prop]) is followed
+    if name == "ViolinSplitConf":
+        logged = state([dict(gid=owner, prop="yscale", value="log")])
+        assert logged[other]["yscale"] == "log"
+
+
+@pytest.mark.parametrize("child", [False, True])
+def test_page_wide_axis_sync_moves_every_layer_in_its_range(project, child):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/StackedColMultiP.opju").read_bytes()
+    file, panel = import_origin_page(client, "stack.opju&page=Graph2", raw)
+    chart = panel["chart"]
+    owner = "axes_1" if child else "axes_0"
+    edits = [*panel["overrides"], dict(gid=owner, prop="ylim", value=[0, 3.6])]
+    hot = _render(client, chart, edits, file=file)
+    for gid in ("axes_0", "axes_1"):
+        assert _values(_element(hot, gid))["ylim"] == pytest.approx([0, 3.6])
+
+
+def test_an_unreadable_sync_range_holds_every_layer_and_says_so(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/StackedColMultiP.opju").read_bytes()
+    # 同长改掉首:末写法，读不准时两层的范围都不许改。
+    assert raw.count(b'ExcludeLayer="1:2"') == 1
+    raw = raw.replace(b'ExcludeLayer="1:2"', b'ExcludeLayer="1-2"')
+    file, panel = import_origin_page(client, "stack.opju&page=Graph2", raw)
+    assert "axis_format" in panel["omissions"]
+    hot = _render(client, panel["chart"], panel["overrides"], file=file)
+    for gid in ("axes_0", "axes_1"):
+        assert not {"xlim", "ylim", "xscale", "yscale"} & set(_values(_element(hot, gid)))
+
+
+def test_an_edited_offset_follower_reopens_still_editable(project):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/DistBoxData.opju").read_bytes()
+    file, panel = import_origin_page(client, "dist.opju", raw)
+    chart = panel["chart"]
+    edits = [*panel["overrides"], dict(gid="axes_1", prop="ylim", value=[1, 9])]
+    hot = _render(client, chart, edits, file=file)
+    reply = post_origin_copy(client, file, panel, chart=chart, patches=edits, render=hot)
+    assert reply.status_code == 201, reply.json
+    _, saved = import_origin_page(client, "saved.opju", read_origin_copy(reply.json))
+    model = saved["chart"]["model"]
+    assert "locked_ranges" not in model and len(model["axis_links"]) == 2
+    assert [sorted(a["ylim"]) for a in model["axes"]] == [[0, 4.5], [1, 9]]
+
+
+@pytest.mark.parametrize("owner", ["axes_0", "axes_1"])
+def test_turning_one_linked_layer_saves_both(project, owner):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gpyramid.opju").read_bytes()
+    file, panel = import_origin_page(client, "pyramid.opju", raw)
+    chart = panel["chart"]
+    edits = [*panel["overrides"], dict(gid=owner, prop="invert_y", value=False)]
+    hot = _render(client, chart, edits, file=file)
+    reply = post_origin_copy(client, file, panel, chart=chart, patches=edits, render=hot)
+    assert reply.status_code == 201, reply.json
+    assert not [x for x in reply.json.get("not_saved", ()) if x["prop"] == "invert_y"]
+    _, saved = import_origin_page(client, "saved.opju", read_origin_copy(reply.json))
+    assert [a["invert_y"] for a in saved["chart"]["model"]["axes"]] == [False, False]
+
+
+@pytest.mark.parametrize("owner", ["axes_0", "axes_1"])
+@pytest.mark.parametrize("descending", [False, True])
+def test_a_linked_range_edit_keeps_each_layers_direction(project, owner, descending):
+    """金字塔左右两层横向相反：只改范围，两层的朝向和条形的生长方向都不许变。"""
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gpyramid.opju").read_bytes()
+    file, panel = import_origin_page(client, "pyramid.opju&page=Graph2", raw)
+    chart = panel["chart"]
+    gids = ("axes_0", "axes_1")
+    before = _render(client, chart, panel["overrides"], file=file)
+    turns = [_values(_element(before, gid))["invert_x"] for gid in gids]
+    assert turns == [True, False]
+    # 界面按轴现在的朝向写端点；按升序写在反向轴上也只表示范围。
+    turned = turns[gids.index(owner)]
+    value = [121, -11] if turned and descending else [-11, 121]
+    edits = [*panel["overrides"], dict(gid=owner, prop="xlim", value=value)]
+    hot = _render(client, chart, edits, file=file)
+
+    def growth(render, gid):
+        """第一根条从数值零点往左还是往右长。"""
+        path = ET.fromstring(render["svg"]).find(f".//*[@id='{gid}.barseries_0.bar_0']/{NS}path")
+        xs = [float(v) for v in re.findall(r"-?[0-9]+(?:\.[0-9]+)?", path.get("d"))][::2]
+        left, width = _element(render, gid)["bbox"][0::2]
+        middle = (min(xs) + max(xs)) / 2
+        return middle > (left + width / 2) * float(ET.fromstring(render["svg"]).get("width")[:-2])
+
+    for gid, turn in zip(gids, turns, strict=True):
+        values = _values(_element(hot, gid))
+        assert values["invert_x"] is turn
+        assert sorted(values["xlim"]) == pytest.approx([-11, 121])
+    assert [growth(hot, g) for g in gids] == [growth(before, g) for g in gids]
+    reply = post_origin_copy(client, file, panel, chart=chart, patches=edits, render=hot)
+    assert reply.status_code == 201, reply.json
+    assert not reply.json.get("not_saved")
+    _, saved = import_origin_page(client, "saved.opju&page=Graph2", read_origin_copy(reply.json))
+    for axis, turn in zip(saved["chart"]["model"]["axes"], turns, strict=True):
+        assert axis["xlim"] == pytest.approx([-11, 121]) and bool(axis.get("invert_x")) is turn
+
+
+@pytest.mark.parametrize("span, linked", [(b"1:2", True), (b"2:3", False)])
+def test_page_sync_on_a_paired_panel_page_links_or_holds(project, span, linked):
+    """三层成对面板开了跨层同步：同向的两层一起走，横竖混着的不许改范围。"""
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/BeAfBar.opju").read_bytes()
+    record = re.search(rb'SynSettingVal="([0-9]+)" ExcludeLayer="1:2"', raw)
+    value = str(0x1120000).zfill(len(record[1])).encode()
+    patched = (
+        raw[: record.start(1)]
+        + value
+        + raw[record.end(1) : record.end() - 4]
+        + span
+        + raw[record.end() - 1 :]
+    )
+    assert len(patched) == len(raw)
+    _, panel = import_origin_page(client, "paired.opju&page=Graph1", patched)
+    model = panel["chart"]["model"]
+    if linked:
+        assert {(a["parent"], a["child"]) for a in model["axis_links"]} == {
+            tuple(axis["id"] for axis in model["axes"][:2])
+        }
+        assert "locked_ranges" not in model
+    else:
+        assert "axis_links" not in model
+        assert {a["axes"] for a in model["locked_ranges"]} == {a["id"] for a in model["axes"][1:]}
+        assert "axis_format" in panel["omissions"]
+
+
+@pytest.mark.parametrize(
+    "owner, scales",
+    [
+        # 子层画得出对数、父层画不出：只改子层，父层不跟。
+        ("axes_1", {"axes_0": "linear", "axes_1": "log"}),
+        # 改的这一层自己画不出：照常出图，刻度类型不改。
+        ("axes_0", {"axes_0": "linear", "axes_1": "linear"}),
+    ],
+)
+def test_a_logarithm_one_layer_cannot_draw_never_blanks_the_page(project, owner, scales):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/gpyramid.opju").read_bytes()
+    file, panel = import_origin_page(client, "pyramid.opju&page=Graph2", raw)
+    edits = [*panel["overrides"], dict(gid=owner, prop="xscale", value="log")]
+    hot = _render(client, panel["chart"], edits, file=file)
+    assert {g: _values(_element(hot, g))["xscale"] for g in scales} == scales
+    reply = post_origin_copy(client, file, panel, chart=panel["chart"], patches=edits, render=hot)
+    assert reply.status_code == 201, reply.json
+    assert (owner, "xscale") in {(e["gid"], e["prop"]) for e in reply.json["not_saved"]}
+
+
+def _writer(project, name, page):
+    """按界面与各写入口同一套规则累积覆盖项（原位替换、清竞争项），每写一次渲染一次。"""
+    client, _ = project
+    raw = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    file, panel = import_origin_page(client, f"{name}.opju&page={page}", raw)
+    chart = panel["chart"]
+    state = {"overrides": list(panel["overrides"])}
+    state["hot"] = _render(client, chart, state["overrides"], file=file)
+
+    def write(gid, prop, value):
+        state["overrides"] = paletteplan.apply_writes(
+            state["overrides"],
+            state["hot"]["manifest"],
+            [dict(gid=gid, prop=prop, value=value)],
+            [],
+        )
+        state["hot"] = _render(client, chart, state["overrides"], file=file)
+        return read(prop)
+
+    def read(prop):
+        return [_values(_element(state["hot"], g))[prop] for g in ("axes_0", "axes_1")]
+
+    def reset(gid, prop):
+        state["overrides"] = [o for o in state["overrides"] if (o["gid"], o["prop"]) != (gid, prop)]
+        state["hot"] = _render(client, chart, state["overrides"], file=file)
+        return read(prop)
+
+    write.read, write.reset = read, reset
+    return write
+
+
+@pytest.mark.parametrize("first, second", [(0, 1), (1, 0)])
+def test_the_stacked_column_page_links_x_both_ways_and_keeps_y_apart(project, first, second):
+    """以 Origin 2027 脚本实测为准：改任一层的 x 另一层跟着走，y 两层各自独立。
+
+    Viewer 只按存值画，改存值看起来像两层互不相干；别据此取消联动。
+    """
+    write = _writer(project, "2Ys_StackColLine", "Graph1")
+    gids = ("axes_0", "axes_1")
+    for index, value in ((first, [0.2, 4.1]), (second, [0.3, 4.3])):
+        assert write(gids[index], "xlim", value) == [value, value]
+    before = write.read("ylim")
+    after = write(gids[first], "ylim", [-1, 9])
+    assert after[first] == [-1, 9] and after[second] == before[second]
+
+
+@pytest.mark.parametrize("owner, other", [("axes_0", "axes_1"), ("axes_1", "axes_0")])
+def test_resetting_a_linked_override_returns_both_layers_to_the_file(project, owner, other):
+    write = _writer(project, "ViolinSplitConf", "Graph1")
+    original = write.read("ylim")
+    write(other, "ylim", [20, 100])
+    write(owner, "ylim", [30, 110])
+    # 让位的旧值不会在恢复默认后冒出来。
+    assert write.reset(owner, "ylim") == original
+
+
+@pytest.mark.parametrize(
+    "prop, values",
+    [
+        ("ylim", ([20, 100], [30, 110], [40, 120])),
+        ("invert_y", (True, False, True)),
+        ("yscale", ("log", "linear", "log")),
+    ],
+)
+@pytest.mark.parametrize("first, second", [("axes_0", "axes_1"), ("axes_1", "axes_0")])
+def test_the_latest_write_on_either_linked_layer_wins(project, prop, values, first, second):
+    write = _writer(project, "ViolinSplitConf", "Graph1")
+    for gid, value in zip((first, second, first), values, strict=True):
+        assert write(gid, prop, value) == [value, value]
+
+
+def test_an_offset_follower_keeps_its_own_later_range_until_the_parent_is_written(project):
+    write = _writer(project, "DistBoxData", "Graph1")
+
+    def limits(gid, value):
+        return [sorted(v) for v in write(gid, "ylim", value)]
+
+    assert limits("axes_0", [0, 9])[1] == pytest.approx([0.3, 9.3])
+    parent, child = limits("axes_1", [1, 8])
+    assert parent == pytest.approx([0, 9]) and child == pytest.approx([1, 8])
+    parent, child = limits("axes_0", [0, 6])
+    assert child == pytest.approx([0.3, 6.3])
+    # 子层只改自己，不清父层；恢复默认后回到跟随父层。
+    limits("axes_1", [2, 7])
+    parent, child = [sorted(v) for v in write.reset("axes_1", "ylim")]
+    assert parent == pytest.approx([0, 6]) and child == pytest.approx([0.3, 6.3])
+
+
+def test_archived_range_models_name_the_same_competing_axes():
+    class Axis:
+        def __init__(self, gid):
+            self.get_gid = lambda: gid
+
+    by_key = {"a": Axis("axes_0"), "b": Axis("axes_1")}
+    translated = (dict(parent="a", child="b", dimension="y", offset=0.3), by_key)
+    assert chartregions.linked_covers((), {}, translated, ()) == [
+        ("axes_0", "ylim", ["axes_1"]),
+        ("axes_1", "ylim", ["axes_0"]),
+    ]
+    found = chartregions.linked_covers((), {}, None, [list(by_key.values())])
+    assert {(gid, prop) for gid, prop, _ in found} == {
+        (gid, prop) for gid in ("axes_0", "axes_1") for prop in ("xlim", "invert_x", "xscale")
+    }

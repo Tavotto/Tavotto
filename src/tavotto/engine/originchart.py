@@ -8790,6 +8790,8 @@ def _read_layer(
         if layout is not None:
             layout["cartesian_captions"] = True
             layout.setdefault("page_caption_parts", {})[gid] = [link]
+    if layout is not None:
+        layout["exchanged_axes"] = exchange_axes
     if display & 0x1F != 0x1F:
         masked = originlayers.apply_display(
             display, exchange_axes, axes, annotations, legends, page_tables, patches

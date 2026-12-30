@@ -3660,7 +3660,50 @@ def _validate_texts(model, axes_by_id):
     return available_titles
 
 
+def _validate_axis_links(model, axes_by_id):
+    links = model["axis_links"]
+    if not isinstance(links, list) or not links or "range_views" in model:
+        raise ChartModelError("chart_model_invalid", "invalid axis links")
+    parents, children = set(), set()
+    for link in links:
+        _keys(link, chartfields.AXIS_LINK_KEYS, "axis link")
+        dim = link.get("dimension")
+        parent, child = (_str(link.get(k), k) for k in ("parent", "child"))
+        offset = _finite(link.get("offset"), "axis link offset")
+        if (
+            dim not in chartfields.TRANSLATED_DIMENSION_VALUES
+            or any(type(link.get(k)) is not bool for k in ("reciprocal", "reverse"))
+            or parent == child
+            or (child, dim) in children
+            or any(
+                k not in axes_by_id
+                or axes_by_id[k].get("kind", "numeric") != "numeric"
+                or (offset and axes_by_id[k][dim + "scale"] != "linear")
+                for k in (parent, child)
+            )
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid axis link")
+        parents.add((parent, dim))
+        children.add((child, dim))
+    # 只有一层父子：跟随方不能反过来又被别的轴跟随。
+    if parents & children:
+        raise ChartModelError("chart_model_invalid", "chained axis links")
+
+
 def _validate_ranges(model, axes_by_id, text_ids):
+    if "axis_links" in model:
+        _validate_axis_links(model, axes_by_id)
+    if "locked_ranges" in model:
+        locks = model["locked_ranges"]
+        if not isinstance(locks, list) or not locks:
+            raise ChartModelError("chart_model_invalid", "invalid locked ranges")
+        for lock in locks:
+            _keys(lock, chartfields.LOCKED_RANGE_KEYS, "locked range")
+            if (
+                lock.get("dimension") not in chartfields.TRANSLATED_DIMENSION_VALUES
+                or _str(lock.get("axes"), "axes") not in axes_by_id
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid locked range")
     if "translated_range" in model:
         link = model["translated_range"]
         _keys(link, chartfields.TRANSLATED_RANGE_KEYS, "translated range")

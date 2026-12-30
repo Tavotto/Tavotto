@@ -18,6 +18,7 @@ import io
 import math
 import struct
 from functools import lru_cache
+from types import SimpleNamespace
 
 from . import chartlooks
 from .manifest_fields import bar_paint_fields, bar_width_field, layer_order_field, visibility_field
@@ -1042,6 +1043,19 @@ def _shared_control(by_gid, owner, peer, prop):
         element["alias_pure"] = sorted(set(element.get("alias_pure", ())) | {prop})
 
 
+def _linked_axis_aliases(manifest, covers):
+    """联动轴经 `alias_covers` 下发给各写入口（界面、计划、插件同一套清理）；不进 `alias_pure`。"""
+    by_gid = {e["gid"]: e for e in manifest["elements"]}
+    for gid, prop, others in covers:
+        if gid not in by_gid:
+            continue
+        element = by_gid[gid]
+        found = element.get("alias_covers") or {}
+        peers = found.setdefault(prop, {}).setdefault(prop, [])
+        peers.extend(g for g in others if g in by_gid and g not in peers)
+        element["alias_covers"] = found
+
+
 def _shared_pen_aliases(manifest, roles, groups, ownership):
     """Expose visibility and shared column controls through the editor's aliases."""
     from matplotlib.container import BarContainer
@@ -1430,6 +1444,9 @@ def render_scaffold(
     range_views=(),
     shared_x_ranges=(),
     translated_range=None,
+    axis_links=None,
+    locked_ranges=(),
+    linked_scales: bool = True,
     hidden_data_artists=(),
     empty_bars=(),
     hidden_scales=None,
@@ -1476,6 +1493,23 @@ def render_scaffold(
     opposite_spines = {}
     if anchored_edges:
         directions = {(p["gid"], p["prop"]): p["value"] for p in canonical}
+        if axis_links:
+            from .chartregions import axis_link_edits
+
+            # 联动带着翻转的那一层，框线与刻度也要照翻转后的样子摆。
+            # 这时 Axes 还没有 gid，按它们在图里的次序给出同一套编号。
+            order = ordered_axes(fig)[0]
+            names = {
+                key: SimpleNamespace(
+                    get_gid=lambda i=order.index(ax): f"axes_{i}",
+                    xaxis_inverted=ax.xaxis_inverted,
+                    yaxis_inverted=ax.yaxis_inverted,
+                )
+                for key, ax in axis_links[1].items()
+                if ax in order
+            }
+            linked_turns = axis_link_edits(axis_links[0], names, canonical)
+            directions.update({(p["gid"], p["prop"]): p["value"] for p in linked_turns})
         for index, ax in enumerate(ordered_axes(fig)[0]):
             for dim, pens in anchored_edges.get(ax, {}).items():
                 near, far, other = ("bottom", "top", "y") if dim == "x" else ("left", "right", "x")
@@ -1601,6 +1635,13 @@ def render_scaffold(
             ):
                 edits[i] = with_patch_value(edit, opacity_level(value, steps) / steps)
     range_edits = []
+    if axis_links:
+        from .chartregions import axis_link_edits
+
+        # 新模型的联动表说得全；两项旧字段留给旧归档。
+        translated_range, shared_x_ranges = None, ()
+        range_edits = axis_link_edits(*axis_links, edits, scales=linked_scales)
+        edits.extend(range_edits)
     if translated_range:
         from .chartregions import translated_range_edits
 
@@ -2165,6 +2206,16 @@ def render_scaffold(
                 series_fields[key] = visibility_field(value)
             else:
                 (series_fields[key],) = bar_paint_fields({prop: runtime.overrides.to_hex(value)})
+    if locked_ranges:
+        for el in manifest["elements"]:
+            held = {
+                prop
+                for axis, dim in locked_ranges
+                if el["gid"] == axis.get_gid()
+                for prop in (dim + "lim", dim + "scale", "invert_" + dim)
+            }
+            if held:
+                el["editable"] = [f for f in el["editable"] if f["prop"] not in held]
     if series_fields or width_fields or inactive:
         for el in manifest["elements"]:
             if blocked := inactive.get(gid_roles.get(el["gid"])):
@@ -2287,6 +2338,14 @@ def render_scaffold(
                 element["legend_full_size"] = complete_legends[element["gid"]]
     if linked_line_styles:
         _shared_pen_aliases(result["manifest"], roles, linked_line_styles, ownership)
+    if axis_links or translated_range or shared_x_ranges:
+        from .chartregions import linked_covers
+
+        links, by_key = axis_links or ((), {})
+        covers = linked_covers(
+            links, by_key, translated_range, shared_x_ranges, scales=linked_scales
+        )
+        _linked_axis_aliases(result["manifest"], covers)
     if render_frame is not None:
         # 只保留 manifest 内一份（#1919）；产物顶层不再复制，避免两个身份。
         result["manifest"]["render_frame"] = copy.deepcopy(render_frame)
