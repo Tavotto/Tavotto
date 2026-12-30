@@ -51,6 +51,14 @@ TEXT_ELSEWHERE: dict[str, str] = {
 
 #: 模块（相对 src/tavotto）→ (理由, [码])。理由写**为什么到不了界面**，不写「没人用」。
 INTERNAL: dict[str, tuple[str, list[str]]] = {
+    "rchart/ranges.py": (
+        "误差棒的读取只由尚未接入界面的 R 图表文档执行",
+        ["r_interval_style"],
+    ),
+    "rchart/labels.py": (
+        "柱上文字的排版与裁切检查只由试验中的 R 图表文档返回，尚无产品入口",
+        ["r_label_clipped", "r_label_layout"],
+    ),
     "rchart/layers.py": (
         "R 通用分派器拒绝未登记的几何，图表文档尚无产品入口",
         ["r_geometry_unrecognised"],

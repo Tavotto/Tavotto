@@ -234,7 +234,7 @@ def test_half_an_outline_cannot_be_written(tmp_path, gid, half):
     ("extra", "reason"),
     [
         (" + facet_wrap(~group)", "r_facet"),
-        (" + coord_flip()", "r_coordinates"),
+        (" + coord_polar()", "r_coordinates"),
         # a fixed aspect would move the plot sideways too when a title grows
         (" + coord_fixed()", "r_fixed_aspect"),
         (" + theme(aspect.ratio = 1)", "r_fixed_aspect"),
@@ -1038,7 +1038,7 @@ def test_texts_that_leave_no_room_for_the_plot_are_refused_by_name(tmp_path):
         # the copy shows another colour than the preview
         (lambda call: call.replace("#22AA44", "#AA2244"), "r_copy_differs"),
         # the copy no longer opens
-        (lambda call: call + " + ggplot2::coord_flip()", "r_copy_not_reopenable"),
+        (lambda call: call + " + ggplot2::coord_polar()", "r_copy_not_reopenable"),
     ],
 )
 def test_a_copy_that_is_not_what_the_preview_shows_is_not_saved(tmp_path, monkeypatch, wrong, code):

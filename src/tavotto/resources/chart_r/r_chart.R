@@ -21,7 +21,8 @@ local({
   # Unix Rscript 把 --file 中的空格编码成 ~+~。
   if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
   here <- dirname(normalizePath(file, mustWork = TRUE))
-  for (part in c("inputs", "devices", "scripts", "theme", "axes", "text", "legend", "bars", "layers", "lines", "chart_helpers")) {
+  for (part in c("inputs", "devices", "scripts", "theme", "axes", "text", "legend", "bars", "ranges",
+                 "labels", "layers", "lines", "chart_helpers")) {
     sys.source(file.path(here, paste0("r_", part, ".R")), envir = environment())
   }
   delayedAssign("result", {
@@ -36,7 +37,7 @@ local({
 
     # 保留拒绝顺序：层数据、坐标轴、分组，再检查文字和图例。
     handlers <- layer_readers(p$layers)
-    check_panel(p)
+    check_panel(p, handlers)
     # 分组取自去掉写回样式的图，逐个对象的实际样式取自原图。
     wrappers <- unlist(lapply(handlers, function(reader) reader$wrapper), use.names = FALSE)
     if (!is.null(attr(p, "tavotto_layers"))) wrappers <- c(wrappers, "tavotto_layers")
@@ -49,7 +50,7 @@ local({
     layers <- read_layers(handlers, built, painted)
     check_guides(built, layers)
     el <- theme_reader(p)
-    labels <- built$plot$labels
+    labels <- built$layout$coord$labels(built$plot$labels)
     check_labels(labels)
     check_ticks(scales$x, el)
     for (layer in layers) check_legend(p, labels, el, layer$guide)
