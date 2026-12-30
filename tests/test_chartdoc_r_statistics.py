@@ -84,6 +84,8 @@ d <- ggplot_build(printed[[1]])$data
 stopifnot(d[[2]]$yintercept==2,d[[3]]$xintercept==log10(3))
 """,
     )
+    axis = opened["chart"]["model"]["axes"][0]
+    assert axis["ylim"] == pytest.approx([-3.6, 9.6]) and axis["invert_y"]
     _, h, v = opened["chart"]["model"]["series"]
     assert h["reference_line"] == {"y": -2}
     assert v["reference_line"]["x"] == pytest.approx(3)
@@ -387,3 +389,54 @@ def test_annotation_alone_keeps_the_original_last_gridline(tmp_path):
         [dict(object="fig.texts_0", prop="text", value="Copy")],
         'stopifnot(ggplot_build(printed[[1]])$data[[1]]$label == "Copy")',
     )
+
+
+def test_disconnected_horizontal_ribbons_keep_one_brush_per_original_group(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=rep(1:6,2),y=c(1,3,NA,4,3,6,3,5,NA,6,5,8),g=rep(c("A","B"),each=6))
+p <- ggplot(d,aes(x,ymin=y-.6,ymax=y+.7,group=g)) +
+    geom_ribbon(fill="tan",colour="blue",alpha=.4) + coord_flip()
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_fill(0, "facecolor", "#AD3299"), _fill(0, "alpha", 0.6), _fill(1, "visible", False)],
+        """
+d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(d$colour=="blue"), all(d$alpha[d$group==1]==.6), all(d$alpha[d$group==2]==0))
+stopifnot(all(d$fill[d$group==1]=="#AD3299"), all(d$fill[d$group==2]=="tan"))
+""",
+    )
+    model = opened["chart"]["model"]
+    brushes = [s for s in model["series"] if s["kind"] == "region"]
+    assert len(brushes) == 2
+    for item in brushes:
+        assert item["region"] == {"shape": "polygon"} and item["missing_rows"] == "break"
+        for key in ("x", "y"):
+            assert model["dataset"]["columns"][item[key]].count("") == 1
+
+
+def test_fixed_rectangle_and_point_annotations_keep_their_separate_layers(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA
+        + """
+annotate("rect",xmin=1.5,xmax=4.5,ymin=-1,ymax=5,fill="salmon",alpha=.5) +
+geom_point() + annotate("point",x=4,y=5,colour="purple",size=3)
+""",
+    )
+    _, records = _round_trip(
+        source,
+        [
+            dict(object="axes_0.barseries_0.bar_0", prop="facecolor", value="#856743"),
+            _edit(1, "color", "#316CAA"),
+        ],
+        """
+d <- ggplot_build(printed[[1]])$data
+stopifnot(d[[1]]$fill=="#856743",d[[1]]$alpha==.5,d[[1]]$xmin==1.5,d[[1]]$ymin==-1)
+stopifnot(all(d[[2]]$colour=="black"),d[[3]]$colour=="#316CAA")
+""",
+    )
+    assert [record["layer"] for record in records] == [1, 3]

@@ -25,12 +25,20 @@ layer_readers <- function(layers) {
     unknown <- if (inherits(layer$geom, "GeomBar")) "r_not_bar" else "r_geometry_unrecognised"
     if (inherits(layer$geom, "GeomText") && isFALSE(layer$inherit.aes))
       return(layer_reader(layer, unknown, list(label_reader)))
+    if (identical(class(layer$geom)[1L], "GeomRect") && isFALSE(layer$inherit.aes)) {
+      # A fixed annotation has the same data bounds and row edits as a
+      # column, but may appear on either side of a point or a path.
+      rectangle <- bar_reader
+      rectangle$name <- "rectangles"
+      rectangle$geoms <- "GeomRect"
+      return(layer_reader(layer, unknown, list(rectangle)))
+    }
     layer_reader(layer, unknown, registry)
   })
   kinds <- vapply(readers, function(r) r$name, "")
   # 图内文字由最后一批文字对象绘制，不能盖住本应画在它上面的图层。
   need(!is.unsorted(kinds == "labels"), "r_layer_count")
-  base <- kinds[kinds != "segments"]
+  base <- kinds[!kinds %in% c("segments", "rectangles")]
   if ("bars" %in% base) {
     need(base[1L] == "bars" && all(base %in% c("bars", "ranges", "points", "labels")), "r_layer_count")
   }
