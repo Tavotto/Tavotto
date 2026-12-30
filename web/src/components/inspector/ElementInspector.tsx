@@ -208,7 +208,7 @@ import {
   toLegendAnchor,
   type LegendAnchor,
 } from '@/lib/legendModel'
-import { mergeUnsupported, UnsupportedProps } from './UnsupportedProps'
+import { mergeUnsupported, unsupportedReason, UnsupportedProps } from './UnsupportedProps'
 import { effectiveOverride, isEffectiveOverrideAt } from '@/lib/effectiveOverride'
 import { figureFontChoice, figurePrimaryValue } from '@/lib/figureFontChoice'
 import { patchBoundsOf } from '@/lib/patchResize'
@@ -1406,7 +1406,11 @@ function AxesRangeCard({
   useTranslation('inspector')
   const w = useElementWriter(panel, element)
   const fieldOf = (p: string) => element.editable.find((f) => f.prop === p)
-  const range = AXES_RANGE_PROPS.map(fieldOf).filter((f): f is EditableField => !!f)
+  // 改不了的范围仍要让人看到当前值；缩放与反转照旧不出现
+  const lockedOf = (p: string) => element.locked_fields?.find((f) => f.prop === p)
+  const range = AXES_RANGE_PROPS.map((p) => fieldOf(p) ?? lockedOf(p)).filter(
+    (f): f is EditableField => !!f,
+  )
   const scale = AXES_SCALE_PROPS.map(fieldOf).filter((f): f is EditableField => !!f)
   const invert = AXES_INVERT_PROPS.filter((p) => !!fieldOf(p))
   const aspect = fieldOf('aspect')
@@ -1431,6 +1435,22 @@ function AxesRangeCard({
   const block = (f: EditableField) => (
     <FieldBlock key={f.prop} panel={panel} element={element} field={f} warnings={warnings} />
   )
+  const rangeRow = (f: EditableField) =>
+    lockedOf(f.prop) ? (
+      // 整行同一档置灰、不可操作；理由走悬停
+      <div key={f.prop} data-locked-prop={f.prop} title={unsupportedReason('unknown')}>
+        <div inert className="opacity-40">
+          <FieldBlock
+            panel={panel}
+            element={{ ...element, editable: [...element.editable, f] }}
+            field={f}
+            warnings={warnings}
+          />
+        </div>
+      </div>
+    ) : (
+      block(f)
+    )
   const invertLabel = el('invert')
   // 范围与坐标变换收成一块（2026-09-12 critique：子图页六块跨两屏）：X / Y 范围、
   // 缩放、反转、纵横比说的都是「坐标怎么映射」，一个组头就够；顺序不变
@@ -1438,7 +1458,7 @@ function AxesRangeCard({
     <div className="flex flex-col gap-1.5" data-axes-range-card>
       <div className="flex flex-col gap-1.5" data-axes-section="range-transform">
         <GroupHead>{el('groupRangeTransform')}</GroupHead>
-        {range.map(block)}
+        {range.map(rangeRow)}
         {/* 缩放方式 / 反转 / 纵横比是低频的「坐标怎么映射」：收成摘要行（设计稿 A6），
             范围（最小 / 最大）留在面上 */}
         {(scale.length > 0 || invert.length > 0 || aspect) && (

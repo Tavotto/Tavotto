@@ -4671,6 +4671,8 @@ export interface ManifestElement {
    * `inspector/UnsupportedProps.tsx`；没有它这个字段就只到 manifest、没到眼睛。
    */
   unsupported_props?: UnsupportedProp[]
+  /** 当前版本改不了、只显示当前值的字段（不在 `editable` 里，任何写入口都读不到它）。 */
+  locked_fields?: EditableField[]
   /**
    * 这段文字里**当前字体画不出来**的字符（导出后是方框）。产生者只有
    * `engine/manifest._glyph_scan()` 一处——两个预检求值器读的是同一份
