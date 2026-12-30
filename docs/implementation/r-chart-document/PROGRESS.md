@@ -79,6 +79,15 @@ R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的�
 - `r_copy_not_reopenable`（`why`）建议提示“副本无法重新打开，未保存。”
 - `r_copy_differs`（`fields`）建议提示“副本重开后的样式或画面与预览不同，未保存。”
 
+## 中文标题的地区字形差异
+
+R3 在 Linux 的 `C.UTF-8` 环境复核四张区间图时，22 pt 的“温室增重”在 R 副本与重开画面中的文字、字号、颜色和基线一致。
+R 生成的 SVG 指定 `Noto Sans`，本机 fontconfig 为汉字选用 `Noto Sans CJK KR`，编辑器则回退到 `Noto Sans CJK SC`，部分笔画不同。
+
+在 R3 之前的 `9140a5562` 上用单层柱图再测，按 216 dpi 渲染，默认字族下标题区域有 2139 个像素不同。
+在脚本中明确指定 `base_family="Noto Sans CJK SC"` 后差异为 0。328 份旧存档也采用 SC 回退。
+[复核结果](https://github.com/Tavotto/Tavotto/pull/3773#issuecomment-8201905768)表明统一默认中文字库会影响其他来源和旧文档。[R3 保持共用字体策略和全部检查不变](https://github.com/Tavotto/Tavotto/pull/3773#issuecomment-8204857199)，字库选择另行处理。
+
 ## 遗留
 
 - R3 仅在首层为柱时登记文字和区间读取器。单层文字或区间沿用 `r_geometry_unrecognised`。柱上的文字层必须位于各几何层之后，否则返回 `r_layer_count`。每层误差棒的同一部位需要统一样式。区间边界倒置、端帽或外框宽度非正、同层的框线或点样式随行变化时先拒绝。随机抖动的区间层和散点层留到 R6。
