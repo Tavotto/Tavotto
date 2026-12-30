@@ -915,6 +915,13 @@ def test_the_error_key_follows_its_series(edit, first, engine, tmp_path):
     assert _key_strokes(opened, facts["size"], tmp_path) == sorted(first + _whisker(ORANGE))
 
 
+def test_the_error_key_keeps_a_cap_size_up_to_six(engine, tmp_path):
+    facts, page = _load("errorbar_cap_legend")  # CapSize 0 与 3
+    opened = cm.from_page(facts, page, engine)
+    bare = [(BLUE, 0.0, 7.6)]  # CapSize 0：只有竖棒
+    assert _key_strokes(opened, facts["size"], tmp_path) == sorted(bare + _whisker(ORANGE, 3.0))
+
+
 def test_the_error_key_lies_over_its_own_line_series(engine):
     for name in ("errorbar_legend", "errorbar_points_legend"):
         facts, page = _load(name)
