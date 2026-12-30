@@ -270,35 +270,64 @@ class Isolation:
     def run(self, hinted=()):
         """Return ``(accepted attempt or None, dropped items)``.
 
-        ``hinted`` are changes the planner already named. They are left out first;
-        when that is enough, a single probe settles the page.
+        ``hinted`` are changes the planner already named; a list that ``attempt``
+        extends tells which changes each probe named. Named changes are left out
+        together and retried in one probe, so a page the planner refuses item by
+        item costs a few probes rather than one or two for every change.
         """
         # Leaving everything out can fail while one change succeeds: an older panel
         # may need that change before its page can be written at all.
         best, why = self._probe(set())
         kept = set()
+        suspects = set(hinted)
+
+        def probe(group):
+            """Keep ``group`` if it writes; otherwise return the members it named."""
+            nonlocal best
+            seen = len(hinted)
+            result, why = self._probe(kept | set(group))
+            if result is None:
+                return why, set(hinted[seen:]) & set(group)
+            kept.update(group)
+            best = result
+            return None, set()
 
         def add(group):
-            nonlocal best
-            result, why = self._probe(kept | set(group))
-            if result is not None:
-                kept.update(group)
-                best = result
-            elif len(group) > 1 and not self.exhausted:
-                half = len(group) // 2
-                add(group[:half])
-                add(group[half:])
+            why, named = probe(group)
+            if why is None:
                 return
-            if result is None:
+            if len(group) == 1 or self.exhausted:
                 self.reasons.update(dict.fromkeys(group, why))
+            elif named:
+                suspects.update(named)
+                if others := [item for item in group if item not in named]:
+                    add(others)
+            else:
+                halve(group)
 
-        suspects = [item for item in self.items if item in set(hinted)]
-        rest = [item for item in self.items if item not in set(suspects)]
-        if rest:
+        def halve(group):
+            half = len(group) // 2
+            add(group[:half])
+            add(group[half:])
+
+        if rest := [item for item in self.items if item not in suspects]:
             add(rest)
-        # A named change can be an alias that its neighbours make writable.
-        for item in suspects:
-            add([item])
+        # A named change can be an alias that its neighbours make writable, so all
+        # of them are tried once more together. One still named among all of its
+        # neighbours has no form in the file.
+        waiting = [item for item in self.items if item in suspects]
+        while waiting:
+            why, named = probe(waiting)
+            if why is None:
+                break
+            if not named or self.exhausted:
+                if len(waiting) > 1 and not self.exhausted:
+                    halve(waiting)
+                else:
+                    self.reasons.update(dict.fromkeys(waiting, why))
+                break
+            self.reasons.update(dict.fromkeys(named, why))
+            waiting = [item for item in waiting if item not in named]
         return best, [item for item in self.items if item not in kept]
 
 

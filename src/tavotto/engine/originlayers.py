@@ -883,6 +883,8 @@ def plan_edits(
     changes = dict(worksheet_changes or {})
     slots = {}
     remaining = {patch["gid"] for patch in edits}
+    # Every layer is asked before refusing, so one attempt names them all.
+    unwritten, refusals = [], []
     for layer in layers:
         prefix, layout = layer["prefix"], layer["layout"]
         owners = {global_gid: local_gid for local_gid, global_gid in layer["owners"].items()}
@@ -937,59 +939,73 @@ def plan_edits(
         current = local_items(edits)
         remaining.difference_update(p["gid"] for p in edits if belongs(p["gid"]))
         cfg = layer["axis"]
-        part, group_slots = plan(
-            raw,
-            layer["fields"],
-            {
-                "roles": roles,
-                "gid_roles": gid_roles,
-                "facts": facts,
-                "manifest": manifest(scaffold["manifest"]),
-            },
-            local_items(baseline),
-            current,
-            columns=columns,
-            image_palettes={
-                name.removeprefix(prefix): spec
-                for name, spec in (image_palettes or {}).items()
-                if name.startswith(prefix)
-            },
-            title_offsets=title_offsets,
-            text_data_positions={
-                name.removeprefix(prefix): point
-                for name, point in (text_data_positions or {}).items()
-                if name.startswith(prefix)
-            },
-            grouped_series_gids={
-                local_role(role): [local(key) for key in keys]
-                for role, keys in (grouped_series_gids or {}).items()
-                if keys and all(belongs(key) for key in keys)
-            },
-            legend_box=layout.get("legend"),
-            masked_objects=layout.get("masked_objects"),
-            shared_worksheet_changed=bool(worksheet_changes),
-            y_stack=layout.get("y_stack"),
-            grid_frames=layout.get("grid_frames"),
-            grid_scale=layout.get("grid_scale", 1),
-            axis_frames=layout.get("axis_frames", ()),
-            divisor_records=layout.get("divisor_records"),
-            tick_mark_frames=layout.get("tick_mark_frames"),
-            cartesian=layout.get("cartesian"),
-            unshared_tick_styles=layout.get("unshared_tick_styles", ()),
-            auto_minor_ticks=cfg.get("minor_tick_length_ratio", {}),
-            hot_tick_marks=hot_axes[axis_id]["tick_marks"],
-            x_at_y_min=cfg.get("x_axis_at_y_min", False),
-            y_at_x_min=cfg.get("y_axis_at_x_min", False),
-            decimal_axes=cfg.get("decimal_exponents", {}),
-            original_manifest=manifest(original_manifest),
-            hot_manifest=manifest(hot_manifest),
-            source_spine_styles=layout.get("source_spine_styles"),
-            axis_line_edges=layout.get("axis_line_edges"),
-        )
+        try:
+            part, group_slots = plan(
+                raw,
+                layer["fields"],
+                {
+                    "roles": roles,
+                    "gid_roles": gid_roles,
+                    "facts": facts,
+                    "manifest": manifest(scaffold["manifest"]),
+                },
+                local_items(baseline),
+                current,
+                columns=columns,
+                image_palettes={
+                    name.removeprefix(prefix): spec
+                    for name, spec in (image_palettes or {}).items()
+                    if name.startswith(prefix)
+                },
+                title_offsets=title_offsets,
+                text_data_positions={
+                    name.removeprefix(prefix): point
+                    for name, point in (text_data_positions or {}).items()
+                    if name.startswith(prefix)
+                },
+                grouped_series_gids={
+                    local_role(role): [local(key) for key in keys]
+                    for role, keys in (grouped_series_gids or {}).items()
+                    if keys and all(belongs(key) for key in keys)
+                },
+                legend_box=layout.get("legend"),
+                masked_objects=layout.get("masked_objects"),
+                shared_worksheet_changed=bool(worksheet_changes),
+                y_stack=layout.get("y_stack"),
+                grid_frames=layout.get("grid_frames"),
+                grid_scale=layout.get("grid_scale", 1),
+                axis_frames=layout.get("axis_frames", ()),
+                divisor_records=layout.get("divisor_records"),
+                tick_mark_frames=layout.get("tick_mark_frames"),
+                cartesian=layout.get("cartesian"),
+                unshared_tick_styles=layout.get("unshared_tick_styles", ()),
+                auto_minor_ticks=cfg.get("minor_tick_length_ratio", {}),
+                hot_tick_marks=hot_axes[axis_id]["tick_marks"],
+                x_at_y_min=cfg.get("x_axis_at_y_min", False),
+                y_at_x_min=cfg.get("y_axis_at_x_min", False),
+                decimal_axes=cfg.get("decimal_exponents", {}),
+                original_manifest=manifest(original_manifest),
+                hot_manifest=manifest(hot_manifest),
+                source_spine_styles=layout.get("source_spine_styles"),
+                axis_line_edges=layout.get("axis_line_edges"),
+            )
+        except opju.OriginFormatError as exc:
+            if not getattr(exc, "items", ()):
+                raise
+            refusals.append(exc)
+            unwritten += [(_remap_gid(gid, layer["owners"]), prop) for gid, prop in exc.items]
+            continue
         for mapping, additions in ((changes, part), (slots, group_slots)):
             if any(key in mapping and mapping[key] != value for key, value in additions.items()):
                 raise opju.OriginFormatError("Conflicting edits to the same native record")
             mapping.update(additions)
+    if unwritten:
+        gid, prop = unwritten[0]
+        raise opju.not_written(
+            f"Native save is not available for {gid}.{prop}",
+            *unwritten,
+            reason=refusals[0].reason,
+        )
     if remaining:
         raise opju.OriginFormatError("Native save is not available for " + min(remaining))
     return changes, slots
