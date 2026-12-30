@@ -150,7 +150,7 @@ def test_reservation_is_refused_when_memory_is_tight(
     _live(monkeypatch, alive, peak)
     before = pool.max_alive()
     monkeypatch.setattr(pool, "_cap_cache", None)
-    assert pool.reserve_sessions("t", count) is (count <= before)
+    assert pool.reserve_sessions("t", count) is False
     assert not pool._rooms
     assert pool.max_alive() == before
 
@@ -192,6 +192,47 @@ def test_reservation_never_exceeds_an_explicit_cap(rooms, monkeypatch):
     monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: 64 * GIB)
     assert pool.reserve_sessions("t", 5) is False
     assert pool.max_alive() == 3
+
+
+def test_reservations_of_two_tasks_add_up(rooms, monkeypatch):
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: int(3.9 * GIB))  # 按内存只给 3 席
+    monkeypatch.setattr(pool, "_room_fits", lambda count: count <= pool.MAX_ALIVE_CEILING)
+    _live(monkeypatch, 0, None)
+    assert pool.reserve_sessions("a", 4) is True and pool.reserve_sessions("b", 4) is True
+    assert pool.max_alive() == 8
+    # 合计超过天花板：后来的那个放不下，一张张来，先来的不受影响
+    assert pool.reserve_sessions("c", 2) is False
+    assert pool.max_alive() == 8 and set(pool._rooms) == {"a", "b"}
+    assert pool.reserve_sessions("a", 4) is True  # 续期不把自己算两遍
+
+
+def test_reservation_counts_what_other_tasks_hold_against_memory(rooms, monkeypatch):
+    """A 的 5 条热着、可用只剩 2.5 GB：B 再要 5 条放不下。"""
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: int(2.5 * GIB))
+    _live(monkeypatch, 5, 150 * 1024**2)
+    assert pool.reserve_sessions("a", 5) is True
+    assert pool.reserve_sessions("b", 5) is False
+    assert set(pool._rooms) == {"a"}
+
+
+@pytest.mark.parametrize(("cap", "count", "fits"), [(1, 3, False), (2, 2, True), (1, 1, True)])
+def test_small_tasks_respect_an_explicit_cap(rooms, monkeypatch, cap, count, fits):
+    monkeypatch.setenv(pool.MAX_ALIVE_ENV, str(cap))
+    assert pool.reserve_sessions("t", count) is fits
+
+
+@pytest.mark.parametrize("available", [300 * 1024**2, None])
+def test_small_tasks_go_one_at_a_time_when_memory_is_tight(rooms, monkeypatch, available):
+    _live(monkeypatch, 0, None)
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: available)
+    assert pool.reserve_sessions("t", 3) is False
+
+
+@pytest.mark.parametrize("alive", [0, 3])
+def test_small_tasks_stay_parallel_on_an_ordinary_8gb_machine(rooms, monkeypatch, alive):
+    _live(monkeypatch, alive, 150 * 1024**2)
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: int(3.2 * GIB))
+    assert pool.reserve_sessions("t", 3) is True
 
 
 # ----------------------------- 内存读取（sysmem） ----------------------------

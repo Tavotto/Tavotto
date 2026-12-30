@@ -967,13 +967,15 @@ def get_job(job_id: str, project: object) -> Job:
         return job
 
 
-def close_job(job_id: str, project: object) -> None:
+def close_job(job_id: str, project: object) -> bool:
+    """关掉本项目的这个任务；回「真关掉了没有」（已经换了新任务、过期清掉的回 False）。"""
     with _JOBS_LOCK:
         job = _JOBS.get(job_id)
         if job is None or job.project != project:
-            return
+            return False
         _JOBS.pop(job_id)
     _discard(job)
+    return True
 
 
 def _cached_render(job: Job, p: Panel) -> None:
