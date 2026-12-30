@@ -87,6 +87,15 @@ R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的�
 - R1 暂不支持多个独立图例、连续色条、单组图例项内再做逐点映射和任意字符点形。点形仅在能保留原有描边和填充规则的形状间切换。
 - 7 到 14 号复合点形返回 `r_shape_unrecognised`。ggplot2 默认的形状映射从第 5 组起用 7、8 号点。21 到 25 号带描边的点用系列 `color` 改边、`markerfacecolor` 改填充。单列的 `markeredgecolor` 在 R 中没有第二个独立的颜色字段，逐项报 `r_trace_style_unsupported`。
 - 连续配色的散点留给 R7 用色阶表达。R1 的 256 段限制只针对按段编辑的离散样式。
+- [R1 交给 R4 的图例白底问题](https://github.com/Tavotto/Tavotto/pull/3771#issuecomment-8209974220)。打开下面的图，把 A 组（`axes_0.lines_0`）的 `markersize` 改成 18 pt。R 里 B 格的白底会盖住 A 点下缘约 0.7 pt，预览丢了这层白底。预检报 `r_copy_not_reopenable`（`why=r_picture_mismatch`），不会写出错误副本。建议 R4 在取样时只保留与每行键格位置、尺寸吻合的不透明白底，用现有 `key_background` 随各行样本绘制。另加 `theme(legend.key = element_blank())` 对照，应保持透明。
+
+  ```r
+  library(ggplot2)
+  d <- data.frame(x = c(1, 2, 3, 4), y = c(2, 5, 1, 6), g = c("A", "A", "B", "B"))
+  p <- ggplot(d, aes(x, y, colour = g)) + geom_point(size = 5) + theme_bw()
+  print(p)
+  ```
+
 - 脚本在全局环境中定义与 R 基础函数同名的对象时，原脚本能独立运行，打开图表文档仍可能失败。[独立复核](https://github.com/Tavotto/Tavotto/pull/3763#issuecomment-8185071018)确认基线与 R0b 都有这一问题。
 - 清空标题、副标题或图注并存回后，重开的副本里没有这一项，无法再填回。要等画图代码支持空文字节点，先不改。
 - Ubuntu / Debian 用 apt 装的 R 自带 `Rprofile.site`，按“说不清启动文件读了什么”的规则不沿用上次的 R 结果，编辑会慢约 1 秒。结果正确，先不改。
