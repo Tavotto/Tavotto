@@ -787,8 +787,17 @@ def test_a_table_swapped_for_a_same_bytes_link_after_verification_is_refused_at_
 
 
 @needs_worker
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        # 历史库写不进去（账本错误）：图已经做成，照实回完成
+        (OSError(errno.ENOSPC, "database or disk is full"), 200),
+        # 账本之外的异常照旧是一次未处理异常：`run_task` 不正常返回时，采用门的收尾也得对
+        (RuntimeError("boom"), 500),
+    ],
+)
 def test_a_failed_final_record_after_the_files_landed_still_marks_the_session_adopted(
-    api, monkeypatch
+    api, monkeypatch, error, status
 ):
     """P2-b：文件与注册表已提交、终态登记抛错 → 会话是 `adopted`，再出备选走「复用已采用的表」，不生成第二套。"""
     _m, client, figs, _s = api
@@ -798,11 +807,13 @@ def test_a_failed_final_record_after_the_files_landed_still_marks_the_session_ad
     real_end = ai_history.record_end
 
     def boom(*a, **kw):
-        raise OSError(errno.ENOSPC, "database or disk is full")
+        raise error
 
     monkeypatch.setattr(ai_history, "record_end", boom)
     r = commit(client, body["session"], body["items"][0]["id"])
-    assert r.status_code == 500  # 与普通表的提交同样：登记失败就是一次未处理异常，不新造码
+    assert r.status_code == status
+    if status == 200:
+        assert r.get_json()["task"]["outcome"] == "completed", r.get_json()
     monkeypatch.setattr(ai_history, "record_end", real_end)
     figures = figs / "data" / "tavotto_figures"
     assert (figures / "run1_prepare.py").is_file() and (figures / "run1_prepared.csv").is_file()

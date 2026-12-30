@@ -7,9 +7,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import subprocess
 import sys
 from pathlib import Path
 
@@ -3661,10 +3663,13 @@ def test_app_shot_task_is_registered_and_its_scenarios_match_the_driver():
     task = A.TASKS["app-shot"]
     drv = _app_shot_driver()
     assert A.APP_SHOT_SCENARIOS == tuple(drv.SCENARIOS)
-    assert task.modes == ("all", *A.APP_SHOT_SCENARIOS) and task.networks == ("direct",)
-    assert not (
-        task.accepts_tests or task.accepts_shard or task.accepts_package or task.needs_model_conf
-    )
+    assert task.modes == ("all", "quick-layout", *A.APP_SHOT_SCENARIOS)
+    assert task.networks == ("direct",)
+    assert not (task.accepts_tests or task.accepts_shard or task.needs_model_conf)
+    assert task.accepts_package and task.package_optional  # 只有一键排版场景要组件包
+    # `all` 不含要组件的场景：别的界面改动跑 all 不该因为没送组件包而降成 skipped
+    assert drv.GROUPS["all"] == list(A.APP_SHOT_BASE_SCENARIOS)
+    assert drv.GROUPS["quick-layout"] == list(A.APP_SHOT_PRO_SCENARIOS)
     for name in A.APP_SHOT_SCENARIOS:
         assert A.validate_test_args(task, [], None, "direct", mode=name) is None
         assert re.fullmatch(r"[a-z0-9][a-z0-9-]*", name)
@@ -3680,7 +3685,9 @@ def test_app_shot_shot_names_fit_the_fetch_contract_and_are_unique():
     drv = _app_shot_driver()
     names: list[str] = []
     for sid in drv.SCENARIOS:
-        for stem in ("", "display"):
+        steps = ("canvas", "panel", "recheck", "applied", "undone")
+        ql = [f"{zoom}-{step}" for zoom, *_ in drv.ZOOMS for step in steps]
+        for stem in ("", "display", "failed", *(ql if drv.SCENARIOS[sid].sample else ())):
             for theme in drv.THEMES:
                 names.append(f"{sid}-{stem}-{theme}.png" if stem else f"{sid}-{theme}.png")
     assert len(names) == len(set(names))
@@ -3713,6 +3720,112 @@ def test_app_shot_fixtures_are_hand_written_synthetic_tables():
     # 夹具目录里只放这些合成表：不许混进脚本 / 二进制 / 别的东西
     for d in (APP_SHOT_DIR / "ranking-dots", APP_SHOT_DIR / "data-page"):
         assert sorted(p.suffix for p in d.iterdir()) == [".csv"], d
+
+
+def test_app_shot_quick_layout_samples_are_generated_not_committed_data():
+    import importlib.util
+
+    drv = _app_shot_driver()
+    fixture = APP_SHOT_DIR / "quick-layout"
+    assert sorted(p.name for p in fixture.iterdir() if p.name != "__pycache__") == ["figures.py"]
+    spec = importlib.util.spec_from_file_location("winlab_ql_figures", fixture / "figures.py")
+    figures = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(figures)
+    samples = [sc.sample for sc in drv.SCENARIOS.values() if sc.sample]
+    assert samples == list(figures.SETS) == ["photo", "colorbar", "rotated", "similar"]
+
+
+@pytest.mark.parametrize("component", [None, "empty"])
+def test_app_shot_quick_layout_without_a_component_is_unavailable_not_passed(tmp_path, component):
+    drv = _app_shot_driver()
+    given = drv.Component() if component else None
+    rep = drv.run_scenario(
+        drv.SCENARIOS["ql-photo"], ROOT, Path("x"), tmp_path, tmp_path / "w", None, given
+    )
+    assert rep["status"] == "unavailable" and "组件" in rep["reason"] and rep["shots"] == []
+    assert A.app_shot_result([rep], tmp_path)[0] == "skipped"
+    assert not (tmp_path / "w").exists()  # 连引擎与项目都没起
+
+
+def _staged_pro_package(where: Path) -> Path:
+    where.mkdir(parents=True)
+    name = "tavotto-pro-0.0.1-windows-x64.zip"
+    (where / name).write_bytes(b"zip")
+    (where / f"{name}.sha256").write_text(hashlib.sha256(b"zip").hexdigest(), encoding="utf-8")
+    (where / f"{name}.release.json").write_text(
+        '{"payload": "", "sig": "", "kid": "pro-test"}', encoding="utf-8"
+    )
+    (where / "pro-test-release.pub").write_text("cHVi", encoding="utf-8")
+    (where / "pro-test-license.json").write_text(
+        json.dumps({"token_file": {"v": 1}, "device_seed": "AAAA"}), encoding="utf-8"
+    )
+    return where / name
+
+
+@pytest.mark.parametrize("status,ok", [("installed", True), ("unlicensed", False)])
+def test_app_shot_installs_the_component_the_way_pro_smoke_does(tmp_path, monkeypatch, status, ok):
+    drv = _app_shot_driver()
+    package = _staged_pro_package(tmp_path / "packages")
+    seen: dict = {}
+
+    def fake_run(argv, **kw):
+        seen.update(argv=argv, env=kw["env"])
+        return subprocess.CompletedProcess(argv, 0, json.dumps({"status": status}), "")
+
+    monkeypatch.setattr(drv.subprocess, "run", fake_run)
+    monkeypatch.setattr(sys, "path", list(sys.path))
+    work = tmp_path / "work"
+
+    def call():
+        return drv.install_component(drv.Component(package=package), ROOT, work, {"A": "1"})
+
+    if not ok:
+        with pytest.raises(drv.StepFailed):
+            call()
+        return
+    extra, server = call()
+    server.shutdown()
+    server.server_close()
+    assert "check_for_update" in seen["argv"][-1]
+    assert extra["TAVOTTO_LICENSE_ENDPOINT"].startswith("http://127.0.0.1:")
+    assert extra["TAVOTTO_PRO_TEST_RELEASE_PUBKEY"] == "cHVi"
+    assert seen["env"]["A"] == "1" and seen["env"]["TAVOTTO_DIAG_DEV_LOOPBACK"] == "1"
+    assert (work / "data" / "license" / "device.key").is_file()
+
+
+def test_app_shot_package_is_only_for_quick_layout_modes(tmp_path, monkeypatch):
+    task = A.TASKS["app-shot"]
+    name = "tavotto-pro-1.0.3-windows-x64.zip"
+
+    def check(mode, **kw):
+        return A.validate_test_args(task, [], None, "direct", mode=mode, **kw)
+
+    assert check("quick-layout") is None and check("quick-layout", package=name) is None
+    assert check("ql-photo", package=name) is None
+    assert "only with --mode" in check("all", package=name)
+    assert "only with --mode" in check(None, package=name)
+    assert "bad package name" in check("quick-layout", package="x.exe")
+    assert "does not accept --from" in check("quick-layout", package=name, frm=name)
+
+    # 组件包没送到 / 旁边的文件不齐 = 环境不可用；送齐了才把路径交给驱动
+    monkeypatch.setattr(A, "find_edge", lambda env: tmp_path / "msedge.exe")
+    lab, run_dir = _app_shot_lab(tmp_path / "a", dist=True)
+    rep = A.run_app_shot_task(lab, run_dir, {}, "quick-layout", name)
+    assert rep["result"] == "environment_unavailable"
+    staged = _staged_pro_package(lab.cache / "packages")
+    calls: list[list[str]] = []
+
+    def fake(argv, cwd, env, prefix, timeout, stdin_data=None):
+        calls.append(argv)
+        Path(f"{prefix}.stdout.log").write_text('{"scenarios": []}', encoding="utf-8")
+        return {"exit_code": 0, "timed_out": False, "duration_s": 0.1}
+
+    monkeypatch.setattr(A, "_run_logged", fake)
+    A.run_app_shot_task(lab, run_dir, {}, "quick-layout", staged.name)
+    assert calls[-1][calls[-1].index("--pro-package") + 1] == str(staged)
+    calls.clear()
+    A.run_app_shot_task(lab, run_dir, {}, "data-page")
+    assert "--pro-package" not in calls[-1]
 
 
 def test_app_shot_driver_config_keeps_every_outward_path_shut():

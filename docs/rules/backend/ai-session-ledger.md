@@ -90,6 +90,13 @@ order: 248
   先 `reap_dead_owners`（死属主的收尾也是变化）。每行是 `CHANGE_DTO_KEYS` 的精简快照（判终态 + 建占位的摘要列，**不含**转录 / diff / refresh——终态详情仍只有
   `GET /api/ai/sessions/<sid>` 一份）；`final` 与会话详情同一个判据，本进程内存里的会话认它自己的 `final`。`ai.done` 带终态那次写的 `rev`，**只是"去对账"的提示**。
   **已知限制**：旧版本进程（不写 rev）与新版本共用数据目录时，旧进程写的行不进增量；水位在前端（页面内存 + `sessionStorage`，见前端细则），后端不存。
+- **收尾写库失败不改结局（`tests/test_ai_end_ledger_busy.py`）**：终态 / 取消 / 中断 / 回滚状态与任务阶段的写入，锁忙按
+  `ai_history.BUSY_RETRY_DELAYS_S` 有界重试，仍不成只记日志，会话照样走到终态（不许让异常跑进 `_pump` 的失败分支）。终态因锁忙
+  停止与退出软件这两处只试一次（用户在等），
+  退出时一次锁忙之后不再写。没记上时 `rev` 留 None（不冒充记上了），由属主心跳线程按真实结束时刻补记、那时才盖版本号进增量
+  （`ai_tasks.run_task` 同一套，返回值按手里的事实给）；进程在补记前退出，那一行按属主已死收尾。
+  **停止 / 中断先改内存状态、再 `_terminate`**：收尾线程按内存状态定终态，进程一退出它就可能先跑完（Windows 尤其快）；随后那次补写锁忙时，库里只剩收尾写的这一份。
+  **补记之前读库的人读到的是旧行**（锁着仍可读）：`record_end` 因锁忙没写成的列由各读出口叠加（`ai_history._with_pending`：详情、历史列表、增量对账、撤销取改名、可撤销判定、请求判重、诊断包取最近任务），新加读会话行的函数要过它；例外是 `status=open` 清单（断线恢复靠它列出这一行、再读内存详情收尾）。别的服务进程看不到叠加，要等补记。
 - 会话历史在 `engine/ai_history.py`（SQLite `cache/ai_history.sqlite3`，
   按 project 列过滤）；启动时 running→interrupted + purge(180d，pinned 豁免)；
   历史 API：list（分页/搜索/筛选）/delete/pin。前端默认只显示人类可读目标，

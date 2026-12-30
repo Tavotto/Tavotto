@@ -129,31 +129,38 @@ def _check(checks: list, name: str, ok: bool | None, **facts) -> bool:
     return bool(ok)
 
 
-def run(package: Path, work: Path) -> dict:
-    checks: list = []
-    staged = package.parent
-    envelope = json.loads((staged / f"{package.name}.release.json").read_text(encoding="utf-8"))
-    lic = json.loads((staged / LICENSE_FILE).read_text(encoding="utf-8"))
-    release_pub = (staged / TEST_RELEASE_PUBKEY_FILE).read_text(encoding="ascii").strip()
-
-    data = work / "数据 目录" / "Tavotto"
+def stage_test_license(data: Path, lic: dict) -> None:
+    """把测试授权（`pro-test-license.json` 的内容）放进一次性数据目录。"""
     (data / "license").mkdir(parents=True, exist_ok=True)
     (data / "license" / "token.json").write_text(json.dumps(lic["token_file"]), encoding="utf-8")
     (data / "license" / "device.key").write_bytes(base64.b64decode(lic["device_seed"]))
 
+
+def serve_test_release(package: Path) -> tuple[http.server.ThreadingHTTPServer, dict]:
+    """回环假授权 / 下载点：回 `package` 与它旁边签好的清单。返回 (服务, 产品代码要的开发开关环境变量)。"""
+    staged = package.parent
+    envelope = json.loads((staged / f"{package.name}.release.json").read_text(encoding="utf-8"))
+    release_pub = (staged / TEST_RELEASE_PUBKEY_FILE).read_text(encoding="ascii").strip()
     _Fake.envelope, _Fake.zip_bytes, _Fake.zip_name = envelope, package.read_bytes(), package.name
     srv = http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Fake)
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    port = srv.server_address[1]
+    return srv, {
+        "TAVOTTO_LICENSE_ENDPOINT": f"http://127.0.0.1:{srv.server_address[1]}",
+        "TAVOTTO_DIAG_DEV_LOOPBACK": "1",
+        "TAVOTTO_LICENSE_TEST_PUBKEY": TEST_LICENSE_PUBKEY,
+        "TAVOTTO_PRO_TEST_RELEASE_PUBKEY": release_pub,
+    }
+
+
+def run(package: Path, work: Path) -> dict:
+    checks: list = []
+    lic = json.loads((package.parent / LICENSE_FILE).read_text(encoding="utf-8"))
+    data = work / "数据 目录" / "Tavotto"
+    stage_test_license(data, lic)
+    srv, dev_env = serve_test_release(package)
+    envelope = _Fake.envelope
     os.environ.update(
-        {
-            "TAVOTTO_DATA_DIR": str(data),
-            "TAVOTTO_CONFIG_DIR": str(work / "config"),
-            "TAVOTTO_LICENSE_ENDPOINT": f"http://127.0.0.1:{port}",
-            "TAVOTTO_DIAG_DEV_LOOPBACK": "1",
-            "TAVOTTO_LICENSE_TEST_PUBKEY": TEST_LICENSE_PUBKEY,
-            "TAVOTTO_PRO_TEST_RELEASE_PUBKEY": release_pub,
-        }
+        {"TAVOTTO_DATA_DIR": str(data), "TAVOTTO_CONFIG_DIR": str(work / "config"), **dev_env}
     )
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
     from tavotto.engine import license as L, prohost as H, proinstall as P  # noqa: E402

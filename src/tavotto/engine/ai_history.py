@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import json
+import logging
 import os
 import re
 import sqlite3
@@ -21,6 +22,8 @@ from pathlib import Path
 
 from . import config, msixmigrate
 from .procalive import pid_alive
+
+LOG = logging.getLogger("tavotto.ai")
 
 DB_PATH = config.data_dir() / "cache" / "ai_history.sqlite3"
 
@@ -472,6 +475,83 @@ def _migrate(con: sqlite3.Connection) -> None:
     )
 
 
+#: 收尾类写库遇到别的连接占着锁时的重试间隔（秒）。每次尝试本身已经等过 `BUSY_TIMEOUT_S`
+BUSY_RETRY_DELAYS_S = (0.2, 0.8)
+
+
+def is_busy(exc: BaseException) -> bool:
+    """这次写失败是不是「别的连接占着锁」（SQLITE_BUSY / SQLITE_LOCKED）：只有它值得重试。
+    按消息判：`sqlite_errorcode` 要 Python 3.11。"""
+    return isinstance(exc, sqlite3.OperationalError) and any(
+        w in str(exc) for w in ("locked", "busy")
+    )
+
+
+def retry_busy(write):
+    """执行 `write()`，锁忙时按 `BUSY_RETRY_DELAYS_S` 有界重试；重试用完或别的错误照原样抛给调用方。"""
+    for delay in BUSY_RETRY_DELAYS_S:
+        try:
+            return write()
+        except sqlite3.OperationalError as exc:
+            if not is_busy(exc):
+                raise
+            time.sleep(delay)
+    return write()
+
+
+#: 终态因为锁忙没记进历史库的会话：sid → 补记动作。属主心跳线程补（`flush_unrecorded_ends`）。
+#: 不补的话那一行一直开着：任务历史停在「进行中」、别的进程认为脚本忙、增量对账（#1115）看不到结束
+UNRECORDED_ENDS: dict = {}
+#: sid → `record_end` 因锁忙没写成的那些列。锁着的库仍可读，读到的还是旧行，所以各读出口叠上它（`_with_pending`）；
+#: **只在 sid 还挂在 `UNRECORDED_ENDS` 时生效**（补记成功或放弃之后以库为准）。
+_END_COLUMNS: dict = {}
+#: 有终态留待补记时调用（`ai_bridge` 挂上起心跳线程）；没人挂 = 没有补记的驱动
+on_end_deferred = None
+
+
+def record_end_or_defer(sid: str, write) -> BaseException | None:
+    """写终态（`write` = 一次 `record_end`，结束时刻已定死在里面）：锁忙有界重试；仍不成**不抛**——结局已经发生，
+    记账失败不能把它改掉。因锁忙没记上的留给心跳线程补记。回失败原因（记上了回 None）。"""
+    try:
+        retry_busy(write)
+    except (sqlite3.Error, OSError) as exc:
+        LOG.error("AI 会话终态没能写进历史库（session %s）: %s", sid, exc)
+        if is_busy(exc):
+            UNRECORDED_ENDS[sid] = write
+            if on_end_deferred is not None:
+                on_end_deferred()
+        return exc
+    return None
+
+
+def flush_unrecorded_ends() -> None:
+    """补记没落库的终态，每个试一次；还锁着就整轮作罢，下个 tick 再来（不拖住心跳）。"""
+    for sid, write in list(UNRECORDED_ENDS.items()):
+        try:
+            write()
+        except (sqlite3.Error, OSError) as exc:
+            if is_busy(exc):
+                LOG.warning("AI 会话终态仍未能补记（session %s）: %s", sid, exc)
+                return
+            LOG.error("AI 会话终态补记失败，放弃（session %s）: %s", sid, exc)
+        else:
+            LOG.info("AI 会话终态已补记（session %s）", sid)
+        UNRECORDED_ENDS.pop(sid, None)
+        _END_COLUMNS.pop(sid, None)
+
+
+def _pending_ids() -> list[str]:
+    return [sid for sid in list(UNRECORDED_ENDS) if sid in _END_COLUMNS]
+
+
+def _with_pending(row: dict) -> dict:
+    """库里的原始行叠上还没补记的终态列（只覆盖这次查询选出来的列）。"""
+    sid = row.get("id")
+    if sid in UNRECORDED_ENDS:
+        row.update({k: v for k, v in _END_COLUMNS.get(sid, {}).items() if k in row})
+    return row
+
+
 @contextlib.contextmanager
 def _immediate(db_path: Path | None = None):
     """`BEGIN IMMEDIATE` 事务：开始就拿库的写锁，**跨进程**互斥（两个 Tavotto 服务进程共用同一个数据目录时，
@@ -601,40 +681,49 @@ def record_end(
     run_settings_written: bool = False,
     exports: list | None = None,
     outward: list | None = None,
+    ended_ms: int | None = None,
 ) -> int | None:
     """会话终态落库，回这一行的新版本号 `rev`（行不存在 = None）。`task_result`（TAF 任务）：`{outcome, verification, budget_used}` 与终态字段**同一条 UPDATE**
     写入、`phase` 同时清空——崩溃不会留下「status 已终态、outcome 还空着」的半条记录。"""
     task = task_result or {}
+
+    def dumps(value) -> str | None:
+        return None if value is None else json.dumps(value, ensure_ascii=False)
+
+    columns = {
+        "status": status,
+        "diff": diff,
+        "changed": int(bool(changed)),
+        "error": error,
+        "transcript": json.dumps(transcript or [], ensure_ascii=False),
+        "ended_ms": ended_ms or int(time.time() * 1000),  # 补记时传真实结束时刻
+        "refresh": dumps(refresh),
+        "layout_written": int(layout_written),
+        "run_settings_written": int(run_settings_written),
+        "exports": dumps(exports or None),
+        "outward": json.dumps(outward) if outward else None,
+    }
+    # 任务结局：没给的列保持原值；给了 `task_result` 才清 `phase`
+    for key in ("outcome", "verification", "budget_used"):
+        if task.get(key) is not None:
+            columns[key] = task[key] if key == "outcome" else dumps(task[key])
+    if task_result is not None:
+        columns["phase"] = None
+    try:
+        rev = _write_end(sid, columns, db_path)
+    except sqlite3.Error as exc:
+        if is_busy(exc):
+            _END_COLUMNS[sid] = columns
+        raise
+    _END_COLUMNS.pop(sid, None)
+    return rev
+
+
+def _write_end(sid: str, columns: dict, db_path: Path | None) -> int | None:
     with _immediate(db_path) as con:
         con.execute(
-            """UPDATE sessions SET status=?, diff=?, changed=?, error=?,
-               transcript=?, ended_ms=?, refresh=?,
-               outcome=COALESCE(?, outcome), verification=COALESCE(?, verification),
-               budget_used=COALESCE(?, budget_used), phase=CASE WHEN ? THEN NULL ELSE phase END,
-               layout_written=?, run_settings_written=?, exports=?, outward=?
-               WHERE id=?""",
-            (
-                status,
-                diff,
-                int(bool(changed)),
-                error,
-                json.dumps(transcript or [], ensure_ascii=False),
-                int(time.time() * 1000),
-                None if refresh is None else json.dumps(refresh, ensure_ascii=False),
-                task.get("outcome"),
-                None
-                if task.get("verification") is None
-                else json.dumps(task["verification"], ensure_ascii=False),
-                None
-                if task.get("budget_used") is None
-                else json.dumps(task["budget_used"], ensure_ascii=False),
-                int(task_result is not None),
-                int(layout_written),
-                int(run_settings_written),
-                json.dumps(exports, ensure_ascii=False) if exports else None,
-                json.dumps(outward) if outward else None,
-                sid,
-            ),
+            f"UPDATE sessions SET {', '.join(f'{k}=?' for k in columns)} WHERE id=?",
+            (*columns.values(), sid),
         )
         row = con.execute("SELECT 1 FROM sessions WHERE id=?", (sid,)).fetchone()
         if row is None:
@@ -667,6 +756,10 @@ def set_outward(sid: str, outward: list, db_path: Path | None = None) -> None:
 
 
 def update_status(sid: str, status: str, db_path: Path | None = None) -> None:
+    if (
+        sid in _END_COLUMNS
+    ):  # 终态还没补记时又改了状态（撤销）：叠加给读者的那份跟着走，写不写得成都一样
+        _END_COLUMNS[sid]["status"] = status
     with _immediate(db_path) as con:
         if con.execute("UPDATE sessions SET status=? WHERE id=?", (status, sid)).rowcount:
             _stamp(con, sid)
@@ -1115,8 +1208,8 @@ def purge(keep_days: int, db_path: Path | None = None) -> int:
         return cur.rowcount
 
 
-def _row_to_dict(row: sqlite3.Row) -> dict:
-    d = dict(row)
+def _row_to_dict(row: sqlite3.Row, *, pending: bool = True) -> dict:
+    d = _with_pending(dict(row)) if pending else dict(row)
     d["changed"] = bool(d["changed"])
     for flag in ("layout_written", "run_settings_written"):
         if flag in d:
@@ -1170,8 +1263,13 @@ def list_sessions(
         # 还没算出来）。恢复占位要的是这一集合，只查 running 会漏掉后者——它没有占位、没有轮询，之后到的 `ai.done` 被丢掉
         where.append(OPEN_SESSION_SQL)  # 与跨进程忙碌判定同一个定义
     elif status:
-        where.append("status = ?")
-        args.append(status)
+        unrecorded = _pending_ids()  # 这几行库里的 status 是旧的：按待补记的那份筛
+        matching = [s for s in unrecorded if _END_COLUMNS.get(s, {}).get("status") == status]
+        where.append(
+            f"((status = ? AND id NOT IN ({','.join('?' for _ in unrecorded)})) "
+            f"OR id IN ({','.join('?' for _ in matching)}))"
+        )
+        args += [status, *unrecorded, *matching]
     if pinned_only:
         where.append("pinned = 1")
     clause = " AND ".join(where)
@@ -1182,7 +1280,9 @@ def list_sessions(
             f"ORDER BY pinned DESC, started_ms DESC LIMIT ? OFFSET ?",
             [*args, limit, offset],
         ).fetchall()
-    return {"total": total, "sessions": [_row_to_dict(r) for r in rows]}
+    # `open` 是断线恢复用的索引，有意照库里回：没补记的行要留在清单里，页面据此建占位、再读详情（内存）收尾
+    pending = status != "open"
+    return {"total": total, "sessions": [_row_to_dict(r, pending=pending) for r in rows]}
 
 
 def latest_change_to(project: str, script: str, db_path: Path | None = None) -> dict | None:
@@ -1190,16 +1290,18 @@ def latest_change_to(project: str, script: str, db_path: Path | None = None) -> 
 
     不按状态筛：最近那次若已撤销（`reverted`）或没正常结束，调用方据此判「没有可撤销的 AI 修改」，
     而不是退回去找更早的一次——更早那次之后脚本又被改过，撤它会丢掉后来的修改。只读，不改库。"""
+    unrecorded = _pending_ids()  # 这几行库里的 changed 还是 0
     with _connect(db_path) as con:
         rows = con.execute(
-            "SELECT id, script, status, started_ms, ended_ms FROM sessions "
-            "WHERE project=? AND changed=1 AND script IS NOT NULL "
-            "ORDER BY started_ms DESC LIMIT 200",
-            (project,),
+            "SELECT id, script, status, started_ms, ended_ms, changed FROM sessions "
+            f"WHERE project=? AND (changed=1 OR id IN ({','.join('?' for _ in unrecorded)})) "
+            "AND script IS NOT NULL ORDER BY started_ms DESC LIMIT 200",
+            (project, *unrecorded),
         ).fetchall()
     for r in rows:
-        if same_script(str(r["script"]), script):
-            return dict(r)
+        row = _with_pending(dict(r))
+        if row.pop("changed") and same_script(str(row["script"]), script):
+            return row
     return None
 
 
@@ -1218,7 +1320,7 @@ def recent_task_rows(
             "WHERE project=? AND task_type=? AND started_ms>=? ORDER BY started_ms DESC LIMIT ?",
             (project, task_type, since_ms, limit),
         ).fetchall()
-    return [dict(r) for r in rows]
+    return [_with_pending(dict(r)) for r in rows]
 
 
 def find_by_request(
@@ -1292,7 +1394,7 @@ def changes_since(
     more = len(rows) > limit
     rows = rows[:limit]
     head = rows[-1]["rev"] if more else top
-    return {"head": head, "more": more, "rows": [dict(r) for r in rows]}
+    return {"head": head, "more": more, "rows": [_with_pending(dict(r)) for r in rows]}
 
 
 # ---------------------------------------------------------------------------

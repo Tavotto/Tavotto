@@ -1033,8 +1033,19 @@ def _legend_inside_figure(manifest: dict | None, gid: str, *, above_ok: bool = F
     return x >= -0.001 and (above_ok or y >= -0.001) and x + w <= 1.001 and y + h <= 1.001
 
 
+def _anchored(patches: list, gid: str) -> bool:
+    """这几条覆盖是不是把图例钉在轴外锚点上。"""
+    return any(
+        x.get("gid") == gid and x.get("prop") == "loc_anchor" and x["value"] for x in patches
+    )
+
+
 def _fix_legends(
-    p: Panel, force: dict[str, list[dict]] | None = None, *, grow: bool = False
+    p: Panel,
+    force: dict[str, list[dict]] | None = None,
+    *,
+    grow: bool = False,
+    outside_first: set[str] | frozenset[str] = frozenset(),
 ) -> bool:
     """这张图里压住数据 / 刻度 / 轴标题的图例，逐个换位置：轴内空白处优先，不行放到轴外上方。返回有没有挪动过。
 
@@ -1047,7 +1058,9 @@ def _fix_legends(
 
     `grow`：后面还有一轮会按真实占位重新留白（多图排版的循环）时传真：图例放到轴外上方可以暂时高出图幅上沿。脚本没开自动留白
     （matplotlib 默认）的图上方本来就没有余地，要求当场放得下就永远挪不出去。下一轮求解器按它的占位把图加高；
-    到头来仍在图幅外的由 `check` 的 `edge` 拦下，不会当成合格。"""
+    到头来仍在图幅外的由 `check` 的 `edge` 拦下，不会当成合格。
+
+    `outside_first`：这些图例先试轴外的摆法，都不行再试轴内（同一版面上一轮已经试过、轴内八个位置都压数据）。"""
     force = force or {}
     moved = grow and _retune_over_title(p)
     hugging = set()
@@ -1088,6 +1101,8 @@ def _fix_legends(
         cands = _legend_candidates(p.manifest or {}, gid)
         if grow:
             cands = _with_rows(p, gid, cands)
+        if gid in outside_first:
+            cands = sorted(cands, key=lambda c: not _anchored(c, gid))  # 稳定排序：两组内部次序不变
         if gid in force:
             cands = [force[gid], *cands]
         placed = False
