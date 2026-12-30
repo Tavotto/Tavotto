@@ -1,5 +1,6 @@
 """Paint chart fills in the SVG produced by the shared renderer."""
 
+import re
 from xml.etree import ElementTree as ET
 
 from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
@@ -98,11 +99,10 @@ def _straight_hatch(tile, shape, size, spacing, pen, ink):
         )
 
 
-def _anchored_hatch(defs, nodes, name, patch, pitches):
+def _anchored_hatch(defs, group, name, patch, pitches):
     """Anchor a line-pattern tile at the inside corner of this live rectangle."""
     from matplotlib.colors import to_hex
 
-    group = nodes.get(patch.get_gid())
     pattern = patch.get_hatch()
     spacing = (
         pitches.get(pattern)
@@ -179,6 +179,57 @@ def _anchored_hatch(defs, nodes, name, patch, pitches):
             **{"stroke-width": str(width), "stroke-linecap": "butt" if whole else "square"},
         )
     _paint(group.iter(_SVG + "path"), name)
+
+
+def _key_hatches(root, defs, ownership, hatches):
+    """Give each colour-key swatch the pitch and corner anchor its columns use."""
+    keys = [
+        handle
+        for name, legend in ownership.items()
+        if name.startswith("legend:")
+        for handle in legend.legend_handles
+        if getattr(handle, "get_hatch", lambda: None)()
+    ]
+    if not keys or not chartlooks.applies("key_hatch_pitch"):
+        return
+    paths = [node for node in root.iter(_SVG + "path") if "url(#" in node.get("style", "")]
+    for index, handle in enumerate(keys):
+        pattern = handle.get_hatch()
+        pitches = next(
+            (
+                spacing
+                for sid, spacing in hatches.items()
+                if any(p.get_hatch() == pattern for p in ownership["series:" + sid].patches)
+            ),
+            None,
+        )
+        if pitches is None:
+            continue
+        node = _node_at(paths, handle)
+        if node is not None:
+            _anchored_hatch(defs, node, f"tv-hatch-key-{index}", handle, pitches)
+
+
+def _node_at(paths, patch):
+    """A swatch has no id of its own; find its path by where it is painted."""
+    box = patch.get_window_extent()
+    scale = 72 / patch.figure.dpi
+    height = patch.figure.get_figheight() * 72
+    want = (
+        box.xmin * scale,
+        height - box.ymax * scale,
+        box.xmax * scale,
+        height - box.ymin * scale,
+    )
+    for node in paths:
+        values = [float(v) for v in re.findall(r"-?[0-9]+(?:\.[0-9]+)?", node.get("d", ""))]
+        if len(values) < 8:
+            continue
+        xs, ys = values[::2], values[1::2]
+        got = (min(xs), min(ys), max(xs), max(ys))
+        if all(abs(a - b) < 0.05 for a, b in zip(got, want, strict=True)):
+            return node
+    return None
 
 
 def _texture_stops(rgb):
@@ -378,7 +429,10 @@ def paint_fills(fragment, series, ownership):
         _volume_brush(defs, nodes, sid, ownership["series:" + sid].patches, colors)
     for sid, spacing in hatches.items():
         for index, patch in enumerate(ownership["series:" + sid].patches):
-            _anchored_hatch(defs, nodes, f"tv-hatch-{sid}-{index}", patch, spacing)
+            group = nodes.get(patch.get_gid())
+            _anchored_hatch(defs, group, f"tv-hatch-{sid}-{index}", patch, spacing)
+    if hatches:
+        _key_hatches(root, defs, ownership, hatches)
     for band in bands:
         (artist,) = ownership["series:" + band["id"]]
         group = nodes.get(artist.get_gid())

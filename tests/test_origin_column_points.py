@@ -136,3 +136,17 @@ def test_diagonal_hatch_strokes_run_past_their_tile(project):
     for stroke in strokes:
         x0, _, x1, _ = (float(v) for v in re.findall(r"-?[0-9.]+", stroke.get("d")))
         assert x0 < 0 and x1 > size
+
+
+@pytest.mark.parametrize("page", ["Pattern", "PatternColor"])
+def test_the_colour_key_repeats_the_columns_pattern_pitch(project, page):
+    client, _ = project
+    file, panel = _upload(client, page)
+    page_svg = ET.fromstring(_render(client, panel["chart"], panel["overrides"], file=file)["svg"])
+    key = page_svg.find(".//{*}pattern[@id='tv-hatch-key-0']")
+    bar = page_svg.find(".//{*}pattern[@id='tv-hatch-plot1-0']")
+    assert key is not None and key.get("width") == bar.get("width")
+    assert any(
+        "url(#tv-hatch-key-0)" in node.get("style", "")
+        for node in page_svg.find(".//*[@id='axes_0.legend']").iter()
+    )

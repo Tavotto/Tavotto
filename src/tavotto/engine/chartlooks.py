@@ -49,6 +49,7 @@ ORDER = (
     "outline_over_frame",
     "waterfall_back_wall",
     "whole_hatch_strokes",
+    "key_hatch_pitch",
 )
 
 _applied: set[str] = set()
