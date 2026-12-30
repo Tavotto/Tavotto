@@ -430,7 +430,15 @@ def polygon(node, fill, stroke) -> Primitive | None:
 
 
 def primitives(
-    source: str, left: float, panel: dict, background, readers, gids, frame, scaffold=()
+    source: str,
+    left: float,
+    panel: dict,
+    background,
+    readers,
+    gids,
+    frame,
+    scaffold=(),
+    symbol_gids=(),
 ) -> list[Primitive]:
     """The ordered data shapes, before clipping or occlusion. Skip the page,
     panel background and frame, not a data rectangle that fills the panel."""
@@ -440,9 +448,19 @@ def primitives(
     paper = (background or "none").upper()
     page = _numbers(root.get("viewBox", ""))
     groups = {*gids, "axes_0.background"}
-    parents = {
-        n: g.get("id") for g in root.iter(_SVG + "g") if g.get("id") in groups for n in g.iter()
-    }
+
+    def owner_of(group):
+        gid = group.get("id", "")
+        if gid in groups:
+            return gid
+        if symbol_gids and (run := re.fullmatch(r"(.+)\.symbols_[1-9][0-9]*", gid)):
+            if run[1] in symbol_gids:
+                return run[1]
+        return None
+
+    parents = {n: owner for g in root.iter(_SVG + "g") if (owner := owner_of(g)) for n in g.iter()}
+    if symbol_gids:
+        parents.update((n, owner) for n in root.iter(_SVG + "use") if (owner := owner_of(n)))
     result = []
     layout = list(scaffold)
     for original, node in _items(root, include_empty=True):

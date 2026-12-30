@@ -488,3 +488,27 @@ d <- ggplot_build(printed[[1]])$data[[1]]
 stopifnot(all(d$fill=="#DE984C"),all(d$alpha==.45),all(d$colour=="brown"))
 """,
     )
+
+
+def test_unpainted_ribbon_boundaries_do_not_take_the_interleaved_points_owners(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(1,1,2,2,3,3),y=c(2,2,4,4,3,3),g=rep(c("B","A"),3))
+m <- d[c(1,3,5),]
+p <- ggplot(d,aes(x,y)) +
+    geom_ribbon(data=m,aes(ymin=y-.5,ymax=y+.5),fill="tan") +
+    geom_point(aes(group=g),size=7,alpha=.55,colour="blue")
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_edit(0, "color", "#A54152"), _edit(1, "markersize", 14)],
+        """d <- ggplot_build(printed[[1]])$data
+stopifnot(all(d[[1]]$fill=="tan"),all(is.na(d[[1]]$colour)))
+stopifnot(identical(d[[2]]$colour,rep(c("blue","#A54152"),3)))""",
+    )
+    band, first, second = opened["chart"]["model"]["series"]
+    assert band["kind"] == "band"
+    assert first["row_order"] == {"group": first["id"], "rows": [1, 3, 5]}
+    assert second["row_order"] == {"group": first["id"], "rows": [0, 2, 4]}

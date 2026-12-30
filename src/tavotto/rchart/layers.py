@@ -118,11 +118,13 @@ def features(layers):
     return options
 
 
-def _primitives(plan, source, left, panel, background, gids=(), facts=None):
+def _primitives(plan, source, left, panel, background, gids=(), facts=None, symbol_gids=()):
     readers = dict.fromkeys(reader for kind, _, _ in plan for reader in _GEOMETRIES[kind].readers())
     scaffold = axes.scaffold(facts) if facts and svg.polyline in readers else ()
     frame = facts["border"] if facts else None
-    return svg.primitives(source, left, panel, background, readers, gids, frame, scaffold)
+    return svg.primitives(
+        source, left, panel, background, readers, gids, frame, scaffold, symbol_gids
+    )
 
 
 def measure(layers: list[Layer], source: str, left: float, facts: dict) -> dict:
@@ -141,21 +143,42 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
     series = [s for _, group, _ in plan for s in group]
     counts = Counter(p.owner for _, _, expected in plan for p in expected)
     ordered = [s.gid for s in series for _ in range(counts[s.gid])]
+    model = found["series"]
+    if [s["id"] for s in model] != [s.id for s in series]:
+        return [_diff("layer_order")]
+    batches = {s.gid: m["row_order"]["group"] for s, m in zip(series, model) if "row_order" in m}
     drawn = _primitives(
-        plan, drawing, left, found["panel"], found["panel_fill"], {s.gid for s in series}
+        plan,
+        drawing,
+        left,
+        found["panel"],
+        found["panel_fill"],
+        {s.gid for s in series},
+        symbol_gids=batches,
     )
-    model_ids = [s["id"] for s in found["series"]]
-    if model_ids != [s.id for s in series] or [p.owner for p in drawn] != ordered:
+    if len(drawn) != len(ordered):
         # Per-geometry comparisons would now report changes against the wrong series.
         return [_diff("layer_order")]
     wrong, start, offset = [], 0, 0
-    for kind, _, expected in plan:
+    for kind, group, expected in plan:
         end = start + len(expected)
+        shown = sum(p.owner is not None for p in expected)
+        stop = offset + shown
+        # Only a complete point layer may switch from series order to R's row
+        # order. Use the measured marks, including both strokes of a cross.
+        owners = [p.owner for p in drawn[offset:stop]]
+        interleaved = any(s.gid in batches for s in group)
+        if interleaved and (
+            kind != "points" or any(batches.get(s.gid) != group[0].id for s in group)
+        ):
+            return [_diff("layer_order")]
+        if owners != ordered[offset:stop] and not (
+            interleaved and owners == [p.owner for p in expected]
+        ):
+            return [_diff("layer_order")]
         actual = source[start:end]
         # svglite emits the empty outlines of an unedged ribbon. Require the
         # exact number, vertices and absence of ink before consuming them.
-        shown = sum(p.owner is not None for p in expected)
-        stop = offset + shown
         if (
             len(actual) != len(expected)
             or len(drawn) < stop
