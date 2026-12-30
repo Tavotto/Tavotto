@@ -6,7 +6,7 @@ import pytest
 
 from tavotto import chartdoc, chartdoc_r
 from tests.test_chartdoc_r import _ok, _renderer as _renderer, pytestmark as pytestmark
-from tests.test_chartdoc_r_multilayer import _round_trip
+from tests.test_chartdoc_r_multilayer import _redrawn_labels, _round_trip
 
 
 def _plot(folder, extra):
@@ -220,10 +220,23 @@ rows <- ggplot_build(printed[[1]])$data[[2]]
 stopifnot(all(rows$angle == c(-35,90,-35,-35)),
           abs(rows$size[2] * .pt - 16) < 1e-5, rows$x[2] == 2.35, rows$y[2] == .08)
 """,
+        measure_labels=True,
     )
     mark = opened["chart"]["model"]["texts"][1]
     assert mark["clip_to_axes"] and mark["rotation_mode"] == "anchor"
     _check_clips(tmp_path, "#bd4715")
+    # The independent metrics must still expose a moved or unclipped label.
+    reference = _redrawn_labels(tmp_path, (tmp_path / "redrawn.svg").read_text(encoding="utf-8"))
+    for fault in (None, "shift", "clip"):
+        root = ET.parse(tmp_path / "b.svg").getroot()
+        parent = {child: p for p in root.iter() for child in p}
+        (label,) = [t for t in root.findall(".//{*}text") if t.text == "Height B"]
+        if fault == "shift":
+            label.set("y", str(float(label.get("y")) + 1.25))
+            label.set("transform", f"rotate(-90 {label.get('x')} {label.get('y')})")
+        elif fault == "clip":
+            del parent[label].attrib["clip-path"]
+        assert chartdoc_r.picture_differs(reference, ET.tostring(root)) == (fault is not None)
 
 
 @pytest.mark.parametrize(
