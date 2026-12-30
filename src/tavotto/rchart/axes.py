@@ -278,7 +278,7 @@ def _anchored_targets(facts, marks, targets, put, axis):
         targets[name] = []
         side = _side(dim, scale)
         if scale.get("hidden"):
-            if scale["title"] or (tick and not tick["length"]):
+            if scale["title"]:
                 axis.setdefault("tick_anchors", {})[side] = scale["empty_anchor"]
             continue
         caption = scale["caption"]

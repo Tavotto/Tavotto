@@ -723,21 +723,6 @@ def _anchor_source_ticks(axis, clearance):
         _shift_tick_labels(axis, shift)
 
 
-def _keep_zero_tick(line):
-    """A zero-length stroke can leave a dot. A zero-sized marker disappears."""
-    from matplotlib import cbook
-
-    draw = line.draw
-
-    def paint(renderer):
-        if not line.get_visible() or line.get_markersize() != 0:
-            return draw(renderer)
-        with cbook._setattr_cm(line, _markersize=1, _marker=line._marker.scaled(0)):
-            return draw(renderer)
-
-    line.draw = paint
-
-
 def _anchor_labels(axis, anchor):
     """每条文字绕自己的刻度对齐点转。外臂和字号在应用用户编辑后再量。"""
     from matplotlib.backends.backend_svg import RendererSVG
@@ -760,8 +745,6 @@ def _anchor_labels(axis, anchor):
         axis.labelpad = anchor["title_gap_pt"]
     for tick in axis.get_major_ticks():
         line = tick.tick2line if far else tick.tick1line
-        if anchor.get("keep_zero"):
-            _keep_zero_tick(line)
         label = tick.label2 if far else tick.label1
         text = label.get_text()
         if not label.get_visible() or not text:

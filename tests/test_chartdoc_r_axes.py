@@ -89,6 +89,19 @@ def test_direction_is_per_axis_and_arm_lengths_are_unsigned(tmp_path, extra, xd,
         assert all(length >= 0 for length in lengths.values())
 
 
+@pytest.mark.parametrize("cap", ["round", "square"])
+def test_zero_length_with_a_visible_tip_cannot_lose_its_ink(tmp_path, cap):
+    source = _script(
+        tmp_path,
+        f' + theme(axis.ticks.length=unit(0,"mm"),axis.ticks=element_line(lineend="{cap}"))',
+    )
+    original = source.read_bytes()
+    document = tmp_path / "zero.json"
+    result = chartdoc.open_source(source, document)
+    assert not result["ok"] and result["code"] == "r_picture_mismatch"
+    assert not document.exists() and source.read_bytes() == original
+
+
 @pytest.mark.parametrize("name", ["classic", "bw", "minimal", "linedraw", "light", "dark"])
 def test_theme_ink_survives_a_round_trip(tmp_path, name):
     _round_trip(_script(tmp_path, f" + theme_{name}()"), [_paint()])

@@ -140,18 +140,8 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
                             )
                         )
             if primary in anchors:
-                marks = cfg.get("tick_marks", {}).get(dim + "_major", {})
                 result.append(
-                    (
-                        axis,
-                        dict(
-                            anchors[primary],
-                            anchor="label",
-                            far=moved,
-                            scale=scale,
-                            keep_zero=marks.get("length") == 0,
-                        ),
-                    )
+                    (axis, dict(anchors[primary], anchor="label", far=moved, scale=scale))
                 )
                 continue
             if (
@@ -359,8 +349,8 @@ def _draw_labels_over_data(ax, ticks_lifted, *, anchored=False):
             finally:
                 for mark in marks:
                     del mark.draw
-                # Multiline captions and collapsed ticks have their own draw
-                # routines. The raised artist needs them after this pass.
+                # Multiline captions need their draw routines again when
+                # the raised artist paints them after this pass.
                 for mark, paint in previous.items():
                     mark.draw = paint
 

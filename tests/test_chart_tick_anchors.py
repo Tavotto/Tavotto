@@ -1,5 +1,7 @@
 """Live marker geometry, labels and independent opposite-edge positions."""
 
+import io
+
 import pytest
 
 from tavotto.engine import chartmodel
@@ -153,3 +155,36 @@ def test_a_missing_round_or_square_dot_remains_a_picture_difference(cap):
     assert bool(drawing.segments(svg, 80)) == (cap != "butt")
     assert bool(drawing.painted(svg, 80)) == (cap != "butt")
     assert bool(drawing._compare(drawing.display(svg), [])) == (cap != "butt")
+
+
+def test_each_live_figure_can_draw_twice_through_tick_edits_and_undo(monkeypatch):
+    from matplotlib.figure import Figure
+
+    save = Figure.savefig
+    checked = []
+
+    def twice(figure, stream, **kwargs):
+        # Draw the very same artists twice, without the chart document cache
+        # or a fresh scaffold in between. The caller already omits SVG dates.
+        other = io.BytesIO()
+        save(figure, stream, **kwargs)
+        save(figure, other, **kwargs)
+        assert stream.getvalue() == other.getvalue()
+        checked.append(figure)
+
+    monkeypatch.setattr(Figure, "savefig", twice)
+    model, frame = _axis("out", 1)
+    axis = model["axes"][0]
+    axis.update(labels_over_data=True, data_on_top=True)
+    axis["fixed_ticks"]["x"]["major"][0]["label"] = "row\none"
+    angle = dict(gid="axes_0.xticks", prop="rotation", value=56)
+    size = dict(angle, prop="fontsize", value=18)
+    length = dict(angle, prop="length", value=10)
+    pictures = []
+    for changes in ([], [size], [size, length], [size], []):
+        result = native(model, frame, [angle, *changes])
+        assert not result["unrestored"]
+        pictures.append(result["fragment"])
+    assert len(checked) == len(pictures)
+    assert len(set(pictures)) == 3
+    assert pictures[0] == pictures[4] and pictures[1] == pictures[3]
