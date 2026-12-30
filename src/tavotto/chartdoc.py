@@ -495,6 +495,10 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
             series_gids[item["id"]] = gid
             if "row_order" in item and len(members[gid]) > 1:
                 entry["svg_ids"] = members[gid]
+                if item["kind"] == "bar":
+                    # An interleaved series has no single enclosing SVG group.
+                    # Keep its stable object ID and point to a real DOM node.
+                    entry["svg_id"] = result["manifest"]["svg_targets"][gid]["style"][0]
         else:
             index = int(gid.rsplit("_", 1)[1])
             del entry["legend_svg_ids"]
