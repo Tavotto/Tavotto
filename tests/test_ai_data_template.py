@@ -913,6 +913,80 @@ def test_awkward_but_correct_boxes_are_not_blocked(tmp_path, values, scale):
     )  # 两组箱线 + 四个小提琴 + 图例两项
 
 
+def _axis_verdicts(tmp_path, recipe, table, edit=None, stem="fig"):
+    (tmp_path / "t.csv").write_text(table, encoding="utf-8")
+    s = adf.inspect_data_source(tmp_path / "t.csv", None)
+    entry = adf.TableEntry("t.csv", s.sheet, False, s)
+    drawn = T.render_recipe_script(entry, recipe, data_rel="t.csv", stem=stem)
+    if edit:
+        at = drawn.script.rindex("    fig.savefig(")
+        drawn = replace(drawn, script=f"{drawn.script[:at]}    {edit}\n{drawn.script[at:]}")
+    man = run_in_worker(tmp_path, drawn, stem)
+    checks = figureverify.data_matches_expected(man, T.expected_figure(s, recipe))
+    return {
+        c.id: c.verdict
+        for c in checks
+        if c.id.startswith(("data.names.", "data.scale.", "data.error_kind"))
+    }
+
+
+@needs_worker
+@pytest.mark.parametrize(
+    ("edit", "names", "scale", "error"),
+    [
+        (None, "verified", "verified", None),
+        ("ax.set_xticklabels(['c', 'b', 'a'])", "failed", "verified", None),
+        ("ax.set_xticks([1, 2, 3], ['a', 'b', 'c'])", "failed", "verified", None),
+        ("ax.set_yscale('log')", "verified", "failed", None),
+        ("ax.set_title('mean ± SD')", "verified", "verified", "verified"),
+        ("ax.set_title('mean ± SEM')", "verified", "verified", "failed"),
+        ("ax.set_title('mean, 95% CI')", "verified", "verified", "failed"),
+        # 合法的改法都不拦
+        ("ax.set_xticklabels(['Alpha', 'Beta', 'Gamma'])", None, "verified", None),
+        ("ax.set_xticklabels(['a\\n(n = 3)', 'b (n=3)', 'c'])", "verified", "verified", None),
+        ("ax.set_ylim(0, 2); ax.set_xlim(0.5, 2.5)", "verified", "verified", None),
+        ("ax.set_title('SEM micrographs')", "verified", "verified", None),
+    ],
+)
+def test_the_axes_must_say_what_the_data_says(tmp_path, edit, names, scale, error):
+    recipe = mk(
+        "t.csv", "comparison", [("bar", "mean_sd"), ("errorbar", "mean_sd", Q)], ["v"], x="arm"
+    )
+    table = "arm,v\n" + "".join(
+        f"{c},{i + k + 1.5}\n" for k, c in enumerate("abc") for i in range(3)
+    )
+    want = {"data.names.0.x": names, "data.scale.axes_0": scale, "data.error_kind": error}
+    got = _axis_verdicts(tmp_path, recipe, table, edit)
+    assert got == {k: v for k, v in want.items() if v}
+
+
+@needs_worker
+def test_a_column_that_already_says_sd_is_not_a_claim_about_the_drawn_error(tmp_path):
+    recipe = mk(
+        "t.csv", "comparison", [("bar", "mean_sem"), ("errorbar", "mean_sem", Q)], ["v (mean ± SD)"], x="arm"
+    )  # fmt: skip
+    table = "arm,v (mean ± SD)\n" + "".join(f"{c},{i + 1.5}\n" for c in "abc" for i in range(3))
+    got = _axis_verdicts(tmp_path, recipe, table)
+    assert set(got.values()) == {"verified"} and "data.error_kind" not in got
+
+
+def test_names_that_differ_only_in_punctuation_are_not_judged():
+    man = {
+        "elements": [
+            {
+                "gid": f"axes_0.xticklabels_{i}",
+                "role": "ticklabel",
+                "tick_at": float(i),
+                "editable": [{"prop": "text", "value": t}],
+            }
+            for i, t in enumerate(["b-1", "b1", "a"])
+        ]
+    }
+    names = [{"axes": 0, "axis": "x", "names": [(0, "b1"), (1, "b-1"), (2, "c")]}]
+    facts = {"axis_facts": True, "names": names, "scale": None, "errors": [], "written": []}
+    assert figureverify.data_matches_expected(man, [facts]) == []
+
+
 def _bar_figure(tmp_path):
     rows = "".join(f"{c},{h},{i + 1.5}\n" for i in range(3) for c in "abc" for h in "xy")
     (tmp_path / "t.csv").write_text("arm,grp,v\n" + rows, encoding="utf-8")
@@ -2061,7 +2135,11 @@ def test_bar_scripts_pin_the_axis_to_zero_and_others_do_not(folder, profile):
     e = entry_of(profile, "cmp.csv")
     bar = rs(e, CASES[1][3], data_rel="cmp.csv", stem="f")
     other = rs(e, CASES[0][3], data_rel="cmp.csv", stem="f")
-    assert "ax.set_ylim(bottom=0)" in bar and "set_ylim" not in other
+    assert (
+        "start_at_zero(fig.axes)" in bar
+        and "start_at_zero(" not in other
+        and "set_ylim" not in other
+    )
 
 
 # --------------------------------------------------------------------------- 静态扫描不会把公共模块当成一张图

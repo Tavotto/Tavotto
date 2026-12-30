@@ -8093,6 +8093,11 @@ def _measure_manifest(
                 _drop(el, "gone")
                 continue
             entry["label"] = f"刻度 “{_snippet(t.get_text())}”"  # 改字后名字跟着变
+            # 这个刻度在自己那根轴上的坐标（`figureverify` 核对类别名有没有标错位置）
+            if artist.which in ("x", "y"):
+                where = float(t.get_position()[artist.which == "y"])
+                if math.isfinite(where):
+                    entry["tick_at"] = where
             try:
                 bb = t.get_window_extent(renderer)
                 if bb.width <= 0 or bb.height <= 0:
