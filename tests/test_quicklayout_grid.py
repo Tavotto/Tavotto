@@ -753,6 +753,106 @@ def test_two_figures_of_one_script_survive_the_environment_switch(
     assert got.get("ok"), got
 
 
+SIDE_EFFECT = """import os, time
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+
+def main():
+    ctl = Path({ctl!r})
+    mode = ctl.read_text() if ctl.exists() else ""
+    if mode:
+        with open({marks!r}, "a") as fh:
+            fh.write(mode + "\\n")
+    if mode == "exit":
+        os._exit(3)
+    if mode == "hang":
+        time.sleep(15)
+    if mode == "raise":
+        raise ValueError("user bug")
+    for stem in ("A", "B"):
+        fig, ax = plt.subplots(figsize=(3.2, 2.4))
+        ax.plot([0, 1], [0, 1])
+        fig.savefig(Path(__file__).parent / f"{{stem}}.pdf")
+
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+@pytest.mark.parametrize("mode", ["exit", "hang", "raise"])
+def test_a_failed_or_stopped_script_is_run_once(monkeypatch, tmp_path, mode):
+    """脚本可能有副作用、停止必须算数：两张图同出一个脚本时，出错 / 退出 / 被停止都不许自动再跑。"""
+    import subprocess
+    import sys
+    import time
+
+    from tavotto import app as m
+    from tavotto.engine import pool as engine_pool
+
+    for name in ("TAVOTTO_WORKER_PYTHON", "MM_WORKER_PYTHON"):
+        monkeypatch.delenv(name, raising=False)
+    root = tmp_path / "proj"
+    root.mkdir()
+    ctl, marks = tmp_path / "ctl", tmp_path / "marks"
+    (root / "one.py").write_text(
+        SIDE_EFFECT.format(ctl=str(ctl), marks=str(marks)), encoding="utf-8"
+    )
+    subprocess.run([sys.executable, str(root / "one.py")], check=True)
+    ctl.write_text(mode)
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    monkeypatch.setattr(prohost, "call", lambda _c, payload, **_k: _side_by_side(payload))
+    m.open_project(str(root))
+    body = {
+        "panels": [
+            {"key": k, "id": f"{k}.pdf", "patches": [], "box": [i * 90, 0, 81.28, 60.96]}
+            for i, k in enumerate("AB")
+        ],
+        "page": {"w": 180, "h": 120, "margin": 0},
+        "profile": profiles.load(),
+        "canvas": "fit",
+    }
+    got: dict = {}
+    request = threading.Thread(
+        target=lambda: got.update(
+            m.app.test_client().post("/api/pro/quick-layout/grid", json=body).get_json()
+        )
+    )
+    request.start()
+    try:
+        if mode == "hang":
+            deadline = time.monotonic() + 60
+            while not marks.exists() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert engine_pool.force_cancel("one.py", str(root.resolve()))
+        request.join(120)
+        assert got.get("code") == "render_failed", got
+        assert marks.read_text().split() == [mode]
+    finally:
+        engine_pool.shutdown_all(wait=True)
+
+
+@pytest.mark.parametrize(("second", "parallel"), [("a.py", False), ("b.py", True)])
+def test_only_figures_of_one_script_are_measured_one_at_a_time(
+    worker, monkeypatch, tmp_path, second, parallel
+):
+    m, _env, body = _cold_route(
+        monkeypatch, tmp_path, worker, ["a", "b"], {"a.pdf": "a.py", "b.pdf": second}, fail=False
+    )
+    monkeypatch.setattr(m, "_quick_layout_room", lambda _ids: True)
+    real, seen = grid.list_candidates, []
+    monkeypatch.setattr(
+        grid,
+        "list_candidates",
+        lambda *a, **k: (seen.append(k["parallel"]), real(*a, **k))[1],
+    )
+    assert m.app.test_client().post("/api/pro/quick-layout/grid", json=body).get_json()["ok"]
+    assert seen == [parallel]
+
+
 def test_a_superseded_listing_keeps_the_new_jobs_seats(worker, monkeypatch, tmp_path):
     """清单还在量时改了选项：旧请求走失败路径（cancelled），撤掉的不能是新任务的席位。"""
     from tavotto.engine import pool as engine_pool

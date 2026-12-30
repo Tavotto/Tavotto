@@ -17309,12 +17309,20 @@ def _quick_layout_give_up(owner: str) -> None:
 
 def _quick_layout_shares_session(state: dict, states: list[dict], exc: BaseException) -> bool:
     """同一脚本的几张图握着同一条会话：另一张换过环境后，这张手里的已经死了（或它的项目副本用过了）。
-    脚本还没在这条会话上跑成过，另取一条重来是安全的。"""
+    **只认环境真换过**：脚本自己出错、退出、被用户停止也报 `session_dead`，重来等于替用户再跑一遍脚本。"""
     if getattr(exc, "code", None) != "session_dead" or getattr(state["worker"], "built", False):
         return False
     script = getattr(state["worker"], "script_name", None)
     same = [s for s in states if getattr(s["worker"], "script_name", None) == script]
-    return script is not None and len(same) > 1
+    if script is None or len(same) < 2:
+        return False
+    return _environment_moved(str(require_project()), state["worker"])
+
+
+def _quick_layout_one_script_twice(states: list[dict]) -> bool:
+    """有两张图出自同一个脚本：它们本来就共用一条会话，并行量图没有收益，而换环境时逐张量才接得住。"""
+    scripts = [s for st in states if (s := getattr(st["worker"], "script_name", None))]
+    return len(set(scripts)) < len(scripts)
 
 
 def _quick_layout_rollback(states: list[dict], panels: list, bind=None) -> bool:
@@ -17522,6 +17530,8 @@ def api_pro_quick_layout_grid():
         _quick_layout_give_up(owner)
         return setup
     states, panels, fixed = setup
+    if _quick_layout_one_script_twice(states):
+        bind, deliver = None, None
     if not panels and not rasters:
         _quick_layout_give_up(owner)
         return _quick_layout_grid_failure(engine_quicklayout.QuickLayoutError("too_few"), [], [])
