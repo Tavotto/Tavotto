@@ -1,0 +1,216 @@
+"""Real R point layers keep group identity while rows interleave on the page."""
+
+import copy
+import json
+import xml.etree.ElementTree as ET
+
+import pytest
+
+from tavotto import chartdoc, chartdoc_r
+from tavotto.rchart import layers, legend
+from tests.test_chartdoc_r import _ok, _renderer as _renderer, pytestmark as pytestmark
+from tests.test_chartdoc_r_lines import _edit, _plot, _value
+from tests.test_chartdoc_r_multilayer import _round_trip
+
+
+def _groups(svg):
+    return [
+        gid
+        for node in ET.fromstring(svg).iter()
+        if (gid := node.get("id", "")).startswith("axes_0.lines_")
+    ]
+
+
+def _series_order(document):
+    return [s.get("marker_order") for s in document["chart"]["model"]["series"]]
+
+
+def test_opposite_stacks_at_two_sites_still_have_two_editable_groups(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(1,1,2,2), y=c(3,3,5,5), g=c("A","B","B","A"))
+p <- ggplot(d, aes(x,y,colour=g)) + geom_point(size=5) +
+     scale_colour_manual(values=c(A="#CF4828", B="#246CB5"))
+""",
+    )
+    opened, records = _round_trip(
+        source,
+        [_edit(0, "color", "#314159"), _edit(1, "markersize", 12), _edit(1, "marker", "D")],
+        """
+points <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(points$x, c(1,1,2,2)), identical(points$y, c(3,3,5,5)))
+stopifnot(all(points$colour == c("#314159","#246CB5","#246CB5","#314159")))
+stopifnot(all(points$shape == c(19,23,23,19)))
+""",
+    )
+    assert all(r["writable"] and r["geometry"] == "points" for r in records)
+    a, b = "axes_0.lines_0", "axes_0.lines_1"
+    for name in ("a", "b", "c"):
+        path = tmp_path / f"{name}.json"
+        assert _series_order(json.loads(path.read_bytes())) == [
+            dict(group="g1", rows=[0, 3]),
+            dict(group="g1", rows=[1, 2]),
+        ]
+        assert _groups(path.with_suffix(".svg").read_bytes()) == [a, b, a + ".symbols_1"]
+        first, second = chartdoc.objects(path)
+        assert first["id"] == first["svg_id"] == a and second["id"] == second["svg_id"] == b
+        assert first["svg_ids"] == [a, a + ".symbols_1"]
+        assert first["legend_svg_ids"] and second["legend_svg_ids"]
+        assert set(first["legend_svg_ids"]).isdisjoint(second["legend_svg_ids"])
+    assert _value(tmp_path / "c.json", 1, "markersize") == 12
+
+    # Explicitly redraw by series. Each group's points are still correct,
+    # but the second site's top colour is wrong and must remain a refusal.
+    _, found = chartdoc_r.draft(source)
+    legacy = copy.deepcopy(opened)
+    for series in legacy["chart"]["model"]["series"]:
+        del series["marker_order"]
+    grouped = chartdoc._checked(legacy)[0].decode()
+    assert [e["code"] for e in chartdoc_r.verify(found, grouped)] == ["paint_order"]
+    wrong_owner = (tmp_path / "a.svg").read_text().replace(a + ".symbols_1", b + ".symbols_1")
+    assert layers.verify(found, wrong_owner, legend.left_edge(found)) == [{"code": "layer_order"}]
+
+
+@pytest.mark.parametrize("points_first", [False, True])
+def test_translucent_points_interleave_only_within_their_own_layer(tmp_path, points_first):
+    geoms = ["geom_line(linewidth=.8)", "geom_point(size=5, alpha=.6)"]
+    if points_first:
+        geoms.reverse()
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(x=c(1,1,2,2), y=c(3,3,5,4), g=c("B","A","B","A"))
+p <- ggplot(d,aes(x,y,colour=g)) + {" + ".join(geoms)} +
+     scale_colour_manual(values=c(A="#CF4828", B="#246CB5"))
+""",
+    )
+    point, line = (0, 2) if points_first else (2, 0)
+    opened, records = _round_trip(
+        source,
+        [_edit(line, "linestyle", "--"), _edit(point, "marker", "D")],
+        f"""
+layers <- ggplot_build(printed[[1]])$data
+lines <- layers[[{line // 2 + 1}]]
+points <- layers[[{point // 2 + 1}]]
+stopifnot(all(lines$linetype[lines$group==1] == "44"))
+stopifnot(all(points$shape == c(19,23,19,23)), all(points$alpha == .6))
+""",
+    )
+    assert [r["geometry"] for r in records] == ["lines", "points"]
+    group = "g1" if points_first else "l2_g1"
+    order = _series_order(opened)
+    assert order[line : line + 2] == [None, None]
+    assert order[point : point + 2] == [
+        dict(group=group, rows=[1, 3]),
+        dict(group=group, rows=[0, 2]),
+    ]
+    keys = opened["chart"]["binding"]["legend"][0]["entries"]
+    assert [(e["series"], e["overlay"]) for e in keys] == [("g1", ["l2_g1"]), ("g2", ["l2_g2"])]
+    a, b = (f"axes_0.lines_{i}" for i in (point, point + 1))
+    points = [b, a, b + ".symbols_1", a + ".symbols_1"]
+    lines = [f"axes_0.lines_{i}" for i in (line, line + 1)]
+    for name in ("a.svg", "b.svg", "c.svg"):
+        assert _groups((tmp_path / name).read_bytes()) == (
+            points + lines if points_first else lines + points
+        )
+
+
+def test_disjoint_groups_use_the_original_svg_until_an_edit_creates_an_overlap(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(0,1,1.08,2), y=c(0,1,1,2), g=c("A","B","A","B"))
+p <- ggplot(d, aes(x,y,colour=g)) + geom_point(size=1.5, show.legend=FALSE)
+""",
+    )
+    opened, _ = _round_trip(source, [_edit(0, "markersize", 24)])
+    a, b = "axes_0.lines_0", "axes_0.lines_1"
+    original = (tmp_path / "a.svg").read_bytes()
+    assert _groups(original) == [a, b]
+    for series in opened["chart"]["model"]["series"]:
+        del series["marker_order"]
+    assert chartdoc._checked(opened)[0] == original
+    for name in ("b.svg", "c.svg"):
+        assert _groups((tmp_path / name).read_bytes()) == [a, b, a + ".symbols_1", b + ".symbols_1"]
+
+
+def test_hiding_one_of_three_groups_removes_all_of_its_runs(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(0,0,0,1,1,1), y=c(1,1,1,2,2,2), g=c("C","A","B","A","C","B"))
+p <- ggplot(d, aes(x,y,colour=g)) + geom_point(size=4, alpha=.5)
+""",
+    )
+    path = tmp_path / "points.json"
+    _ok(chartdoc.open_source(source, path))
+    document = json.loads(path.read_bytes())
+    a, b, c = (f"axes_0.lines_{i}" for i in range(3))
+    assert _series_order(document) == [
+        dict(group="g1", rows=[1, 3]),
+        dict(group="g1", rows=[2, 5]),
+        dict(group="g1", rows=[0, 4]),
+    ]
+    before, _ = chartdoc._checked(document)
+    assert _groups(before) == [
+        c,
+        a,
+        b,
+        a + ".symbols_1",
+        c + ".symbols_1",
+        b + ".symbols_1",
+    ]
+    document["overrides"].append(dict(gid=b, prop="visible", value=False))
+    hidden, _ = chartdoc._checked(document)
+    # A single empty target remains so that showing the series again is possible.
+    (placeholder,) = ET.fromstring(hidden).findall(f".//*[@id='{b}']")
+    assert placeholder.get("display") == "none" and len(placeholder) == 0
+    assert [gid for gid in _groups(hidden) if gid != b] == [c, a, c + ".symbols_1"]
+    for drawing in (before, hidden):
+        labels = [
+            "".join(node.itertext()).strip()
+            for node in ET.fromstring(drawing).iter()
+            if node.get("id", "").startswith("axes_0.legend.texts_")
+        ]
+        assert labels == ["A", "B", "C"]
+    document["overrides"].pop()
+    assert chartdoc._checked(document)[0] == before
+
+
+def test_each_point_layer_keeps_both_strokes_per_marker_after_na_removal(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(0,0,1,1,1,2,2), y=c(0,0,1,NA,1,2,2), g=c("B","A","B","A","A","B","A"),
+    ink=c("#314159","#CF4828","#314159","#CF4828","#115566","#314159","#CF4828"))
+p <- ggplot(d, aes(x,y,group=g,colour=I(ink))) +
+     geom_point(shape=3, size=4, stroke=.85, alpha=.6) +
+     geom_point(shape=4, size=3, stroke=.85, alpha=.6)
+""",
+    )
+    path = tmp_path / "crosses.json"
+    _ok(chartdoc.open_source(source, path))
+    document = json.loads(path.read_bytes())
+    order = _series_order(document)
+    svg, _ = chartdoc._checked(document)
+    runs = _groups(svg)
+    root = ET.fromstring(svg)
+    assert len(runs) == 12 and len(order) == 8
+    # A's colours form three runs. The same B object crosses all three.
+    for i, group in enumerate(("g1", "l2_g1")):
+        assert order[4 * i : 4 * i + 4] == [
+            dict(group=group, rows=rows) for rows in ([1], [3], [5], [0, 2, 4])
+        ]
+        first, second, third, b = (f"axes_0.lines_{4 * i + n}" for n in range(4))
+        assert runs[6 * i : 6 * i + 6] == [
+            b,
+            first,
+            b + ".symbols_1",
+            second,
+            b + ".symbols_2",
+            third,
+        ]
+    for gid in runs:
+        strokes = root.findall(f".//*[@id='{gid}']//{{*}}path")
+        assert [p.get("d").count("L") for p in strokes] == [1, 1]

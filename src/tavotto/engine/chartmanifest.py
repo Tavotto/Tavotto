@@ -1484,6 +1484,7 @@ def render_scaffold(
     linked_error_pens: set | None = None,
     grid_strokes=(),
     marker_geometry=(),
+    marker_orders=(),
     column_symbols=(),
     relative_marker_edges=(),
     mean_marker_groups=(),
@@ -2260,6 +2261,13 @@ def render_scaffold(
     gid_roles = _owners(state, claims, runtime)
     fragment = strip_matplotlib_doctype(stream.getvalue())
     svg = parse_svg(fragment)
+    marker_runs = {}
+    if marker_orders:
+        from . import chartmarkerorder
+
+        marker_runs = chartmarkerorder.paint(svg, marker_orders)
+        for gid, runs in marker_runs.items():
+            members[gid_roles[gid]].extend(runs[1:])
     # Cells that meet (chartcells) must not be antialiased apart by SVG viewers.
     hard = {
         artist.get_gid()
@@ -2267,7 +2275,7 @@ def render_scaffold(
         for artist in ax.collections
         if getattr(artist, "touching", False) and artist.get_gid()
     }
-    if key_layers or scripted_notes or hard:
+    if key_layers or scripted_notes or hard or marker_runs:
         from xml.etree import ElementTree as ET
 
         # Keep matplotlib's measured boxes and the live series bindings. Only
@@ -2364,6 +2372,7 @@ def render_scaffold(
         result["manifest"]["render_frame"] = copy.deepcopy(render_frame)
     if coordinate_space == "scene-viewport-pt":
         result["svg_members"] = _gid_svg_members(state, gid_roles, svg_ids, runtime)
+        result["svg_members"].update(marker_runs)
         result["paint_order_overrides"] = [
             gid for gid, prop in state.applied if prop == "zorder" and gid in gid_roles
         ]

@@ -259,6 +259,8 @@ SERIES_KEYS = (
     "bridge",
     "square_cells",
     "marker_geometry",
+    # 同层相邻的散点系列仍各自可编辑。group 指首个系列，rows 给每个点从零起的绘制次序。
+    "marker_order",
     "row_groups",
     "box_summary",
     "stored_box_summary",
@@ -1303,7 +1305,9 @@ ERROR_SYMBOL_SERIES_KEYS = (
     "separate_strokes",
 )
 # Row positions can host measured markers, but an error anchor uses the original X column.
-MARKER_GEOMETRY_SERIES_KEYS = (*ERROR_SYMBOL_SERIES_KEYS, "row_x_start")
+MARKER_GEOMETRY_SERIES_KEYS = (*ERROR_SYMBOL_SERIES_KEYS, "row_x_start", "marker_order")
+MARKER_ORDER_SERIES_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry", "marker_order")
+MARKER_ORDER_KEYS = ("group", "rows")
 # symbol：误差棒所跟随的线或散点系列。color：edge 取其记号边色（不给 style.color）。band_fill：误
 # 差上下限连成带，RGB、0-100 的线色刷淡百分比或 none（只留限线）；给出时须 linestyle 为 none，且无
 # capsize/cap_thickness/style_sources。
