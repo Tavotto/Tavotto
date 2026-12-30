@@ -2609,6 +2609,60 @@ def _grouped_series_cases(binding):
     grouped_binding = copy.deepcopy(binding)
     grouped_binding["entries"].append(dict(object="series:member", node="member"))
     yield case("measured-symbol-follows-group-head", grouped, "ok", grouped_binding)
+    ordered = copy.deepcopy(grouped)
+    for sr, rows in zip(ordered["series"], ([0, 3, 5], [1, 2, 4]), strict=True):
+        sr["row_order"] = dict(group=marks["id"], rows=rows)
+    yield case("scatter-row-order", ordered, "ok", grouped_binding)
+    plain = copy.deepcopy(ordered)
+    for sr in plain["series"]:
+        del sr["marker_geometry"]
+    plain["series"][1].pop("style_sources")
+    yield case("scatter-row-order-without-profiles", plain, "ok", grouped_binding)
+    split = copy.deepcopy(plain)
+    split["axes"][0]["series_order"] = [[marks["id"]], ["member"]]
+    yield case("scatter-row-order-split-layers", split, "chart_model_invalid")
+    stacked = copy.deepcopy(plain)
+    below = base_model()["series"][0]
+    below.update(id="below", node="below")
+    stacked["series"].insert(0, below)
+    stacked["axes"][0]["series_order"] = [["below"], [marks["id"], "member"]]
+    stack_binding = copy.deepcopy(grouped_binding)
+    stack_binding["entries"].insert(0, dict(object="series:below", node="below"))
+    yield case("scatter-row-order-single-layer", stacked, "ok", stack_binding)
+    for name in ("line", "stride", "shading", "single", "interrupted", "other-axis"):
+        invalid = copy.deepcopy(plain)
+        last = invalid["series"][1]
+        if name == "line":
+            last["kind"] = "line"
+        elif name == "stride":
+            last["style"]["marker_stride"] = 2
+        elif name == "shading":
+            last["style"]["marker_shading"] = "sphere"
+        elif name == "single":
+            del last["row_order"]
+            invalid["series"][0]["row_order"]["rows"] = [0, 1, 2]
+        elif name == "interrupted":
+            line = base_model()["series"][0]
+            line.update(id="between", node="between")
+            invalid["series"].insert(1, line)
+        else:
+            invalid["axes"].append({**invalid["axes"][0], "id": "other"})
+            last["axes"] = "other"
+        yield case("scatter-row-order-" + name, invalid, "chart_model_invalid")
+    for name, changes in (
+        ("wrong-head", dict(group="member")),
+        ("missing-point", dict(rows=[1, 2])),
+        ("boolean", dict(rows=[True, 2, 4])),
+        ("non-integer", dict(rows=[1, 2.5, 4])),
+        ("negative", dict(rows=[-1, 2, 4])),
+        ("gap", dict(rows=[1, 2, 6])),
+        ("collision", dict(rows=[1, 2, 3])),
+        ("reordered-series", dict(rows=[2, 1, 4])),
+        ("unknown", dict(unknown=1)),
+    ):
+        invalid = copy.deepcopy(ordered)
+        invalid["series"][1]["row_order"].update(changes)
+        yield case("scatter-row-order-" + name, invalid, "chart_model_invalid")
     unstyled = copy.deepcopy(grouped)
     del unstyled["series"][1]["style"]
     yield case("measured-symbol-follows-group-head-unstyled", unstyled, "ok", grouped_binding)

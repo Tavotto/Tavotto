@@ -639,6 +639,8 @@ export interface ChartSeries {
   style_sources?: Partial<Record<'color' | 'linewidth' | 'linestyle' | 'marker' | 'markersize' | 'markerfacecolor' | 'markeredgecolor' | 'edgecolor' | 'alpha' | 'visible' | 'facecolor' | 'hatch' | 'hatch_linewidth' | 'hatchcolor', string>>
   ternary?: { z: string, x_vertex: 'left' | 'right' }
   marker_geometry?: ChartMarker[]
+  /** 同层首个系列的 id 与各行从零起的绘制次序。目前仅用于散点。 */
+  row_order?: { group: string; rows: number[] }
   /** 三维实体柱：x 与 y_column 定位置、y 为终值；face_inset 与相机 basis 同一单位。 */
   bar_volume?: ChartVolumeSurface & { y_column: string; cell_grid?: { shape: [number, number]; extent: [number, number, number, number]; scale: ChartPalette; depth_fraction?: number; manual_bins?: Record<'x' | 'y', { column: string; start: number; step: number }> }; height_colors?: string[]; width_fraction?: number; width_source?: string; stack_by?: 'comment' | 'all'; depth_axis?: 'secondary' }
   /** 三维盒内坐标平面上的柱；有 shape / shape_source 时画成实体。 */
@@ -1045,6 +1047,36 @@ function isWorksheetCaptionPart(value: unknown): value is WorksheetCaptionPart {
     && typeof part.column === 'string' && !!part.column
     && typeof part.fallback === 'string' && !!part.fallback
     && typeof part.include_unit === 'boolean' && typeof part.prefer_comment === 'boolean'
+}
+
+function validRowOrder(series: ChartSeries[], columns: Record<string, unknown[]>): boolean {
+  const blocks = new Map<string, number[]>()
+  for (const [i, sr] of series.entries()) {
+    if (!('row_order' in sr)) continue
+    const spec = sr.row_order
+    if (!keysAllowed(sr, contract.ROW_ORDER_SERIES_KEYS) || !keysAllowed(spec, contract.ROW_ORDER_KEYS)
+      || typeof spec.group !== 'string' || sr.kind !== 'scatter'
+      || 'marker_stride' in (sr.style ?? {}) || 'marker_shading' in (sr.style ?? {})
+      || !Array.isArray(spec.rows) || !spec.rows.length || spec.rows.length !== columns[sr.y].length) return false
+    if (!blocks.has(spec.group)) blocks.set(spec.group, [])
+    blocks.get(spec.group)!.push(i)
+  }
+  for (const [head, block] of blocks) {
+    const first = series[block[0]]
+    if (block.length < 2 || first.id !== head) return false
+    const count = block.reduce((n, i) => n + series[i].row_order!.rows.length, 0)
+    const seen = new Set<number>()
+    for (const [offset, i] of block.entries()) {
+      if (i !== block[0] + offset || series[i].axes !== first.axes) return false
+      let previous = -1
+      for (const rank of series[i].row_order!.rows) {
+        if (!Number.isInteger(rank) || rank <= previous || rank >= count || seen.has(rank)) return false
+        seen.add(rank)
+        previous = rank
+      }
+    }
+  }
+  return true
 }
 
 export function validateChartModel(model: unknown): ChartVerdict {
@@ -3351,6 +3383,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if ('vmin' in style && 'vmax' in style && (style.vmin as number) >= (style.vmax as number)) return invalid()
     }
   }
+  if (!validRowOrder(series, columns)) return invalid()
   if (clearances.some(([symbol, parent]) => anchoredMarkers.get(symbol) !== parent)) return invalid()
 
   for (const ax of axes as ChartAxes[]) {
@@ -3444,6 +3477,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const ids = order.flat()
       const names = new Set(ids)
       if (ids.length !== members.length || names.size !== ids.length || members.some(s => !names.has(s.id))) return invalid()
+      const layers = new Map<string, number>()
+      order.forEach((group, i) => group.forEach(id => layers.set(id, i)))
+      if (members.some(s => s.row_order && layers.get(s.id) !== layers.get(s.row_order.group))) return invalid()
     }
     if (!('axis_label_sources' in ax)) continue
     const choices = ax.axis_label_sources

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import math
 import re
+from collections import defaultdict
+from itertools import chain, product
 from xml.etree import ElementTree as ET
 
 from . import TOLERANCE_PT, _diff
@@ -495,18 +497,79 @@ def _apart(want: dict, got: dict):
     return off if off <= TOLERANCE_PT else None
 
 
+def _nearby(mine):
+    """A possible match must have the same paint and a nearby corner.
+
+    Keep text by content, since _placed may change the alignment anchor.
+    _apart and the original paint index still decide every tie.
+    """
+
+    def keys(mark, margin):
+        if mark["kind"] == "text":
+            yield "text", mark["text"]
+        else:
+            # Round the radius outward. At a cell boundary, a coordinate just
+            # below zero can be exactly half a point from 0.5 after subtraction.
+            x, y = map(math.floor, mark["box"][:2])
+            for u in range(x - margin, x + margin + 1):
+                for v in range(y - margin, y + margin + 1):
+                    yield mark["kind"], mark["paint"], u, v
+
+    cells = defaultdict(list)
+    for j, got in enumerate(mine):
+        cells[next(keys(got, 0))].append(j)
+    radius = math.ceil(TOLERANCE_PT)
+    return lambda want: chain.from_iterable(cells.get(k, ()) for k in keys(want, radius))
+
+
+def _neighbors(pairs, theirs, mine):
+    """Compare small marks sharing space in either picture, in the original order."""
+    # Large strokes, degenerate boxes and rotated text are compared with every
+    # mark. A marker fits in up to four cells. Cover both placements because
+    # even a sub-point change can make two translucent strokes cross.
+    cells, broad, spans = defaultdict(list), [], []
+    for n, (i, j) in enumerate(pairs):
+        span = ()
+        if theirs[i]["kind"] != "text":
+            a, b = theirs[i]["box"], mine[j]["box"]
+            x, y, w, h = min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])
+            if (
+                0 < w - x <= 8
+                and 0 < h - y <= 8
+                and all(c[2] - c[0] >= 1e-9 and c[3] - c[1] >= 1e-9 for c in (a, b))
+            ):
+                span = tuple(
+                    product(
+                        range(math.floor(x / 8), math.floor(w / 8) + 1),
+                        range(math.floor(y / 8), math.floor(h / 8) + 1),
+                    )
+                )
+        spans.append(span)
+        if not span:
+            broad.append(n)
+        for cell in span:
+            cells[cell].append(n)
+    for n, span in enumerate(spans):
+        if not span:
+            yield pairs[n + 1 :]
+        else:
+            indices = set(broad).union(*(cells[c] for c in span))
+            yield [pairs[k] for k in sorted(indices) if k > n]
+
+
 def _compare(theirs: list, mine: list) -> list[dict]:
     """Every mark against its counterpart, then the order of those that overlap."""
 
     def together(a, b):
         return "stroke_group" in a and a["stroke_group"] == b.get("stroke_group")
 
+    nearby = _nearby(mine)
     taken, pairs, lost = set(), [], []
     for i, want in enumerate(theirs):
         near = [
             (off, j)
-            for j, got in enumerate(mine)
-            if j not in taken and (off := _apart(want, got)) is not None
+            for j in nearby(want)
+            if j not in taken and (off := _apart(want, mine[j])) is not None
         ]
         if not near:
             lost.append(want)
@@ -521,8 +584,8 @@ def _compare(theirs: list, mine: list) -> list[dict]:
             what = sorted({f"{m['kind']} {m.get('text') or m['paint']}" for m in marks})
             wrong.append(_diff(name, count=len(marks), what=what[:5]))
     swapped = []
-    for n, (i, j) in enumerate(pairs):
-        for k, m in pairs[n + 1 :]:
+    for (i, j), neighbors in zip(pairs, _neighbors(pairs, theirs, mine), strict=True):
+        for k, m in neighbors:
             one, other = theirs[i], theirs[k]
             if together(one, other) != together(mine[j], mine[m]) and (
                 _overlap(one, other, 0) or _overlap(mine[j], mine[m], 0)
