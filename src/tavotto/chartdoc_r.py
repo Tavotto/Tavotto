@@ -246,16 +246,29 @@ def _notices(texts: list) -> list[dict]:
     """What the user should know about a picture that did open."""
     from matplotlib import font_manager
 
-    missing = []
-    for family in sorted({t["family"] for t in texts if t["family"]}):
+    missing = set()
+    for family, face in {(t["family"], t.get("face", "")) for t in texts if t["family"]}:
+        bold, italic = "bold" in face, "italic" in face
+        prop = font_manager.FontProperties(
+            family=[family],
+            weight="bold" if bold else "normal",
+            style="italic" if italic else "normal",
+        )
         try:
-            font_manager.findfont(
-                font_manager.FontProperties(family=[family]), fallback_to_default=False
-            )
-        except ValueError:
-            missing.append(family)
+            path = font_manager.findfont(prop, fallback_to_default=False)
+            if bold or italic:
+                # findfont may return a regular file for a missing bold or italic
+                # face in an installed family. Check FreeType's actual style flags.
+                raw = font_manager.get_font(path).style_flags
+                flags = getattr(raw, "value", raw)
+                if (bold and not flags & 2) or (italic and not flags & 1):
+                    missing.add(family)
+        except (ValueError, OSError, RuntimeError):
+            missing.add(family)
     # Positions still follow R's anchors, which do not depend on the glyph widths.
-    return [dict(code="r_font_unavailable", params={"family": family}) for family in missing]
+    return [
+        dict(code="r_font_unavailable", params={"family": family}) for family in sorted(missing)
+    ]
 
 
 def open_source(path: Path, engine: dict, home: str = "", figure: int | None = None) -> dict:
