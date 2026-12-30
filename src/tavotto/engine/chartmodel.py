@@ -7581,6 +7581,8 @@ def _validate_summary_box(sr, spec, axis, columns):
     if "outliers" in spec:
         dots = spec["outliers"]
         _keys(dots, chartfields.SUMMARY_OUTLIER_KEYS, "outlier points")
+        if "marker" in dots:
+            _validate_markers([dots["marker"]], line=True)
         if (
             _finite(dots.get("markersize"), "outlier size") <= 0
             or _finite(dots.get("markeredgewidth"), "outlier pen") < 0

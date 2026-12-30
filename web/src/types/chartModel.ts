@@ -661,7 +661,7 @@ interface SummaryBox {
   orientation?: 'horizontal'
   cap_width?: number
   median_width_ratio?: number
-  outliers?: { column: string; markersize: number; markeredgewidth: number; color?: string; alpha?: number }
+  outliers?: { column: string; markersize: number; markeredgewidth: number; color?: string; alpha?: number; marker?: ChartMarker }
 }
 
 export type GridEncoding = keyof typeof contract.GRID_CELL_BYTES
@@ -2664,6 +2664,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if ('outliers' in box) {
         const dots = box.outliers
         if (!keysAllowed(dots, contract.SUMMARY_OUTLIER_KEYS) || !isFiniteNumber(dots.markersize) || dots.markersize <= 0 ||
+          ('marker' in dots && !validMarkers([dots.marker], true)) ||
           !isFiniteNumber(dots.markeredgewidth) || dots.markeredgewidth < 0 || ('color' in dots && !isRgb(dots.color)) ||
           ('alpha' in dots && (!isFiniteNumber(dots.alpha) || dots.alpha < 0 || dots.alpha > 1))) return invalid()
         if (typeof dots.column !== 'string' || !Object.prototype.hasOwnProperty.call(columns, dots.column) ||

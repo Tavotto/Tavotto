@@ -1474,5 +1474,5 @@ LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
 # summary 的五个数由来源算好，不再根据观察值重新统计。x 仅有一个中心位置，
 # y 依次存下须、下四分位数、中位数、上四分位数、上须。宽度与端帽宽度用位置轴单位。
 SUMMARY_BOX_KEYS = ("part", "width", "orientation", "cap_width", "median_width_ratio", "outliers")
-SUMMARY_OUTLIER_KEYS = ("column", "markersize", "markeredgewidth", "color", "alpha")
+SUMMARY_OUTLIER_KEYS = ("column", "markersize", "markeredgewidth", "color", "alpha", "marker")
 OFFSET_POINT_KEYS = (*ROW_ORDER_SERIES_KEYS, "point_offsets", "missing_rows")

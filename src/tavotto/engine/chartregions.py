@@ -387,16 +387,20 @@ def add(ax, series, columns, render_scale):
 
                 if dots := spec.get("outliers"):
                     values = columns[dots["column"]]
-                    yield line(
+                    profile = dots.get("marker")
+                    points = line(
                         [centre] * len(values),
                         values,
                         color=dots.get("color", ink),
                         alpha=dots.get("alpha"),
-                        marker="o",
+                        marker=profile["shape"] if profile else "o",
                         linestyle="none",
                         markersize=dots["markersize"] / render_scale,
                         markeredgewidth=dots["markeredgewidth"] / render_scale,
                     )
+                    if profile:
+                        _shape_outliers(points, profile)
+                    yield points
                 if cap := spec.get("cap_width"):
                     for end in (high, low):
                         yield line([centre - cap / 2, centre + cap / 2], [end, end])
@@ -484,6 +488,42 @@ def edged_key_handler(color):
             key.set_edgecolor(color)
 
     return HandlerPatch(update_func=update)
+
+
+def _shape_outliers(line, profile):
+    """Keep an offset or elongated mark inside the box's click and selection bounds."""
+    from matplotlib.transforms import Bbox
+
+    from .chartconnections import apply_marker_geometry
+
+    apply_marker_geometry(line, [profile], keep_pen=True)
+    symbol = line._marker
+    shape = symbol.get_path().transformed(symbol.get_transform())
+    ink = shape.get_extents().get_points()
+    contains = line.contains
+
+    def centres():
+        return line.get_transform().transform(line.get_xydata())
+
+    def bounds(renderer=None):
+        renderer = renderer or line.get_figure()._get_renderer()
+        extent = Bbox.null()
+        extent.update_from_data_xy(centres())
+        scale = renderer.points_to_pixels(line.get_markersize())
+        stroke = renderer.points_to_pixels(line.get_markeredgewidth())
+        return Bbox(extent.get_points() + ink * scale).padded(stroke / 2)
+
+    def hit(event):
+        found, detail = contains(event)
+        if found:
+            return found, detail
+        renderer = line.get_figure()._get_renderer()
+        scale = renderer.points_to_pixels(line.get_markersize())
+        indices = shape.contains_points(((event.x, event.y) - centres()) / scale).nonzero()[0]
+        return bool(len(indices)), {"ind": indices}
+
+    line.get_window_extent = bounds
+    line.contains = hit
 
 
 def box_legend_handler(part):

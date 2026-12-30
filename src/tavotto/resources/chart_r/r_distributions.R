@@ -38,7 +38,7 @@ distribution_fields <- function(layer) {
     values <- d$outliers[[1L]]
     dots <- NULL
     if (length(values) && !is.na(symbol) && !isFALSE(params$outliers)) {
-      need(symbol %in% c(16,19,20), "r_shape_unrecognised")
+      need(symbol %in% 15:20, "r_shape_unrecognised")
       ink <- trace_ink(g$colour %||% d$colour, g$alpha %||% d$alpha)
       dots <- list(values = as.list(along(values)), shape = symbol,
                    size = g$size %||% d$size %||% 1.5, stroke = g$stroke %||% 0.5,

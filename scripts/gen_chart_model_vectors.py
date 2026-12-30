@@ -5083,6 +5083,7 @@ def _box_and_error_cases(binding):
         yield _bind_on_success("point-offsets-" + suffix, m, verdict, binding)
     five = [1, 2, 3, 4, 4]
     dot = dict(column="tail", markersize=3.5, markeredgewidth=0.5)
+    triangle = dict(shape="^", width=1.34, height=1.16, offset_y=0.19)
     for suffix, values, spec, verdict in (
         (
             "complete",
@@ -5104,6 +5105,25 @@ def _box_and_error_cases(binding):
         ("outlier-size", five, dict(outliers=dict(dot, markersize=0)), "chart_model_invalid"),
         ("outlier-alpha", five, dict(outliers=dict(dot, alpha=1.1)), "chart_model_invalid"),
         ("outlier-color", five, dict(outliers=dict(dot, color="red")), "chart_model_invalid"),
+        ("outlier-triangle", five, dict(outliers=dict(dot, marker=triangle)), "ok"),
+        *(
+            (
+                "outlier-marker-" + name,
+                five,
+                dict(outliers=dict(dot, marker=bad)),
+                "chart_model_invalid",
+            )
+            for name, bad in (
+                ("null", None),
+                ("array", [triangle]),
+                ("symbol", "^"),
+                ("shape", dict(triangle, shape="bad")),
+                ("offset", dict(triangle, offset_y=13)),
+                ("width", dict(triangle, width=0)),
+                ("height", dict(triangle, height=False)),
+                ("unknown", dict(triangle, color="#225533")),
+            )
+        ),
         (
             "outlier-width",
             five,

@@ -53,6 +53,37 @@ stopifnot(identical(d$outliers[[1]],22), d$middle[1]==4,d$upper[1]==5.5)
     assert spec["part"] == "summary" and spec["cap_width"] == spec["width"] / 2
     assert "color" not in spec["outliers"]
     assert columns[spec["outliers"]["column"]] == [22]
+    assert "marker" not in spec["outliers"]
+
+
+@pytest.mark.parametrize("independent", [False, True])
+def test_triangular_outliers_keep_their_source_size_and_ink(tmp_path, independent):
+    extra = ',outlier.size=4,outlier.colour="tomato"' if independent else ""
+    source = _plot(
+        tmp_path,
+        _ROWS
+        + f'geom_boxplot(outlier.shape=17,colour="#245973"{extra})'
+        + (" + coord_flip()" if independent else ""),
+    )
+    opened, _ = _round_trip(
+        source,
+        [_brush(0, "edgecolor", "#8C2728"), _brush(0, "linewidth", 1.7)],
+        """
+d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(d$outliers[[1]],22), identical(d$colour,c("#8C2728","#245973")))
+stopifnot(abs(d$linewidth[1]*ggplot2::.pt*.75-1.7)<1e-8)
+""",
+    )
+    for document in (opened, json.loads((tmp_path / "c.json").read_bytes())):
+        first, second = document["chart"]["model"]["series"]
+        assert "outliers" not in second["quartile_box"]
+        dots = first["quartile_box"]["outliers"]
+        assert dots["marker"]["shape"] == "^" and dots["marker"]["offset_y"] > 0
+        assert dots["markeredgewidth"] == 0
+        if independent:
+            assert dots["color"] == "#FF6347" and dots["markersize"] > 8
+        else:
+            assert "color" not in dots and dots["markersize"] < 5
 
 
 @pytest.mark.parametrize("outlier", ['outlier.colour="purple"', "outlier.shape=NA"])

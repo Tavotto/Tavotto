@@ -126,6 +126,10 @@ def build(layer, sections, marks, names, put):
                 )
                 if not dots["linked"]:
                     spec["outliers"]["color"] = dots["colour"]
+                if pen["marker"] != "o":
+                    spec["outliers"]["marker"] = next(
+                        m for m in markers.profiles(dots) if m["shape"] == pen["marker"]
+                    )
             item["quartile_box"] = spec
         else:
             item["region"] = dict(shape="polygon")
