@@ -24,8 +24,9 @@ tavotto_layer_bar <- function(plot, layer, category, group, fill = NULL, colour 
       scale <- built$plot$scales$get_scales("fill")
       levels <- scale$get_limits()
       level <- match(group, as.character(levels))
+      if (is.na(level)) stop("Tavotto：要改的柱认不准，请删掉这次修改", call. = FALSE)
       key_fill <<- scale$map(levels)[level]
-      hit <- original$fill == key_fill
+      hit <- original$fill %in% key_fill
     }
     if (!is.null(category)) {
       x <- if (any(original$flipped_aes)) built$layout$panel_scales_y[[1L]] else built$layout$panel_scales_x[[1L]]

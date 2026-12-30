@@ -102,6 +102,8 @@ legend_grid <- function(g, params) {
   }
   frame <- if (length(background)) g$grobs[[background]]$gp
   edge <- hex(frame$col)
+  tile <- k[[1L]]$children[[1L]]$gp
+  outline <- hex(tile$col)
   # The key model stores the ink and the device supplies the opacity.
   # SVG admission and the full paint comparison independently check it.
   ink <- function(value) {
@@ -112,7 +114,8 @@ legend_grid <- function(g, params) {
   list(grid = grid, labels = lapply(labels, words), title = if (length(title)) words(title_grob),
        label_font = font(labels[[1L]]), title_font = font(title_grob),
        key_width = bp(g$widths[cols[1L]]),
-       backing = ink(k[[1L]]$children[[1L]]$gp$fill),
+       backing = ink(tile$fill),
+       backing_edge = if (outline != "none" && tile$lwd > 0) list(color = outline, width = tile$lwd * .75),
        frame = ink(frame$fill), edge = edge, width = if (edge != "none") frame$lwd * .75)
 }
 

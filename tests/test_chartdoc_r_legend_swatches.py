@@ -105,3 +105,98 @@ p <- p + geom_col(position="dodge") +
     result = chartdoc.open_source(source, out)
     assert not result["ok"] and result["code"] == "r_interval_style"
     assert not out.exists() and source.read_bytes() == original
+
+
+@pytest.mark.parametrize(
+    "glyph,fill,width",
+    [
+        ("", "fill=NA", 0.85),
+        ("+ geom_point(shape=21,position=position_dodge(.9))", 'fill="#F8766D"', 0.5),
+    ],
+    ids=["empty-tile", "tile-under-point-and-bar"],
+)
+def test_a_tile_keeps_its_edge_when_the_sample_changes(tmp_path, glyph, fill, width):
+    source = _plot(
+        tmp_path,
+        _DATA
+        + f"""
+p <- p + geom_col(position="dodge",colour="#214456") {glyph} +
+     theme(legend.key=element_rect({fill},colour="#778899",linewidth={width}))
+""",
+    )
+    opened, _ = _round_trip(source, [_paint()])
+    tile = opened["chart"]["binding"]["legend"][0]["key_background"]
+    assert tile["edge"]["color"] == "#778899"
+    assert tile["edge"]["width"] == pytest.approx(width * 72.27 / 25.4 * 0.75)
+    for stem in ("a", "b", "c"):
+        _, (piece,) = legend.split((tmp_path / f"{stem}.svg").read_text(), [{}])
+        assert sum(edge.startswith("#778899") for _, edge, *_ in legend.paint(piece)) == 2
+        assert sum(edge.startswith("#214456") for _, edge, *_ in legend.paint(piece)) == 2
+
+
+def test_a_dashed_tile_is_not_replaced_by_a_solid_edge(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA
+        + """
+p <- p + geom_col(position="dodge") +
+     theme(legend.key=element_rect(fill=NA,colour="#778899",linetype=2))
+""",
+    )
+    original = source.read_bytes()
+    out = tmp_path / "refused.json"
+    result = chartdoc.open_source(source, out)
+    assert not result["ok"] and result["code"] == "r_dashed_line"
+    assert not out.exists() and source.read_bytes() == original
+
+
+def test_one_hollow_histogram_bin_is_not_filled_by_the_series_ink(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(v=c(.2,.6,1.2,2.2,2.4,3.5))
+p <- ggplot(d,aes(v)) + geom_histogram(binwidth=1,boundary=0,colour="#214456",
+                                       fill=c("#5A9F43",NA,"#5A9F43","#5A9F43"))
+""",
+    )
+    _round_trip(
+        source,
+        [_paint("axes_0.barseries_0.bar_0")],
+        """b <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(b$fill,c("#34785B",NA,"#5A9F43","#5A9F43")),b$count[2] == 1,
+          b$colour[2] == "#214456")""",
+    )
+    for stem in ("a", "b", "c"):
+        assert _bar_style(tmp_path, stem, "axes_0.barseries_0.bar_1") == (None, "#214456")
+
+
+@pytest.mark.parametrize("last", ['"H"', "NA_character_"])
+def test_one_hollow_stack_segment_keeps_its_own_fill_and_group(tmp_path, last):
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(x=rep(letters[1:3],each=2),v=c(3,1,-2,4,5,3),g=c("A","B","A","B","A",{last}))
+p <- ggplot(d,aes(x,v,fill=g)) + geom_col(colour="#214456") +
+     scale_fill_manual(values=c(A="#5A9F43",B="#C95567",H=NA),na.value=NA)
+""",
+    )
+    _round_trip(
+        source,
+        [_paint()],
+        """b <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(which(is.na(b$fill)),6L),b$colour[6]=="#214456",
+          identical(which(b$fill=="#34785B"),c(1L,3L,5L)))""",
+    )
+    for stem in ("a", "b", "c"):
+        assert _bar_style(tmp_path, stem, "axes_0.barseries_2.bar_0") == (None, "#214456")
+
+
+def _bar_style(folder, name, gid):
+    from xml.etree import ElementTree as ET
+
+    root = ET.fromstring((folder / f"{name}.svg").read_bytes())
+    path = root.find(f".//*[@id='{gid}']//{{*}}path")
+    style = dict(
+        rule.strip().split(": ", 1) for rule in path.get("style").split(";") if rule.strip()
+    )
+    return None if style["fill"] == "none" else style["fill"].upper(), style["stroke"].upper()

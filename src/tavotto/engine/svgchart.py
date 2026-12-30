@@ -4011,7 +4011,7 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
     return cbar
 
 
-def _keyed_legend(background: str, inset: float, rise: float):
+def _keyed_legend(background: str, inset: float, rise: float, edge=None):
     """``(handler, patch class)`` for a legend key drawn inset on its own background.
 
     One artist per key: its box is the whole cell (that is what entries and the
@@ -4039,12 +4039,16 @@ def _keyed_legend(background: str, inset: float, rise: float):
             if not self.get_visible():
                 return
             self.shrink_pt = 0.0
-            if background != "none":
+            if background != "none" or edge:
                 gc = renderer.new_gc()
-                gc.set_linewidth(0)
+                gc.set_linewidth(edge["width"] if edge else 0)
+                if edge:
+                    gc.set_foreground(edge["color"])
+                    gc.set_joinstyle("round")
                 if self.get_clip_on() and self.get_clip_box() is not None:
                     self._set_gc_clip(gc)
-                renderer.draw_path(gc, self.get_path(), self.get_transform(), to_rgba(background))
+                face = None if background == "none" else to_rgba(background)
+                renderer.draw_path(gc, self.get_path(), self.get_transform(), face)
                 gc.restore()
             self.shrink_pt = self.inset_pt
             super().draw(renderer)
@@ -4078,11 +4082,15 @@ def _line_key(backing, overlay, source_visible, sample_style=None):
             left = -handlebox.xdescent
             bottom = -handlebox.ydescent + backing.get("rise", 0) * fontsize
             inset = backing["inset"] * fontsize
-            if backing["color"] != "none":
+            edge = backing.get("edge")
+            if backing["color"] != "none" or edge:
+                border = (
+                    dict(edgecolor=edge["color"], linewidth=edge["width"], joinstyle="round")
+                    if edge
+                    else dict(edgecolor="none")
+                )
                 handlebox.add_artist(
-                    Rectangle(
-                        (left, bottom), width, height, facecolor=backing["color"], edgecolor="none"
-                    )
+                    Rectangle((left, bottom), width, height, facecolor=backing["color"], **border)
                 )
             samples = []
             if isinstance(orig_handle, PolyCollection):
@@ -4325,7 +4333,7 @@ def _scaffold_legends(
         if "key_background" in item:
             backing = item["key_background"]
             handler, key_class = _keyed_legend(
-                backing["color"], backing["inset"], backing.get("rise", 0)
+                backing["color"], backing["inset"], backing.get("rise", 0), backing.get("edge")
             )
             from matplotlib.container import BarContainer
             from matplotlib.patches import Patch

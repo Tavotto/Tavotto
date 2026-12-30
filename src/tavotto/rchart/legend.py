@@ -236,6 +236,8 @@ def read(facts, layers, pieces, marks, put, steps):
             entries=entries,
             key_background=dict(color=info["backing"], inset=inset, rise=0),
         )
+        if edge := info.get("backing_edge"):
+            binding["key_background"]["edge"] = edge
         changes = dict(frameon=False, fontsize=size)
         if info["frame"] != "none" or info["edge"] != "none":
             changes.update(

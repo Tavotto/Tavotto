@@ -30,8 +30,12 @@ read_bars <- function(data, painted, scale, layer) {
     level_of <- match(data$fill, fills)
     need(!anyNA(level_of), "r_bar_colour_not_in_legend")
   } else {
-    need(length(unique(data$fill)) == 1L, "r_fill_without_legend")
-    fills <- data$fill[1L]
+    # A fixed vector may leave individual bins hollow. Keep the one common
+    # solid ink on the series and let bar_fields record each missing fill.
+    solid <- unique(data$fill[!is.na(data$fill)])
+    need(length(solid) <= 1L, "r_fill_without_legend")
+    fills <- if (length(solid)) solid else data$fill[1L]
+    data$fill <- rep(fills, nrow(data))
     level_of <- rep(1L, nrow(data))
   }
   changed <- attr(painted, "tavotto_fills")
