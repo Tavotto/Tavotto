@@ -681,6 +681,74 @@ def test_install_failure_between_rename_and_state_cleans_up(env, srv, rel_key, m
     assert not (proinstall.pro_dir() / f"1.1.0-{PLAT}").exists()
 
 
+def _held(winerror=5):
+    """Windows 上目录里有文件被别的程序占着时，`os.rename` 抛的那种错。"""
+    exc = PermissionError(13, "held")
+    exc.winerror = winerror
+    return exc
+
+
+@pytest.mark.parametrize("winerror", [5, 32, 33])
+def test_install_waits_while_unpacked_files_are_held(env, srv, rel_key, monkeypatch, winerror):
+    real, tries, naps = os.rename, [], []
+
+    def rename(src, dst):
+        tries.append(src)
+        if len(tries) <= 6:
+            raise _held(winerror)
+        return real(src, dst)
+
+    monkeypatch.setattr(proinstall.os, "rename", rename)
+    monkeypatch.setattr(proinstall.time, "sleep", naps.append)
+    out = install_version(srv, rel_key, "1.0.0")
+    assert out["current"] == f"1.0.0-{PLAT}" == proinstall.current_name()
+    assert len(tries) == 7 and naps[:6] == [0.05, 0.1, 0.2, 0.4, 0.8, 1.0]
+
+
+@pytest.mark.parametrize("error", [_held(), OSError(28, "disk full")])
+def test_install_gives_up_with_a_code_and_keeps_current(env, srv, rel_key, monkeypatch, error):
+    """一直被占着（等满上限）、或根本不是占用：回 `io_error`，原来的版本照用，不留临时目录。"""
+    install_version(srv, rel_key, "1.0.0")
+    before = state_snapshot()
+    tries = []
+
+    def rename(src, dst):
+        tries.append(src)
+        raise error
+
+    with monkeypatch.context() as m:
+        m.setattr(proinstall.os, "rename", rename)
+        m.setattr(proinstall, "MOVE_WAIT_S", 0.2)
+        with pytest.raises(proinstall.ProInstallError) as got:
+            install_version(srv, rel_key, "1.1.0")
+    assert got.value.code == "io_error"
+    assert (len(tries) > 1) == (getattr(error, "winerror", None) == 5)
+    assert state_snapshot() == before
+    assert not [n for n in names_in_pro_dir() if n.startswith((".tmp-", ".dl-"))]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows 的占用语义")
+def test_install_survives_a_real_reader_on_windows(env, srv, rel_key, monkeypatch):
+    """真占着：解包后打开其中一个文件，第一次改名失败之后才放手。"""
+    real, failed, handles = os.rename, [], []
+
+    def rename(src, dst):
+        if not handles and not failed:
+            inside = next(p for p in Path(src).rglob("*") if p.is_file())
+            handles.append(open(inside, "rb"))
+        try:
+            return real(src, dst)
+        except OSError as exc:
+            failed.append(exc.winerror)
+            handles.pop().close()
+            raise
+
+    monkeypatch.setattr(proinstall.os, "rename", rename)
+    out = install_version(srv, rel_key, "1.0.0")
+    assert failed and failed[0] in (5, 32, 33)
+    assert out["current"] == proinstall.current_name()
+
+
 def test_install_lock_is_exclusive(env):
     got = threading.Event()
     release = threading.Event()
