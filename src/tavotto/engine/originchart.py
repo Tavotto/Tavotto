@@ -5515,7 +5515,7 @@ def _read_layer(
                         and all(c[0][76] in (203, 204) for c in curves)
                     )
                     text = _caption(
-                        origintext.scientific_text(native),
+                        origintext.scientific_text(native, lowered=True),
                         curves,
                         plain_labels,
                         header,
@@ -8310,8 +8310,18 @@ def _read_layer(
                     diagnostics.append("text_appearance")
                     scripts = ()  # Ordinary line spacing.
                     runs["pitch"] = origintext.line_pitch(runs["lines"], 1, face)
+                # Lines with scripts follow the size they are shown at, including
+                # a whole-note percentage that could not be read as one label.
+                drawn = next(
+                    (
+                        p["value"]
+                        for p in reversed(patches)
+                        if p["gid"] == gid and p["prop"] == "fontsize"
+                    ),
+                    size,
+                )
                 drop = origintext.last_baseline(
-                    runs["lines"], height, face, scripts=scripts, size=size
+                    runs["lines"], height, face, scripts=scripts, size=drawn
                 )
             y = top + drop
             placement = {}

@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 import re
+import unicodedata
+from contextvars import ContextVar
 from dataclasses import dataclass
 from fractions import Fraction
 
@@ -736,18 +739,105 @@ def native_script_edit(text):
     return native if preview and preview.text == text else None
 
 
-def scientific_text(text):
-    """Turn representable Origin symbol and raised-character runs into Unicode text."""
+# What a reader turns back into these characters. Letters lowered to Unicode are
+# left alone: a lowered letter run reads back as ``_a``.
+_UNSCRIPT = {glyph: ("+", char) for char, glyph in _RAISED.items()} | {
+    glyph: ("-", char) for char, glyph in _LOWERED.items()
+}
+
+
+_SYMBOL_RUN = re.compile(r"\\g\(([^()\\]*)\)")
+_GREEK_LETTERS = frozenset(_GREEK.values())
+
+
+# Compatibility superscripts that ordinary text faces do hold.
+_HELD_SCRIPTS = "ªº²³¹ⁿ™℠"
+
+
+# Objects (gids) whose wording a save writes as characters, not as runs, after the
+# run form could not be read back. Named by object: two labels may share wording.
+AS_CHARACTERS: ContextVar[frozenset] = ContextVar("origin_text_as_characters", default=frozenset())
+
+
+# A title often reads its wording from a worksheet label, so the writer offers
+# every Symbol letter the project stores, not only those of the replaced text.
+PROJECT_SYMBOLS: ContextVar[frozenset] = ContextVar("origin_project_symbols", default=frozenset())
+
+
+@contextlib.contextmanager
+def writing_as_characters(gids):
+    """Writers inside keep these objects' wording as characters (``AS_CHARACTERS``)."""
+    token = AS_CHARACTERS.set(frozenset(gids))
+    try:
+        yield
+    finally:
+        AS_CHARACTERS.reset(token)
+
+
+def symbol_letters(text):
+    """The letters ``text`` states through Symbol runs."""
+    return frozenset(c for run in _SYMBOL_RUN.findall(text) for c in run if c in _GREEK)
+
+
+def has_runs(text):
+    """Whether saving ``text`` could turn some characters into Origin runs."""
+    return any(char in _UNSCRIPT or char in _GREEK_LETTERS for char in text)
+
+
+def unwritable_scripts(text, source=""):
+    """Raised and lowered characters no run can state and ordinary faces may lack."""
+    return {
+        char
+        for char in text
+        if unicodedata.decomposition(char).split(" ")[0] in ("<super>", "<sub>")
+        and char not in _UNSCRIPT
+        and char not in _HELD_SCRIPTS
+        and char not in source
+    }
+
+
+def native_scripts(text, source=""):
+    """Write raised and lowered characters as the Origin runs they were read from.
+
+    Few Origin fonts hold "ᵒ", so the bare character is drawn from another face,
+    on the baseline. One the replaced text already stored as a character stays one,
+    and so does a character no run can state; the save says those may look different.
+    """
+    # A Greek letter read from a Symbol run goes back into one.
+    symbols = PROJECT_SYMBOLS.get() | symbol_letters(source)
+    scripts = {_GREEK[char]: ("g", char) for char in symbols}
+    scripts |= _UNSCRIPT
+    scripts = {glyph: run for glyph, run in scripts.items() if glyph not in source}
+    result, run, operand = [], None, ""
+    for char in [*text, ""]:
+        mark, plain = scripts.get(char, (None, char))
+        if mark != run:
+            if run:
+                result.append(f"\\{run}({operand})")
+            run, operand = mark, ""
+        if mark:
+            operand += plain
+        else:
+            result.append(plain)
+    return "".join(result)
+
+
+def scientific_text(text, *, lowered=False):
+    """Turn representable Origin symbol and raised-character runs into Unicode text.
+
+    ``lowered`` also reads the lowered runs ``native_scripts`` writes.
+    """
 
     def substitute(match):
         if match[1] == "f:g":
             return match[2] if all(c in _GREEK.values() for c in match[2]) else match[0]
-        table = _GREEK if match[1] == "g" else _RAISED
+        table = _GREEK if match[1] == "g" else _LOWERED if match[1] == "-" else _RAISED
         return (
             "".join(table[c] for c in match[2]) if all(c in table for c in match[2]) else match[0]
         )
 
-    return re.sub(r"\\(g|f:g|\+)\(([^()]+)\)", substitute, text)
+    ops = r"g|f:g|\+|-" if lowered else r"g|f:g|\+"
+    return re.sub(rf"\\({ops})\(([^()]+)\)", substitute, text)
 
 
 def display_caption(text, diagnostics):

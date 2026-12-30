@@ -434,6 +434,28 @@ def _whole_points(text, packet, size, style_bytes):
     return size, style_bytes
 
 
+def _fix_tick_increments(raw, changes, fields, edit_record, native_frames):
+    """改过范围或步长的轴若按「刻度个数」排刻度，改成按步长。
+
+    预览照存下的步长画；留着个数模式，Origin 会按新范围另算一个步长。
+    """
+    for dim in ("x", "y"):
+        field = fields.get(("axes:axis", dim + "lim"))
+        # 只有直角坐标轴带方向开关；极坐标的同一字节由它自己的字段读写。
+        if not field or field[0] not in changes or ("axes:axis", "invert_" + dim) not in fields:
+            continue
+        span, off, _ = field
+        # From、To、步长各一个 double；步长之后第 30 字节的低两位是排刻度的方式。
+        before = sparse(raw[span[0] : span[1]], 0, off + 31)
+        after = sparse(changes[span], 0, off + 31)
+        if after[off + 30] & 3 != 1 or before[off : off + 24] == after[off : off + 24]:
+            continue
+        flags = bytes([after[off + 30] & ~3])
+        _replace_sparse(
+            edit_record(span), off + 30, flags, allow_resize=span in native_frames, prefix_size=3
+        )
+
+
 def _rewrite_text(
     record,
     replacements,
@@ -447,19 +469,26 @@ def _rewrite_text(
     legend_heading=None,
     legend_style=None,
     legend_numbers=None,
+    as_characters=(),
 ):
     style, style_end, text_size, begin = _text_layout(record)
     text = bytearray(record[begin:-1])
     if caption_styles:
         replacements = replacements.copy()
+        as_characters = set(as_characters)
         for (span, inner), edits in caption_styles.items():
+            if inner in as_characters:
+                as_characters.add(span)  # The wrapper replaces the wording's own extent.
             left, right = span
             a, z = inner
             if not 0 <= left <= a <= z <= right <= len(text):
                 raise OriginFormatError("Invalid legend caption extent")
             caption = text[left:a] + replacements.pop(inner, text[a:z]) + text[z:right]
             replacements[span], _ = origintext.edited(caption, 1, edits)
+    stored = bytes(text).decode(errors="replace")
     for (left, right), value in sorted(replacements.items(), reverse=True):
+        if (left, right) not in as_characters:
+            value = origintext.native_scripts(value.decode(), stored).encode()
         if left == 0 and right == len(text) and text:
             # Replacing a mixed caption consumes the whole packet, including
             # its size escapes. Retain the common scale on the new wording.
@@ -2567,6 +2596,8 @@ def _record_changes(
     network_widths = {}
     indexed_headers = {}
     text_changes = {}
+    plain_spans, plain_titles = {}, {}  # Extents whose object is written as characters.
+    plain_gids = origintext.AS_CHARACTERS.get()
     note_boxes = {}
     moved_notes = {}
     text_formats = {}
@@ -2658,6 +2689,8 @@ def _record_changes(
                 edits.update(normal_offset=100 * position[0], along_offset=100 * position[1])
             else:
                 edits[prop] = value
+                if prop == "text" and gid in plain_gids:
+                    plain_titles.setdefault((start, end), set()).add(offset)
             continue
         if encoding in ("component_step", "component_minor"):
             component_edits.setdefault((start, end), {})[offset] = (encoding, value)
@@ -3146,6 +3179,8 @@ def _record_changes(
             continue
         if encoding == "sector_text":
             text_changes.setdefault(((start, end), "text"), {})[offset] = _sector_text(value)
+            if gid in plain_gids:
+                plain_spans.setdefault((start, end), set()).add(offset)
             continue
         if encoding in ("text_format", "sector_format"):
             if prop == "fontsize" and offset is not None:
@@ -3356,6 +3391,8 @@ def _record_changes(
                     source = raw[start + begin : end - 1].decode()
                     if parts := origintext.script_operand_edits(source, value):
                         text_changes.setdefault(((start, end), encoding), {}).update(parts)
+                        if gid in plain_gids:
+                            plain_spans.setdefault((start, end), set()).update(parts)
                         continue
                     value = origintext.native_script_edit(value)
                     if not value:
@@ -3385,6 +3422,8 @@ def _record_changes(
                 offset, header_span = offset
                 indexed_headers[start, end] = header_span
             text_changes.setdefault(((start, end), encoding), {})[offset] = value.encode()
+            if gid in plain_gids:
+                plain_spans.setdefault((start, end), set()).add(offset)
         else:
             record = edit_record((start, end))
             if encoding == "axis_title_offset":
@@ -3600,6 +3639,7 @@ def _record_changes(
         else:
             at, part = off + 30, bytes([layer[off + 30] ^ 8])
         _replace_sparse(record, at, part, allow_resize=span in native_frames)
+    _fix_tick_increments(raw, changes, fields, edit_record, native_frames)
     flipped = False
     ylim = fields.get(("axes:axis", "ylim"))
     if ylim and ylim[0] in changes:
@@ -3864,6 +3904,7 @@ def _record_changes(
                 legend_style=legend_styles.get((start, end)),
                 legend_columns=legend_columns.get((start, end)),
                 legend_heading=headings.get((start, end)),
+                as_characters=plain_spans.get((start, end), ()),
             )
         else:
             packet, capacity = _rewrite_indexed_text(raw[start:end], replacements)
@@ -3957,7 +3998,7 @@ def _record_changes(
                 _subdivisions(requested, depth_gid, major_intervals)[0],
             )
         if titles:
-            originspatialtitles.write(obj, titles)
+            originspatialtitles.write(obj, titles, plain_titles.get((start, end), ()))
         for offset, (prop, value) in edits_by_offset.items():
             if prop == "visible" and type(value) is bool:
                 encoded = bytes([obj[offset] | 4 if value else obj[offset] & ~4])

@@ -763,16 +763,59 @@ class BoundPlot:
         return self.packet[1][self.child :]
 
 
+# Re-save layouts whose saved-back copies were opened and checked in Origin 2027.
+# A page is offered back into its project only if every layout it used is here,
+# so a newly read one stays without a way back until it has been checked too.
+CHECKED_RESAVED_LAYOUTS = frozenset(
+    {
+        "added axis property",
+        "arrow record",
+        "axis group start",
+        "box settings",
+        "box statistics",
+        "bubble appearance",
+        "bubble legend range",
+        "circular bar labels",
+        "colour scale axis",
+        "colour scale decimals",
+        "colour scale edge",
+        "column rim",
+        "component symbols",
+        "connected box pens",
+        "connector pen",
+        "gradient table",
+        "group block trailer",
+        "group fill settings",
+        "group increment block",
+        "label settings",
+        "long group table",
+        "matrix selection",
+        "mean reference line",
+        "network settings",
+        "notch mean symbol",
+        "pie ring settings",
+        "pie settings",
+        "plain heatmap cells",
+        "plot settings",
+        "polar axis version",
+        "polygon drawing",
+        "pyramid label block",
+        "radial label block",
+        "scatter centroid",
+        "sector flags",
+        "short axis record",
+        "tick display block",
+        "title theme",
+        "worksheet style",
+    }
+)
+
 _resaved: ContextVar[list[str] | None] = ContextVar("origin_resaved_layouts", default=None)
 
 
 @contextmanager
 def track_resaved_layouts():
-    """Collect the 10.4 re-save layouts met while reading a page.
-
-    Their write-back has not been accepted in Origin yet, so a page that used
-    one is offered without a way back into the project.
-    """
+    """Collect the re-save layouts met while reading a page."""
     seen: list[str] = []
     token = _resaved.set(seen)
     try:

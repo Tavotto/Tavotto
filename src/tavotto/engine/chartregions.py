@@ -387,6 +387,20 @@ def edged_key_handler(color):
     return HandlerPatch(update_func=update)
 
 
+def curve_edged_key_handler(curve):
+    """面积色块照 Origin 那样带上它轮廓曲线的笔。画到图例时现读曲线，跟着之后的改动走。"""
+    from matplotlib.legend_handler import HandlerPolyCollection
+
+    class OutlinedArea(HandlerPolyCollection):
+        def _update_prop(self, key, source):
+            super()._update_prop(key, source)
+            if curve.get_visible() and curve.get_linestyle() != "None":
+                key.set_edgecolor(curve.get_color())
+                key.set_linewidth(curve.get_linewidth())
+
+    return OutlinedArea()
+
+
 def box_legend_handler(part):
     from matplotlib.legend_handler import HandlerBase
     from matplotlib.lines import Line2D

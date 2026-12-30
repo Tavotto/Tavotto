@@ -6,7 +6,7 @@ import struct
 from dataclasses import dataclass
 from xml.parsers import expat
 
-from . import chartmodel, opju, originaxisstyle, originmarks
+from . import chartmodel, opju, originaxisstyle, originmarks, origintext
 
 _THEME_LIMIT = 1 << 16
 _EDGES = {"XB", "XT", "YL", "YR", "ZF", "ZB"}
@@ -38,13 +38,15 @@ class Theme:
     values: dict
     spans: dict
 
-    def edited(self, edits):
+    def edited(self, edits, as_characters=False):
         xml = self.xml
         replacements = []
         for prop, value in edits.items():
             if prop == "text" and isinstance(value, str):
                 # Preserve CDATA, including when the user types its closing delimiter.
                 _check(len(value) <= 8192 and "\0" not in value and "\r" not in value)
+                if not as_characters:
+                    value = origintext.native_scripts(value, self.values.get("text", ""))
                 content = b"<![CDATA[" + value.encode().replace(b"]]>", b"]]]]><![CDATA[>") + b"]]>"
             elif prop == "visible" and type(value) is bool:
                 content = str(int(value)).encode()
@@ -179,12 +181,12 @@ def records(obj, *, inherited_edges=()):
     return titles, (parent, axes)
 
 
-def write(obj, edits):
+def write(obj, edits, as_characters=()):
     titles, lengths = records(obj, inherited_edges=edits)
     _check(edits.keys() <= titles.keys())
     for edge in sorted(edits, key=lambda name: titles[name].start, reverse=True):
         theme = titles[edge]
-        encoded = theme.edited(edits[edge])
+        encoded = theme.edited(edits[edge], edge in as_characters)
         delta = len(encoded) - (theme.end - theme.start)
         obj[theme.start : theme.end] = encoded
         for at in lengths:

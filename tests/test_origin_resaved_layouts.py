@@ -248,14 +248,19 @@ def test_only_the_resaved_settings_version_is_recorded(monkeypatch, saved):
     assert bool(seen) == (saved == 0x7C)
 
 
-def test_a_page_read_from_a_resaved_layout_offers_no_write_back(project, monkeypatch):
+def test_an_unchecked_resaved_layout_offers_no_write_back(project, monkeypatch):
     client, _ = project
     first = _import(client, "2Ys_StackedCol", "Graph3").get_json()["imported_chart"]
     assert "origin_source" in first
     _group_lists_replaced(monkeypatch)
-    response = _import(client, "2Ys_StackedCol", "Graph3")
-    assert response.status_code in (200, 201)
-    assert "origin_source" not in response.get_json()["imported_chart"]
+    for checked, offered in (
+        (opju.CHECKED_RESAVED_LAYOUTS, True),
+        (opju.CHECKED_RESAVED_LAYOUTS - {"group increment block"}, False),
+    ):
+        monkeypatch.setattr(opju, "CHECKED_RESAVED_LAYOUTS", checked)
+        response = _import(client, "2Ys_StackedCol", "Graph3")
+        assert response.status_code in (200, 201)
+        assert ("origin_source" in response.get_json()["imported_chart"]) is offered
 
 
 def test_a_resaved_axis_stroke_keeps_write_back(project, monkeypatch):

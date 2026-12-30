@@ -1691,9 +1691,8 @@ def api_assets_import():
                 "from_origin": True,
             }
             from_origin = True
-            # Without this reference the page offers no write-back: copies of
-            # re-saved layouts have not been checked in Origin yet.
-            if not resaved:
+            # Without this reference the page offers no write-back.
+            if set(resaved) <= opju.CHECKED_RESAVED_LAYOUTS:
                 imported_chart["origin_source"] = {
                     "sha256": source_sha,
                     "page": page,
