@@ -70,6 +70,8 @@ def test_empty_words_and_lines_leave_their_breaks_in_place(tmp_path, words):
         {"value": i, "label": word} for i, word in enumerate(words, 1)
     ]
     assert axis["tick_marks"]["x_major"] and axis["gridlines"]["x_major"]
+    captions_hidden = dict(gid="axes_0.xticks", prop="visible", value=False)
+    assert (captions_hidden in opened["source_overrides"]) == (not any(words))
     for name in ("a", "b", "c"):
         texts = [m["text"] for m in _marks(tmp_path, name) if m["kind"] == "text"]
         assert "cat" in texts

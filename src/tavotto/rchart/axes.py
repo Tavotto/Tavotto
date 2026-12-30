@@ -133,7 +133,13 @@ def build(facts: dict, put) -> dict:
         label = facts["text"][f"{prefix}tick_{dim}"]
         gid = f"axes_{number}.{dim}ticks"
         side = _side(dim, scale)[0]
-        if scale.get("hidden") or not _major(scale):
+        # An explicitly blank label at every break leaves no text artist for
+        # the manifest. Keep the marks, grid and title anchor independent.
+        if (
+            scale.get("hidden")
+            or not _major(scale)
+            or not any(word.strip() for word in scale["labels"] or ())
+        ):
             put(gid, visible=False)
         else:
             put(gid, fontsize=label["size"], color=label["color"], **face(facts, f"axis-{side}"))
