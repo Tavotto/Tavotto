@@ -83,6 +83,7 @@ import {
   geomHitTolMm,
   geomInkAreaFrac,
   geomIsOpaqueFill,
+  geomPaintOrderAt,
   strokeDistBucket,
 } from '@/lib/pathGeom'
 import {
@@ -1382,7 +1383,7 @@ export function pickElementStack(
       // 粗线的边缘像素会落在容差之外（geomHitTolMm 的注释里有账）
       const tol = geomHitTolMm(geom, PATH_HIT_MM)
       const inside = geomContains(geom, fx, fy)
-      const order = geom.paint_order ?? -1
+      const order = geomPaintOrderAt(geom, manifest.size_mm, fx, fy, inside)
       if (inside && geomIsOpaqueFill(geom) && order >= 0) covers.push({ gid: el.gid, order })
       if (locked) continue
       // 离路径多远：填充内部且自己没画边线的，不需要算（只有 `inside` 才是命中）

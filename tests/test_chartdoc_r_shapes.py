@@ -241,3 +241,40 @@ def test_corner_labels_with_the_same_text_belong_to_their_own_axis_once():
         with pytest.raises(Refusal) as exc:
             targets(*corner, x6, y6)
         assert exc.value.reason_code == "r_tick_text_rearranged"
+
+
+def test_an_indexed_match_preserves_half_point_edges_ties_and_both_overlap_checks(monkeypatch):
+    def mark(x, paint="blue"):
+        return dict(kind="circle", paint=paint, box=(x, 1, x + 2, 3))
+
+    # Subtraction rounds the first distance to exactly 0.5 across the origin.
+    assert drawing._compare([mark(0.5)], [mark(-1e-17)]) == []
+    assert [d["code"] for d in drawing._compare([mark(0.5)], [mark(-1e-6)])] == [
+        "marks_missing",
+        "marks_extra",
+    ]
+    # The earlier of two equally good matches wins, even in a higher cell.
+    assert drawing._compare([mark(1), mark(0.5)], [mark(1.5), mark(0.5)]) == []
+    left, right = mark(6.5), mark(8, "red")
+    assert drawing._compare([left, right], [right, left]) == [
+        dict(code="paint_order", count=1, what=[["circle blue", "circle red"]])
+    ]
+    # Same two strokes, touching only after calibration. Their grouping matters
+    # in either direction, even across the boundary between spatial cells.
+    apart = [dict(mark(5.9), stroke_group=0), dict(mark(8.1), stroke_group=1)]
+    joined = [dict(mark(6.2), stroke_group=0), dict(mark(8), stroke_group=0)]
+    for a, b in ((apart, joined), (joined, apart)):
+        assert drawing._compare(a, b) == [dict(code="stroke_groups")]
+
+    calls = 0
+    distance = drawing._apart
+
+    def measured(a, b):
+        nonlocal calls
+        calls += 1
+        return distance(a, b)
+
+    monkeypatch.setattr(drawing, "_apart", measured)
+    points = [mark(i * 5) for i in range(300)]
+    assert drawing._compare(points, points[::-1]) == []
+    assert calls == len(points)
