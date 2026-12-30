@@ -122,6 +122,29 @@ def engine_identity() -> dict:
         return chartrender.engine_identity(root)
 
 
+def _grid_title_edits(edits: list[dict]) -> list[dict]:
+    """图例标题和标题文字指向同一对象。重画用最后一次设置，保留文档里的编辑地址。"""
+    props = {"text": "title", "fontsize": "title_fontsize"}
+    latest = {}
+    for edit in edits:
+        owner, _, part = edit["gid"].rpartition(".")
+        if (
+            part == "title"
+            and edit["prop"] in props
+            and re.fullmatch(r"axes_\d+\.legend|fig\.legend_\d+", owner)
+        ):
+            # 通过图例设置标题，清空和重新填入时标题框也一起收起和展开。
+            edit = dict(edit, gid=owner, prop=props[edit["prop"]])
+        key = edit["gid"], edit["prop"]
+        latest.pop(key, None)
+        latest[key] = edit
+    # 清空标题后清单里没有这段文字。字重、颜色等留在文档，恢复标题时再生效。
+    cleared = {
+        gid + ".title" for (gid, prop), e in latest.items() if prop == "title" and e["value"] == ""
+    }
+    return [e for e in latest.values() if e["gid"] not in cleared]
+
+
 def effective_overrides(document: dict, *, user: bool = True) -> list[dict]:
     """来源样式在前、用户修改在后。
 
@@ -137,7 +160,10 @@ def effective_overrides(document: dict, *, user: bool = True) -> list[dict]:
             for own in mine
         )
 
-    return [e for e in document["source_overrides"] if not replaced(e)] + mine
+    edits = [e for e in document["source_overrides"] if not replaced(e)] + mine
+    if mine and any("grid_layout" in g for g in document["chart"]["binding"].get("legend", ())):
+        return _grid_title_edits(edits)
+    return edits
 
 
 def _draw(document: dict, edits: list[dict]):

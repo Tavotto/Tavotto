@@ -40,6 +40,12 @@ def _gid(i):
     return f"fig.legend_{i - 1}" if i else "axes_0.legend"
 
 
+def owns(guides, gid):
+    return any(
+        gid == parent or gid.startswith(parent + ".") for parent in map(_gid, range(len(guides)))
+    )
+
+
 def split(svg: str, guides: list, *, source=False):
     """Partition data and guides by draw provenance, even when they overlap.
 

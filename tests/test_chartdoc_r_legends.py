@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from tavotto import chartdoc
+from tavotto import chartdoc, chartdoc_r
 from tavotto.rchart.svg import landmarks
 from tests.test_chartdoc_r import _renderer as _renderer, _script, _title, pytestmark as pytestmark
 from tests.test_chartdoc_r_bars import _paint
@@ -44,6 +44,29 @@ def _entries(document):
         for legend in document["chart"]["binding"].get("legend", [])
         for row in legend["entries"]
     ]
+
+
+def test_an_off_page_center_belongs_to_the_group_not_the_right_legend(tmp_path):
+    # Check the reader before any renderer gets to clip or omit the points.
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(-3,-3,0,0,5,5,6,8,8,19,21,NA),
+                v=c(2,2,-3,-3,6,6,4,5,5,4,3,-1),
+                g=factor(rep(c("B","A"),6), levels=c("A","B")))
+p <- ggplot(d,aes(x,v,colour=g)) + geom_point(na.rm=TRUE,size=3.8) +
+     coord_cartesian(xlim=c(0,10),ylim=c(0,10),expand=FALSE) + theme_bw()
+""",
+    )
+    before = source.read_bytes()
+    _, draft = chartdoc_r.draft(source)
+    (guide,) = draft["legends"]
+    assert [e["label"] for e in guide["entries"]] == ["A", "B"]
+    assert len(draft["source_keys"][0]) == 2
+    dots = draft["source_primitives"]
+    assert len(dots) == 11 and all(d.kind == "circle" for d in dots)
+    assert sum(d.points[0] > draft["page"]["width_pt"] for d in dots) == 2
+    assert source.read_bytes() == before
 
 
 @pytest.mark.parametrize(

@@ -7,8 +7,53 @@ import matplotlib
 import pytest
 from matplotlib import font_manager
 
-from tavotto import chartdoc_r
+from tavotto import chartdoc, chartdoc_r
 from tavotto.rchart import Refusal, legend, svg
+
+
+@pytest.mark.parametrize("owner", ["axes_0.legend", "fig.legend_0"])
+@pytest.mark.parametrize(
+    "prop,field,value", [("title", "text", "Dose"), ("title_fontsize", "fontsize", 14)]
+)
+@pytest.mark.parametrize("last", ["title", "legend"])
+def test_a_grid_heading_has_one_value_at_both_edit_addresses(owner, prop, field, value, last):
+    original = "Group" if prop == "title" else 11
+    change = dict(gid=owner, prop=prop, value=value)
+    edits = [change, dict(gid=owner + ".title", prop=field, value=value)]
+    if last == "legend":
+        edits.reverse()
+    edits[0] = dict(edits[0], value=original)
+    saved = [edit.copy() for edit in edits]
+    doc = dict(
+        chart=dict(binding=dict(legend=[dict(grid_layout={})])),
+        source_overrides=[dict(change, value=original)],
+        overrides=edits,
+    )
+    assert chartdoc.effective_overrides(doc) == [change]
+    assert chartdoc.effective_overrides(doc, user=False) == doc["source_overrides"]
+    assert doc["overrides"] == saved
+    # The superseded value no longer competes with the new one, but rendering
+    # the old title or size still has to fail the actual readback.
+    rendered = dict(gid=owner, editable=[dict(prop=prop, value=original)])
+    manifest = dict(elements=[rendered])
+    assert chartdoc._unapplied(chartdoc.effective_overrides(doc), dict(manifest=manifest)) == [
+        f"{owner}.{prop}"
+    ]
+
+
+def test_a_cleared_grid_title_keeps_its_face_in_the_document_for_undo():
+    original = dict(gid="axes_0.legend", prop="title", value="Dose")
+    weight = dict(gid="axes_0.legend.title", prop="weight", value="bold")
+    clear = dict(gid="axes_0.legend.title", prop="text", value="")
+    doc = dict(
+        chart=dict(binding=dict(legend=[dict(grid_layout={})])),
+        source_overrides=[original, weight],
+        overrides=[clear],
+    )
+    assert chartdoc.effective_overrides(doc) == [dict(original, value="")]
+    assert doc["source_overrides"] == [original, weight]
+    doc["overrides"] = []
+    assert chartdoc.effective_overrides(doc) == [original, weight]
 
 
 @pytest.mark.parametrize("source", [True, False], ids=["svglite", "preview"])
