@@ -9,7 +9,7 @@
 | R3 柱形图补齐 | 待复核 | [#3773](https://github.com/Tavotto/Tavotto/pull/3773) | 正负、堆叠、百分比、横向与连续坐标的柱、分组直方图，叠加误差棒、散点和文字。 |
 | R4 图例与坐标轴 | 未开始 | | |
 | R5 分面 | 未开始 | | |
-| R6 统计图 | 进行中（2/3） | [#3788](https://github.com/Tavotto/Tavotto/pull/3788)，[#3790](https://github.com/Tavotto/Tavotto/pull/3790) | 第一批参考线、线段、注释、色带、面积、拟合线与密度正在核对。第二批接入箱线图、小提琴图和抖动，含箱线图叠散点。 |
+| R6 统计图 | 进行中（2/3） | [#3788](https://github.com/Tavotto/Tavotto/pull/3788)，[#3790](https://github.com/Tavotto/Tavotto/pull/3790) | 第一批参考线、线段、注释、色带、面积、拟合线与密度正在核对。第二批接入箱线图、小提琴图和抖动，含箱线图叠散点。见[第一组对照](evidence/r6-distributions-1.png)。 |
 | R7 热图与连续颜色 | 未开始 | | |
 | R8 写回补齐 | 未开始 | | |
 
@@ -49,9 +49,10 @@
 - 同组逐点映射按原始行序拆成连续同样式的段。按绘图设备实际使用的颜色计段，例如相邻的 `red` 和 `#FF0000` 算同色。选中任一段可以改整组共用的属性。各段独有的属性只改所选段。副本以去掉写回操作的原图为准恢复分组和行号，颜色改成一样也保留原来的段。为原本无填充的 21 到 25 号点添加填充时，沿用可见描边的透明度。
 - 每张图所有散点层合计最多 256 个样式段。同样式的连续点只算一段。固定种子，用相同的 256 个坐标分别实测完整打开。单色一段用时 93.73 秒，进程树 CPU 时间 17.03 秒，文档 15,115 字节。交替两色的 256 段用时 187.79 秒，CPU 时间 34.22 秒，文档 226,978 字节。两次测试的四核机器负载均接近 25，实际等待时间受并发影响。仅增加段数，CPU 用量约翻倍，文档增至约 15 倍。放开到 512 段时又增至 50.92 秒 CPU、449,927 字节，故在构造逐段对象前限制总数。详见[分组实测](https://github.com/Tavotto/Tavotto/pull/3771#issuecomment-8190871578)和 [512 段对照](https://github.com/Tavotto/Tavotto/pull/3771#issuecomment-8191028353)。
 - 类别轴通过内部 `category_breaks` 记录可见刻度的位置，标签跟随对应类别。即使顺序打乱、另设 `labels=` 或保留空类别，也不改变原有的类别中心和柱形定位。类别轴与连续轴的缺失刻度标签按原图显示为 NA。缺失类别与名为 `"NA"` 的类别各自保留原值和位置。
-- R6 第二批把 `geom_boxplot()` 的每个箱子作为一个对象。按 `ggplot_build()` 返回的上下须、四分位数、中位数、位置与宽度画，`quartile_box.part="summary"` 保留这五个数，允许相等。支持单个观测、变宽箱、`coef`、端帽和圆形离群点。填充、描边与线宽按箱修改。选框和自动范围包含须线、端帽和离群点，点到这些笔画也能选中所属的箱子。离群点默认跟随描边换色，另设的颜色保留，`outlier.shape=NA` 时不画。
+- R6 第二批把 `geom_boxplot()` 的每个箱子作为一个对象。按 `ggplot_build()` 返回的上下须、四分位数、中位数、位置与宽度画，`quartile_box.part="summary"` 保留这五个数，允许相等。支持单个观测、变宽箱、`coef`、端帽和圆形离群点。填充、描边与线宽按箱修改。箱体和小提琴换填色时保留透明度，颜色本身与 `alpha` 均给定时后者优先。选框和自动范围包含须线、端帽和离群点，点到这些笔画也能选中所属的箱子。离群点默认跟随描边换色，另设的颜色保留，`outlier.shape=NA` 时不画。
 - `geom_violin()` 每个琴体是一个可选、可改色与线宽的多边形，保留每个高度的左右轮廓。实线和无描边的闭环，逐个相邻顶点核对两种绕向和可能的起点。顶点数、原有 0.5 pt 容差与遮挡次序都不变。虚线和开放线仍须起点与方向相同。
-- `geom_jitter()` 与 `geom_point(position="jitter")` 在选中的第一次绘制中读取位置。散点列保留原始坐标，`point_offsets` 每行保留实际的横、纵位移，副本在训练坐标范围前复用这些位置，同时按脚本原来的种子和启用方向推进随机数序列，后续图形仍得到原来的随机数。缺少一个坐标时保留该行，缺的一侧位移为零，另一侧仍影响范围。箱线和叠加的点分别修改。
+- `geom_jitter()` 与 `geom_point(position="jitter")` 在选中的第一次绘制中读取位置。散点列保留原始坐标，`point_offsets` 每行保留实际的横、纵位移，副本在训练坐标范围前复用这些位置，同时按脚本原来的种子和启用方向推进随机数序列，后续图形仍得到原来的随机数。缺少一个坐标时保留该行，缺的一侧位移为零，另一侧仍影响范围。箱线和叠加的点分别修改。跨组交错时沿用 [#3771](https://github.com/Tavotto/Tavotto/pull/3771) 的 `row_order`。缺失行保留序号，但画图时跳过。
+- [5,000 行抖动实测](https://github.com/Tavotto/Tavotto/pull/3790)在单个 CPU 上完成。含 5 组和 5 行缺失，绘出 4,995 个点。打开 54.91 秒，编辑 21.12 秒，另等预检 58.08 秒，写副本 76.51 秒，重开 46.91 秒。重开位移最大差 0。两次独立 R 重画各 7.81、6.88 秒，SVG 逐字节相同。
 
 ## 拒绝代码与建议措辞
 
@@ -66,7 +67,7 @@ R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的�
 - `r_graphics_device_unsupported` 建议提示“无法安全地保存这种图形输出，请换用支持的图形设备。”包括未接管的设备、主动切回原页面和需要外部 Ghostscript 管道的 `bitmap()`、`dev2bitmap()`。
 - `r_layer_count` 建议提示“目前无法打开这种图层组合。”
 - `r_not_bar` 建议提示“目前无法读取这个柱形图层。”保留给缺少柱形读取器的旧安装。
-- `r_geometry_unrecognised` 建议提示“目前无法还原这个图层的图形类型或位置调整。”包括尚未接入的随机抖动与并列组合。
+- `r_geometry_unrecognised` 建议提示“目前无法还原这个图层的图形类型或位置调整。”包括尚未接入的并列抖动（`position_jitterdodge`）。
 - `r_jitter_rows_changed`（无参数）建议提示“散点数据行数已改变，请重新打开原脚本。”副本独立执行时也会说明原因。
 - `r_box_notch`（无参数）建议提示“目前无法还原带缺口的箱线图。”
 - `r_violin_quantiles`（无参数）建议提示“目前无法还原小提琴图中的分位线。”
@@ -116,8 +117,26 @@ R 生成的 SVG 指定 `Noto Sans`，本机 fontconfig 为汉字选用 `Noto San
 
 ## 遗留
 
+- [R6 中文小提琴样本](https://github.com/Tavotto/Tavotto/pull/3790#issuecomment-8214560218)暴露的两种设备差异交给脚本输出部分统一处理。系统安装了 Noto Sans CJK SC，但 R 的 `pdfFonts()` 没有登记它时，直接运行原件与副本都可能在默认 PDF 设备报 `invalid font type`。另一种情况是外层脚本先开启 `svglite` 再用 `source()` 调用图脚本，原件能画，副本为了保护已有设备切换到私有 PDF 后失败。以下内容存为 `figure.R`，将第二个琴体换色、标题从 13.2 pt 改成 26.4 pt 并另存为 `copy.R`。外层命令中分别用这两个文件名复现。
+
+  ```r
+  library(ggplot2)
+  d <- data.frame(group=rep(c("甲","乙"),each=8), score=c(2,3,3,4,4,5,6,NA,2,2,2,3,4,5,7,9))
+  p <- ggplot(d,aes(group,score)) +
+    geom_violin(scale="width",adjust=.8,na.rm=TRUE,fill="#59B799",colour="#35404F",alpha=.67) +
+    theme_minimal(base_family="Noto Sans CJK SC") + labs(title="样本分布",x="批次",y="读数")
+  print(p)
+  ```
+
+  ```sh
+  Rscript --vanilla -e 'svglite::svglite("original.svg",5,4); source("figure.R",encoding="UTF-8"); dev.off()'
+  Rscript --vanilla -e 'svglite::svglite("edited.svg",5,4); source("copy.R",encoding="UTF-8"); dev.off()'
+  ```
+
+  同一份数据与字体，显式使用 `ggsave("wide.svg", p, width=5, height=4)` 或在文件内部用 `svglite::svglite("wide.svg",5,4)`、`print(p)`、`dev.off()` 的脚本，逐项对照后预览、R 重绘和重开一致。
+
 - R6 第二批改线型时，箱体、须线、端帽和中线在预览中一起改变。写回暂报 `r_trace_style_unsupported`，按 [#3790 的约定](https://github.com/Tavotto/Tavotto/pull/3790#issuecomment-8211975810) 放在第三批补齐。脚本中单设的离群点颜色会保留，暂不单独提供修改入口。
-- R6 第二批暂不支持缺口箱、箱体各部位另设的笔画及圆形以外的离群点。第三批先补小提琴分位线、贴面板边缘的矩形，再接分组、横向与并列组合，包括箱线与小提琴图例。跨组点重叠的画序待 [#3771](https://github.com/Tavotto/Tavotto/pull/3771) 同步后复用 `row_order`。
+- R6 第二批暂不支持缺口箱、箱体各部位另设的笔画及圆形以外的离群点。第三批先补小提琴分位线与整箱线型，再接分组、横向与并列组合，包括箱线与小提琴图例。贴面板边缘的矩形移到 [#3788](https://github.com/Tavotto/Tavotto/pull/3788#issuecomment-8214677929)。
 
 - R3 仅在首层为柱时登记文字和区间读取器。单层文字或区间沿用 `r_geometry_unrecognised`。柱上的文字层必须位于各几何层之后，否则返回 `r_layer_count`。每层误差棒的同一部位需要统一样式。区间边界倒置、端帽或外框宽度非正、同层的框线或点样式随行变化时先拒绝。区间层仍不支持随机抖动。
 - 后续要支持按组变化的区间样式，需要保留每个键中所有的绘制部件。在 ggplot2 4.0.5 的实测中，柱映射 `fill`，误差棒映射同组 `colour`，柱色块上还会画一段同色横线。点区间继承柱的 `fill` 时，色块上先画竖线再画点，21 号点用组色填充。带框区间则在色块上画一个更小的矩形，再画居中的横线。仅叠一个散点不能还原这些图例，本次以 `r_interval_style` 的 `colour`、`point`、`fill` 分别指出限制。
