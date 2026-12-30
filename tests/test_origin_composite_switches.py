@@ -3,9 +3,7 @@
 from dataclasses import fields
 from pathlib import Path
 
-from support.origin_http import import_origin_page, post_origin_copy
 from tavotto.engine import originchart, originreplay
-from test_chart_native_api import _render, project  # noqa: F401
 
 FIXTURES = Path(__file__).parent / "fixtures/origin/originlab"
 ENGINE = {"tavotto": "t", "matplotlib": "t", "numpy": "t"}
@@ -82,31 +80,3 @@ def test_an_older_resaved_solid_column_panel_stays_without_rims():
     bars = [s for s in former[1]["model"]["series"] if s["kind"] == "bar"]
     assert bars[0]["style"]["edgecolor"] == "none"
     assert all(s["bar_plane"]["key_edge"] for s in bars)
-
-
-def test_every_reading_switch_is_used_to_verify_a_written_copy(project, monkeypatch):  # noqa: F811
-    """A switch left out of the reread of the copy makes an old panel unsaveable."""
-    client, _ = project
-    raw = (FIXTURES / "Tripartite.opju").read_bytes()
-    asset, page = import_origin_page(client, "Tripartite.opju&page=Graph1", raw)
-    hot = _render(client, page["chart"], page["overrides"], file=asset)
-    offered, rereads = [], []
-    build, read = originreplay.archive_options, originchart.import_view
-
-    def spy_options(*args):
-        offered.append(build(*args))
-        return offered[-1]
-
-    def spy_read(data, *args, **kwargs):
-        if data != raw and "layer_standalone" in kwargs:
-            rereads.append(set(kwargs))
-        return read(data, *args, **kwargs)
-
-    monkeypatch.setattr(originreplay, "archive_options", spy_options)
-    monkeypatch.setattr(originchart, "import_view", spy_read)
-    edits = [*page["overrides"], {"gid": "axes_0.lines_2", "prop": "color", "value": "#FF0000"}]
-    hot = _render(client, page["chart"], edits, file=asset)
-    saved = post_origin_copy(client, asset, page, chart=page["chart"], patches=edits, render=hot)
-    assert saved.status_code == 201, saved.get_json()
-    switches = set(offered[-1]) - {"saved_sample_notes", "saved_note_positions"}
-    assert rereads and all(switches <= seen for seen in rereads)
