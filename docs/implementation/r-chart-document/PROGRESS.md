@@ -6,7 +6,7 @@
 | R0b 多图层与数值横轴底座 | 已合入 | [#3763](https://github.com/Tavotto/Tavotto/pull/3763) | 按层读取、核对和写回。多层与数值横轴只在用例里启用。 |
 | R1 折线与散点 | 已合入 | [#3771](https://github.com/Tavotto/Tavotto/pull/3771) | 折线、路径、阶梯线、散点与线点叠加，按层和原分组写回，核对复合图例与跨组散点遮挡。 |
 | R2 脚本写法 | 已合入 | [#3762](https://github.com/Tavotto/Tavotto/pull/3762) | 按绘制顺序选图，隔离图形输出，按原编码和换行保存副本。R、文档与后台任务联合回归 415 条通过，0 跳过。[三组原图、预览与副本对照](evidence/r2-comparison.png) |
-| R3 柱形图补齐 | 验证中 | [#3773](https://github.com/Tavotto/Tavotto/pull/3773) | 正负、堆叠、百分比、横向与连续坐标的柱、分组直方图，叠加误差棒、散点和文字。 |
+| R3 柱形图补齐 | 待复核 | [#3773](https://github.com/Tavotto/Tavotto/pull/3773) | 正负、堆叠、百分比、横向、数值与日期坐标的柱、分组直方图，叠加误差棒、散点和文字。描边遮挡、日期拖动与文字裁切已补测。[原图、打开与副本对照](evidence/r3-stack.png) |
 | R4 图例与坐标轴 | 未开始 | | |
 | R5 分面 | 未开始 | | |
 | R6 统计图 | 未开始 | | |
