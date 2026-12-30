@@ -62,10 +62,15 @@ theme_fields <- function(el, background, clip) {
     grid = list(x_major = grid_line("panel.grid.major.x"), y_major = grid_line("panel.grid.major.y"),
                 x_minor = grid_line("panel.grid.minor.x"), y_minor = grid_line("panel.grid.minor.y")),
     ticks = list(x = ticks("x", "bottom"), y = ticks("y", "left")),
+    opposite_ticks = list(x = ticks("x", "top"), y = ticks("y", "right")),
     border = edge("panel.border"),
     clip = clip,
     axis_line = list(x = edge("axis.line.x.bottom"), y = edge("axis.line.y.left")),
+    opposite_axis_line = list(x = edge("axis.line.x.top"), y = edge("axis.line.y.right")),
     text = list(tick_x = text("axis.text.x.bottom"), tick_y = text("axis.text.y.left"), title_x = text("axis.title.x.bottom"),
-                title_y = text("axis.title.y.left"), legend = text("legend.text"), legend_title = text("legend.title"))
+                title_y = text("axis.title.y.left"),
+                opposite_tick_x = text("axis.text.x.top"), opposite_tick_y = text("axis.text.y.right"),
+                opposite_title_x = text("axis.title.x.top"), opposite_title_y = text("axis.title.y.right"),
+                legend = text("legend.text"), legend_title = text("legend.title"))
   )
 }

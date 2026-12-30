@@ -147,7 +147,7 @@ def build(facts: dict, source: str) -> dict:
         axis["clip_data"] = True
     texts, titled, own_steps = text.build(facts, page_marks, put)
     labels.build(panel_labels, panel, texts, put)
-    targets, steps = axes.targets(facts, page_marks, titled, put)
+    targets, steps = axes.targets(facts, page_marks, titled, put, axis)
     boxes = legend.paint(source, left, guide)
     legends = legend.build(facts, guide, boxes, put, targets, steps)
 

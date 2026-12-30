@@ -1,0 +1,251 @@
+"""A tick's stroke, caption, and grid line keep their independent visibility."""
+
+import json
+import math
+from xml.etree import ElementTree as ET
+
+import pytest
+
+from tavotto import chartdoc
+from tavotto.rchart.svg import _text
+from tests.test_chartdoc_r import (
+    _ok,
+    _previewed,
+    _renderer as _renderer,
+    _script,
+    pytestmark as pytestmark,
+)
+from tests.test_chartdoc_r_bars import _paint
+from tests.test_chartdoc_r_lines import _edit, _plot
+from tests.test_chartdoc_r_multilayer import _round_trip
+
+
+def _marks(folder, name):
+    return _previewed(folder, folder / f"{name}.json")
+
+
+@pytest.mark.parametrize(
+    "extra,hidden",
+    [
+        ("theme_void()", "xy"),
+        ("theme(axis.text=element_blank())", "xy"),
+        ("theme(axis.text.x=element_blank())", "x"),
+        ("theme(axis.text.y=element_blank())", "y"),
+        ("scale_x_discrete(labels=NULL)", "x"),
+        ("scale_y_continuous(breaks=NULL)", "y"),
+        ("theme(axis.title=element_blank())", ""),
+    ],
+)
+def test_hidden_words_do_not_remove_visible_ticks_or_grid(tmp_path, extra, hidden):
+    source = _script(tmp_path, " + " + extra)
+    opened, _ = _round_trip(source, [_paint()])
+    for name in ("a", "b", "c"):
+        texts = [m["text"] for m in _marks(tmp_path, name) if m["kind"] == "text"]
+        assert ("A" in texts) == ("x" not in hidden)
+        assert ("2" in texts) == ("y" not in hidden)
+        for title in ("cat", "value"):
+            assert (title in texts) == ("axis.title" not in extra and extra != "theme_void()")
+        assert {"ctrl", "treat"}.issubset(texts)
+    axis = opened["chart"]["model"]["axes"][0]
+    if extra == "theme_void()":
+        assert not axis["tick_marks"] and not axis["gridlines"]
+    elif extra.startswith("theme"):
+        assert axis["gridlines"] and axis["tick_marks"]
+
+
+@pytest.mark.parametrize("title", ["", ' + labs(title="Readings")'])
+def test_a_void_panel_can_have_no_visible_text_at_all(tmp_path, title):
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(t=1:4, v=c(1, 1.01, -3, 5))
+p <- ggplot(d, aes(t,v)) + geom_point(size=2.5) + theme_void(){title}
+""",
+    )
+    _round_trip(source, [_edit(0, "color", "#553399")])
+    for name in ("a", "b", "c"):
+        texts = [m["text"] for m in _marks(tmp_path, name) if m["kind"] == "text"]
+        assert texts == (["Readings"] if title else [])
+
+
+@pytest.mark.parametrize(
+    "extra,xd,yd",
+    [
+        ('theme(axis.ticks.length=unit(-3,"mm"))', "in", "in"),
+        ('theme(axis.ticks.length.x=unit(-3,"mm"),axis.ticks.length.y=unit(7,"pt"))', "in", "out"),
+        ('theme_bw() + theme(axis.ticks.length.y=unit(-3,"mm"))', "out", "in"),
+        ('theme_classic() + theme(axis.ticks.length=unit(0,"mm"))', "out", "out"),
+    ],
+)
+def test_direction_is_per_axis_and_arm_lengths_are_unsigned(tmp_path, extra, xd, yd):
+    _round_trip(_script(tmp_path, " + " + extra), [_paint()])
+    for name in ("a", "b", "c"):
+        doc = json.loads((tmp_path / f"{name}.json").read_bytes())
+        ticks = doc["chart"]["model"]["axes"][0]["tick_marks"]
+        assert ticks["x_major"]["direction"] == xd
+        assert ticks["y_major"]["direction"] == yd
+        lengths = {e["gid"]: e["value"] for e in doc["source_overrides"] if e["prop"] == "length"}
+        assert set(lengths) == {"axes_0.xticks", "axes_0.yticks"}
+        assert all(length >= 0 for length in lengths.values())
+
+
+@pytest.mark.parametrize("name", ["classic", "bw", "minimal", "linedraw", "light", "dark"])
+def test_theme_ink_survives_a_round_trip(tmp_path, name):
+    _round_trip(_script(tmp_path, f" + theme_{name}()"), [_paint()])
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "theme(axis.text.y=element_text(angle=-33,hjust=1,vjust=.4),"
+        "axis.text.x=element_text(angle=77,hjust=0))",
+        'scale_y_continuous(breaks=c(0,2,4,6),labels=c("0","Day\\nTwo","4\\nFour","Stopped"))',
+        'scale_x_discrete(labels=c("Long\\none","药片\\n剂量","two"))+'
+        "theme(axis.text.x=element_text(angle=50,hjust=1))",
+        'scale_y_continuous(breaks=c(0,3,6),labels=c("0","Middle","Above"))+'
+        "theme(axis.text.y=element_text(angle=90,hjust=.5,vjust=1))",
+        "theme(axis.text.x=element_text(angle=-14.5,hjust=.15,vjust=.72,margin=margin(t=11)))",
+    ],
+)
+def test_each_caption_uses_its_own_tick_and_line_spacing(tmp_path, extra):
+    opened, _ = _round_trip(_script(tmp_path, " + " + extra), [_paint()])
+    axis = opened["chart"]["model"]["axes"][0]
+    assert set(axis["tick_anchors"]) == {"left", "bottom"}
+    assert "tick_label_shift" not in axis and "tick_label_baseline" not in axis
+
+
+def _render_tick(document):
+    result = document.with_suffix(".svg")
+    _ok(chartdoc.render(document, result))
+    root = ET.fromstring(result.read_bytes())
+    return _text(root.find(".//*[@id='axes_0.xticklabels_0']//{*}text"))
+
+
+@pytest.mark.parametrize(
+    "prop,value",
+    [("length", 9), ("direction", "in"), ("direction", "inout"), ("fontsize", 17.6)],
+)
+def test_tick_edits_reanchor_the_preview_and_do_not_claim_to_save(tmp_path, prop, value):
+    source = _script(tmp_path, " + theme(axis.text.x=element_text(angle=54,hjust=1,vjust=.68))")
+    original = source.read_bytes()
+    start, changed, undo = (tmp_path / f"{name}.json" for name in ("orig", "new", "reset"))
+    _ok(chartdoc.open_source(source, start))
+    owner = "axes_0.xticks"
+    before = _render_tick(start)
+    result = _ok(chartdoc.edit(start, [dict(object=owner, prop=prop, value=value)], changed))
+    (record,) = result["records"]
+    assert not record["writable"] and record["reason"]
+    status = chartdoc.copy_status(result["copy"]["seq"], wait=120)
+    assert status["state"] == "refused" and status["code"] == record["reason"]
+    after = _render_tick(changed)
+    spec = json.loads(start.read_bytes())
+    tick = spec["chart"]["model"]["axes"][0]["tick_anchors"]["bottom"]
+    length = next(
+        o["value"] for o in spec["source_overrides"] if o["gid"] == owner and o["prop"] == "length"
+    )
+    down = {"length": 9 - length, "direction": -length * (0.5 if value == "inout" else 1)}.get(
+        prop, 0
+    )
+    size = (after["size"] - before["size"]) * tick["cap_em"] * tick["align"][1]
+    angle = math.radians(54)
+    assert after["x"] - before["x"] == pytest.approx(size * math.sin(angle), abs=0.02)
+    assert after["y"] - before["y"] == pytest.approx(down + size * math.cos(angle), abs=0.02)
+    out = tmp_path / "copy.R"
+    assert not chartdoc.write_copy(changed, out)["ok"] and not out.exists()
+    restored = _ok(chartdoc.reset(changed, owner, undo))
+    assert chartdoc.copy_status(restored["copy"]["seq"], wait=120)["state"] == "ok"
+    assert _render_tick(undo) == before
+    assert undo.with_suffix(".svg").read_bytes() == start.with_suffix(".svg").read_bytes()
+    assert source.read_bytes() == original
+
+
+def _points(tmp_path, extra, date=False):
+    return _plot(
+        tmp_path,
+        f"""
+s <- data.frame(t=c(1,2,3,4,6,8,10),v=c(.11,.23,1.2,NA,1.4,2.5,10))
+{'s$t <- as.Date("2025-03-10") + s$t' if date else ""}
+p <- ggplot(s,aes(t,v)) + geom_point(na.rm=TRUE,size=2.7,colour="#345668") +
+  labs(title="Observations",x="Time",y="Amount") + theme_bw() + {extra}
+""",
+    )
+
+
+@pytest.mark.parametrize("dim,side", [("x", "top"), ("y", "right")])
+@pytest.mark.parametrize("paired", [False, True])
+def test_moving_a_scale_keeps_its_title_and_the_grid_on_the_primary_breaks(
+    tmp_path, dim, side, paired
+):
+    other = ',sec.axis=sec_axis(~.*2+7,name="Local",breaks=c(10,14,20))' if paired else ""
+    source = _points(tmp_path, f'scale_{dim}_continuous(position="{side}"{other})')
+    opened, _ = _round_trip(source, [_edit(0, "color", "#657788")])
+    axes = opened["chart"]["model"]["axes"][0]
+    assert axes[dim + "_axis_side"] == side
+    assert "title_gap_pt" in axes["tick_anchors"][side]
+    assert ("opposite_ticks" in axes) == paired
+    if paired:
+        secondary = axes["opposite_ticks"][dim]["major"]
+        assert [item["value"] for item in secondary] == pytest.approx([1.5, 3.5, 6.5])
+        assert [item["label"] for item in secondary] == ["10", "14", "20"]
+        assert not {item["value"] for item in secondary}.intersection(
+            item["value"] for item in axes["fixed_ticks"][dim]["major"]
+        )
+    for name in ("a", "b", "c"):
+        marks = [mark["text"] for mark in _marks(tmp_path, name) if mark["kind"] == "text"]
+        assert ("Local" in marks) == paired
+        assert {"Time", "Amount"}.issubset(marks)
+
+
+@pytest.mark.parametrize(
+    "dim,extra",
+    [
+        (
+            "x",
+            'scale_x_date(date_breaks="3 days",date_labels="%d",'
+            'sec.axis=dup_axis(name="Day",labels=function(x) format(x,"%b %d")))',
+        ),
+        ("y", 'scale_y_log10(sec.axis=sec_axis(~.*10,name="Percent"))'),
+        (
+            "y",
+            'scale_y_reverse(sec.axis=sec_axis(~.*2+7,name="Reverse")) + '
+            "theme(axis.text.y.right=element_text(angle=-24,hjust=0))",
+        ),
+        (
+            "y",
+            'scale_y_continuous(sec.axis=sec_axis(~.*10,name="Rate\\nunit",'
+            'breaks=c(10,40,80),labels=c("10\\n开始","40","80\\n终点")))',
+        ),
+        (
+            "x",
+            'scale_x_continuous(sec.axis=dup_axis(name="Time\\nIndex")) + '
+            'scale_y_continuous(sec.axis=dup_axis(name="Value\\nppm"))',
+        ),
+    ],
+    ids=["date", "log", "reversed", "multiple-lines", "two-scales"],
+)
+def test_secondary_labels_are_trained_by_r_and_attached_to_host_data(tmp_path, dim, extra):
+    source = _points(tmp_path, extra, date="_date" in extra)
+    opened, _ = _round_trip(source, [_edit(0, "color", "#657788")])
+    axes = opened["chart"]["model"]["axes"][0]
+    assert axes["opposite_ticks"][dim]["major"]
+    assert "title_gap_pt" in axes["tick_anchors"]["top" if dim == "x" else "right"]
+    if "log10" in extra:
+        assert axes["yscale"] == "log"
+        assert all(item["value"] > 0 for item in axes["opposite_ticks"]["y"]["major"])
+    if "reverse" in extra:
+        assert axes["invert_y"]
+
+
+@pytest.mark.parametrize("hide_mark", [False, True])
+def test_the_secondary_title_can_follow_an_unlabelled_arm_or_the_spine(tmp_path, hide_mark):
+    mark = ",axis.ticks.y.right=element_blank()" if hide_mark else ""
+    extra = 'scale_y_continuous(sec.axis=dup_axis(name="Right")) + ' + (
+        f"theme(axis.text.y.right=element_blank(){mark})"
+    )
+    opened, _ = _round_trip(_points(tmp_path, extra), [_edit(0, "color", "#657788")])
+    axes = opened["chart"]["model"]["axes"][0]
+    assert axes["secondary_ticks"]["y"]["major"] == (None if hide_mark else "out")
+    assert "title_gap_pt" in axes["tick_anchors"]["right"]
+    for name in ("a", "b", "c"):
+        words = [mark["text"] for mark in _marks(tmp_path, name) if mark["kind"] == "text"]
+        assert words.count("Right") == 1

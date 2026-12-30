@@ -32,15 +32,40 @@ def _major(scale):
     return scale.get("category_breaks", scale["major"])
 
 
+def _direction(tick):
+    return "in" if tick["length"] < 0 else "out"
+
+
+def _edges(facts):
+    number = 0
+    for dim in ("x", "y"):
+        scale = facts["axes"][dim]
+        yield dim, 0, scale, facts.get("ticks", {}).get(dim)
+        if other := scale.get("opposite"):
+            number += 1
+            tick = None if other.get("no_guide") else facts["opposite_ticks"][dim]
+            yield dim, number, other, tick
+
+
+def _labels(scale):
+    return [
+        {"value": v, "label": _plain(t)}
+        for v, t in zip(_major(scale), scale["labels"] or [""] * len(_major(scale)), strict=True)
+    ]
+
+
+def _side(dim, scale):
+    if dim == "x":
+        return "top" if scale.get("far") else "bottom"
+    return "right" if scale.get("far") else "left"
+
+
 def scaffold(facts):
     """Layout strokes to account for separately from the data, once apiece."""
     panel = facts["cells"]["panel"]
     x0, x1, y0, y1 = (panel[k] for k in ("x0", "x1", "y0", "y1"))
     for dim, scale in facts["axes"].items():
         vertical = dim == "x"
-        if edge := facts["axis_line"][dim]:
-            ends = (x0, y1, x1, y1) if vertical else (x0, y1, x0, y0)
-            yield Primitive("line", ends, (edge["color"],))
         for kind in ("minor", "major"):
             grid = facts["grid"][f"{dim}_{kind}"]
             for value in _major(scale) if kind == "major" else scale[kind]:
@@ -48,12 +73,18 @@ def scaffold(facts):
                 if grid and (kind == "major" or value not in _major(scale)):
                     ends = (point, y1, point, y0) if vertical else (x0, point, x1, point)
                     yield Primitive("line", ends, (grid["color"],))
-                if kind == "major" and (tick := facts["ticks"][dim]):
-                    size = tick["length"]
-                    ends = (
-                        (point, y1 + size, point, y1) if vertical else (x0 - size, point, x0, point)
-                    )
-                    yield Primitive("line", ends, (tick["color"],))
+    for dim, number, scale, tick in _edges(facts):
+        far = scale.get("far")
+        x, y = x1 if far else x0, y0 if far else y1
+        if edge := facts["opposite_axis_line" if number else "axis_line"][dim]:
+            ends = (x0, y, x1, y) if dim == "x" else (x, y1, x, y0)
+            yield Primitive("line", ends, (edge["color"],))
+        if tick:
+            for value in _major(scale):
+                at = position(facts["axes"], panel, dim, value)
+                length = -tick["length"] if far else tick["length"]
+                ends = (at, y + length, at, y) if dim == "x" else (x - length, at, x, at)
+                yield Primitive("line", ends, (tick["color"],))
 
 
 def build(facts: dict, put) -> dict:
@@ -62,10 +93,7 @@ def build(facts: dict, put) -> dict:
     scales = facts["axes"]
     _need(scales["x"]["kind"] in _SCALES, "r_x_not_categorical")
     _need(scales["y"]["kind"] in _SCALES, "r_y_not_linear")
-    named = {
-        dim: [{"value": v, "label": _plain(t)} for v, t in zip(_major(scale), scale["labels"])]
-        for dim, scale in scales.items()
-    }
+    named = {dim: _labels(scale) for dim, scale in scales.items()}
     axes = dict(
         id="panel",
         rect=rect,
@@ -85,9 +113,9 @@ def build(facts: dict, put) -> dict:
         gridlines={k: v for k, v in facts["grid"].items() if v},
         tick_marks={
             f"{d}_major": dict(
-                direction="out",
-                near=True,
-                far=False,
+                direction=_direction(t),
+                near=not scales[d].get("far"),
+                far=bool(scales[d].get("far")),
                 width=t["width"],
                 color=t["color"],
                 cap={"square": "projecting"}.get(t["cap"], t["cap"]),
@@ -96,18 +124,47 @@ def build(facts: dict, put) -> dict:
             if t
         },
     )
+    for dim, scale in scales.items():
+        if scale.get("far"):
+            axes[dim + "_axis_side"] = _side(dim, scale)
     theme.frame(axes, facts, put)
-    for dim in ("x", "y"):
-        label, tick = facts["text"][f"tick_{dim}"], facts["ticks"][dim]
-        gid = f"axes_0.{dim}ticks"
-        put(gid, fontsize=label["size"], color=label["color"])
-        if tick:
-            put(gid, direction="out", length=tick["length"], width=tick["width"])
+    for dim, number, scale, tick in _edges(facts):
+        prefix = "opposite_" if number else ""
+        label = facts["text"][f"{prefix}tick_{dim}"]
+        gid = f"axes_{number}.{dim}ticks"
+        if scale.get("hidden") or not _major(scale):
+            put(gid, visible=False)
+        else:
+            put(gid, fontsize=label["size"], color=label["color"])
+        if tick and _major(scale):
+            put(gid, direction=_direction(tick), length=abs(tick["length"]), width=tick["width"])
             put(gid, mark_color=tick["color"])
         else:
             put(gid, length=0.0)
-        scale = scales[dim]
+        if number:
+            _need(_major(scale), "r_secondary_axis")
+            direction = _direction(tick) if tick else None
+            axes.setdefault("secondary_ticks", {})[dim] = dict(major=direction, minor=None)
+            axes.setdefault("opposite_ticks", {})[dim] = dict(major=_labels(scale), minor=[])
+            if scale["title"]:
+                title = facts["text"][f"opposite_title_{dim}"]
+                put(
+                    f"axes_{number}.{dim}label",
+                    text=_plain(scale["title"]),
+                    fontsize=title["size"],
+                    color=title["color"],
+                    rotation=(270 if scale.get("far") else 90) if dim == "y" else 0,
+                )
+            continue
+        if tick and not tick["length"]:
+            axes["tick_marks"][dim + "_major"]["length"] = 0
         minor = sorted(scale["minor"]) if f"{dim}_minor" in axes["gridlines"] else []
+        if not named[dim]:
+            _need(not minor, "r_hidden_ticks")
+            del named[dim]
+            axes["gridlines"].pop(f"{dim}_major", None)
+            axes["gridlines"].pop(f"{dim}_minor", None)
+            continue
         steps = [b - a for a, b in zip(minor, minor[1:])]
         uniform = (not minor) or (
             steps
@@ -115,7 +172,7 @@ def build(facts: dict, put) -> dict:
             and max(steps) - min(steps) < 1e-9 * max(steps)
             and math.isclose(minor[0] / steps[0], round(minor[0] / steps[0]), abs_tol=1e-9)
         )
-        if scale["kind"] in ("date", "log") or not uniform:
+        if scale.get("opposite") or scale["kind"] in ("date", "log") or not uniform:
             axes.setdefault("fixed_ticks", {})[dim] = dict(
                 major=named.pop(dim), minor=sorted(set(minor) - set(scale["major"]))
             )
@@ -127,6 +184,8 @@ def build(facts: dict, put) -> dict:
         if scales[dim]["title"]:
             title = facts["text"][f"title_{dim}"]
             put(f"axes_0.{dim}label", fontsize=title["size"], color=title["color"])
+            if dim == "y" and scales[dim].get("far"):
+                put("axes_0.ylabel", rotation=270)
     for dim in ("x", "y"):
         minor = sorted(scales[dim]["minor"])
         if dim not in named or f"{dim}_minor" not in axes["gridlines"] or len(minor) <= 1:
@@ -141,7 +200,9 @@ def build(facts: dict, put) -> dict:
 def _tick_marks(facts, texts, titled):
     # A tick at the edge can put its baseline outside its own gtable cell.
     # The two extensions meet at the corner. Never assign one label twice.
-    cells = {d: facts["cells"][f"axis_{d}"] for d in ("x", "y")}
+    cells = {
+        d: facts["cells"][f"axis_{d}"] for d in ("x", "y") if not facts["axes"][d].get("hidden")
+    }
     extended = cells.copy()
     for d, cell in cells.items():
         if cell and facts["axes"][d]["kind"] != "category":
@@ -184,12 +245,100 @@ def _tick_marks(facts, texts, titled):
     return ticks
 
 
-def targets(facts: dict, marks: dict, titled: list, put) -> tuple[dict, list]:
+def _anchor(dim, scale, tick, mark, facts):
+    """Invert the first baseline's offset from its live tick, in page points."""
+    caption = scale["caption"]
+    at = position(facts["axes"], facts["cells"]["panel"], dim, caption["values"][0])
+    arm = max(tick["length"], 0) if tick else 0
+    panel = facts["cells"]["panel"]
+    if dim == "x":
+        x, y = at, panel["y0"] - arm if scale.get("far") else panel["y1"] + arm
+    else:
+        x, y = panel["x1"] + arm if scale.get("far") else panel["x0"] - arm, at
+    align = caption["align"]
+    h, v = align
+    step, cap = caption["line_step"], caption["cap_em"]
+    lines = caption["labels"][0].count("\n")
+    down = (v * cap - (1 - v) * step * lines) * mark["size"]
+    right = -h * mark["width"] if h not in (0, 0.5, 1) else 0
+    angle = math.radians(mark["angle"])
+    dx = mark["x"] - x - right * math.cos(angle) - down * math.sin(angle)
+    dy = mark["y"] - y + right * math.sin(angle) - down * math.cos(angle)
+    return dict(offset_pt=[round(dx, 3), round(dy, 3)], align=align, cap_em=cap, line_step=step)
+
+
+def _anchored_targets(facts, marks, targets, put, axis):
+    # The panel labels have already been claimed. The gtable's z order then
+    # puts each axis in a single block before the titles. Tick order is the
+    # source's break order, even for repeated words and inverted dimensions.
+    edges = sorted(_edges(facts), key=lambda item: item[2].get("caption", {}).get("order", 0))
+    at = 0
+    for dim, number, scale, tick in edges:
+        name = ("opposite_" if number else "") + "tick_" + dim
+        targets[name] = []
+        side = _side(dim, scale)
+        if scale.get("hidden"):
+            if scale["title"] or (tick and not tick["length"]):
+                axis.setdefault("tick_anchors", {})[side] = scale["empty_anchor"]
+            continue
+        caption = scale["caption"]
+        _need(len(caption["labels"]) == len(caption["values"]) > 0, "r_tick_text_rearranged")
+        for word in caption["labels"]:
+            lines = word.split("\n")
+            drawn = marks["texts"][at : at + len(lines)]
+            _need(
+                [m["text"] for m in drawn] == [line.strip() for line in lines],
+                "r_tick_text_rearranged",
+            )
+            targets[name].append(drawn[0])
+            at += len(lines)
+        first = targets[name][0]
+        if first["angle"]:
+            put(f"axes_{number}.{dim}ticks", rotation=first["angle"])
+        axis.setdefault("tick_anchors", {})[side] = _anchor(dim, scale, tick, first, facts)
+
+
+def targets(facts: dict, marks: dict, titled: list, put, axis=None) -> tuple[dict, list]:
     """Anchor ticks and axis titles, excluding marks already assigned to page texts."""
-    cells, scales = facts["cells"], facts["axes"]
+    cells = facts["cells"]
     targets, steps = {}, []
+    anchored = axis is not None and any(
+        number
+        or scale.get("far")
+        or (tick and not tick["length"])
+        or scale.get("caption", {}).get("angle")
+        or any("\n" in word for word in scale["labels"])
+        for _, number, scale, tick in _edges(facts)
+    )
+    if anchored:
+        _anchored_targets(facts, marks, targets, put, axis)
+    else:
+        targets.update(_ordinary_targets(facts, marks, titled, put, steps))
+    for dim, number, scale, _ in _edges(facts):
+        prefix = "opposite_" if number else ""
+        box = f"{prefix}{dim}lab"
+        if text := scale["title"]:
+            first = _find(marks, cells[box], text)
+            targets[f"{prefix}title_{dim}"] = first
+            if anchored:
+                axis["tick_anchors"][_side(dim, scale)]["title_gap_pt"] = 0
+            if "\n" in text:
+                second = text.split("\n")[1].strip()
+                step = _line_step([first, _find(marks, cells[box], second)])
+                if steps and abs(step - steps[0]) >= 0.02:
+                    put(f"axes_{number}.{dim}label", linespacing=1.2 * step / steps[0])
+                else:
+                    steps.append(step)
+    return targets, steps
+
+
+def _ordinary_targets(facts, marks, titled, put, steps):
+    targets, scales = {}, facts["axes"]
     ticks = _tick_marks(facts, marks["texts"], titled)
     for dim, sign in (("x", 1), ("y", -1)):
+        if scales[dim].get("hidden"):
+            targets[f"tick_{dim}"] = []
+            continue
         labels = scales[dim]["labels"]
         if scales[dim].get("invert"):
             labels = labels[::-1]
@@ -207,27 +356,21 @@ def targets(facts: dict, marks: dict, titled: list, put) -> tuple[dict, list]:
                 steps.append(_line_step(own))
         targets[f"tick_{dim}"] = firsts
     slanted = {(round(m["angle"], 3), m["align"]) for m in targets["tick_x"]}
-    _need(len(slanted) == 1, "r_tick_text_rearranged")
-    if angle := next(iter(slanted))[0]:
+    _need(len(slanted) <= 1, "r_tick_text_rearranged")
+    if slanted and (angle := next(iter(slanted))[0]):
         put("axes_0.xticks", rotation=angle)
-    for dim, box in (("x", "xlab"), ("y", "ylab")):
-        if text := scales[dim]["title"]:
-            first = _find(marks, cells[box], text)
-            targets[f"title_{dim}"] = first
-            if "\n" in text:
-                second = text.split("\n")[1].strip()
-                steps.append(_line_step([first, _find(marks, cells[box], second)]))
-    return targets, steps
+    return targets
 
 
 def prepare(result: dict) -> None:
     targets, axes = result["targets"], result["axes"][0]
     axes.setdefault("tick_label_pad", {"x": 3.0, "y": 3.0})
     # R puts all category labels on one baseline, whatever characters each one has.
-    panel, first = result["panel"], targets["tick_x"][0]
-    below = first["y"] - panel["y1"]
-    axes["tick_label_baseline"] = {"x": round(below, 3)}
-    if first["angle"]:  # slanted names hang from R's anchor, beside their tick
+    panel, first = result["panel"], next(iter(targets["tick_x"]), None)
+    if first and "tick_anchors" not in axes:
+        below = first["y"] - panel["y1"]
+        axes["tick_label_baseline"] = {"x": round(below, 3)}
+    if first and first["angle"] and "tick_anchors" not in axes:
         major = axes["named_ticks"].get("x") or axes["fixed_ticks"]["x"]["major"]
         value = major[-1 if axes["invert_x"] else 0]["value"]
         t = _fraction(value, axes["xlim"], axes["xscale"] == "log", axes["invert_x"])
@@ -236,23 +379,33 @@ def prepare(result: dict) -> None:
             dx=round(first["x"] - panel["x0"] - tick, 3), align=first["align"]
         )
     for name, key in _TITLE_OFFSETS.items():
-        if name in targets:
+        if name in targets and "tick_anchors" not in axes:
             axes[key] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
-    if first["angle"] and "title_x" in targets:  # an aligned title keeps its offset here
+    if first and first["angle"] and "xlabel_tick_clearance" in axes:
         axes["xlabel_tick_clearance"]["alignment"] = {"ha": "center", "va": "top"}
     # R centres a y tick label on its tick by its own font measure; fit the offset.
-    axes.setdefault("tick_label_shift", {"y": [0.0, 0.0]})
+    if targets["tick_y"] and "tick_anchors" not in axes:
+        axes.setdefault("tick_label_shift", {"y": [0.0, 0.0]})
 
 
 def calibrate(result: dict, ours) -> None:
     targets, axes = result["targets"], result["axes"][0]
-    pad, shift = axes["tick_label_pad"], axes["tick_label_shift"]["y"]
-    first_y = targets["tick_y"][0]
-    pad["y"] += ours(first_y)["x"] - first_y["x"]
-    shift[1] += (ours(first_y)["y"] - first_y["y"]) / first_y["size"]
+    if targets["tick_y"] and "tick_anchors" not in axes:
+        pad, shift = axes["tick_label_pad"], axes["tick_label_shift"]["y"]
+        first_y = targets["tick_y"][0]
+        pad["y"] += ours(first_y)["x"] - first_y["x"]
+        shift[1] += (ours(first_y)["y"] - first_y["y"]) / first_y["size"]
     for name, key in _TITLE_OFFSETS.items():
-        if name in targets:
+        if name in targets and key in axes:
             got, want = ours(targets[name]), targets[name]
             offset = axes[key]["offset_pt"]
             index, axis = (1, "y") if name == "title_x" else (0, "x")
             offset[index] += want[axis] - got[axis]
+    for side, anchor in axes.get("tick_anchors", {}).items():
+        if "title_gap_pt" in anchor:
+            dim, direction = ("x", "y") if side in ("top", "bottom") else ("y", "x")
+            primary = axes.get(dim + "_axis_side", "bottom" if dim == "x" else "left")
+            prefix = "" if side == primary else "opposite_"
+            want = targets[f"{prefix}title_{dim}"]
+            sign = 1 if side in ("right", "bottom") else -1
+            anchor["title_gap_pt"] += sign * (want[direction] - ours(want)[direction])

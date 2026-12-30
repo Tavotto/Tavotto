@@ -20,11 +20,16 @@ def frame(axes: dict, facts: dict, put) -> None:
     # line lies outside it, covers the border on its side and is painted later,
     # the y axis and its ticks before the x axis and its ticks.
     frame = []
+    edges = {}
+    for dim, near, far in (("x", "bottom", "top"), ("y", "left", "right")):
+        primary, opposite = (far, near) if axes.get(dim + "_axis_side") == far else (near, far)
+        edges[primary] = facts["axis_line"][dim]
+        edges[opposite] = facts.get("opposite_axis_line", {}).get(dim)
     for rank, side, axis_line in (
-        (0, "top", None),
-        (0, "right", None),
-        (2, "bottom", facts["axis_line"]["x"]),
-        (1, "left", facts["axis_line"]["y"]),
+        (1, "top", edges["top"]),
+        (3, "right", edges["right"]),
+        (4, "bottom", edges["bottom"]),
+        (2, "left", edges["left"]),
     ):
         line = axis_line or facts["border"]
         if line and not axis_line and facts["clip"]:

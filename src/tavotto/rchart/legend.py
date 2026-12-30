@@ -59,7 +59,10 @@ def _legend_rows(marks: dict, box: dict, facts: dict, entries: list):
         )
     rows.sort(key=lambda r: r["y"])
     _need(max(r["x"] for r in rows) - min(r["x"] for r in rows) < 0.5, "r_legend_columns")
-    texts = [m for m in marks["texts"] if _inside(m, box)]
+    # With no theme padding a title's anchor lies exactly on the left edge.
+    # svglite writes two decimal places, including on that edge.
+    drawn_box = {k: round(v, 2) for k, v in box.items()}
+    texts = [m for m in marks["texts"] if _inside(m, drawn_box)]
     title = sorted((m for m in texts if m["y"] < rows[0]["y"]), key=lambda m: m["y"])
     taken = len(title)
     for row in rows:

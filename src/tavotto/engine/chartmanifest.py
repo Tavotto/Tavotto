@@ -723,6 +723,76 @@ def _anchor_source_ticks(axis, clearance):
         _shift_tick_labels(axis, shift)
 
 
+def _keep_zero_tick(line):
+    """A zero-length stroke can leave a dot. A zero-sized marker disappears."""
+    from matplotlib import cbook
+
+    draw = line.draw
+
+    def paint(renderer):
+        if not line.get_visible() or line.get_markersize() != 0:
+            return draw(renderer)
+        with cbook._setattr_cm(line, _markersize=1, _marker=line._marker.scaled(0)):
+            return draw(renderer)
+
+    line.draw = paint
+
+
+def _anchor_labels(axis, anchor):
+    """每条文字绕自己的刻度对齐点转。外臂和字号在应用用户编辑后再量。"""
+    from matplotlib.backends.backend_svg import RendererSVG
+    from matplotlib.transforms import ScaledTranslation
+
+    from .mixedtext import set_runs
+
+    axis.get_majorticklabels()
+    ax, far = axis.axes, anchor["far"]
+    horizontal = axis.axis_name == "x"
+    transform = ax.get_xaxis_transform if horizontal else ax.get_yaxis_transform
+    spine = transform(which="tick2" if far else "tick1")
+    h, v = anchor["align"]
+    align = {0: "left", 0.5: "center", 1: "right"}.get(h)
+    step = anchor["line_step"]
+    renderer = None
+    if "title_gap_pt" in anchor:
+        # Native label placement measures the outermost visible tick caption,
+        # falling back to the spine including its external arm.
+        axis.labelpad = anchor["title_gap_pt"]
+    for tick in axis.get_major_ticks():
+        line = tick.tick2line if far else tick.tick1line
+        if anchor.get("keep_zero"):
+            _keep_zero_tick(line)
+        label = tick.label2 if far else tick.label1
+        text = label.get_text()
+        if not label.get_visible() or not text:
+            continue
+        arm = _arm_clearance(tick, line, dict(outward=1, inward=0)) * anchor["scale"]
+        dx, dy = anchor["offset_pt"]
+        if horizontal:
+            dy += -arm if far else arm
+        else:
+            dx += arm if far else -arm
+        # Alignment is relative to the last baseline and the cap of the first
+        # line. Fractional horizontal alignment needs the current text width.
+        down = v * (anchor["cap_em"] + step * text.count("\n")) * label.get_fontsize()
+        right = 0
+        if align is None:
+            if renderer is None:
+                renderer = RendererSVG(*(ax.figure.get_size_inches() * 72), io.StringIO())
+            prop = label.get_fontproperties()
+            for row in text.split("\n"):
+                clean, ismath = label._preprocess_math(row)
+                right = max(right, renderer.get_text_width_height_descent(clean, prop, ismath)[0])
+            right *= -h
+        angle = math.radians(label.get_rotation())
+        dx += right * math.cos(angle) + down * math.sin(angle)
+        dy += down * math.cos(angle) - right * math.sin(angle)
+        label.set(ha=align or "left", va="baseline", rotation_mode="anchor")
+        if "\n" in text:
+            set_runs(label, [], plain=text, color=label.get_color(), follow=False, step=step)
+        label.set_transform(spine + ScaledTranslation(dx / 72, -dy / 72, ax.figure.dpi_scale_trans))
+
+
 def _anchor_baselines(axis, below_pt, right_pt=0, align=None):
     """横轴刻度文字的基线统一放在坐标框下缘之下固定距离处，不随各自的字形高低。
 
@@ -2072,7 +2142,7 @@ def render_scaffold(
     for axis, unit in date_tick_units:
         _anchor_date_ticks(axis, unit, tick_geometries[axis]["length_scale"])
     for axis, clearance in tick_clearances:
-        if clearance.get("anchor") in ("source", "shift", "baseline"):
+        if clearance.get("anchor") in ("source", "shift", "baseline", "label"):
             continue  # 次刻度臂长定下来之后再摆。
         if clearance.get("anchor") == "auto":
             _anchor_bottom_ticks(axis, clearance)
@@ -2119,6 +2189,8 @@ def render_scaffold(
     for axis, clearance in tick_clearances:
         if clearance.get("anchor") == "source":
             _anchor_source_ticks(axis, clearance)
+        elif clearance.get("anchor") == "label":
+            _anchor_labels(axis, clearance)
         elif clearance.get("anchor") == "baseline":
             _anchor_baselines(
                 axis, clearance["below_pt"], clearance["right_pt"], clearance["align"]
