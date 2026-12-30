@@ -108,18 +108,24 @@ def test_box_and_outliers_reappear_with_the_saved_outline(tmp_path):
     source = _plot(tmp_path, _ROWS + "geom_boxplot(outlier.shape=17,staplewidth=.6)")
     _round_trip(
         source,
-        [_brush(0, "visible", False), _brush(0, "edgecolor", "#237869")],
+        [
+            _brush(0, "visible", False),
+            _brush(1, "visible", False),
+            _brush(0, "edgecolor", "#237869"),
+        ],
         """
 d <- ggplot_build(printed[[1]])$data[[1]]
-stopifnot(identical(d$.tavotto_visible,c(FALSE,TRUE)), identical(d$outliers[[1]],22),
+stopifnot(identical(d$.tavotto_visible,c(FALSE,FALSE)), identical(d$outliers[[1]],22),
           d$colour[[1]]=="#237869")
 """,
     )
     hidden = tmp_path / "c.json"
     fields = chartdoc.values(json.loads(hidden.read_bytes()))
-    assert not fields["axes_0.fill_0"]["visible"] and fields["axes_0.fill_1"]["visible"]
+    assert not fields["axes_0.fill_0"]["visible"] and not fields["axes_0.fill_1"]["visible"]
     _, restored = _continue(hidden, "restored", [_brush(0, "visible", True)])
-    entry = chartdoc.values(json.loads(restored.read_bytes()))["axes_0.fill_0"]
+    fields = chartdoc.values(json.loads(restored.read_bytes()))
+    assert not fields["axes_0.fill_1"]["visible"]
+    entry = fields["axes_0.fill_0"]
     assert entry["visible"] and entry["edgecolor"].upper() == "#237869"
 
 
