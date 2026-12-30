@@ -838,3 +838,40 @@ def test_what_several_panels_cannot_do_yet_is_refused(change, what):
     with pytest.raises(Refusal) as refused:
         build.build(facts, page)
     assert refused.value.params == {"what": what}
+
+
+def _faces(svg: str, char: str) -> list:
+    """含 ``char`` 的 ``<text>`` 各自字体链排第一的名字。"""
+    found = [
+        re.search(r"font(?:-family)?: [^;\"]*?'([^']+)'", attrs)[1]
+        for attrs, text in re.findall(r"<text ([^>]*)>([^<]*)</text>", svg)
+        if char in text
+    ]
+    assert found
+    return found
+
+
+def test_the_borrowed_proportional_sign_is_named_for_the_preview(engine, tmp_path):
+    facts, page = _load("proportional")
+    svg, _ = _drawn(cm.from_page(facts, page, engine), facts["size"], tmp_path)
+    assert set(_faces(svg, "∝")) == {"Noto Sans SC"}
+
+
+def test_a_plain_figure_keeps_its_own_face_for_the_proportional_sign():
+    import io
+
+    import matplotlib
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import mixedtext
+
+    mixedtext.arm()
+    try:
+        figure = Figure(figsize=(2, 1))
+        figure.text(0.1, 0.5, "a ∝ b")
+        buffer = io.BytesIO()
+        with matplotlib.rc_context({"svg.fonttype": "none", "font.family": ["DejaVu Sans"]}):
+            figure.savefig(buffer, format="svg")
+    finally:
+        mixedtext.disarm()
+    assert set(_faces(buffer.getvalue().decode("utf-8"), "∝")) == {"DejaVu Sans"}

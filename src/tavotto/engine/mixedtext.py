@@ -508,14 +508,17 @@ def _run_prop(artist, run):
     for key, setter in (("weight", "set_weight"), ("style", "set_style"), ("family", "set_family")):
         if key in run:
             getattr(prop, setter)(run[key])
-    if run.get("text") in _BORROWED and (path := _borrowed_face(prop)):
+    if run.get("text") in _BORROWED and (face := _borrowed_face(prop)):
+        family, path = face
+        # 量宽按文件；写进 SVG 的字体链也点名它排最前，画布预览才和导出同一张脸
+        prop.set_family([family, *prop.get_family()])
         prop.set_file(path)
     if "scale" in run:
         prop.set_size(prop.get_size_in_points() * run["scale"])
     return prop
 
 
-def _borrowed_face(prop) -> str | None:
+def _borrowed_face(prop) -> tuple[str, str] | None:
     """正文字体里没有的字，借随包中文字体的脸（核过字节的文件，与系统装了什么无关）。"""
     from .bridgeboot import load_render_modules
 
@@ -524,7 +527,7 @@ def _borrowed_face(prop) -> str | None:
     family = "Noto Serif SC" if serif else "Noto Sans SC"
     paths = overrides._bundled_faces().get(family, [])  # noqa: SLF001
     bold = "Bold" if prop.get_weight() in ("bold", 700) else "Regular"
-    return next((path for path in paths if bold in path), None)
+    return next(((family, path) for path in paths if bold in path), None)
 
 
 def _flat_lines() -> bool:
