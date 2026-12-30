@@ -772,7 +772,15 @@ def _anchor_labels(axis, anchor):
         dy += down * math.cos(angle) - right * math.sin(angle)
         label.set(ha=align or "left", va="baseline", rotation_mode="anchor")
         if "\n" in text:
-            set_runs(label, [], plain=text, color=label.get_color(), follow=False, step=step)
+            set_runs(
+                label,
+                [],
+                plain=text,
+                color=label.get_color(),
+                follow=False,
+                step=step,
+                line_align=h if align is None else None,
+            )
         label.set_transform(spine + ScaledTranslation(dx / 72, -dy / 72, ax.figure.dpi_scale_trans))
 
 

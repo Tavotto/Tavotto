@@ -188,3 +188,21 @@ def test_each_live_figure_can_draw_twice_through_tick_edits_and_undo(monkeypatch
     assert len(checked) == len(pictures)
     assert len(set(pictures)) == 3
     assert pictures[0] == pictures[4] and pictures[1] == pictures[3]
+
+
+@pytest.mark.parametrize("rotation", [0, 15, 90])
+def test_fractional_alignment_of_a_line_does_not_depend_on_the_longest_sibling(rotation):
+    model, frame = _axis("out", 1)
+    axis = model["axes"][0]
+    axis["tick_anchors"]["bottom"]["align"] = [0.16, 1]
+    axis["fixed_ticks"]["x"]["major"] = [
+        dict(value=0.25, label="short\nA much longer line"),
+        dict(value=0.75, label="short"),
+    ]
+    angle = dict(gid="axes_0.xticks", prop="rotation", value=rotation)
+    result = native(model, frame, [angle])
+    root = parse_svg(strip_matplotlib_doctype(result["fragment"]))
+    words = [_text(n) for n in root.findall(".//{*}text") if n.text == "short"]
+    assert len(words) == 2
+    assert words[1]["x"] - words[0]["x"] == pytest.approx(40, abs=0.001)
+    assert words[1]["y"] == pytest.approx(words[0]["y"], abs=0.001)
