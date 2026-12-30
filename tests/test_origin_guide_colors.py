@@ -4,8 +4,10 @@ import re
 from functools import partial
 from pathlib import Path
 
+import pytest
+
 from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
-from tavotto.engine import originchart, originreplay
+from tavotto.engine import opju, originchart, originreplay
 from test_chart_native_api import _render, project  # noqa: F401
 
 RAW = Path(__file__).parent / "fixtures/origin/originlab/Tripartite.opju"
@@ -96,3 +98,91 @@ def test_a_panel_saved_earlier_still_saves_everything(project, monkeypatch):  # 
     saved = post_origin_copy(client, asset, page, chart=page["chart"], patches=edits, render=hot)
     assert saved.status_code == 201, saved.get_json()
     assert len(saved.get_json().get("not_saved") or ()) == today[1]
+
+
+# 均值线等其它参考线存的是同一个“用自己的颜色”位；默认灰线改色时一样要置位。
+def test_a_recoloured_default_mean_line_stops_following(project):  # noqa: F811
+    client, _ = project
+    raw = (RAW.parent / "BoxHist.opju").read_bytes()
+    load = partial(import_origin_page, client, statuses=(200, 201))
+    asset, page = load("BoxHist.opju&page=Graph2", raw)
+    hot = _render(client, page["chart"], page["overrides"], file=asset)
+    ids = re.findall(r'id="(axes_0\.lines_\d+)"', hot["svg"])
+    gray = [
+        gid
+        for gid in ids
+        if "stroke: #c0c0c0" in hot["svg"].split(f'id="{gid}"')[1].split("</g>")[0]
+    ]
+    assert gray, ids
+    edits = [*page["overrides"], {"gid": gray[0], "prop": "color", "value": "#00AA00"}]
+    hot = _render(client, page["chart"], edits, file=asset)
+    saved = post_origin_copy(client, asset, page, chart=page["chart"], patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    assert saved.get_json().get("not_saved") in (None, [])
+    output = read_origin_copy(saved.get_json())
+    assert _own_count(output, "Graph2") == _own_count(raw, "Graph2") + 1
+
+
+def _own_count(raw, page):
+    from tavotto.engine import originaxisstyle, originreference
+
+    lines, bodies = [], []
+    line_init = originreference.ReferenceLine.__init__
+    body_init = originaxisstyle.Cartesian.__init__
+
+    def line_spy(self, *args, **kwargs):
+        line_init(self, *args, **kwargs)
+        lines.append(self)
+
+    def body_spy(self, *args, **kwargs):
+        body_init(self, *args, **kwargs)
+        bodies.append(self)
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(originreference.ReferenceLine, "__init__", line_spy)
+        patch.setattr(originaxisstyle.Cartesian, "__init__", body_spy)
+        originchart.import_page(raw, ENGINE, page=page)
+    own = 0
+    for line in lines:
+        start = line.record[1]
+        left, right = line.pen["own"]
+        own += opju.varint(bodies[-1].body[start + left : start + right], 0)[0] & 1
+    return own
+
+
+# 只改线宽或线型也要脱离“跟随”，并把画面上的网格色写进记录，不能露出记录里的旧灰。
+@pytest.mark.parametrize(("prop", "value"), [("linewidth", 2.0), ("linestyle", "--")])
+def test_a_width_or_style_edit_stops_following_and_keeps_the_shown_colour(
+    project,  # noqa: F811
+    prop,
+    value,
+):
+    client, _ = project
+    load = partial(import_origin_page, client, statuses=(200, 201))
+    asset, page = load("Tripartite.opju&page=Graph1", RAW.read_bytes())
+    edits = [*page["overrides"], {"gid": "axes_0.lines_2", "prop": prop, "value": value}]
+    hot = _render(client, page["chart"], edits, file=asset)
+    saved = post_origin_copy(client, asset, page, chart=page["chart"], patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    output = read_origin_copy(saved.get_json())
+    assert _follow_flags(output).count(False) == 1
+    assert _record_colours(output) == {"#C0C0C0", "#D2D2D2"}
+    _, reopened = load(f"{prop}.opju&page=Graph1", output)
+    assert _pens(reopened["chart"]) == {"#D2D2D2"}
+
+
+def _record_colours(raw):
+    """What each record stores, before the follow rule replaces it."""
+    from tavotto.engine import originreference
+
+    seen = []
+    init = originreference.ReferenceLine.__init__
+
+    def spy(self, *args, **kwargs):
+        init(self, *args, **kwargs)
+        seen.append(self.style["color"])
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(originreference.ReferenceLine, "__init__", spy)
+        originchart.import_page(raw, ENGINE, page="Graph1")
+    return set(seen)

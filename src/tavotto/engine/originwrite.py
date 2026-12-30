@@ -3027,10 +3027,17 @@ def _record_changes(
                 original,
             )
             mean_edits.setdefault(offset, {})[prop] = int.from_bytes(encoded, "little")
-            if prop == "color" and "own" in line.pen:
+            if "own" in line.pen:
                 left, right = line.pen["own"]
                 marker, _ = varint(cartesian.body[start + left : start + right], 0)
-                mean_edits[offset]["own"] = marker | 1
+                if not marker & 1:
+                    # 跟随网格时 Origin 三样都不认；改成自定后颜色、线宽、线型都读记录。
+                    # 线宽、线型本来就按记录画，颜色要写成画面上看到的那个。
+                    mean_edits[offset]["own"] = marker | 1
+                    left, right = line.pen["color"]
+                    code, _ = varint(cartesian.body, start + left)
+                    shown = _encode("color", line.style["color"], struct.pack("<I", code))
+                    mean_edits[offset].setdefault("color", int.from_bytes(shown, "little"))
             continue
         if encoding.startswith("shared_"):
             value = shared_values[field]

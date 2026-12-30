@@ -7150,6 +7150,8 @@ def _read_layer(
                 opju.note_resaved_layout("mean reference line")
             ax["mean_lines"][dim] = dict(columns=[s[dim] for s in series], **line.style)
             for prop in line.pen:
+                if prop == "own":
+                    continue
                 remember(
                     "axes:axis",
                     "mean_" + dim + "_" + prop,
@@ -7194,7 +7196,8 @@ def _read_layer(
                     item = {**relation, "pen": line.style}
                     grid = ax.get("gridlines", {}).get(f"{key[2].lower()}_major", {})
                     if reader.native_guide_grid_color and line.follows_grid and "color" in grid:
-                        item["pen"] = {**line.style, "color": grid["color"]}
+                        # 同一个字典也给写回用：改线宽时要把画面上的颜色一起写进记录。
+                        line.style["color"] = grid["color"]
                     ax["power_guides"].append(item)
                     guide_captions[key] = item
                     remember_guide(f"power_{i}", line)
