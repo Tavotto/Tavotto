@@ -2020,7 +2020,7 @@ def _record_changes(
             if color and color[2] == "member_color":
                 span, (slot, cycle, start), _ = color
                 fields[gid, "color"] = span, slot + 4 * ((ordinal + start) % cycle), "point_color"
-            for prop in ("color", "linewidth", "markersize", "marker"):
+            for prop in ("color", "edgecolor", "linewidth", "markersize", "marker"):
                 field = fields.get((role, prop))
                 if field and (field[2].startswith("shared_") or field[2] == "group_color"):
                     fields[gid, prop] = field
@@ -2678,6 +2678,11 @@ def _record_changes(
             frame = record_frame(raw, span[0])
             if frame and frame[1] == span[1]:
                 native_frames[span] = frame
+    for _, control, encoding in fields.values():
+        for span in control[1] if encoding.startswith("shared_ring_") else ():
+            frame = record_frame(raw, span[0])
+            if frame and frame[1] == span[1]:
+                native_frames[span] = frame
     for frame, start, end in (*axis_frames, *(grid_frames or {}).values()):
         native_frames[start, end] = (frame, end)
     for gid in sorted(tick_counts):
@@ -3065,6 +3070,16 @@ def _record_changes(
         if encoding.startswith("shared_"):
             value = shared_values[field]
             encoding = encoding.removeprefix("shared_")
+        if encoding in ("ring_color", "ring_points"):
+            at, spans = offset
+            kind = encoding.removeprefix("ring_")
+            for span in spans:
+                record = edit_record(span)
+                old = sparse(record, 0, at + 4)[at:] if kind == "color" else None
+                _replace_sparse(
+                    record, at, _encode(kind, value, old), allow_resize=span in native_frames
+                )
+            continue
         if encoding == "scaled_points":
             offset, scale, encoding = offset
             if type(value) not in (int, float):

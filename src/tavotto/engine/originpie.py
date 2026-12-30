@@ -266,6 +266,13 @@ class SingleRing:
         return header, settings
 
 
+def _bind_pen(fields, spans):
+    """The sector border belongs to the plot: every level's record takes the same pen."""
+    if fields is not None:
+        for prop, at, kind in (("edgecolor", 210, "color"), ("linewidth", 208, "points")):
+            fields["series:pie", prop] = spans[0], (at, spans), "shared_ring_" + kind
+
+
 def read(raw, plot, stop, ids, records, fields, layout):
     record, start, end = plot
     _, category, weight, first, last = opju.plot_columns(record, ids)
@@ -336,6 +343,7 @@ def read(raw, plot, stop, ids, records, fields, layout):
             Brushes(frame, slot, count, uniform, first_ink, category if incremented else None),
             "sector_brush",
         )
+    _bind_pen(fields, ((start, end),))
     if layout is not None:
         layout["single_rings"] = {
             "pie": SingleRing(
@@ -394,7 +402,7 @@ def _root_colors(packet):
     return [opju.color(body, slot + i * 4) for i in range(count)], (frame, slot)
 
 
-def read_hierarchy(raw, plots, stop, ids, records, layout):
+def read_hierarchy(raw, plots, stop, ids, records, fields, layout):
     """Read ordered category DataPlots, their common measure and their active brush."""
     if not 2 <= len(plots) <= 16:
         raise opju.OriginFormatError("Unresolved number of sector levels")
@@ -482,6 +490,7 @@ def read_hierarchy(raw, plots, stop, ids, records, layout):
         budget -= last
         categories.append(key)
         views[key] = records[key], range(last)
+    _bind_pen(fields, tuple((start, end) for _, start, end in plots))
     if layout is not None:
         layout["worksheet_views"] = views
         layout["ring_frames"] = {"pie": [opju.record_frame(raw, start) for _, start, _ in plots]}

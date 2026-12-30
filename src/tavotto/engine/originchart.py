@@ -2005,7 +2005,7 @@ def _read_layer(
         if hierarchy:
             ring_plots = [plot, *plots]
             series, dataset, ring_palettes, rings = originpie.read_hierarchy(
-                raw, ring_plots, stop, ids, records, layout
+                raw, ring_plots, stop, ids, records, fields, layout
             )
         else:
             series, dataset, template = originpie.read(
