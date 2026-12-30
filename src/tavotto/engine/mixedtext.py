@@ -346,14 +346,204 @@ def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None,
     artist.draw = draw
 
 
+# —— 图表文档的上下标与字体切换（``model.math_layout``） ——————————————
+
+#: 一段公式里认的写法；出现别的（分式、根号、嵌套、其它命令）就整段交回 matplotlib。
+_FACES = {"mathrm": {}, "mathit": {"style": "italic"}, "mathbf": {"weight": "bold"}}
+_CHARS = r"[A-Za-z0-9+\-.,' ()=/:]"
+_FACED = re.compile(r"\\(mathrm|mathit|mathbf)\{((?:%s)*)\}" % _CHARS)
+# 希腊字母与符号（来源适配量过的那些）；小写希腊字母缺省排斜体，upright_greek 时直立
+_SYMBOLS = dict(
+    zip(
+        (
+            "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho "
+            "sigma tau upsilon phi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon "
+            "Phi Psi Omega times pm cdot leftarrow rightarrow leq geq approx infty partial circ "
+            "propto"
+        ).split(),
+        "αβγδϵζηθικλμνξπρστυϕχψωΓΔΘΛΞΠΣΥΦΨΩ×±·←→≤≥≈∞∂°∝",
+    )
+)
+_BORROWED = frozenset("∝")
+_SYMBOL = re.compile(r"\\([A-Za-z]+)")
+_SCRIPT = re.compile(
+    r"([\^_])\{(?:([0-9+\-.,]+)|\\(mathrm|mathit|mathbf)\{((?:%s)*)\}|\\(circ))\}" % _CHARS
+)
+
+
+def _spaced(text: str, face: dict | None = None) -> list:
+    """首尾空格单独成段：只占位不落笔，字从它实际开始处起画。"""
+    pieces = re.split(r"^(\s+)|(\s+)$", text)
+    return [{"text": piece, **(face or {})} for piece in pieces if piece]
+
+
+def center_legend_keys(leg) -> None:
+    """带上下标的图例行，示意随文字外框挪：上标行抬、下标行压。"""
+    layout = getattr(leg.figure, "_tavotto_math_layout", None)
+    if layout is None or "legend_shift" not in layout:
+        return
+    shift = layout["legend_shift"]
+    for column in leg._legend_handle_box.get_children():  # noqa: SLF001
+        for row in column.get_children():
+            key_box, label = row.get_children()
+            text = label._text  # noqa: SLF001
+            lines = _lines(text.get_text(), layout)
+            rises = [run.get("rise", 0) for run in lines[0]] if lines else []
+            lift = shift["up"] * max([0, *rises]) + shift["down"] * min([0, *rises])
+            if lift or hasattr(key_box, "_tavotto_lift"):
+                _raise(key_box, leg.figure, lift * text.get_fontsize())
+
+
+def _raise(box, figure, points: float) -> None:
+    """排版照旧，画的时候把这一格抬高 ``points`` 磅（偏移量由外层排版给，改盒子本身会被抵消）。"""
+    wrapped, box._tavotto_lift = hasattr(box, "_tavotto_lift"), points  # noqa: SLF001
+    if wrapped:
+        return
+    original = box.set_offset
+
+    def set_offset(xy):
+        original((xy[0], xy[1] + box._tavotto_lift * figure.dpi / 72))  # noqa: SLF001
+
+    box.set_offset = set_offset
+
+
+def _lines(text: str, layout: dict, scale: float | None = None) -> list | None:
+    """按 ``model.math_layout`` 的整组设置拆一段文字。"""
+    return math_runs(
+        text,
+        layout["script_size"] if scale is None else scale,
+        layout["script_shift"],
+        drop=layout.get("subscript_shift"),
+        upright_greek=layout.get("upright_greek", False),
+    )
+
+
+def math_runs(
+    text: str, scale: float, shift: float, *, drop: float | None = None, upright_greek: bool = False
+) -> list | None:
+    """一段文字按行拆成逐段画法；没有公式、或公式超出认得的写法时回 None。"""
+    rows, found = [], False
+    for row in text.split("\n"):
+        toks = _tokens(row)
+        if toks is None:
+            return None
+        runs: list[dict] = []
+        for is_math, part in toks:
+            if not is_math:
+                runs += _spaced(part.replace(r"\$", "$"))
+                continue
+            found = True
+            body, i, previous = part[1:-1], 0, ""
+            while i < len(body):
+                if m := _FACED.match(body, i):
+                    runs += _spaced(m[2], _FACES[m[1]])
+                    previous = ""
+                elif m := _SCRIPT.match(body, i):
+                    face = _FACES[m[3]] if m[3] else {}
+                    char = _SYMBOLS[m[5]] if m[5] else m[2] or m[4]
+                    run = {"text": char, **face, "scale": scale}
+                    run["rise"] = shift if m[1] == "^" else -(shift if drop is None else drop)
+                    if previous and previous != m[1]:
+                        run["over"] = True
+                    runs.append(run)
+                    previous = "" if previous else m[1]
+                elif (m := _SYMBOL.match(body, i)) and m[1] in _SYMBOLS:
+                    char = _SYMBOLS[m[1]]
+                    leaning = char.islower() and not upright_greek
+                    run = {"text": char, **({"style": "italic"} if leaning else {})}
+                    # 只给公式里认出的记号借脸，来源自带的逐段文字照旧
+                    runs.append({**run, "borrow": True} if char in _BORROWED else run)
+                    previous = ""
+                else:
+                    return None
+                i = m.end()
+        rows.append(runs)
+    return rows if found else None
+
+
+def set_math_layout(figure, layout: dict, unit: float) -> None:
+    """这张图里的上下标与字体切换按 ``layout`` 排；``unit`` 是一个画布字号单位合多少磅。
+
+    挂在图上、画每个 Text 时看：标题、轴标题、刻度与图例条目都算，改过字照样。"""
+    from matplotlib.legend import Legend
+    from matplotlib.text import Text
+
+    figure._tavotto_math_layout = dict(layout, unit=unit)  # noqa: SLF001
+    if getattr(Text.draw, _MARK, False):
+        return
+    original_layout, original_draw = Text._get_layout, Text.draw  # noqa: SLF001
+
+    def rows(artist):
+        layout = getattr(artist.figure, "_tavotto_math_layout", None)
+        if layout is None or "$" not in artist.get_text() or artist.get_usetex():
+            return None
+        size = artist.get_fontsize() * layout["unit"]
+        scale = next(
+            (
+                script / body
+                for body, script in layout.get("script_sizes", ())
+                if abs(body - size) < 0.01
+            ),
+            layout["script_size"],
+        )
+        return _lines(artist.get_text(), layout, scale)
+
+    def grow(artist) -> bool:
+        # 图例的行距另行标定，行高不随上下标撑开
+        owners = [ax.get_legend() for ax in artist.figure.axes]
+        return not any(
+            artist in legend.get_texts() for legend in [*owners, *artist.figure.legends] if legend
+        )
+
+    def _get_layout(self, renderer):
+        if (lines := rows(self)) is None:
+            return original_layout(self, renderer)
+        return _run_layout(self, renderer, lines, grow=grow(self))[:3]
+
+    def draw(self, renderer):
+        if not self.get_visible() or (lines := rows(self)) is None:
+            return original_draw(self, renderer)
+        _draw_runs(self, renderer, lines, None, None, grow=grow(self))
+
+    original_legend = Legend.draw
+
+    def draw_legend(self, renderer):
+        # 图例盒会因改字号、换条目整个重排，每次画之前按此刻的文字定示意的高低
+        center_legend_keys(self)
+        return original_legend(self, renderer)
+
+    _carry(original_legend, draw_legend)
+    Legend.draw = draw_legend
+    _carry(original_layout, _get_layout)
+    _carry(original_draw, draw)
+    Text._get_layout, Text.draw = _get_layout, draw  # noqa: SLF001
+
+
 def _run_prop(artist, run):
     prop = artist.get_fontproperties().copy()
     for key, setter in (("weight", "set_weight"), ("style", "set_style"), ("family", "set_family")):
         if key in run:
             getattr(prop, setter)(run[key])
+    if run.get("borrow") and (face := _borrowed_face(prop)):
+        family, path = face
+        # 量宽按文件；写进 SVG 的字体链也点名它排最前，画布预览才和导出同一张脸
+        prop.set_family([family, *prop.get_family()])
+        prop.set_file(path)
     if "scale" in run:
         prop.set_size(prop.get_size_in_points() * run["scale"])
     return prop
+
+
+def _borrowed_face(prop) -> tuple[str, str] | None:
+    """正文字体里没有的字，借随包中文字体的脸（核过字节的文件，与系统装了什么无关）。"""
+    from .bridgeboot import load_render_modules
+
+    overrides = load_render_modules().overrides
+    serif = overrides._is_serif_family(prop.get_family()[0])  # noqa: SLF001
+    family = "Noto Serif SC" if serif else "Noto Sans SC"
+    paths = overrides._bundled_faces().get(family, [])  # noqa: SLF001
+    bold = "Bold" if prop.get_weight() in ("bold", 700) else "Regular"
+    return next(((family, path) for path in paths if bold in path), None)
 
 
 def _flat_lines() -> bool:
@@ -379,7 +569,7 @@ def _line_metrics(artist, renderer, prop):
     return bbox.ymax - first, first - second - below, below
 
 
-def _run_layout(artist, renderer, lines, pitch=None):
+def _run_layout(artist, renderer, lines, pitch=None, *, grow=True):
     """与 `Text._get_layout` 同一套对齐规则，只是每一行由若干段接成。"""
     from matplotlib.transforms import Bbox
 
@@ -392,9 +582,14 @@ def _run_layout(artist, renderer, lines, pitch=None):
             clean, ismath = artist._preprocess_math(run["text"])  # noqa: SLF001
             advance = renderer.get_text_width_height_descent(clean, prop, ismath)[0] if clean else 0
             top, inner, d = _line_metrics(artist, renderer, prop)
-            pieces.append((clean, ismath, prop, run, width, advance))
-            width, below = width + advance, max(below, d)
-            above, tall = max(above, inner if rows else top), max(tall, top)
+            rise = run.get("rise", 0) * artist.get_fontsize() * dpi / 72
+            # over：与上一段叠放（同一个字的上下标），从它的起点画起
+            start = pieces[-1][4] if run.get("over") else width
+            pieces.append((clean, ismath, prop, {**run, "rise": rise}, start, advance))
+            lift = rise if grow else 0
+            width, below = max(width, start + advance), max(below, d - lift)
+            above = max(above, (inner if rows else top) + lift)
+            tall = max(tall, top + lift)
         if pitch and rows and len(pitch) == len(lines) - 1:
             step = pitch[len(rows) - 1] * artist.get_fontsize() * dpi / 72
             y = rows[-1][2] - step + above
@@ -468,18 +663,18 @@ def _run_layout(artist, renderer, lines, pitch=None):
                 size = prop.get_size_in_points() * dpi / 72
                 under = y - _UNDERLINE_DROP * size
                 line = (place(x + start, under), place(x + start + advance, under))
-            segments.append((clean, ismath, prop, run, place(x + start, y), line))
+            segments.append((clean, ismath, prop, run, place(x + start, y + run["rise"]), line))
     return bbox, info, tail, segments
 
 
-def _draw_runs(artist, renderer, lines, base, pitch) -> None:
+def _draw_runs(artist, renderer, lines, base, pitch, *, grow=True) -> None:
     from matplotlib.colors import to_rgba
     from matplotlib.path import Path
     from matplotlib.transforms import IdentityTransform
 
     artist._renderer = renderer  # noqa: SLF001
     renderer.open_group("text", artist.get_gid())
-    segments = _run_layout(artist, renderer, lines, pitch)[3]
+    segments = _run_layout(artist, renderer, lines, pitch, grow=grow)[3]
     anchor = artist.get_transform().transform(artist.get_unitless_position())
     if artist.get_bbox_patch():
         artist.update_bbox_position_size(renderer)

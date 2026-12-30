@@ -2634,6 +2634,26 @@ def _grouped_series_cases(binding):
         marker_geometry=[dict(shape="*", width=1.16, height=1.16, offset_y=0, stroke_width=0.08)],
     )
     yield case("line-with-measured-symbol", curve, "ok", binding)
+    scripts = {"script_size": 0.8, "script_shift": 0.5}
+    for name, layout, verdict in (
+        ("ok", scripts, "ok"),
+        ("measured", {**scripts, "script_sizes": [[19.875, 15.75]]}, "ok"),
+        ("leaning", {**scripts, "legend_shift": {"up": 0.22, "down": 0.46}}, "ok"),
+        ("no-shift", {"script_size": 0.8}, "chart_model_invalid"),
+        ("oversize", {**scripts, "script_size": 1.2}, "chart_model_invalid"),
+        ("no-sizes", {**scripts, "script_sizes": []}, "chart_model_invalid"),
+        ("too-many-sizes", {**scripts, "script_sizes": [[9, 7]] * 17}, "chart_model_invalid"),
+        ("larger-script", {**scripts, "script_sizes": [[9, 10]]}, "chart_model_invalid"),
+        ("one-sided-shift", {**scripts, "legend_shift": {"up": 0.2}}, "chart_model_invalid"),
+        ("upright", {**scripts, "upright_greek": True}, "ok"),
+        ("deeper-sub", {**scripts, "subscript_shift": 0.2}, "ok"),
+        ("upright-not-bool", {**scripts, "upright_greek": 1}, "chart_model_invalid"),
+        ("sub-too-deep", {**scripts, "subscript_shift": 1.2}, "chart_model_invalid"),
+        ("unknown-key", {**scripts, "symbols": "cm"}, "chart_model_invalid"),
+    ):
+        scripted = base_model()
+        scripted["math_layout"] = layout
+        yield case(f"math-layout-{name}", scripted, verdict, binding if verdict == "ok" else None)
     for name, changes in (
         ("unresolved-shape", {"style": {"marker": "D"}}),
         ("unsupported-artist", {"kind": "bar"}),
