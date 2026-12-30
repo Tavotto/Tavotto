@@ -791,9 +791,10 @@ def test_page_headings_and_legends_of_two_panels(engine):
     assert headings == {"Tiled title", "Shared x", "Shared y"}
 
     facts, page = _load("twins")  # 两个子图的标题、轴标题、图例项同名
-    model = cm.from_page(facts, page, engine)["chart"]["model"]
-    assert [legend["axes"] for legend in model["legends"]] == ["panel", "panel2"]
-    assert [legend["entries"][0]["series"] for legend in model["legends"]] == ["s1", "s2"]
+    cm.from_page(facts, page, engine)
+    legends = build.build(facts, page)["legends"]
+    assert [legend["axes"] for legend in legends] == ["panel", "panel2"]
+    assert [legend["entries"][0]["series"] for legend in legends] == ["s1", "s2"]
 
 
 def _shift_one_panel(facts, page):
