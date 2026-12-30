@@ -7145,7 +7145,9 @@ def _read_layer(
             and r[38] | 0x40 in SHOWN_PLOT_BYTES
             and (primary["id"] not in visibility_plots or concealed and primary["kind"] == "bar")
         ):
-            visibility_plots.add(primary["id"])
+            # A bubble page keeps its keys laid out as before until it hides one.
+            if concealed or "point_scale" not in primary:
+                visibility_plots.add(primary["id"])
             remember(
                 "series:" + primary["id"], "visible", curve_locations[i - 1], 38, "plot_visible"
             )
