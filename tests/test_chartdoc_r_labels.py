@@ -169,6 +169,37 @@ def test_unsupported_label_edit_is_reported_separately_from_the_bar(tmp_path):
     assert source.read_bytes() == raw and not copy.exists()
 
 
+@pytest.mark.parametrize(("initial", "angle", "flip"), [(33, -20, False), (-20, 90, True)])
+def test_rotate_and_move_one_label_after_a_missing_row(tmp_path, initial, angle, flip):
+    source = _plot(
+        tmp_path,
+        f"geom_text(aes(label=note), angle={initial}, vjust=-.35, na.rm=TRUE, "
+        'size=10, size.unit="pt", ' + ('hjust="inward") + coord_flip()' if flip else "hjust=1.25)"),
+    )
+    target = [5.5, 1.25] if flip else [1.25, 5.5]
+    edits = [
+        dict(object="fig.texts_2", prop="rotation", value=angle),
+        dict(object="fig.texts_2", prop="pos_data", value=target),
+    ]
+    opened, records = _round_trip(
+        source,
+        list(reversed(edits)) if flip else edits,
+        f"""
+data <- ggplot_build(printed[[1]])$data
+stopifnot(all(data[[1]]$x == 1:4), all(data[[1]]$y == c(3,5,2,4)),
+          all(data[[2]]$x == c(1,2,3,1.25)), all(data[[2]]$y == c(3,5,2,5.5)),
+          all(data[[2]]$angle == c(rep({initial},3),{angle})),
+          all(data[[2]]$size == 10), identical(data[[2]]$label, c("A","A",NA,"A")))
+""",
+    )
+    assert all(r["writable"] and r["locators"][0]["row"] == 4 for r in records)
+    rotation = next(r for r in records if r["prop"] == "rotation")
+    assert (rotation["before"], rotation["after"]) == (initial, angle)
+    original = opened["chart"]["model"]["texts"][2]
+    assert original["rotation_mode"] == "anchor"
+    assert abs(original["x"]) + abs(original["y"]) > 1
+
+
 @pytest.mark.parametrize("flip", [False, True])
 def test_moving_a_label_across_the_centre_preserves_inward_alignment(tmp_path, flip):
     source = _plot(

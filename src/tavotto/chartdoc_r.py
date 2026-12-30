@@ -347,9 +347,10 @@ def plan(document: dict, view: dict) -> list[dict]:
         if facts["helper_conflict"] or len(entries) > 1 or entries[0].kind != "bars":
             record["scoped"] = True
         if at := text.TITLE.fullmatch(edit["gid"]):
-            key = document["chart"]["model"]["texts"][int(at[1])]["id"]
+            item = document["chart"]["model"]["texts"][int(at[1])]
+            key = item["id"]
             if label := labels.ID.fullmatch(key):
-                labels.plan(entries, record, label, view["before"].get(edit["gid"], {}))
+                labels.plan(entries, record, label, view["before"].get(edit["gid"], {}), item)
             else:
                 text.plan(record, key)
         else:

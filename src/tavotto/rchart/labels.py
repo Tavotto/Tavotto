@@ -5,6 +5,8 @@ from __future__ import annotations
 import math
 import re
 
+from tavotto.engine.manifest_fields import signed_rotation
+
 from . import _literal, _need, axes, text
 from .svg import _inside
 
@@ -78,6 +80,7 @@ def build(claimed, panel, texts, put):
                 id=key,
                 node=key,
                 data_anchor=dict(axes="panel", x=row["x"], y=row["y"]),
+                rotation_mode="anchor",
                 x=mark["x"] - axes.position(layer.axes, panel, "x", row["x"]),
                 y=axes.position(layer.axes, panel, "y", row["y"]) - mark["y"],
                 text=text._plain(row["text"]),
@@ -88,10 +91,10 @@ def build(claimed, panel, texts, put):
         if mark["align"] != "left":
             put(gid, ha=mark["align"])
         if mark["angle"]:
-            put(gid, rotation=mark["angle"])
+            put(gid, rotation=signed_rotation(mark["angle"]))
 
 
-def plan(layers, record, at, before):
+def plan(layers, record, at, before, item):
     index, row = int(at[1]), int(at[2])
     layer = layers[index - 1] if index <= len(layers) else None
     record.update(layer=index, geometry="labels")
@@ -102,17 +105,26 @@ def plan(layers, record, at, before):
         and len(value) == 2
         and all(type(v) in (int, float) and math.isfinite(v) for v in value)
     )
+    turn = (
+        prop == "rotation"
+        and item.get("rotation_mode") == "anchor"
+        and type(value) in (int, float)
+        and -180 <= value <= 180
+    )
     if not (
         layer
         and layer.kind == "labels"
         and row in layer.data
-        and (position or text.writable(prop, value))
+        and (position or turn or text.writable(prop, value))
         and (prop != "text" or (value.strip() and not re.search(r"[\r\n]", value)))
     ):
         record["reason"] = "r_label_write_unsupported"
         return
     anchor = {"center": 0.5, "right": 1}.get(before.get("ha"), 0)
-    record["locators"] = [dict(row=row, anchor=anchor, unit=layer.scale["unit"])]
+    target = dict(row=row, anchor=anchor, unit=layer.scale["unit"])
+    if turn:
+        target["offset"] = [item["x"], item["y"]]
+    record["locators"] = [target]
     record["writable"] = True
 
 
@@ -123,13 +135,18 @@ def helper():
 def calls(name, record, at):
     target = record["locators"][0]
     prop, value = record["prop"], record["after"]
+    extra = ""
     if prop == "pos_data":
         field = "position"
         literal = f"c({_literal(value[0])}, {_literal(value[1])})"
+    elif prop == "rotation":
+        field, literal = "angle", _literal(value)
+        dx, dy = target["offset"]
+        extra = f", c({_literal(dx)}, {_literal(dy)})"
     else:
         field = {"color": "colour", "text": "label", "fontsize": "size"}[prop]
         literal = _literal(text.shown(value) if field == "label" else value)
     return [
         f"{name} <- tavotto_label({name}, {record['layer']}L, {target['row']}L, "
-        f'"{field}", {literal}, {target["unit"]}, {target["anchor"]})'
+        f'"{field}", {literal}, {target["unit"]}, {target["anchor"]}{extra})'
     ]

@@ -279,7 +279,17 @@ def _unapplied(edits: list[dict], result: dict) -> list[str]:
             continue
         have = fields.get(gid, {})
         gate = _GATED.get(prop)
-        if prop not in have or not _same(have[prop], edit["value"], prop):
+        wanted = edit["value"]
+        if (
+            prop == "rotation"
+            and wanted == -180
+            and have.get(prop) == 180
+            and result.get("gid_roles", {}).get(gid)
+            in result.get("facts", {}).get("anchor_rotations", ())
+        ):
+            # Matplotlib reads both endpoints of this signed field as +180°.
+            wanted = 180
+        if prop not in have or not _same(have[prop], wanted, prop):
             failed.append(f"{gid}.{prop}")
         elif gate and have.get(gate[0]) != gate[1]:
             failed.append(f"{gid}.{prop}（需要 {gate[0]}={gate[1]}）")

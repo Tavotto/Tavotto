@@ -1631,6 +1631,9 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            if mode := item.get("rotation_mode"):
+                artist.set_rotation_mode(mode)
+                artist._tavotto_rotation_mode = mode
             if item.get("clip_to_axes"):
                 # Use the live patch so moving the axes or the text keeps the same boundary.
                 artist.set_clip_path(ax.patch)
@@ -3381,6 +3384,8 @@ def _scaffold_fragment(
                 paired["facts"].setdefault("text_data_positions", {})[item["id"]] = [
                     float(v) for v in artist.get_position()
                 ]
+                if item.get("rotation_mode") == "anchor":
+                    facts.setdefault("anchor_rotations", []).append("text:" + item["id"])
         for key, ax in axes.items():
             marks = {}
             if "rulers" in configs[key].get("polar", {}):

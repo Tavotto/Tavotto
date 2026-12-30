@@ -3705,6 +3705,10 @@ def _validate_texts(model, axes_by_id):
             type(item["clip_to_axes"]) is not bool or "data_anchor" not in item
         ):
             raise ChartModelError("chart_model_invalid", "invalid text clipping")
+        if "rotation_mode" in item and (
+            item["rotation_mode"] != "anchor" or "data_anchor" not in item
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid text rotation mode")
         if "caption_parts" in item:
             parts = item["caption_parts"]
             if (
