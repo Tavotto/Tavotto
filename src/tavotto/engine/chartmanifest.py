@@ -1975,10 +1975,14 @@ def render_scaffold(
             from . import origintext
 
             original = state.originals.get((gid, prop))
-            if isinstance(original, str) and (label := origintext.scripted_caption(original)):
-                if value == label.text or origintext.native_script_edit(value):
-                    state.resolve(gid).set_parse_math(True)
-                    scripted_notes.add(gid)
+            if not isinstance(original, str):
+                continue
+            label = origintext.scripted_caption(original)
+            if (
+                label and (value == label.text or origintext.native_script_edit(value))
+            ) or origintext.writable_formula(value, original):
+                state.resolve(gid).set_parse_math(True)
+                scripted_notes.add(gid)
     complete_legends = {}
     for key in visibility_legends:
         # Use the declared source identities, not the labels or display order.

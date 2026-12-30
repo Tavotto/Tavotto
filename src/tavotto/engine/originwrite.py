@@ -487,6 +487,7 @@ def _rewrite_text(
             replacements[span], _ = origintext.edited(caption, 1, edits)
     stored = bytes(text).decode(errors="replace")
     for (left, right), value in sorted(replacements.items(), reverse=True):
+        value = origintext.math_runs(value.decode(), stored).encode()
         if (left, right) not in as_characters:
             value = origintext.native_scripts(value.decode(), stored).encode()
         if left == 0 and right == len(text) and text:
@@ -1320,6 +1321,12 @@ def _new_sector_labels(raw, edits, fields, columns, new_ring_labels):
     if not frame or frame[1] != header[1]:
         raise OriginFormatError("Unframed native sector label")
     return existing, (frame, header[0], result)
+
+
+def _refuse_formula(value):
+    """Cells and tick strings hold characters only, so ``$…$`` would be printed as typed."""
+    if origintext.is_math(str(value)):
+        raise OriginFormatError("Formulas cannot be stored in this Origin label")
 
 
 def _sector_text(value):
@@ -2878,6 +2885,7 @@ def _record_changes(
         if encoding in ("signed_bar_fill", "bridge_bar_fill", "category_bar_fill", "point_color"):
             continue
         if encoding == "named_tick_label":
+            _refuse_formula(value)
             bare.add(gid)
             dim, slot = offset
             style_updates.setdefault((dim, "near"), {}).setdefault("named_labels", {})[slot] = value
@@ -3332,6 +3340,7 @@ def _record_changes(
         if encoding == "box_category":
             if not isinstance(value, str) or not value or any(c in value for c in "\0\r\n"):
                 raise OriginFormatError("A worksheet category must be a single nonempty line")
+            _refuse_formula(value)
             bare.add(gid)
             text = value.encode()
             if len(text) > 8192 or (start, end) in changes:
@@ -3344,6 +3353,7 @@ def _record_changes(
         if encoding in ("column_long_name", "column_caption"):
             if not isinstance(value, str) or not value or any(c in value for c in "\0\r\n"):
                 raise OriginFormatError("A worksheet label must be a single nonempty line")
+            _refuse_formula(value)
             bare.add(gid)
             prefix, suffix = offset if encoding == "column_caption" else (b"", offset or b"\0")
             payload = prefix + value.encode() + suffix
@@ -3512,6 +3522,7 @@ def _record_changes(
             ):
                 raise OriginFormatError("A native tick-indexed label must be one word")
             if encoding == "indexed_text":
+                _refuse_formula(value)
                 bare.add(gid)
                 offset, header_span = offset
                 indexed_headers[start, end] = header_span

@@ -7,7 +7,7 @@ import math
 import re
 import unicodedata
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from .. import richtext
@@ -285,6 +285,7 @@ def inline_caption(text, plots, script=None):
     if len(text) > 8192 or re.search(r"[$%]\(|%[A-Za-z]|[\x00-\x09\x0b\x0c\x0e-\x1f]", text):
         return None
 
+    native, text = text, unmarked_math(text)
     # A literal parenthesis inside a run must close before the enclosing font.
     # Unknown commands, fonts and live legend references keep the entire label.
     scales, inks = set(), set()
@@ -396,7 +397,7 @@ def inline_caption(text, plots, script=None):
             return None
     except (ValueError, KeyError):
         return None
-    if result.strip() and result != text:
+    if result.strip() and result != native:
         style = {}
         if "b" in emphasis:
             style["weight"] = "bold"
@@ -409,7 +410,7 @@ def inline_caption(text, plots, script=None):
                 pass  # Still show the text with a partial-formatting notice.
         return Label(
             result.replace("\r\n", "\n"),
-            (0, len(text.encode())),
+            (0, len(native.encode())),
             style,
             scales.pop() if len(scales) == 1 else (),
         )
@@ -805,6 +806,86 @@ def unwritable_scripts(text, source=""):
     return rare_scripts(text, source) - _UNSCRIPT.keys()
 
 
+# 编辑器的“上标 / 下标”按钮写的是 mathtext（``x$^{2}$``）。存回时写成 Origin 的
+# 上下标 run，外面套一层 ``\p100``：它不改字号，只让重读认出这是按钮写的，
+# 仍读成 mathtext（能接着取消），文件里原有的 ``\+(…)`` 照旧读成上标字符。
+_DOLLAR = re.compile(r"(?<!\\)\$")
+_MATH = re.compile(r"(?<!\\)\$((?:\\.|[^$\\])*)\$")
+_MATH_SCRIPT = re.compile(r"([_^])(?:\{([^{}\\^_$\s]+)\}|([^{}\\^_$\s]))")
+_OPERAND = r"((?:[^()\\]|\([^()\\]*\)|\\\(4[01]\))+?)"
+_MARKED = re.compile(rf"\\p100\(\\([+-])\((?:\\i\({_OPERAND}\)|{_OPERAND})\)\)")
+_GREEK_COMMANDS = {
+    name if char.islower() else name.capitalize(): char
+    for char in _GREEK.values()
+    if (name := unicodedata.name(char).split()[-1].lower())
+}
+_MARKED_GREEK = re.compile(r"\\p100\((?:\\i\(\\g\(([A-Za-z])\)\)|\\g\(([A-Za-z])\))\)")
+
+
+def is_math(text):
+    """Matplotlib's rule: an even, nonzero number of unescaped dollar signs."""
+    count = len(_DOLLAR.findall(text))
+    return count > 0 and count % 2 == 0
+
+
+def math_runs(text, source=""):
+    """Spell the editor's formulas as Origin runs; refuse what no run can state.
+
+    Dollar signs the replaced text already stored are its own characters.
+    """
+    if not is_math(text):
+        return text
+
+    def run(match):
+        if match[0] in source:
+            return match[0]
+        body = match[1]
+        if script := _MATH_SCRIPT.fullmatch(body):
+            operand = _escaped(script[2] or script[3])
+            if any(char.isalpha() for char in operand.replace("\\(4", "")):
+                operand = f"\\i({operand})"
+            return f"\\p100(\\{'+' if script[1] == '^' else '-'}({operand}))"
+        if body.startswith("\\") and (char := _GREEK_COMMANDS.get(body[1:])):
+            letter = next(key for key, value in _GREEK.items() if value == char)
+            symbol = f"\\g({letter})"
+            return f"\\p100(\\i({symbol}))" if char.islower() else f"\\p100({symbol})"
+        raise OriginFormatError("Unsupported formula in Origin text")
+
+    return _MATH.sub(run, text)
+
+
+def writable_formula(text, source=""):
+    """Whether saving ``text`` over ``source`` turns a formula into Origin runs."""
+    try:
+        return math_runs(text, source) != text
+    except opju.OriginFormatError:
+        return False
+
+
+def printed_formula(text, source=""):
+    """A new ``$^{…}$`` that other dollar signs keep from being read as a formula."""
+    return not is_math(text) and any(
+        found[0] not in source for found in re.finditer(r"\$[_^]\{[^{}$]*\}\$", text)
+    )
+
+
+def unmarked_math(text):
+    """Read the runs ``math_runs`` wrote back as the formulas they came from."""
+    if "\\p100(" not in text:
+        return text
+
+    def script(match):
+        operand = (match[2] or match[3]).replace("\\(40)", "(").replace("\\(41)", ")")
+        return f"${'^' if match[1] == '+' else '_'}{{{operand}}}$"
+
+    def greek(match):
+        char = _GREEK[match[1] or match[2]]
+        name = next(key for key, value in _GREEK_COMMANDS.items() if value == char)
+        return f"$\\{name}$"
+
+    return _MARKED_GREEK.sub(greek, _MARKED.sub(script, text))
+
+
 def native_scripts(text, source=""):
     """Write raised and lowered characters as the Origin runs they were read from.
 
@@ -836,6 +917,7 @@ def scientific_text(text, *, lowered=False):
 
     ``lowered`` also reads the lowered runs ``native_scripts`` writes.
     """
+    text = unmarked_math(text)
 
     def substitute(match):
         if match[1] == "f:g":
@@ -851,6 +933,7 @@ def scientific_text(text, *, lowered=False):
 
 def display_caption(text, diagnostics):
     """Show Origin's missing glyph without putting invalid XML in the chart."""
+    text = unmarked_math(text)
     safe = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "▫", text)
     if safe == text:
         return text
@@ -908,20 +991,26 @@ def parse(text):
     """
     parts = _LINE_BREAK.split(text)
     if len(parts) == 1 or "\\" not in text:
-        return _parse_line(text)
+        return _unmarked(_parse_line(text))
     lines = [_parse_line(line) if line else None for line in parts[::2]]
     shared = {(tuple(sorted(run.style.items())), run.percentages) for run in lines if run}
     if len(shared) != 1:
         raise OriginFormatError("Mixed native text formatting")
     style, percentages = shared.pop()
     parts[::2] = [line.text if line else "" for line in lines]
-    return Label("".join(parts), (0, len(text.encode())), dict(style), percentages)
+    return _unmarked(Label("".join(parts), (0, len(text.encode())), dict(style), percentages))
+
+
+def _unmarked(label):
+    return replace(label, text=unmarked_math(label.text))
 
 
 def _parse_line(text):
     left, right = 0, len(text)
     style, percentages = {}, []
     while left < right and text[left] == "\\":
+        if _MARKED.match(text, left) or _MARKED_GREEK.match(text, left):
+            break
         match = _WRAPPER.match(text, left, right)
         if not match or text[right - 1] != ")":
             raise OriginFormatError("Unsupported inline text formatting")
@@ -936,15 +1025,17 @@ def _parse_line(text):
             percentages.append(int(match[3]))
         else:
             style["color"] = _run_color(int(match[4]))
+    # Runs written from formulas stay inside the wording; readers unmark them.
+    plain = _MARKED_GREEK.sub("", _MARKED.sub("", text))
     if left:
         depth = 0
-        for char in text[left:right]:
+        for char in plain[left : len(plain) - (len(text) - right)]:
             depth += (char == "(") - (char == ")")
             if depth < 0 or char == "\\":
                 raise OriginFormatError("Mixed native text formatting")
         if depth:
             raise OriginFormatError("Unbalanced native text formatting")
-    elif re.search(r"\\[^()\\\s]*\(", text):
+    elif re.search(r"\\[^()\\\s]*\(", plain):
         raise OriginFormatError("Mixed native text formatting")
     return Label(
         text[left:right],
@@ -1058,7 +1149,8 @@ def edited(text, base, changes):
         return text, base
     if style.get("weight", "bold") != "bold" or style.get("style", "italic") != "italic":
         raise OriginFormatError("Unsupported native font weight or style")
-    return formatted(label.text, style, percentages), base
+    # The wording reads formulas as ``$…$``; spell them as runs again.
+    return formatted(math_runs(label.text, source), style, percentages), base
 
 
 # The one value each property can add over every run, and the command it replaces.

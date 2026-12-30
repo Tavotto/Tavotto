@@ -6,7 +6,16 @@ from collections import Counter
 from dataclasses import dataclass, field
 from decimal import Decimal
 
-from . import assetimport, boxstats, chartmodel, opju, origincategories, originpack, originstrings
+from . import (
+    assetimport,
+    boxstats,
+    chartmodel,
+    opju,
+    origincategories,
+    originpack,
+    originstrings,
+    origintext,
+)
 from .opju import OriginFormatError
 
 
@@ -433,6 +442,9 @@ def depth_header_cells(model, edited, layout, binding=None):
         value = edited.get(alias, {}).get(key, "")
         if value == before.get(alias, {}).get(key, ""):
             continue
+        if origintext.is_math(value):
+            # 表头单元格里只放得下字符，公式会原样印出来
+            raise OriginFormatError("Formulas cannot be stored in a worksheet header")
         requested.setdefault(owner, {})[key] = value
         row = {"label": 0, "unit": 1, "comment": 2, "parameter": 0}[key]
         for name in aliases:

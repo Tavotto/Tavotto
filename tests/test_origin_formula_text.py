@@ -1,0 +1,110 @@
+"""“上标 / 下标”按钮写的 ``$^{…}$``：存回写成 Origin 的 run，重读仍是同样的文字。"""
+
+from pathlib import Path
+
+import pytest
+
+from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
+from tavotto.engine import origintext
+from tavotto.engine.opju import OriginFormatError
+from test_chart_native_api import _render, project as _native_project
+from test_origin_save_scripts import _values
+
+project = _native_project
+FIXTURES = Path(__file__).parent / "fixtures" / "origin" / "originlab"
+
+
+def _save(client, data, name, gid, value, page=""):
+    asset, opened = import_origin_page(client, name + page, data)
+    chart = opened["chart"]
+    patches = [*opened["overrides"], dict(gid=gid, prop="text", value=value)]
+    hot = _render(client, chart, patches, file=asset)
+    saved = post_origin_copy(client, asset, opened, chart=chart, patches=patches, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    receipt = saved.get_json()
+    listed = [
+        (e["gid"], e["reason"])
+        for e in receipt.get("not_saved", [])
+        if e["gid"] == gid and e["reason"] != "follows"
+    ]
+    return (None if receipt.get("nothing_written") else read_origin_copy(receipt)), listed
+
+
+def _reread(client, data, gid, page=""):
+    asset, opened = import_origin_page(client, "again.opju" + page, data)
+    cold = _render(client, opened["chart"], opened["overrides"], file=asset)
+    return _values(cold["manifest"])[gid, "text"]
+
+
+@pytest.mark.parametrize("gid", ["axes_0.xlabel", "axes_0.ylabel", "axes_0.legend.texts_0"])
+@pytest.mark.parametrize(
+    "text", ["x$^{2}$ H$_{2}$O", "$^{2}$", "v$_{max}$ (s$^{-1}$)", r"$\alpha$ $\mu$m"]
+)
+def test_formulas_are_saved_as_runs_and_read_back(project, gid, text):
+    client, _ = project
+    source = (FIXTURES / "ColumnLine.opju").read_bytes()
+    copy, listed = _save(client, source, "a.opju", gid, text)
+    assert not listed and rb"\p100(" in copy
+    assert b"$^{" not in copy and b"$_{" not in copy and rb"$\alpha" not in copy
+    assert _reread(client, copy, gid) == text
+
+
+def test_the_button_can_take_a_saved_script_off_again(project):
+    client, _ = project
+    gid = "axes_0.xlabel"
+    source = (FIXTURES / "ColumnLine.opju").read_bytes()
+    first, _ = _save(client, source, "a.opju", gid, "x$^{2}$")
+    second, listed = _save(client, first, "b.opju", gid, "x2")
+    assert not listed and _reread(client, second, gid) == "x2"
+
+
+@pytest.mark.parametrize(
+    "name, gid, text, page",
+    [
+        ("ColumnLine", "axes_0.xlabel", r"$\frac{1}{2}$", ""),
+        ("BarStick", "axes_0.yticklabels_0", "m$^{2}$", "&page=Graph1"),
+        ("BoxNWidth", "axes_1.xticklabels_0", "m$^{2}$", "&page=%5BBook2%5DGBoxGraph1"),
+    ],
+    ids=["fraction", "worksheet-header", "cell"],
+)
+def test_what_no_run_can_state_is_listed_not_printed(project, name, gid, text, page):
+    client, _ = project
+    source = (FIXTURES / f"{name}.opju").read_bytes()
+    copy, listed = _save(client, source, "a.opju", gid, text, page)
+    assert listed == [(gid, "unsupported")]
+    assert copy is None or text.encode() not in copy
+
+
+def test_a_formula_another_dollar_keeps_literal_is_listed(project):
+    client, _ = project
+    gid = "axes_0.xlabel"
+    source = (FIXTURES / "ColumnLine.opju").read_bytes()
+    _, listed = _save(client, source, "a.opju", gid, "US$ x$^{2}$")
+    assert listed == [(gid, "mismatch")]
+
+
+@pytest.mark.parametrize(
+    "text, stored, expected",
+    [
+        ("Cost ($)", "", "Cost ($)"),
+        ("a $x$ b$^{2}$", "a $x$ b", r"a $x$ b\p100(\+(2))"),
+        ("x$^{2}$$_{i}$", "", r"x\p100(\+(2))\p100(\-(\i(i)))"),
+        ("x$^{(2)}$", "", r"x\p100(\+((2)))"),
+        ("x$^{)}$", "", r"x\p100(\+(\(41)))"),
+    ],
+)
+def test_formula_spellings(text, stored, expected):
+    written = origintext.math_runs(text, stored)
+    assert written == expected
+    if not stored:
+        assert origintext.unmarked_math(written) == text
+
+
+@pytest.mark.parametrize("text", ["$x^{y^{2}}$", "$^{2}_{i}$", "$H_2O$", "$^{a b}$", r"$\sum$"])
+def test_unsupported_formulas_are_refused(text):
+    with pytest.raises(OriginFormatError):
+        origintext.math_runs(text)
+
+
+def test_runs_already_in_a_file_still_read_as_characters():
+    assert origintext.scientific_text(r"m\+(2)") == "m²"

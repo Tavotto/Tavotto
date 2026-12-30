@@ -246,6 +246,7 @@ def _approximate_wordings(wording, items, dropped, stored, characters, bare=()) 
         if (
             (item[1] in characters and origintext.has_runs(added))
             or origintext.unwritable_scripts(text, before)
+            or origintext.printed_formula(text, before)
             or (item[1] in bare and origintext.rare_scripts(text, before))
         ):
             found[item[1]] = text
