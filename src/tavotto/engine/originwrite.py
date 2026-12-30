@@ -2020,8 +2020,13 @@ def _record_changes(
             if color and color[2] == "member_color":
                 span, (slot, cycle, start), _ = color
                 fields[gid, "color"] = span, slot + 4 * ((ordinal + start) % cycle), "point_color"
-            for prop in ("color", "edgecolor", "linewidth", "markersize", "marker"):
+            for prop in ("color", "edgecolor", "linewidth", "linestyle", "markersize", "marker"):
                 field = fields.get((role, prop))
+                # 边框色与线型只对扇区按整组转发。
+                if prop in ("edgecolor", "linestyle") and not (
+                    field and field[2].startswith("shared_ring_")
+                ):
+                    continue
                 if field and (field[2].startswith("shared_") or field[2] == "group_color"):
                     fields[gid, prop] = field
     canonical, requested = by_key(baseline), by_key(edits)
@@ -3070,12 +3075,13 @@ def _record_changes(
         if encoding.startswith("shared_"):
             value = shared_values[field]
             encoding = encoding.removeprefix("shared_")
-        if encoding in ("ring_color", "ring_points"):
+        if encoding in ("ring_color", "ring_points", "ring_linestyle"):
             at, spans = offset
             kind = encoding.removeprefix("ring_")
             for span in spans:
                 record = edit_record(span)
-                old = sparse(record, 0, at + 4)[at:] if kind == "color" else None
+                size = {"color": 4, "linestyle": 1}.get(kind)
+                old = sparse(record, 0, at + size)[at:] if size else None
                 _replace_sparse(
                     record, at, _encode(kind, value, old), allow_resize=span in native_frames
                 )

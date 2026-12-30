@@ -32,18 +32,21 @@ def _save(client, file, panel, gids, values):
 
 
 # 旭日图每一层各有一条绘图记录，边框要逐层都写上，读回时各层一致才打得开。
-@pytest.mark.parametrize("name", ["PieCat", "csunburst"])
-def test_a_border_set_on_every_sector_is_written(project, name):
+@pytest.mark.parametrize(
+    ("name", "style"), [("PieCat", "--"), ("PieCat", ":"), ("PieCat", "-."), ("csunburst", "--")]
+)
+def test_a_border_set_on_every_sector_is_written(project, name, style):
     client, _ = project
     file, panel = import_origin_page(client, "a.opju", (FIXTURES / f"{name}.opju").read_bytes())
     gids = list(_sectors(client, file, panel))
-    wanted = {"edgecolor": "#00aa00", "linewidth": 3.0}
+    wanted = {"edgecolor": "#00aa00", "linewidth": 3.0, "linestyle": style}
     reply = _save(client, file, panel, gids, wanted)
     assert not reply.get("not_saved"), reply["not_saved"][:4]
     again, reopened = import_origin_page(client, "b.opju", read_origin_copy(reply))
     after = _sectors(client, again, reopened)
     assert len(after) == len(gids)
-    assert {(s["edgecolor"].lower(), s["linewidth"]) for s in after.values()} == {("#00aa00", 3.0)}
+    pens = {(s["edgecolor"].lower(), s["linewidth"], s["linestyle"]) for s in after.values()}
+    assert pens == {("#00aa00", 3.0, style)}
 
 
 # 只改一个扇区的边框工程里记不下，必须列为没写进去，不能把整圈都改掉。

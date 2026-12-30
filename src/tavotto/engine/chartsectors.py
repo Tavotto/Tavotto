@@ -262,6 +262,7 @@ def add(ax, series, columns, render_scale, mappable=None):
             facecolor=ink,
             edgecolor=style.get("edgecolor", "none"),
             linewidth=style.get("linewidth", 0) / render_scale,
+            linestyle=style.get("linestyle", "-"),
             visible=a != b,
         )
         wedge._tavotto_sector_rows = rows

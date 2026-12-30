@@ -5153,6 +5153,7 @@ def _validate_pie(sr, axis, columns, style, sole_series):
             or _is_rgb(_str(style["edgecolor"], "sector outline"))
         )
         or _finite(style.get("linewidth", 0), "sector linewidth") < 0
+        or style.get("linestyle", "-") not in chartfields.GRID_LINESTYLE_VALUES
         or axis.get("kind", "numeric") != "numeric"
         or any(axis[k] != "linear" for k in ("xscale", "yscale"))
         or not sole_series
