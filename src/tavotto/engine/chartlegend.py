@@ -9,6 +9,8 @@ from matplotlib.offsetbox import PackerBase
 from matplotlib.patches import Rectangle
 from matplotlib.transforms import Bbox
 
+from .mixedtext import _flat_lines
+
 
 def _label(box, spec, renderer):
     """Padded width, padded height, and the baseline offset in an assigned cell."""
@@ -22,12 +24,17 @@ def _label(box, spec, renderer):
     box.set_multilinebaseline(False)
     width = box.get_bbox(renderer).width
     _, lines, _ = text._get_layout(renderer)
-    height = cap + lines[0][2][1] - lines[-1][2][1]
+    # 3.10 reports x and y separately. 3.11 returns them as a pair.
+    def baseline(line):
+        return line[3] if _flat_lines() else line[2][1]
+
+    last = baseline(lines[-1])
+    height = cap + baseline(lines[0]) - last
 
     def offset(x, y, w, h):
         return (
             x + left + horizontal * (w - left - right - width),
-            y + bottom + vertical * (h - bottom - top - height) - lines[-1][2][1],
+            y + bottom + vertical * (h - bottom - top - height) - last,
         )
 
     return width + left + right, height + descent + top + bottom, offset
