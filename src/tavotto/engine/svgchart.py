@@ -1896,6 +1896,7 @@ def _scaffold_fragment(
                     render_scale,
                     u2pt if native else (1, 0, 0, 1, -vb_x, -vb_y),
                 )
+                mappable.set_visible(style.get("visible", True))
                 if "ternary" in sr:
                     mappable.set_clip_on(False)
             else:

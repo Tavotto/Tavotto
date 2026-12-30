@@ -155,6 +155,8 @@ class ReadOptions(_Standalone):
     """Settings that follow the source into each layer of a composite page."""
 
     native_plot_opacity: bool = True
+    # Older reads drew a matrix bubble page opaque whatever its DataPlot said.
+    native_bubble_opacity: bool = True
     native_numeric_scales: bool = True
     native_axis_breaks: bool = True
     native_cartesian_scale: bool = True
@@ -783,6 +785,10 @@ def archive_options(embedded, displayed):
         ),
         native_plot_opacity=any(
             s["kind"] in ("line", "scatter") and "alpha_steps" in s.get("style", {}) for s in series
+        ),
+        native_bubble_opacity=any(
+            "size_column" in s.get("point_scale", {}) and "alpha" in s.get("style", {})
+            for s in series
         ),
         native_band_opacity=any(
             s["kind"] == "band" and "alpha_steps" in s.get("style", {}) for s in series

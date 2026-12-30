@@ -6003,7 +6003,11 @@ def _validate_mapped_scale(sr, axis, columns, style, sources, contour):
         raise ChartModelError("chart_model_invalid", "invalid derived point scale")
     series_keys = chartfields.DENSITY_SERIES_KEYS if density else chartfields.MAPPED_SERIES_KEYS
     style_keys = (
-        chartfields.ALPHA_STYLE_KEYS if points or contour else chartfields.LINE_ALPHA_STYLE_KEYS
+        chartfields.POINT_STYLE_KEYS
+        if points
+        else chartfields.ALPHA_STYLE_KEYS
+        if contour
+        else chartfields.LINE_ALPHA_STYLE_KEYS
     )
     if (
         sr["kind"] != ("contour" if contour else "scatter" if points else "line")

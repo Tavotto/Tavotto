@@ -59,6 +59,7 @@ export const CHORD_KEYS = ["weight", "color_column", "scale", "colors", "radius"
 export const SQUARE_CELLS_KEYS = ["width_x", "unit_pt", "edgecolor", "edgewidth", "fill", "scale", "label"] as const
 export const SQUARE_CELL_SERIES_KEYS = ["kind", "id", "axes", "node", "x", "y", "style", "cbar_node", "square_cells"] as const
 export const ALPHA_STYLE_KEYS = ["alpha"] as const
+export const POINT_STYLE_KEYS = ["alpha", "alpha_steps", "visible"] as const
 export const SQUARE_LABEL_KEYS = ["column", "anchor", "offset_pt", "fontsize", "fontfamily", "fontweight", "color"] as const
 export const SQUARE_PALETTE_KEYS = ["levels", "colors", "under", "over", "palette", "column", "missing_color", "colorbar_extend", "colorbar_rect", "colorbar_title", "colorbar_ticks", "colorbar_decimal_places", "colorbar_style"] as const
 export const SECTOR_LABEL_STYLE_KEYS = ["text", "fontsize", "color", "visible", "bold", "italic", "fontfamily"] as const

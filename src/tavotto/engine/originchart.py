@@ -5758,6 +5758,7 @@ def _read_layer(
             if sid in hidden_plots:
                 style["visible"] = False
 
+    individual_plots = list(individual_plots)
     for i, (r, xcol, ycol, first, last) in individual_plots:
         if r[76] == 206:
             y = use(ycol, first, last, skip_missing=True)
@@ -6470,6 +6471,15 @@ def _read_layer(
                     (scale["size_column"], symbol_width),
                     "bubble_area",
                 )
+            # Origin fades the colour scale with the symbols; the preview of an
+            # edit does not, so only a page without one writes the opacity.
+            transparency = r[SYMBOL_TRANSPARENCY]
+            if reader.native_bubble_opacity and (colorbar is None or transparency):
+                series[-1]["style"].update(
+                    alpha=(OPACITY_STEPS - transparency) / OPACITY_STEPS, alpha_steps=OPACITY_STEPS
+                )
+                if colorbar is None:
+                    remember(owner, "alpha", record, SYMBOL_TRANSPARENCY, "opacity")
             if scale.get("size_key", {}).get("visible"):
                 # The v6 size guide reveals its sample range and page anchor. Its
                 # typography and row spacing use the observed default layout.
@@ -7069,7 +7079,26 @@ def _read_layer(
         # Only to authenticate a previous import: its final parent displaced
         # the page's caption defaults after the axis titles were resolved.
         header = next(reversed(xy_parents.values()))[-1][2]
-    if hidden_plots - visibility_plots:
+    # A line or scatter that is a plot of its own shows and hides by that
+    # plot's display bit. Bars and filled areas restack, so their paths decide.
+    # A bubble plot shows and hides by its own display bit. It stays out of
+    # visibility_plots: its colour scale and size key remain, as in Origin.
+    # Origin takes a category key away with its plot; the preview keeps it, so
+    # such a plot is not switched here.
+    drawn = {
+        item["id"]: item
+        for item in series
+        if "point_scale" in item and "category_color" not in item["point_scale"]
+    }
+    own_display = set()
+    for i, (r, *_) in individual_plots:
+        sid = f"plot{i}"
+        if sid in drawn and sid not in visibility_plots and has_display_flag(r):
+            own_display.add(sid)
+            remember("series:" + sid, "visible", curve_locations[i - 1], 38, "plot_visible")
+            if sid in hidden_plots:
+                drawn[sid]["style"]["visible"] = False
+    if hidden_plots - visibility_plots - own_display:
         raise OriginFormatError("Unsupported hidden plot")
     from .originbarcolors import long_point_spans
 
