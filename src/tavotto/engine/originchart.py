@@ -784,6 +784,7 @@ def _caption(
     first_plot_title=False,
     projected_title=False,
     concealed=(),
+    named=None,
 ):
     """Resolve native references against their own plot, independently of the legend swatch."""
     if "%(" not in text:
@@ -815,6 +816,8 @@ def _caption(
             fixed = worksheet_link is None or match.span() != (0, len(text))
             if index == "?" and fixed and plot in concealed:
                 diagnostics.append("caption_defaults")
+            if index == "?" and fixed and named is not None and len(plots) > 1:
+                named.add(plot)
             dimension = 1 if axis == "X" else 2
             key = None
             if matrix_y is not None and index == "?" and option is None:
@@ -1801,6 +1804,7 @@ def _read_layer(
     (name, header, anchors, stop), ids, records, page_properties = selected
     start = anchors[0]
     concealed = set()
+    captioned: set[int] = set()  # plots a title that cannot follow them names
     layer_end = opju.record_end(raw, start)
     layer = opju.sparse(memoryview(raw)[start:layer_end], 0, 385, minimum=190)
     # A 2D scatter DataPlot is also used on a ternary layer, where its two
@@ -1929,6 +1933,8 @@ def _read_layer(
         diagnostics = ["axis_format"]
         if set(read_texts({}, {})) - _AXIS_TITLES:
             diagnostics.append("unresolved_caption")
+        if reader.native_hidden_heads and plot[0][38] in HIDDEN_PLOT_BYTES:
+            series["style"] = {"visible": False}
         return single_series(_linear_frame(frame_rect), series, dataset, diagnostics)
     network = plot_type == 113
     if network and (coordinate_system or exchange_axes or next(plots, None) is not None):
@@ -2092,6 +2098,11 @@ def _read_layer(
         omissions = ["unresolved_caption"] if incomplete or notes.unresolved(resolved) else []
         if fields is not None:
             fields["axes_0", "position"] = viewport_field
+        # The one DataPlot switched off leaves Origin's page without the pie.
+        if reader.native_hidden_heads and not hierarchy and plot[0][38] in HIDDEN_PLOT_BYTES:
+            series["style"]["visible"] = False
+            if legend:
+                patches.append(make_patch("axes_0.legend", "visible", False))
         return single_series(
             _linear_frame(frame_rect),
             series,
@@ -2805,6 +2816,7 @@ def _read_layer(
                 column_ids=ids,
                 automatic_x_column=interval_tick_key if gid == "axes_0.ylabel" else None,
                 concealed=concealed if caption_curves is curves else (),
+                named=captioned if caption_curves is curves else None,
             )
             axis_link = (
                 {}
@@ -3218,6 +3230,15 @@ def _read_layer(
             if r[38] in concealable:
                 concealed.add(index + 1)
                 curves[index] = (bytes(r[:38]) + bytes([r[38] | 0x40]) + bytes(r[39:]), *rest)
+        # A floating pair is drawn from its second plot: without it Origin draws
+        # nothing, and without the first only an automatic title can change.
+        floating = len(curves) == 2 and all(r[76] == 207 for r, *_ in curves)
+        whole_hidden = False
+        if floating and reader.native_hidden_heads:
+            whole_hidden = 2 in concealed
+            if concealed == {1} and spatial:
+                diagnostics.append("caption_defaults")
+            concealed.clear()
         if radar and (
             spoke_key not in columns
             or len(columns[spoke_key]) != struct.unpack_from("<d", layer, 23)[0] - 1
@@ -5549,6 +5570,7 @@ def _read_layer(
                         worksheet_link=projected_link if linked else None,
                         projected_title=linked,
                         first_plot_title=linked,
+                        named=captioned,
                         automatic_y_plot=owners.index("right" if edge == "YR" else "axis") + 1
                         if spatial_ordinate and dim == "y"
                         else None,
@@ -7119,8 +7141,23 @@ def _read_layer(
         .get("visible", True)
         for item in series
     }
+    # Origin redraws these when one plot goes: the shared range bar loses that
+    # row, and columns drawn as symbols close up. The preview does neither.
+    unfollowed = any(
+        item["id"] == "ranges"
+        or item["id"].startswith("top")
+        and not authored.get("plot" + item["id"][3:], True)
+        for item in series
+    )
+    if unfollowed and concealed:
+        diagnostics.append("symbol_appearance")
     for i, (r, *_) in enumerate(curves, 1):
         items = drawn.get(i, ())
+        # Each column's top line has its own switch in the file.
+        for item in items if concealed else ():
+            if item["id"] == f"tips{i}" and "visible" in item.get("style_sources", {}):
+                del item["style_sources"]["visible"]
+                item["style"]["visible"] = i not in concealed
         primary = next((item for item in items if item["id"] == f"plot{i}"), None)
         if i in concealed:
             # Sectors and ribbons share one series with their neighbours.
@@ -7130,7 +7167,11 @@ def _read_layer(
                 j not in drawn and curve[0][76] == r[76] for j, curve in enumerate(curves, 1)
             ) and not any("event_span" in item for item in items)
             if not items or composite or any(item["kind"] in ("pie", "chord") for item in items):
-                raise OriginFormatError("Unsupported hidden plot")
+                # No way to draw it without this plot: keep the page and say so.
+                if "symbol_appearance" not in diagnostics:
+                    diagnostics.append("symbol_appearance")
+                concealed.discard(i)
+                items = ()
             for item in items:
                 if "visible" not in item.get("style_sources", {}):
                     item["style"]["visible"] = False
@@ -7145,6 +7186,10 @@ def _read_layer(
         if linked:
             del primary["style_sources"]["visible"]
             primary["style"]["visible"] = i not in concealed and authored[primary["id"]]
+        # Arrows are their first plot alone: nothing takes over its title.
+        arrows = i == 1 and any("event_span" in item for item in items)
+        if arrows and i in concealed:
+            diagnostics.append("caption_defaults")
         if (
             primary
             and r[38] | 0x40 in SHOWN_PLOT_BYTES
@@ -7156,9 +7201,14 @@ def _read_layer(
             # of one grouped plot keep their keys until the file hides a plot.
             if concealed or not primary.keys() & {"point_scale", "row_groups"}:
                 visibility_plots.add(primary["id"])
-            remember(
-                "series:" + primary["id"], "visible", curve_locations[i - 1], 38, "plot_visible"
-            )
+            # Origin would move the title to the next plot and the preview
+            # keeps it, so hiding this one is listed as not written.
+            if concealed or not (unfollowed or len(curves) > 1 and (arrows or i in captioned)):
+                remember(
+                    "series:" + primary["id"], "visible", curve_locations[i - 1], 38, "plot_visible"
+                )
+    for item in series if whole_hidden else ():
+        item.setdefault("style", {})["visible"] = False
     # Columns standing side by side close the place of a hidden one.
     if any(s["kind"] == "bar" and s["id"] in {f"plot{i}" for i in concealed} for s in series):
         if not scale_owners and not layer[104] & 32:
@@ -8635,7 +8685,7 @@ def _read_layer(
         annotations.append(item)
         patch(gid, "ha", "center")
         patch(gid, "fontfamily", label_family or origintext.INHERITED_FAMILY)
-        if not curves[0][0][372] & 16:
+        if whole_hidden or not curves[0][0][372] & 16:
             patch(gid, "visible", False)
     for i, (item, target, span, visible) in enumerate(end_labels):
         node(item["node"])
@@ -8976,6 +9026,18 @@ def _read_layer(
             # 只置 0x01 的图层仍整枚画出。
             if layer[138] & 0x20 and not radial_bubbles and reader.native_clip_data:
                 axis["clip_data"] = True
+    # Origin drops a hidden plot's own labels. Hiding it in the preview leaves
+    # them, so hiding such a series is listed as not written.
+    if fields is not None and not concealed:
+        labelled = {
+            item.get("bar_value", {}).get("series", item.get("series_end")) for item in annotations
+        } | {
+            item["series_end"]
+            for axis in axes
+            for item in axis.get("band_end_labels", {}).get("items", ())
+        }
+        for sid in labelled - {None}:
+            fields.pop(("series:" + sid, "visible"), None)
     return originlayers.bound_page(
         root,
         engine,

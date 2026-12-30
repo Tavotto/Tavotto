@@ -1377,7 +1377,9 @@ def _validate_markers(markers, *, line=False):
 def _validate_chord(sr, columns, axis, *, projected, sole_series):
     from . import chartchords
 
-    _keys(sr, chartfields.CHORD_SERIES_KEYS, "chord series")
+    _keys(sr, (*chartfields.CHORD_SERIES_KEYS, "style"), "chord series")
+    # A chord has no series style of its own: only the switch of its plot.
+    _keys(sr.get("style", {}), ("visible",), "chord style")
     spec = sr.get("chord")
     _keys(spec, chartfields.CHORD_KEYS, "chord")
     if (
@@ -5121,7 +5123,7 @@ def _validate_pie(sr, axis, columns, style, sole_series):
     spec = sr.get("pie")
     _keys(spec, chartfields.PIE_SECTORS_KEYS, "pie sectors")
     _keys(sr, chartfields.PIE_SERIES_KEYS, "pie series")
-    _keys(style, chartfields.SECTOR_PEN_KEYS, "sector pen")
+    _keys(style, (*chartfields.SECTOR_PEN_KEYS, "visible"), "sector pen")
     scale = spec.get("scale")
     if "scale" in spec:
         _keys(scale, chartfields.COLOR_SCALE_KEYS, "sector scale")

@@ -2988,7 +2988,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if (sr.kind === 'chord' || 'chord' in sr) {
       const spec = sr.chord as ChartChord | undefined
-      if (sr.kind !== 'chord' || !spec || typeof spec !== 'object' || !keysAllowed(sr, contract.CHORD_SERIES_KEYS)
+      if (sr.kind !== 'chord' || !spec || typeof spec !== 'object' || !keysAllowed(sr, [...contract.CHORD_SERIES_KEYS, 'style']) ||
+        !keysAllowed(sr.style ?? {}, ['visible'])
         || !keysAllowed(spec, contract.CHORD_KEYS)
         || (axis.kind ?? 'numeric') !== 'numeric' || projection || axis.xscale !== 'linear' || axis.yscale !== 'linear'
         || !soleSeries
@@ -3038,7 +3039,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         ('cbar_node' in sr && !scale?.colorbar_rect) ||
         ('subcategories' in spec && (!Array.isArray(levels) || !levels.length || levels.length > 15 ||
           levels.some(key => !hasColumn(key)) || new Set([sr.x, sr.y, ...levels]).size !== levels.length + 2 || 'labels' in spec)) ||
-        !keysAllowed(sr, contract.PIE_SERIES_KEYS) || !keysAllowed(pen, contract.SECTOR_PEN_KEYS) ||
+        !keysAllowed(sr, contract.PIE_SERIES_KEYS) || !keysAllowed(shownStyle(pen), contract.SECTOR_PEN_KEYS) ||
         ('edgecolor' in pen && pen.edgecolor !== 'none' && !isRgb(pen.edgecolor)) ||
         ('linewidth' in pen && (!isFiniteNumber(pen.linewidth) || pen.linewidth < 0)) ||
         (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear' || axis.yscale !== 'linear' ||

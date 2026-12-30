@@ -2990,6 +2990,22 @@ def _scaffold_fragment(
                     )
                 chartbars.position_value_label(label, note, bar, ())
                 bar_value_labels.append((note, bar))
+        # Again for what was added since: mean marks and the names tied to a series.
+        hidden = {
+            sr["id"] for sr in model["series"] if series_styles[sr["id"]].get("visible") is False
+        }
+        if hidden:
+            for sid in hidden:
+                for artist in _iter_artists(ownership["series:" + sid]):
+                    artist.set_visible(False)
+            for note in model.get("texts", []):
+                tied = note.get("bar_value", {}).get("series", note.get("series_end"))
+                if tied in hidden:
+                    ownership["text:" + note["id"]].set_visible(False)
+            for labels in band_label_groups:
+                for label in labels:
+                    if label.band_series in hidden:
+                        label.set_visible(False)
         # 边缘直方图那层盖在主图上面，Origin 里主图的对角线仍压在柱子上。
         # 多个旋转图层时挪到最后画的那一层。
         rotated = [key for key, cfg in configs.items() if "rotation" in cfg]
