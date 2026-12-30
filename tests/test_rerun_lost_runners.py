@@ -194,8 +194,10 @@ def _http(code):
 
 
 class CiApi:
-    def __init__(self, jobs, *, pulls=None, newer=(), errors=None):
+    def __init__(self, jobs, *, pulls=None, newer=(), errors=None, live=None):
         self.jobs = list(jobs)
+        #: 动手前再查到的这一轮（事件快照之后可能变了）
+        self.live = _ci_run(**(live or {}))
         self.pulls = [{"state": "open", "head": {"sha": SHA}}] if pulls is None else pulls
         self.newer = list(newer)
         #: 路径片段 → 要抛的异常
@@ -214,6 +216,8 @@ class CiApi:
             return self.pulls
         if path.startswith("/actions/workflows/ci.yml/runs?head_sha="):
             return {"workflow_runs": [_ci_run(), *self.newer]}
+        if path == "/actions/runs/50":
+            return self.live
         if path.startswith("/actions/runs/50/jobs?"):
             page = int(path.rsplit("page=", 1)[1])
             listed = self.jobs[(page - 1) * 100 : page * 100]
@@ -330,6 +334,37 @@ def test_runs_outside_the_scope_cost_no_api_calls(changes, tmp_path, monkeypatch
     api = CiApi([_sample("hung_frontend_build")])
     assert _ci(api, tmp_path, monkeypatch, _ci_run(**changes)) == []
     assert api.calls == []
+
+
+@pytest.mark.parametrize(
+    "live",
+    [
+        {"run_attempt": 2},
+        {"run_attempt": 2, "status": "in_progress", "conclusion": None},
+        {"status": "queued", "conclusion": None},
+    ],
+)
+def test_a_run_someone_reran_after_the_event_is_left_alone(live, tmp_path, monkeypatch, capsys):
+    """事件快照仍写着第一次，但动手前已经有人重跑过：再调一次就是第三次。"""
+    api = CiApi([_sample("hung_frontend_build"), _gate()], live=live)
+    assert _ci(api, tmp_path, monkeypatch) == []
+    assert "已经有人重跑过" in capsys.readouterr().out
+
+
+def test_the_live_attempt_is_the_last_thing_read_before_the_rerun(tmp_path, monkeypatch):
+    api = CiApi([_sample("font_download"), _gate()])
+    assert _ci(api, tmp_path, monkeypatch) == RERUN
+    assert api.calls[-2:] == ["/actions/runs/50", *RERUN]
+    broken = CiApi([_sample("font_download"), _gate()])
+    real = broken.call
+
+    def call(path, *, method="GET"):
+        if path == "/actions/runs/50":
+            raise _http(500)
+        return real(path, method=method)
+
+    broken.call = call
+    assert _ci(broken, tmp_path, monkeypatch) == []
 
 
 @pytest.mark.parametrize("key", ["font_download", "shutdown"])

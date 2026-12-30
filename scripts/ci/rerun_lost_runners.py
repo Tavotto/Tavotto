@@ -327,7 +327,13 @@ def ci_verdict(api, run: dict) -> list[str]:
         raise Refuse(f"红任务 {len(bad)} 个，超过 {MAX_RED_JOBS} 个")
     for job in bad:
         refuse_from_steps(job)
-    return [f"{machine_fault(api, job)}：{job['name']}" for job in bad]
+    faults = [f"{machine_fault(api, job)}：{job['name']}" for job in bad]
+    # 事件里的 run 是触发那一刻的快照：排队、读日志期间可能已有人手动重跑，`filter=latest` 读到的就是第二次的任务。
+    # 放在最后查，离动手最近。
+    live = api.call(f"/actions/runs/{run['id']}")
+    if live["run_attempt"] != 1 or live["status"] != "completed":
+        raise Refuse("已经有人重跑过")
+    return faults
 
 
 def _say(line: str) -> None:
