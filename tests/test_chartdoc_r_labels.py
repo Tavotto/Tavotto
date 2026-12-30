@@ -167,3 +167,26 @@ def test_unsupported_label_edit_is_reported_separately_from_the_bar(tmp_path):
     assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "refused"
     assert not chartdoc.write_copy(edited, copy)["ok"]
     assert source.read_bytes() == raw and not copy.exists()
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_moving_a_label_across_the_centre_preserves_inward_alignment(tmp_path, flip):
+    source = _plot(
+        tmp_path,
+        'geom_text(aes(label=visit), hjust="inward", vjust="inward")'
+        + (" + coord_flip()" if flip else ""),
+    )
+    target = [5.5, 3.25] if flip else [3.25, 5.5]
+    _, (record,) = _round_trip(
+        source,
+        [dict(object="fig.texts_0", prop="pos_data", value=target)],
+        """
+data <- ggplot_build(printed[[1]])$data
+stopifnot(all(data[[1]]$x == 1:4), all(data[[1]]$y == c(3,5,2,4)),
+          all(data[[2]]$x == c(3.25,2,3,4)), all(data[[2]]$y == c(5.5,5,2,4)),
+          data[[2]]$hjust[1] == 0, data[[2]]$vjust[1] == 0)
+""",
+    )
+    assert record["writable"] and record["locators"][0]["row"] == 1
+    assert record["before"] == ([3, 1] if flip else [1, 3])
+    assert record["after"] == target

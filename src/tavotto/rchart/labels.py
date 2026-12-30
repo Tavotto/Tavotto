@@ -96,11 +96,17 @@ def plan(layers, record, at, before):
     layer = layers[index - 1] if index <= len(layers) else None
     record.update(layer=index, geometry="labels")
     prop, value = record["prop"], record["after"]
+    position = (
+        prop == "pos_data"
+        and isinstance(value, list)
+        and len(value) == 2
+        and all(type(v) in (int, float) and math.isfinite(v) for v in value)
+    )
     if not (
         layer
         and layer.kind == "labels"
         and row in layer.data
-        and text.writable(prop, value)
+        and (position or text.writable(prop, value))
         and (prop != "text" or (value.strip() and not re.search(r"[\r\n]", value)))
     ):
         record["reason"] = "r_label_write_unsupported"
@@ -116,11 +122,14 @@ def helper():
 
 def calls(name, record, at):
     target = record["locators"][0]
-    field = {"color": "colour", "text": "label", "fontsize": "size"}[record["prop"]]
-    value = record["after"]
-    if field == "label":
-        value = text.shown(value)
+    prop, value = record["prop"], record["after"]
+    if prop == "pos_data":
+        field = "position"
+        literal = f"c({_literal(value[0])}, {_literal(value[1])})"
+    else:
+        field = {"color": "colour", "text": "label", "fontsize": "size"}[prop]
+        literal = _literal(text.shown(value) if field == "label" else value)
     return [
         f"{name} <- tavotto_label({name}, {record['layer']}L, {target['row']}L, "
-        f'"{field}", {_literal(value)}, {target["unit"]}, {target["anchor"]})'
+        f'"{field}", {literal}, {target["unit"]}, {target["anchor"]})'
     ]
