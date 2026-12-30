@@ -367,3 +367,26 @@ def test_long_jitter_copy_preserves_source_encoding_and_breaks_only_new_vectors(
     assert result.startswith(bom)
     assert raw in result and source.read_bytes() == bom + raw
     assert "\n" not in result.decode(codec).replace("\r\n", "")
+
+
+def test_repainting_empty_or_translucent_distribution_fills_keeps_their_opacity(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(k = "A", value = c(-1,0,2,3,4,5,6,11))
+p <- ggplot(d,aes(k,value)) +
+    geom_violin(fill=NA,alpha=.4,colour="steelblue") +
+    geom_boxplot(width=.24,fill="#33445566",colour="navy")
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_brush(0, "facecolor", "#BD6E29"), _brush(1, "facecolor", "#934586")],
+        """d <- ggplot_build(printed[[1]])$data
+stopifnot(all(d[[1]]$fill=="#BD6E29"), all(d[[1]]$alpha==.4))
+stopifnot(d[[2]]$fill=="#93458666", is.na(d[[2]]$alpha))
+""",
+    )
+    violin, box = opened["chart"]["model"]["series"]
+    assert violin["style"]["facecolor"] == "none"
+    assert violin["style"]["fill_opacity"] == box["style"]["fill_opacity"] == 0.4

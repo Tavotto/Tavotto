@@ -17,10 +17,12 @@ distribution_fields <- function(layer) {
     need(nrow(unique(d[c("fill", "alpha", "colour", "linewidth", "linetype")])) == 1L &&
          as.character(d$linetype[1L]) %in% c("1", "solid"), "r_line_style")
     edge <- trace_ink(d$colour[1L], NA_real_)
-    fill <- trace_ink(d$fill[1L], d$alpha[1L])
+    # An empty brush has no visible ink, but its alpha still governs a new fill.
+    empty <- is.na(d$fill[1L])
+    fill <- trace_ink(if (empty) "white" else d$fill[1L], d$alpha[1L])
     need(edge$alpha == 1, "r_line_style")
-    style <- list(colour = edge$rgb, fill = if (is.na(d$fill[1L])) "none" else fill$rgb,
-                  opacity = if (is.na(d$fill[1L])) 1 else fill$alpha, linewidth = stroke(d$linewidth[1L]))
+    style <- list(colour = edge$rgb, fill = if (empty) "none" else fill$rgb,
+                  opacity = fill$alpha, linewidth = stroke(d$linewidth[1L]))
     if (!layer$boxes) {
       left <- d$x - d$violinwidth * (d$x - d$xmin)
       right <- d$x + d$violinwidth * (d$xmax - d$x)
