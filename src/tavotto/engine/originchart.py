@@ -1661,6 +1661,9 @@ def _selected_page(
     # 页面文字里新写的公式按公式画；没有这一项的是早先导入的面板。
     if reader.native_page_formulas and result[1]["model"].get("texts"):
         result[1]["model"]["page_formulas"] = True
+    # 标题与图例的上下标按公式画；没有这一项的是早先导入的面板。
+    if reader.native_title_formulas:
+        result[1]["model"]["title_formulas"] = True
     return result
 
 
@@ -2662,8 +2665,17 @@ def _read_layer(
         # Preserve the original UTF-8 span and use an ordinary editable text override.
         note = gid.startswith("fig.texts_")
         preview = note and origintext.scripted_caption(native)
+        # A note the reader above refuses (``Na\+(+)``) is a formula too, unless its
+        # runs are styled apart.
+        if reader.native_title_formulas and not preview:
+            if not (note and origintext.has_styles(native)):
+                preview = origintext.formula_caption(native, len(curves))
         preview = preview or origintext.inline_caption(native, len(curves))
         source = native
+        if not note and reader.native_title_formulas and preview:
+            # A script no formula took shows as a character or a bare mark.
+            if origintext.unstated_scripts(native, preview.text):
+                diagnostics.append("text_appearance")
         if not preview:
             diagnostics.append("text_appearance")
             if not (note and reader.native_note_lines and origintext.has_commands(native)):

@@ -381,7 +381,10 @@ def inline_caption(text, plots, script=None):
                     )
                     if op == "=":
                         lower, upper = inner.split(",")
-                        inner = _script("-", lower, stacked=True) + _script("+", upper)
+                        if script:
+                            inner = script(op, (lower, upper), glyphs[start:])
+                        else:
+                            inner = _script("-", lower, stacked=True) + _script("+", upper)
                     elif op not in "gu":  # An underline is not drawn.
                         inner = script(op, inner, glyphs[start:]) if script else _script(op, inner)
                     out.append(inner)
@@ -710,6 +713,68 @@ def scripted_caption(text, spans=None):
     return None
 
 
+# Titles and legend labels draw every raised or lowered run as a formula, so the
+# export holds the same glyphs the preview does (no face holds ⁻ ⁺ or most letters).
+_OPERAND_CHARS = re.compile(r"([A-Za-zΑ-ω0-9+\-−.,*'()/]+(?: [A-Za-zΑ-ω0-9+\-−.,*'()/]+)*)( *)")
+_WORD_FACE = re.compile(r"\\([bi])\(([A-Za-z0-9]+)\)")
+
+
+def _operand(value):
+    match = _OPERAND_CHARS.fullmatch(value)
+    if not match:
+        raise ValueError
+    body, space = match.groups()
+    body = body.replace(" ", "\\ ")
+    if any(char.isalpha() for char in body) and body.isascii():
+        body = "\\mathrm{" + body + "}"
+    return body, space
+
+
+def formula_caption(text, plots=0):
+    """A title or legend label whose scripts are formulas, or None to read it as before.
+
+    Literal dollars stay with the earlier reading, which draws them as written, and
+    so does a line holding characters the formula faces lack.
+    """
+    if "$" in text or not re.search(r"\\[+\-=]\(", text):
+        return None
+
+    def run(op, value, glyphs):
+        if op == "=":
+            lower, upper = value
+            (low, _), (high, space) = _operand(lower), _operand(upper)
+            return "$_{" + low + "}^{" + high + "}$" + space
+        body, space = _operand(value)
+        return "$" + ("_" if op == "-" else "^") + "{" + body + "}$" + space
+
+    label = inline_caption(text, plots, run)
+    # An italic or bold word beside upright ones is its own formula; a face the
+    # whole label shares is already the label's style.
+    words = {}
+    for match in reversed(list(_WORD_FACE.finditer(text))):
+        key = {"b": "weight", "i": "style"}[match[1]]
+        if label and key not in label.style:
+            mark = chr(0xE000 + len(words))
+            words[mark] = f"$\\math{ {'b': 'bf', 'i': 'it'}[match[1]] }{{{match[2]}}}$"
+            text = text[: match.start()] + mark + text[match.end() :]
+    if words:
+        label = inline_caption(text, plots, run)
+        if label:
+            label = replace(label, text=label.text.translate(str.maketrans(words)))
+    if label and len(label.text) <= 8192 and all(ord(c) < 0x2E80 for c in label.text):
+        return label
+    return None
+
+
+def unstated_scripts(native, shown):
+    """Whether ``shown`` writes a native script as a mark or a character faces lack."""
+    if not re.search(r"\\[+\-=]\(", native):
+        return False
+    return any((mark in shown and mark not in native) for mark in "_^") or any(
+        char in _UNSCRIPT and char not in _HELD_SCRIPTS for char in shown
+    )
+
+
 def script_operand_edits(source, text):
     """Return UTF-8 spans only if replacing the operands explains the entire change."""
     spans = []
@@ -845,6 +910,8 @@ _STYLED = re.compile(rf"\\(mathit|mathbfit|mathbf|mathrm)\{{({_LITERAL})\}}")
 _MATH_SCRIPT = re.compile(
     rf"([_^])(?:\{{((?:\\[a-z]+\{{{_LITERAL}\}})|[^{{}}\\^_$\s]+)\}}|([^{{}}\\^_$\s]))"
 )
+_SCRIPT_BODY = rf"(?:\\[a-z]+\{{{_LITERAL}\}}|[^{{}}\\^_$\s]+)"
+_MATH_STACKED = re.compile(rf"_\{{({_SCRIPT_BODY})\}}\^\{{({_SCRIPT_BODY})\}}")
 _STYLE_RUNS = {"mathit": r"\i({})", "mathbf": r"\b({})", "mathbfit": r"\b(\i({}))", "mathrm": "{}"}
 _OPERAND = r"((?:[^()\\]|\([^()\\]*\)|\\\(4[01]\))+?)"
 _WRAPPED = (
@@ -861,7 +928,8 @@ _GREEK_COMMANDS = {
     if (name := unicodedata.name(char).split()[-1].lower())
 }
 _MARKED_GREEK = re.compile(r"\\p100\(\\g\(([A-Za-z])\)\)")
-_MARKED_RUNS = (_MARKED_SCRIPT, _MARKED_GREEK, _MARKED_STYLE)
+_MARKED_STACKED = re.compile(rf"\\p100\(\\=\({_WRAPPED},{_WRAPPED}\)\)")
+_MARKED_RUNS = (_MARKED_STACKED, _MARKED_SCRIPT, _MARKED_GREEK, _MARKED_STYLE)
 
 
 def is_math(text):
@@ -875,23 +943,20 @@ def math_runs(text, source=""):
 
     Dollar signs the replaced text already stored are its own characters.
     """
+    # An escaped dollar is the editor's spelling of a plain one.
+    plain = "\\$" in source
     if not is_math(text):
-        return text
+        return text if plain else text.replace("\\$", "$")
 
     def run(match):
         if match[0] in source:
             return match[0]
         body = match[1]
+        if stacked := _MATH_STACKED.fullmatch(body):
+            lower, upper = (_formula_operand(part) for part in stacked.groups())
+            return f"\\p100(\\=({lower},{upper}))"
         if script := _MATH_SCRIPT.fullmatch(body):
-            content = script[2] or script[3]
-            if styled := _STYLED.fullmatch(content):
-                operand = _STYLE_RUNS[styled[1]].format(_spelled(styled[2]))
-            elif content.startswith("\\"):
-                raise OriginFormatError("Unsupported formula in Origin text")
-            else:
-                operand = _spelled(content)
-                if any(char.isalpha() for char in content):
-                    operand = f"\\p100({operand})"
+            operand = _formula_operand(script[2] or script[3])
             return f"\\p100(\\{'+' if script[1] == '^' else '-'}({operand}))"
         if (styled := _STYLED.fullmatch(body)) and styled[1] != "mathrm":
             return f"\\p100({_STYLE_RUNS[styled[1]].format(_spelled(styled[2]))})"
@@ -901,7 +966,19 @@ def math_runs(text, source=""):
             return f"\\p100({symbol})"
         raise OriginFormatError("Unsupported formula in Origin text")
 
-    return _MATH.sub(run, text)
+    written = _MATH.sub(run, text)
+    return written if plain else written.replace("\\$", "$")
+
+
+def _formula_operand(content):
+    """One script's operand as the text of an Origin run."""
+    if styled := _STYLED.fullmatch(content):
+        return _STYLE_RUNS[styled[1]].format(_spelled(styled[2]))
+    if content.startswith("\\"):
+        raise OriginFormatError("Unsupported formula in Origin text")
+    operand = _spelled(content)
+    # Bare letters are hand typed; the second mark reads them back that way.
+    return f"\\p100({operand})" if any(char.isalpha() for char in content) else operand
 
 
 def _spelled(literal):
@@ -928,22 +1005,29 @@ def unmarked_math(text):
     """Read the runs ``math_runs`` wrote back as the formulas they came from."""
     if "\\p100(" not in text:
         return text
+    # The file's own dollars must not pair with the formulas read back.
+    if "$" in text and any(run.search(text) for run in _MARKED_RUNS):
+        text = text.replace("$", "\\$")
 
     def body(operand):
         operand = operand.replace("\\(40)", "(").replace("\\(41)", ")")
         return re.sub(r"([ {}$%_])", r"\\\1", operand)
 
-    def script(match):
+    def operand(groups):
         styles = ("mathbfit", "mathit", "mathbf", None, "mathrm")
-        style, operand = next(
-            (style, value) for style, value in zip(styles, match.groups()[1:]) if value is not None
+        style, value = next(
+            (style, value) for style, value in zip(styles, groups, strict=True) if value is not None
         )
-        content = body(operand)
-        if style == "mathrm" and not any(char.isalpha() for char in operand):
+        content = body(value)
+        if style == "mathrm" and not any(char.isalpha() for char in value):
             style = None
-        if style:
-            content = f"\\{style}{{{content}}}"
-        return f"${'^' if match[1] == '+' else '_'}{{{content}}}$"
+        return f"\\{style}{{{content}}}" if style else content
+
+    def script(match):
+        return f"${'^' if match[1] == '+' else '_'}{{{operand(match.groups()[1:])}}}$"
+
+    def stacked(match):
+        return f"$_{{{operand(match.groups()[:5])}}}^{{{operand(match.groups()[5:])}}}$"
 
     def styled(match):
         style, operand = next(
@@ -958,7 +1042,10 @@ def unmarked_math(text):
         name = next(key for key, value in _GREEK_COMMANDS.items() if value == char)
         return f"$\\{name}$"
 
-    return _MARKED_STYLE.sub(styled, _MARKED_GREEK.sub(greek, _MARKED_SCRIPT.sub(script, text)))
+    return _MARKED_STYLE.sub(
+        styled,
+        _MARKED_GREEK.sub(greek, _MARKED_SCRIPT.sub(script, _MARKED_STACKED.sub(stacked, text))),
+    )
 
 
 def native_scripts(text, source=""):

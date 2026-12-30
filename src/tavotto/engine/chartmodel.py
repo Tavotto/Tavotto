@@ -2013,8 +2013,9 @@ def _validated_dataset(model: Any) -> dict:
         _str(model["default_fontfamily"], "model.default_fontfamily")
     if "long_minus" in model and not isinstance(model["long_minus"], bool):
         raise ChartModelError("chart_model_invalid", "model.long_minus must be a boolean")
-    if "page_formulas" in model and model["page_formulas"] is not True:
-        raise ChartModelError("chart_model_invalid", "model.page_formulas must be true")
+    for switch in ("page_formulas", "title_formulas"):
+        if switch in model and model[switch] is not True:
+            raise ChartModelError("chart_model_invalid", f"model.{switch} must be true")
     if "tick_label_arms" in model:
         arms = model["tick_label_arms"]
         _keys(arms, ("outward", "inward"), "tick label arms")

@@ -199,6 +199,35 @@ def _svg_members(state, gid_roles, runtime):
     return members
 
 
+def _draw_literal_captions(fig, state, literal):
+    """来源里带成对美元号的标题、图例、类别名是字面文字，不是公式。
+
+    改过的文字只在带新公式或转义美元号时按公式画。放在全部修改之后：图例会重建。
+    """
+    from matplotlib.text import Text
+
+    from . import origintext
+
+    for gid, artist in list(state.index.items()):
+        if not isinstance(artist, Text):
+            continue
+        value = state.applied.get((gid, "text"))
+        source = state.originals.get((gid, "text")) if isinstance(value, str) else artist.get_text()
+        if source in literal:
+            artist.set_parse_math(
+                isinstance(value, str)
+                and ("\\$" in value or origintext.writable_formula(value, source))
+            )
+    for ax in fig.axes:
+        for axis in (ax.xaxis, ax.yaxis):
+            ticks = axis.get_major_ticks()
+            formatter = axis.get_major_formatter()
+            if any(formatter(t.get_loc(), i) in literal for i, t in enumerate(ticks)):
+                for tick in ticks:
+                    tick.label1.set_parse_math(False)
+                    tick.label2.set_parse_math(False)
+
+
 def _retain_owned_elements(out, gid_roles, state):
     """在本次 draw 新建的 manifest 上移除未拥有条目及指向它们的关系。"""
     out["elements"] = [el for el in out["elements"] if el["gid"] in gid_roles]
@@ -1455,6 +1484,7 @@ def render_scaffold(
     face_edges: list | None = None,
     bar_fills: list | None = None,
     outline_text: bool = False,
+    literal_captions=frozenset(),
 ) -> dict:
     """全新 scaffold Figure + 完整 patch 列表 → 配对 SVG/native manifest。
 
@@ -1981,6 +2011,8 @@ def render_scaffold(
             if origintext.drawn_as_formula(value, original, page_formulas):
                 state.resolve(gid).set_parse_math(True)
                 scripted_notes.add(gid)
+    if literal_captions:
+        _draw_literal_captions(fig, state, literal_captions)
     complete_legends = {}
     for key in visibility_legends:
         # Use the declared source identities, not the labels or display order.

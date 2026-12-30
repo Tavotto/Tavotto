@@ -93,6 +93,26 @@ def _measured_xheight(model):
         forget()
 
 
+def _literal_captions(model):
+    """来源文字里会被当成公式的那些：按原样画。早先导入的面板照旧。"""
+    if not model.get("title_formulas"):
+        return frozenset()
+    from .origintext import is_math
+
+    found, pending = set(), [model]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            # 带转义美元号的是公式行，读工程时写成的。
+            if is_math(item) and "\\$" not in item:
+                found.add(item)
+        elif isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list) and not all(type(v) in (int, float) for v in item):
+            pending.extend(item)
+    return frozenset(found)
+
+
 def _apply_source_text_defaults(model):
     """来源工程没写字体的文字按它自己的程序默认排版，否则落到绘图库的字体，字宽和位置都跟着偏。
 
@@ -3022,6 +3042,7 @@ def _scaffold_fragment(
             ],
             visibility_legends=[item["id"] for item in legend if item.get("follow_visibility")],
             page_formulas=model.get("page_formulas", False),
+            literal_captions=_literal_captions(model),
             frames_over_keys=[item["id"] for item in legend if item.get("frame_over_keys")],
             mirrored_axis_pens={
                 axes[key]: cfg["mirrored_axis_pens"]
