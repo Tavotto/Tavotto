@@ -80,3 +80,16 @@ def test_an_older_resaved_solid_column_panel_stays_without_rims():
     bars = [s for s in former[1]["model"]["series"] if s["kind"] == "bar"]
     assert bars[0]["style"]["edgecolor"] == "none"
     assert all(s["bar_plane"]["key_edge"] for s in bars)
+
+
+def test_every_reading_switch_is_registered_for_the_save_recheck():
+    """新加读法开关须写明存回复核用不用它；漏登记就在这里报出来。"""
+    switches = {f.name for f in fields(originreplay.ReadOptions)}
+    unverified = [n for names in originreplay.UNVERIFIED_SWITCHES.values() for n in names]
+    listed = [*originreplay.VERIFIED_SWITCHES, *originreplay.SET_BY_REREAD, *unverified]
+    assert len(listed) == len(set(listed)), "同一个开关登记了两次"
+    elsewhere = set(originreplay.annotation_options({"axes": []}))
+    elsewhere |= set(originreplay.drawing_options({"axes": [], "series": []}, None))
+    assert not elsewhere & set(unverified), "这些开关实际进了复核，不该列在不参与名单里"
+    assert not switches - set(listed) - elsewhere, "新开关没有登记"
+    assert not set(listed) - switches, "名单里有已经不存在的开关"
