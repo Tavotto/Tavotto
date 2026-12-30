@@ -178,6 +178,9 @@ def _write(path: Path, text: str) -> Path:
 @pytest.fixture(autouse=True)
 def _fresh_cache(monkeypatch, tmp_path):
     libmodule.reset_cache()
+    # 2 秒的墙钟预算在慢 runner 上会先用完（Windows 合并组实测这几个文件扫了 2.6 秒），那时 `complete=False` 说的是
+    # 机器慢，不是搜漏了。这里放宽；「预算用完要如实说」由下面按次数与按时间的两条用例看住。
+    monkeypatch.setattr(libmodule, "MAX_SECONDS", 120.0)
     # 主目录换到临时目录之外的一个兄弟目录：「不扫主目录」的护栏不误伤用例的仓库
     monkeypatch.setattr(Path, "home", classmethod(lambda cls: tmp_path.parent / "__home__"))
     yield
@@ -381,5 +384,13 @@ def test_a_spent_budget_reports_an_incomplete_search(tmp_path, monkeypatch):
     repo = _repo(tmp_path)
     _write(repo / "draw.py", "from labkit.plot_helpers import plot_curves\nplot_curves({}, 'a')\n")
     monkeypatch.setattr(libmodule, "MAX_SCANS", 0)
+    hint = libmodule.analyze(repo, "labkit/plot_helpers.py")
+    assert hint["entries"] == [] and hint["complete"] is False
+
+
+def test_a_spent_time_budget_reports_an_incomplete_search(tmp_path, monkeypatch):
+    repo = _repo(tmp_path)
+    _write(repo / "draw.py", "from labkit.plot_helpers import plot_curves\nplot_curves({}, 'a')\n")
+    monkeypatch.setattr(libmodule, "MAX_SECONDS", -1.0)
     hint = libmodule.analyze(repo, "labkit/plot_helpers.py")
     assert hint["entries"] == [] and hint["complete"] is False
