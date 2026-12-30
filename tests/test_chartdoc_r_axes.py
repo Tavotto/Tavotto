@@ -173,6 +173,8 @@ def test_theme_ink_survives_a_round_trip(tmp_path, name):
         "theme(axis.text.x=element_text(angle=-14.5,hjust=.15,vjust=.72,margin=margin(t=11)))",
         'scale_x_discrete(labels=c("Alpha","B","Long word"))+'
         "theme(axis.text.x=element_text(hjust=.23,margin=margin(t=8)))",
+        'scale_x_discrete(labels=c("Alpha","_Beta","Long word"))+'
+        "theme(axis.text.x=element_text(hjust=1.2,angle=35))",
     ],
 )
 def test_each_caption_uses_its_own_tick_and_line_spacing(tmp_path, extra):

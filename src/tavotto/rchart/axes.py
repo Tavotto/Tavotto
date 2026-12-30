@@ -260,7 +260,11 @@ def _anchor(dim, scale, tick, mark, facts, index, row):
     step, cap = caption["line_step"], caption["cap_em"]
     lines = caption["labels"][index].count("\n")
     down = (v * cap + (row - (1 - v) * lines) * step) * mark["size"]
-    right = -h * mark["width"] if h not in (0, 0.5, 1) else 0
+    # The device may put its SVG anchor at an end even for a fractional
+    # justification. The remaining shift is measured from that actual end.
+    edge = {"left": 0, "center": 0.5, "right": 1}[mark["align"]]
+    _need(edge == h or mark["width"] is not None, "r_tick_text_rearranged")
+    right = (edge - h) * (mark["width"] or 0)
     angle = math.radians(mark["angle"])
     dx = mark["x"] - x - right * math.cos(angle) - down * math.sin(angle)
     dy = mark["y"] - y + right * math.sin(angle) - down * math.cos(angle)

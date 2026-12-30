@@ -5,10 +5,29 @@ import io
 import pytest
 
 from tavotto.engine import chartmodel
-from tavotto.rchart import drawing
+from tavotto.rchart import axes, drawing
 from tavotto.rchart.svg import _text
 from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
 from tests.test_chart_native import native, setup_chart
+
+
+@pytest.mark.parametrize("edge,x", [("left", 40), ("center", 50), ("right", 60)])
+def test_the_device_can_describe_one_caption_from_either_end_or_the_centre(edge, x):
+    # A 20 pt word spans [40, 60]. Its 80% justification point is at x=56,
+    # 6 pt to the right of the tick, whichever end the SVG device reports.
+    caption = dict(labels=["Text"], values=[5], angle=0, align=[0.8, 1], cap_em=0.7, line_step=1.1)
+    facts = dict(
+        axes=dict(
+            x=dict(kind="linear", limits=[0, 10], title="", caption=caption),
+            y=dict(hidden=True, title=""),
+        ),
+        cells=dict(panel=dict(x0=0, x1=100, y0=0, y1=100)),
+        ticks=dict(x=dict(length=3)),
+    )
+    mark = dict(text="Text", x=x, y=112, width=20, size=10, align=edge, angle=0)
+    axis = {}
+    axes.targets(facts, {"texts": [mark]}, [], None, axis)
+    assert axis["tick_anchors"]["bottom"]["offset_pt"] == [6, 2]
 
 
 def _axis(direction, scale):
