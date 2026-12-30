@@ -1391,6 +1391,12 @@ def _radial_and_xy_cases(binding):
         model["series"][0].update(reference_line=ref, y="y1" if "slope" in ref else "x")
         if name == "scatter":
             model["series"][0]["kind"] = "scatter"
+        if name == "slope":
+            model["series"][0].update(
+                line_cap="butt",
+                line_join="round",
+                dash_stroke=dict(capstyle="butt", patterns={"--": [4, 4]}),
+            )
         if name == "log-origin":
             model["axes"][0].update(xscale="log", xlim=[1, 10])
         yield case("reference-line-" + name, model, verdict, binding)
