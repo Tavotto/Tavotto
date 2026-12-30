@@ -290,6 +290,8 @@ export interface ChartAxes {
   /** 从外臂端向右、向下的 pt 偏移，对齐点从文字左下角量，字高和基线距按字号缩放。 */
   tick_anchors?: Partial<Record<'bottom' | 'left' | 'top' | 'right', {
     offset_pt: [number, number]; align: [number, number]; cap_em: number; line_step: number
+    /** 从最外侧刻度文字到轴标题的 pt 间隔。无文字时从外臂端量，无外臂则从轴线量。 */
+    title_gap_pt?: number
   }>>
   /** 上、右对侧的主、次刻度，位置以主轴数据单位表示。 */
   opposite_ticks?: ChartAxes['fixed_ticks']
@@ -1516,7 +1518,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!edges || typeof edges !== 'object' || Array.isArray(edges) || !Object.keys(edges).length
         || !keysAllowed(edges, contract.XY_KEYS) || ('kind' in ax && ax.kind !== 'numeric')) return invalid()
       for (const [dim, marks] of Object.entries(edges)) {
-        if (ax[dim + 'scale'] !== 'linear' || (Array.isArray(ax.mirrored_tick_labels) && ax.mirrored_tick_labels.includes(dim))
+        const fixedLog = ax[dim + 'scale'] === 'log' && ax.opposite_ticks
+          && typeof ax.opposite_ticks === 'object' && dim in ax.opposite_ticks
+        if ((ax[dim + 'scale'] !== 'linear' && !fixedLog) || (Array.isArray(ax.mirrored_tick_labels) && ax.mirrored_tick_labels.includes(dim))
           || !keysAllowed(marks, contract.SECONDARY_TICK_MARKS_KEYS)
           || !('major' in marks) || !('minor' in marks)
           || !Object.values(marks).every(v => v === null || oneOf(contract.TICK_MARK_DIRECTION_VALUES, v))) return invalid()
@@ -1533,6 +1537,13 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (!keysAllowed(anchor, contract.TICK_ANCHOR_KEYS)
           || ![anchor.offset_pt, anchor.align].every(v => Array.isArray(v) && v.length === 2 && v.every(isFiniteNumber))
           || ![anchor.cap_em, anchor.line_step].every(v => isFiniteNumber(v) && v > 0 && v <= 10)) return invalid()
+        if ('title_gap_pt' in anchor) {
+          const policies: Record<string, string> = {
+            bottom: 'xlabel_tick_clearance', left: 'left_ylabel_layout',
+            top: 'top_xlabel_layout', right: 'right_ylabel_layout',
+          }
+          if (!isFiniteNumber(anchor.title_gap_pt) || policies[side] in ax) return invalid()
+        }
       }
     }
     if ('tick_label_spines' in ax) {

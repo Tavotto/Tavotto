@@ -6120,11 +6120,15 @@ def _anchored_tick_cases(binding, upper):
     anchors = dict(tick_anchors={"left": point, "bottom": point})
     marks = dict(major=[dict(value=2, label="32"), dict(value=7, label="41")], minor=[3.5, 5])
     far = dict(secondary_ticks=upper, opposite_ticks={"x": marks})
+    log = dict(xscale="log", xlim=[1, 10])
+    title = dict(point, title_gap_pt=-0.5)
     for name, fields in (
         ("tick-anchors", anchors),
         ("opposite-ticks", far),
         ("both-fixed", dict(far, fixed_ticks={"x": marks})),
         ("opposite-anchor", dict(far, tick_anchors={"top": point})),
+        ("opposite-log", dict(far, **log)),
+        ("opposite-title-gap", dict(far, tick_anchors={"top": title})),
     ):
         yield mutated(name, lambda m, v=fields: m["axes"][0].update(v), "ok", binding)
     for name, fields in (
@@ -6143,6 +6147,16 @@ def _anchored_tick_cases(binding, upper):
         ("opposite-side", dict(far, opposite_ticks={"y": marks})),
         ("repeated", dict(far, opposite_ticks={"x": dict(marks, minor=[2])})),
         ("order", dict(far, opposite_ticks={"x": dict(marks, minor=[4, 3])})),
+        ("log-mirror", dict(log, secondary_ticks=upper)),
+        (
+            "log-zero",
+            dict(log, secondary_ticks=upper, opposite_ticks={"x": dict(marks, minor=[0])}),
+        ),
+        ("gap-type", dict(tick_anchors={"left": dict(point, title_gap_pt=False)})),
+        (
+            "gap-conflict",
+            dict(tick_anchors={"bottom": title}, xlabel_tick_clearance=dict(inward=0, outward=1)),
+        ),
     ):
         yield mutated(
             f"invalid-tick-anchor-{name}",

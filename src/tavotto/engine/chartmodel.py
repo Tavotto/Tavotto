@@ -3115,8 +3115,9 @@ def _validate_tick_appearance(ax):
             raise ChartModelError("chart_model_invalid", "secondary ticks require numeric axes")
         for dim, marks in edges.items():
             _keys(marks, chartfields.SECONDARY_TICK_MARKS_KEYS, "secondary tick marks")
+            fixed_log = ax.get(dim + "scale") == "log" and dim in ax.get("opposite_ticks", {})
             if (
-                ax.get(dim + "scale") != "linear"
+                (ax.get(dim + "scale") != "linear" and not fixed_log)
                 or dim in ax.get("mirrored_tick_labels", ())
                 or set(marks) != {"major", "minor"}
                 or any(
@@ -7496,3 +7497,13 @@ def _validate_tick_anchors(ax):
                 _finite(value, "tick anchor component")
         if any(not 0 < _finite(anchor.get(key), key) <= 10 for key in ("cap_em", "line_step")):
             raise ChartModelError("chart_model_invalid", "invalid tick anchor metrics")
+        if "title_gap_pt" in anchor:
+            _finite(anchor["title_gap_pt"], "axis title gap")
+            policy = {
+                "bottom": "xlabel_tick_clearance",
+                "left": "left_ylabel_layout",
+                "top": "top_xlabel_layout",
+                "right": "right_ylabel_layout",
+            }
+            if policy[side] in ax:
+                raise ChartModelError("chart_model_invalid", "conflicting axis title clearance")

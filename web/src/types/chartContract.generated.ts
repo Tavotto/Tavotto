@@ -329,4 +329,4 @@ export const LEGEND_COLUMN_LAYOUT_VALUES = ["tabs", "stacked"] as const
 export const LEGEND_LABEL_METRICS_VALUES = ["typographic"] as const
 export const LEGEND_TITLE_ALIGN_VALUES = ["left", "center", "right"] as const
 export const LEGEND_SAMPLE_VALUES = ["none", "colormap", "series_style"] as const
-export const TICK_ANCHOR_KEYS = ["offset_pt", "align", "cap_em", "line_step"] as const
+export const TICK_ANCHOR_KEYS = ["offset_pt", "align", "cap_em", "line_step", "title_gap_pt"] as const

@@ -1462,4 +1462,5 @@ LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
-TICK_ANCHOR_KEYS = ("offset_pt", "align", "cap_em", "line_step")
+# title_gap_pt：从最外侧刻度文字到轴标题的距离，无文字时从外臂端（无外臂则从轴线）起算。
+TICK_ANCHOR_KEYS = ("offset_pt", "align", "cap_em", "line_step", "title_gap_pt")
