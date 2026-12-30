@@ -1,6 +1,8 @@
 """Read typed per-point style lists and the brushes used by Origin columns."""
 
+import base64
 import struct
+import zlib
 
 from . import opju
 
@@ -30,6 +32,108 @@ def point_records(raw, headers, stop):
         if not point or len(point) not in (POINT_SIZE, LONG_POINT_SIZE):
             raise opju.OriginFormatError("Invalid Origin column point style")
         yield header, (start, end), (at, at + size), point
+
+
+# 逐点记录后面跟着的几个内嵌样式对象，对象头前三个字节是这两种。
+_EMBEDDED = b"\0\0\0", b"\1\0\0"
+
+
+def record_templates(raw, headers, stop):
+    """Point records a new one can be copied from, as (header start, header end, group end).
+
+    Only a long record that changes nothing but colour qualifies; a group is the
+    annotation header, its packet and the style objects that follow, ending with
+    the length prefix of the next header.
+    """
+    objects = None
+    for header, (start, end), _, point in point_records(raw, headers, stop):
+        if header[40] != 192 or len(point) != LONG_POINT_SIZE:
+            continue
+        at, plain = PLAIN_POINT_BRUSH
+        if point[at] != plain:
+            continue
+        if objects is None:
+            objects = [(head[:3], origin) for head, origin, _ in headers(42)]
+        following = next(
+            (origin for kind, origin in objects if origin > start and kind not in _EMBEDDED),
+            None,
+        )
+        # 组尾是下一个对象头的长度前缀（两字节定长记号加一字节长度），复制时换成模板自己的。
+        if (
+            following is None
+            or end - start >= 128
+            or raw[start - 2 : start] != b"\x80" + bytes([end - start])
+            or raw[following - 3 : following - 1] != b"\0\x80"
+        ):
+            continue
+        yield start, end, following
+
+
+# 标注对象头展开后的名字位置；Origin 自己按 Style、Style1、Style2… 取最小未用号。
+NAME_AT = 70
+
+
+def point_names(headers):
+    """Names already taken by the layer's annotation objects."""
+    return tuple(
+        bytes(head[NAME_AT:]).partition(b"\0")[0]
+        for head, _, _ in headers(NAME_AT + 12)
+        if head[:3] == b"\0\0G"
+    )
+
+
+def point_identity(used):
+    """The name a new record takes, unlike any in ``used``."""
+    number, name = 0, b"Style"
+    while name in used:
+        number += 1
+        name = b"Style%d" % number
+    return name
+
+
+# 整页一条逐点记录也没有时的模板：测试机的 Origin 2027 在本仓库样例上另存出的一条记录。
+# 逐字节核过：可读文字只有记录名 Style、段名 SYSTEM 和下面那个四字节值，没有用户名、
+# 路径、机器名、时间戳、数据或对象名。各段依次是：
+#   1. 前 3 字节：前一个对象头的长度前缀（\n 0x80 长度），写入时换成目标页原有的字节。
+#   2. 35 字节对象头（稀疏编码，解开 161 字节）：类型标记 G；偏移 19、27 两个浮点数
+#      （0.5、0.0，含义未明）；35 处常数 464；40 处 192 表示显示；41 处 1 表示逐点
+#      记录；70 起是记录名（按目标页已用的名字另取）。其余含义未明。
+#   3. 记录包（解开 431 字节）：偏移 0 绘图序号、4 行号、150 填充色、166 边框色，
+#      四项都按目标页写；362 处 64 表示只改了颜色。其余是常数，在花样不同的几页
+#      原生记录里都一样，含义未明。
+#   4. 内嵌样式对象和 SYSTEM 段：其中一个四字节值（字节恰好可读为 WaZz）含义未明，
+#      同一页各记录相同、页与页之间见过四种；Origin 给没有记录的页新增时用的就是它。
+#   5. 末 3 字节：下一个对象头的长度前缀，复制时丢掉。
+# 含义未明的字节照原样保留，不猜；能不能用以真机打开为准。
+PLAIN_SOURCE = zlib.decompress(
+    base64.b85decode(
+        "c-nPQziU)M5T0-M?cKXG<`RsZV8B9)6v0~VT@%DYQ0~MZjb|ZPq_BvfB4qY??~L&-5Eb!KDUwD63tJ&CNhKC"
+        "uWuu6Hf<@rqkXvV8?qWn;c4v0yo0<J)rpU)M(dj4Zdz7dyxR|0$W!iFEZq-y5?#y3*g%fXxKf^*X>Wn_?7bU"
+        "E!!8R+77=sp^4Ff7o6Wz3l0cq-`E-{Y!|G5+#5&Bg34@2&&5pD4^b?}DYz^?bdjZ>b+$rTTxx9J#P8py?J&|"
+        "TNgnHXrnG__l-F#L`+M`xCBAy&@aS3e?u5`0WZR`HX@B`!SIm3Os(D96Sty`kuQI%)0^NQ$3fbwec*)h>+B9"
+        "6B;scx{ypf-qyX1Gis~c|G!CGrK+|o$*Yy0L_C^y&9pt-J(Mxj{JF$`%@>W3+fee%V9T9wASgAZ8(ax$}P5q"
+        "(Idmr#PJ~B1Cn4zIB&>$D<ev<w%t)tCMFnH(@B{)ni%6@XPp}~5M)~l9ZEJAuU)yj_kPB>CCwO@X3RIT^mf0"
+        "@d3kD<p>3Wc1)^bL0V%Oz__8?H+JrUU8|?F%C7_Lv3;A4yZd2)~Ftox@99Dpbm}Wedf0g_zh~p2E<8NC6yhQ"
+        "NSCzKe(#ltvIy<Dx$oz?VS;~O+(gC?&10<h-`6#"
+    )
+)
+PLAIN_TEMPLATE = 3, 38, len(PLAIN_SOURCE)
+# 只往模板出自的同一版工程格式里写。
+_PLAIN_VERSION = b"CPYUA 4.3836 "
+
+
+def plain_anchor(raw, headers, stop):
+    """The object header a first point record goes in front of, on a layer without any."""
+    if not raw.startswith(_PLAIN_VERSION):
+        return None
+    objects = list(headers(42))
+    if any(head[:3] == b"\0\0G" and head[41] == 1 for head, _, _ in objects):
+        return None
+    for head, start, end in objects:
+        # 图层对象表的第一项是坐标轴对象，记录插在它前面（与 Origin 的写法一致）。
+        if head[:3] == b"\0\0#" and raw[start - 3 : start - 1] == b"\n\x80":
+            return start, end
+    return None
 
 
 def long_point_spans(raw, headers, stop):
@@ -84,6 +188,18 @@ def bind_points(raw, headers, stop, rows, patch, remember, *, plot=0, series=0, 
                 linked = prop == "edgecolor" and ink == LINKED
                 patch(gid, prop, opju.color(point, FILL if linked else offset))
             remember(gid, prop, span, offset, "bar_point")
+    template = next(record_templates(raw, headers, stop), None)
+    spot = template[:2] if template else None if seen else plain_anchor(raw, headers, stop)
+    if spot is not None:
+        names = point_names(headers)
+        following = template[2] if template else None
+        # 没有逐点记录的柱：改色时照同页的记录新增一条。
+        for row in rows:
+            if row in seen:
+                continue
+            gid = f"axes_0.barseries_{series}.bar_{row - rows.start}"
+            for prop in ("facecolor", "edgecolor"):
+                remember(gid, prop, spot, (following, plot, row, names), "bar_point_new")
     return taken
 
 
