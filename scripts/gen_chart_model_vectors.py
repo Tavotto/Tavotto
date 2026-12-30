@@ -4338,7 +4338,11 @@ def _legend_cases(good, binding):
     invalid = "binding:chart_model_invalid"
     for name, change, verdict in (
         ("full", {}, "ok"),
-        ("one-column", dict(widths=[20], heights=[12, 18], by_row=False), "ok"),
+        (
+            "one-column",
+            dict(widths=[20], heights=[12, 18], by_row=False, direction="vertical"),
+            "ok",
+        ),
         ("zero-keys", dict(widths=[]), invalid),
         ("too-few-keys", dict(widths=[18]), invalid),
         ("negative-height", dict(heights=[-1]), invalid),
@@ -4356,6 +4360,17 @@ def _legend_cases(good, binding):
             [legend_item(follow_custom, grid_layout=dict(layout, **change))],
             verdict,
         )
+    # A fixed legend sample can hide its marker or line independently. Neither
+    # vocabulary is the same as a stroked series marker or a grid line.
+    for prop, options in (
+        ("marker", chartfields.LEGEND_SAMPLE_MARKER_VALUES),
+        ("linestyle", chartfields.LEGEND_SAMPLE_LINE_VALUES),
+    ):
+        samples = [
+            dict(index=i, label=f"{prop} {value}", series="s1", sample_style={prop: value})
+            for i, value in enumerate(options)
+        ]
+        yield legend_case(f"legend-style-{prop}-options", good, [legend_item(samples)], "ok")
     for name, style, verdict in (
         (
             "fixed",
@@ -4374,6 +4389,8 @@ def _legend_cases(good, binding):
         ("empty", {}, invalid),
         ("unknown", dict(shape="triangle"), invalid),
         ("bad-colour", dict(color="red"), invalid),
+        ("bad-marker", dict(marker="asterisk"), invalid),
+        ("bad-line", dict(linestyle="solid"), invalid),
         ("bad-size", dict(markersize=-3), invalid),
         ("bad-opacity", dict(alpha=2), invalid),
     ):
