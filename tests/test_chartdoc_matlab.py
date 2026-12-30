@@ -732,7 +732,8 @@ def _words(text, left, widen):
 def test_a_wider_substitute_that_leaves_the_page_or_hits_text_is_reported(page, code):
     found = dict(
         axes=[dict(named_ticks={}, xlabel="", ylabel="")],
-        panel=dict(x0=0, y0=0, x1=100, y1=40),
+        panels=[dict(x0=0, y0=0, x1=100, y1=40)],
+        headings=[],
         legends=[],
         texts=[],
     )
@@ -778,7 +779,8 @@ def test_each_panel_keeps_its_own_axis_series_and_title(engine):
     assert len(axes) == 6
     assert [s["axes"] for s in model["series"]] == axes
     assert [t["id"].split("_")[1] for t in model["texts"]] == [f"panel{i}" for i in range(1, 7)]
-    for series, mark in zip(model["series"], facts["marks"], strict=True):
+    drawn = [m for m in facts["marks"] if m["kind"] != "rules"]  # 柱基线并在框线里
+    for series, mark in zip(model["series"], drawn, strict=True):
         assert model["dataset"]["columns"][series["x"]] == mark.get("x", mark.get("pos"))
 
 
