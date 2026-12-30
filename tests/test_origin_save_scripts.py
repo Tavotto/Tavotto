@@ -194,3 +194,30 @@ def test_the_look_of_such_a_label_saves_as_before(project, name, gid, size):
     _, listed, _, cold = _save(client, source, f"{name}-edit.opju", changes)
     assert not any(e["gid"] == gid for e in listed), listed
     assert cold[gid, "color"] == "#c0392b" and cold[gid, "fontsize"] == size
+
+
+# multiBridge's wording is a formula ("$(v)"): another label holding it needs the
+# fallback by itself, so only the shorter wording tests the scope there.
+@pytest.mark.parametrize(
+    "name, gid, wording",
+    [
+        (*DATA_LABELS[2], "Rate {}"),
+        (*DATA_LABELS[2], "{}"),
+        (*DATA_LABELS[2], "s⁻¹"),
+        (*DATA_LABELS[3], "s⁻¹"),
+    ],
+    ids=["contains", "same", "inside", "inside-formula"],
+)
+def test_the_fallback_stays_on_the_label_that_needs_it(project, name, gid, wording):
+    """另一个标签的文字包含它、被它包含或与它相同，都照样写成上下标。"""
+    client, _ = project
+    source = (FIXTURES / f"{name}.opju").read_bytes()
+    asset, page = import_origin_page(client, f"{name}.opju", source)
+    drawn = _values(_render(client, page["chart"], page["overrides"], file=asset)["manifest"])
+    text = drawn[gid, "text"] + " s⁻¹"
+    other = "axes_0.ylabel"
+    changes = [_patch(gid, "text", text), _patch(other, "text", wording.format(text))]
+    copy, listed, _, cold = _save(client, source, f"{name}-edit.opju", changes)
+    assert [(e["gid"], e["prop"]) for e in listed] == [(gid, "text")]
+    assert cold[gid, "text"] == text and cold[other, "text"] == wording.format(text)
+    assert wording.format(text).replace("⁻¹", r"\+(-1)").encode() in copy

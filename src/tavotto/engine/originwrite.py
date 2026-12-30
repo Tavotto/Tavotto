@@ -469,12 +469,16 @@ def _rewrite_text(
     legend_heading=None,
     legend_style=None,
     legend_numbers=None,
+    as_characters=(),
 ):
     style, style_end, text_size, begin = _text_layout(record)
     text = bytearray(record[begin:-1])
     if caption_styles:
         replacements = replacements.copy()
+        as_characters = set(as_characters)
         for (span, inner), edits in caption_styles.items():
+            if inner in as_characters:
+                as_characters.add(span)  # The wrapper replaces the wording's own extent.
             left, right = span
             a, z = inner
             if not 0 <= left <= a <= z <= right <= len(text):
@@ -483,7 +487,8 @@ def _rewrite_text(
             replacements[span], _ = origintext.edited(caption, 1, edits)
     stored = bytes(text).decode(errors="replace")
     for (left, right), value in sorted(replacements.items(), reverse=True):
-        value = origintext.native_scripts(value.decode(), stored).encode()
+        if (left, right) not in as_characters:
+            value = origintext.native_scripts(value.decode(), stored).encode()
         if left == 0 and right == len(text) and text:
             # Replacing a mixed caption consumes the whole packet, including
             # its size escapes. Retain the common scale on the new wording.
@@ -2591,6 +2596,8 @@ def _record_changes(
     network_widths = {}
     indexed_headers = {}
     text_changes = {}
+    plain_spans, plain_titles = {}, {}  # Extents whose object is written as characters.
+    plain_gids = origintext.AS_CHARACTERS.get()
     note_boxes = {}
     moved_notes = {}
     text_formats = {}
@@ -2682,6 +2689,8 @@ def _record_changes(
                 edits.update(normal_offset=100 * position[0], along_offset=100 * position[1])
             else:
                 edits[prop] = value
+                if prop == "text" and gid in plain_gids:
+                    plain_titles.setdefault((start, end), set()).add(offset)
             continue
         if encoding in ("component_step", "component_minor"):
             component_edits.setdefault((start, end), {})[offset] = (encoding, value)
@@ -3170,6 +3179,8 @@ def _record_changes(
             continue
         if encoding == "sector_text":
             text_changes.setdefault(((start, end), "text"), {})[offset] = _sector_text(value)
+            if gid in plain_gids:
+                plain_spans.setdefault((start, end), set()).add(offset)
             continue
         if encoding in ("text_format", "sector_format"):
             if prop == "fontsize" and offset is not None:
@@ -3380,6 +3391,8 @@ def _record_changes(
                     source = raw[start + begin : end - 1].decode()
                     if parts := origintext.script_operand_edits(source, value):
                         text_changes.setdefault(((start, end), encoding), {}).update(parts)
+                        if gid in plain_gids:
+                            plain_spans.setdefault((start, end), set()).update(parts)
                         continue
                     value = origintext.native_script_edit(value)
                     if not value:
@@ -3409,6 +3422,8 @@ def _record_changes(
                 offset, header_span = offset
                 indexed_headers[start, end] = header_span
             text_changes.setdefault(((start, end), encoding), {})[offset] = value.encode()
+            if gid in plain_gids:
+                plain_spans.setdefault((start, end), set()).add(offset)
         else:
             record = edit_record((start, end))
             if encoding == "axis_title_offset":
@@ -3889,6 +3904,7 @@ def _record_changes(
                 legend_style=legend_styles.get((start, end)),
                 legend_columns=legend_columns.get((start, end)),
                 legend_heading=headings.get((start, end)),
+                as_characters=plain_spans.get((start, end), ()),
             )
         else:
             packet, capacity = _rewrite_indexed_text(raw[start:end], replacements)
@@ -3982,7 +3998,7 @@ def _record_changes(
                 _subdivisions(requested, depth_gid, major_intervals)[0],
             )
         if titles:
-            originspatialtitles.write(obj, titles)
+            originspatialtitles.write(obj, titles, plain_titles.get((start, end), ()))
         for offset, (prop, value) in edits_by_offset.items():
             if prop == "visible" and type(value) is bool:
                 encoded = bytes([obj[offset] | 4 if value else obj[offset] & ~4])
