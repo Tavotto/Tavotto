@@ -24,8 +24,11 @@ tavotto_layer_bar <- function(plot, layer, category, group, fill = NULL, colour 
       scale <- built$plot$scales$get_scales("fill")
       levels <- scale$get_limits()
       level <- match(group, as.character(levels))
-      if (is.na(level)) stop("Tavotto：要改的柱认不准，请删掉这次修改", call. = FALSE)
-      key_fill <<- scale$map(levels)[level]
+      fills <- scale$map(levels)
+      # 副本重画时数据或色标可能已经改变。包括 NA 在内，命中的填色必须只属于一组。
+      if (is.na(level) || sum(fills %in% fills[level]) != 1L)
+        stop("Tavotto：要改的柱认不准，请删掉这次修改", call. = FALSE)
+      key_fill <<- fills[level]
       hit <- original$fill %in% key_fill
     }
     if (!is.null(category)) {
