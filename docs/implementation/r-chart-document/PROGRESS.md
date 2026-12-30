@@ -37,6 +37,7 @@
 - R4 读取 ggplot2 实际排好的离散图例，支持图上、下、左、右、图内与隐藏，以及水平、多行、多列、多个图例、反序、部分条目和多行标签。隐藏或省略某项仍可按原分组改色。系列编号跟随比例尺，图例中的键独立按展示顺序排列。
 - `legend[].grid_layout` 可给出每行、每列的最小键高与键宽、填充方向、行列间距、文字方位、边距和对齐点。文字随当前字号和内容重新量取。同一区域内的多个图例按排列方向、间距与对齐点重新排布。示意线长度由 `sample_fraction` 指定相对键宽或键高的比例，默认 0.8。
 - `entries[].sample_style` 只覆盖明确指定的示意属性。颜色与点形分别映射时，`style_sources` 让同组颜色和同批形状各自联动。键的白底和透明底分别绘制，避免相邻大点发生错误遮挡。
+- [R1 的白底图例](https://github.com/Tavotto/Tavotto/pull/3771#issuecomment-8209974220)按键格的实际边界取底板。把 A 组点径改为 18 pt 时，B 格的白底会遮住 A 点下缘。设为 `legend.key=element_blank()` 时保留透明，两种都核对各组数据点重叠和不重叠的情形。
 - 图例标题与条目可分别设置字色、粗体、斜体和粗斜体，实线边框与背景可分别着色。字号和边距由图形设备量取。字族缺少所需字重或斜体文件时，沿用 `r_font_unavailable` 提醒。
 - 新网格图例要求兼容字宽时，排版和绘制使用 SVG 已登记的同一组替代字体。保留用户指定的族名。机器上没有 Courier 时按 Liberation Mono 的等宽字量，避免图例居中时键和标题一起错位。
 - `legend[].key_background.edge` 记录示意格实线边框的颜色和磅宽。格底、柱与叠加的点各自保留自己的颜色和边框。虚线边沿用 `r_dashed_line` 拒绝。柱填充为 `NA` 或全透明时保留其轮廓，也保留直方图或堆叠图中单独留空的一根。
@@ -128,15 +129,6 @@ R 生成的 SVG 指定 `Noto Sans`，本机 fontconfig 为汉字选用 `Noto San
 - R1 暂不支持连续色条、单组图例项内再做逐点映射和任意字符点形。点形仅在能保留原有描边和填充规则的形状间切换。
 - 7 到 14 号复合点形返回 `r_shape_unrecognised`。ggplot2 默认的形状映射从第 5 组起用 7、8 号点。21 到 25 号带描边的点用系列 `color` 改边、`markerfacecolor` 改填充。单列的 `markeredgecolor` 在 R 中没有第二个独立的颜色字段，逐项报 `r_trace_style_unsupported`。
 - 连续配色的散点留给 R7 用色阶表达。R1 的 256 段限制只针对按段编辑的离散样式。
-- [R1 交给 R4 的图例白底问题](https://github.com/Tavotto/Tavotto/pull/3771#issuecomment-8209974220)。打开下面的图，把 A 组（`axes_0.lines_0`）的 `markersize` 改成 18 pt。R 里 B 格的白底会盖住 A 点下缘约 0.7 pt，预览丢了这层白底。预检报 `r_copy_not_reopenable`（`why=r_picture_mismatch`），不会写出错误副本。建议 R4 在取样时只保留与每行键格位置、尺寸吻合的不透明白底，用现有 `key_background` 随各行样本绘制。另加 `theme(legend.key = element_blank())` 对照，应保持透明。
-
-  ```r
-  library(ggplot2)
-  d <- data.frame(x = c(1, 2, 3, 4), y = c(2, 5, 1, 6), g = c("A", "A", "B", "B"))
-  p <- ggplot(d, aes(x, y, colour = g)) + geom_point(size = 5) + theme_bw()
-  print(p)
-  ```
-
 - 脚本在全局环境中定义与 R 基础函数同名的对象时，原脚本能独立运行，打开图表文档仍可能失败。[独立复核](https://github.com/Tavotto/Tavotto/pull/3763#issuecomment-8185071018)确认基线与 R0b 都有这一问题。
 - 清空标题、副标题或图注并存回后，重开的副本里没有这一项，无法再填回。要等画图代码支持空文字节点，先不改。
 - Ubuntu / Debian 用 apt 装的 R 自带 `Rprofile.site`，按“说不清启动文件读了什么”的规则不沿用上次的 R 结果，编辑会慢约 1 秒。结果正确，先不改。

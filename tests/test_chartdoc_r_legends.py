@@ -17,11 +17,16 @@ from tests.test_chartdoc_r_multilayer import _round_trip
     [("theme_bw()", "#FFFFFF"), ("theme_bw() + theme(legend.key=element_blank())", "none")],
     ids=["white", "blank"],
 )
-def test_next_key_can_cover_the_edge_of_a_large_point(tmp_path, theme, background):
+@pytest.mark.parametrize(
+    "data",
+    ["x=c(1,2,1,2), y=c(2,5,2,6)", "x=c(1,2,3,4), y=c(2,5,1,6)"],
+    ids=["overlap", "r1"],
+)
+def test_next_key_can_cover_the_edge_of_a_large_point(tmp_path, theme, background, data):
     source = _plot(
         tmp_path,
         f"""
-d <- data.frame(x=c(1,2,1,2), y=c(2,5,2,6), g=c("A","A","B","B"))
+d <- data.frame({data}, g=c("A","A","B","B"))
 p <- ggplot(d,aes(x,y,colour=g)) + geom_point(size=5) + {theme}
 """,
     )
