@@ -1043,6 +1043,19 @@ def _shared_control(by_gid, owner, peer, prop):
         element["alias_pure"] = sorted(set(element.get("alias_pure", ())) | {prop})
 
 
+def _linked_axis_aliases(manifest, covers):
+    """联动轴经 `alias_covers` 下发给各写入口（界面、计划、插件同一套清理）；不进 `alias_pure`。"""
+    by_gid = {e["gid"]: e for e in manifest["elements"]}
+    for gid, prop, others in covers:
+        if gid not in by_gid:
+            continue
+        element = by_gid[gid]
+        found = element.get("alias_covers") or {}
+        peers = found.setdefault(prop, {}).setdefault(prop, [])
+        peers.extend(g for g in others if g in by_gid and g not in peers)
+        element["alias_covers"] = found
+
+
 def _shared_pen_aliases(manifest, roles, groups, ownership):
     """Expose visibility and shared column controls through the editor's aliases."""
     from matplotlib.container import BarContainer
@@ -2335,6 +2348,14 @@ def render_scaffold(
                 element["legend_full_size"] = complete_legends[element["gid"]]
     if linked_line_styles:
         _shared_pen_aliases(result["manifest"], roles, linked_line_styles, ownership)
+    if axis_links or translated_range or shared_x_ranges:
+        from .chartregions import linked_covers
+
+        links, by_key = axis_links or ((), {})
+        covers = linked_covers(
+            links, by_key, translated_range, shared_x_ranges, scales=linked_scales
+        )
+        _linked_axis_aliases(result["manifest"], covers)
     if render_frame is not None:
         # 只保留 manifest 内一份（#1919）；产物顶层不再复制，避免两个身份。
         result["manifest"]["render_frame"] = copy.deepcopy(render_frame)

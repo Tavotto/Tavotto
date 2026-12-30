@@ -744,8 +744,8 @@ def read_page(
         translated = _translated_range(formulas, axes, series)
         shared_x = _stored_x_link(raw, layers, endpoints, axes, series, records)
         # The child column-top layer has its own worksheet and native X scale.
-        # In this group, the two wildcard endpoint objects are dormant. Editing
-        # either stored X limit in Viewer moves only that layer's marks.
+        # Viewer draws each layer from its stored limits; Origin 2027 still
+        # links X both ways when one is edited (checked by script).
         parent_bars = [s for s in series if s["axes"] == axes[0]["id"]]
         child_series = [s for s in series if s["axes"] == axes[-1]["id"]]
         child_bars = {s["id"] for s in child_series if "indexed_stack" in s}
@@ -883,6 +883,7 @@ def plan_edits(
     changes = dict(worksheet_changes or {})
     slots = {}
     remaining = {patch["gid"] for patch in edits}
+    as_characters = origintext.AS_CHARACTERS.get()
     for layer in layers:
         prefix, layout = layer["prefix"], layer["layout"]
         owners = {global_gid: local_gid for local_gid, global_gid in layer["owners"].items()}
@@ -937,55 +938,56 @@ def plan_edits(
         current = local_items(edits)
         remaining.difference_update(p["gid"] for p in edits if belongs(p["gid"]))
         cfg = layer["axis"]
-        part, group_slots = plan(
-            raw,
-            layer["fields"],
-            {
-                "roles": roles,
-                "gid_roles": gid_roles,
-                "facts": facts,
-                "manifest": manifest(scaffold["manifest"]),
-            },
-            local_items(baseline),
-            current,
-            columns=columns,
-            image_palettes={
-                name.removeprefix(prefix): spec
-                for name, spec in (image_palettes or {}).items()
-                if name.startswith(prefix)
-            },
-            title_offsets=title_offsets,
-            text_data_positions={
-                name.removeprefix(prefix): point
-                for name, point in (text_data_positions or {}).items()
-                if name.startswith(prefix)
-            },
-            grouped_series_gids={
-                local_role(role): [local(key) for key in keys]
-                for role, keys in (grouped_series_gids or {}).items()
-                if keys and all(belongs(key) for key in keys)
-            },
-            legend_box=layout.get("legend"),
-            masked_objects=layout.get("masked_objects"),
-            shared_worksheet_changed=bool(worksheet_changes),
-            y_stack=layout.get("y_stack"),
-            grid_frames=layout.get("grid_frames"),
-            grid_scale=layout.get("grid_scale", 1),
-            axis_frames=layout.get("axis_frames", ()),
-            divisor_records=layout.get("divisor_records"),
-            tick_mark_frames=layout.get("tick_mark_frames"),
-            cartesian=layout.get("cartesian"),
-            unshared_tick_styles=layout.get("unshared_tick_styles", ()),
-            auto_minor_ticks=cfg.get("minor_tick_length_ratio", {}),
-            hot_tick_marks=hot_axes[axis_id]["tick_marks"],
-            x_at_y_min=cfg.get("x_axis_at_y_min", False),
-            y_at_x_min=cfg.get("y_axis_at_x_min", False),
-            decimal_axes=cfg.get("decimal_exponents", {}),
-            original_manifest=manifest(original_manifest),
-            hot_manifest=manifest(hot_manifest),
-            source_spine_styles=layout.get("source_spine_styles"),
-            axis_line_edges=layout.get("axis_line_edges"),
-        )
+        with origintext.writing_as_characters(local(g) for g in as_characters if belongs(g)):
+            part, group_slots = plan(
+                raw,
+                layer["fields"],
+                {
+                    "roles": roles,
+                    "gid_roles": gid_roles,
+                    "facts": facts,
+                    "manifest": manifest(scaffold["manifest"]),
+                },
+                local_items(baseline),
+                current,
+                columns=columns,
+                image_palettes={
+                    name.removeprefix(prefix): spec
+                    for name, spec in (image_palettes or {}).items()
+                    if name.startswith(prefix)
+                },
+                title_offsets=title_offsets,
+                text_data_positions={
+                    name.removeprefix(prefix): point
+                    for name, point in (text_data_positions or {}).items()
+                    if name.startswith(prefix)
+                },
+                grouped_series_gids={
+                    local_role(role): [local(key) for key in keys]
+                    for role, keys in (grouped_series_gids or {}).items()
+                    if keys and all(belongs(key) for key in keys)
+                },
+                legend_box=layout.get("legend"),
+                masked_objects=layout.get("masked_objects"),
+                shared_worksheet_changed=bool(worksheet_changes),
+                y_stack=layout.get("y_stack"),
+                grid_frames=layout.get("grid_frames"),
+                grid_scale=layout.get("grid_scale", 1),
+                axis_frames=layout.get("axis_frames", ()),
+                divisor_records=layout.get("divisor_records"),
+                tick_mark_frames=layout.get("tick_mark_frames"),
+                cartesian=layout.get("cartesian"),
+                unshared_tick_styles=layout.get("unshared_tick_styles", ()),
+                auto_minor_ticks=cfg.get("minor_tick_length_ratio", {}),
+                hot_tick_marks=hot_axes[axis_id]["tick_marks"],
+                x_at_y_min=cfg.get("x_axis_at_y_min", False),
+                y_at_x_min=cfg.get("y_axis_at_x_min", False),
+                decimal_axes=cfg.get("decimal_exponents", {}),
+                original_manifest=manifest(original_manifest),
+                hot_manifest=manifest(hot_manifest),
+                source_spine_styles=layout.get("source_spine_styles"),
+                axis_line_edges=layout.get("axis_line_edges"),
+            )
         for mapping, additions in ((changes, part), (slots, group_slots)):
             if any(key in mapping and mapping[key] != value for key, value in additions.items()):
                 raise opju.OriginFormatError("Conflicting edits to the same native record")

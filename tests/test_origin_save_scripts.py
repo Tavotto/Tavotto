@@ -11,7 +11,7 @@ import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
 from tavotto.engine import origintext
-from test_origin_soft_save import _patch, _render, _values, project
+from test_origin_soft_save import _patch, _render, _shown, _two_pages, _values, project
 
 __all__ = ["project"]
 
@@ -194,3 +194,55 @@ def test_the_look_of_such_a_label_saves_as_before(project, name, gid, size):
     _, listed, _, cold = _save(client, source, f"{name}-edit.opju", changes)
     assert not any(e["gid"] == gid for e in listed), listed
     assert cold[gid, "color"] == "#c0392b" and cold[gid, "fontsize"] == size
+
+
+# multiBridge's wording is a formula ("$(v)"): another label holding it needs the
+# fallback by itself, so only the shorter wording tests the scope there.
+@pytest.mark.parametrize(
+    "name, gid, wording",
+    [
+        (*DATA_LABELS[2], "Rate {}"),
+        (*DATA_LABELS[2], "{}"),
+        (*DATA_LABELS[2], "s⁻¹"),
+        (*DATA_LABELS[3], "s⁻¹"),
+    ],
+    ids=["contains", "same", "inside", "inside-formula"],
+)
+def test_the_fallback_stays_on_the_label_that_needs_it(project, name, gid, wording):
+    """另一个标签的文字包含它、被它包含或与它相同，都照样写成上下标。"""
+    client, _ = project
+    source = (FIXTURES / f"{name}.opju").read_bytes()
+    asset, page = import_origin_page(client, f"{name}.opju", source)
+    drawn = _values(_render(client, page["chart"], page["overrides"], file=asset)["manifest"])
+    text = drawn[gid, "text"] + " s⁻¹"
+    other = "axes_0.ylabel"
+    changes = [_patch(gid, "text", text), _patch(other, "text", wording.format(text))]
+    copy, listed, _, cold = _save(client, source, f"{name}-edit.opju", changes)
+    assert [(e["gid"], e["prop"]) for e in listed] == [(gid, "text")]
+    assert cold[gid, "text"] == text and cold[other, "text"] == wording.format(text)
+    assert wording.format(text).replace("⁻¹", r"\+(-1)").encode() in copy
+
+
+@pytest.mark.parametrize("fallback", [0, 1], ids=["first-page", "second-page"])
+def test_the_fallback_stays_on_its_page(project, fallback):
+    """两页有同编号的纵轴标题：一页的退回字符，另一页照样写成上下标，清单只列前者。"""
+    client, _ = project
+    pages = _two_pages(client)  # Graph4、Graph2
+    texts = ["N s⁻¹", "N s⁻¹"]
+    texts[fallback] = "$(v) s⁻¹"  # 公式样的文字写成上下标后读不回
+    bodies = [
+        _shown(client, page, [_patch("axes_0.ylabel", "text", text)])[0]
+        for page, text in zip(pages, texts, strict=True)
+    ]
+    saved = post_origin_copy_pages(client, bodies)
+    listed = [(e["page"], e["gid"]) for e in saved.get("not_saved", [])]
+    assert listed == [(("Graph4", "Graph2")[fallback], "axes_0.ylabel")]
+    copy = read_origin_copy(saved)
+    assert rb"N s\+(-1)" in copy and "$(v) s⁻¹".encode() in copy
+    assert "N s⁻¹".encode() not in copy
+
+
+def post_origin_copy_pages(client, bodies):
+    response = client.post("/api/assets/origin-copy", json={"pages": bodies})
+    assert response.status_code == 201, response.get_json()
+    return response.get_json()

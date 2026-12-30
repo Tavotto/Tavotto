@@ -584,11 +584,54 @@ def shared_x_edits(groups, edits):
     return updates
 
 
-def axis_link_edits(links, axes, edits, *, scales=True):
-    """联动的轴跟着最后一次显式修改走：范围总跟，反向按联动表，不带偏移时刻度类型也跟。"""
+def _link_groups(links, scales=True):
+    """按父轴和方向归组，逐个属性给出 (父键, 方向, 属性, {子键: 联动})。"""
     groups = {}
     for link in links:
         groups.setdefault((link["parent"], link["dimension"]), []).append(link)
+    for (parent, dim), members in groups.items():
+        # 翻转排在范围前面：范围的端点顺序要按翻转定下来之后的方向写。
+        for prop in ("invert_" + dim, dim + "lim", *((dim + "scale",) if scales else ())):
+            followers = {
+                m["child"]: m
+                for m in members
+                if not (m["offset"] and prop == dim + "scale")
+                and (m["reverse"] or prop != "invert_" + dim)
+            }
+            if followers:
+                yield parent, dim, prop, followers
+
+
+def linked_covers(links, axes, translated, shared, *, scales=True):
+    """改一根联动轴时，同组哪些旧覆盖随之作废：(改的 gid, 属性, [让位的 gid])。
+
+    前端与各写入口原位替换覆盖项，列表位置不代表先后；留下竞争项会让旧值盖掉新值。
+    只被带着走的轴不在改的一方：它后改的值与父层的值并存。
+    """
+    found = []
+    if links:
+        for parent, _, prop, followers in _link_groups(links, scales):
+            host = axes[parent].get_gid()
+            followed = {axes[key].get_gid(): m for key, m in followers.items()}
+            for writer in [host, *(g for g, m in followed.items() if m["reciprocal"])]:
+                found.append((writer, prop, [g for g in (host, *followed) if g != writer]))
+    if translated:
+        link, by_key = translated
+        pair = [by_key[link[k]].get_gid() for k in ("parent", "child")]
+        prop = link["dimension"] + "lim"
+        found.extend((writer, prop, [g for g in pair if g != writer]) for writer in pair)
+    for group in shared or ():
+        gids = [axis.get_gid() for axis in group]
+        for prop in ("xlim", "invert_x", "xscale"):
+            found.extend((writer, prop, [g for g in gids if g != writer]) for writer in gids)
+    return found
+
+
+def axis_link_edits(links, axes, edits, *, scales=True):
+    """联动的轴跟着最后一次显式修改走：范围总跟，反向按联动表，不带偏移时刻度类型也跟。
+
+    写入口按 `linked_covers` 清掉竞争项，新文档里改的一方至多留一条；旧存档仍按列表顺序取。
+    """
     bases = {a.get_gid(): a for a in axes.values()}
     updates = []
 
@@ -601,68 +644,57 @@ def axis_link_edits(links, axes, edits, *, scales=True):
                 return bool(edit["value"])
         return None
 
-    for (parent, dim), members in groups.items():
+    for parent, dim, prop, members in _link_groups(links, scales):
         host = axes[parent].get_gid()
-        # 翻转排在范围前面：范围的端点顺序要按翻转定下来之后的方向写。
-        for prop in ("invert_" + dim, dim + "lim", *((dim + "scale",) if scales else ())):
-            followers = {
-                axes[m["child"]].get_gid(): m
-                for m in members
-                if not (m["offset"] and prop == dim + "scale")
-                and (m["reverse"] or prop != "invert_" + dim)
-            }
-            if not followers:
+        followers = {axes[key].get_gid(): m for key, m in members.items()}
+        drivers = {host} | {gid for gid, m in followers.items() if m["reciprocal"]}
+        last = next((e for e in reversed(edits) if e["prop"] == prop and e["gid"] in drivers), None)
+        if last is None:
+            continue
+        value = last["value"]
+        source = followers.get(last["gid"])
+        turned = None
+        if prop == dim + "lim":
+            if (
+                not isinstance(value, (list, tuple))
+                or len(value) != 2
+                or not all(type(v) in (float, int) and math.isfinite(v) for v in value)
+            ):
                 continue
-            drivers = {host} | {gid for gid, m in followers.items() if m["reciprocal"]}
-            last = next(
-                (e for e in reversed(edits) if e["prop"] == prop and e["gid"] in drivers), None
-            )
-            if last is None:
+            # 端点顺序也表达方向。只改范围时各层原有的方向都不变；改的这一层
+            # 把方向翻了，直链的另一层才跟着翻。
+            origin = last["gid"]
+            pointing = asked(origin, dim)
+            if pointing is None:
+                pointing = value[0] > value[1] or base(origin, dim)
+            if pointing != base(origin, dim):
+                turned = pointing
+            value = sorted(value)
+            if source:
+                value = [v - source["offset"] for v in value]
+        targets = {host: 0, **{gid: m["offset"] for gid, m in followers.items()}}
+        for gid, offset in targets.items():
+            if gid == last["gid"]:
                 continue
-            value = last["value"]
-            source = followers.get(last["gid"])
-            turned = None
+            m = followers.get(gid)
             if prop == dim + "lim":
-                if (
-                    not isinstance(value, (list, tuple))
-                    or len(value) != 2
-                    or not all(type(v) in (float, int) and math.isfinite(v) for v in value)
-                ):
+                moved = [v + offset for v in value]
+                if not all(map(math.isfinite, moved)) or moved[0] == moved[1]:
+                    raise ValueError("Linked axis limits exceed the numeric range")
+                inverted = asked(gid, dim)
+                if inverted is None:
+                    straight = (source or m)["reverse"]
+                    inverted = turned if straight and turned is not None else base(gid, dim)
+                if inverted:
+                    moved.reverse()
+            else:
+                moved = value
+            # 只能被带着走的轴自己后改的值照留。
+            if m and not m["reciprocal"]:
+                later = [e for e in edits[edits.index(last) + 1 :] if e["prop"] == prop]
+                if any(e["gid"] == gid for e in later):
                     continue
-                # 端点顺序也表达方向。只改范围时各层原有的方向都不变；改的这一层
-                # 把方向翻了，直链的另一层才跟着翻。
-                origin = last["gid"]
-                pointing = asked(origin, dim)
-                if pointing is None:
-                    pointing = value[0] > value[1] or base(origin, dim)
-                if pointing != base(origin, dim):
-                    turned = pointing
-                value = sorted(value)
-                if source:
-                    value = [v - source["offset"] for v in value]
-            targets = {host: 0, **{gid: m["offset"] for gid, m in followers.items()}}
-            for gid, offset in targets.items():
-                if gid == last["gid"]:
-                    continue
-                m = followers.get(gid)
-                if prop == dim + "lim":
-                    moved = [v + offset for v in value]
-                    if not all(map(math.isfinite, moved)) or moved[0] == moved[1]:
-                        raise ValueError("Linked axis limits exceed the numeric range")
-                    inverted = asked(gid, dim)
-                    if inverted is None:
-                        straight = (source or m)["reverse"]
-                        inverted = turned if straight and turned is not None else base(gid, dim)
-                    if inverted:
-                        moved.reverse()
-                else:
-                    moved = value
-                # 只能被带着走的轴自己后改的值照留。
-                if m and not m["reciprocal"]:
-                    later = [e for e in edits[edits.index(last) + 1 :] if e["prop"] == prop]
-                    if any(e["gid"] == gid for e in later):
-                        continue
-                updates.append(make_patch(gid, prop, moved))
+            updates.append(make_patch(gid, prop, moved))
     return updates
 
 

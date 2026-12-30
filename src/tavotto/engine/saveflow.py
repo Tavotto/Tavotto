@@ -243,7 +243,7 @@ def _approximate_wordings(wording, items, dropped, stored, characters) -> dict:
         before = stored.get(key)
         before = before if isinstance(before, str) else ""
         added = text.translate(str.maketrans("", "", before))
-        if (text in characters and origintext.has_runs(added)) or origintext.unwritable_scripts(
+        if (item[1] in characters and origintext.has_runs(added)) or origintext.unwritable_scripts(
             text, before
         ):
             found[item[1]] = text
@@ -457,15 +457,18 @@ def save_pages(writer, host, pages, original, left_out):
                     clamped = [("style", gid, prop) for gid, prop in lost]
                     viewed = renumbered(hot, mapping)
                 back = {new: old for old, new in mapping.items() if new}
-                try:
-                    plan = writer.plan(host, reduced, project)
-                except originsoftsave.FixedHeight as exc:
-                    moved = {(p["gid"], p["prop"]): p for p in exc.positions}
-                    patches = [moved.get((p["gid"], p["prop"]), p) for p in reduced["patches"]]
-                    reduced = {**reduced, "patches": patches}
-                    reduced["chart_revision"] = snapshot(reduced).render_revision
-                    plan = writer.plan(host, reduced, project)
-                    clamped += [("style", back.get(gid, gid), prop) for gid, prop in moved]
+                # The reduced request numbers its objects its own way.
+                renamed = (mapping.get(g) or g for g in origintext.AS_CHARACTERS.get())
+                with origintext.writing_as_characters(renamed):
+                    try:
+                        plan = writer.plan(host, reduced, project)
+                    except originsoftsave.FixedHeight as exc:
+                        moved = {(p["gid"], p["prop"]): p for p in exc.positions}
+                        patches = [moved.get((p["gid"], p["prop"]), p) for p in reduced["patches"]]
+                        reduced = {**reduced, "patches": patches}
+                        reduced["chart_revision"] = snapshot(reduced).render_revision
+                        plan = writer.plan(host, reduced, project)
+                        clamped += [("style", back.get(gid, gid), prop) for gid, prop in moved]
                 if not writer.is_plan(plan):
                     return None, "preview_required"
                 trial = writer.fork_edits(combined)
@@ -563,9 +566,11 @@ def save_pages(writer, host, pages, original, left_out):
         # Runs our reader cannot read back would leave the wording unwritten.
         # Write those as characters instead, as long as that writes more.
         plain = frozenset(
-            wording[item[1], item[2]]
+            item[1]
             for item in dropped
-            if item[0] == "style" and origintext.has_runs(wording.get((item[1], item[2]), ""))
+            if item[0] == "style"
+            and item[2] == "text"
+            and origintext.has_runs(wording.get((item[1], item[2]), ""))
         )
         characters = frozenset()
         if plain:
@@ -573,11 +578,8 @@ def save_pages(writer, host, pages, original, left_out):
             hints.clear()
             declared.clear()
             accepted.clear()
-            token = origintext.AS_CHARACTERS.set(plain)
-            try:
+            with origintext.writing_as_characters(plain):
                 again = search()
-            finally:
-                origintext.AS_CHARACTERS.reset(token)
             if len(again[1]) < len(dropped):
                 result, dropped, reasons = again
                 characters = plain

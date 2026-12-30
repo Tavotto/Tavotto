@@ -17,7 +17,15 @@ from support.origin_http import (
     read_origin_copy,
 )
 from tavotto import app as m
-from tavotto.engine import opju, originaxisstyle, originchart, originsave, originwrite
+from tavotto.engine import (
+    chartregions,
+    opju,
+    originaxisstyle,
+    originchart,
+    originsave,
+    originwrite,
+    paletteplan,
+)
 from test_chart_native_api import (
     NS,
     _element,
@@ -1359,3 +1367,108 @@ def test_a_page_whose_child_layer_keeps_page_placed_text_does_not_move_it(projec
     raw = (Path(__file__).parent / "fixtures/origin/originlab/BeAfBar.opju").read_bytes()
     _, panel = import_origin_page(client, "beaf.opju&page=Graph1", raw)
     assert "frame_links" not in panel["chart"]["model"]
+
+
+def _writer(project, name, page):
+    """按界面与各写入口同一套规则累积覆盖项（原位替换、清竞争项），每写一次渲染一次。"""
+    client, _ = project
+    raw = (Path(__file__).parent / f"fixtures/origin/originlab/{name}.opju").read_bytes()
+    file, panel = import_origin_page(client, f"{name}.opju&page={page}", raw)
+    chart = panel["chart"]
+    state = {"overrides": list(panel["overrides"])}
+    state["hot"] = _render(client, chart, state["overrides"], file=file)
+
+    def write(gid, prop, value):
+        state["overrides"] = paletteplan.apply_writes(
+            state["overrides"],
+            state["hot"]["manifest"],
+            [dict(gid=gid, prop=prop, value=value)],
+            [],
+        )
+        state["hot"] = _render(client, chart, state["overrides"], file=file)
+        return read(prop)
+
+    def read(prop):
+        return [_values(_element(state["hot"], g))[prop] for g in ("axes_0", "axes_1")]
+
+    def reset(gid, prop):
+        state["overrides"] = [o for o in state["overrides"] if (o["gid"], o["prop"]) != (gid, prop)]
+        state["hot"] = _render(client, chart, state["overrides"], file=file)
+        return read(prop)
+
+    write.read, write.reset = read, reset
+    return write
+
+
+@pytest.mark.parametrize("first, second", [(0, 1), (1, 0)])
+def test_the_stacked_column_page_links_x_both_ways_and_keeps_y_apart(project, first, second):
+    """以 Origin 2027 脚本实测为准：改任一层的 x 另一层跟着走，y 两层各自独立。
+
+    Viewer 只按存值画，改存值看起来像两层互不相干；别据此取消联动。
+    """
+    write = _writer(project, "2Ys_StackColLine", "Graph1")
+    gids = ("axes_0", "axes_1")
+    for index, value in ((first, [0.2, 4.1]), (second, [0.3, 4.3])):
+        assert write(gids[index], "xlim", value) == [value, value]
+    before = write.read("ylim")
+    after = write(gids[first], "ylim", [-1, 9])
+    assert after[first] == [-1, 9] and after[second] == before[second]
+
+
+@pytest.mark.parametrize("owner, other", [("axes_0", "axes_1"), ("axes_1", "axes_0")])
+def test_resetting_a_linked_override_returns_both_layers_to_the_file(project, owner, other):
+    write = _writer(project, "ViolinSplitConf", "Graph1")
+    original = write.read("ylim")
+    write(other, "ylim", [20, 100])
+    write(owner, "ylim", [30, 110])
+    # 让位的旧值不会在恢复默认后冒出来。
+    assert write.reset(owner, "ylim") == original
+
+
+@pytest.mark.parametrize(
+    "prop, values",
+    [
+        ("ylim", ([20, 100], [30, 110], [40, 120])),
+        ("invert_y", (True, False, True)),
+        ("yscale", ("log", "linear", "log")),
+    ],
+)
+@pytest.mark.parametrize("first, second", [("axes_0", "axes_1"), ("axes_1", "axes_0")])
+def test_the_latest_write_on_either_linked_layer_wins(project, prop, values, first, second):
+    write = _writer(project, "ViolinSplitConf", "Graph1")
+    for gid, value in zip((first, second, first), values, strict=True):
+        assert write(gid, prop, value) == [value, value]
+
+
+def test_an_offset_follower_keeps_its_own_later_range_until_the_parent_is_written(project):
+    write = _writer(project, "DistBoxData", "Graph1")
+
+    def limits(gid, value):
+        return [sorted(v) for v in write(gid, "ylim", value)]
+
+    assert limits("axes_0", [0, 9])[1] == pytest.approx([0.3, 9.3])
+    parent, child = limits("axes_1", [1, 8])
+    assert parent == pytest.approx([0, 9]) and child == pytest.approx([1, 8])
+    parent, child = limits("axes_0", [0, 6])
+    assert child == pytest.approx([0.3, 6.3])
+    # 子层只改自己，不清父层；恢复默认后回到跟随父层。
+    limits("axes_1", [2, 7])
+    parent, child = [sorted(v) for v in write.reset("axes_1", "ylim")]
+    assert parent == pytest.approx([0, 6]) and child == pytest.approx([0.3, 6.3])
+
+
+def test_archived_range_models_name_the_same_competing_axes():
+    class Axis:
+        def __init__(self, gid):
+            self.get_gid = lambda: gid
+
+    by_key = {"a": Axis("axes_0"), "b": Axis("axes_1")}
+    translated = (dict(parent="a", child="b", dimension="y", offset=0.3), by_key)
+    assert chartregions.linked_covers((), {}, translated, ()) == [
+        ("axes_0", "ylim", ["axes_1"]),
+        ("axes_1", "ylim", ["axes_0"]),
+    ]
+    found = chartregions.linked_covers((), {}, None, [list(by_key.values())])
+    assert {(gid, prop) for gid, prop, _ in found} == {
+        (gid, prop) for gid in ("axes_0", "axes_1") for prop in ("xlim", "invert_x", "xscale")
+    }

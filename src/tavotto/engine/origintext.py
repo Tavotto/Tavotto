@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 import re
 import unicodedata
@@ -758,13 +759,24 @@ _GREEK_LETTERS = frozenset(_GREEK.values())
 _HELD_SCRIPTS = "ªº²³¹ⁿ™℠"
 
 
-# Wordings a save writes as characters after the run form could not be read back.
+# Objects (gids) whose wording a save writes as characters, not as runs, after the
+# run form could not be read back. Named by object: two labels may share wording.
 AS_CHARACTERS: ContextVar[frozenset] = ContextVar("origin_text_as_characters", default=frozenset())
 
 
 # A title often reads its wording from a worksheet label, so the writer offers
 # every Symbol letter the project stores, not only those of the replaced text.
 PROJECT_SYMBOLS: ContextVar[frozenset] = ContextVar("origin_project_symbols", default=frozenset())
+
+
+@contextlib.contextmanager
+def writing_as_characters(gids):
+    """Writers inside keep these objects' wording as characters (``AS_CHARACTERS``)."""
+    token = AS_CHARACTERS.set(frozenset(gids))
+    try:
+        yield
+    finally:
+        AS_CHARACTERS.reset(token)
 
 
 def symbol_letters(text):
@@ -796,9 +808,6 @@ def native_scripts(text, source=""):
     on the baseline. One the replaced text already stored as a character stays one,
     and so does a character no run can state; the save says those may look different.
     """
-    lines = text.replace("\r\n", "\n")  # the file may break lines either way
-    if any(lines in wording or wording in lines for wording in AS_CHARACTERS.get()):
-        return text
     # A Greek letter read from a Symbol run goes back into one.
     symbols = PROJECT_SYMBOLS.get() | symbol_letters(source)
     scripts = {_GREEK[char]: ("g", char) for char in symbols}
