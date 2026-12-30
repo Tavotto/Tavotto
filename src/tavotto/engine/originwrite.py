@@ -3567,8 +3567,14 @@ def _record_changes(
                     None,
                 )
                 inset = -was[0] if str(attached).endswith("right") else was[0]
-                ox, nx = ox - inset, nx - now[0]
                 target_corner = 8 if legend_box.bottom_left_drag else 0
+                if corner == 2 and target_corner != 8:
+                    # Origin keeps a dragged key hung from its upper right, and the
+                    # key's look is read from that. The drawn right edge is the point.
+                    target_corner = 2
+                    nx += current["bbox"][2]
+                else:
+                    ox, nx = ox - inset, nx - now[0]
                 if corner != target_corner:
                     legend_corners[style_span] = target_corner
                     text_changes.setdefault((style_span, "text"), {})
@@ -3589,7 +3595,7 @@ def _record_changes(
                     if corner == 8:
                         before += (legend_box.bottom - legend_box.top) / legend_box.page_height
                     after = value[1]
-                    if target_corner == 0:
+                    if target_corner in (0, 2):
                         after -= legend_box.height_units(current) / legend_box.page_height
                     anchor = (fx + (nx - ox) * sx, fy + (after - before) * sy)
                 if not all(map(math.isfinite, anchor)):

@@ -409,12 +409,16 @@ def test_a_hidden_bubble_plot_is_written_and_reads_back_hidden(project):
     assert _values(reopened)["visible"] is False
 
 
-@pytest.mark.parametrize("name", ["2Ys_StackedCol", "gradbars", "arrow"])
+# A key hung from the upper right keeps hanging from it, so its samples and
+# gaps read back as before.
+@pytest.mark.parametrize(
+    "name", ["2Ys_StackedCol", "gradbars", "arrow", "StackedColMultiP", "DistributionArea"]
+)
 def test_a_dragged_legend_is_written_where_it_was_left(project, name):
     client, _ = project
-    folder = "originlab" if name == "2Ys_StackedCol" else "resaved"
+    folder = "resaved" if name in ("gradbars", "arrow") else "originlab"
     raw = (IRIS.parent / folder / f"{name}.opju").read_bytes()
-    page = "Graph1" if name == "arrow" else None
+    page = {"arrow": "Graph1", "DistributionArea": "Graph2", "StackedColMultiP": "Graph1"}.get(name)
     panel = _open(client, raw, name, page)
     # loc_frac is the key's lower left corner, measured from the top of the page.
     left, top, _, height = _element(_view(client, panel), LEGEND)["bbox"]
