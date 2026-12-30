@@ -9,7 +9,7 @@
 | R3 柱形图补齐 | 待复核 | [#3773](https://github.com/Tavotto/Tavotto/pull/3773) | 正负、堆叠、百分比、横向与连续坐标的柱、分组直方图，叠加误差棒、散点和文字。 |
 | R4 图例与坐标轴 | 未开始 | | |
 | R5 分面 | 未开始 | | |
-| R6 统计图 | 未开始 | | |
+| R6 统计图 | 进行中（3/3） | [#3788](https://github.com/Tavotto/Tavotto/pull/3788)，[#3790](https://github.com/Tavotto/Tavotto/pull/3790)，`codex/r-6-statistical-groups` | 第三批从 `feat/r-chart-next` 的 331d4d919 开始。计划先补小提琴分位线和整箱线型，再做分组、横向、并列组合、箭头与注释显隐。 |
 | R7 热图与连续颜色 | 未开始 | | |
 | R8 写回补齐 | 未开始 | | |
 
