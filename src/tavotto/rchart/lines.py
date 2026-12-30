@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import re
+from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from . import _diff, _literal, _need, axes, markers, svg
@@ -133,8 +134,20 @@ def data_records(layer):
             yield series, f"{key}_{series.id}", [r[dim] if r[dim] is not None else "" for r in rows]
 
 
+def _row_order(layer):
+    # GeomPoint paints rows in the order left after handle_na. Keep that order
+    # even when markers only start to overlap after a later size change.
+    if not any(a["level"] > b["level"] for a, b in pairwise(layer.rows)):
+        return {}
+    positions = {s.id: [] for s in layer.series}
+    for i, row in enumerate(layer.rows):
+        positions[layer.series[row["level"] - 1].id].append(i)
+    return positions
+
+
 def build(layer, sections, marks, names, put):
     point = layer.kind == "points"
+    order = _row_order(layer) if point and len(layer.series) > 1 else {}
     for series, rows, group in zip(layer.series, layer.data, layer.scale["groups"]):
         key = series.id
         x, y = f"x_{key}", f"value_{key}"
@@ -155,6 +168,8 @@ def build(layer, sections, marks, names, put):
         )
         if point:
             item["marker_geometry"] = markers.profiles(rows[0])
+            if order:
+                item["row_order"] = dict(group=layer.series[0].id, rows=order[key])
             if group.get("links"):
                 source = layer.series[group["head"] - 1].id
                 if source != key:
@@ -180,7 +195,9 @@ def plan(layer, level, record, at, given):
             if not markers.style(row)["markeredgewidth"]:
                 style["color"] = "fill"
             else:
-                style.update(markerfacecolor="fill", markeredgecolor="colour")
+                # The outline follows color. An independent markeredgecolor
+                # would leave two values for the one colour field on reopen.
+                style["markerfacecolor"] = "fill"
     else:
         style.update(linewidth="linewidth", linestyle="linetype")
     column = style.get(prop)

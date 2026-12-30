@@ -527,3 +527,118 @@ stopifnot(is.na(data$x[4]), all(data$alpha == .5), all(data$linetype == "44"))
         # The first run doubles back over itself but is still just one stroke.
         strokes = _strokes(tmp_path / name, "#0044ee")
         assert [d.count("L") for d in strokes] == [2, 1]
+
+
+def test_changing_only_a_colour_keeps_a_point_without_ink_invisible(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:3, y=c(3, 6, 4), site=c("A", "B", "C"))
+p <- ggplot(d, aes(x, y, group=site)) +
+    geom_point(shape=21, stroke=0, fill=NA, alpha=.5, size=4)
+""",
+    )
+    _round_trip(
+        source,
+        [_edit(0, "color", "#BA476A"), _edit(1, "alpha", 0.6)],
+        """
+data <- ggplot_build(printed[[1]])$data[[1]]
+rgba <- col2rgb(scales::alpha(data$fill, data$alpha), alpha=TRUE)
+stopifnot(all(rgba[,1] == c(186, 71, 106, 0)), all(rgba[,2] == c(255, 255, 255, 153)))
+stopifnot(is.na(data$fill[3]), data$alpha[3] == .5)
+""",
+    )
+    for name in ("b.json", "c.json"):
+        assert _value(tmp_path / name, 0, "color").lower() == "#ba476a"
+        assert [_value(tmp_path / name, n, "alpha") for n in range(3)] == [0, 0.6, 0]
+
+
+def test_recolouring_a_copy_updates_its_combined_key_in_the_same_order(tmp_path):
+    first = tmp_path / "first"
+    first.mkdir()
+    source = _plot(
+        first,
+        """
+d <- data.frame(x=rep(1:3,2), y=c(2,4,1,3,2,7), site=rep(c("A","B"),each=3))
+p <- ggplot(d,aes(x,y,colour=site)) + geom_line() + geom_point(size=3)
+""",
+    )
+    original = source.read_bytes()
+    a, b = first / "a.json", first / "b.json"
+    _ok(chartdoc.open_source(source, a))
+    result = _ok(chartdoc.edit(a, [_edit(0, "color", "#B08008"), _edit(0, "linewidth", 2.5)], b))
+    assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "ok"
+    copy = tmp_path / "first-copy.R"
+    _ok(chartdoc.write_copy(b, copy))
+    _round_trip(
+        copy,
+        [_edit(0, "color", "#334592")],
+        """
+layers <- ggplot_build(printed[[1]])$data
+line <- layers[[1]][layers[[1]]$group==1, ]
+stopifnot(all(line$colour == "#334592"), all(abs(line$linewidth * ggplot2::.pt * .75 - 2.5) < 1e-8))
+stopifnot(!any(layers[[2]]$colour %in% c("#334592", "#B08008")))
+""",
+    )
+    svg = (tmp_path / "redrawn.svg").read_text(encoding="utf-8")
+    assert svg.count("#334592") == 2 and "#B08008" not in svg
+    assert source.read_bytes() == original
+
+
+def test_an_outlined_point_writes_colour_and_fill_but_no_separate_edge_override(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+p <- ggplot(data.frame(x=1:3, y=c(4,7,2)), aes(x,y)) +
+    geom_point(shape=21, colour="#334455", fill="#DADADA", size=3)
+""",
+    )
+    original = source.read_bytes()
+    _round_trip(
+        source,
+        [_edit(0, "color", "#AB2481"), _edit(0, "markerfacecolor", "#306349")],
+        """
+points <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(points$colour == "#AB2481"), all(points$fill == "#306349"))
+""",
+    )
+    blocked = tmp_path / "blocked.json"
+    edits = [_edit(0, "markeredgecolor", "#AB2481"), _edit(0, "markerfacecolor", "#306349")]
+    result = _ok(chartdoc.edit(tmp_path / "a.json", edits, blocked))
+    assert [(r["writable"], r["reason"]) for r in result["records"]] == [
+        (False, "r_trace_style_unsupported"),
+        (True, ""),
+    ]
+    status = chartdoc.copy_status(result["copy"]["seq"], wait=120)
+    assert (status["state"], status["code"]) == ("refused", "r_trace_style_unsupported")
+    out = tmp_path / "partial.R"
+    assert not chartdoc.write_copy(blocked, out)["ok"]
+    assert source.read_bytes() == original and not out.exists()
+
+
+def test_opacity_does_not_erase_colour_choices_or_turn_blank_ink_white(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:4, y=c(3,6,4,7), site=LETTERS[1:4],
+                edge=c("#26445F","#26445F","transparent","#26445F"),
+                face=c("#BA476A","transparent","#BA476A",NA))
+p <- ggplot(d, aes(x,y,group=site)) +
+     geom_point(aes(colour=I(edge), fill=I(face)), shape=21, size=4)
+""",
+    )
+    _round_trip(
+        source,
+        [_edit(0, "alpha", 0), _edit(1, "alpha", 0.5), _edit(2, "alpha", 0.5)],
+        """
+points <- ggplot_build(printed[[1]])$data[[1]]
+opacity <- function(ink) col2rgb(scales::alpha(ink, points$alpha), alpha=TRUE)[4,]
+stopifnot(points$colour[1] == "#26445F", points$fill[1] == "#BA476A")
+stopifnot(all(opacity(points$colour) == c(0,128,0,255)))
+stopifnot(all(opacity(points$fill) == c(0,0,128,0)))
+""",
+    )
+    for name in ("b.json", "c.json"):
+        assert _value(tmp_path / name, 0, "color").lower() == "#26445f"
+        assert _value(tmp_path / name, 0, "markerfacecolor").lower() == "#ba476a"
+        assert [_value(tmp_path / name, n, "alpha") for n in range(4)] == [0, 0.5, 0.5, 1]

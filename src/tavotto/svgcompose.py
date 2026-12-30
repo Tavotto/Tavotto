@@ -586,7 +586,15 @@ def _native_context(
 
 
 def _apply_native_context(
-    elements, placement, ancestor_clip, ranks, roles, *, hidden_axes=False, paint_members=None
+    elements,
+    placement,
+    ancestor_clip,
+    ranks,
+    roles,
+    *,
+    hidden_axes=False,
+    paint_members=None,
+    ordered_markers=False,
 ):
     """原生分数已是最终物理分数，只补实际保留的祖先绘制上下文。"""
     viewport = [0.0, 0.0, 1.0, 1.0]
@@ -639,6 +647,14 @@ def _apply_native_context(
             # object's paint slot cannot truthfully have one occlusion rank.
             if mine and len(mine) != max(mine) - min(mine) + 1:
                 ordered = []
+                # Marker subpaths are stamped in series order. A <use> can
+                # paint both arms of a cross, or each arm can be a separate
+                # path. Never assign a whole-artist rank across another dot.
+                if ordered_markers and geom and geom.get("marker_xy"):
+                    count = len(geom["marker_xy"])
+                    width, remainder = divmod(len(geom["paths"]), len(mine))
+                    if width and not remainder and len(mine) % count == 0:
+                        geom["path_paint_order"] = [r for r in sorted(mine) for _ in range(width)]
         if ordered:
             target = geom if geom is not None else element
             target["paint_order"] = max(ordered)
@@ -1080,6 +1096,7 @@ def compose_native_scene(
     roles = scaffold.get("roles", {})
     axes_roles = [f"axes:{cfg['id']}" for cfg in model["axes"]]
     role_axes = {f"series:{sr['id']}": f"axes:{sr['axes']}" for sr in model["series"]}
+    ordered_markers = {f"series:{sr['id']}" for sr in model["series"] if "row_order" in sr}
     role_axes.update({f"table:{item['id']}": axes_roles[0] for item in model.get("tables", [])})
     if not set(axes_roles).issubset(roles) or not all(r.get("primary_gid") for r in roles.values()):
         raise ComposeError("compose_fragment_invalid", "native ownership roles")
@@ -1321,6 +1338,11 @@ def compose_native_scene(
     native_roles = set(native_sequence)
     native_interleaved = len(native_sequence) != len(native_roles)
     source_sequence = [entry["object"] for entry, _ in targets if entry["object"] in native_roles]
+    # Reversing whole groups leaves just one run per series. Only use this
+    # order when ink actually changed places, not on every row_order chart.
+    reordered = [
+        role for role in ordered_markers & native_roles if roles[role].get("markers_reordered")
+    ]
     # A linked fill and its two curves occupy distinct source slots. Keep
     # the frame in its own slot so a move cannot repaint a spine over the
     # band. Independent lines retain the ordinary shared axes hierarchy.
@@ -1330,13 +1352,14 @@ def compose_native_scene(
     shared = (
         span is not None
         and not separate_planes
-        and (native_interleaved or source_sequence == native_sequence)
+        and (native_interleaved or bool(reordered) or source_sequence == native_sequence)
     )
     if native_interleaved and not shared:
         limitations.append("native_member_slots_underdetermined")
     # Roles the user restacked. A separately placed role can move among the
     # source slots; axes furniture travels with its axes and cannot.
-    moved, furniture_moved = [], False
+    moved = [] if shared or native_interleaved else reordered
+    furniture_moved = False
     for gid in () if shared else scaffold.get("paint_order_overrides") or ():
         role = next((r for r, info in roles.items() if gid in info["gids"]), None)
         if role in native_roles:
@@ -1506,6 +1529,7 @@ def compose_native_scene(
                 and fragment_by_id[roles[axis_role]["primary_gid"]].get("display") == "none"
             ),
             paint_members=painted,
+            ordered_markers=role in ordered_markers,
         )
     manifest["svg_targets"] = svg_targets
     _follow_ternary_guides(source_index, model, roles, manifest, vb)

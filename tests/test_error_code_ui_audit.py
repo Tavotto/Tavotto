@@ -250,6 +250,10 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
             "spec_not_fixed",
         ],
     ),
+    "rchart/scripts.py": (
+        "R 脚本的选择、图形设备与编码只由试验中的图表文档返回，尚未接入产品界面",
+        ["r_figure_choice", "r_figure_index", "r_graphics_device_unsupported", "r_script_encoding"],
+    ),
 }
 
 
