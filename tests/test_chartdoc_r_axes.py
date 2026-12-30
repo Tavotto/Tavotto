@@ -78,6 +78,20 @@ def test_empty_words_and_lines_leave_their_breaks_in_place(tmp_path, words):
         ]
 
 
+@pytest.mark.parametrize(
+    "x,y",
+    [
+        ("mm\nmm", "Time\nUnit"),
+        ("Duration\n\n(hours)", "\nThermal\n(mm)"),
+    ],
+)
+def test_axis_title_rows_can_repeat_or_be_empty(tmp_path, x, y):
+    source = _script(tmp_path, f" + labs(x={json.dumps(x)},y={json.dumps(y)})")
+    opened, _ = _round_trip(source, [_paint()])
+    axis = opened["chart"]["model"]["axes"][0]
+    assert (axis["xlabel"], axis["ylabel"]) == (x, y)
+
+
 @pytest.mark.parametrize("title", ["", ' + labs(title="Readings")'])
 def test_a_void_panel_can_have_no_visible_text_at_all(tmp_path, title):
     source = _plot(

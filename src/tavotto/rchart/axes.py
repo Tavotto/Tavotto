@@ -320,6 +320,25 @@ def _custom_caption(dim, scale):
     )
 
 
+def _title_lines(marks, box, title):
+    """Identify a title by its sequence of visible lines in its gtable cell."""
+    if "\n" not in title:
+        return _find(marks, box, title), None
+    rows = [(i, s.strip()) for i, s in enumerate(title.split("\n")) if s.strip()]
+    expected = [line for _, line in rows]
+    drawn = [
+        m for m in marks["texts"] if m["text"] in expected and (box is None or _inside(m, box))
+    ]
+    _need(
+        rows and [m["text"] for m in drawn] == expected,
+        "r_text_unrecognised",
+        text=title,
+    )
+    # Empty rows have no ink but consume the same line height.
+    step = _line_step(drawn) / (rows[1][0] - rows[0][0]) if len(drawn) > 1 else None
+    return drawn[0], step
+
+
 def targets(facts: dict, marks: dict, titled: list, put, axis=None) -> tuple[dict, list]:
     """Anchor ticks and axis titles, excluding marks already assigned to page texts."""
     cells = facts["cells"]
@@ -336,13 +355,11 @@ def targets(facts: dict, marks: dict, titled: list, put, axis=None) -> tuple[dic
         prefix = "opposite_" if number else ""
         box = f"{prefix}{dim}lab"
         if text := scale["title"]:
-            first = _find(marks, cells[box], text)
+            first, step = _title_lines(marks, cells[box], text)
             targets[f"{prefix}title_{dim}"] = first
             if anchored:
                 axis["tick_anchors"][_side(dim, scale)]["title_gap_pt"] = 0
-            if "\n" in text:
-                second = text.split("\n")[1].strip()
-                step = _line_step([first, _find(marks, cells[box], second)])
+            if step is not None:
                 if steps and abs(step - steps[0]) >= 0.02:
                     put(f"axes_{number}.{dim}label", linespacing=1.2 * step / steps[0])
                 else:
