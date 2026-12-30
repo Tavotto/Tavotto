@@ -1,4 +1,4 @@
-"""A guide span permits only font faces the renderer and picture check understand."""
+"""Guide spans keep the samples, labels and data ink independently verifiable."""
 
 from pathlib import Path
 from xml.etree import ElementTree as ET
@@ -9,6 +9,31 @@ from matplotlib import font_manager
 
 from tavotto import chartdoc_r
 from tavotto.rchart import Refusal, legend, svg
+
+
+@pytest.mark.parametrize("source", [True, False], ids=["svglite", "preview"])
+def test_clipped_data_point_right_of_the_legend_is_not_a_second_key(source):
+    # coord_cartesian clips to x=220. The other data point is still on the
+    # 360 pt sheet, even farther right than the matching sample at x=252.
+    owner = "" if source else ' id="axes_0.legend"'
+    drawing = f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 180">
+      <defs><clipPath id="panel"><rect width="220" height="180"/></clipPath></defs>
+      <g id="data" clip-path="url(#panel)">
+        <circle cx="52" cy="70" r="3" style="fill: #AA3355"/>
+        <circle cx="310" cy="70" r="3" style="fill: #AA3355"/>
+      </g>
+      <g{owner}>
+        <circle cx="252" cy="70" r="3" style="fill: #AA3355"/>
+      </g>
+    </svg>"""
+    guides = [{"span": [3, 4]}] if source else [{"node": "legend"}]
+    data, (key,) = legend.split(drawing, guides, source=source)
+    slot = (0, 16, 16)
+    assert svg.landmarks(key, -float("inf"), {slot})["keys"] == {slot: (244, 62, 260, 78)}
+    panel = dict(x0=0, y0=0, x1=220, y1=180)
+    gids = set() if source else {"data"}
+    points = svg.primitives(data, float("inf"), panel, None, [svg.circle], gids, False)
+    assert [p.points for p in points] == [(52, 70, 3), (310, 70, 3)]
 
 
 def test_grid_legend_keeps_the_requested_monospace_name_and_measures_an_equivalent_face(
