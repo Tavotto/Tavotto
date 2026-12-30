@@ -12,8 +12,8 @@ check_legend <- function(p, labels, el, guide) {
   scale <- guide$scale
   chosen <- p$guides$guides[[guide$aesthetic]]
   hidden <- function(guide) identical(guide, "none") || isFALSE(guide) || inherits(guide, "GuideNone")
-  need(!identical(el("legend.position"), "none") && !hidden(chosen) && !hidden(scale$guide),
-       "r_legend_hidden")
+  if (identical(el("legend.position"), "none") || hidden(chosen) || hidden(scale$guide))
+    return(invisible())
   need((el("legend.position") %||% "right") == "right", "r_legend_position")
   shown_labels <- scale$get_labels(scale$get_breaks())
   need(!is.language(shown_labels) && !any(vapply(shown_labels, is.language, TRUE)), "r_legend_formula_text")

@@ -28,8 +28,6 @@ read_bars <- function(data, painted, scale, layer) {
     need(!anyDuplicated(fills), "r_shared_group_colour")
     level_of <- match(data$fill, fills)
     need(!anyNA(level_of), "r_bar_colour_not_in_legend")
-    need(identical(as.character(fill_scale$get_breaks()), levels_shown),
-         "r_legend_subset")
   } else {
     need(length(unique(data$fill)) == 1L, "r_fill_without_legend")
     fills <- data$fill[1L]
@@ -47,6 +45,8 @@ read_bars <- function(data, painted, scale, layer) {
        stack = inherits(layer$position, "PositionStack"),
        flipped_back = !horizontal && isTRUE(layer$computed_geom_params$flipped_aes),
        guide = list(aesthetic = "fill", scale = fill_scale, levels = levels_shown, fills = fills,
+                    shown = if (length(levels_shown) && !isFALSE(layer$show.legend))
+                      as.character(fill_scale$get_breaks()),
                     horizontal = horizontal, edge = sample, opacity = round(255 * opacity) / 255))
 }
 
@@ -88,6 +88,7 @@ bar_reader <- list(
   name = "bars", geoms = c("GeomCol", "GeomBar"), wrapper = "tavotto_bar",
   x = c("category", "linear"), y = c("category", "linear"), flip = TRUE,
   scale = function(guide) list(fills = as.list(vapply(guide$fills, hex, "", USE.NAMES = FALSE)),
+                               shown = as.list(if (is.numeric(guide$mapping)) guide$shown),
                                horizontal = guide$horizontal, edge = guide$edge, opacity = guide$opacity),
   check = check_bar, check_data = check_bar_data, read = read_bars,
   locate = locate_bars, fields = bar_fields

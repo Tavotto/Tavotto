@@ -89,7 +89,7 @@ def paint(svg: str, left: float, guide=None) -> list:
         rectangles = [color for _, color in row["samples"] if isinstance(color, str)]
         if len(rectangles) > 1:
             shared[(row["color"], row["key"])] = rectangles
-    found, seen = [], {}
+    found, seen, white = [], {}, []
     for _, node in _items(root):
         if node.tag not in (_SVG + "rect", _SVG + "path", _SVG + "polygon"):
             continue
@@ -109,6 +109,14 @@ def paint(svg: str, left: float, guide=None) -> list:
                 _need(edge == seen[box], "r_legend_unrecognised")
                 continue
             seen[box] = edge
+        if (
+            guide
+            and node.tag == _SVG + "rect"
+            and fill == "#FFFFFF"
+            and stroke in (None, "NONE")
+            and not _look(node, "fill")
+        ):
+            white.append(box)
         fill = "" if fill in (None, "NONE", "#FFFFFF") else fill
         stroke = "" if stroke in (None, "NONE") else stroke
         fill = fill and fill + _look(node, "fill")
@@ -116,6 +124,14 @@ def paint(svg: str, left: float, guide=None) -> list:
         if fill or stroke:
             found.append((fill, stroke, *box))
     _need(not any(shared.values()), "r_legend_unrecognised")
+    if guide:
+        # An opaque cell can cover a point in the preceding row. A white
+        # legend frame alone must not turn transparent cells into opaque ones.
+        guide.white_keys = all(
+            isinstance(row["color"], tuple)
+            and any(max(abs(a - b) for a, b in zip(row["key"], rect)) < 0.1 for rect in white)
+            for row in guide.rows
+        )
     return sorted(found)
 
 
@@ -131,6 +147,7 @@ class Guide:
     title: dict | None
     rows: list[dict]
     cell_height: float
+    white_keys: bool = False
 
 
 def read(facts: dict, marks: dict, entries: list) -> Guide | None:
@@ -173,6 +190,7 @@ def build(facts, guide: Guide | None, boxes, put, targets, steps) -> list:
                 for color, box in samples
             )
         ]
+        background = "#FFFFFF" if guide.white_keys else "none"
         spacing = (pitch - cell_h) / size
         # matplotlib: box = size * handle_height - 0.35 * size * (handle_height - 0.7)
         handle = (cell_h / size - 0.245) / 0.65
@@ -192,7 +210,7 @@ def build(facts, guide: Guide | None, boxes, put, targets, steps) -> list:
                 title_gap=spacing,
                 key_background=dict(
                     # the colour alone; verify still compares how opaque it is
-                    color=re.split("[~@]", backing[0][0])[0] if backing else "none",
+                    color=re.split("[~@]", backing[0][0])[0] if backing else background,
                     rise=0.0,
                     inset=(
                         0.1 * cell_w / size
@@ -270,7 +288,7 @@ def calibrate(result: dict, marks: dict, ours) -> None:
             if o["gid"] == "axes_0.legend" and o["prop"] == "labelspacing"
         )
         fitted = spacing["value"] + drift / (rows - 1) / result["legend_size"]
-        spacing["value"] = round(fitted, 3)  # the manifest reads back 3 places
+        spacing["value"] = round(fitted, 2)  # legend_spacing_fields reports hundredths
 
 
 def verify(found: dict, marks: dict, svg: str, left: float) -> list[dict]:

@@ -33,8 +33,10 @@ def read(item: dict) -> dict[int, list[dict]]:
 
 def keys(layer: Layer):
     scale = layer.scale
+    shown = set(scale.get("shown", scale["levels"]))
     for series, level, color in zip(layer.series, scale["levels"], scale["fills"]):
-        yield (scale["mapping"], level), (series.id, color)
+        if level in shown:
+            yield (scale["mapping"], level), (series.id, color)
 
 
 def readers():

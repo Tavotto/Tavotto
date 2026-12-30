@@ -239,11 +239,7 @@ def test_half_an_outline_cannot_be_written(tmp_path, gid, half):
         (" + coord_fixed()", "r_fixed_aspect"),
         (" + theme(aspect.ratio = 1)", "r_fixed_aspect"),
         (' + theme(legend.key.size = unit(3, "cm"))', "r_legend_key_size"),
-        (' + guides(fill = "none")', "r_legend_hidden"),
-        (' + scale_fill_discrete(guide = "none")', "r_legend_hidden"),
-        (' + theme(legend.position = "none")', "r_legend_hidden"),
         (' + scale_fill_manual(values = c("red", "red"))', "r_shared_group_colour"),
-        (' + scale_fill_discrete(breaks = c("treat", "ctrl"))', "r_legend_subset"),
         (" + theme_void()", "r_hidden_ticks"),
     ],
 )

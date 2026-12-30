@@ -74,7 +74,6 @@ local({
     doubled <- measure_titles(p, el)
     grid.newpage()
     grid.draw(gt)
-    invisible(dev.off())
     cell <- function(pattern) {
       i <- which(grepl(pattern, gt$layout$name) & !vapply(gt$grobs, inherits, TRUE, "zeroGrob"))
       if (length(i) != 1L) return(NULL)
@@ -92,10 +91,12 @@ local({
     titles <- read_titles(labels, el, doubled)
     background <- panel_background(el)
     legend <- legend_layout(gt, cells)
+    key_size <- legend_key(layers, el)
+    invisible(dev.off())
 
     finish(c(
       list(page = list(width_pt = W, height_pt = H), legend_align = legend$align, cells = legend$cells),
-      list(axes = axes, titles = titles, legend_key = legend_key(layers, el),
+      list(axes = axes, titles = titles, legend_key = key_size,
            layers = lapply(layers, layer_fields)),
       theme_fields(el, background, !identical(bare$coordinates$clip, "off")),
       list(versions = list(r = as.character(getRversion()), ggplot2 = as.character(packageVersion("ggplot2"))),

@@ -7,7 +7,7 @@
 | R1 折线与散点 | 待复核 | [#3771](https://github.com/Tavotto/Tavotto/pull/3771) | 折线、路径、阶梯线、散点与线点叠加，按层和原分组写回，核对复合图例。 |
 | R2 脚本写法 | 待评审 | [#3762](https://github.com/Tavotto/Tavotto/pull/3762) | 按绘制顺序选图，隔离图形输出，按原编码和换行保存副本。R、文档与后台任务联合回归 415 条通过，0 跳过。[三组原图、预览与副本对照](evidence/r2-comparison.png) |
 | R3 柱形图补齐 | 待复核 | [#3773](https://github.com/Tavotto/Tavotto/pull/3773) | 正负、堆叠、百分比、横向与连续坐标的柱、分组直方图，叠加误差棒、散点和文字。 |
-| R4 图例与坐标轴 | 图例开发中 | | 先做离散图例的布局、条目与复合键。坐标轴、主题和公式另开 PR。 |
+| R4 图例与坐标轴 | 图例开发中 | [#3787](https://github.com/Tavotto/Tavotto/pull/3787) | 隐藏、反序和部分条目保留分组。正在补布局与复合键。坐标轴、主题和公式另开 PR。 |
 | R5 分面 | 未开始 | | |
 | R6 统计图 | 未开始 | | |
 | R7 热图与连续颜色 | 未开始 | | |
@@ -73,7 +73,7 @@ R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的�
 - `r_gradient_fill`（SVG 检查可带 `what`）建议提示“目前无法还原渐变或图案填充。”
 - `r_translucent_colour`（SVG 检查可带 `what`）建议提示“目前无法还原这种透明度组合。”例如同一个点的边和填充使用不同的非零透明度。
 - `r_multiple_legends` 建议提示“目前只能还原一个离散图例。”
-- `r_legend_colours_repeated`、`r_legend_subset` 和 `r_legend_unrecognised` 建议分别提示“不同图例项的样式无法区分。”“图例只包含部分分组。”和“无法确定图例项对应的数据系列。”
+- `r_legend_colours_repeated`、`r_legend_subset` 和 `r_legend_unrecognised` 建议分别提示“不同图例项的样式无法区分。”“图例中有找不到可绘数据的分组。”和“无法确定图例项对应的数据系列。”
 - `r_data_write_unsupported`（无参数）建议提示“无法把数据改动写回 R 脚本。”经[复核确认](https://github.com/Tavotto/Tavotto/pull/3763#issuecomment-8179905363)，R0b 修正了原来漏报横坐标改动的问题。旧文档也逐列核对，缺失和额外的列同样列入不可写记录，样式改动单独判断。
 - `r_bar_position` 建议提示“目前无法还原这种柱子排列方式。”
 - `r_stacked_bars` 和 `r_bar_width_mixed` 是早期版本的拒绝代码。R3 已能保留堆叠段的起点和不同柱宽。

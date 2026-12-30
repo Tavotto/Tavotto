@@ -60,12 +60,17 @@ trace_guide <- function(layer, item, scale, guides, reserve) {
   # of literal colours are one editable cloud. An explicit group is retained.
   groups <- data$group
   if (layer$point && !"group" %in% names(item$computed_mapping)) {
-    if (length(visible)) {
-      groups <- key
-    } else if (!any(vapply(mapped, function(n) {
+    discrete <- Filter(function(n) {
       s <- scale(n)
       !is.null(s) && s$is_discrete()
-    }, TRUE))) groups[] <- 1L
+    }, mapped)
+    if (length(discrete)) {
+      # Omitted breaks still belong to editable groups. A categorical x
+      # contributes to ggplot's group number but not to the colour legend.
+      ids <- lapply(data[discrete], function(x) match(x, unique(x)))
+      membership <- do.call(paste, unname(ids))
+      groups <- ifelse(is.na(key), length(guide$levels) + match(membership, unique(membership)), key)
+    } else groups[] <- 1L
   }
   drawn <- groups[layer$data$.source_row]
   need(!anyNA(drawn), "r_legend_subset")

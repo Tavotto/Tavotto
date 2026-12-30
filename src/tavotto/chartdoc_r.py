@@ -113,7 +113,7 @@ def build(facts: dict, source: str) -> dict:
     box = cells.get("legend")
     # The cell edge and a legend's own box share a coordinate up to rounding.
     left = box["x0"] - 0.5 if box else float("inf")
-    keys = legend.collect(entries, facts["legend_key"])
+    keys = legend.collect(entries, facts["legend_key"]) if box else []
     # An overlaid point shares the bar's cell instead of locating a second key.
     cells_to_find = {
         color
