@@ -35,6 +35,10 @@ order: 210
   原图物理尺寸取快照显示框，原图 SVG 携带复算所需的 ChartBundle。PDF 和位图用同一份 RenderCore 转译结果。
   同步和后台导出在发布前复核本次使用的来源摘要；变更时返回 `chart_source_changed`。预检将这类来源标为 `declarative`，
   EPS 与修改后的 Python 脚本逐项报告不可用。看护 `tests/test_chart_native_api.py`。
+  **图自带的样式随文件走**：`original.source_overrides`（面板记着的来源样式，目前只有 Origin 导入会记）写进可编辑 SVG 根下的惰性
+  `<metadata id="tavotto-source-styles">`（绑原场景摘要），导入与 `/api/svg/chart/inspect` 读回，只用来区分「用户改过的」与
+  「图本来的样子」。不属于包载荷：包是闭集字段，加字段旧版打不开；`<metadata>` 不进可见图摘要，旧版照常打开、画面不变。
+  缺省不写；读不懂或摘要对不上当作没有，不猜。看护 `tests/test_chart_source_styles.py`。
 - **导出（ADR 0031，2026-08-31 定版）**：`POST /api/export`（同步）/
   `/api/export/start`（后台作业，进度经 SSE `export.progress`）/ `/state` /
   `/cancel` / `/validate` —— **五个端点、一个服务**。投稿核对的 `POST /api/pro/submission-check/export/start`（ADR 0216 §八.5）不是第六个服务：判权益后调同一个 `_start_export_job(spec, out_dir)`，只把目标目录换成用户选的投稿文件夹，进度照旧走 `/state`。「要什么」只有

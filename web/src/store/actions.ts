@@ -311,7 +311,8 @@ export function addPanel(info: PanelInfo, atX?: number, atY?: number, opts?: Add
     figureFrame: FIGURE_FRAME_VERSION,
     ...plan.box,
   }
-  if (imported?.from_origin) setSourceOverrides(obj, structuredClone(imported.overrides))
+  const styles = imported?.from_origin ? imported.overrides : imported?.source_overrides
+  if (styles) setSourceOverrides(obj, structuredClone(styles))
   const statusBefore = useUiStore.getState().status
   commit(hist('addPanel', { name: info.name }), (d) => {
     markPageView(d, opts?.page)

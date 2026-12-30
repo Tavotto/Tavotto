@@ -253,6 +253,8 @@ interface ChartBindState {
   draftRender: ChartComputeOptions | null
   /** 由 v3 包恢复的画布呈现（ADR 0240）；首次确认绑定时还给面板。只在从包恢复时有。 */
   draftPresentation: ChartPresentation | null
+  /** 同一次恢复带回来的图自带样式 */
+  draftStyles: ChartComputeOptions['overrides'] | null
   resultRender: ChartComputeOptions | null
   documentContext: { documentId: string; loadSeq: number } | null
   panelInputKey: string | null
@@ -315,7 +317,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
   return {
     open: false, panelId: null, file: null, chartSource: undefined, figureOrigin: undefined, projectId: currentProjectId(),
     openSeq: 0, requestSeq: 0, step: 'scene', scene: null, draftSource: 'new', axesGuessed: { ...NO_GUESS }, draftChart: null,
-    draftRender: null, draftPresentation: null, documentContext: null, panelInputKey: null,
+    draftRender: null, draftPresentation: null, draftStyles: null, documentContext: null, panelInputKey: null,
     form: structuredClone(DEFAULT_FORM), formRev: 0, ...invalidPreview,
     openFor: (panel) => {
       if (panel.fileKind !== 'svg' || !panel.fileId) return
@@ -330,7 +332,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         draftChart: panel.chart ? structuredClone(panel.chart) : null,
         draftRender: panel.chart || panel.overrides.length
           ? { render_profile: panel.chartFrame?.renderProfile ?? 'native-manifest/1', overrides: structuredClone(panel.overrides) } : null,
-        draftPresentation: null,
+        draftPresentation: null, draftStyles: null,
         documentContext: { documentId: doc.documentId, loadSeq: doc.loadSeq },
         panelInputKey: panelInputKey(panel),
         formRev: 0, ...invalidPreview,
@@ -339,7 +341,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
     },
     close: () => set(s => ({
       open: false, panelId: null, file: null, chartSource: undefined, figureOrigin: undefined, scene: null, draftSource: 'new', axesGuessed: { ...NO_GUESS }, draftChart: null,
-      draftRender: null, draftPresentation: null, documentContext: null, panelInputKey: null,
+      draftRender: null, draftPresentation: null, draftStyles: null, documentContext: null, panelInputKey: null,
       projectId: currentProjectId(), openSeq: s.openSeq + 1, requestSeq: s.requestSeq + 1,
       ...invalidPreview,
     })),
@@ -403,6 +405,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
         set({ scene, busy: false, step: 'data', draftSource: restored ? 'svg' : s.draftSource, axesGuessed,
           draftRender: render ? structuredClone(render) : null,
           draftPresentation: restored && scene.restored_presentation ? structuredClone(scene.restored_presentation) : s.draftPresentation,
+          draftStyles: restored && scene.restored_source_overrides ? structuredClone(scene.restored_source_overrides) : s.draftStyles,
           draftChart: restored ? structuredClone(restored) : s.draftChart, form: {
           ...form,
           series: form.series.map(sr => ({ ...sr, node: sr.node || graphic?.id || '' })),
@@ -545,7 +548,7 @@ export const useChartBindStore = create<ChartBindState & ChartBindActions>()((se
           set({
             form: { ...structuredClone(DEFAULT_FORM), ...data },
             formRev: 0, draftSource: 'new', axesGuessed: { ...NO_GUESS }, draftChart: null, draftRender: null,
-            draftPresentation: null, ...invalidPreview,
+            draftPresentation: null, draftStyles: null, ...invalidPreview,
           })
           const reload = get().loadScene()
           const reloadRequest = get()

@@ -2772,6 +2772,8 @@ export type ExportOriginalSource = ArtifactRequestFields & {
   chart?: PanelChartState
   chart_source?: ChartSourceRef
   chart_render_profile?: 'legacy-scaffold/1' | 'native-manifest/1' | 'native-manifest/2'
+  /** 图自带的样式（不是用户改的），随可编辑 SVG 带走 */
+  source_overrides?: PanelOverride[]
   overrides?: { gid: string; prop: string; value: unknown; identity?: string }[]
   w_mm?: number | null
   h_mm?: number | null
@@ -3268,6 +3270,8 @@ export interface ImportedChart {
   origin_source?: PanelObject['originProject']
   /** `overrides` 是原图自带的样式（Origin 导入），不是用户改的 */
   from_origin?: boolean
+  /** 可编辑 SVG 带回来的图自带样式：`overrides` 里与它相同的不算用户改的 */
+  source_overrides?: PanelOverride[]
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
