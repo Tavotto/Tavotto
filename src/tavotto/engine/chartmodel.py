@@ -2097,6 +2097,7 @@ def _validated_dataset(model: Any) -> dict:
     _validate_series(
         model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths, grids_with_gaps
     )
+    _validate_row_order(series, columns)
     _validate_axis_titles(axes, sources, columns)
     _validate_text_sources(model.get("texts", ()), sources, columns)
     _str(model.get("scene_digest"), "model.scene_digest")
@@ -7030,6 +7031,45 @@ def _validate_text_sources(texts, sources, columns):
                 )
 
 
+def _validate_row_order(series, columns):
+    """One permutation per contiguous block, preserving each series' own row order."""
+    blocks = {}
+    for i, sr in enumerate(series):
+        if "row_order" not in sr:
+            continue
+        _keys(sr, chartfields.ROW_ORDER_SERIES_KEYS, "ordered scatter")
+        spec = sr["row_order"]
+        _keys(spec, chartfields.ROW_ORDER_KEYS, "row order")
+        group = _str(spec.get("group"), "marker group")
+        rows = spec.get("rows")
+        # A stride omits rows, while spherical shading paints several passes
+        # over the whole series. Neither has one marker per worksheet row.
+        if (
+            sr["kind"] != "scatter"
+            or {"marker_stride", "marker_shading"}.intersection(sr.get("style", {}))
+            or not isinstance(rows, list)
+            or not rows
+            or len(rows) != len(columns[sr["y"]])
+        ):
+            raise ChartModelError("chart_model_invalid", "expected one rank per scatter marker")
+        blocks.setdefault(group, []).append((i, sr))
+    for head, block in blocks.items():
+        start, first = block[0]
+        if len(block) < 2 or first["id"] != head:
+            raise ChartModelError("chart_model_invalid", "invalid marker group head")
+        count = sum(len(sr["row_order"]["rows"]) for _, sr in block)
+        seen = set()
+        for expected, (i, sr) in enumerate(block, start):
+            if expected != i or sr["axes"] != first["axes"]:
+                raise ChartModelError("chart_model_invalid", "disconnected marker group")
+            previous = -1
+            for rank in sr["row_order"]["rows"]:
+                if type(rank) is not int or not previous < rank < count or rank in seen:
+                    raise ChartModelError("chart_model_invalid", "invalid marker permutation")
+                seen.add(rank)
+                previous = rank
+
+
 def _validate_series_order(axes, members_by_axis):
     for ax in axes:
         if "series_order" not in ax:
@@ -7053,6 +7093,10 @@ def _validate_series_order(axes, members_by_axis):
             or {s for group in order for s in group} != {s["id"] for s in members}
         ):
             raise ChartModelError("chart_model_invalid", "Invalid series order")
+        layers = {sid: i for i, group in enumerate(order) for sid in group}
+        for sr in members:
+            if "row_order" in sr and layers[sr["id"]] != layers[sr["row_order"]["group"]]:
+                raise ChartModelError("chart_model_invalid", "marker group crosses layers")
 
 
 def dumps_model(model: dict) -> str:

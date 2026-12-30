@@ -470,6 +470,8 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
         }
         if parent is None:
             series_gids[item["id"]] = gid
+            if "row_order" in item and len(members[gid]) > 1:
+                entry["svg_ids"] = members[gid]
         else:
             index = int(gid.rsplit("_", 1)[1])
             del entry["legend_svg_ids"]
