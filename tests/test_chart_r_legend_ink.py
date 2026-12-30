@@ -11,6 +11,31 @@ from tavotto import chartdoc_r
 from tavotto.rchart import Refusal, legend, svg
 
 
+def test_grid_legend_keeps_the_requested_monospace_name_and_measures_an_equivalent_face(
+    monkeypatch,
+):
+    from tavotto.engine import svgchart
+    from tavotto.engine.bridgeboot import load_render_modules
+    from tavotto.rendercore.svgfonts import FALLBACK_CHAINS
+
+    # Exercise the alias path even on a machine with the real Courier face.
+    alias = "Unavailable fixed pitch alias"
+    installed = "DejaVu Sans Mono"
+    monkeypatch.setitem(
+        FALLBACK_CHAINS, "monospace", ("'Courier New'", alias, installed, "monospace")
+    )
+    runtime = load_render_modules().overrides
+    before = runtime._family_chain(alias)
+    available = runtime._family_chain(installed)
+    with svgchart._svg_renderer(None, metric_compatible_fonts=True, grid_legends=True):
+        assert runtime._family_chain(alias)[:2] == [alias, "Liberation Mono"]
+        assert runtime._family_chain(installed) == available
+        assert runtime._family_chain("monospace")[0] == "monospace"
+    with svgchart._svg_renderer(None, metric_compatible_fonts=True):
+        assert runtime._family_chain(alias) == before
+    assert runtime._family_chain(alias) == before
+
+
 @pytest.mark.parametrize(
     "ink,face",
     [

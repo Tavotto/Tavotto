@@ -193,19 +193,21 @@ stopifnot(identical(which(is.na(b$fill)),6L),b$colour[6]=="#214456",
     for stem in ("a", "b", "c"):
         assert _bar_style(tmp_path, stem, "axes_0.barseries_2.bar_0") == (None, "#214456")
     if last == "NA_character_":
-        _check_changed_scale(tmp_path)
+        for colour in ("NA", '"grey50"'):
+            _check_changed_scale(tmp_path, colour)
 
 
-def _check_changed_scale(tmp_path):
+def _check_changed_scale(tmp_path, colour):
     # The layer edit helper is used for a scale with a missing group.
 
     # A working copy can later be run against a changed scale. If A now
-    # has the same NA ink as the missing value, it may no longer be
+    # has the same ink as the missing value, it may no longer be
     # picked out by comparing colours, even though the name still exists.
     copy = (tmp_path / "copy.R").read_text(encoding="utf-8")
     assert "tavotto_layer_bar(" in copy
-    ambiguous = tmp_path / "changed-scale.R"
-    ambiguous.write_text(copy.replace('A="#5A9F43"', "A=NA"), encoding="utf-8")
+    ambiguous = tmp_path / ("changed-scale.R" if colour == "NA" else "changed-grey.R")
+    code = copy.replace('A="#5A9F43"', f"A={colour}").replace("na.value=NA", f"na.value={colour}")
+    ambiguous.write_text(code, encoding="utf-8")
     run = subprocess.run(
         [rlocate.find_rscript(), "--vanilla", str(ambiguous)],
         cwd=tmp_path,
@@ -215,14 +217,17 @@ def _check_changed_scale(tmp_path):
     assert run.returncode != 0 and "要改的柱认不准" in run.stderr.decode("utf-8")
 
 
-@pytest.mark.parametrize("last", ['"H"', "NA_character_"])
-def test_two_hollow_groups_are_not_one_editable_group(tmp_path, last):
+@pytest.mark.parametrize(
+    "last,colour",
+    [('"H"', "NA"), ("NA_character_", "NA"), ("NA_character_", '"grey50"')],
+)
+def test_groups_with_the_same_fill_are_not_one_editable_group(tmp_path, last, colour):
     source = _plot(
         tmp_path,
         f"""
 d <- data.frame(x=rep(letters[1:3],each=2),v=c(3,1,-2,4,5,3),g=c("A","B","A","B","A",{last}))
 p <- ggplot(d,aes(x,v,fill=g)) + geom_col(colour="#214456") +
-     scale_fill_manual(values=c(A=NA,B="#C95567",H=NA),na.value=NA)
+     scale_fill_manual(values=c(A={colour},B="#C95567",H=NA),na.value={colour})
 """,
     )
     original = source.read_bytes()

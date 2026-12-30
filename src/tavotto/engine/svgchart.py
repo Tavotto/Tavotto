@@ -188,7 +188,7 @@ def _draw_above(ax, line):
 
 
 @contextmanager
-def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
+def _svg_renderer(archive_order, *, metric_compatible_fonts=False, grid_legends=False):
     """Keep groups and clip IDs stable across SVG draws on older workers."""
     from matplotlib import cbook, patheffects
     from matplotlib.axes import Axes
@@ -206,6 +206,17 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
                 primary: (APPROVED_FAMILIES[name], name)
                 for name, primary in REAL_FIRST_FAMILY.items()
             }
+            if grid_legends:
+                # Grid legends reflow about the measured text width. Match
+                # the same named substitutes used by exported SVG, e.g.
+                # Courier must keep fixed pitch when Courier is unavailable.
+                from tavotto.rendercore.svgfonts import FALLBACK_CHAINS
+
+                for name in REAL_FIRST_FAMILY:
+                    family = APPROVED_FAMILIES[name]
+                    for alias in FALLBACK_CHAINS[family]:
+                        if alias != family:
+                            equivalents[alias.strip("'")] = (family, name)
             stack.enter_context(load_render_modules().overrides.chart_font_substitutes(equivalents))
         twins = Axes._twinned_axes
         if not hasattr(twins, "_ordering"):
@@ -463,7 +474,9 @@ def scaffold_fragment(
         drawing["path.simplify"] = False
     with (
         _svg_renderer(
-            archive_order, metric_compatible_fonts=model.get("metric_compatible_fonts") is True
+            archive_order,
+            metric_compatible_fonts=model.get("metric_compatible_fonts") is True,
+            grid_legends=any("grid_layout" in item for item in legend or ()),
         ) as orders,
         matplotlib.rc_context(drawing),
         chartlooks.without(former_looks) as looks,
