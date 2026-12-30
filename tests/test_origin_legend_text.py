@@ -407,3 +407,20 @@ def test_a_hidden_bubble_plot_is_written_and_reads_back_hidden(project):
     restored = _open(client, _save_everything(client, patched, view), "copy", "Graph2")
     reopened = _element(_view(client, restored), "axes_0.scatter_0")
     assert _values(reopened)["visible"] is False
+
+
+@pytest.mark.parametrize("name", ["2Ys_StackedCol", "gradbars", "arrow"])
+def test_a_dragged_legend_is_written_where_it_was_left(project, name):
+    client, _ = project
+    folder = "originlab" if name == "2Ys_StackedCol" else "resaved"
+    raw = (IRIS.parent / folder / f"{name}.opju").read_bytes()
+    page = "Graph1" if name == "arrow" else None
+    panel = _open(client, raw, name, page)
+    # loc_frac is the key's lower left corner, measured from the top of the page.
+    left, top, _, height = _element(_view(client, panel), LEGEND)["bbox"]
+    move = dict(gid=LEGEND, prop="loc_frac", value=[left - 0.05, top + height + 0.08])
+    patched = {**panel, "patches": [*panel["patches"], move]}
+    view = _view(client, patched)
+    restored = _open(client, _save_everything(client, patched, view), "copy", page)
+    reopened = _element(_view(client, restored), LEGEND)
+    assert reopened["bbox"] == pytest.approx(_element(view, LEGEND)["bbox"], abs=2e-3)
