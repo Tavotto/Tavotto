@@ -840,13 +840,13 @@ _DOLLAR = re.compile(r"(?<!\\)\$")
 _MATH = re.compile(r"(?<!\\)\$((?:\\.|[^$\\])*)\$")
 _MATH_SCRIPT = re.compile(r"([_^])(?:\{([^{}\\^_$\s]+)\}|([^{}\\^_$\s]))")
 _OPERAND = r"((?:[^()\\]|\([^()\\]*\)|\\\(4[01]\))+?)"
-_MARKED = re.compile(rf"\\p100\(\\([+-])\((?:\\i\({_OPERAND}\)|{_OPERAND})\)\)")
+_MARKED = re.compile(rf"\\p100\(\\([+-])\({_OPERAND}\)\)")
 _GREEK_COMMANDS = {
     name if char.islower() else name.capitalize(): char
     for char in _GREEK.values()
     if (name := unicodedata.name(char).split()[-1].lower())
 }
-_MARKED_GREEK = re.compile(r"\\p100\((?:\\i\(\\g\(([A-Za-z])\)\)|\\g\(([A-Za-z])\))\)")
+_MARKED_GREEK = re.compile(r"\\p100\(\\g\(([A-Za-z])\)\)")
 
 
 def is_math(text):
@@ -869,13 +869,11 @@ def math_runs(text, source=""):
         body = match[1]
         if script := _MATH_SCRIPT.fullmatch(body):
             operand = _escaped(script[2] or script[3])
-            if any(char.isalpha() for char in operand.replace("\\(4", "")):
-                operand = f"\\i({operand})"
             return f"\\p100(\\{'+' if script[1] == '^' else '-'}({operand}))"
         if body.startswith("\\") and (char := _GREEK_COMMANDS.get(body[1:])):
             letter = next(key for key, value in _GREEK.items() if value == char)
             symbol = f"\\g({letter})"
-            return f"\\p100(\\i({symbol}))" if char.islower() else f"\\p100({symbol})"
+            return f"\\p100({symbol})"
         raise OriginFormatError("Unsupported formula in Origin text")
 
     return _MATH.sub(run, text)
@@ -902,11 +900,11 @@ def unmarked_math(text):
         return text
 
     def script(match):
-        operand = (match[2] or match[3]).replace("\\(40)", "(").replace("\\(41)", ")")
+        operand = match[2].replace("\\(40)", "(").replace("\\(41)", ")")
         return f"${'^' if match[1] == '+' else '_'}{{{operand}}}$"
 
     def greek(match):
-        char = _GREEK[match[1] or match[2]]
+        char = _GREEK[match[1]]
         name = next(key for key, value in _GREEK_COMMANDS.items() if value == char)
         return f"$\\{name}$"
 
