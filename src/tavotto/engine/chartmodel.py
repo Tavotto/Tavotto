@@ -3371,6 +3371,8 @@ def _validate_axis_kind(ax, i):
                 raise ChartModelError(
                     "chart_data_invalid", f"axes[{i}].{lim_key} must be positive on a log scale"
                 )
+    if "log_nonpositive" in ax and ax["log_nonpositive"] != "mask":
+        raise ChartModelError("chart_model_invalid", "log_nonpositive")
     for key in ("invert_x", "invert_y"):
         if not isinstance(ax.get(key), bool):
             raise ChartModelError("chart_model_invalid", f"axes[{i}].{key} must be bool")

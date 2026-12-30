@@ -1008,13 +1008,49 @@ def test_log_axes_keep_the_source_ticks(name, scales, engine):
         assert dim not in axis.get("named_ticks", {})
 
 
-@pytest.mark.parametrize("value", [0, -3])
-def test_nonpositive_data_on_a_log_axis_is_refused(value):
+def _curve(document, size, tmp_path):
+    """数据线色的连线与图例样本各有几个点（9 点以上的是圆记号，不算）。"""
+    _, drawn = _drawn(document, size, tmp_path)
+    return sorted(
+        len(stroke["points"])
+        for stroke in drawn["strokes"]
+        if tuple(stroke["color"][:3]) == BLUE and len(stroke["points"]) < 9
+    )
+
+
+def test_a_log_axis_hides_zero_and_negative_values_and_keeps_them(engine, tmp_path):
+    facts, page = _load("log_nonpositive")  # y 里有 0 和 -3
+    opened = cm.from_page(facts, page, engine)
+    model = opened["chart"]["model"]
+    assert model["axes"][0]["log_nonpositive"] == "mask"
+    values = model["dataset"]["columns"][model["series"][0]["y"]]
+    assert values == facts["marks"][0]["y"]
+    broken = _curve(opened, facts["size"], tmp_path)
+    assert broken == [2, 2, 3]  # 连线在遮住的点处断成两截，另一条是图例样本
+    linear = dict(gid="axes_0", prop="yscale", value="linear")
+    opened["overrides"] = opened["overrides"] + [linear, dict(linear, value="log")]
+    assert _curve(opened, facts["size"], tmp_path) == broken  # 换回对数照旧遮住
+
+
+def test_a_log_chart_without_such_values_says_nothing():
     facts, page = _load("log_both")
-    facts["marks"][0]["y"][2] = value
+    assert "log_nonpositive" not in build.build(facts, page)["axes"][0]
+
+
+def test_an_errorbar_at_a_nonpositive_x_is_hidden_whole(engine):
+    facts, page = _load("log_errorbar_zero")  # 第一点 x = 0
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert model["axes"][0]["log_nonpositive"] == "mask"
+
+
+def test_an_errorbar_reaching_zero_on_a_log_axis_is_refused():
+    facts, page = _load("log_errorbar")
+    bar = next(m for m in facts["marks"] if m["kind"] == "errorbars")
+    half = bar["center"][0]
+    bar["low"][0], bar["high"][0] = 0.0, 2 * half  # MATLAB 只画上半根，还照搬不了
     with pytest.raises(Refusal) as refused:
         build.build(facts, page)
-    assert refused.value.params["what"] == "log_nonpositive"
+    assert refused.value.params["what"] == "errorbar_beyond_limits"
 
 
 @pytest.mark.parametrize(

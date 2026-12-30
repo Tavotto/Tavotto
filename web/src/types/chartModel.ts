@@ -94,6 +94,8 @@ export interface ChartAxes {
   series_order?: string[][]
   /** 数据画在框线之上；未开 clip_data 时，记号中心全在范围内的线和散点整枚画出。 */
   data_on_top?: true
+  /** 对数轴上的零和负值不画。 */
+  log_nonpositive?: 'mask'
   /** 刻度文字画在数据之上。 */
   labels_over_data?: true
   /** 配合 data_on_top：仍按数据框裁剪记号。 */
@@ -1615,6 +1617,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ('spatial_major_grid' in ax && ('gridlines' in ax || !validSpatialGrid(ax.spatial_major_grid as ChartAxes['spatial_major_grid'], (ax.depth_projection as ChartAxes['depth_projection'])?.camera))) return invalid()
     if ('data_on_top' in ax && ax.data_on_top !== true) return invalid()
+    if ('log_nonpositive' in ax && ax.log_nonpositive !== 'mask') return invalid()
     if ('labels_over_data' in ax && ax.labels_over_data !== true) return invalid()
     if ('clip_data' in ax && (ax.clip_data !== true || !('data_on_top' in ax))) return invalid()
   if ('grid_on_top' in ax && (ax.grid_on_top !== true || !('gridlines' in ax))) return invalid()

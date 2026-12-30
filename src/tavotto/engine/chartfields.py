@@ -74,6 +74,8 @@ AXES_KEYS = (
     "ylim",
     "xscale",
     "yscale",
+    # log_nonpositive（只取 mask）：对数轴上的零和负值不画，连线在该处断开；缺省按画图库默认。
+    "log_nonpositive",
     "invert_x",
     "invert_y",
     "xlabel",

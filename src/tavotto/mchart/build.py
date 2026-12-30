@@ -465,17 +465,14 @@ def _series(marks, panel, axis, before):
     def add(kind, x, y, style, label="", **more):
         sid = f"s{before + len(series) + 1}"
         columns[f"x_{sid}"], columns[f"y_{sid}"] = list(x), list(y)
-        # MATLAB 在对数轴上丢掉零和负值（连线就此断开）；照画要先能说明“遮住”，现在整图拒绝
-        need(
-            not any(
-                v is not None and v <= 0
-                for scale, data in ((axis["xscale"], x), (axis["yscale"], y))
-                if scale == "log"
-                for v in data
-            ),
-            "matlab_not_supported",
-            what="log_nonpositive",
-        )
+        # MATLAB 在对数轴上丢掉零和负值，连线就此断开
+        if any(
+            v is not None and v <= 0
+            for scale, data in ((axis["xscale"], x), (axis["yscale"], y))
+            if scale == "log"
+            for v in data
+        ):
+            axis["log_nonpositive"] = "mask"
         series.append(
             dict(
                 id=sid,
@@ -619,11 +616,13 @@ def _errorbar(mark, axis, columns, add) -> None:
         what="asymmetric_errorbars",
     )
     # 超界的棒来源按几何裁掉、帽也不画，这里还照搬不了
+    # 横向对数轴上 x ≤ 0 的点整根不画
+    drawn = [i for i, v in enumerate(x) if not (axis["xscale"] == "log" and v <= 0)]
     need(
         all(
             min(axis[lim]) <= v <= max(axis[lim])
-            for lim, values in (("xlim", x), ("ylim", [*low, *high]))
-            for v in values
+            for i in drawn
+            for lim, v in (("xlim", x[i]), ("ylim", low[i]), ("ylim", high[i]))
         ),
         "matlab_not_supported",
         what="errorbar_beyond_limits",

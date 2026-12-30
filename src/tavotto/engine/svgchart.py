@@ -354,6 +354,13 @@ def _draw_labels_over_data(ax, ticks_lifted):
         ax.add_artist(above)
 
 
+def _set_masked_scale(ax, dim, value, **options):
+    """``set_xscale`` / ``set_yscale``：对数刻度缺省遮住零和负值。"""
+    if value == "log":
+        options.setdefault("nonpositive", "mask")
+    getattr(type(ax), f"set_{dim}scale")(ax, value, **options)
+
+
 def _draw_data_on_top(ax, *, clip=False):
     """坐标轴垫到数据下面（Origin 的“数据画在坐标轴之上”）。
 
@@ -378,6 +385,8 @@ def _draw_data_on_top(ax, *, clip=False):
             # 画的时候才看范围：改过坐标范围后，框外的点仍要裁掉
             xy = np.asarray(points(), float)
             xy = xy[np.isfinite(xy).all(axis=1)]
+            # 对数轴遮住的零和负值本来就不画，不算框外的点
+            xy = xy[np.isfinite(ax.transScale.transform(xy)).all(axis=1)]
             (left, right), (bottom, top) = sorted(ax.get_xlim()), sorted(ax.get_ylim())
             inside = ((xy >= (left, bottom)) & (xy <= (right, top))).all()
             artist.set_clip_on(clipped and not inside)
@@ -1014,6 +1023,10 @@ def _add_chart_axes(
     if host is None:
         ax.set_xlim(*ax_cfg["xlim"])
     ax.set_ylim(*ax_cfg["ylim"])
+    if ax_cfg.get("log_nonpositive") == "mask":
+        # 换刻度方式再换回来也照旧遮住：装在这根轴自己的设置函数上
+        for dim in "xy":
+            setattr(ax, f"set_{dim}scale", partial(_set_masked_scale, ax, dim))
     if host is None and ax_cfg["xscale"] != "linear":
         ax.set_xscale(ax_cfg["xscale"])
     if ax_cfg["yscale"] != "linear":
