@@ -76,12 +76,15 @@ def test_only_legend_spans_admit_the_new_faces(ink, face):
         f'<g><text x="1" y="2" style="{ink}">label</text></g></svg>'
     )
     assert svg._unread(drawing, legend_spans=[(1, 2)]) is None
+    assert svg._unread(drawing, text_spans=[(1, 2)]) is None
     assert svg._text(ET.fromstring(drawing).find(".//{*}text"))["face"] == face
     for spans in [[], [(0, 1), (2, 5)]]:
         assert svg._unread(drawing, legend_spans=spans)[0] == "r_styled_text"
+        assert svg._unread(drawing, text_spans=spans)[0] == "r_styled_text"
     assert svg._unread(drawing.replace(ink, "font-weight: 600"), legend_spans=[(1, 2)])
     mixed = drawing.replace("label", 'l<tspan style="font-weight: normal">abel</tspan>')
     assert svg._unread(mixed, legend_spans=[(1, 2)])[0] == "r_shape_unrecognised"
+    assert svg._unread(mixed, text_spans=[(1, 2)])[0] == "r_shape_unrecognised"
 
 
 def test_the_font_notice_checks_the_selected_file_including_italic_and_weight(monkeypatch):
