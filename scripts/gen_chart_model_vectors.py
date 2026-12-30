@@ -4408,6 +4408,27 @@ def _legend_cases(good, binding):
         ("right", dict(title_align="right"), "ok"),
         ("left", dict(title_align="left", title_gap=0.5, key_background=backing), "ok"),
         ("unpainted", dict(key_background=dict(color="none", inset=0)), "ok"),
+        ("edge", dict(key_background=dict(backing, edge=dict(color="#9ADEFA", width=1))), "ok"),
+        (
+            "empty-edge",
+            dict(key_background=dict(backing, edge=None)),
+            "binding:chart_model_invalid",
+        ),
+        (
+            "empty-ink",
+            dict(key_background=dict(backing, edge=dict(color="none", width=1))),
+            "binding:chart_model_invalid",
+        ),
+        (
+            "edge-width",
+            dict(key_background=dict(backing, edge=dict(color="#0088CC", width=0))),
+            "binding:chart_model_invalid",
+        ),
+        (
+            "extra-edge",
+            dict(key_background=dict(backing, edge=dict(color="#4488AA", width=1, dash=2))),
+            "binding:chart_model_invalid",
+        ),
         ("plot-top", dict(plot_align=0), "ok"),
         ("plot-low", dict(plot_align=0.8), "ok"),
         ("plot-outside", dict(plot_align=1.5), "binding:chart_model_invalid"),

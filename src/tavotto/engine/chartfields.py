@@ -322,7 +322,7 @@ LEGEND_KEYS = (
 # plot_align [0, 1]：页面文字让位、绘图区变高变矮时图例按什么比例跟着走——0 贴绘图区上端，
 # 0.5 居中（缺省），1 贴下端。
 # title_align / title_gap：图例标题的对齐与到首行的间距；key_background：示意框底色。
-LEGEND_KEY_BACKGROUND_KEYS = ("color", "inset", "rise")
+LEGEND_KEY_BACKGROUND_KEYS = ("color", "inset", "rise", "edge")
 # label：条目文字，也是 worksheet_label 取不到列名时的兜底（带 comment_separator 时不兜底）；仅当
 # 有 series 或 sample 时可为空。sample：none 只占位（不许带 series），colormap 画图像系列的色标条；
 # 缺省用系列自身的画法。
@@ -1491,3 +1491,4 @@ LEGEND_SAMPLE_STYLE_KEYS = (
 )
 LEGEND_SAMPLE_MARKER_VALUES = (*INTERIOR_MARKER_SHAPE_VALUES, "+", "x", "_", "|", "none")
 LEGEND_SAMPLE_LINE_VALUES = (*GRID_LINESTYLE_VALUES, "none")
+LEGEND_KEY_EDGE_KEYS = ("color", "width")

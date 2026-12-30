@@ -7158,6 +7158,14 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                 raise ChartModelError("chart_model_invalid", "invalid legend key inset")
             if not -2 <= _finite(backing.get("rise", 0), "legend key rise") <= 2:
                 raise ChartModelError("chart_model_invalid", "invalid legend key rise")
+            if "edge" in backing:
+                edge = backing["edge"]
+                _keys(edge, chartfields.LEGEND_KEY_EDGE_KEYS, "legend key edge")
+                if (
+                    not _is_rgb(edge.get("color"))
+                    or _finite(edge.get("width"), "key edge width") <= 0
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid legend key edge")
         if "follow_visibility" in item and type(item["follow_visibility"]) is not bool:
             raise ChartModelError("chart_model_invalid", "invalid legend visibility policy")
         if "frame_over_keys" in item and type(item["frame_over_keys"]) is not bool:

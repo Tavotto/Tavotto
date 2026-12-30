@@ -760,7 +760,7 @@ export interface ChartLegendBinding {
   /** How the legend follows the plot when page texts resize it: 0 its top, 1 its bottom. */
   plot_align?: number
   /** A swatch behind every patch key; the key itself is drawn smaller by `inset`. */
-  key_background?: { color: string; inset: number; rise?: number }
+  key_background?: { color: string; inset: number; rise?: number; edge?: { color: string; width: number } }
   anchor?: 'upper left' | 'upper right' | 'lower left' | 'lower right'
   entries: ChartLegendEntry[]
   grid_layout?: LegendGridLayout
@@ -3534,6 +3534,11 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         if (typeof backing.color !== 'string' || !(backing.color === 'none' || /^#[0-9A-Fa-f]{6}$/.test(backing.color))) return invalid()
         if (!isFiniteNumber(backing.inset) || backing.inset < 0 || backing.inset > 1) return invalid()
         if ('rise' in backing && (!isFiniteNumber(backing.rise) || backing.rise < -2 || backing.rise > 2)) return invalid()
+        if ('edge' in backing) {
+          const edge = backing.edge as Record<string, unknown>
+          if (!keysAllowed(edge, contract.LEGEND_KEY_EDGE_KEYS) || !isRgb(edge.color)
+            || !isFiniteNumber(edge.width) || edge.width <= 0) return invalid()
+        }
       }
       if ('row_padding' in item) {
         const padding = item.row_padding
