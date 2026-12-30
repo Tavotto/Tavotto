@@ -4,6 +4,8 @@ import numpy as np
 from matplotlib.path import Path
 from matplotlib.transforms import IdentityTransform, Transform
 
+from .chartpathclip import dash_entry
+
 
 class _StrokeTransform(Transform):
     """Change the stroke while markers, picking and dragging keep the data coordinates."""
@@ -629,21 +631,13 @@ def _reference_path(renderer, gc, path, transform):
         # Agg clips even a filled path to the canvas before applying dashes.
         # Start at the page edge and carry forward the omitted dash phase.
         first, last = transform.transform(path.vertices)
-        delta = last - first
-        at = 0.0
-        for origin, step, limit in zip(first, delta, (renderer.width, renderer.height)):
-            if step:
-                at = max(at, min(-origin / step, (limit - origin) / step))
-        if 0 < at < 1:
+        if entry := dash_entry(renderer, first, last, offset):
+            start, phase = entry
             pen = renderer.new_gc()
             try:
                 pen.copy_properties(gc)
-                pen.set_dashes(
-                    offset + at * np.hypot(*delta) / renderer.points_to_pixels(1), dashes
-                )
-                return renderer.draw_path(
-                    pen, Path([first + at * delta, last]), IdentityTransform()
-                )
+                pen.set_dashes(phase, dashes)
+                return renderer.draw_path(pen, Path([start, last]), IdentityTransform())
             finally:
                 pen.restore()
     return renderer.draw_path(gc, path, transform)
