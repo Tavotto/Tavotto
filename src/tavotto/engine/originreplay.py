@@ -186,6 +186,8 @@ class ReadOptions(_Standalone):
     native_group_pens: bool = True
     # 旧读法不管“跟随网格色”，幂律参考线一律用记录里存的颜色。
     native_guide_grid_color: bool = True
+    # Per layer of an archived composite page: the switches `_layer_switches` judges.
+    layer_standalone: dict[int, dict] | None = None
     archived_scatter_defaults: bool = False
     # 旧导入把实心星按八线星号的几何画；新导入的实心星几何宽高不等
     archived_star_rays: bool = False
@@ -391,6 +393,14 @@ def annotation_options(model):
         and not {"caption_parts", "cell_value"} & t.keys()
     ]
     return dict(
+        # 旧读法不管“跟随网格色”；存回的每一次复核都要照旧画，否则整页对不上。
+        native_guide_grid_color=not any(
+            guide["pen"]["color"] != ax["gridlines"][f"{dim}_major"]["color"]
+            for ax in model["axes"]
+            for guide in ax.get("power_guides", ())
+            for dim in "xy"
+            if f"{dim}_major" in ax.get("gridlines", {})
+        ),
         native_column_rims=not any(s["style"].get("edgecolor") == "none" for s in columns),
         column_key_edges=any("key_edge" in s["bar_plane"] for s in columns),
         # Older readers drew every note in one style, 80% down its box.
@@ -567,7 +577,6 @@ def _source_options(embedded):
             )
             for s in bars
         },
-        native_vertex_titles=any("font_cell_edge" in t for t in texts),
         native_vertex_anchors=any("font_cell_anchor" in t for t in texts),
         native_ternary_grid=any("linear_ticks" in ax for ax in axes),
         native_base_ticks=any("z" in ax.get("linear_ticks", {}) for ax in axes),
@@ -678,6 +687,77 @@ def _axis_options(axes, texts):
     )
 
 
+def _layer_switches(legends, series, texts):
+    """Switches of `_Standalone` that a composite page reads layer by layer.
+
+    Each was added after composite pages could already be saved, so an archived
+    layer may need the older reading even though `for_composite` resets them.
+    Judged on one layer's own legends: two layers of a page can differ.
+    """
+    return dict(
+        # Prior grouped matrices placed row one at the high end of the shared Y axis.
+        legacy_group_rows=any(
+            spec.get("cell_groups") and spec["extent"][2] > spec["extent"][3]
+            for s in series
+            if (spec := s.get("image_spec"))
+        ),
+        native_pen_floor=any(
+            "min_stroke" in mark for s in series for mark in s.get("marker_geometry", ())
+        ),
+        # Text legends always had their margin; other keys gained it later. A
+        # margin that follows the frame also marks a later read with no box.
+        native_key_margins=any(
+            "framed_outset" in leg or (leg.get("frame_outset") and "label_metrics" not in leg)
+            for leg in legends
+        ),
+        # A saved margin may sit on a legend with no box, which newer reads leave
+        # out; reread such panels the way they were saved.
+        native_bare_keys=any("framed_outset" in leg for leg in legends)
+        or not any(leg.get("frame_outset") and "label_metrics" not in leg for leg in legends),
+        # Boxes mixing columns with other plots gained the row offset later.
+        native_mixed_rows=any(
+            "row_offset" in leg
+            # 混合图层里缩小的柱形色块自带 sample_box，其余带它的行框不是混合图层。
+            and leg.get("sample_box") in (None, list(REDUCED_KEY_SAMPLE_BOX))
+            for leg in legends
+        ),
+        # Unscaled one-row boxes took their saved size later.
+        native_unscaled_box=any("row_padding" in leg for leg in legends),
+        # 名字在色条下方的图像图例后来加高；旧面板存的是 0.9 em 那一档。
+        native_tall_image_key=not any(
+            math.isclose(leg.get("handle_height", 0), (0.9 - 0.35 * 0.7) / 0.65) for leg in legends
+        ),
+        # 会被页面右缘裁掉的图像图例名后来挪到色条下方；旧面板存的是并排的那一种。
+        native_key_overflow=not any(leg.get("column_layout") != "stacked" for leg in legends),
+        # 无框图例的柱色块后来才按标准样本读；旧面板的图例不带样本尺寸。
+        native_plain_keys=any({"handle_height", "sample_ink"} & leg.keys() for leg in legends),
+        # 带旧内距的单组柱图例后来读成与旧版本一样高；旧面板存的是矮的那一档。
+        native_tall_column_key=not any(
+            math.isclose(leg.get("handle_height", 0), (SHORT_COLUMN_KEY_EM - 0.35 * 0.7) / 0.65)
+            for leg in legends
+        ),
+        # 缩小的柱色块是后来才按此尺寸画的；旧面板里没有它，重读时不能凭空多出来。
+        native_reduced_keys=any(
+            leg.get("sample_box") == list(REDUCED_KEY_SAMPLE_BOX) for leg in legends
+        ),
+        native_vertex_titles=any("font_cell_edge" in t for t in texts),
+    )
+
+
+def _composite_switches(embedded, series, texts):
+    legends = embedded["binding"].get("legend", ())
+    numbers = {int(found[1]) for item in series if (found := re.match(r"layer(\d+)_", item["id"]))}
+    result = {}
+    for number in sorted(numbers):
+        prefix = originlayers.layer_prefix(number)
+        result[number] = _layer_switches(
+            [leg for leg in legends if leg.get("id", "").startswith(prefix)],
+            [item for item in series if item["id"].startswith(prefix)],
+            [item for item in texts if item["id"].startswith(prefix)],
+        )
+    return result or None
+
+
 def archive_options(embedded, displayed):
     """Match the displayed layout while recovering the original asset's bindings."""
     series = displayed["series"]
@@ -685,70 +765,15 @@ def archive_options(embedded, displayed):
     return dict(
         **_source_options(embedded),
         **_axis_options(displayed["axes"], texts),
+        **_layer_switches(embedded["binding"].get("legend", ()), series, texts),
+        layer_standalone=_composite_switches(embedded, series, texts),
         native_cartesian_scale=True,
-        native_guide_grid_color=not any(
-            guide["pen"]["color"] != ax["gridlines"][f"{dim}_major"]["color"]
-            for ax in embedded["model"]["axes"]
-            for guide in ax.get("power_guides", ())
-            for dim in "xy"
-            if f"{dim}_major" in ax.get("gridlines", {})
-        ),
-        # Text legends always had their margin; other keys gained it later. A
-        # margin that follows the frame also marks a later read with no box.
-        native_key_margins=any(
-            "framed_outset" in leg or (leg.get("frame_outset") and "label_metrics" not in leg)
-            for leg in embedded["binding"].get("legend", ())
-        ),
-        # A saved margin may sit on a legend with no box, which newer reads leave
-        # out; reread such panels the way they were saved.
-        native_bare_keys=any(
-            "framed_outset" in leg for leg in embedded["binding"].get("legend", ())
-        )
-        or not any(
-            leg.get("frame_outset") and "label_metrics" not in leg
-            for leg in embedded["binding"].get("legend", ())
-        ),
         # The margin followed the frame only in later reads.
         native_framed_outset=any(
             "framed_outset" in leg for leg in embedded["binding"].get("legend", ())
         ),
-        # Boxes mixing columns with other plots gained the row offset later.
-        native_mixed_rows=any(
-            "row_offset" in leg
-            # 混合图层里缩小的柱形色块自带 sample_box，其余带它的行框不是混合图层。
-            and leg.get("sample_box") in (None, list(REDUCED_KEY_SAMPLE_BOX))
-            for leg in embedded["binding"].get("legend", ())
-        ),
-        # 无框图例的柱色块后来才按标准样本读；旧面板的图例不带样本尺寸。
-        native_plain_keys=any(
-            {"handle_height", "sample_ink"} & leg.keys()
-            for leg in embedded["binding"].get("legend", ())
-        ),
-        # 名字在色条下方的图像图例后来加高；旧面板存的是 0.9 em 那一档。
-        native_tall_image_key=not any(
-            math.isclose(leg.get("handle_height", 0), (0.9 - 0.35 * 0.7) / 0.65)
-            for leg in embedded["binding"].get("legend", ())
-        ),
-        # 会被页面右缘裁掉的图像图例名后来挪到色条下方；旧面板存的是并排的那一种。
-        native_key_overflow=not any(
-            leg.get("column_layout") != "stacked" for leg in embedded["binding"].get("legend", ())
-        ),
         # 说明的文字框后来按行高画；旧面板的说明没有这一项。
         native_line_box=not texts or any("box_fit" in t for t in texts),
-        # 带旧内距的单组柱图例后来读成与旧版本一样高；旧面板存的是矮的那一档。
-        native_tall_column_key=not any(
-            math.isclose(leg.get("handle_height", 0), (SHORT_COLUMN_KEY_EM - 0.35 * 0.7) / 0.65)
-            for leg in embedded["binding"].get("legend", ())
-        ),
-        # 缩小的柱色块是后来才按此尺寸画的；旧面板里没有它，重读时不能凭空多出来。
-        native_reduced_keys=any(
-            leg.get("sample_box") == list(REDUCED_KEY_SAMPLE_BOX)
-            for leg in embedded["binding"].get("legend", ())
-        ),
-        # Unscaled one-row boxes took their saved size later.
-        native_unscaled_box=any(
-            "row_padding" in leg for leg in embedded["binding"].get("legend", ())
-        ),
         # 更早导入的分类极坐标层没有套用层缩放，重读时照旧。
         native_polar_scale=any(
             {"layer_scale", "category_rim"} & a.get("polar", {}).keys() for a in displayed["axes"]
@@ -758,16 +783,7 @@ def archive_options(embedded, displayed):
             for t in texts
             if "x" in t and "y" in t and "data_anchor" not in t
         },
-        # Prior grouped matrices placed row one at the high end of the shared Y axis.
-        legacy_group_rows=any(
-            spec.get("cell_groups") and spec["extent"][2] > spec["extent"][3]
-            for s in series
-            if (spec := s.get("image_spec"))
-        ),
         native_row_positions=any("row_x_start" in s for s in series),
-        native_pen_floor=any(
-            "min_stroke" in mark for s in series for mark in s.get("marker_geometry", ())
-        ),
         native_column_widths=any("bar_width_fraction" in s.get("style", {}) for s in series),
         # Settled by rereading: see the retry in the save plan.
         native_device_faces=True,

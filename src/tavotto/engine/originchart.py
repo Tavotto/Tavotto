@@ -1775,6 +1775,7 @@ def _star_code(reader, native):
 def _read_composite_layer(raw, selected, engine, *, page_reader, caption_layer, **options):
     """One layer of a composite page; an old panel's note places keep their page ids."""
     reader = page_reader.for_composite()
+    reader = replace(reader, **(page_reader.layer_standalone or {}).get(caption_layer, {}))
     if saved := page_reader.saved_note_positions:
         prefix = originlayers.layer_prefix(caption_layer)
         reader = replace(

@@ -64,3 +64,35 @@ def test_a_panel_saved_earlier_keeps_the_record_colour():
         guide["pen"]["color"] = "#C0C0C0"
     options = originreplay.archive_options(chart, chart["model"])
     assert options["native_guide_grid_color"] is False
+
+
+def test_a_panel_saved_earlier_still_saves_everything(project, monkeypatch):  # noqa: F811
+    client, _ = project
+    read = originchart.import_selected_page
+
+    def former(*args, **kwargs):
+        return read(*args, **{**kwargs, "native_guide_grid_color": False})
+
+    def left_out(name):
+        asset, page = import_origin_page(client, name, RAW.read_bytes())
+        edit = {"gid": "axes_0", "prop": "spine_left_linewidth", "value": 2.0}
+        edits = [*page["overrides"], edit]
+        hot = _render(client, page["chart"], edits, file=asset)
+        saved = post_origin_copy(
+            client, asset, page, chart=page["chart"], patches=edits, render=hot
+        )
+        assert saved.status_code == 201, saved.get_json()
+        return _pens(page["chart"]), len(saved.get_json().get("not_saved") or ())
+
+    today = left_out("today.opju&page=Graph1")
+    # 早先导入的面板：素材里嵌着记录颜色。
+    monkeypatch.setattr(originchart, "import_selected_page", former)
+    asset, page = import_origin_page(client, "earlier.opju&page=Graph1", RAW.read_bytes())
+    monkeypatch.undo()
+    assert _pens(page["chart"]) == {"#C0C0C0"} and today[0] == {"#D2D2D2"}
+    edit = {"gid": "axes_0", "prop": "spine_left_linewidth", "value": 2.0}
+    edits = [*page["overrides"], edit]
+    hot = _render(client, page["chart"], edits, file=asset)
+    saved = post_origin_copy(client, asset, page, chart=page["chart"], patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    assert len(saved.get_json().get("not_saved") or ()) == today[1]

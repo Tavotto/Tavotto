@@ -1448,6 +1448,7 @@ def _plan_origin_page(host, body, project):
             "native_plain_keys",
             "native_framed_outset",
             "native_line_box",
+            "layer_standalone",
             *drawing,
         )
     }
