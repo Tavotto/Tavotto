@@ -1449,6 +1449,7 @@ def _plan_origin_page(host, body, project):
             "native_framed_outset",
             "native_line_box",
             "layer_standalone",
+            "native_guide_grid_color",
             *drawing,
         )
     }
@@ -1486,8 +1487,7 @@ def _plan_origin_page(host, body, project):
             fields=candidate_fields,
             layout=cold_layout,
             like=hot.chart["model"],
-            **originreplay.annotation_options(embedded.model),
-            **archived_reading,
+            **(originreplay.annotation_options(embedded.model) | archived_reading),
         )
         dataset = originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
         first = replay

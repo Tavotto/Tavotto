@@ -398,7 +398,8 @@ def annotation_options(model):
             guide["pen"]["color"] != ax["gridlines"][f"{dim}_major"]["color"]
             for ax in model["axes"]
             for guide in ax.get("power_guides", ())
-            for dim in "xy"
+            # 正比式写在 X 轴上，反比式写在 Y 轴上，各跟各的网格。
+            for dim in ("x" if guide["exponent"] == 1 else "y",)
             if f"{dim}_major" in ax.get("gridlines", {})
         ),
         native_column_rims=not any(s["style"].get("edgecolor") == "none" for s in columns),

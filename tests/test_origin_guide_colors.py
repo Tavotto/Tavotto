@@ -186,3 +186,25 @@ def _record_colours(raw):
         patch.setattr(originreference.ReferenceLine, "__init__", spy)
         originchart.import_page(raw, ENGINE, page="Graph1")
     return set(seen)
+
+
+# 早先导入的面板（参考线是记录里的灰）改别的东西再存，不能因为读法变了被拒或变色。
+def test_a_panel_imported_earlier_still_saves_with_its_guide_colour(project, monkeypatch):  # noqa: F811
+    client, _ = project
+    read = originchart.import_selected_page
+
+    def former(*args, **kwargs):
+        return read(*args, **{**kwargs, "native_guide_grid_color": False})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(originchart, "import_selected_page", former)
+        asset, page = import_origin_page(
+            client, "Tripartite.opju&page=Graph1", RAW.read_bytes(), statuses=(200, 201)
+        )
+    assert _pens(page["chart"]) == {"#C0C0C0"}
+    edits = [*page["overrides"], {"gid": "axes_0.lines_0", "prop": "color", "value": "#00AA00"}]
+    hot = _render(client, page["chart"], edits, file=asset)
+    saved = post_origin_copy(client, asset, page, chart=page["chart"], patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    assert saved.get_json().get("not_saved") in (None, [])
+    assert all(_follow_flags(read_origin_copy(saved.get_json())))
