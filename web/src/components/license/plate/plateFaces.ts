@@ -180,6 +180,7 @@ export function face(
     ls?: number
     w?: number
     dim?: boolean
+    lit?: boolean
     op?: number
     /** 兜底：文字总宽压到这个值（SVG textLength，只在估宽放不下时给） */
     fit?: number
@@ -203,7 +204,7 @@ export function face(
       )
     return (
       `<g${op}><text ${a} fill="none" stroke="${silver ? '#5c6472' : '#090b0f'}" stroke-width="${lip * 2.6}" opacity=".55" stroke-linejoin="round">${t}</text>` +
-      `<text ${a} fill="url(#${o.dim ? 'la' : 'lm'})" stroke="#ffffff" stroke-width="${lip * 0.8}" stroke-opacity=".55" stroke-linejoin="round">${t}</text></g>`
+      `<text ${a} fill="url(#${o.lit ? 'lm' : o.dim ? 'la' : 'lm'})" stroke="#ffffff" stroke-width="${lip * 0.8}" stroke-opacity=".55" stroke-linejoin="round">${t}</text></g>`
     )
   }
   const logo = (x: number, y: number, s: number) => {
@@ -233,17 +234,17 @@ export function face(
   const words =
     side === 'front'
       ? text(78, 106, 24, 'TAVOTTO', { ls: 13, w: 500, dim: true }) +
-        text(W - 78, 105, 20, d.label ?? '', { end: true, ls: 7, dim: true }) +
+        text(W - 78, 105, 20, d.label ?? '', { end: true, ls: 7, dim: true, lit: true }) +
         text(76, 424, nameFx.size, d.name ?? '', {
           ls: nameFx.ls,
           fit: nameFx.clamp ? NAME_AVAIL : undefined,
         }) +
-        text(78, 554, 19, d.serial ?? '', { mono: true, ls: 5.5, dim: true })
+        text(78, 554, 19, d.serial ?? '', { mono: true, ls: 5.5, dim: true, lit: true })
       : text(W / 2, 322, 17, 'ISSUED ON', {
           mid: true,
           ls: 9,
           dim: true,
-          op: 0.82,
+          lit: true,
         }) +
         text(W / 2, 370, 31, d.date ?? '', {
           mid: true,
@@ -256,7 +257,7 @@ export function face(
           mono: true,
           ls: 5.5,
           dim: true,
-          op: 0.68,
+          lit: true,
         })
   const badge = side === 'front' ? logo(850.4, 464.4, 0.84) : logo(460.1, 178, 0.78)
   const plain = {
