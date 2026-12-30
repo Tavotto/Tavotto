@@ -163,8 +163,8 @@ def _origin_page_thumbnail(host, project, engine, page, width):
     return host.thumbnail(svg, (size["w_pt"], size["h_pt"]), width)
 
 
-def _literal_wordings(manifest, overrides, formulas):
-    """Page-text wordings the preview does not parse (``origintext.drawn_as_formula``)."""
+def _literal_objects(manifest, overrides, formulas):
+    """Page texts whose ``$…$`` the preview does not parse (``origintext.drawn_as_formula``)."""
     from . import origintext
 
     originals = {
@@ -175,7 +175,7 @@ def _literal_wordings(manifest, overrides, formulas):
         if field["prop"] == "text"
     }
     return {
-        patch["value"]
+        patch["gid"]
         for patch in overrides
         if patch["prop"] == "text"
         and patch["gid"] in originals
@@ -450,7 +450,7 @@ def _plan_origin_page(host, body, project):
     # An older panel shows a newly typed page-text formula as characters; write it so.
     # (``OriginWriter.plan`` restores the variable.)
     origintext.LITERAL_FORMULAS.set(
-        _literal_wordings(original_manifest, hot.overrides, "page_formulas" in embedded.model)
+        _literal_objects(original_manifest, hot.overrides, "page_formulas" in embedded.model)
     )
     new_dataset = originworksheet.native_dataset(
         base["model"]["dataset"], hot.chart["model"]["dataset"]

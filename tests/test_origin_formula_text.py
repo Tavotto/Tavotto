@@ -159,3 +159,30 @@ def test_a_page_text_formula_is_saved_as_it_is_previewed(project, monkeypatch, n
     copy = read_origin_copy(saved.get_json())
     assert (text.encode() in copy) is literal
     assert _reread(client, copy, "fig.texts_0", page) == text
+
+
+@pytest.mark.parametrize("name", NOTE_PAGES)
+def test_the_same_wording_on_a_title_and_an_earlier_page_text(project, monkeypatch, name):
+    """同一串文字：页面文字按原文写，坐标轴标题预览是上标、照样写成 run。"""
+    client, _ = project
+    path, page = NOTE_PAGES[name]
+    with monkeypatch.context() as patch:
+        read = originchart.import_selected_page
+        patch.setattr(
+            originchart,
+            "import_selected_page",
+            lambda *a, **k: read(*a, **{**k, "native_page_formulas": False}),
+        )
+        asset, opened = import_origin_page(client, "a.opju" + page, path.read_bytes())
+    chart = opened["chart"]
+    text = "x$^{2}$"
+    gids = ("fig.texts_0", "axes_0.xlabel")
+    patches = [*opened["overrides"], *(dict(gid=g, prop="text", value=text) for g in gids)]
+    hot = _render(client, chart, patches, file=asset)
+    saved = post_origin_copy(client, asset, opened, chart=chart, patches=patches, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    listed = [e for e in saved.get_json().get("not_saved", []) if e["gid"] in gids]
+    assert not [e for e in listed if e["prop"] == "text"], repr(listed)
+    copy = read_origin_copy(saved.get_json())
+    assert text.encode() in copy  # the page text
+    assert b"x\\p100(\\+(2))" in copy  # the title

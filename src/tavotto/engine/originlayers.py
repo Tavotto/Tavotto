@@ -885,6 +885,7 @@ def plan_edits(
     slots = {}
     remaining = {patch["gid"] for patch in edits}
     as_characters = origintext.AS_CHARACTERS.get()
+    literal = origintext.LITERAL_FORMULAS.get()
     for layer in layers:
         prefix, layout = layer["prefix"], layer["layout"]
         owners = {global_gid: local_gid for local_gid, global_gid in layer["owners"].items()}
@@ -940,7 +941,10 @@ def plan_edits(
         remaining.difference_update(p["gid"] for p in edits if belongs(p["gid"]))
         cfg = layer["axis"]
         written = set()
-        with origintext.writing_as_characters(local(g) for g in as_characters if belongs(g)):
+        with (
+            origintext.writing_as_characters(local(g) for g in as_characters if belongs(g)),
+            origintext.writing_formulas_literally(local(g) for g in literal if belongs(g)),
+        ):
             part, group_slots = plan(
                 raw,
                 layer["fields"],

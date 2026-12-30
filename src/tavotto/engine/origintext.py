@@ -780,14 +780,15 @@ def writing_as_characters(gids):
         AS_CHARACTERS.reset(token)
 
 
-# Wordings an older panel shows as the characters they are: saved the same way.
+# Page texts an older panel shows as the characters they are: saved the same way.
+# By object, not by wording: a title may spell the same text and mean the formula.
 LITERAL_FORMULAS: ContextVar[frozenset] = ContextVar("origin_literal_formulas", default=frozenset())
 
 
 @contextlib.contextmanager
-def writing_formulas_literally(wordings):
-    """Writers inside state these wordings as characters, formulas included."""
-    token = LITERAL_FORMULAS.set(frozenset(wordings))
+def writing_formulas_literally(gids):
+    """Writers inside state these objects' wording as characters, formulas included."""
+    token = LITERAL_FORMULAS.set(frozenset(gids))
     try:
         yield
     finally:
@@ -859,7 +860,7 @@ def math_runs(text, source=""):
 
     Dollar signs the replaced text already stored are its own characters.
     """
-    if not is_math(text) or text in LITERAL_FORMULAS.get():
+    if not is_math(text):
         return text
 
     def run(match):

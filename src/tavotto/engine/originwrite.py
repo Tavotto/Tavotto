@@ -470,15 +470,18 @@ def _rewrite_text(
     legend_style=None,
     legend_numbers=None,
     as_characters=(),
+    literal=(),
 ):
     style, style_end, text_size, begin = _text_layout(record)
     text = bytearray(record[begin:-1])
     if caption_styles:
         replacements = replacements.copy()
-        as_characters = set(as_characters)
+        as_characters, literal = set(as_characters), set(literal)
         for (span, inner), edits in caption_styles.items():
             if inner in as_characters:
                 as_characters.add(span)  # The wrapper replaces the wording's own extent.
+            if inner in literal:
+                literal.add(span)
             left, right = span
             a, z = inner
             if not 0 <= left <= a <= z <= right <= len(text):
@@ -487,7 +490,8 @@ def _rewrite_text(
             replacements[span], _ = origintext.edited(caption, 1, edits)
     stored = bytes(text).decode(errors="replace")
     for (left, right), value in sorted(replacements.items(), reverse=True):
-        value = origintext.math_runs(value.decode(), stored).encode()
+        if (left, right) not in literal:
+            value = origintext.math_runs(value.decode(), stored).encode()
         if (left, right) not in as_characters:
             value = origintext.native_scripts(value.decode(), stored).encode()
         if left == 0 and right == len(text) and text:
@@ -2689,6 +2693,7 @@ def _record_changes(
     text_changes = {}
     plain_spans, plain_titles = {}, {}  # Extents whose object is written as characters.
     plain_gids = origintext.AS_CHARACTERS.get()
+    literal_spans, literal_gids = {}, origintext.LITERAL_FORMULAS.get()  # Formulas as typed.
     moved_notes = {}
     text_formats = {}
     caption_styles = {}
@@ -3529,6 +3534,8 @@ def _record_changes(
             text_changes.setdefault(((start, end), encoding), {})[offset] = value.encode()
             if gid in plain_gids:
                 plain_spans.setdefault((start, end), set()).add(offset)
+            if gid in literal_gids:
+                literal_spans.setdefault((start, end), set()).add(offset)
         else:
             record = edit_record((start, end))
             if encoding == "axis_title_offset":
@@ -4000,6 +4007,7 @@ def _record_changes(
                 legend_columns=legend_columns.get((start, end)),
                 legend_heading=headings.get((start, end)),
                 as_characters=plain_spans.get((start, end), ()),
+                literal=literal_spans.get((start, end), ()),
             )
         else:
             packet, capacity = _rewrite_indexed_text(raw[start:end], replacements)
