@@ -1,7 +1,11 @@
 """Windows Lab `app-shot` 任务的场景驱动：起真实引擎 + 真实前端（浏览器模式），走到登记的界面、各截一张 PNG。
 
-    python tests/winlab_app/app_shot.py --scenario data-page|data-ranking-dots|data-ai-menu|feedback-dialog|all \\
-        --repo <检出根> --browser <msedge.exe | Chrome> --out <证据目录> --work <一次性工作目录>
+    python tests/winlab_app/app_shot.py --scenario data-page|data-ranking-dots|data-ai-menu|feedback-dialog|ql-…|all|quick-layout \\
+        --repo <检出根> --browser <msedge.exe | Chrome> --out <证据目录> --work <一次性工作目录> [--pro-package <组件 zip>]
+
+`ql-*`（`quick-layout` = 四个依次全部；`all` 不含它们）走一键排版面板，要高级版组件：`--pro-package` 是测试通道的组件 zip（旁边放
+`<zip>.release.json`、`pro-test-license.json`、`pro-test-release.pub`，与 pro-smoke 同一组文件），由产品自己的安装代码从回环假服务装进一次性数据目录；
+本机预演可改用 `--pro-dir <组件源码目录>`（开发目录来源 + 现造的测试授权）。两个都没给 = `unavailable`，不算通过。
 
 规则全文 `docs/rules/ci/windows-lab.md`「应用截图 app-shot」。由执行器（`scripts/winlab/agent.py` 的 `run_app_shot_task`）用 Lab 的 venv 解释器起；
 Mac 上也能直接跑（`--browser` 给 Chrome / Edge 的路径），用来本地预演同一批场景。
@@ -34,7 +38,7 @@ import subprocess
 import sys
 import time
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -49,6 +53,8 @@ for _stream in (sys.stdout, sys.stderr):
         _stream.reconfigure(encoding="utf-8", errors="replace")
 
 VIEWPORT = (1440, 900)
+#: 一键排版场景走两遍：(缩放, 视口宽, 视口高, deviceScaleFactor)。150% 按 1920x1080 屏的 CSS 尺寸仿真
+ZOOMS = (("100", 1440, 900, 1.0), ("150", 1280, 720, 1.5))
 THEMES = ("light", "dark")
 ENGINE_BOOT_S = 150
 #: 一张推荐图要等多久：Lab 上第一次出图要冷启动 matplotlib 会话
@@ -145,6 +151,8 @@ class Scenario:
     #: 该提交缺什么就返回原因（读检出里的源文件，不联网）；None = 可用
     requires: Callable[[Path], str | None] = lambda repo: None
     run: Callable[["Shooter"], list[str]] = lambda s: []
+    #: 一键排版样例名（`quick-layout/figures.py` 的 `SETS`）：非空 = 要高级版组件、项目现场生成
+    sample: str = ""
 
 
 def engine_config(scn: Scenario, dead_port: int) -> dict:
@@ -276,6 +284,9 @@ class Shooter:
         self.D = D
         self.shots: list[str] = []
         self.notes: list[str] = []
+        self.files: list[str] = []  # 要加进画布的文件（一键排版场景）
+        #: 一键排版场景另记：每步用时（秒）、每次列出的候选、页面报错
+        self.facts: dict = {}
         self.theme = "light"
         bport = free_port()
         args = [
@@ -388,6 +399,26 @@ class Shooter:
         )
         time.sleep(0.8)
 
+    def viewport(self, width: int, height: int, scale: float) -> None:
+        self.call(
+            "Emulation.setDeviceMetricsOverride",
+            {"width": width, "height": height, "deviceScaleFactor": scale, "mobile": False},
+        )
+        time.sleep(1.5)
+
+    def key(self, key: str, code: int, modifiers: int = 0, text: str = "") -> None:
+        """一次真实按键（只发给本场景的无头页面）。modifiers：2 = Ctrl、4 = Meta、8 = Shift。"""
+        event = {"key": key, "windowsVirtualKeyCode": code, "modifiers": modifiers}
+        if len(key) == 1:
+            event["code"] = f"Key{key.upper()}"
+        else:
+            event["code"] = key
+        down = dict(event, type="keyDown" if text else "rawKeyDown")
+        if text:
+            down["text"] = text
+        self.call("Input.dispatchKeyEvent", down)
+        self.call("Input.dispatchKeyEvent", dict(event, type="keyUp"))
+
     def shot(self, name: str) -> None:
         """截当前页面到 `<out>/<场景>-<名>-<主题>.png`（名为空 = 场景主图）。文件名形状与 `winlab.py shot --name` 的约束一致。"""
         stem = f"{self.scn.id}-{name}" if name else self.scn.id
@@ -493,6 +524,298 @@ def scn_feedback_dialog(s: Shooter) -> list[str]:
     return s.shots
 
 
+# ----------------------------------------------------------------------------- 一键排版面板
+PANEL = '[data-dialog="quick-layout"]'
+PANEL_JS = f"document.querySelector({json.dumps(PANEL)})"
+OBJECT = "[data-canvas-stage] [data-object-id]"
+COUNT_JS = f"document.querySelectorAll({json.dumps(OBJECT)}).length"
+#: 画布上的图都画完了（没有在备图、没有待换的位图）
+SETTLED_JS = (
+    "!document.body.innerText.includes('正在准备图') && !document.querySelector('[data-engine-bitmap=\\'pending\\']')"
+    " && !document.querySelector('[data-view-tweening]')"
+)
+#: 候选全部出齐：应用按钮可点、没有骨架、没有在算
+READY_JS = (
+    f"{PANEL_JS} && {PANEL_JS}.querySelector('[data-layout-apply]:not([disabled])')"
+    f" && !{PANEL_JS}.querySelector('[data-layout-candidates][aria-busy], [data-layout-candidate][aria-busy], [data-layout-skeleton]')"
+)
+LISTED_JS = "performance.getEntriesByType('resource').filter(e => new URL(e.name).pathname === '/api/pro/quick-layout/grid').length"
+#: 面板里出现滚动条的元素（记下来给人看，不判红：窄视口下候选区本来就可以滚）
+SCROLLERS_JS = (
+    f"[...({PANEL_JS}?.querySelectorAll('*') || [])].filter(e => {{ const s = getComputedStyle(e);"
+    " return (/auto|scroll/.test(s.overflowY) && e.scrollHeight > e.clientHeight + 1)"
+    " || (/auto|scroll/.test(s.overflowX) && e.scrollWidth > e.clientWidth + 1); })"
+    ".map(e => (e.getAttribute('data-layout-candidates') !== null ? 'candidates' : e.tagName.toLowerCase())"
+    " + ' ' + e.clientWidth + 'x' + e.clientHeight + '<' + e.scrollWidth + 'x' + e.scrollHeight)"
+)
+#: 画布对象相对纸面的位置与纸面长宽比：视图缩放变了也能比「撤销是不是还原」
+BOXES_JS = (
+    "(() => { const p = document.querySelector('[data-page-sheet]').getBoundingClientRect();"
+    f" return [p.width / p.height, ...[...document.querySelectorAll({json.dumps(OBJECT)})].flatMap(e => {{"
+    " const r = e.getBoundingClientRect(); return [(r.x - p.x) / p.width, (r.y - p.y) / p.height, r.width / p.width, r.height / p.height]; })]; })()"
+)
+ERRORS_HOOK = (
+    "window.__winlabErrors = [];"
+    "addEventListener('error', e => window.__winlabErrors.push(String(e.message)));"
+    "addEventListener('unhandledrejection', e => window.__winlabErrors.push('unhandled: ' + String(e.reason)));"
+    # 一键排版接口回了「不成」的记下来：面板会直接关掉或换成空态，停下时要说得出为什么
+    "window.__winlabRefused = [];"
+    "const __fetch = window.fetch; window.fetch = async (...a) => { const r = await __fetch(...a);"
+    " const u = String(a[0]?.url || a[0]); if (u.includes('/quick-layout/')) {"
+    # 读完副本再把回包交给界面：界面一关面板会中止请求，副本就读不到了
+    " const j = await r.clone().json().catch(() => null);"
+    " if (!r.ok || j?.ok === false || j?.reason) window.__winlabRefused.push(r.status + ' ' + JSON.stringify(j).slice(0, 200)); }"
+    " return r; };"
+)
+
+
+def same_boxes(a: list[float], b: list[float], tolerance: float = 0.01) -> bool:
+    return len(a) == len(b) and all(abs(x - y) <= tolerance for x, y in zip(a, b, strict=True))
+
+
+@contextlib.contextmanager
+def timed(s: Shooter, step: str) -> Iterator[None]:
+    t0 = time.monotonic()
+    yield
+    s.facts.setdefault("timings", {})[step] = round(time.monotonic() - t0, 2)
+
+
+def boxes(s: Shooter) -> list[float]:
+    s.key("Escape", 27)
+    s.wait(SETTLED_JS, "画布上的图画完", SETTLE_WAIT_S)
+    time.sleep(1.5)
+    return s.js(BOXES_JS)
+
+
+def add_card(s: Shooter, name: str) -> None:
+    """素材库里聚焦这张卡、Shift+Enter 添加到画布（与 e2e 的 `addSecondFigure` 同一个动作）。"""
+    before = s.js(COUNT_JS)
+    if not s.js(
+        "document.querySelector('[data-rail=assets]')?.getAttribute('aria-expanded') === 'true'"
+    ):
+        s.click("[data-rail=assets]", "左栏「素材」")
+    card = f"document.querySelector({json.dumps(f'[data-card={json.dumps(name, ensure_ascii=False)}]')})"
+    s.wait(card, f"素材卡 {name}", DRAW_WAIT_S)
+    time.sleep(1)
+    s.js(f"{card}.focus()")
+    s.key("Enter", 13, modifiers=8, text="\r")
+    s.wait(f"{COUNT_JS} > {before}", f"{name} 加进画布", DRAW_WAIT_S)
+    s.wait(SETTLED_JS, f"{name} 画完", DRAW_WAIT_S)
+
+
+def rotate_only_figure(s: Shooter) -> None:
+    """画布上只有一张图时就转 90°（之后会被别的图盖住、点不到）。"""
+    s.click(OBJECT, "画布上的图")
+    s.wait("document.querySelector('[data-panel-more]')", "属性栏「更多」")
+    if not s.js(
+        "document.querySelector('[data-panel-more]').getAttribute('aria-expanded') === 'true'"
+    ):
+        s.click("[data-panel-more]", "属性栏「更多」")
+    field = '[data-inspector-panel] input[aria-label="旋转"]:not([disabled])'
+    s.click(field, "「旋转」输入框")
+    s.js(f"document.querySelector({json.dumps(field)}).select()")
+    s.call("Input.insertText", {"text": "90"})
+    s.key("Enter", 13, text="\r")
+    s.wait(SETTLED_JS, "旋转后画完", SETTLE_WAIT_S)
+    s.key("Escape", 27)
+
+
+def candidates(s: Shooter) -> list[dict]:
+    return s.js(
+        f"[...{PANEL_JS}.querySelectorAll('[data-layout-candidate]')]"
+        ".map(e => ({id: e.getAttribute('data-layout-candidate'), text: (e.parentElement.innerText || '').replace(/\\s+/g, ' ').trim()}))"
+    )
+
+
+def wait_listed(s: Shooter, what: str) -> None:
+    """等候选出齐。单个候选排不成是正常的（不列出）；面板整个关掉且接口回过「不成」，就带着回话停下，不干等到上限。"""
+    refused = "(window.__winlabRefused || [])"
+    try:
+        s.wait(f"({READY_JS}) || (!{PANEL_JS} && {refused}.length)", what, DRAW_WAIT_S)
+        if s.js(f"Boolean({READY_JS})"):
+            return
+    except StepFailed:
+        if not s.js(f"{refused}.length"):
+            raise
+    raise StepFailed(f"{what}：一键排版接口回了 {s.js(refused)[-1]}")
+
+
+def panel_round(s: Shooter, zoom: str) -> None:
+    """打开面板 → 出候选 → 选另一个 → 改一项勾选重算 → 应用 → 撤销。每步记用时，撤销后对位置。"""
+    before = boxes(s)
+    s.shot(f"{zoom}-canvas")
+    with timed(s, f"{zoom}/first_candidates"):
+        s.click("[data-quick-layout-run]", "工具条「一键排版」")
+        wait_listed(s, "面板出齐候选")
+    listed = candidates(s)
+    s.facts.setdefault("candidates", {})[f"{zoom}/first"] = listed
+    s.shot(f"{zoom}-panel")
+    scrollers = s.js(SCROLLERS_JS)
+    if scrollers:
+        s.notes.append(f"{zoom}%：面板里有滚动条 {scrollers}")
+    if len(listed) > 1:
+        other = f"{PANEL} [data-layout-candidate={json.dumps(listed[1]['id'])}]"
+        with timed(s, f"{zoom}/pick"):
+            s.click(other, "第二个候选")
+            s.wait(READY_JS, "选中第二个候选", DRAW_WAIT_S)
+    else:
+        s.notes.append(f"{zoom}%：只列出 {len(listed)} 个候选，没有另选")
+    check = f"{PANEL} [data-layout-check]:not([disabled])"
+    if not s.exists(check):
+        raise StepFailed("面板里没有可改的勾选项")
+    was, name = s.js(
+        f"[{LISTED_JS}, document.querySelector({json.dumps(check)}).getAttribute('data-layout-check')]"
+    )
+    with timed(s, f"{zoom}/recompute"):
+        s.js(f"document.querySelector({json.dumps(check)}).click()")
+        s.wait(f"{LISTED_JS} > {was}", f"改「{name}」后重新列候选", DRAW_WAIT_S)
+        s.wait(READY_JS, "重算后出齐候选", DRAW_WAIT_S)
+    s.facts["candidates"][f"{zoom}/after:{name}"] = candidates(s)
+    s.shot(f"{zoom}-recheck")
+    with timed(s, f"{zoom}/apply"):
+        s.click(f"{PANEL} [data-layout-apply]", "「应用」")
+        s.wait(f"!{PANEL_JS}", "面板关闭", DRAW_WAIT_S)
+        s.wait(SETTLED_JS, "应用后画完", DRAW_WAIT_S)
+    applied = boxes(s)
+    if same_boxes(before, applied, 0.002):
+        raise StepFailed("应用之后画布上的图没有变化")
+    s.shot(f"{zoom}-applied")
+    with timed(s, f"{zoom}/undo"):
+        s.key("z", 90, modifiers=4 if sys.platform == "darwin" else 2)
+        s.wait(SETTLED_JS, "撤销后画完", SETTLE_WAIT_S)
+    if not same_boxes(before, boxes(s)):
+        raise StepFailed("撤销一次没有还原到应用之前的位置")
+    s.shot(f"{zoom}-undone")
+
+
+def scn_quick_layout(s: Shooter) -> list[str]:
+    s.set_theme("light")  # 只截浅色；不设就跟随这台机器的系统外观
+    s.call("Page.addScriptToEvaluateOnNewDocument", {"source": ERRORS_HOOK})
+    s.goto("/")
+    s.wait("document.querySelector('[data-rail=assets]')", "首页")
+    ready = s.js(
+        "Promise.all(['/api/license/status', '/api/pro/quick-layout/grid/available'].map(u => fetch(u).then(r => r.json())))"
+    )
+    licence, grid = ready
+    if "quick-layout" not in (licence.get("features") or []):
+        raise Unavailable(
+            f"测试授权没有被认（{json.dumps(licence, ensure_ascii=False)[:300]}），面板打不开"
+        )
+    if grid.get("available") is not True:
+        raise Unavailable("装上的组件不支持格子版面板（grid/available = false）")
+    with timed(s, "add_figures"):
+        for i, name in enumerate(s.files):
+            add_card(s, name)
+            if i == 0 and s.scn.sample == "rotated":
+                rotate_only_figure(s)
+    for zoom, width, height, scale in ZOOMS:
+        s.viewport(width, height, scale)
+        panel_round(s, zoom)
+    errors = s.js("window.__winlabErrors") or []
+    s.facts["page_errors"] = errors
+    if errors:
+        raise StepFailed(f"页面报错 {len(errors)} 条：{errors[0][:200]}")
+    return s.shots
+
+
+def generate_sample(sample: str, project: Path) -> list[str]:
+    """现场生成样例项目，返回要按顺序加进画布的文件名。"""
+    # 脚本用产品跑用户脚本的那个解释器出图（本机预演时它与跑驱动的解释器可以不是同一个）
+    python = os.environ.get("TAVOTTO_WORKER_PYTHON") or sys.executable
+    r = subprocess.run(
+        [python, str(HERE / "quick-layout" / "figures.py"), sample, str(project)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=300,
+    )
+    if r.returncode != 0:
+        raise StepFailed(f"样例图没生成出来：{r.stderr.strip()[-300:]}")
+    return json.loads(r.stdout.strip().splitlines()[-1])
+
+
+# ----------------------------------------------------------------------------- 高级版组件
+@dataclass(frozen=True)
+class Component:
+    """组件从哪来：`package` = 测试通道的组件 zip（执行器用）；`source` = 本机预演的组件源码目录。"""
+
+    package: Path | None = None
+    source: Path | None = None
+
+
+def self_signed_licence(data: Path) -> str:
+    """本机预演用：现造一对密钥签一份只含 quick-layout 的测试授权，返回签发公钥（只在回环开发端点下被认）。"""
+    from nacl.signing import SigningKey  # noqa: PLC0415 — 只有 --pro-dir 用
+
+    b64 = lambda b: base64.b64encode(b).decode()  # noqa: E731
+    device, issuer = SigningKey.generate(), SigningKey.generate()
+    now = int(time.time())
+    payload = json.dumps(
+        {
+            "v": 1,
+            "features": ["quick-layout"],
+            "exp": now + 86400,
+            "iat": now,
+            "refresh_after": now + 86000,
+            "offline_until": now + 86400,
+            "lid": "local-preview",
+            "device": hashlib.sha256(bytes(device.verify_key)).hexdigest(),
+        }
+    ).encode()
+    (data / "license").mkdir(parents=True, exist_ok=True)
+    (data / "license" / "device.key").write_bytes(bytes(device))
+    token = {
+        "kid": "test-local",
+        "payload": b64(payload),
+        "sig": b64(issuer.sign(payload).signature),
+    }
+    (data / "license" / "token.json").write_text(
+        json.dumps({"v": 1, "state": "ok", "token": token}), encoding="utf-8"
+    )
+    return b64(bytes(issuer.verify_key))
+
+
+def install_component(
+    component: Component, repo: Path, work: Path, env: dict
+) -> tuple[dict, object]:
+    """把授权与组件放进这个场景的一次性数据目录；返回 (引擎要加的环境变量, 要在场景结束时关掉的假服务)。"""
+    data = work / "data"
+    if component.source is not None:
+        public = self_signed_licence(data)
+        return {
+            "TAVOTTO_PRO_DIR": str(component.source),
+            "TAVOTTO_LICENSE_ENDPOINT": "http://127.0.0.1:9",
+            "TAVOTTO_DIAG_DEV_LOOPBACK": "1",  # 回环端点只在开发模式下认
+            "TAVOTTO_LICENSE_TEST_PUBKEY": public,
+        }, None
+    sys.path.insert(0, str(repo / "scripts" / "winlab"))
+    import pro_smoke  # noqa: PLC0415 — 与 pro-smoke 同一条装法
+
+    licence = json.loads(
+        (component.package.parent / pro_smoke.LICENSE_FILE).read_text(encoding="utf-8")
+    )
+    pro_smoke.stage_test_license(data, licence)
+    server, dev_env = pro_smoke.serve_test_release(component.package)
+    install = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import json; from tavotto.engine import proinstall; print(json.dumps(proinstall.check_for_update()))",
+        ],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=600,
+        env=dict(env, **dev_env, PYTHONPATH=str(repo / "src")),
+    )
+    if '"installed"' not in install.stdout:
+        server.shutdown()
+        raise StepFailed(f"组件装不上：{(install.stdout + install.stderr).strip()[-300:]}")
+    return dev_env, server
+
+
 SCENARIOS: dict[str, Scenario] = {
     sc.id: sc
     for sc in (
@@ -520,24 +843,61 @@ SCENARIOS: dict[str, Scenario] = {
             feedback=True,
             run=scn_feedback_dialog,
         ),
+        *(
+            Scenario(
+                f"ql-{sample}",
+                f"一键排版面板：{what}（100% 与 150%，打开 → 候选 → 另选 → 改勾选 → 应用 → 撤销）",
+                "quick-layout",
+                run=scn_quick_layout,
+                sample=sample,
+            )
+            for sample, what in (
+                ("photo", "脚本图 + 一张照片"),
+                ("colorbar", "两格共用色条的组图 + 两张单图"),
+                ("rotated", "其中一张旋转 90°"),
+                ("similar", "几张同类的折线与柱状图"),
+            )
+        ),
     )
+}
+#: `all` 不含要组件的场景；`quick-layout` 是它们
+GROUPS = {
+    "all": [i for i, sc in SCENARIOS.items() if not sc.sample],
+    "quick-layout": [i for i, sc in SCENARIOS.items() if sc.sample],
 }
 
 
 # ----------------------------------------------------------------------------- 一个场景的完整流程
-def run_scenario(scn: Scenario, repo: Path, browser: Path, out: Path, work: Path, D) -> dict:
+def run_scenario(
+    scn: Scenario,
+    repo: Path,
+    browser: Path,
+    out: Path,
+    work: Path,
+    D,
+    component: Component | None = None,
+) -> dict:
     rep: dict = {"id": scn.id, "summary": scn.summary, "shots": [], "notes": [], "status": "failed"}
     reason = scn.requires(repo)
     if reason:
         rep.update(status="unavailable", reason=reason)
         return rep
+    if scn.sample and (component is None or not (component.package or component.source)):
+        rep.update(
+            status="unavailable", reason="没有高级版组件：没给 --package（本机预演用 --pro-dir）"
+        )
+        return rep
     fixture = HERE / scn.fixture
     if not fixture.is_dir():
         rep.update(reason=f"夹具目录不在检出里：tests/winlab_app/{scn.fixture}")
         return rep
+    if scn.sample:
+        # 组件、数据目录与项目都放在带中文与空格的路径下
+        work = work / "一键排版 目录"
     work.mkdir(parents=True, exist_ok=True)
-    project = work / "project"
-    shutil.copytree(fixture, project)
+    project = work / ("中文 项目" if scn.sample else "project")
+    if not scn.sample:
+        shutil.copytree(fixture, project)
     port = free_port()
     dead_port = DeadPort()
     dead = dead_port.port
@@ -545,11 +905,18 @@ def run_scenario(scn: Scenario, repo: Path, browser: Path, out: Path, work: Path
     (work / "config" / "config.json").write_text(
         json.dumps(engine_config(scn, dead)), encoding="utf-8"
     )
-    engine = Engine(repo, project, work, engine_env(os.environ, work, port, dead, scn), port)
-    shooter = None
+    env = engine_env(os.environ, work, port, dead, scn)
+    engine = shooter = server = None
     try:
+        files: list[str] = []
+        if scn.sample:
+            files = generate_sample(scn.sample, project)
+            extra, server = install_component(component, repo, work, env)
+            env.update(extra)
+        engine = Engine(repo, project, work, env, port)
         engine.wait_ready(ENGINE_BOOT_S)
         shooter = Shooter(scn, port, browser, work, out, D)
+        shooter.files = files
         scn.run(shooter)
         rep.update(status="captured")
     except Unavailable as e:
@@ -560,6 +927,10 @@ def run_scenario(scn: Scenario, repo: Path, browser: Path, out: Path, work: Path
         rep.update(status="failed", reason=f"{type(e).__name__}: {e}")
     finally:
         if shooter is not None:
+            if rep["status"] == "failed":
+                # 停在哪一步，留一张当时的样子
+                with contextlib.suppress(Exception):
+                    shooter.shot("failed")
             with contextlib.suppress(Exception):
                 rep["page_text_head"] = shooter.page_text()[:600]
             rep["shots"] = [
@@ -571,12 +942,17 @@ def run_scenario(scn: Scenario, repo: Path, browser: Path, out: Path, work: Path
                 for n in shooter.shots
             ]
             rep["notes"] = shooter.notes
+            rep.update(shooter.facts)
             shooter.close()
-        engine.stop()
+        if engine is not None:
+            engine.stop()
+        if server is not None:
+            server.shutdown()
         rep["dead_port_connections"] = dead_port.connections()
         dead_port.close()
-        with contextlib.suppress(OSError):
-            shutil.copyfile(engine.log_path, out / f"{scn.id}-engine.log")
+        if engine is not None:
+            with contextlib.suppress(OSError):
+                shutil.copyfile(engine.log_path, out / f"{scn.id}-engine.log")
     if rep["status"] == "captured" and rep["dead_port_connections"]:
         # 假连接 / 诊断上传的目的地一直没人应答：只要有人连过来，场景就走歪了（产品去问 AI 或发送了什么），不算截到
         rep.update(
@@ -587,7 +963,7 @@ def run_scenario(scn: Scenario, repo: Path, browser: Path, out: Path, work: Path
         # 自检：有假连接的场景里，引擎日志不许出现任何会去问模型的请求（读懂数据 / 整理 / 助手）
         log = (
             engine.log_path.read_text(encoding="utf-8", errors="replace")
-            if engine.log_path.is_file()
+            if engine is not None and engine.log_path.is_file()
             else ""
         )
         hit = [m for m in AI_REQUEST_MARKERS if m in log]
@@ -611,7 +987,9 @@ def load_desktop_driver():
 
 def main(argv: list[str]) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--scenario", required=True, choices=[*SCENARIOS, "all"])
+    ap.add_argument("--scenario", required=True, choices=[*SCENARIOS, *GROUPS])
+    ap.add_argument("--pro-package", type=Path, help="测试通道的高级版组件 zip（ql-* 场景要）")
+    ap.add_argument("--pro-dir", type=Path, help="本机预演：组件源码目录（执行器不传）")
     ap.add_argument("--repo", type=Path, default=ROOT)
     ap.add_argument("--browser", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
@@ -619,9 +997,13 @@ def main(argv: list[str]) -> int:
     ns = ap.parse_args(argv)
     ns.out.mkdir(parents=True, exist_ok=True)
     D = load_desktop_driver()
-    ids = list(SCENARIOS) if ns.scenario == "all" else [ns.scenario]
+    ids = GROUPS.get(ns.scenario, [ns.scenario])
+    component = Component(
+        package=ns.pro_package and ns.pro_package.resolve(),
+        source=ns.pro_dir and ns.pro_dir.resolve(),
+    )
     reports = [
-        run_scenario(SCENARIOS[i], ns.repo.resolve(), ns.browser, ns.out, ns.work / i, D)
+        run_scenario(SCENARIOS[i], ns.repo.resolve(), ns.browser, ns.out, ns.work / i, D, component)
         for i in ids
     ]
     print(json.dumps({"scenarios": reports}, ensure_ascii=False))
