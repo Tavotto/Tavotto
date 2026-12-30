@@ -210,6 +210,61 @@ stopifnot(identical(actual[[1]],reference[[1]]), identical(actual[[2]],reference
     assert record["after"] == target
 
 
+def test_same_label_keeps_its_anchor_in_both_edit_orders(tmp_path):
+    changes = [
+        dict(object="fig.texts_1", prop="rotation", value=-41),
+        dict(object="fig.texts_1", prop="fontsize", value=18),
+        dict(object="fig.texts_1", prop="pos_data", value=[2.55, 4.25]),
+        dict(object="fig.texts_1", prop="text", value="Longer"),
+    ]
+    for name, edits in [("forward", changes), ("reverse", changes[::-1])]:
+        directory = tmp_path / name
+        directory.mkdir()
+        source = _plot(
+            directory,
+            "geom_text(aes(label=note), angle=33, hjust=1.2, vjust=-.45, "
+            'size=11, size.unit="pt", na.rm=TRUE)',
+        )
+        _, records = _round_trip(
+            source,
+            edits,
+            """
+rows <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(identical(rows$label,c("A","Longer",NA,"A")),
+          all(rows$angle == c(33,-41,33,33)), all(rows$size == c(11,18,11,11)),
+          all(rows$x == c(1,2.55,3,4)), all(rows$y == c(3,4.25,2,4)))
+""",
+        )
+        assert [r["prop"] for r in records] == [e["prop"] for e in edits]
+        assert all(r["locators"][0]["row"] == 2 for r in records)
+    for file in ("b.svg", "redrawn.svg", "c.svg"):
+        assert (tmp_path / "forward" / file).read_bytes() == (
+            tmp_path / "reverse" / file
+        ).read_bytes()
+
+
+def test_recolouring_a_rotated_label_preserves_the_exact_position(tmp_path):
+    source = _plot(
+        tmp_path,
+        'geom_text(aes(label=visit), angle=-32, hjust=1.25, vjust=.7, colour="#234165")',
+    )
+    opened, _ = _round_trip(
+        source,
+        [dict(object="fig.texts_1", prop="color", value="#AB4E21")],
+        """
+rows <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(all(rows$angle == -32), all(rows$hjust == 1.25), all(rows$vjust == .7),
+          all(rows$x == 1:4), all(rows$y == c(3,5,2,4)),
+          identical(rows$colour, c("#234165","#AB4E21","#234165","#234165")))
+""",
+    )
+    reopened = chartdoc._read(tmp_path / "c.json")
+    texts = list(opened["chart"]["model"]["texts"])
+    texts[1] = dict(texts[1], color="#AB4E21")
+    assert reopened["chart"]["model"]["texts"] == texts
+    assert reopened["source_overrides"] == opened["source_overrides"]
+
+
 @pytest.mark.parametrize(("initial", "angle", "flip"), [(33, -20, False), (-20, 90, True)])
 def test_rotate_and_move_one_label_after_a_missing_row(tmp_path, initial, angle, flip):
     source = _plot(
