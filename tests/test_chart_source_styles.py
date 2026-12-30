@@ -122,8 +122,6 @@ def _break(text, how):
         styles[0]["file"] = "x"
     elif how == "duplicate entry":
         styles.append(dict(styles[0]))
-    elif how == "unknown object":
-        styles.append({"gid": "axes_9.lines_0", "prop": "color", "value": "#000000"})
     elif how == "too large":
         return text + " " * chartbundle.MAX_SOURCE_STYLES_BYTES
     elif how in ("not json", "[1]"):
@@ -140,7 +138,6 @@ def _break(text, how):
         "extra key",
         "extra field",
         "duplicate entry",
-        "unknown object",
         "too large",
     ],
 )
@@ -151,6 +148,17 @@ def test_a_note_that_cannot_be_trusted_is_ignored_whole(origin, how):
     element.text = _break(element.text, how)
     _, back = _reimport(client, ET.tostring(root))
     assert "source_overrides" not in back and back["overrides"] == own
+
+
+def test_an_entry_naming_an_object_the_figure_lacks_is_dropped_alone(origin):
+    client, asset, page = origin
+    own = page["overrides"]
+    root, element = _note(_export(client, asset, page, own, own))
+    value = json.loads(element.text)
+    value["overrides"].insert(1, {"gid": "axes_9.lines_0", "prop": "color", "value": "#000000"})
+    element.text = json.dumps(value)
+    _, back = _reimport(client, ET.tostring(root))
+    assert back["source_overrides"] == own and back["overrides"] == own
 
 
 def test_two_notes_are_a_duplicate_id_and_the_picture_still_imports(origin):

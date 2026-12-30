@@ -467,14 +467,13 @@ def _source_styles(root: ET.Element, model: dict, binding: dict, profile: str) -
 
 
 def source_styles_for(bundle: ChartBundle, manifest: dict | None) -> list | None:
-    """来源样式点名的对象都在按包画出来的图里才认，否则整段忽略。"""
+    """只认点名对象在按包画出来的图里的那几项；对不上的单独丢掉。"""
     if bundle.source_overrides is None or not manifest:
         return None
     gids = {element["gid"] for element in manifest["elements"]}
     # 刻度组按 `<轴>.xticks` 寻址，清单里不一定单列：认它所属的轴
     gids |= {f"{gid}.{axis}ticks" for gid in tuple(gids) for axis in "xyz"}
-    known = all(entry["gid"] in gids for entry in bundle.source_overrides)
-    return bundle.source_overrides if known else None
+    return [entry for entry in bundle.source_overrides if entry["gid"] in gids] or None
 
 
 def _split_partly_hidden_bars(root: ET.Element) -> None:
