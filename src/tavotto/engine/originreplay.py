@@ -184,6 +184,8 @@ class ReadOptions(_Standalone):
     native_power_guides: bool = True
     native_panel_layout: bool = True
     native_group_pens: bool = True
+    # 旧读法不管“跟随网格色”，幂律参考线一律用记录里存的颜色。
+    native_guide_grid_color: bool = True
     archived_scatter_defaults: bool = False
     # 旧导入把实心星按八线星号的几何画；新导入的实心星几何宽高不等
     archived_star_rays: bool = False
@@ -684,6 +686,13 @@ def archive_options(embedded, displayed):
         **_source_options(embedded),
         **_axis_options(displayed["axes"], texts),
         native_cartesian_scale=True,
+        native_guide_grid_color=not any(
+            guide["pen"]["color"] != ax["gridlines"][f"{dim}_major"]["color"]
+            for ax in embedded["model"]["axes"]
+            for guide in ax.get("power_guides", ())
+            for dim in "xy"
+            if f"{dim}_major" in ax.get("gridlines", {})
+        ),
         # Text legends always had their margin; other keys gained it later. A
         # margin that follows the frame also marks a later read with no box.
         native_key_margins=any(

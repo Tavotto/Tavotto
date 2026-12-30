@@ -27,6 +27,7 @@ class ReferenceLine:
     pen: dict
     style: dict
     upgraded: bool = False  # read from the record version a re-save writes
+    follows_grid: bool = False
 
     def edited_record(self, body, edits):
         first, start, end = self.record
@@ -400,7 +401,10 @@ def _power_collection(cartesian, dim, linestyles):
             continue
         if row[cursor : cursor + 5] != b"\0\0\0\0\x64":
             return None
-        _, cursor = opju.varint(row, cursor + 5)
+        # 这个数的最低位是“用自己的颜色”；为 0 时 Origin 按主网格颜色画。
+        at = cursor + 5
+        marker, cursor = opju.varint(row, at)
+        pen["own"] = (at, cursor)
         if row[cursor : cursor + 5] != b"\x01\xff\x12\x00\x02":
             return None
         length, cursor = opju.varint(row, cursor + 5)
@@ -417,7 +421,14 @@ def _power_collection(cartesian, dim, linestyles):
         )
         lines[f"RL{dim.upper()}{index}"] = (
             relation,
-            ReferenceLine(group, (start + first, start + begin, start + p), count, pen, style),
+            ReferenceLine(
+                group,
+                (start + first, start + begin, start + p),
+                count,
+                pen,
+                style,
+                follows_grid=not marker & 1,
+            ),
         )
     return count, lines
 

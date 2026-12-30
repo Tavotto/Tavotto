@@ -3027,6 +3027,10 @@ def _record_changes(
                 original,
             )
             mean_edits.setdefault(offset, {})[prop] = int.from_bytes(encoded, "little")
+            if prop == "color" and "own" in line.pen:
+                left, right = line.pen["own"]
+                marker, _ = varint(cartesian.body[start + left : start + right], 0)
+                mean_edits[offset]["own"] = marker | 1
             continue
         if encoding.startswith("shared_"):
             value = shared_values[field]

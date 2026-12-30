@@ -2606,6 +2606,8 @@ def _read_layer(
         cartesian.sample_guides[slot] = guide
         owner = "axes:axis" if series_id is None else "series:" + series_id
         for prop in guide.pen:
+            if prop == "own":
+                continue
             name = slot + "_" + prop if series_id is None else prop
             remember(owner, name, (cartesian.length_at, cartesian.end), slot, "sample_guide_pen")
 
@@ -7189,6 +7191,9 @@ def _read_layer(
                 ax["power_guides"] = []
                 for i, (key, (relation, line)) in enumerate(guides.items()):
                     item = {**relation, "pen": line.style}
+                    grid = ax.get("gridlines", {}).get(f"{key[2].lower()}_major", {})
+                    if reader.native_guide_grid_color and line.follows_grid and "color" in grid:
+                        item["pen"] = {**line.style, "color": grid["color"]}
                     ax["power_guides"].append(item)
                     guide_captions[key] = item
                     remember_guide(f"power_{i}", line)
