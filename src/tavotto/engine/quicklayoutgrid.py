@@ -1105,8 +1105,12 @@ def list_candidates(
     page_labels: list[dict] | None = None,
     label_pt: float = 8.0,
     solver: Callable[[dict], dict] | None = None,
+    parallel: bool = False,
+    bind: Callable[[], AbstractContextManager] | None = None,
 ) -> dict:
-    """`rasters` = `[{key, id, box}]`，参加排版的位图。返回 `{ok: True, job, candidates, ignored_options, reason}`；失败抛 `QuickLayoutError`。"""
+    """`parallel` = 按图并行量（各图只动自己的 Panel 与热态，结果与逐张量相同；`bind` 见 `quicklayout._each`）。
+    只在这几张图的会话能同时活着时开（`pool.reserve_sessions`）。
+    `rasters` = `[{key, id, box}]`，参加排版的位图。返回 `{ok: True, job, candidates, ignored_options, reason}`；失败抛 `QuickLayoutError`。"""
     if not quicklayout.licensed():
         raise QuickLayoutError("not_licensed")
     if target not in quicklayout.TARGETS or not (0 <= gap_mm <= 20) or not math.isfinite(gap_mm):
@@ -1132,21 +1136,40 @@ def list_candidates(
     fit_width = float(page["w"]) if canvas == "keep" else widths.get(target, widths["double"])
     aspects = layout_aspects or {}
     font_targets: dict = {}
-    states: dict[str, dict] = {}
 
-    for p in ordered:
+    def each(fn: Callable[[Panel], object]) -> list:
+        if not parallel:
+            return [fn(p) for p in ordered]
+
+        def guarded(p: Panel):
+            try:
+                return True, fn(p)
+            except BaseException as exc:  # noqa: BLE001 — 按阅读顺序抛第一张的，与逐张量报同一张
+                return False, exc
+
+        got = quicklayout._each(ordered, guarded, bind)  # noqa: SLF001
+        for p, (ok, value) in zip(ordered, got, strict=True):
+            if not ok:
+                value.quicklayout_key = p.key
+                raise value
+        return [value for _ok, value in got]
+
+    def read(p: Panel) -> dict:
         p.legacy = False
         _cached_render(job, p)
         base, users = split_layout_aspects(p.base, aspects.get(p.key) or [])
         p.patches = base
         quicklayout._render(p, p.patches)  # noqa: SLF001
-        states[p.key] = {
+        state = {
             "had": quicklayout._clashes(p.manifest),  # noqa: SLF001
             "original": p.manifest,
             "users": users,
         }
         if not _keeps_fonts(p.manifest):
             quicklayout._downscale(p, fit_width)  # noqa: SLF001
+        return state
+
+    states: dict[str, dict] = {p.key: state for p, state in zip(ordered, each(read), strict=True)}
     if fix_spec and match_axis_text:
         font_targets = quicklayout._match_axis_fonts(ordered, profile)  # noqa: SLF001
     # 单图标题里的序号要整批合起来认（判据唯一出处 `quicklayout._batch_titles`），只判这一次
@@ -1159,8 +1182,8 @@ def list_candidates(
         page_labels or [],
         set(taken),
     )
-    prepared = []
-    for p in ordered:
+
+    def prepare(p: Panel) -> Prepared:
         state = states[p.key]
         # 拆不拆按脚本原图判：规范修正会把断轴藏掉的边框画回来
         reason = split_reason(state["original"])
@@ -1194,29 +1217,29 @@ def list_candidates(
             # 图例原样比图还宽时自动布局把轴压扁，规范修正整张回退；横排之后再修一次
             if fix_spec and p.specfix_ok is False:
                 fix()
-        prepared.append(
-            Prepared(
-                key=p.key,
-                rel_id=p.rel_id,
-                base=list(p.base),
-                box=list(p.box),
-                start=list(p.patches),
-                manifest=p.manifest,
-                svg=p.svg_path,
-                had=state["had"],
-                original=state["original"],
-                plots=measure(
-                    p.manifest,
-                    state["users"],
-                    whole=bool(reason),
-                    label_pt=label_pt,
-                    members=members,
-                ),
+        return Prepared(
+            key=p.key,
+            rel_id=p.rel_id,
+            base=list(p.base),
+            box=list(p.box),
+            start=list(p.patches),
+            manifest=p.manifest,
+            svg=p.svg_path,
+            had=state["had"],
+            original=state["original"],
+            plots=measure(
+                p.manifest,
+                state["users"],
+                whole=bool(reason),
+                label_pt=label_pt,
                 members=members,
-                numbered=quicklayout._has_own_labels(p.manifest, job.titles.get(p.key)),  # noqa: SLF001
-                specfix_ok=p.specfix_ok,
-            )
+            ),
+            members=members,
+            numbered=quicklayout._has_own_labels(p.manifest, job.titles.get(p.key)),  # noqa: SLF001
+            specfix_ok=p.specfix_ok,
         )
+
+    prepared = each(prepare)
     scripted = {pre.key: pre for pre in prepared}
     prepared = [scripted.get(key) or bitmaps[key] for key in order]
     job.prepared = prepared

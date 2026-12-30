@@ -199,6 +199,69 @@ def workerd_session_cap() -> int:
     return max(MAX_ALIVE_CEILING, _env_cap() or 0) + WORKERD_TRANSIENT_HEADROOM
 
 
+#: 一次任务要同时握着的会话数（一键排版的几张图）：`{任务键: (张数, 到期)}`。到期自己失效，不靠谁记得撤。
+_rooms: dict[str, tuple[int, float]] = {}
+ROOM_TTL = 180.0
+#: 任务结束后再留一会儿：紧跟着的「应用」要重画同一批图，当场收回等于马上淘汰又冷启动。
+ROOM_GRACE = 30.0
+
+
+def _session_charge(worker) -> int:
+    """一条活会话按多少内存记账：量得到峰值的（Windows）按两倍峰值、至少半个预算；量不到按整个预算。
+    与 `_fits_one_more` 同一套口径。"""
+    pid = getattr(worker, "child_pid", None)
+    peak = None
+    if type(pid) is int and pid > 0 and getattr(worker, "built", False):
+        peak = sysmem.worker_peak_bytes(pid)
+    return max(SESSION_MEMORY_ESTIMATE // 2, 2 * peak) if peak else SESSION_MEMORY_ESTIMATE
+
+
+def _room_fits(count: int) -> bool:
+    """现在的内存装不装得下同时 `count` 条会话：已在的按 `_session_charge`、没起的按整个预算，
+    合计仍只用 `MEMORY_SAFETY_FACTOR` 那一份（与 `cap_from_available` 同一条线，只是已在的按实测记账）。"""
+    workers = [w for w in list(_workers.values()) if w.alive()]
+    used = sum(_session_charge(w) for w in workers)
+    available = sysmem.available_memory_bytes()
+    if not isinstance(available, int) or available <= 0:
+        return False
+    projected = used + max(0, count - len(workers)) * SESSION_MEMORY_ESTIMATE
+    return projected <= (available + used) * MEMORY_SAFETY_FACTOR
+
+
+def reserve_sessions(owner: str, count: int) -> bool:
+    """`owner` 这次任务接下来要同时用 `count` 条会话。回「这么多条同时活着放不放得下」。
+
+    放得下就在任务期间把 `max_alive()` 至少抬到 `count`（不超过 `MAX_ALIVE_CEILING`），这几张图不会互相挤掉；
+    放不下（内存紧、读不到内存、张数超过天花板）什么都不留，淘汰行为与没调过一样，调用方应按原来的顺序
+    一张张来。钩子 / 环境变量给了上限时以它为准（`max_alive()` 不看这里）。每个请求调一次：续期，内存变紧了也就当场收回。"""
+    if count <= MIN_ALIVE:
+        return True
+    try:
+        fits = count <= MAX_ALIVE_CEILING and _room_fits(count)
+    except Exception:  # noqa: BLE001 - 估不出来就当放不下
+        fits = False
+    if fits:
+        _rooms[owner] = (count, time.monotonic() + ROOM_TTL)
+    else:
+        _rooms.pop(owner, None)
+    return count <= max_alive()
+
+
+def release_sessions(owner: str) -> None:
+    """任务结束：留 `ROOM_GRACE` 秒后失效。"""
+    held = _rooms.get(owner)
+    if held:
+        _rooms[owner] = (held[0], min(held[1], time.monotonic() + ROOM_GRACE))
+
+
+def _room() -> int:
+    now = time.monotonic()
+    for owner, (_count, until) in list(_rooms.items()):
+        if until <= now:
+            _rooms.pop(owner, None)
+    return max((count for count, _until in list(_rooms.values())), default=0)
+
+
 def max_alive(*, incoming: tuple | None = None) -> int:
     """worker 会话数上限的**唯一出处**（淘汰、冷启动容量、发布账本都问它）。
 
@@ -210,6 +273,11 @@ def max_alive(*, incoming: tuple | None = None) -> int:
     env = _env_cap()
     if env is not None:
         return env
+    return max(_measured_cap(incoming), _room())
+
+
+def _measured_cap(incoming: tuple | None) -> int:
+    global _cap_cache
     cached = _cap_cache
     if cached and cached.usable(time.monotonic(), incoming):
         return cached.limit

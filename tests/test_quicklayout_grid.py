@@ -395,6 +395,59 @@ def test_figures_are_put_back_at_the_same_time():
     assert seen == {"a": ["a"], "b": ["b"]} and all(s["clean"] for s in states)
 
 
+def _list_two(size, renders, **kwargs):
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *size], renders[k])
+        for i, k in enumerate(("a", "b"))
+    ]
+    job = grid.open_job("p")
+    try:
+        out = grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=_side_by_side, **kwargs,
+        )  # fmt: skip
+        return {**out, "job": None}, job.payload
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def test_figures_are_measured_at_the_same_time_and_the_answer_is_unchanged(worker, monkeypatch):
+    """逐张量 5 张图要 1.7 s 以上（2026-12-30 Windows 实测）：并行量，回包与求解请求逐字不变。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    size = worker([])["manifest"]["size_mm"]
+    one_by_one = _list_two(size, {"a": worker, "b": worker})
+    barrier = threading.Barrier(2, timeout=20)
+    met = {k: _meeting(worker, barrier) for k in ("a", "b")}
+    together = _list_two(size, met, parallel=True, bind=contextlib.nullcontext)
+    assert together == one_by_one
+
+
+def test_parallel_measuring_reports_the_first_failing_figure(worker, monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    size = worker([])["manifest"]["size_mm"]
+
+    def broken(name):
+        def render(_patches):
+            raise RuntimeError(name)
+
+        return render
+
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *size], broken(k))
+        for i, k in enumerate(("a", "b"))
+    ]
+    job = grid.open_job("p")
+    try:
+        with pytest.raises(RuntimeError, match="a") as caught:
+            grid.list_candidates(
+                job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+                gap_mm=3.0, profile=profiles.load(), solver=_side_by_side, parallel=True,
+            )  # fmt: skip
+        assert caught.value.quicklayout_key == "a"
+    finally:
+        grid.close_job(job.id, "p")
+
+
 def test_candidate_that_overlaps_is_not_handed_out(worker, monkeypatch):
     """反证：同一套流程，把第二张摆到第一张上面，就过不了核验。"""
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)

@@ -17244,6 +17244,13 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
     return states, panels, fixed
 
 
+def _quick_layout_room(panel_ids: list) -> bool:
+    """这次排版要重画的几张图，会话能不能同时活着（`pool.reserve_sessions`）：能就按图并行，
+    不能就照旧一张张来。任务期间按项目记着，这几张图不会互相挤掉。"""
+    scripted = {str(i) for i in panel_ids if i and Path(str(i)).suffix.lower() not in IMG_EXT}
+    return engine_pool.reserve_sessions(f"quicklayout:{current_ctx().id}", len(scripted))
+
+
 def _quick_layout_rollback(states: list[dict], panels: list, bind=None) -> bool:
     """每张图渲回发请求时的覆盖（B0），回不去的作废热会话。返回有没有作废的。
     给了 `bind` 就按图并行渲回（见 `engine.quicklayout._each`）。"""
@@ -17434,6 +17441,9 @@ def api_pro_quick_layout_grid():
     except (TypeError, ValueError):
         return jsonify({"error": "label_pt 不合规", "code": "invalid_options"}), 400
     rasters: list[dict] = []
+    roomy = _quick_layout_room([r.get("id") for r in raw_panels])  # 要赶在起第一条会话之前
+    ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
+    bind = (lambda: bound_project(ql_ctx)) if roomy and ql_ctx is not None else None
     setup = _quick_layout_setup(body, raw_panels, rasters)
     if not (isinstance(setup, tuple) and len(setup) == 3):
         return setup
@@ -17476,17 +17486,19 @@ def api_pro_quick_layout_grid():
             rasters=rasters,
             page_labels=page_labels,
             label_pt=label_pt,
+            parallel=bind is not None,
+            bind=bind,
         )
     except BaseException as exc:
         engine_quicklayoutgrid.close_job(job.id, job.project)
-        return _quick_layout_grid_failure(exc, states, untouched)
-    out["replay_required"] = _quick_layout_rollback(states, untouched)
+        return _quick_layout_grid_failure(exc, states, untouched, bind)
+    out["replay_required"] = _quick_layout_rollback(states, untouched, bind)
     return jsonify(out)
 
 
-def _quick_layout_grid_failure(exc: BaseException, states: list[dict], panels: list):
+def _quick_layout_grid_failure(exc: BaseException, states: list[dict], panels: list, bind=None):
     """格子版两步共用的失败收口：渲回原样，回闭集里的码；认不出的异常照抛。"""
-    retired = _quick_layout_rollback(states, panels)
+    retired = _quick_layout_rollback(states, panels, bind)
     if isinstance(exc, engine_quicklayout.QuickLayoutError):
         _pro_note_error(exc)
         LOG.info("一键排版（格子版）没有排好: %s", exc)
@@ -17502,6 +17514,8 @@ def _quick_layout_grid_failure(exc: BaseException, states: list[dict], panels: l
     if isinstance(exc, (_SpecfixRouteChanged, NativeWorkerRefused, engine_pool.WorkerError)):
         LOG.warning("一键排版（格子版）途中渲染失败: %s", exc)
         failed = [p.key for st, p in zip(states, panels) if st.get("failed")]
+        if (first := getattr(exc, "quicklayout_key", None)) in failed:
+            failed = [first]  # 并行量图可能不止一张失败：和逐张量一样只点第一张
         return jsonify(
             {"ok": False, "code": "render_failed", "refs": failed, "replay_required": retired}
         )
@@ -17523,6 +17537,7 @@ def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
         for pre in job.prepared
         if not pre.raster
     ]
+    _quick_layout_room([pre.rel_id for pre in job.prepared])  # 续期；内存变紧了就收回
     setup = _quick_layout_setup({}, raw_panels)
     if not (isinstance(setup, tuple) and len(setup) == 3):
         return setup
@@ -17547,6 +17562,7 @@ def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
 def api_pro_quick_layout_grid_cancel(job_id: str):
     """取消一个任务：没画完的在两次渲染之间停下，缓存一并丢掉。幂等。"""
     engine_quicklayoutgrid.close_job(job_id, current_ctx().id)
+    engine_pool.release_sessions(f"quicklayout:{current_ctx().id}")
     return jsonify({"ok": True})
 
 
