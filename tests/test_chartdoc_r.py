@@ -1127,14 +1127,15 @@ def test_a_change_the_fields_do_not_name_is_not_saved(tmp_path, monkeypatch, ext
     real = chartdoc._check_copy
 
     def spoiled(document, adapter, copied, home):
-        lines = copied.read_text("utf-8").rstrip("\\n").split("\\n")
-        lines.insert(-1, f"p <- p + {extra}")
-        copied.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        lines = copied.read_text("utf-8").splitlines()
+        at = max(i for i, line in enumerate(lines) if line.startswith("print("))
+        lines.insert(at, f"p <- p + {extra}")
+        copied.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return real(document, adapter, copied, home)
 
     monkeypatch.setattr(chartdoc, "_check_copy", spoiled)
     got = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
-    assert not got["ok"] and got["code"].startswith("r_copy_"), _said(got)
+    assert not got["ok"] and got["code"] in ("r_copy_differs", "r_copy_not_reopenable"), _said(got)
     assert not (tmp_path / "copy.R").exists()
 
 

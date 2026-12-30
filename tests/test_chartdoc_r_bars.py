@@ -266,7 +266,8 @@ def test_flipping_the_copy_only_is_a_picture_mismatch(tmp_path, monkeypatch):
 
     def flipped(document, adapter, copied, home):
         lines = copied.read_text("utf-8").splitlines()
-        lines.insert(-1, "p <- p + ggplot2::coord_flip()")
+        at = max(i for i, line in enumerate(lines) if line == "print(p)")
+        lines.insert(at, "p <- p + ggplot2::coord_flip()")
         copied.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return real(document, adapter, copied, home)
 
