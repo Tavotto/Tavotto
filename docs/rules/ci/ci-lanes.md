@@ -253,6 +253,16 @@ fast gate 关键路径 150 分钟，正好等于 `check_response_timeout`(180) �
   所以红了要看从上一轮绿以来的全部提交。看护：`TestNativeRMacAfterMerge`。
 - **`Native ggplot2` 只因托管 runner 失联而红时自动重跑一次（2026-12-11，#2738）。** `native-ggplot-rerun.yml` 每半小时从 main 上跑
   `scripts/ci/rerun_lost_runners.py`：一轮里每个非绿任务都带 GitHub 的失联注解、且没有任何步骤报失败，才重跑失败的任务；真失败、超时、取消、
-  列不全一律不动，第二次仍红就留着。只动每条分支最新的一轮，PR 还要开着且 head 未变——重跑旧的会经 concurrency 取消新的。不用 `workflow_run`：
-  它带写权限且由 PR 的运行触发，不在事件闭集里。为什么：12-04 起约 1.7% 的 Intel Mac 任务失联，断在拉代码、装 R 等各步，约十轮红一轮。
+  列不全一律不动，第二次仍红就留着。只动每条分支最新的一轮，PR 还要开着且 head 未变——重跑旧的会经 concurrency 取消新的。这一条用定时、不用
+  `workflow_run`（它只等夜跑与合入后的轮次，半小时一次够用）。为什么：12-04 起约 1.7% 的 Intel Mac 任务失联，断在拉代码、装 R 等各步，约十轮红一轮。
   看护：`tests/test_rerun_lost_runners.py`。
+- **CI 的 PR 轮只因机器故障而红时自动重跑一次（2026-12-30，维护者同意）。** `ci-pr-rerun.yml` 在 CI 那一轮跑完时
+  （`workflow_run`）跑默认分支上的 `rerun_lost_runners.py --ci-pr`，每个红任务都认得出才调一次 `rerun-failed-jobs`。
+  只认三类：runner 失联或收到关停信号（没有任何步骤报失败）；准备阶段白名单步骤超时；准备阶段下载步骤失败且出错段里有
+  网络错误原句。后两类还要求此前一个测试步骤都没开始；测试步骤与运行产品本身的步骤（冒烟、请求首页、产物校验）永远不认，
+  名单里没有的步骤名按不认处理（改步骤名要同步脚本里的名单）。其余一律不动：任一红任务认不出、日志里有失败用例痕迹、
+  超时却没有步骤记录、该读的读不到、第二次尝试（动手前再查一次现状，事件里的是旧快照）、PR 已关或有新提交、同一提交有更新的一轮、红任务超过 3 个（两个汇总门禁
+  不计）。合并组不在范围内。每次决定写 `::notice` 与 step summary；原来那次尝试保留在 run 里。`workflow_run` 带写权限，
+  所以只许这一个文件用：checkout 不给 `ref`、不取 PR 内容，PR 可控的文字只经事件 JSON 进脚本。同一类故障在同一个任务上
+  一周自动重跑超过 3 次，当缺陷查（代码引起的偶发问题可能被第二次的绿盖过去）。
+  看护：`tests/test_rerun_lost_runners.py`、`tests/test_merge_queue_workflows.py`（事件闭集）。

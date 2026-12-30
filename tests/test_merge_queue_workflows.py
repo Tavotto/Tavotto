@@ -3733,7 +3733,10 @@ _UNTRUSTED_EVENTS = frozenset(
 )
 
 #: 本仓库已审查过的事件闭集。引入新事件必须评估 payload、runner、权限与 checkout；
-#: `pull_request_target` / `workflow_run` 仍明确不在闭集中。
+#: `pull_request_target` 仍明确不在闭集中。
+#: `workflow_run` 只许 `_WORKFLOW_RUN_WORKFLOWS` 里那几个（2026-12-30，维护者同意 PR 轮机器故障
+#: 自动重跑）：它带写权限、由 PR 的运行触发，只跑默认分支上的代码、不取 PR 内容
+#: （`tests/test_rerun_lost_runners.py` 钉住形状）。
 #: 审查与评论事件仅供 review-budget.yml 只读观察，见本类专门的闭集契约。
 _KNOWN_EVENTS = frozenset(
     {
@@ -3746,8 +3749,11 @@ _KNOWN_EVENTS = frozenset(
         "schedule",
         "workflow_dispatch",
         "workflow_call",
+        "workflow_run",
     }
 )
+
+_WORKFLOW_RUN_WORKFLOWS = frozenset({"ci-pr-rerun.yml"})
 
 _ACTIONLINT = ROOT / ".github" / "actionlint.yaml"
 
@@ -4048,6 +4054,8 @@ class TestRunnerTrustZones:
                 "顺便回答「它会不会带着更高权限执行不可信输入」"
             )
             seen |= events
+        users = {name for name, text in texts.items() if "workflow_run" in _events_of(text)}
+        assert users == _WORKFLOW_RUN_WORKFLOWS, f"监听 workflow_run 的文件变了：{sorted(users)}"
         assert seen == _KNOWN_EVENTS, f"闭集与实际用到的不一致：多出 {sorted(_KNOWN_EVENTS - seen)}"
 
     def test_actionlint_custom_labels_are_exactly_the_self_hosted_labels_in_use(self):

@@ -1,0 +1,1110 @@
+{
+ "lost_in_pytest": {
+  "run": 51013175357,
+  "name": "backend-fast (3.14, 9)",
+  "conclusion": "failure",
+  "steps": [],
+  "annotations": [
+   "The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+  ],
+  "log": null
+ },
+ "lost_without_steps": {
+  "run": 49801275824,
+  "name": "package (macos-26-intel, 3.13)",
+  "conclusion": "failure",
+  "steps": [],
+  "annotations": [
+   "The hosted runner lost communication with the server. Anything in your workflow that terminates the runner process, starves it for CPU/Memory, or blocks its network access can cause this error."
+  ],
+  "log": null
+ },
+ "shutdown": {
+  "run": 52331286613,
+  "name": "backend-fast (3.14, 18)",
+  "conclusion": "failure",
+  "steps": [
+   {
+    "number": 1,
+    "name": "Set up job",
+    "conclusion": "success"
+   },
+   {
+    "number": 2,
+    "name": "Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 3,
+    "name": "Run actions/setup-python@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 4,
+    "name": "CLA service contract tests (isolated)",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 5,
+    "name": "安装依赖",
+    "conclusion": "success"
+   },
+   {
+    "number": 6,
+    "name": "缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "success"
+   },
+   {
+    "number": 7,
+    "name": "批准字体（按 allowlist 的 sha256 取到包内目录）",
+    "conclusion": "success"
+   },
+   {
+    "number": 8,
+    "name": "pytest",
+    "conclusion": "cancelled"
+   },
+   {
+    "number": 9,
+    "name": "分片证据",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 16,
+    "name": "Post 缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 17,
+    "name": "Post Run actions/setup-python@v6",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 18,
+    "name": "Post Run actions/checkout@v5",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 19,
+    "name": "Complete job",
+    "conclusion": "success"
+   }
+  ],
+  "annotations": [
+   "The operation was canceled."
+  ],
+  "log": "2026-12-28T15:58:42.1738697Z ##[group]Run python -m pytest --shard=18/18 --shard-manifest=\"/home/runner/work/_temp/shard-manifest.json\" --junitxml \"/home/runner/work/_temp/junit.xml\" --durations=50 -r\n2026-12-28T16:01:49.1218387Z ........................................................................ [  9%]\n2026-12-28T16:01:54.9025537Z ........................................................................ [ 12%]\n2026-12-28T16:03:44.0059112Z ........................................................................ [ 15%]\n2026-12-28T16:03:45.6577047Z ........................................................................ [ 18%]\n2026-12-28T16:03:46.4597644Z ........................................................................ [ 21%]\n2026-12-28T16:05:52.8409328Z .......................................................................s [ 25%]\n2026-12-28T16:06:10.0894184Z ........................................................................ [ 28%]\n2026-12-28T16:06:20.4282942Z ..............sss.ss.................................................... [ 31%]\n2026-12-28T16:06:39.4091639Z .....s.................................................................. [ 34%]\n2026-12-28T16:06:57.1441837Z ............................................................ss.......... [ 37%]\n2026-12-28T16:07:36.7496276Z ............ss.......................ss................................. [ 40%]\n2026-12-28T16:08:05.4168016Z ........................................................................ [ 43%]\n2026-12-28T16:08:32.3164686Z ........................................................................ [ 47%]\n2026-12-28T16:21:52.3498140Z ...............................s.............sssssss.................... [ 50%]\n2026-12-28T16:22:08.0578116Z ........................................................................ [ 53%]\n2026-12-28T16:22:19.1111107Z ........................................................................ [ 56%]\n2026-12-28T16:24:30.5622770Z ........................................................................ [ 59%]\n2026-12-28T16:26:40.6616154Z [slow-test 16:26:40Z] 60s tests/test_invariants_engine.py::test_exact_restore_is_pixel_and_manifest_identical[InvCont]\n2026-12-28T16:32:39.9822692Z ........................................................................ [ 62%]\n2026-12-28T16:35:17.4440745Z ...............................sss.................s.....s.............. [ 65%]\n2026-12-28T16:37:22.1075134Z ........................................................................ [ 69%]\n2026-12-28T16:38:49.5753113Z ........................................................................ [ 72%]\n2026-12-28T16:41:22.5120125Z ##[error]The runner has received a shutdown signal. This can happen when the runner service is stopped, or a manually started runner is canceled.\n2026-12-28T16:41:22.7439819Z ......................................\n2026-12-28T16:41:22.7564813Z ##[error]The operation was canceled."
+ },
+ "hung_frontend_build": {
+  "run": 52640435283,
+  "name": "package (macos-26-intel, 3.13)",
+  "conclusion": "cancelled",
+  "steps": [
+   {
+    "number": 1,
+    "name": "Set up job",
+    "conclusion": "success"
+   },
+   {
+    "number": 2,
+    "name": "Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 3,
+    "name": "Run actions/setup-python@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 4,
+    "name": "Run pnpm/action-setup@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 5,
+    "name": "Run actions/setup-node@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 6,
+    "name": "构建前端进包",
+    "conclusion": null
+   },
+   {
+    "number": 7,
+    "name": "缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": null
+   },
+   {
+    "number": 8,
+    "name": "批准字体（按 allowlist 的 sha256 取到包内目录）",
+    "conclusion": null
+   },
+   {
+    "number": 9,
+    "name": "打 wheel",
+    "conclusion": null
+   },
+   {
+    "number": 10,
+    "name": "退役扫描（wheel）",
+    "conclusion": null
+   },
+   {
+    "number": 11,
+    "name": "装进干净环境并冒烟",
+    "conclusion": null
+   },
+   {
+    "number": 12,
+    "name": "起服务并请求首页",
+    "conclusion": null
+   },
+   {
+    "number": 13,
+    "name": "校验产物里的教程资源（test_tutorial 的 wheel / sdist / 装开的 wheel 三条）",
+    "conclusion": null
+   },
+   {
+    "number": 14,
+    "name": "上传冒烟日志（失败时）",
+    "conclusion": null
+   },
+   {
+    "number": 15,
+    "name": "merge_group 快速失败（取消本 run 的其余 job）",
+    "conclusion": null
+   },
+   {
+    "number": 27,
+    "name": "Post Run actions/setup-node@v6",
+    "conclusion": null
+   },
+   {
+    "number": 28,
+    "name": "Post Run pnpm/action-setup@v6",
+    "conclusion": null
+   },
+   {
+    "number": 29,
+    "name": "Post Run actions/setup-python@v6",
+    "conclusion": null
+   },
+   {
+    "number": 30,
+    "name": "Post Run actions/checkout@v5",
+    "conclusion": null
+   }
+  ],
+  "annotations": [
+   "The job has exceeded the maximum execution time of 25m0s"
+  ],
+  "log": null
+ },
+ "font_download": {
+  "run": 51032690571,
+  "name": "backend-platforms (windows-latest, 9)",
+  "conclusion": "failure",
+  "steps": [
+   {
+    "number": 1,
+    "name": "Set up job",
+    "conclusion": "success"
+   },
+   {
+    "number": 2,
+    "name": "Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 3,
+    "name": "Run actions/setup-python@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 4,
+    "name": "安装依赖",
+    "conclusion": "success"
+   },
+   {
+    "number": 5,
+    "name": "缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "success"
+   },
+   {
+    "number": 6,
+    "name": "批准字体（按 allowlist 的 sha256 取到包内目录）",
+    "conclusion": "failure"
+   },
+   {
+    "number": 7,
+    "name": "pytest",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 8,
+    "name": "分片证据",
+    "conclusion": "success"
+   },
+   {
+    "number": 9,
+    "name": "merge_group 快速失败（取消本 run 的其余 job）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 16,
+    "name": "Post 缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 17,
+    "name": "Post Run actions/setup-python@v6",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 18,
+    "name": "Post Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 19,
+    "name": "Complete job",
+    "conclusion": "success"
+   }
+  ],
+  "annotations": [
+   "No files were found with the provided path: D:\\a\\_temp/shard-manifest.json\nD:\\a\\_temp/junit.xml\nD:\\a\\_temp/pytest-progress.txt\nD:\\a\\_temp/hang-report.txt. No artifacts will be uploaded.",
+   "Process completed with exit code 1.",
+   "Failed to restore: Failed to GetCacheEntryDownloadURL: Unable to make request: ETIMEDOUT\nIf you are using self-hosted runners, please make sure your runner has access to all GitHub endpoints: https://docs.github.com/en/actions/hosting-your-own-runners/managing-self-hosted-runners/about-self-hosted-runners#communication-between-self-hosted-runners-and-github"
+  ],
+  "log": "2026-12-22T10:44:32.9919564Z ##[group]Run python scripts/fetch_fonts.py\n2026-12-22T10:47:39.5233873Z     raise last\n2026-12-22T10:47:39.5234496Z   File \"D:\\a\\Tavotto\\Tavotto\\scripts\\fetch_fonts.py\", line 89, in download_verified\n2026-12-22T10:47:39.5235382Z     with urllib.request.urlopen(url, timeout=timeout) as resp, part.open(\"wb\") as fh:\n2026-12-22T10:47:39.5236122Z          ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n2026-12-22T10:47:39.5236989Z   File \"C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\Lib\\urllib\\request.py\", line 189, in urlopen\n2026-12-22T10:47:39.5237804Z     return opener.open(url, data, timeout)\n2026-12-22T10:47:39.5238266Z            ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\n2026-12-22T10:47:39.5239020Z   File \"C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\Lib\\urllib\\request.py\", line 489, in open\n2026-12-22T10:47:39.5239849Z     response = self._open(req, data)\n2026-12-22T10:47:39.5240619Z   File \"C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\Lib\\urllib\\request.py\", line 506, in _open\n2026-12-22T10:47:39.5241562Z     result = self._call_chain(self.handle_open, protocol, protocol +\n2026-12-22T10:47:39.5242185Z                               '_open', req)\n2026-12-22T10:47:39.5243540Z   File \"C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\Lib\\urllib\\request.py\", line 466, in _call_chain\n2026-12-22T10:47:39.5244260Z     result = func(*args)\n2026-12-22T10:47:39.5245002Z   File \"C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\Lib\\urllib\\request.py\", line 1379, in https_open\n2026-12-22T10:47:39.5245924Z     return self.do_open(http.client.HTTPSConnection, req,\n2026-12-22T10:47:39.5246557Z            ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n2026-12-22T10:47:39.5247118Z                         context=self._context)\n2026-12-22T10:47:39.5247627Z                         ^^^^^^^^^^^^^^^^^^^^^^\n2026-12-22T10:47:39.5248467Z   File \"C:\\hostedtoolcache\\windows\\Python\\3.13.17\\x64\\Lib\\urllib\\request.py\", line 1334, in do_open\n2026-12-22T10:47:39.5249293Z     raise URLError(err)\n2026-12-22T10:47:39.5250841Z urllib.error.URLError: <urlopen error [WinError 10060] A connection attempt failed because the connected party did not properly respond after a period of time, or establis\n2026-12-22T10:47:39.5475264Z ##[error]Process completed with exit code 1.\n2026-12-22T10:47:39.5710089Z ##[group]Run actions/upload-artifact@v6\n2026-12-22T10:47:39.5710431Z with:"
+ },
+ "runtime_pip_download": {
+  "run": 51388121095,
+  "name": "windows-exe-smoke (4)",
+  "conclusion": "failure",
+  "steps": [
+   {
+    "number": 1,
+    "name": "Set up job",
+    "conclusion": "success"
+   },
+   {
+    "number": 2,
+    "name": "Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 3,
+    "name": "Run actions/setup-python@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 4,
+    "name": "Run pnpm/action-setup@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 5,
+    "name": "Run actions/setup-node@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 6,
+    "name": "构建前端进包",
+    "conclusion": "success"
+   },
+   {
+    "number": 7,
+    "name": "构建画布产物（e2e 与进包共用）",
+    "conclusion": "success"
+   },
+   {
+    "number": 8,
+    "name": "Run dtolnay/rust-toolchain@stable",
+    "conclusion": "success"
+   },
+   {
+    "number": 9,
+    "name": "Run Swatinem/rust-cache@v2",
+    "conclusion": "success"
+   },
+   {
+    "number": 10,
+    "name": "构建 Rust supervisor（tavotto-workerd）",
+    "conclusion": "success"
+   },
+   {
+    "number": 11,
+    "name": "缓存 CPython 归档下载",
+    "conclusion": "success"
+   },
+   {
+    "number": 12,
+    "name": "构建内置渲染 runtime",
+    "conclusion": "failure"
+   },
+   {
+    "number": 13,
+    "name": "装打包依赖",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 14,
+    "name": "缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 15,
+    "name": "批准字体（按 allowlist 的 sha256 取到包内目录）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 16,
+    "name": "PyInstaller（内置 runtime 必须进包）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 17,
+    "name": "校验：内置 runtime 原样进包（逐字节）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 18,
+    "name": "退役扫描（冻结产物）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 19,
+    "name": "断言产物里真有 workerd",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 20,
+    "name": "断言产物里有 console 版 CLI，并且它真能当命令行用",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 21,
+    "name": "断言产物里真有内置 runtime",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 22,
+    "name": "上传打包产物（Windows Lab e2e-exe 复现用）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 23,
+    "name": "冒烟①：干净 Windows（无 Python / 无 TAVOTTO_WORKER_PYTHON）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 24,
+    "name": "冒烟②：中文 + 空格路径下仍走内置 runtime",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 25,
+    "name": "准备渲染环境（模拟用户自己的 Python）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 26,
+    "name": "冒烟③：用户指定的解释器仍然优先于内置",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 27,
+    "name": "装 web 依赖与本片的浏览器（chromium）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 28,
+    "name": "Playwright 分片自验（本片 == 全集里属于本片 project 的那些）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 29,
+    "name": "Playwright 黄金路径（真实界面 + 打包产物 + 内置 runtime，本片 --project=chromium --shard=4/5）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 30,
+    "name": "上传首跑 worker 诊断",
+    "conclusion": "success"
+   },
+   {
+    "number": 31,
+    "name": "上传分片自验证据",
+    "conclusion": "success"
+   },
+   {
+    "number": 32,
+    "name": "大图预览内存基准（不阻塞）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 33,
+    "name": "上传内存基准",
+    "conclusion": "success"
+   },
+   {
+    "number": 34,
+    "name": "失败时收集日志与操作轨迹",
+    "conclusion": "success"
+   },
+   {
+    "number": 35,
+    "name": "merge_group 快速失败（取消本 run 的其余 job）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 65,
+    "name": "Post 缓存 CPython 归档下载",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 66,
+    "name": "Post Run Swatinem/rust-cache@v2",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 67,
+    "name": "Post Run actions/setup-node@v6",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 68,
+    "name": "Post Run pnpm/action-setup@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 69,
+    "name": "Post Run actions/setup-python@v6",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 70,
+    "name": "Post Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 71,
+    "name": "Complete job",
+    "conclusion": "success"
+   }
+  ],
+  "annotations": [
+   "No files were found with the provided path: D:\\a\\_temp/**/app.log\nD:\\a\\_temp/**/worker.log\ndist/Tavotto/_internal/runtime/runtime-manifest.json\nbuild/**/warn-*.txt\nweb/playwright-report/**\nweb/test-results/**. No artifacts will be uploaded.",
+   "No files were found with the provided path: D:\\a\\_temp/bench-large-preview-windows.json. No artifacts will be uploaded.",
+   "No files were found with the provided path: D:\\a\\_temp/playwright-shard/**. No artifacts will be uploaded.",
+   "Process completed with exit code 1.",
+   "构建内置 runtime 失败: pip 安装失败："
+  ],
+  "log": "2026-12-23T17:03:21.7939442Z ##[group]Run python scripts/build_worker_runtime.py --clean\n2026-12-23T17:03:22.3824863Z ✓ 缓存命中 python-3.13.15-embed-amd64.zip（sha256 已校验）\n2026-12-23T17:03:22.5609383Z ✓ 解压 embeddable 到 D:\\a\\Tavotto\\Tavotto\\runtime，并重写 python313._pth（site-packages + import site）\n2026-12-23T17:03:22.5611594Z → pip install 14 个锁定 wheel → D:\\a\\Tavotto\\Tavotto\\runtime\\Lib\\site-packages\n2026-12-23T17:06:33.0450483Z ##[error]构建内置 runtime 失败: pip 安装失败：\n2026-12-23T17:06:33.0455692Z Collecting contourpy==1.3.3\n2026-12-23T17:06:33.0456266Z   Downloading contourpy-1.3.3-cp313-cp313-win_amd64.whl.metadata (5.5 kB)\n2026-12-23T17:06:33.0456532Z Collecting cycler==0.12.1\n2026-12-23T17:06:33.0456834Z   Downloading cycler-0.12.1-py3-none-any.whl.metadata (3.8 kB)\n2026-12-23T17:06:33.0457061Z Collecting fonttools==4.63.0\n2026-12-23T17:06:33.0457371Z   Downloading fonttools-4.63.0-cp313-cp313-win_amd64.whl.metadata (121 kB)\n2026-12-23T17:06:33.0457675Z Collecting kiwisolver==1.5.0\n2026-12-23T17:06:33.0458580Z   WARNING: Retrying (Retry(total=4, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError(\"HTTPSConnectionPool(host='files.pyt\n2026-12-23T17:06:33.0460437Z   WARNING: Retrying (Retry(total=3, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError(\"HTTPSConnectionPool(host='files.pyt\n2026-12-23T17:06:33.0461921Z   WARNING: Retrying (Retry(total=2, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError(\"HTTPSConnectionPool(host='files.pyt\n2026-12-23T17:06:33.0463391Z   WARNING: Retrying (Retry(total=1, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError(\"HTTPSConnectionPool(host='files.pyt\n2026-12-23T17:06:33.0467041Z   WARNING: Retrying (Retry(total=0, connect=None, read=None, redirect=None, status=None)) after connection broken by 'ReadTimeoutError(\"HTTPSConnectionPool(host='files.pyt\n2026-12-23T17:06:33.0467928Z error: connection-timeout"
+ },
+ "font_download_after_tests": {
+  "run": 51668529410,
+  "name": "backend-fast (3.13, 1)",
+  "conclusion": "failure",
+  "steps": [
+   {
+    "number": 1,
+    "name": "Set up job",
+    "conclusion": "success"
+   },
+   {
+    "number": 2,
+    "name": "Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 3,
+    "name": "Run actions/setup-python@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 4,
+    "name": "CLA service contract tests (isolated)",
+    "conclusion": "success"
+   },
+   {
+    "number": 5,
+    "name": "安装依赖",
+    "conclusion": "success"
+   },
+   {
+    "number": 6,
+    "name": "缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "success"
+   },
+   {
+    "number": 7,
+    "name": "批准字体（按 allowlist 的 sha256 取到包内目录）",
+    "conclusion": "failure"
+   },
+   {
+    "number": 8,
+    "name": "pytest",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 9,
+    "name": "分片证据",
+    "conclusion": "success"
+   },
+   {
+    "number": 16,
+    "name": "Post 缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 17,
+    "name": "Post Run actions/setup-python@v6",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 18,
+    "name": "Post Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 19,
+    "name": "Complete job",
+    "conclusion": "success"
+   }
+  ],
+  "annotations": [
+   "No files were found with the provided path: /home/runner/work/_temp/shard-manifest.json\n/home/runner/work/_temp/junit.xml\n/home/runner/work/_temp/pytest-progress.txt\n/home/runner/work/_temp/hang-report.txt. No artifacts will be uploaded.",
+   "Process completed with exit code 1."
+  ],
+  "log": "2026-12-24T21:18:38.4859819Z ##[group]Run python scripts/fetch_fonts.py\n2026-12-24T21:19:39.3533966Z     ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n2026-12-24T21:19:39.3534383Z   File \"/home/runner/work/Tavotto/Tavotto/scripts/fetch_fonts.py\", line 108, in download_verified\n2026-12-24T21:19:39.3534774Z     raise last\n2026-12-24T21:19:39.3535119Z   File \"/home/runner/work/Tavotto/Tavotto/scripts/fetch_fonts.py\", line 89, in download_verified\n2026-12-24T21:19:39.3535613Z     with urllib.request.urlopen(url, timeout=timeout) as resp, part.open(\"wb\") as fh:\n2026-12-24T21:19:39.3536261Z          ~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^\n2026-12-24T21:19:39.3536670Z   File \"/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/urllib/request.py\", line 189, in urlopen\n2026-12-24T21:19:39.3537056Z     return opener.open(url, data, timeout)\n2026-12-24T21:19:39.3537293Z            ~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^\n2026-12-24T21:19:39.3537714Z   File \"/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/urllib/request.py\", line 495, in open\n2026-12-24T21:19:39.3538374Z     response = meth(req, response)\n2026-12-24T21:19:39.3538878Z   File \"/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/urllib/request.py\", line 604, in http_response\n2026-12-24T21:19:39.3539286Z     response = self.parent.error(\n2026-12-24T21:19:39.3539533Z         'http', request, response, code, msg, hdrs)\n2026-12-24T21:19:39.3540002Z   File \"/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/urllib/request.py\", line 533, in error\n2026-12-24T21:19:39.3540390Z     return self._call_chain(*args)\n2026-12-24T21:19:39.3540613Z            ~~~~~~~~~~~~~~~~^^^^^^^\n2026-12-24T21:19:39.3540991Z   File \"/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/urllib/request.py\", line 466, in _call_chain\n2026-12-24T21:19:39.3541375Z     result = func(*args)\n2026-12-24T21:19:39.3541758Z   File \"/opt/hostedtoolcache/Python/3.13.18/x64/lib/python3.13/urllib/request.py\", line 613, in http_error_default\n2026-12-24T21:19:39.3542200Z     raise HTTPError(req.full_url, code, msg, hdrs, fp)\n2026-12-24T21:19:39.3542525Z urllib.error.HTTPError: HTTP Error 503: Backend.max_conn reached\n2026-12-24T21:19:39.3633583Z ##[error]Process completed with exit code 1.\n2026-12-24T21:19:39.3696469Z ##[group]Run actions/upload-artifact@v6\n2026-12-24T21:19:39.3696901Z with:"
+ },
+ "e2e_step_in_timeout": {
+  "run": 52336644397,
+  "name": "windows-exe-smoke (8)",
+  "conclusion": "cancelled",
+  "steps": [
+   {
+    "number": 1,
+    "name": "Set up job",
+    "conclusion": "success"
+   },
+   {
+    "number": 2,
+    "name": "Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 3,
+    "name": "Run actions/setup-python@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 4,
+    "name": "Run pnpm/action-setup@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 5,
+    "name": "Run actions/setup-node@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 6,
+    "name": "构建前端进包",
+    "conclusion": "success"
+   },
+   {
+    "number": 7,
+    "name": "构建画布产物（e2e 与进包共用）",
+    "conclusion": "success"
+   },
+   {
+    "number": 8,
+    "name": "Run dtolnay/rust-toolchain@stable",
+    "conclusion": "success"
+   },
+   {
+    "number": 9,
+    "name": "Run Swatinem/rust-cache@v2",
+    "conclusion": "success"
+   },
+   {
+    "number": 10,
+    "name": "构建 Rust supervisor（tavotto-workerd）",
+    "conclusion": "success"
+   },
+   {
+    "number": 11,
+    "name": "缓存 CPython 归档下载",
+    "conclusion": "success"
+   },
+   {
+    "number": 12,
+    "name": "构建内置渲染 runtime",
+    "conclusion": "success"
+   },
+   {
+    "number": 13,
+    "name": "装打包依赖",
+    "conclusion": "success"
+   },
+   {
+    "number": 14,
+    "name": "缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "success"
+   },
+   {
+    "number": 15,
+    "name": "批准字体（按 allowlist 的 sha256 取到包内目录）",
+    "conclusion": "success"
+   },
+   {
+    "number": 16,
+    "name": "PyInstaller（内置 runtime 必须进包）",
+    "conclusion": "success"
+   },
+   {
+    "number": 17,
+    "name": "校验：内置 runtime 原样进包（逐字节）",
+    "conclusion": "success"
+   },
+   {
+    "number": 18,
+    "name": "退役扫描（冻结产物）",
+    "conclusion": "success"
+   },
+   {
+    "number": 19,
+    "name": "断言产物里真有 workerd",
+    "conclusion": "success"
+   },
+   {
+    "number": 20,
+    "name": "断言产物里有 console 版 CLI，并且它真能当命令行用",
+    "conclusion": "success"
+   },
+   {
+    "number": 21,
+    "name": "断言产物里真有内置 runtime",
+    "conclusion": "success"
+   },
+   {
+    "number": 22,
+    "name": "上传打包产物（Windows Lab e2e-exe 复现用）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 23,
+    "name": "冒烟①：干净 Windows（无 Python / 无 TAVOTTO_WORKER_PYTHON）",
+    "conclusion": "success"
+   },
+   {
+    "number": 24,
+    "name": "冒烟②：中文 + 空格路径下仍走内置 runtime",
+    "conclusion": "success"
+   },
+   {
+    "number": 25,
+    "name": "准备渲染环境（模拟用户自己的 Python）",
+    "conclusion": "success"
+   },
+   {
+    "number": 26,
+    "name": "冒烟③：用户指定的解释器仍然优先于内置",
+    "conclusion": "success"
+   },
+   {
+    "number": 27,
+    "name": "装 web 依赖与本片的浏览器（webkit）",
+    "conclusion": "success"
+   },
+   {
+    "number": 28,
+    "name": "Playwright 分片自验（本片 == 全集里属于本片 project 的那些）",
+    "conclusion": "success"
+   },
+   {
+    "number": 29,
+    "name": "Playwright 黄金路径（真实界面 + 打包产物 + 内置 runtime，本片 --project=webkit）",
+    "conclusion": "cancelled"
+   },
+   {
+    "number": 30,
+    "name": "上传首跑 worker 诊断",
+    "conclusion": "success"
+   },
+   {
+    "number": 31,
+    "name": "上传分片自验证据",
+    "conclusion": "success"
+   },
+   {
+    "number": 32,
+    "name": "大图预览内存基准（不阻塞）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 33,
+    "name": "上传内存基准",
+    "conclusion": "success"
+   },
+   {
+    "number": 34,
+    "name": "失败时收集日志与操作轨迹",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 35,
+    "name": "merge_group 快速失败（取消本 run 的其余 job）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 64,
+    "name": "Post 缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 65,
+    "name": "Post 缓存 CPython 归档下载",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 66,
+    "name": "Post Run Swatinem/rust-cache@v2",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 67,
+    "name": "Post Run actions/setup-node@v6",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 68,
+    "name": "Post Run pnpm/action-setup@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 69,
+    "name": "Post Run actions/setup-python@v6",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 70,
+    "name": "Post Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 71,
+    "name": "Complete job",
+    "conclusion": "success"
+   }
+  ],
+  "annotations": [
+   "The job has exceeded the maximum execution time of 1h0m0s",
+   "No files were found with the provided path: D:\\a\\_temp/bench-large-preview-windows.json. No artifacts will be uploaded.",
+   "The operation was canceled."
+  ],
+  "log": "2026-12-28T17:06:17.0276309Z ##[group]Run $env:TAVOTTO_WORKER_PYTHON = $null\n2026-12-28T17:29:56.9576577Z     test-results\\timeline-row-actions-时间线是右-9c12f-下列表与页签行不溢出，预览对话框照常打开-en-US--webkit\\test-failed-1.png\n2026-12-28T17:29:56.9577252Z     ────────────────────────────────────────────────────────────────────────────────────────────────\n2026-12-28T17:29:56.9577515Z \n2026-12-28T17:29:56.9577890Z     attachment #2: video (video/webm) ──────────────────────────────────────────────────────────────\n2026-12-28T17:29:56.9578820Z     test-results\\timeline-row-actions-时间线是右-9c12f-下列表与页签行不溢出，预览对话框照常打开-en-US--webkit\\video.webm\n2026-12-28T17:29:56.9579783Z     ────────────────────────────────────────────────────────────────────────────────────────────────\n2026-12-28T17:29:56.9580186Z \n2026-12-28T17:29:56.9580867Z     Error Context: test-results\\timeline-row-actions-时间线是右-9c12f-下列表与页签行不溢出，预览对话框照常打开-en-US--webkit\\error-context.md\n2026-12-28T17:29:56.9581454Z \n2026-12-28T17:29:56.9582018Z     attachment #4: trace (application/zip) ─────────────────────────────────────────────────────────\n2026-12-28T17:29:56.9583023Z     test-results\\timeline-row-actions-时间线是右-9c12f-下列表与页签行不溢出，预览对话框照常打开-en-US--webkit\\trace.zip\n2026-12-28T17:29:56.9584034Z     Usage:\n2026-12-28T17:29:56.9584226Z \n2026-12-28T17:29:56.9585504Z         pnpm exec playwright show-trace test-results\\timeline-row-actions-时间线是右-9c12f-下列表与页签行不溢出，预览对话框照常打开-en-US--webkit\\trace.zip\n2026-12-28T17:29:56.9586200Z \n2026-12-28T17:29:56.9587743Z     ────────────────────────────────────────────────────────────────────────────────────────────────\n2026-12-28T17:29:56.9588212Z \n2026-12-28T17:29:56.9588386Z   1 interrupted\n2026-12-28T17:29:56.9589216Z     [webkit] › e2e\\timeline-row-actions.spec.ts:142:3 › 时间线是右栏页签，最窄 320px 下列表与页签行不溢出，预览对话框照常打开 (en-US) \n2026-12-28T17:29:56.9589881Z   1 skipped\n2026-12-28T17:29:56.9590225Z   17 did not run\n2026-12-28T17:29:56.9590593Z   138 passed (23.6m)\n2026-12-28T17:29:57.3180167Z ##[error]The operation was canceled.\n2026-12-28T17:29:57.4507324Z ##[group]Run actions/upload-artifact@v6\n2026-12-28T17:29:57.4507865Z with:"
+ },
+ "hung_without_steps": {
+  "run": 51113115059,
+  "name": "package (macos-26-intel, 3.13)",
+  "conclusion": "cancelled",
+  "steps": [],
+  "annotations": [
+   "The job has exceeded the maximum execution time of 25m0s"
+  ],
+  "log": null
+ },
+ "hung_pnpm_setup": {
+  "run": 51756964972,
+  "name": "package (macos-26-intel, 3.13)",
+  "conclusion": "cancelled",
+  "steps": [
+   {
+    "number": 1,
+    "name": "Set up job",
+    "conclusion": "success"
+   },
+   {
+    "number": 2,
+    "name": "Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 3,
+    "name": "Run actions/setup-python@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 4,
+    "name": "Run pnpm/action-setup@v6",
+    "conclusion": null
+   },
+   {
+    "number": 5,
+    "name": "Run actions/setup-node@v6",
+    "conclusion": null
+   },
+   {
+    "number": 6,
+    "name": "构建前端进包",
+    "conclusion": null
+   },
+   {
+    "number": 7,
+    "name": "缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": null
+   },
+   {
+    "number": 8,
+    "name": "批准字体（按 allowlist 的 sha256 取到包内目录）",
+    "conclusion": null
+   },
+   {
+    "number": 9,
+    "name": "打 wheel",
+    "conclusion": null
+   },
+   {
+    "number": 10,
+    "name": "退役扫描（wheel）",
+    "conclusion": null
+   },
+   {
+    "number": 11,
+    "name": "装进干净环境并冒烟",
+    "conclusion": null
+   },
+   {
+    "number": 12,
+    "name": "起服务并请求首页",
+    "conclusion": null
+   },
+   {
+    "number": 13,
+    "name": "校验产物里的教程资源（test_tutorial 的 wheel / sdist / 装开的 wheel 三条）",
+    "conclusion": null
+   },
+   {
+    "number": 14,
+    "name": "上传冒烟日志（失败时）",
+    "conclusion": null
+   },
+   {
+    "number": 15,
+    "name": "merge_group 快速失败（取消本 run 的其余 job）",
+    "conclusion": null
+   },
+   {
+    "number": 28,
+    "name": "Post Run pnpm/action-setup@v6",
+    "conclusion": null
+   },
+   {
+    "number": 29,
+    "name": "Post Run actions/setup-python@v6",
+    "conclusion": null
+   },
+   {
+    "number": 30,
+    "name": "Post Run actions/checkout@v5",
+    "conclusion": null
+   }
+  ],
+  "annotations": [
+   "The job has exceeded the maximum execution time of 25m0s"
+  ],
+  "log": null
+ },
+ "playwright_step_timeout": {
+  "run": 50060265338,
+  "name": "posix-e2e (3/5)",
+  "conclusion": "failure",
+  "steps": [
+   {
+    "number": 1,
+    "name": "Set up job",
+    "conclusion": "success"
+   },
+   {
+    "number": 2,
+    "name": "Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 3,
+    "name": "Run actions/setup-python@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 4,
+    "name": "Run pnpm/action-setup@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 5,
+    "name": "Run actions/setup-node@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 6,
+    "name": "装 Tavotto 与渲染依赖",
+    "conclusion": "success"
+   },
+   {
+    "number": 7,
+    "name": "缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "success"
+   },
+   {
+    "number": 8,
+    "name": "批准字体（按 allowlist 的 sha256 取到包内目录）",
+    "conclusion": "success"
+   },
+   {
+    "number": 9,
+    "name": "构建前端进包",
+    "conclusion": "success"
+   },
+   {
+    "number": 10,
+    "name": "构建画布产物给 e2e 用",
+    "conclusion": "success"
+   },
+   {
+    "number": 11,
+    "name": "Playwright 黄金路径（真实界面 + python -m tavotto）",
+    "conclusion": "failure"
+   },
+   {
+    "number": 12,
+    "name": "功能登记表：登记的用例在合并态真的执行并通过",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 13,
+    "name": "失败时收集 trace 与操作轨迹",
+    "conclusion": "success"
+   },
+   {
+    "number": 14,
+    "name": "merge_group 快速失败（取消本 run 的其余 job）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 24,
+    "name": "Post 缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 25,
+    "name": "Post Run actions/setup-node@v6",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 26,
+    "name": "Post Run pnpm/action-setup@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 27,
+    "name": "Post Run actions/setup-python@v6",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 28,
+    "name": "Post Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 29,
+    "name": "Complete job",
+    "conclusion": "success"
+   }
+  ],
+  "annotations": [
+   "The action 'Playwright 黄金路径（真实界面 + python -m tavotto）' has timed out after 35 minutes."
+  ],
+  "log": "2026-12-17T14:43:11.3775509Z ##[group]Run pnpm install --frozen-lockfile\n2026-12-17T15:17:39.8350869Z   ok   button|关闭右侧面板|data-inspector-close=true dom\n2026-12-17T15:17:39.8352365Z   ok   button|任务历史|data-ai-history-trigger=true dom,focus,net:GET /api/ai/history/legacy,net:GET /api/ai/history\n2026-12-17T15:17:39.8353771Z   ok   button|统一字体|data-ai-example=unifyFont dom\n2026-12-17T15:17:39.8354691Z   ok   button|统一线宽|data-ai-example=unifyLineWidth dom\n2026-12-17T15:17:39.8356149Z   ok   button|检查最小字号|data-ai-example=checkMinFontSize dom\n2026-12-17T15:17:39.8357630Z   ok   button|连接 AI| dom,focus,net:GET /api/ai/capabilities,net:GET /api/ai/data-chat/availability\n2026-12-17T15:17:39.8359059Z   ok   button|作用目标：Fig1_kinetics|data-ai-target=true dom,focus\n2026-12-17T15:17:41.0406451Z   ✓  100 [chromium] › e2e/no-dead-clicks.spec.ts:192:3 › 没有点了没反应的控件：改图助手面板 (49.7s)\n2026-12-17T15:18:23.8971638Z ##[error]The action 'Playwright 黄金路径（真实界面 + python -m tavotto）' has timed out after 35 minutes.\n2026-12-17T15:18:23.9048669Z ##[group]Run actions/upload-artifact@v6\n2026-12-17T15:18:23.9048988Z with:"
+ },
+ "real_test_failure": {
+  "run": 50607583665,
+  "name": "backend-fast (3.14, 7)",
+  "conclusion": "failure",
+  "steps": [
+   {
+    "number": 1,
+    "name": "Set up job",
+    "conclusion": "success"
+   },
+   {
+    "number": 2,
+    "name": "Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 3,
+    "name": "Run actions/setup-python@v6",
+    "conclusion": "success"
+   },
+   {
+    "number": 4,
+    "name": "CLA service contract tests (isolated)",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 5,
+    "name": "安装依赖",
+    "conclusion": "success"
+   },
+   {
+    "number": 6,
+    "name": "缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "success"
+   },
+   {
+    "number": 7,
+    "name": "批准字体（按 allowlist 的 sha256 取到包内目录）",
+    "conclusion": "success"
+   },
+   {
+    "number": 8,
+    "name": "pytest",
+    "conclusion": "failure"
+   },
+   {
+    "number": 9,
+    "name": "分片证据",
+    "conclusion": "success"
+   },
+   {
+    "number": 16,
+    "name": "Post 缓存批准字体归档（恢复后仍逐项验 SHA-256）",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 17,
+    "name": "Post Run actions/setup-python@v6",
+    "conclusion": "skipped"
+   },
+   {
+    "number": 18,
+    "name": "Post Run actions/checkout@v5",
+    "conclusion": "success"
+   },
+   {
+    "number": 19,
+    "name": "Complete job",
+    "conclusion": "success"
+   }
+  ],
+  "annotations": [
+   "Process completed with exit code 1."
+  ],
+  "log": "2026-12-20T09:28:53.2384871Z ##[group]Run python -m pytest --shard=7/12 --shard-manifest=\"/home/runner/work/_temp/shard-manifest.json\" --junitxml \"/home/runner/work/_temp/junit.xml\" --durations=50 -rs\n2026-12-20T10:18:01.7937109Z SKIPPED [1] tests/test_nativeggplot_runtime.py:227: Windows keeps the folder of an open file\n2026-12-20T10:18:01.7938127Z SKIPPED [1] tests/test_nativeggplot_runtime.py:302: Windows access control\n2026-12-20T10:18:01.7939214Z SKIPPED [1] tests/test_package_smoke.py:810: 真 Job Object 只在 Windows 上有\n2026-12-20T10:18:01.7940259Z SKIPPED [1] tests/test_runtime_build.py:1739: 本机没构建过 runtime（跑 scripts/build_worker_runtime.py）\n2026-12-20T10:18:01.7941090Z SKIPPED [1] tests/test_runtime_build.py:1756: 本机没构建过 runtime\n2026-12-20T10:18:01.7941548Z SKIPPED [1] tests/test_runtime_build.py:1768: 本机没构建过 runtime\n2026-12-20T10:18:01.7941989Z SKIPPED [1] tests/test_runtime_build.py:1809: 本机没构建过 runtime\n2026-12-20T10:18:01.7942457Z 6 failed, 4248 passed, 24 skipped, 43934 deselected, 3 warnings in 2945.09s (0:49:05)\n2026-12-20T10:18:08.0982668Z ##[error]Process completed with exit code 1.\n2026-12-20T10:18:08.1075335Z ##[group]Run actions/upload-artifact@v6\n2026-12-20T10:18:08.1075665Z with:"
+ }
+}
