@@ -7108,8 +7108,17 @@ def _read_layer(
     # series it draws are those named after its place in the layer.
     drawn = {}
     for item in series:
-        if named := re.fullmatch(r"(?:plot|band|error|tips)(\d+)(?:_\w+)?", item["id"]):
+        if named := re.fullmatch(r"(?:plot|band|error|tips|top)(\d+)(?:_\w+)?", item["id"]):
             drawn.setdefault(int(named[1]), []).append(item)
+    # What each series shows before the file's hidden plots are applied: columns
+    # drawn only as symbols start out hidden.
+    by_id = {item["id"]: item for item in series}
+    authored = {
+        item["id"]: by_id.get(item.get("style_sources", {}).get("visible"), item)
+        .get("style", {})
+        .get("visible", True)
+        for item in series
+    }
     for i, (r, *_) in enumerate(curves, 1):
         items = drawn.get(i, ())
         primary = next((item for item in items if item["id"] == f"plot{i}"), None)
@@ -7130,7 +7139,7 @@ def _read_layer(
         linked = concealed and primary and "visible" in primary.get("style_sources", {})
         if linked:
             del primary["style_sources"]["visible"]
-            primary["style"]["visible"] = i not in concealed
+            primary["style"]["visible"] = i not in concealed and authored[primary["id"]]
         if (
             primary
             and r[38] | 0x40 in SHOWN_PLOT_BYTES
@@ -7856,7 +7865,9 @@ def _read_layer(
             placement["row_padding"] = dict(clear=inset, painted=inset)
             if image_key_under:
                 placement["column_layout"] = "stacked"
-        if any(item.get("series") in visibility_plots for item in items):
+        # Keys of a hidden plot's parts go with it, as the plot's own key does.
+        concealed_parts = {s["id"] for i in concealed for s in drawn.get(i, ())}
+        if any(item.get("series") in visibility_plots | concealed_parts for item in items):
             placement["follow_visibility"] = True
         if font_scaled:
             placement["column_layout"] = "tabs"
