@@ -14,7 +14,7 @@ import functools
 import hashlib
 import json
 import os
-import re
+import subprocess
 import tempfile
 import threading
 from pathlib import Path
@@ -30,6 +30,7 @@ from tavotto.rchart import (
     drawing,
     layers,
     legend,
+    scripts,
     text,
     theme,
 )
@@ -46,34 +47,57 @@ _R = Path(__file__).parent / "resources" / "chart_r"
 _ran = threading.local()
 
 
-def _run(script: Path, work: Path, home: str = "") -> dict:
+def _run(script: Path, work: Path, home: str = "", figure: int | None = None) -> dict:
     chartjob.checkpoint()
     rscript = rlocate.find_rscript()
     _need(rscript, "r_not_found")
-    done = chartjob.run_owned(
-        [rscript, str(_R / "r_chart.R"), str(script), str(work)],
-        timeout=120,
-        env=dict(os.environ, LANG="en_US.UTF-8", TAVOTTO_SCRIPT_DIR=home),
-    )
-    result = work / "r.json"
-    _need(done.returncode == 0 and result.exists(), "r_script_failed", detail=done.stderr[-600:])
-    facts = json.loads(result.read_text(encoding="utf-8"))
+    try:
+        done = chartjob.run_owned(
+            [rscript, str(_R / "r_chart.R"), str(script), str(work)],
+            timeout=120,
+            env=dict(
+                os.environ,
+                LANG="en_US.UTF-8",
+                TMPDIR=str(work.resolve()),
+                TAVOTTO_SCRIPT_DIR=home,
+                TAVOTTO_SCRIPT_FIGURE=scripts.request(figure),
+                TAVOTTO_SCRIPT_ENCODING=scripts.encoding(script.read_bytes()),
+            ),
+        )
+        _need(done.returncode == 0, "r_script_failed")
+        facts = json.loads((work / "r.json").read_text(encoding="utf-8"))
+    except (OSError, subprocess.TimeoutExpired, UnicodeError, json.JSONDecodeError):
+        # R's stderr, exceptions and command line can all contain user data.
+        raise Refusal("r_script_failed") from None
+    scripts.check_selection(facts, figure)
     if refused := facts.get("refuse"):
-        raise Refusal(refused["code"], **(refused["params"] or {}))
+        error = Refusal(refused["code"], **(refused["params"] or {}))
+        # The R reply lives only in the private run directory. Keep its message
+        # out of exception arguments and the portable refusal parameters.
+        local = facts.get("local_only")
+        if error.reason_code == "r_script_failed" and isinstance(local, dict):
+            if isinstance(message := local.get("message"), str):
+                error.local_only = {"message": message}
+        raise error
     return facts
 
 
-def draft(script: Path, home: str = "") -> tuple[dict, dict]:
+def _read(script: Path, home: str, figure: int | None) -> tuple[dict, str]:
+    with tempfile.TemporaryDirectory() as tmp:
+        options = {} if figure is None else {"figure": figure}
+        facts = _run(script, Path(tmp), home, **options)
+        return facts, (Path(tmp) / "source.svg").read_text(encoding="utf-8")
+
+
+def draft(script: Path, home: str = "", figure: int | None = None) -> tuple[dict, dict]:
     """(facts read from R, draft built from them); ``home`` is where its own files are."""
     script = Path(script).resolve()
     ran, _ran.copy = getattr(_ran, "copy", None), None
-    if ran and ran[0] == (_hash(script), home):  # 刚写出副本时已经跑过同样的内容
+    if ran and ran[0] == (_hash(script), home, figure):  # 刚写出副本时已经跑过同样的内容
         facts, source = ran[1]
     else:
-        key = None if home else _what_ran(script)
-        with tempfile.TemporaryDirectory() as tmp:
-            facts = _run(script, Path(tmp), home)
-            source = (Path(tmp) / "source.svg").read_text(encoding="utf-8")
+        key = None if home else _what_ran(script, figure)
+        facts, source = _read(script, home, figure)
         if key:
             _keep(key, copy.deepcopy(facts))
     return facts, build(facts, source)
@@ -169,7 +193,9 @@ def verify(found: dict, svg: str) -> list[dict]:
 
 
 def _parts(found: dict, engine: dict) -> dict:
-    width, height = found["page"]["width_pt"], found["page"]["height_pt"]
+    # Matplotlib writes physical SVG dimensions to six decimal places in points.
+    # Match the frame here without changing R's device size or measured layout.
+    width, height = (round(found["page"][key], 6) for key in ("width_pt", "height_pt"))
     names = ["panel", *(s["id"] for s in found["series"])]
     names += ["legend"] if found["legends"] else []
     names += [t["id"] for t in found["texts"]]
@@ -232,19 +258,21 @@ def _notices(texts: list) -> list[dict]:
     return [dict(code="r_font_unavailable", params={"family": family}) for family in missing]
 
 
-def open_source(path: Path, engine: dict, home: str = "") -> dict:
+def open_source(path: Path, engine: dict, home: str = "", figure: int | None = None) -> dict:
     """The parts of a chart document for one script; refuses what does not match R."""
-    _, found = draft(Path(path), home)
+    _, found = draft(Path(path), home, figure)
     with chartjob.project() as folder:
         render = functools.partial(lambda d: _render(folder, _parts(d, engine)))
         fitted = calibrate(found, render)
         wrong = verify(fitted, render(fitted))
     _need(not wrong, "r_picture_mismatch", differences=wrong)
     notices = _notices(found["source_texts"])
-    return {**_parts(fitted, engine), "notices": notices, "source_marks": found["source_marks"]}
-
-
-_PRINT = re.compile(r"^\s*print\(\s*([A-Za-z.][A-Za-z0-9._]*)\s*\)\s*(#.*)?$")
+    return {
+        **_parts(fitted, engine),
+        "notices": notices,
+        "source_marks": found["source_marks"],
+        "figure": figure,
+    }
 
 
 _KEPT: dict[tuple, tuple] = {}
@@ -265,12 +293,13 @@ def _stamp(path) -> tuple:
     return (str(path), found.st_mtime_ns, found.st_size)
 
 
-def _what_ran(script: Path) -> tuple:
+def _what_ran(script: Path, figure: int | None) -> tuple:
     """脚本本身与运行它的处境：路径、内容、运行目录、环境变量。"""
     environment = json.dumps(sorted(os.environ.items()))
     return (
         str(script),
         _hash(script),
+        figure,
         os.getcwd(),
         hashlib.sha256(environment.encode("utf-8", "surrogateescape")).hexdigest(),
     )
@@ -300,15 +329,14 @@ def _keep(key: tuple, facts: dict) -> None:
         del _KEPT[next(iter(_KEPT))]
 
 
-def _facts(script: Path) -> dict:
+def _facts(script: Path, figure: int | None = None) -> dict:
     """原脚本的 R 结果。编辑时输入一样就沿用上次的；存回时永远重跑。"""
-    key = _what_ran(script)
+    key = _what_ran(script, figure)
     if chartjob.is_reusing() and (found := _KEPT.get(key)):
         used, facts = found
         if _what_it_used(facts["inputs"]) == used:
             return layers.Facts(copy.deepcopy(facts))
-    with tempfile.TemporaryDirectory() as tmp:
-        facts = _run(script, Path(tmp))
+    facts, _ = _read(script, "", figure)
     _keep(key, copy.deepcopy(facts))
     return layers.Facts(facts)
 
@@ -316,7 +344,7 @@ def _facts(script: Path) -> dict:
 def plan(document: dict, view: dict) -> list[dict]:
     """One write-back record for every edit the user made."""
     source = document["source"]
-    facts = _facts(Path(source["path"]))
+    facts = _facts(Path(source["path"]), source.get("figure"))
     entries = layers.read(facts)
     records = layers.data_records(entries, document)
     given = {(edit["gid"], edit["prop"]) for edit in document["overrides"]}
@@ -333,7 +361,7 @@ def plan(document: dict, view: dict) -> list[dict]:
             reason="",
         )
         records.append(record)
-        if facts["helper_conflict"] or len(entries) > 1 or entries[0].kind != "bars":
+        if len(entries) > 1 or entries[0].kind != "bars":
             record["scoped"] = True
         if at := text.TITLE.fullmatch(edit["gid"]):
             text.plan(record, document["chart"]["model"]["texts"][int(at[1])]["id"])
@@ -347,24 +375,28 @@ def picture_differs(theirs: list, preview: bytes) -> bool:
     return bool(_compare(theirs, display(preview.decode("utf-8"))))
 
 
-def write(document: dict, records: list[dict], out_path: Path) -> None:
-    """Copy the script and add one call per record just before its closing ``print``."""
+def write(document: dict, records: list[dict], out_path: Path, home: str = "") -> None:
+    """Apply the edits at draw time, leaving the user's statements and objects intact."""
     script = Path(document["source"]["path"])
-    lines = script.read_text(encoding="utf-8").split("\n")
-    code = [i for i, t in enumerate(lines) if t.strip() and not t.lstrip().startswith("#")]
-    printed = _PRINT.match(lines[code[-1]]) if code else None
-    _need(printed, "r_last_statement_not_print")
     _need(records, "r_nothing_to_write")
-    name = printed[1]
-    block = layers.write(_R, name, records)
-    output = "\n".join([*lines[: code[-1]], *block, *lines[code[-1] :]])
+    block = layers.write(_R, ".plot", records)
+    home = home or str(script.parent)
+    figure = document["source"].get("figure")
+    # The scene already records the original physical canvas, including the
+    # 5 x 4 inch default in documents created before we honoured ggsave().
+    _, frame = svgscene.parse_scene(document["scene"].encode("utf-8"))
+    output = scripts.copy_bytes(
+        _R,
+        document["source"],
+        home,
+        block,
+        filename=Path(out_path).name,
+        canvas_pt=(frame["w_pt"], frame["h_pt"]),
+    )
     with tempfile.TemporaryDirectory() as tmp:
         copied = Path(tmp) / script.name
-        copied.write_text(output, encoding="utf-8")
-        # It must still run next to the original's files and stay expressible.
-        home = str(script.parent)
-        facts = _run(copied, Path(tmp), home=home)
-        source = (Path(tmp) / "source.svg").read_text(encoding="utf-8")
-    Path(out_path).write_text(output, encoding="utf-8")
+        copied.write_bytes(output)
+        facts, source = _read(copied, home, figure)
+    Path(out_path).write_bytes(output)
     # 紧接着的核对要打开同一份内容，不必让 R 再跑一次
-    _ran.copy = ((_hash(out_path), home), (facts, source))
+    _ran.copy = ((_hash(out_path), home, figure), (facts, source))

@@ -1,4 +1,4 @@
-# 从以 print(p) 结尾的 ggplot2 脚本读图：theme 与 gtable 给尺寸和样式，按几何读取各层。
+# 从 ggplot2 脚本的实际绘制中选图，再按几何读取各层。多图未选定时只返回 figures 清单。
 # 用法：Rscript r_chart.R <脚本> <输出目录> [宽in 高in]
 # 输出 r.json 与 source.svg（R 自己画的那张，文字与图例色块的落点从它读）。
 # 表达不了的图只写 {"refuse": {code, params}}，不近似画。
@@ -7,9 +7,7 @@ suppressPackageStartupMessages({library(ggplot2); library(grid); library(svglite
 local({
   args <- commandArgs(trailingOnly = TRUE)
   script <- normalizePath(args[1])
-  user <- new.env(parent = globalenv())
   home <- Sys.getenv("TAVOTTO_SCRIPT_DIR")
-  pdf(NULL)
   out <- normalizePath(args[2])
   size <- if (length(args) > 3) as.numeric(args[3:4]) else c(5, 4)
   finish <- function(value) {
@@ -23,21 +21,18 @@ local({
   # Unix Rscript 把 --file 中的空格编码成 ~+~。
   if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
   here <- dirname(normalizePath(file, mustWork = TRUE))
-  for (part in c("inputs", "theme", "axes", "text", "legend", "bars", "layers", "lines", "chart_helpers")) {
+  for (part in c("inputs", "devices", "scripts", "theme", "axes", "text", "legend", "bars", "layers", "lines", "chart_helpers")) {
     sys.source(file.path(here, paste0("r_", part, ".R")), envir = environment())
   }
-  shown <- list()
-  # 校验副本时，脚本可以放在别处，仍在原目录解析数据等相对路径。
-  if (nzchar(home)) setwd(home)
-  user$print <- function(x, ...) if (inherits(x, "ggplot")) shown[[length(shown) + 1L]] <<- x else base::print(x, ...)
-
-  # ggplot2 排版时还会调用用户的刻度函数。脚本和读取器各用自己的环境，
-  # 避免全局赋值互相覆盖。等 local 返回后再从顶层取 result，不增加调用栈，
-  # 保留脚本、构建和绘制失败时的原报错参数。
   delayedAssign("result", {
-    sys.source(script, user, chdir = !nzchar(home))
-    need(length(shown) == 1L, "r_print_count", count = length(shown))
-    p <- shown[[1L]]
+    # 只保留脚本实际抛出的报错。标准输出、警告和进程错误可能包含无关的用户数据。
+    selected <- tryCatch(read_script(script, home, size), error = function(e) {
+      finish(list(refuse = list(code = "r_script_failed", params = list()),
+                  local_only = list(message = enc2utf8(conditionMessage(e)))))
+    })
+    p <- selected$plot
+    size <- selected$size
+    pdf(NULL)
 
     # 保留拒绝顺序：层数据、坐标轴、分组，再检查文字和图例。
     handlers <- layer_readers(p$layers)
@@ -100,8 +95,7 @@ local({
     finish(c(
       list(page = list(width_pt = W, height_pt = H), legend_align = legend$align, cells = legend$cells),
       list(axes = axes, titles = titles, legend_key = legend_key(layers, el),
-           layers = lapply(layers, layer_fields),
-           helper_conflict = helper_conflict(user)),
+           layers = lapply(layers, layer_fields)),
       theme_fields(el, background, !identical(bare$coordinates$clip, "off")),
       list(versions = list(r = as.character(getRversion()), ggplot2 = as.character(packageVersion("ggplot2"))),
            inputs = tryCatch(inputs(script, home), error = function(e) NULL))
