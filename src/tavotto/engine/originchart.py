@@ -2780,17 +2780,18 @@ def _read_layer(
         if bare != native and re.fullmatch(r"%\([^()]*\)", bare):
             native = bare
             diagnostics.append("axis_format")
+        # 用户在自动代号前后加字时，存回保留代号；重读照原样认这个代号。
+        token = {"axes_0.xlabel": "%(?X)", "axes_0.ylabel": "%(?Y)"}.get(gid)
+        sole = token if token and token in native and native.count("%(") == 1 else None
         implicit_x = (
-            native == "%(?X)"
+            "%(?X)" in (native, sole)
             and gid in ("axes_0.xlabel", "axes_0.ylabel")
             and bool(curves)
             and curves[0][1] is None
         )
-        if default_titles and (gid, native) in (
-            ("axes_0.xlabel", "%(?X)"),
-            ("axes_0.ylabel", "%(?Y)"),
-        ):
-            displayed = "X Axis Title" if gid == "axes_0.xlabel" else "Y Axis Title"
+        if default_titles and sole:
+            word = "X Axis Title" if gid == "axes_0.xlabel" else "Y Axis Title"
+            displayed = native.replace(sole, word)
         elif (
             sample_group and sample_group.title and (gid, native) == ("axes_0.xlabel", "%(?Y,@LH0)")
         ):
@@ -2798,7 +2799,7 @@ def _read_layer(
         elif implicit_x and curves[0][0][76] in (206, 219):
             # Sample/box and distribution plots use ordinal rows. Even when
             # a later overlay has an X column, Viewer preserves this literal.
-            displayed = "% (?X)"
+            displayed = native.replace("%(?X)", "% (?X)")
             if not sample_titles and any(c[1] is not None for c in curves[1:]):
                 diagnostics.append("caption_defaults")
         else:

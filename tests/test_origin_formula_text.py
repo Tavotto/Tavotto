@@ -327,3 +327,26 @@ def test_wavelength_and_both_phi_are_saved_and_read_back(project, gid):
     for letter in "lLfje":
         assert rb"\g(" + letter.encode() + b")" in copy
     assert _reread(client, copy, gid) == text
+
+
+@pytest.mark.parametrize(
+    "name, added",
+    [
+        ("originlab/ColumnLine", " Z"),
+        ("resaved/BoxStyle", " Z"),
+        ("resaved/BoxStyle", " x$^{2}$"),
+    ],
+    ids=["column-name", "ordinal-rows", "ordinal-rows-formula"],
+)
+def test_words_added_to_an_automatic_title_keep_its_code(project, name, added):
+    """自动标题后面加字：工程里仍是 ``%(?X)``，不写成它当前显示的文字。"""
+    client, _ = project
+    gid = "axes_0.xlabel"
+    source = (FIXTURES.parent / f"{name}.opju").read_bytes()
+    asset, opened = import_origin_page(client, "look.opju&page=Graph1", source)
+    drawn = _render(client, opened["chart"], opened["overrides"], file=asset)
+    text = _values(drawn["manifest"])[gid, "text"] + added
+    copy, listed = _save(client, source, "a.opju", gid, text, "&page=Graph1")
+    assert not listed
+    assert (b"%(?X) Z" if added == " Z" else rb"%(?X) x\p100(\+(2))") in copy
+    assert _reread(client, copy, gid, "&page=Graph1") == text

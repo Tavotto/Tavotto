@@ -1337,6 +1337,17 @@ def _refuse_formula(value):
         raise OriginFormatError("Formulas cannot be stored in this Origin label")
 
 
+def _keep_codes(value, native, displayed):
+    """Words added around an untouched automatic wording keep the codes producing it."""
+    if not isinstance(value, str) or "%(" not in native or "\\" in native or not displayed:
+        return value
+    if value.startswith(displayed) and not value[len(displayed) :][:1].isalnum():
+        return native + value[len(displayed) :]
+    if value.endswith(displayed) and not value[: -len(displayed)][-1:].isalnum():
+        return value[: -len(displayed)] + native
+    return value
+
+
 def _sector_text(value):
     if not origintext.literal_label(value):
         raise OriginFormatError("Unsupported literal sector caption")
@@ -3375,6 +3386,9 @@ def _record_changes(
             offset, displayed = offset
             if value == displayed:
                 continue
+            _, _, _, begin = _text_layout(memoryview(raw)[start:end])
+            native = raw[start + begin + offset[0] : start + begin + offset[1]]
+            value = _keep_codes(value, native.decode(errors="replace"), displayed)
             encoding = "text"
         if encoding == "subdivisions":
             continue
