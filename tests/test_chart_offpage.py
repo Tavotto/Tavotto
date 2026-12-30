@@ -90,3 +90,82 @@ def test_a_panel_overflow_that_stays_on_the_page_never_changes_the_archive(start
     previous = _prior(model, frame)
     assert current["fragment"] == previous["fragment"]
     assert current["manifest"] == previous["manifest"]
+
+
+def test_decision_tracks_post_edit_coordinates_and_preserves_a_marker_stride():
+    x = [0, 0.2, 0.5, 0.7, 0.8, 1.0]
+    model, frame = _chart(x, [0.5] * len(x))
+    model["series"][1]["style"]["marker_stride"] = 2
+    original = native(model, frame)
+    zoomed = native(model, frame, [dict(gid="axes_0", prop="xlim", value=[0.25, 0.75])])
+    assert _centres(zoomed) == [(-30, 50), (50, 50), (98, 50), (130, 50)]
+    assert ["offpage_paths"] in zoomed["archive_looks"]
+    assert native(model, frame)["fragment"] == original["fragment"]
+
+
+@pytest.mark.parametrize("dpi", [144, 288])
+def test_raster_dashes_follow_a_turn_off_page_then_restart_at_a_gap(dpi):
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartconnections, chartpathclip
+
+    figure = Figure(figsize=(2, 96 / 72), dpi=dpi)
+    canvas = FigureCanvasAgg(figure)
+    ax = figure.add_axes((0, 0, 1, 1))
+    ax.set(xlim=(0, 144), ylim=(0, 96))
+    ax.set_axis_off()
+    (line,) = ax.plot(
+        [-29, 29, 165, 165, 13, -22, np.nan, -23, 74, 177],
+        [24, 24, 24, 53, 53, 53, np.nan, 74, 74, 74],
+        color="red",
+        linewidth=2,
+        linestyle="--",
+    )
+    chartconnections.apply_dash_stroke(line, dict(patterns={"--": [4, 4]}, capstyle="butt"))
+    chartpathclip.preserve_rows(line)
+    canvas.draw()
+    pixels = np.asarray(canvas.buffer_rgba())
+    scale = dpi // 72
+    # The second run has already travelled 194 + 29 pt before returning
+    # from x=165. The missing row restarts the third run at x=-23.
+    for y, start, sign in [(24, -29, 1), (53, 165 + 194 + 29, -1), (74, -23, 1)]:
+        for x in range(8, 137):
+            distance = (x - start) * sign
+            if distance % 8 == 4:
+                green = pixels[(96 - y) * scale, x * scale, 1]
+                assert bool(green < 128) == (distance % 16 == 4), (x, y, distance)
+    assert line.get_markevery() is None
+
+
+def test_zoom_then_unzoom_restores_the_same_figure_byte_for_byte():
+    import io
+
+    from matplotlib import rc_context
+    from matplotlib.figure import Figure
+
+    from tavotto.engine import chartlooks, chartpathclip
+
+    figure = Figure(figsize=(3, 2), dpi=72)
+    ax = figure.add_axes((0.1, 0.1, 0.8, 0.8))
+    ax.set_axis_off()
+    x = np.linspace(0, 80, 1201)
+    (dots,) = ax.plot(x, np.cos(x), marker="o", linestyle="none", markersize=3, gid="dots")
+    (trace,) = ax.plot(x, np.sin(x), linestyle="--", linewidth=1.25, gid="curve")
+    chartpathclip.preserve_rows(dots)
+    chartpathclip.preserve_rows(trace)
+
+    def snapshot(limits):
+        ax.set(xlim=limits, ylim=(-1.15, 1.15))
+        stream = io.BytesIO()
+        with chartlooks.without() as applied, rc_context({"svg.hashsalt": "same-session"}):
+            figure.savefig(stream, format="svg", metadata={"Date": None})
+        assert dots.get_markevery() is None and trace.get_markevery() is None
+        return stream.getvalue(), applied
+
+    initial, first = snapshot((0, 80))
+    zoomed, during = snapshot((24, 30))
+    final, last = snapshot((0, 80))
+    assert not first and not last and during == {"offpage_paths"}
+    assert initial == final != zoomed
+    assert len(ET.fromstring(zoomed).findall(f".//*[@id='dots']//{NS}use")) == len(x)
