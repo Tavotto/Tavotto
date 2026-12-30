@@ -315,9 +315,13 @@ def redrawn_legend_spacing(overrides, replayed, defaults):
 def compared_values(gid, values):
     """Values by property, what paints nothing stated as a fresh import does.
 
-    A legend frame with no paint is off. A text box edge with no width or no ink
+    Escaped dollars outside a formula are plain ones. A legend frame with no paint is off. A text box edge with no width or no ink
     has neither colour nor width.
     """
+    text = values.get("text")
+    if isinstance(text, str) and "\\$" in text and not origintext.is_math(text):
+        # 没有公式的行里，转义美元号与字面美元号画得一样。
+        values = {**values, "text": text.replace("\\$", "$")}
     if values.get("bbox_visible") is True and (
         values.get("bbox_edgecolor") == "none" or values.get("bbox_linewidth") == 0
     ):

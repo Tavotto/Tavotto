@@ -242,3 +242,53 @@ def test_what_the_button_writes_survives_a_save(project, gid):
     copy_, listed = _save(client, source, "a.opju", gid, text)
     assert not listed and b"mathrm" not in copy_ and b"mathit" not in copy_
     assert _reread(client, copy_, gid) == text
+
+
+@pytest.mark.parametrize(
+    "native, shown",
+    [
+        (r"m s\+(-1)", "m s$^{-1}$"),
+        (r"SO\-(4)\+(2-)", "SO$_{4}$$^{2-}$"),
+        (r"k\-(off)", r"k$_{\mathrm{off}}$"),
+        (r"x\=(2,i)", r"x$_{2}^{\mathrm{i}}$"),
+        (r"\g(s)\-(y)", r"σ$_{\mathrm{y}}$"),
+        (r"\i(T)\-(c)", r"$\mathit{T}$$_{\mathrm{c}}$"),
+    ],
+)
+def test_title_scripts_are_read_as_formulas(native, shown):
+    assert origintext.formula_caption(native).text == shown
+    assert origintext.unmarked_math(origintext.math_runs(shown)) == shown
+
+
+@pytest.mark.parametrize("native", [r"浓度 CO\-(2)", r"$5 m\+(2)", r"x\+(a\-(i))", "plain"])
+def test_what_formulas_cannot_draw_keeps_the_earlier_reading(native):
+    assert origintext.formula_caption(native) is None
+
+
+def test_a_formula_read_beside_plain_dollars_keeps_them_plain():
+    stored = r"$5 vs $10 x\p100(\+(2))"
+    shown = r"\$5 vs \$10 x$^{2}$"
+    assert origintext.unmarked_math(stored) == shown
+    assert origintext.math_runs(shown, "$5 vs $10") == stored
+
+
+def test_an_older_panel_keeps_its_recorded_titles(project):
+    """没有读法开关的面板照它自己记下的文字画。"""
+    client, _ = project
+    source = (FIXTURES / "ColumnLine.opju").read_bytes()
+    asset, opened = import_origin_page(client, "a.opju", source)
+    chart = copy.deepcopy(opened["chart"])
+    assert chart["model"].pop("title_formulas") is True
+    chart["model"]["axes"][0]["xlabel"] = "$5 vs $10"
+    drawn = _render(client, chart, opened["overrides"], file=asset)
+    assert "5 vs $10" not in drawn["svg"]
+
+
+def test_dollars_of_a_category_or_title_are_drawn_as_written(project):
+    client, _ = project
+    source = (FIXTURES / "ColumnLine.opju").read_bytes()
+    copy_, listed = _save(client, source, "a.opju", "axes_0.xlabel", r"\$5 vs \$10")
+    assert not listed and b"$5 vs $10" in copy_
+    asset, opened = import_origin_page(client, "again.opju", copy_)
+    cold = _render(client, opened["chart"], opened["overrides"], file=asset)
+    assert _values(cold["manifest"])["axes_0.xlabel", "text"] == "$5 vs $10"

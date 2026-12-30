@@ -97,14 +97,14 @@ def _literal_captions(model):
     """来源文字里会被当成公式的那些：按原样画。早先导入的面板照旧。"""
     if not model.get("title_formulas"):
         return frozenset()
-    from .origintext import is_math
+    from .origintext import is_math, writable_formula
 
     found, pending = set(), [model]
     while pending:
         item = pending.pop()
         if isinstance(item, str):
-            # 带转义美元号的是公式行，读工程时写成的。
-            if is_math(item) and "\\$" not in item:
+            # 能写回成上下标的是读工程时写成的公式，其余成对的美元号是字面。
+            if is_math(item) and not writable_formula(item):
                 found.add(item)
         elif isinstance(item, dict):
             pending.extend(item.values())
