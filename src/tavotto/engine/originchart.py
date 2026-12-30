@@ -1640,7 +1640,7 @@ def _selected_page(
             engine,
             fields=fields,
             layout=layout,
-            read_layer=partial(_read_layer, reader=reader.for_composite()),
+            read_layer=partial(_read_composite_layer, page_reader=reader),
         )
     else:
         result = _read_layer(
@@ -1770,6 +1770,20 @@ def _star_code(reader, native):
     if reader.archived_star_rays:
         return None
     return 8 if native == 8 else 18
+
+
+def _read_composite_layer(raw, selected, engine, *, page_reader, caption_layer, **options):
+    """One layer of a composite page; an old panel's note places keep their page ids."""
+    reader = page_reader.for_composite()
+    if saved := page_reader.saved_note_positions:
+        prefix = originlayers.layer_prefix(caption_layer)
+        reader = replace(
+            reader,
+            saved_note_positions={
+                sid.removeprefix(prefix): at for sid, at in saved.items() if sid.startswith(prefix)
+            },
+        )
+    return _read_layer(raw, selected, engine, reader=reader, caption_layer=caption_layer, **options)
 
 
 @_listing_refusals

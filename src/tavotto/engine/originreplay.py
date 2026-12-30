@@ -147,7 +147,6 @@ class _Standalone:
     native_reduced_keys: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
-    native_line_box: bool = True
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -254,6 +253,8 @@ class ReadOptions(_Standalone):
     native_waterfall_planes: bool = True
     native_depth_plane: bool = True
     legacy_caption_mode: str | None = None
+    # Follows into the layers of a composite page: an old panel's notes keep their box there too.
+    native_line_box: bool = True
 
     def for_composite(self):
         # Children use their own plot order and start with fresh standalone

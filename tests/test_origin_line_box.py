@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from support.dependency_repair import WORKER_PY, needs_worker
-from tavotto.engine import originchart, originreplay
+from tavotto.engine import originchart, originreplay, origintextbox
 
 FIXTURES = Path(__file__).parent / "fixtures" / "origin"
 ENGINE = dict(tavotto="test", matplotlib="test", numpy="test")
@@ -175,3 +175,20 @@ def test_a_panel_read_before_does_not_gain_the_line_box():
     for model, expected in ((chart, False), (current, True)):
         options = originreplay.archive_options(model, model["model"])
         assert options["native_line_box"] is expected
+
+
+def test_a_composite_page_read_before_keeps_its_notes(monkeypatch):
+    raw = (FIXTURES / "originlab" / "TimeSeriesExplorer.opju").read_bytes()
+
+    def read(offset, **options):
+        monkeypatch.setattr(
+            origintextbox, "note_offsets", lambda style, **k: (offset, offset, k["drop"] + offset)
+        )
+        _, chart, _, _ = originchart.import_page(raw, ENGINE, **options)
+        return chart
+
+    # An older reading of the page, without margins or the line box.
+    old = read(0.0, native_line_box=False)
+    assert old["model"]["texts"] and old["model"]["texts"][0]["id"].startswith("layer1_")
+    again = read(5.0, **originreplay.archive_options(old, old["model"]))
+    assert again["model"]["texts"] == old["model"]["texts"]
