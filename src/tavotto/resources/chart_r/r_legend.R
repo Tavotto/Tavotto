@@ -48,8 +48,14 @@ legend_grid <- function(g) {
   rows <- sort(unique(m$t[key]))
   side <- function(i) {
     if (!length(i)) return("right")
-    if (m$l[i] < cols[1]) "left" else if (m$l[i] > max(cols)) "right" else
-      if (m$t[i] < rows[1]) "top" else "bottom"
+    # A top title spans the left-hand labels as well as the keys. Compare
+    # the title against the whole block, not just the first key column.
+    cells <- c(key, label)
+    if (m$r[i] < min(m$l[cells])) return("left")
+    if (m$l[i] > max(m$r[cells])) return("right")
+    if (m$b[i] < min(m$t[cells])) return("top")
+    if (m$t[i] > max(m$b[cells])) return("bottom")
+    refuse("r_legend_unrecognised")
   }
   k <- g$grobs[key]
   extent <- function(index, values, dim) {
