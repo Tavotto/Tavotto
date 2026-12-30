@@ -6,7 +6,7 @@ import math
 import re
 from typing import TYPE_CHECKING
 
-from . import _diff, _literal, _need, axes, markers, svg
+from . import _diff, _literal, _need, axes, jitter, markers, svg
 
 if TYPE_CHECKING:
     from .layers import Layer
@@ -66,6 +66,8 @@ def measure(layer, panel):
     expected = []
     if layer.kind == "points":
         for row in layer.rows:
+            if "observed" in row and (row["x"] is None or row["y"] is None):
+                continue
             owner = layer.series[row["level"] - 1].gid
             expected.extend(markers.measure(row, *_location(layer, panel, row), owner))
     else:
@@ -130,7 +132,8 @@ def stroke(linetype, cap="butt", join="round"):
 def data_records(layer):
     for series, rows in zip(layer.series, layer.data):
         for dim, key in (("x", "x"), ("y", "value")):
-            yield series, f"{key}_{series.id}", [r[dim] if r[dim] is not None else "" for r in rows]
+            values = [r.get("observed", r)[dim] for r in rows]
+            yield series, f"{key}_{series.id}", [v if v is not None else "" for v in values]
 
 
 def build(layer, sections, marks, names, put):
@@ -155,6 +158,7 @@ def build(layer, sections, marks, names, put):
         )
         if point:
             item["marker_geometry"] = markers.profiles(rows[0])
+            jitter.offsets(item, rows)
             if group.get("links"):
                 source = layer.series[group["head"] - 1].id
                 if source != key:

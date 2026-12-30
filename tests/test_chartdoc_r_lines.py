@@ -377,7 +377,6 @@ def test_infinite_coordinates_cannot_be_replaced_by_current_axis_limits(
     [
         ("geom_point(aes(colour=g, size=I(x)))", "r_point_legend_style"),
         ('geom_point(shape="A")', "r_shape_unrecognised"),
-        ('geom_point(position="jitter")', "r_geometry_unrecognised"),
         ("geom_path(arrow=grid::arrow())", "r_line_style"),
         ("geom_line(aes(colour=I(ink)), group=1)", "r_line_style"),
         ("geom_point(aes(colour=x))", "r_multiple_legends"),

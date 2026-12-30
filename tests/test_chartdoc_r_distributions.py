@@ -1,0 +1,224 @@
+"""Whole fitted distributions, captured jitter positions and standalone R copies."""
+
+import json
+import subprocess
+
+import pytest
+
+from tavotto import chartdoc, chartdoc_r
+from tavotto.engine import rlocate
+from tests.test_chartdoc_r import _renderer as _renderer, pytestmark as pytestmark
+from tests.test_chartdoc_r_lines import _edit, _plot
+from tests.test_chartdoc_r_multilayer import _round_trip, _run_copy
+
+_ROWS = """
+d <- data.frame(trial=rep(c("A","B"), c(7,8)), v=c(1,2,4,4,5,6,22,1,1,2,4,5,6,8,NA))
+p <- ggplot(d,aes(trial,v)) +
+"""
+
+
+def _brush(i, prop, value):
+    return dict(object=f"axes_0.fill_{i}", prop=prop, value=value)
+
+
+def test_boxes_are_whole_objects_with_the_original_five_numbers_and_outliers(tmp_path):
+    source = _plot(
+        tmp_path, _ROWS + 'geom_boxplot(staplewidth=.5,fill="tan",alpha=.4,colour="blue")'
+    )
+    opened, edits = _round_trip(
+        source,
+        [
+            _brush(0, "facecolor", "#81BAA9"),
+            _brush(0, "edgecolor", "#20453F"),
+            _brush(0, "linewidth", 2.3),
+        ],
+        """
+d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(d$fill,c("#81BAA9","tan")), identical(d$colour,c("#20453F","blue")))
+stopifnot(abs(d$linewidth[1]*ggplot2::.pt*.75-2.3)<1e-8, d$linewidth[2]==.5)
+stopifnot(identical(d$outliers[[1]],22), d$middle[1]==4,d$upper[1]==5.5)
+""",
+    )
+    assert {record["object"] for record in edits} == {"axes_0.fill_0"}
+    model = opened["chart"]["model"]
+    first, second = model["series"]
+    assert [o["id"] for o in chartdoc.objects(tmp_path / "a.json")] == [
+        "axes_0.fill_0",
+        "axes_0.fill_1",
+    ]
+    columns = model["dataset"]["columns"]
+    assert columns[first["y"]] == [1, 3, 4, 5.5, 6]
+    assert columns[second["y"]] == [1, 1.5, 4, 5.5, 8]
+    spec = first["quartile_box"]
+    assert spec["part"] == "summary" and spec["cap_width"] == spec["width"] / 2
+    assert "color" not in spec["outliers"]
+    assert columns[spec["outliers"]["column"]] == [22]
+
+
+@pytest.mark.parametrize("outlier", ['outlier.colour="purple"', "outlier.shape=NA"])
+def test_variable_width_boxes_respect_custom_whiskers_and_distinct_outlier_ink(tmp_path, outlier):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(g=rep(c("A","B"),c(6,4)),v=c(1,1,2,3,4,9,2,3,3,4))
+p <- ggplot(d,aes(g,v))+geom_boxplot(varwidth=TRUE,coef=.5,"""
+        + outlier
+        + ")",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_brush(0, "edgecolor", "#1A5393")],
+        """d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(d$colour[1]=="#1A5393",d$xmax[1]-d$xmin[1]>d$xmax[2]-d$xmin[2])
+""",
+    )
+    a, b = [s["quartile_box"] for s in opened["chart"]["model"]["series"]]
+    assert a["width"] > b["width"]
+    if "NA" in outlier:
+        assert "outliers" not in a
+    else:
+        assert a["outliers"]["color"] == "#A020F0"
+
+
+def test_degenerate_boxes_and_points_do_not_share_edits(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(k=c("A","B","B","C","C","C"),h=c(3,1,1,-1,0,1))
+p <- ggplot(d,aes(k,h))+geom_boxplot(fill="blue")+geom_point(colour="tan")
+""",
+    )
+    opened, edits = _round_trip(
+        source,
+        [_brush(1, "facecolor", "#C52623"), _edit(0, "color", "#246035")],
+        """d <- ggplot_build(printed[[1]])$data
+stopifnot(identical(d[[1]]$fill,c("blue","#C52623","blue")),all(d[[2]]$colour=="#246035"))""",
+    )
+    assert [e["layer"] for e in edits] == [1, 2]
+    model = opened["chart"]["model"]
+    assert [s["kind"] for s in model["series"]] == ["region"] * 3 + ["scatter"]
+    assert model["dataset"]["columns"][model["series"][0]["y"]] == [3] * 5
+
+
+def test_violins_use_every_fitted_vertex_and_have_one_editable_boundary(tmp_path):
+    source = _plot(tmp_path, _ROWS + 'geom_violin(fill="#499EA5",alpha=.4,linewidth=.75)')
+    opened, _ = _round_trip(
+        source,
+        [_brush(1, "facecolor", "#A66D21"), _brush(1, "edgecolor", "#7B2D15")],
+        """d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(d$colour[d$group==2]=="#7B2D15"), all(d$fill[d$group==2]=="#A66D21"))
+stopifnot(all(d$fill[d$group==1]=="#499EA5"), all(d$alpha==.4))""",
+    )
+    model = opened["chart"]["model"]
+    assert len(model["series"]) == 2
+    for s in model["series"]:
+        assert s["region"] == {"shape": "polygon"}
+        heights = model["dataset"]["columns"][s["y"]]
+        assert (
+            len(heights) >= 1024
+            and heights[: len(heights) // 2] == heights[len(heights) // 2 :][::-1]
+        )
+
+
+@pytest.mark.parametrize(
+    "layer,code",
+    [
+        ("geom_boxplot(notch=TRUE)", "r_box_notch"),
+        ('geom_violin(quantile.linetype="dashed")', "r_violin_quantiles"),
+    ],
+)
+def test_unknown_distribution_components_leave_no_output(tmp_path, layer, code):
+    folder = tmp_path / "source"
+    folder.mkdir()
+    source = _plot(folder, _ROWS + layer)
+    before = source.read_bytes()
+    result = chartdoc.open_source(source, folder / "document.json")
+    assert not result["ok"] and result["code"] == code
+    assert list(folder.iterdir()) == [source] and source.read_bytes() == before
+
+
+def _again(folder):
+    actual = _run_copy(folder, folder / "copy.R")
+    assert not chartdoc_r.picture_differs(actual, (folder / "b.svg").read_bytes())
+    opened = json.loads((folder / "a.json").read_bytes())["chart"]["model"]
+    copy = json.loads((folder / "c.json").read_bytes())["chart"]["model"]
+    assert opened["dataset"] == copy["dataset"]
+    for before, after in zip(opened["series"], copy["series"], strict=True):
+        if "point_offsets" in before:
+            for a, b in zip(before["point_offsets"], after["point_offsets"], strict=True):
+                assert a == pytest.approx(b, abs=1e-12)
+
+
+def test_unseeded_jitter_is_fixed_even_when_the_copy_runs_twice(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:4, y=c(1,5,-2,7), g=c("A","B","B","A"), ink=rep(c("red","blue"),2))
+p <- ggplot(d,aes(x,y)) + geom_point(position="jitter")
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_edit(0, "color", "#53834C")],
+        """d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(nrow(d)==4L,all(d$colour=="#53834C"))""",
+    )
+    _again(tmp_path)
+    model = opened["chart"]["model"]
+    (series,) = model["series"]
+    assert model["dataset"]["columns"][series["x"]] == [1, 2, 3, 4]
+    assert model["dataset"]["columns"][series["y"]] == [1, 5, -2, 7]
+    assert len(series["point_offsets"]) == 4 and any(dx for dx, _ in series["point_offsets"])
+
+
+def test_two_jitter_layers_draw_once_in_the_original_rng_stream(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+set.seed(123)
+d <- data.frame(x=1:6,y=c(-1,2,1,NA,2,1))
+p <- ggplot(d,aes(x,y)) + geom_jitter(width=.35,height=.15,colour="tan",na.rm=TRUE) +
+    geom_point(position=position_jitter(width=.2,height=.3,seed=NULL),colour="blue",na.rm=TRUE)
+""",
+    )
+    before = tmp_path / "direct.svg"
+    subprocess.run(
+        [
+            rlocate.find_rscript(),
+            "--vanilla",
+            "-e",
+            """library(ggplot2); a <- commandArgs(TRUE); svglite::svglite(a[2],width=5,height=4)
+source(a[1],encoding="UTF-8"); invisible(dev.off())""",
+            str(source),
+            str(before),
+        ],
+        cwd=tmp_path,
+        timeout=120,
+        check=True,
+        capture_output=True,
+    )
+    opened, _ = _round_trip(source, [_edit(1, "color", "#3485A3")])
+    assert not chartdoc_r.picture_differs(
+        chartdoc_r.display(before.read_text()), (tmp_path / "a.svg").read_bytes()
+    )
+    first, second = opened["chart"]["model"]["series"]
+    assert first["point_offsets"] != second["point_offsets"]
+    assert first["point_offsets"][3][1] == second["point_offsets"][3][1] == 0
+    _again(tmp_path)
+
+
+def test_box_and_jitter_can_each_be_repainted(tmp_path):
+    source = _plot(
+        tmp_path,
+        _ROWS + 'geom_boxplot(outlier.shape=NA)+geom_jitter(width=.18,height=0,colour="tan")',
+    )
+    opened, records = _round_trip(
+        source,
+        [_brush(0, "facecolor", "#583132"), _edit(0, "color", "#149599")],
+        """d <- ggplot_build(printed[[1]])$data
+stopifnot(d[[1]]$fill[1]=="#583132",all(d[[2]]$colour=="#149599"))""",
+    )
+    assert [e["layer"] for e in records] == [1, 2]
+    point = opened["chart"]["model"]["series"][-1]
+    assert all(dy == 0 and abs(dx) <= 0.18 for dx, dy in point["point_offsets"])
+    _again(tmp_path)

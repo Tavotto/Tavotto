@@ -1,5 +1,5 @@
 # 按继承关系先登记具体类，后登记一般类（GeomStep 在 GeomPath 前，GeomBar 在 GeomRect 前）。
-geometries <- list(bar_reader)
+geometries <- list(bar_reader, distribution_reader)
 
 # 图层与 ggplot_build() 的数据按原下标配对。先检查几何与位置，避免在不支持的图上求值。
 layer_reader <- function(layer, unknown = "r_geometry_unrecognised", registry = geometries) {
@@ -56,6 +56,7 @@ read_layers <- function(handlers, built, painted) {
     if (!is.null(reader$guide)) layer <- reader$guide(layer, item, scale, built$plot$guides$params)
     layer$index <- i
     layer$reader <- reader
+    if (!is.null(layer$data$.observed_x)) layer$swapped <- inherits(built$layout$coord, "CoordFlip")
     # 使用 ggplot2 实际合并后的图例。同色不同映射不能合并，同一映射的线、点可以共用键。
     aesthetic <- layer$guide$aesthetic
     guides <- which(vapply(built$plot$guides$params, function(p) aesthetic %in% p$aesthetic, TRUE))
