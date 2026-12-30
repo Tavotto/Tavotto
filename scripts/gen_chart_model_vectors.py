@@ -4460,8 +4460,12 @@ def _legend_cases(good, binding):
     other_axis = copy.deepcopy(bars)
     other_axis["axes"].append(dict(bars["axes"][0], id="ax2", rect=[51.5, 220.1, 297.6, 182.1]))
     other_axis["series"][1]["axes"] = "ax2"
+    ordered = copy.deepcopy(linked)
+    ordered["series"][1]["row_order"] = dict(group="s2", rows=[1, 3, 5])
+    ordered["series"][2]["row_order"] = dict(group="s2", rows=[0, 2, 4])
     for name, model, key, verdict in (
         ("scatter", bars, swatch, "ok"),
+        ("interleaved-points", ordered, ends, "ok"),
         ("no-swatch", bars, overlay, "binding:chart_model_invalid"),
         ("line-source", paired, swatch, "binding:chart_model_invalid"),
         ("error", error, swatch, "binding:chart_model_invalid"),

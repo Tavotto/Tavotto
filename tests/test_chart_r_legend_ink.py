@@ -195,7 +195,7 @@ def test_the_font_notice_checks_the_selected_file_including_italic_and_weight(mo
         ]
 
 
-def test_an_unsupported_guide_combination_has_an_r_refusal():
+def test_an_unsupported_guide_combination_has_an_r_refusal(caplog):
     # The model's validation remains authoritative, including after a geometry
     # has supplied additional samples for an existing key.
     entry = dict(index=0, series="s1", label="group", overlay=["s2"])
@@ -204,6 +204,20 @@ def test_an_unsupported_guide_combination_has_an_r_refusal():
     guides = [legend.Guide(guide, {}, [])]
     assert legend.bindings(guides, dict(id="panel"), dict(series=series)) == [guide]
     series[1]["kind"] = "bar"
-    with pytest.raises(Refusal) as exc:
+    with caplog.at_level("DEBUG", logger=legend.__name__), pytest.raises(Refusal) as exc:
         legend.bindings(guides, dict(id="panel"), dict(series=series))
     assert exc.value.reason_code == "r_legend_unrecognised"
+    assert exc.value.params == {}
+    assert "chart_model_invalid: invalid legend overlay source" in caplog.text
+
+
+def test_a_legend_diagnostic_names_fields_without_copying_unknown_values(caplog):
+    entry = dict(index=0, series="s1", label="Private heading", marker_geometry=[], secret=True)
+    binding = dict(id="main", node="legend", entries=[entry], rect=[0, 0, 30, 20])
+    guides = [legend.Guide(binding, {}, [])]
+    series = [dict(id="s1", axes="panel", kind="line")]
+    with caplog.at_level("DEBUG", logger=legend.__name__), pytest.raises(Refusal) as exc:
+        legend.bindings(guides, dict(id="panel"), dict(series=series))
+    assert exc.value.params == {} and "secret" in exc.value.__cause__.detail
+    assert "unknown keys ['marker_geometry']" in caplog.text
+    assert "secret" not in caplog.text and "Private heading" not in caplog.text
