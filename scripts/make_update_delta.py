@@ -39,6 +39,8 @@ PLATFORMS = ("darwin-aarch64", "darwin-x86_64", "windows-x86_64")
 #: 差异包超过整包的这个比例就不产出
 MAX_RATIO = 0.5
 TOO_BIG = 3
+#: macOS 的公证票据。更新包里的 .app 有，从 DMG 装的没有（票据钉在 DMG 上）：不能指望用户本机有它，一律整份带上
+TICKET = "Contents/CodeResources"
 #: 前端产物的文件名带内容哈希，每版都变：去掉哈希后同名的旧文件拿来做底
 HASHED = re.compile(r"[-.][A-Za-z0-9_-]{8,}(?=\.[a-z0-9]+$)")
 
@@ -125,6 +127,7 @@ def _zstd(work: Path, tag: str, flags: list[str], base: Path | None, src: Path, 
 
 def plan(old: dict[str, dict], new: dict[str, dict]) -> dict[str, dict]:
     """每个新文件从哪来：`copy`（旧树里有同样内容）、`blob` + `base`（对着旧文件的差异）、只有 `blob`（全新）。"""
+    old = {k: e for k, e in old.items() if k != TICKET}
     by_sha = {e["sha256"]: k for k, e in reversed(old.items()) if "sha256" in e}
     stems = collections.defaultdict(list)
     for k, e in old.items():
