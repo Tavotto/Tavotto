@@ -279,6 +279,9 @@ SERIES_KEYS = (
     "quartile_box",
     "sample_means",
     "style",
+    # The reference value or equation replaces fixed endpoints. The columns
+    # store the constant (same column for both axes) or the two coefficients.
+    "reference_line",
 )
 DATASET_KEYS = ("columns", "grids")
 BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
@@ -1044,6 +1047,7 @@ MISSING_ROWS_SERIES_KEYS = (
     "line_join",
     "separate_strokes",
     "y2",
+    "region",
 )
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
 # 色。height_colors：沿高度色带（按最高柱缩放，首色换成系列面色）。
@@ -1461,3 +1465,12 @@ LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
+
+REFERENCE_LINE_KEYS = ("x", "y", "slope", "intercept")
+REFERENCE_LINE_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "reference_line",
+    "dash_stroke",
+    "line_cap",
+    "line_join",
+)

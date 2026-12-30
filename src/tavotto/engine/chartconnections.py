@@ -4,6 +4,8 @@ import numpy as np
 from matplotlib.path import Path
 from matplotlib.transforms import IdentityTransform, Transform
 
+from .chartpathclip import dash_entry
+
 
 class _StrokeTransform(Transform):
     """Change the stroke while markers, picking and dragging keep the data coordinates."""
@@ -542,12 +544,17 @@ def _page_dashes(pattern, cells, *, drawing):
     return lengths
 
 
-def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False):
+def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False, reference=False):
     """Keep named, editable linestyles while drawing their supplied pen-relative dash lengths."""
     from itertools import accumulate, pairwise
     from math import floor
 
     from matplotlib.patheffects import Normal
+
+    def paint(renderer, gc, path, transform, face):
+        if reference:
+            return _reference_path(renderer, gc, path, transform)
+        return renderer.draw_path(gc, path, transform, face)
 
     class DashStroke(Normal):
         def draw_path(self, renderer, gc, tpath, affine, rgbFace=None):
@@ -555,7 +562,7 @@ def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False):
                 return
             pattern = stroke["patterns"].get(artist.get_linestyle())
             if not pattern or not gc.get_dashes()[1]:
-                return renderer.draw_path(gc, tpath, affine, rgbFace)
+                return paint(renderer, gc, tpath, affine, rgbFace)
             pen = renderer.new_gc()
             try:
                 pen.copy_properties(gc)
@@ -582,11 +589,58 @@ def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False):
                     lengths = [v * width for v in pattern]
                 pen.set_dashes(0, lengths)
                 pen.set_capstyle(stroke["capstyle"])
-                renderer.draw_path(pen, tpath, affine, rgbFace)
+                paint(renderer, pen, tpath, affine, rgbFace)
             finally:
                 pen.restore()
 
     artist.set_path_effects([DashStroke()])
+
+
+def reference_segment(rule, xlim, ylim):
+    """Resolve a reference at draw time, including the lead-in for dashed oblique lines."""
+    if "x" in rule:
+        return (rule["x"],) * 2, ylim
+    if "y" in rule:
+        return xlim, (rule["y"],) * 2
+
+    def extended(limits):
+        low, high = sorted(limits)
+        span = high - low
+        return low - span, high + span
+
+    left, right = extended(xlim)
+    slope, intercept = rule["slope"], rule["intercept"]
+    if slope:
+        a, b = sorted((y - intercept) / slope for y in extended(ylim))
+        left, right = max(left, a), min(right, b)
+    if xlim[0] > xlim[1]:
+        left, right = right, left
+    return (left, right), (slope * left + intercept, slope * right + intercept)
+
+
+def _reference_path(renderer, gc, path, transform):
+    """Keep the lead-in of off-page dashes through both vector and raster exports."""
+    from matplotlib.backends.backend_agg import RendererAgg
+
+    if not isinstance(renderer, RendererAgg):
+        # Vector backends truncate unfilled paths before stroking. A
+        # transparent brush preserves the full path and its original clip.
+        return renderer.draw_path(gc, path, transform, (0, 0, 0, 0))
+    offset, dashes = gc.get_dashes()
+    if dashes and len(path.vertices) == 2:
+        # Agg clips even a filled path to the canvas before applying dashes.
+        # Start at the page edge and carry forward the omitted dash phase.
+        first, last = transform.transform(path.vertices)
+        if entry := dash_entry(renderer, first, last, offset):
+            start, phase = entry
+            pen = renderer.new_gc()
+            try:
+                pen.copy_properties(gc)
+                pen.set_dashes(phase, dashes)
+                return renderer.draw_path(pen, Path([start, last]), IdentityTransform())
+            finally:
+                pen.restore()
+    return renderer.draw_path(gc, path, transform)
 
 
 def separate_strokes(artist):

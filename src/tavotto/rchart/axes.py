@@ -114,6 +114,10 @@ def build(facts: dict, put) -> dict:
             and min(steps) > 0
             and max(steps) - min(steps) < 1e-9 * max(steps)
             and math.isclose(minor[0] / steps[0], round(minor[0] / steps[0]), abs_tol=1e-9)
+            # A step locator would also draw the next multiple on either
+            # boundary. R may have stopped one tick short, even on a uniform grid.
+            and minor[0] - steps[0] < scale["limits"][0] - 1e-9 * steps[0]
+            and minor[-1] + steps[0] > scale["limits"][1] + 1e-9 * steps[0]
         )
         if scale["kind"] in ("date", "log") or not uniform:
             axes.setdefault("fixed_ticks", {})[dim] = dict(
