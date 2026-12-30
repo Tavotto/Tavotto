@@ -351,3 +351,25 @@ describe('共享坐标轴：任何一格都看得到「已修改」', () => {
     expect([at('axes_0'), at('axes_1'), at('axes_2')]).toEqual([true, true, false])
   })
 })
+
+describe('联动轴（引擎下发单向的 alias_covers）', () => {
+  // 父轴与直链子轴互相让位；带偏移的子轴不在清理方。
+  const LINKED = {
+    elements: [
+      el('axes_0', { role: 'axes', alias_covers: { ylim: { ylim: ['axes_1'] } } }),
+      el('axes_1', { role: 'axes', alias_covers: { ylim: { ylim: ['axes_0'] } } }),
+    ],
+  } as unknown as Manifest
+
+  it('父 → 子 → 父：旧的子层值让位，撤销一步还原', async () => {
+    await seed([], LINKED)
+    setOverride('p1', 'axes_0', 'ylim', [20, 100], true)
+    setOverride('p1', 'axes_1', 'ylim', [30, 110], true)
+    expect(ov()).toEqual([{ gid: 'axes_1', prop: 'ylim', value: [30, 110] }])
+    setOverride('p1', 'axes_0', 'ylim', [40, 120], true)
+    expect(ov()).toEqual([{ gid: 'axes_0', prop: 'ylim', value: [40, 120] }])
+    expect(past()).toBe(3)
+    useDocumentStore.getState().undo()
+    expect(ov()).toEqual([{ gid: 'axes_1', prop: 'ylim', value: [30, 110] }])
+  })
+})

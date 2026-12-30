@@ -719,8 +719,8 @@ def read_page(
         translated = _translated_range(formulas, axes, series)
         shared_x = _stored_x_link(raw, layers, endpoints, axes, series, records)
         # The child column-top layer has its own worksheet and native X scale.
-        # In this group, the two wildcard endpoint objects are dormant. Editing
-        # either stored X limit in Viewer moves only that layer's marks.
+        # Viewer draws each layer from its stored limits; Origin 2027 still
+        # links X both ways when one is edited (checked by script).
         parent_bars = [s for s in series if s["axes"] == axes[0]["id"]]
         child_series = [s for s in series if s["axes"] == axes[-1]["id"]]
         child_bars = {s["id"] for s in child_series if "indexed_stack" in s}
