@@ -27,6 +27,7 @@ from tavotto.rchart import (
     Refusal,
     _need,
     axes,
+    bars,
     drawing,
     labels,
     layers,
@@ -108,7 +109,8 @@ def build(facts: dict, source: str) -> dict:
     panel = facts["cells"]["panel"]
     indexed = layers.read(facts)
     entries = [layer for layer in indexed if layer.kind != "labels"]
-    if found := _unread(source, **layers.features(entries)):
+    spans = [guide["span"] for guide in facts["guides"]]
+    if found := _unread(source, legend_spans=spans, **layers.features(entries)):
         raise Refusal(found[0], what=found[1])
     panel_svg, pieces = legend.split(source, facts["guides"], source=True)
     marks = landmarks(panel_svg, float("inf"), set())
@@ -150,7 +152,7 @@ def build(facts: dict, source: str) -> dict:
         default_fontfamily=family,
         axes=[axis],
         **sections,
-        legends=[g.binding for g in guides],
+        legends=legend.bindings(guides, axis, sections),
         texts=texts,
         overrides=overrides,
         targets=targets,
@@ -361,6 +363,11 @@ def plan(document: dict, view: dict) -> list[dict]:
     entries = layers.read(facts)
     records = layers.data_records(entries, document)
     given = {(edit["gid"], edit["prop"]) for edit in document["overrides"]}
+    scoped = (
+        len(entries) > 1
+        or entries[0].kind != "bars"
+        or bars.needs_layer_edits(entries[0], document["overrides"])
+    )
     for edit in document["overrides"]:
         record = dict(
             source={"path": source["path"], "sha256": source["sha256"]},
@@ -374,7 +381,7 @@ def plan(document: dict, view: dict) -> list[dict]:
             reason="",
         )
         records.append(record)
-        if len(entries) > 1 or entries[0].kind != "bars":
+        if scoped:
             record["scoped"] = True
         if at := text.TITLE.fullmatch(edit["gid"]):
             key = document["chart"]["model"]["texts"][int(at[1])]["id"]

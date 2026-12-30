@@ -24,6 +24,7 @@ def _label(box, spec, renderer):
     box.set_multilinebaseline(False)
     width = box.get_bbox(renderer).width
     _, lines, _ = text._get_layout(renderer)
+
     # 3.10 reports x and y separately. 3.11 returns them as a pair.
     def baseline(line):
         return line[3] if _flat_lines() else line[2][1]
@@ -76,11 +77,16 @@ class GridLegend(PackerBase):
         self.leg = leg
         self.rows = rows
         self.heading = leg._legend_title_box
-        children = [self.heading, *(key for key, _ in rows), *(area for _, area in rows)]
+        children = [
+            self.heading,
+            *(key for key, _ in rows),
+            *(area for _, area in rows),
+        ]
         super().__init__(children=children)
         self.set_figure(leg.figure)
         leg.get_frame().set_clip_box(leg.figure.bbox)
         leg.get_frame().set_clip_on(True)
+        leg.get_frame().set_joinstyle("round")
         self.set_offset(leg._findoffset)
 
     def _get_bbox_and_child_offsets(self, renderer):
@@ -90,7 +96,9 @@ class GridLegend(PackerBase):
         em = unit * leg._fontsize
         widths, heights = grid["widths"], grid["heights"]
         n = len(self.rows)
-        cols = max(leg._ncols, 1)
+        # Keep the saved grid's empty columns. A partial set of keys can
+        # leave a trailing track in an explicitly sized legend.
+        cols = min(max(leg._ncols, 1), max(n, len(widths)))
         rows = max(1, (n + cols - 1) // cols)
         if cols == len(widths) and n == len(leg._tavotto_grid_entries):
             rows = len(heights)
@@ -133,9 +141,12 @@ class GridLegend(PackerBase):
             width, height = tw + w, max(h, th)
             anchor = heading(left + (w if at == "right" else 0), bottom, tw, height)
         offsets = {self.heading: anchor}
-        for r, c, key, box, offset in cells:
+        for index, (r, c, key, box, offset) in enumerate(cells):
             x0, y1 = x + xs[c], y + h - ys[r]
             _key(key, kw[c] / unit, kh[r] / unit, grid.get("sample_fraction", 0.8))
+            for sample in key.get_children():
+                if getattr(sample, "_tavotto_swatch", False):
+                    sample.set_gid(f"{leg._tavotto_grid_id}.sample_{index}")
             offsets[key] = (
                 x0 + (lw[c] + pad if side == "left" else 0),
                 y1 - kh[r] - (lh[r] + pad if side == "top" else 0),

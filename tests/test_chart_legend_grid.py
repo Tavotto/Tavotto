@@ -46,7 +46,8 @@ def _key(model, legend, *patches):
     return svg.find(".//*[@id='axes_0.legend']")
 
 
-def test_band_and_line_share_the_cell_and_follow_their_own_styles():
+@pytest.mark.parametrize("inset", [0, 0.1])
+def test_band_and_line_share_the_cell_and_follow_their_own_styles(inset):
     model = minimal_model()
     (line,) = model["series"]
     model["dataset"]["columns"]["upper"] = [1, 3, 4.5]
@@ -56,11 +57,15 @@ def test_band_and_line_share_the_cell_and_follow_their_own_styles():
         0, dict(line, kind="band", id="band", node="band", y2="upper", style=fill)
     )
     legend = _legend([dict(index=0, series="band", label="interval", overlay=["s1"])])
+    legend["key_background"]["inset"] = inset
     patch = dict(gid="axes_0.lines_0", prop="color", value="#346293")
     for args, colour in [((), "#1f77b4"), ((patch,), "#346293")]:
         group = _key(model, legend, *args)
         paths = group.findall(".//{*}path")
         assert "#807744" in paths[-2].get("style") and "0.35" in paths[-2].get("style")
+        left = float(paths[-2].get("d").split()[1])
+        cell = float(paths[-3].get("d").split()[1])
+        assert (left > cell) if inset else left == cell
         assert colour in paths[-1].get("style")
         x0, y0, x1, y1 = map(float, re.findall(r"-?\d+(?:\.\d+)?", paths[-1].get("d")))
         assert x1 - x0 == pytest.approx(16)
@@ -83,3 +88,20 @@ def test_a_text_edit_only_moves_keys_after_its_column():
     x1, x2 = positions()
     a, b = positions(dict(gid="axes_0.legend.texts_0", prop="text", value="a much longer name"))
     assert a == x1 and b > x2 + 30
+
+
+def test_explicit_key_paint_wins_over_source_colour_and_can_be_undone():
+    model = minimal_model()
+    entry = dict(index=0, series="s1", label="sample", sample_style={"color": "#885533"})
+    legend = _legend([entry])
+    patch = dict(gid="axes_0.lines_0", prop="color", value="#204D9A")
+
+    def stroke(*edits):
+        key = _key(model, legend, *edits)
+        return key.findall(".//{*}path")[-1].get("style")
+
+    assert "#885533" in stroke()
+    assert stroke(patch) == stroke()
+    del entry["sample_style"]
+    assert "#204d9a" in stroke(patch)
+    assert "#1f77b4" in stroke()

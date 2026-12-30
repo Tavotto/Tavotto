@@ -5,7 +5,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
-from . import TOLERANCE_PT, _diff, _need
+from tavotto.engine import chartmodel
+
+from . import TOLERANCE_PT, Refusal, _diff, _need
 from .svg import (
     _SVG,
     _box,
@@ -69,10 +71,16 @@ def split(svg: str, guides: list, *, source=False):
     return ET.tostring(root, "unicode"), pieces
 
 
+def _defaults(root):
+    if root.get("class") == "svglite":
+        return "#000000", "NONE"
+    return _default_stroke(root), _default_fill(root)
+
+
 def paint(svg: str, shared=None) -> list:
     """Visible rectangles, including overlaid swatches and their outlines."""
     root = ET.fromstring(svg.encode())
-    default, unsaid = _default_stroke(root), _default_fill(root)
+    default, unsaid = _defaults(root)
     shared = shared or {}
     found, seen = [], {}
     for _, node in _items(root):
@@ -115,6 +123,41 @@ class Guide:
     paint: list
 
 
+def _swatches(svg, names, index, positions=None):
+    """The R drawing stream and the native key artists identify swatches by slot.
+
+    A group can be painted the same colour as its neighbour, its background,
+    or both. Check the expected colour only after resolving the identity.
+    """
+    root = ET.fromstring(svg.encode())
+    default, unsaid = _defaults(root)
+    keys, edges = {}, {}
+    for i, (sid, color) in enumerate(names):
+        if positions is None:
+            node = root.find(f".//*[@id='grid_legend_{index}.sample_{i}']//{_SVG}path")
+        else:
+            at = positions[i]
+            node = root[at] if at is not None and 0 <= at < len(root) else None
+        if node is None or _fill(node, unsaid) != color.upper() or not (box := _box(node)):
+            continue
+        keys[sid, color] = box
+        stroke = _edge(node, default)
+        width = float(_style(node, "stroke-width") or 0.75)
+        edges[sid] = (stroke, width) if stroke not in (None, "NONE") else None
+    return dict(keys=keys, key_edges=edges)
+
+
+def _ink(style):
+    paint = {}
+    if style["color"] != "#000000":
+        paint["color"] = style["color"]
+    if style.get("face") in (2, 4):
+        paint["weight"] = "bold"
+    if style.get("face") in (3, 4):
+        paint["style"] = "italic"
+    return paint
+
+
 def read(facts, layers, pieces, marks, put, steps):
     groups, names, guides = _groups(layers), {}, []
     bars = {s.id for layer in layers if layer.kind == "bars" for s in layer.series}
@@ -131,28 +174,33 @@ def read(facts, layers, pieces, marks, put, steps):
         _need(rows and all(rows), "r_legend_subset")
         _need(len(info["labels"]) in (0, len(rows)), "r_legend_unrecognised")
         width, height = max(grid["widths"]), max(grid["heights"])
-        colors = [
-            s[0][1] if isinstance(s[0][1], str) else (i, width, height) for i, s in enumerate(rows)
-        ]
-        _need(len(set(colors)) == len(colors), "r_legend_colours_repeated")
-        keys = landmarks(svg, -float("inf"), set(colors))
+        rectangles = isinstance(rows[0][0][1], str)
+        if rectangles:
+            slots = [s[0] for s in rows]
+            keys = _swatches(svg, slots, index, info["swatches"])
+        else:
+            slots = [(i, width, height) for i in range(len(rows))]
+            keys = landmarks(svg, -float("inf"), set(slots))
         _need(len(keys["keys"]) == len(rows), "r_legend_unrecognised")
         marks["key_edges"].update(keys["key_edges"])
         entries, shared = [], {}
         labels = info["labels"] or [""] * len(rows)
-        for i, (samples, text, color) in enumerate(zip(rows, labels, colors, strict=True)):
+        for i, (samples, text, slot) in enumerate(zip(rows, labels, slots, strict=True)):
             label = _plain(text)
             for sid, _ in samples:
                 names.setdefault(sid, label)
             entry = dict(index=i, series=samples[0][0], label=label)
             if style := samples_by_guide.get((entry["series"], info["mapping"])):
                 entry["sample_style"] = style
-            if isinstance(color, str):
+            if rectangles:
                 if entry["series"] in bars:
                     entry["sample"] = "series_style"
                 swatches = [c for _, c in samples if isinstance(c, str)]
                 if len(swatches) > 1:
-                    shared[color, keys["keys"][color]] = swatches
+                    shared[slot[1], keys["keys"][slot]] = swatches
+                    for sid, color in samples[1:]:
+                        if isinstance(color, str):
+                            marks["key_edges"][sid] = keys["key_edges"][slot[0]]
             overlay = [sid for sid, key in samples[1:] if isinstance(key, int)]
             if overlay:
                 entry["overlay"] = overlay
@@ -163,15 +211,17 @@ def read(facts, layers, pieces, marks, put, steps):
         if any("\n" in name for name in labels):
             steps.append(style.get("step", 1.08))
         _need(
-            all(0 <= v <= 1 for v in grid.get("title", {}).get("align", ())), "r_legend_title_align"
+            all(0 <= v <= 1 for v in grid.get("title", {}).get("align", ())),
+            "r_legend_title_align",
         )
         _need(
-            all(0 <= v <= 1 for k in ("align", "position", "justify") for v in grid[k]),
+            all(0 <= v <= 1 for k in ("align", "position", "justify") for v in grid[k])
+            and all(0 <= v <= 1 for v in grid.get("label", {}).get("align", ())),
             "r_legend_position",
         )
         inset = 0
-        if isinstance(colors[0], str):
-            x0, _, x1, _ = keys["keys"][colors[0]]
+        if rectangles:
+            x0, _, x1, _ = keys["keys"][slots[0]]
             inset = max(0, (info.get("key_width", grid["widths"][0]) - x1 + x0) / 2 / size)
         _need(inset <= 1, "r_legend_key_size")
         _need(min(*grid["gap"], grid["spacing"]) >= 0, "r_legend_spacing")
@@ -187,13 +237,13 @@ def read(facts, layers, pieces, marks, put, steps):
             key_background=dict(color=info["backing"], inset=inset, rise=0),
         )
         changes = dict(frameon=False, fontsize=size)
-        if info["frame"] == "#FFFFFF":
+        if info["frame"] != "none" or info["edge"] != "none":
             changes.update(
                 frameon=True,
                 framealpha=1.0,
-                facecolor="#FFFFFF",
-                edgecolor="none",
-                frame_linewidth=0.0,
+                facecolor=info["frame"],
+                edgecolor=info["edge"],
+                frame_linewidth=info["width"] or 0.0,
                 frame_rounded=False,
             )
         if title:
@@ -202,23 +252,42 @@ def read(facts, layers, pieces, marks, put, steps):
             if "\n" in title:
                 steps.append(heading.get("step", 1.08))
         put(_gid(index), **changes)
-        if style and style["color"] != "#000000":
+        if title:
+            put(f"{_gid(index)}.title", **_ink(heading))
+        if style and (properties := _ink(style)):
             for i in range(len(labels)):
-                put(f"{_gid(index)}.texts_{i}", color=style["color"])
+                put(f"{_gid(index)}.texts_{i}", **properties)
         guides.append(Guide(binding, keys, paint(svg, shared)))
     return guides, names
 
 
+def bindings(guides, axis, sections):
+    """Report unsupported key combinations at import, before rendering a draft."""
+    if not guides:
+        return []
+    try:
+        return chartmodel.validate_legend_spec(
+            [g.binding for g in guides], dict(axes=[axis], **sections)
+        )
+    except chartmodel.ChartModelError:
+        raise Refusal("r_legend_unrecognised") from None
+
+
 def verify(found, pieces):
     wrong = []
-    for keys, theirs, svg in zip(found["source_keys"], found["source_paint"], pieces, strict=True):
+    for index, (keys, theirs, svg) in enumerate(
+        zip(found["source_keys"], found["source_paint"], pieces, strict=True)
+    ):
         mine = paint(svg)
         if len(theirs) != len(mine) or any(
             a[:2] != b[:2] or max(abs(x - y) for x, y in zip(a[2:], b[2:])) > TOLERANCE_PT
             for a, b in zip(theirs, mine)
         ):
             wrong.append(_diff("legend_paint"))
-        marks = landmarks(svg, -float("inf"), set(keys))
+        if keys and isinstance(next(iter(keys))[0], str):
+            marks = _swatches(svg, keys, index)
+        else:
+            marks = landmarks(svg, -float("inf"), set(keys))
         for color, box in keys.items():
             got = marks["keys"].get(color)
             if not got or max(abs(a - b) for a, b in zip(got, box)) > TOLERANCE_PT:

@@ -102,19 +102,26 @@ trace_guide <- function(layer, item, scale, guides, reserve) {
     }, 0L)
     independent <- length(visible) > 1L || anyDuplicated(na.omit(keys)) > 0L ||
       length(setdiff(discrete, paints)) > 0L
-    if (independent) {
+    fixed <- intersect(names(spec$override.aes), c(names(fields), "stroke"))
+    if (length(fixed) || independent) {
       need(length(spec$decor) == 1L, "r_legend_unrecognised")
       d <- spec$decor[[1L]]$data
       d$x <- d$y <- 0
       d$.level <- d$.id
       if (layer$point) d$shape <- point_shapes(d$shape)
       glyphs <- trace_marks(list(data = d, point = layer$point))
+      # An explicit override only detaches that channel. A point's shape
+      # also controls whether the pen and face are drawn.
+      if ("shape" %in% fixed) fixed <- c(fixed, "linewidth", "fill")
+      if ("stroke" %in% fixed) fixed <- c(fixed, "linewidth", "size")
+      follow <- if (independent) paints else names(fields)
+      follow <- setdiff(follow, fixed)
     }
     for (j in which(!is.na(keys))) {
       i <- keys[j]
       if (index == visible[1L]) guide$groups[[j]]$key <- i
-      if (!independent) next
-      entry <- list(mapping = index, level = levels[i], key = i, fields = as.list(unname(fields[paints])),
+      if (!length(fixed) && !independent) next
+      entry <- list(mapping = index, level = levels[i], key = i, fields = as.list(unname(fields[follow])),
                     glyph = if (j == match(i, keys)) glyphs[[i]])
       guide$groups[[j]]$samples <- c(guide$groups[[j]]$samples, list(entry))
     }

@@ -249,15 +249,6 @@ def test_refuses_what_it_cannot_express(tmp_path, extra, reason):
     assert not (tmp_path / "d.json").exists()
 
 
-def test_refuses_to_give_two_groups_the_same_colour(tmp_path):
-    source, document = _script(tmp_path), tmp_path / "d.json"
-    _ok(chartdoc.open_source(source, document))
-    change = dict(object=_SERIES, prop="facecolor", value="#00BFC4")
-    _ok(chartdoc.edit(document, [change], document))
-    assert not chartdoc.write_copy(document, tmp_path / "copy.R")["ok"]
-    assert not (tmp_path / "copy.R").exists()
-
-
 def _drop_minor_step(found):
     for edit in found["overrides"]:
         if edit["prop"] == "minor_step":
@@ -272,6 +263,12 @@ def _extra_frame(found):
     found["overrides"].append(dict(gid="axes_0", prop="spine_top", value=True))
 
 
+def _wrong_legend_paper(found):
+    for edit in found["overrides"]:
+        if edit["gid"] == "axes_0.legend" and edit["prop"] == "facecolor":
+            edit["value"] = "#FFEEAA"
+
+
 def _wrong_paper(found):
     found["axes"][0]["background"] = {"color": "#FFEEEE", "alpha": 1}
 
@@ -282,6 +279,7 @@ def _wrong_paper(found):
         (_drop_minor_step, "strokes_"),
         (_taller_bar, '"bars"'),
         (_extra_frame, "strokes_extra"),
+        (_wrong_legend_paper, "legend_paint"),
         (_wrong_paper, '"background"'),
     ],
 )
@@ -351,12 +349,12 @@ def test_legend_is_drawn_where_r_draws_it(tmp_path, extra, labels, title):
     [
         (" + scale_fill_discrete(labels = expression(alpha, beta))", "r_legend_formula_text"),
         (" + theme(legend.title = element_text(hjust = 1.5))", "r_legend_title_align"),
+        (" + theme(legend.text = element_text(hjust = 1.4))", "r_legend_position"),
         (' + theme(legend.key.spacing.y = unit(-1, "pt"))', "r_legend_spacing"),
         (
             ' + theme(legend.position = "inside", legend.position.inside = c(1.4,.5))',
             "r_legend_position",
         ),
-        (' + theme(legend.background = element_rect(fill = "#FFEEAA"))', "legend_paint"),
     ],
 )
 def test_names_the_legend_feature_it_does_not_support(tmp_path, extra, reason):
@@ -611,8 +609,6 @@ _DROPPED = [
     ),
     ("r_styled_text", 'axis.title = element_text(face = "bold")'),
     ("r_styled_text", 'axis.title.x = element_text(face = "italic")'),
-    ("r_styled_text", 'legend.text = element_text(face = "italic")'),
-    ("r_styled_text", 'legend.title = element_text(face = "bold.italic")'),
 ]
 
 
@@ -653,7 +649,7 @@ def test_a_bold_text_that_is_not_drawn_does_not_stop_opening(tmp_path):
 )
 def test_the_picture_check_alone_sees_broken_lines_and_opacity(tmp_path, monkeypatch, theme):
     # The list of what may stand in the drawing is switched off: the comparison must still refuse.
-    monkeypatch.setattr(chartdoc_r, "_unread", lambda svg: None)
+    monkeypatch.setattr(chartdoc_r, "_unread", lambda svg, **features: None)
     got = chartdoc.open_source(_script(tmp_path, f" + theme({theme})"), tmp_path / "d.json")
     assert (got["ok"], got["code"]) == (False, "r_picture_mismatch"), _said(got)
 

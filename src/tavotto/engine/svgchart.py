@@ -2497,6 +2497,8 @@ def _scaffold_fragment(
                 chartconnections.separate_strokes(artists[0])
             if "interval" in sr and "cap" not in sr["interval"]:
                 artists[0]._tavotto_vertical_sample = True
+            if "marker_geometry" in sr:
+                artists[0]._tavotto_sample_profiles = sr["marker_geometry"]
             data_transform = ax.transData
             if offset := displacements[sr["id"]]:
                 from matplotlib.transforms import Affine2D
@@ -4025,6 +4027,7 @@ def _keyed_legend(background: str, inset: float, rise: float):
     class KeyPatch(Rectangle):
         # Both in the key box's own unit, points.
         rise_pt = inset_pt = shrink_pt = 0.0
+        _tavotto_swatch = True
 
         def get_patch_transform(self):
             box = Bbox.from_bounds(
@@ -4083,9 +4086,14 @@ def _line_key(backing, overlay, source_visible, sample_style=None):
                 )
             samples = []
             if isinstance(orig_handle, PolyCollection):
-                patch = HandlerPolyCollection().legend_artist(
-                    legend, orig_handle, fontsize, handlebox
-                )
+                # A band uses the same inset as a bar, but the collection's
+                # separate face and edge alphas must survive the transfer.
+                _, key = _keyed_legend("none", backing["inset"], 0)
+                patch = key((left, bottom), width, height)
+                patch.inset_pt = inset
+                HandlerPolyCollection().update_prop(patch, orig_handle, legend)
+                patch.set_transform(handlebox.get_transform())
+                handlebox.add_artist(patch)
                 patch.set_visible(source_visible(orig_handle))
                 samples.append(patch)
                 sources = overlay
@@ -4117,6 +4125,12 @@ def _line_key(backing, overlay, source_visible, sample_style=None):
                     if line.get_linestyle().lower() == "none" and "linewidth" in style:
                         style["markeredgewidth"] = style.pop("linewidth")
                     line.set(**style)
+                    if "marker" in style and (
+                        profiles := getattr(source, "_tavotto_sample_profiles", None)
+                    ):
+                        from . import chartconnections
+
+                        chartconnections.apply_marker_geometry(line, profiles)
                 points = [left + inset, left + width - inset]
                 if line.get_marker() not in (None, "", "None", "none", " "):
                     points.insert(1, left + width / 2)
@@ -4413,7 +4427,11 @@ def _scaffold_legends(
             group = tuple(item["rect"]), tuple(grid["position"]), tuple(grid["justify"])
             peers = groups.setdefault(group, [])
             peers.append(leg)
+            # Matplotlib collapses a single handle to one column, even when
+            # the declared grid still reserves more space.
+            leg._ncols = len(grid["widths"])
             leg._tavotto_grid = grid, (x2 - x_pt, y2 - y_pt), peers
+            leg._tavotto_grid_id = f"grid_legend_{len(legend_follow)}"
             leg._tavotto_grid_box = GridLegend
             leg._tavotto_grid_entries = entries
             leg._tavotto_grid_anchor = leg._bbox_to_anchor

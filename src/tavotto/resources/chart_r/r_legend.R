@@ -38,7 +38,7 @@ legend_text <- function(g, side) {
 
 # Read the grid from the final gtable. In particular the label, not the key,
 # may be the tallest object in a row. Do not bake its size into the minimum.
-legend_grid <- function(g) {
+legend_grid <- function(g, params) {
   m <- g$layout
   key <- which(grepl("^key-", m$name))
   label <- which(grepl("^label-", m$name))
@@ -58,19 +58,27 @@ legend_grid <- function(g) {
     refuse("r_legend_unrecognised")
   }
   k <- g$grobs[key]
-  extent <- function(index, values, dim) {
-    by_key <- vapply(k, function(x) attr(x, dim) %||% 0, 0)
-    as.list(vapply(values, function(v) max(by_key[index == v]), 0) * 72 / 2.54)
-  }
-  widths <- extent(m$l[key], cols, "width")
-  heights <- extent(m$t[key], rows, "height")
-  need(all(unlist(c(widths, heights)) > 0), "r_legend_key_size")
-  need(!any(vapply(k, function(grob) !is.null(grob$vp), TRUE)), "r_legend_position")
   labels <- if (length(label)) g$grobs[label]
   horizontal <- if (length(label)) sign(m$l[label[1]] - cols[1]) else 0
   vertical <- if (length(label)) sign(m$t[label[1]] - rows[1]) else 0
-  dx <- if (length(cols) > 1L) bp(g$widths[cols[1] + 1L + max(horizontal, 0)]) else 0
-  dy <- if (length(rows) > 1L) bp(g$heights[rows[1] + 1L + max(vertical, 0)]) else 0
+  extent <- function(index, values, dim, tracks, step, count) {
+    by_key <- vapply(k, function(x) attr(x, dim) %||% 0, 0)
+    size <- vapply(values, function(v) max(by_key[index == v]), 0) * 72 / 2.54
+    # Explicit ncol/nrow can reserve empty tracks even when breaks omits keys.
+    # These have no glyph or label. Only the cell minimum and gap remain.
+    if (!is.null(count) && count > length(values)) {
+      blank <- max(values) + (2L + abs(step)) * seq_len(count - length(values))
+      need(max(blank) < length(tracks), "r_legend_unrecognised")
+      size <- c(size, vapply(blank, function(v) bp(tracks[v]), 0))
+    }
+    as.list(size)
+  }
+  widths <- extent(m$l[key], cols, "width", g$widths, horizontal, params$ncol)
+  heights <- extent(m$t[key], rows, "height", g$heights, vertical, params$nrow)
+  need(all(unlist(c(widths, heights)) > 0), "r_legend_key_size")
+  need(!any(vapply(k, function(grob) !is.null(grob$vp), TRUE)), "r_legend_position")
+  dx <- if (length(widths) > 1L) bp(g$widths[cols[1] + 1L + max(horizontal, 0)]) else 0
+  dy <- if (length(heights) > 1L) bp(g$heights[rows[1] + 1L + max(vertical, 0)]) else 0
   text_side <- if (horizontal) (if (horizontal > 0) "right" else "left") else
     if (vertical < 0) "top" else "bottom"
   title_grob <- if (length(title)) g$grobs[[title]]
@@ -89,13 +97,23 @@ legend_grid <- function(g) {
   font <- function(g) {
     if (is.null(g) || inherits(g, "zeroGrob")) return(NULL)
     gp <- g$children[[1L]]$gp
-    list(size = gp$fontsize, step = gp$lineheight * 1.2, color = hex(gp$col))
+    list(size = gp$fontsize, step = gp$lineheight * 1.2, color = hex(gp$col),
+         face = as.integer(gp$font %||% 1L))
+  }
+  frame <- if (length(background)) g$grobs[[background]]$gp
+  edge <- hex(frame$col)
+  # The key model stores the ink and the device supplies the opacity.
+  # SVG admission and the full paint comparison independently check it.
+  ink <- function(value) {
+    if (is.null(value) || inherits(value, "GridPattern") || is.na(value)) return(hex(value))
+    rgba <- col2rgb(value, alpha = TRUE)
+    if (!rgba[4L]) "none" else sprintf("#%02X%02X%02X", rgba[1L], rgba[2L], rgba[3L])
   }
   list(grid = grid, labels = lapply(labels, words), title = if (length(title)) words(title_grob),
        label_font = font(labels[[1L]]), title_font = font(title_grob),
        key_width = bp(g$widths[cols[1L]]),
-       backing = hex(k[[1L]]$children[[1L]]$gp$fill),
-       frame = if (length(background)) hex(g$grobs[[background]]$gp$fill) else "none")
+       backing = ink(k[[1L]]$children[[1L]]$gp$fill),
+       frame = ink(frame$fill), edge = edge, width = if (edge != "none") frame$lwd * .75)
 }
 
 # Count SVG elements immediately before and after drawing each guide. Unlike
@@ -112,8 +130,25 @@ draw_guides <- function(gt, guides, el, xs, ys, svg) {
   }
   draw <- function(g, i) {
     start <- snapshot()
+    blocks[[i]]$start <<- start
     grid.draw(g)
     blocks[[i]]$span <<- c(start, snapshot())
+    blocks[[i]]$start <<- NULL
+  }
+  swatch <- function(g, i, j) {
+    if (is.null(blocks[[i]]$swatches[[j]]))
+      blocks[[i]]$swatches[[j]] <<- snapshot() - blocks[[i]]$start
+    grid.draw(g)
+  }
+  wrap_swatch <- function(g, i, j) {
+    # A composite glyph can keep its rectangle and stroke in a nested gTree.
+    if (!inherits(g, "rect")) {
+      for (at in seq_along(g$children))
+        g$children[[at]] <- wrap_swatch(g$children[[at]], i, j)
+      return(g)
+    }
+    force(g); force(i); force(j)
+    recordGrob(swatch(g, i, j), list(swatch = swatch, g = g, i = i, j = j), name = g$name)
   }
   wrap <- function(g, i) {
     force(g); force(i)
@@ -140,13 +175,23 @@ draw_guides <- function(gt, guides, el, xs, ys, svg) {
       index <- indices[j]
       params <- guides[[index]]
       need(is.data.frame(params$key), "r_multiple_legends")
-      info <- legend_grid(guide)
+      info <- legend_grid(guide, params)
       info$grid <- c(info$grid, list(sample_fraction = .8, direction = if (vertical) "vertical" else "horizontal",
                      spacing = gap, align = guide$vp$justification, box_padding = pad,
                      position = c(as.numeric(box$vp$x), as.numeric(box$vp$y)),
                      justify = box$vp$justification))
       blocks[[length(blocks) + 1L]] <- c(info, list(rect = rect, side = pos, mapping = index,
                                                   levels = as.list(as.character(params$key$.value))))
+      # The first child is the key background. Mark the actual swatch,
+      # even when several edited series now have exactly the same ink.
+      cells <- which(grepl("^key-", guide$layout$name))
+      blocks[[length(blocks)]]$swatches <- vector("list", length(cells))
+      for (k in seq_along(cells)) {
+        cell <- cells[k]
+        children <- guide$grobs[[cell]]$children
+        if (length(children) > 1L)
+          guide$grobs[[cell]]$children[[2L]] <- wrap_swatch(children[[2L]], length(blocks), k)
+      }
       box$grobs[[n]] <- wrap(guide, length(blocks))
     }
     gt$grobs[[i]] <- box
