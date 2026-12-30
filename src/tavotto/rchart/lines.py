@@ -180,7 +180,9 @@ def plan(layer, level, record, at, given):
             if not markers.style(row)["markeredgewidth"]:
                 style["color"] = "fill"
             else:
-                style.update(markerfacecolor="fill", markeredgecolor="colour")
+                # The outline follows color. An independent markeredgecolor
+                # would leave two values for the one colour field on reopen.
+                style["markerfacecolor"] = "fill"
     else:
         style.update(linewidth="linewidth", linestyle="linetype")
     column = style.get(prop)
