@@ -1,3 +1,4 @@
+import { undo } from 'prosemirror-history'
 import { TextSelection, type EditorState, type Transaction } from 'prosemirror-state'
 import { describe, expect, it } from 'vitest'
 import {
@@ -237,5 +238,21 @@ describe('直接写成字符的上下标', () => {
     }
     const s = apply(select(figure('a\nH₂O'), 0, 1), toggleRichMark('sup'))
     expect(written(s)).toBe('$^{\\mathrm{a}}$\nH₂O')
+  })
+
+  it('选区里 ² 与 ₂ 都有时按上标，两个都成为上标', () => {
+    let s = apply(select(figure('x²₂'), 1, 3), toggleRichMark('sup'))
+    expect(written(s)).toBe('x$^{22}$')
+    expect(markActive(s, 'sup')).toBe(true)
+    s = apply(s, toggleRichMark('sup'))
+    expect(written(s)).toBe('x22')
+  })
+
+  it('选区跨行时每行都改，换行保留，一次撤销全部还原', () => {
+    const before = 'x²\nH₂O'
+    let s = select(figure(before), 1, 5)
+    s = apply(s, toggleRichMark('sup'))
+    expect(written(s)).toBe('x$^{2}$\n$^{\\mathrm{H2}}$O')
+    expect(written(apply(s, undo))).toBe(before)
   })
 })
