@@ -1,3 +1,50 @@
+# 先完成选图，再按选中时的状态构建。未选中的图不必能由图表模型表达。
+read_script <- function(script, home, size) {
+  codec <- if (Sys.getenv("TAVOTTO_SCRIPT_ENCODING") == "GBK") "GBK" else "UTF-8-BOM"
+  input <- file(script, open = "rt", encoding = codec)
+  on.exit(close(input))
+  code <- parse(text = readLines(input, warn = FALSE), keep.source = FALSE)
+  old <- setwd(if (nzchar(home)) home else dirname(script))
+  on.exit(setwd(old), add = TRUE)
+  index <- Sys.getenv("TAVOTTO_SCRIPT_FIGURE")
+  target <- if (nzchar(index)) as.integer(index) else 1L
+  selected <- NULL
+  coloured <- FALSE
+  titles <- sizes <- list()
+  capture <- function(i, x, requested) {
+    title <- x$labels[["title"]]
+    titles[[i]] <<- if (is.character(title) && length(title) == 1L && !is.na(title)) title else ""
+    sizes[[i]] <<- requested
+    if (i == target) {
+      bg <- grDevices::col2rgb(graphics::par("bg"), alpha = TRUE)
+      if (bg[4L] != 0L && !all(bg == 255L)) coloured <<- TRUE
+    }
+    if (i == target && is.null(selected)) {
+      # 层、映射环境和默认样式可能在下一次绘制前原地改变。
+      selected <<- unserialize(serialize(list(plot = x, theme = ggplot2::theme_get()), NULL))
+    }
+  }
+  split <- tryCatch(run_script(code, capture = capture, size = size),
+                    tavotto_unsupported_device = function(e) finish(list(unsupported_device = TRUE)))
+  need(length(titles) > 0L, "r_print_count", count = 0L)
+  if ((!nzchar(index) && length(titles) > 1L) || is.null(selected)) {
+    finish(list(figures = lapply(seq_along(titles), function(i) {
+      choice <- list(index = i, title = titles[[i]])
+      if (split) {
+        choice$width_in <- sizes[[i]][1L]
+        choice$height_in <- sizes[[i]][2L]
+      }
+      choice
+    })))
+  }
+  ggplot2::theme_set(selected$theme)
+  if (coloured) {
+    page <- theme_reader(selected$plot)("plot.background")
+    need(!blank(page) && hex(prop(page, "fill")) != "none", "r_page_background")
+  }
+  list(plot = selected$plot, size = sizes[[target]])
+}
+
 # ---- 这次的结果能不能按输入记下来再用 ----------------------------------------
 # 只认得清读了什么的写法：调用全在下面这张表里、数据只从写死路径的现成文件读。
 # 其余（联网、随机、当前时间、source、自定义函数、认不出的调用）一律不记。
