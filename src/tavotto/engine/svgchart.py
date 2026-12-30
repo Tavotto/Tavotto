@@ -4331,7 +4331,9 @@ def _scaffold_legends(
             from matplotlib.patches import Patch
 
             if not all(
-                isinstance(handle, (BarContainer, Patch, Line2D, PolyCollection))
+                isinstance(handle, (BarContainer, Patch, Line2D))
+                or "grid_layout" in item
+                and isinstance(handle, PolyCollection)
                 for handle in handles
             ):
                 raise ValueError("a key background requires a line or patch")
@@ -4339,6 +4341,10 @@ def _scaffold_legends(
             # of its bars when one bar is edited, unless that object has its own handler.
             kwargs.setdefault("handler_map", {}).update({BarContainer: handler, key_class: handler})
         for entry, handle in zip(entries, handles):
+            # Only the new grid key has a band inset. Other collections keep
+            # their original handler (including Origin's own region handlers).
+            if isinstance(handle, PolyCollection) and "grid_layout" not in item:
+                continue
             if (
                 "overlay" in entry
                 or "sample_style" in entry

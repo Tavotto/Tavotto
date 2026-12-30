@@ -195,9 +195,9 @@ def read(facts, layers, pieces, marks, put, steps):
             if rectangles:
                 if entry["series"] in bars:
                     entry["sample"] = "series_style"
-                swatches = [c for _, c in samples if isinstance(c, str)]
+                swatches = [c.upper() for _, c in samples if isinstance(c, str)]
                 if len(swatches) > 1:
-                    shared[slot[1], keys["keys"][slot]] = swatches
+                    shared[slot[1].upper(), keys["keys"][slot]] = swatches
                     for sid, color in samples[1:]:
                         if isinstance(color, str):
                             marks["key_edges"][sid] = keys["key_edges"][slot[0]]

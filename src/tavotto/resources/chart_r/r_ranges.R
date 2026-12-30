@@ -15,6 +15,18 @@ read_ranges <- function(data, painted, scale, layer) {
   need(!anyDuplicated(colours), "r_legend_colours_repeated")
   indices <- match(data[[channel]], colours)
   need(!anyNA(indices), "r_legend_unrecognised")
+  # A filled point can share its stroke group only if *every row* also
+  # belongs to that fill level. The palette colours themselves may differ.
+  if (length(channels) > 1L) {
+    fill <- scale("fill")
+    need(!is.null(fill) && fill$is_discrete(), "r_interval_style", part = "fill")
+    levels <- fill$get_limits()
+    values <- fill$map(levels)
+    filled <- match(data$fill, values)
+    need(!anyDuplicated(values) && !anyNA(filled) &&
+         identical(as.character(limits[indices]), as.character(levels[filled])),
+         "r_interval_style", part = "fill")
+  }
   used <- sort(unique(indices))
   parts <- lapply(used, function(id) {
     rows <- which(indices == id)
@@ -28,14 +40,17 @@ read_ranges <- function(data, painted, scale, layer) {
   need(!anyDuplicated(membership), "r_legend_unrecognised")
   rows <- do.call(rbind, lapply(parts, function(part) part$data))
   list(data=rows[order(rows$.order), ], guide=list(
-    aesthetic=channel, levels=as.character(limits[used]), scale=ink,
+    aesthetic=channel, mapped=channels, levels=as.character(limits[used]), scale=ink,
     style=list(parts=lapply(parts, function(part) part$guide$style))))
 }
 
 range_guide <- function(layer, item, scale, guides) {
   if (is.null(layer$guide$style$parts) || isFALSE(item$show.legend)) return(layer)
-  chosen <- Filter(function(g) layer$guide$aesthetic %in% g$aesthetic, guides)
+  chosen <- Filter(function(g) any(layer$guide$mapped %in% g$aesthetic), guides)
+  need(length(chosen) <= 1L, "r_legend_unrecognised")
   if (length(chosen)) {
+    layer$guide$aesthetic <- intersect(layer$guide$mapped, chosen[[1L]]$aesthetic)[1L]
+    layer$guide$scale <- scale(layer$guide$aesthetic)
     levels <- as.character(chosen[[1L]]$key$.value)
     ids <- match(layer$guide$levels, levels)
     for (i in which(!is.na(ids))) layer$guide$style$parts[[i]]$key <- ids[i]

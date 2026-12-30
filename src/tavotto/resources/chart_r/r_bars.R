@@ -5,8 +5,8 @@ check_bar <- function(layer) {
 }
 
 check_bar_data <- function(data) {
-  need(nrow(data) > 0L && any(complete.cases(data[c("xmin", "xmax", "ymin", "ymax")])) &&
-       !anyNA(data$fill), "r_missing_values")
+  need(nrow(data) > 0L && any(complete.cases(data[c("xmin", "xmax", "ymin", "ymax")])),
+       "r_missing_values")
 }
 
 read_bars <- function(data, painted, scale, layer) {
@@ -80,7 +80,7 @@ bar_fields <- function(layer) {
       x = (data$xmin[i] + data$xmax[i]) / 2, width = data$xmax[i] - data$xmin[i],
       baseline = if (down[i]) data$ymax[i] else data$ymin[i],
       value = if (down[i]) data$ymin[i] else data$ymax[i],
-      fill = if (painted$fill[i] != data$fill[i]) hex(painted$fill[i]),
+      fill = if (!identical(painted$fill[i], data$fill[i])) hex(painted$fill[i]),
       edge = if (!is.na(painted$colour[i])) hex(painted$colour[i]),
       edge_width = if (!is.na(painted$colour[i])) stroke(painted$linewidth[i])))
 }
