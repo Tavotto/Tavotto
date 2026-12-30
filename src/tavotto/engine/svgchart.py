@@ -2480,6 +2480,12 @@ def _scaffold_fragment(
                 **plot_style,
             )
             artists = [ax.lines[-1]]
+            if native and (
+                "line_join" in sr or any("stroke_cap" in m for m in sr.get("marker_geometry", ()))
+            ):
+                from .chartpathclip import preserve_rows
+
+                preserve_rows(artists[0])
             if "line_cap" in sr:
                 artists[0].set_solid_capstyle(sr["line_cap"])
             if "line_join" in sr:
