@@ -1,5 +1,7 @@
 """Columns that carry their own brush: a whole-plot line pattern or single recoloured bars."""
 
+import re
+import xml.etree.ElementTree as ET
 from functools import partial
 from pathlib import Path
 
@@ -120,3 +122,17 @@ def test_an_unclaimed_bar_ink_refuses_the_page(monkeypatch):
     monkeypatch.setattr(originbarcolors, "bind_group_points", lambda *_: set())
     with pytest.raises(opju.OriginFormatError, match="point annotation"):
         originchart.import_page(RAW, ENGINE, page="GroupPoint")
+
+
+def test_diagonal_hatch_strokes_run_past_their_tile(project):
+    # 线头停在单元角上时，浏览器在拼接处把斜线画出缺口。
+    client, _ = project
+    file, panel = _upload(client, "PatternColor")
+    svg = _render(client, panel["chart"], panel["overrides"], file=file)["svg"]
+    tile = ET.fromstring(svg).find(".//{*}pattern[@id='tv-hatch-plot1-0']")
+    size = float(tile.get("width"))
+    strokes = tile.findall("{*}path")
+    assert strokes
+    for stroke in strokes:
+        x0, _, x1, _ = (float(v) for v in re.findall(r"-?[0-9.]+", stroke.get("d")))
+        assert x0 < 0 and x1 > size

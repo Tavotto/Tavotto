@@ -48,6 +48,7 @@ ORDER = (
     "open_category_rows",
     "outline_over_frame",
     "waterfall_back_wall",
+    "whole_hatch_strokes",
 )
 
 _applied: set[str] = set()

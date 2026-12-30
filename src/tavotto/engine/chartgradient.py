@@ -159,12 +159,16 @@ def _anchored_hatch(defs, nodes, name, patch, pitches):
         return
     # Continue both ends past the tile boundary. Clipping in the tile keeps the
     # diagonal stroke continuous at all four corners of adjacent tiles.
+    # 线头停在单元角上时，Chrome 在拼接处会露出缺口；旧面板仍按原样画。
+    whole = chartlooks.applies("whole_hatch_strokes")
+    reach = spacing if whole else 0
+    low, high = -reach, spacing + reach
     segments = []
     for offset in (-spacing, 0, spacing):
         if shape in ("/", "x"):
-            segments.append((0, spacing + offset, spacing, offset))
+            segments.append((low, spacing + offset + reach, high, offset - reach))
         if shape in ("\\", "x"):
-            segments.append((0, offset, spacing, spacing + offset))
+            segments.append((low, offset - reach, high, spacing + offset + reach))
     for x1, y1, x2, y2 in segments:
         ET.SubElement(
             tile,
@@ -172,7 +176,7 @@ def _anchored_hatch(defs, nodes, name, patch, pitches):
             d=f"M {x1} {y1} L {x2} {y2}",
             fill="none",
             stroke=to_hex(ink),
-            **{"stroke-width": str(width), "stroke-linecap": "square"},
+            **{"stroke-width": str(width), "stroke-linecap": "butt" if whole else "square"},
         )
     _paint(group.iter(_SVG + "path"), name)
 
