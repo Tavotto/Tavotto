@@ -878,6 +878,7 @@ def plan_edits(
     worksheet_changes,
     columns,
     plan,
+    bare,
 ):
     """Resolve every layer against the original offsets before assembling the file once."""
     changes = dict(worksheet_changes or {})
@@ -938,6 +939,7 @@ def plan_edits(
         current = local_items(edits)
         remaining.difference_update(p["gid"] for p in edits if belongs(p["gid"]))
         cfg = layer["axis"]
+        written = set()
         with origintext.writing_as_characters(local(g) for g in as_characters if belongs(g)):
             part, group_slots = plan(
                 raw,
@@ -951,6 +953,7 @@ def plan_edits(
                 local_items(baseline),
                 current,
                 columns=columns,
+                bare=written,
                 image_palettes={
                     name.removeprefix(prefix): spec
                     for name, spec in (image_palettes or {}).items()
@@ -988,6 +991,7 @@ def plan_edits(
                 source_spine_styles=layout.get("source_spine_styles"),
                 axis_line_edges=layout.get("axis_line_edges"),
             )
+        bare.update(_remap_gid(gid, layer["owners"]) for gid in written)
         for mapping, additions in ((changes, part), (slots, group_slots)):
             if any(key in mapping and mapping[key] != value for key, value in additions.items()):
                 raise opju.OriginFormatError("Conflicting edits to the same native record")

@@ -190,6 +190,8 @@ class _OriginPagePlan:
     dataset: dict
     #: Values ``verify`` accepted as storage rounding but large enough to name.
     rounded: list[dict]
+    #: Objects whose wording went in as bare characters.
+    bare_wordings: frozenset
 
 
 def _plan_origin_page(host, body, project):
@@ -1372,6 +1374,8 @@ def _plan_origin_page(host, body, project):
     worksheet_plan = originworksheet.plan(
         record_source, base["model"]["dataset"], new_dataset, layout, depth_cells=depth_cells
     )
+    # 用列名作刻度标签的改动在上面改成了工作表表头的写入，同样是裸字符
+    bare_wordings = {p["gid"] for p in hot.overrides if p not in header_edits}
     edits = originwrite.plan_records(
         record_source,
         fields,
@@ -1417,6 +1421,7 @@ def _plan_origin_page(host, body, project):
         image_palettes=hot.facts.get("image_palettes"),
         text_data_positions=data_positions,
         decimal_axes=hot.chart["model"]["axes"][0].get("decimal_exponents", {}),
+        bare=bare_wordings,
     )
     if sheet_graph := layout.get("worksheet_graph"):
         edits = edits.from_sheet(original, record_source, sheet_graph)
@@ -1941,6 +1946,7 @@ def _plan_origin_page(host, body, project):
         reopen=reopen,
         dataset=new_dataset,
         rounded=rounded_places,
+        bare_wordings=frozenset(bare_wordings),
     )
 
 

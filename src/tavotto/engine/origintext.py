@@ -789,16 +789,20 @@ def has_runs(text):
     return any(char in _UNSCRIPT or char in _GREEK_LETTERS for char in text)
 
 
-def unwritable_scripts(text, source=""):
-    """Raised and lowered characters no run can state and ordinary faces may lack."""
+def rare_scripts(text, source=""):
+    """Raised and lowered characters ordinary faces may lack, when written as characters."""
     return {
         char
         for char in text
         if unicodedata.decomposition(char).split(" ")[0] in ("<super>", "<sub>")
-        and char not in _UNSCRIPT
         and char not in _HELD_SCRIPTS
         and char not in source
     }
+
+
+def unwritable_scripts(text, source=""):
+    """Those of ``rare_scripts`` that no run can state either."""
+    return rare_scripts(text, source) - _UNSCRIPT.keys()
 
 
 def native_scripts(text, source=""):

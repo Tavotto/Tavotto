@@ -1739,10 +1739,16 @@ def plan_records(
     plot_order=None,
     ring_setting_edits=(),
     root_inks=None,
+    bare=None,
     **options,
 ):
     insertions = []
-    plan = partial(_record_changes, label_insertions=insertions, column_metadata=column_metadata)
+    # ``bare`` collects the objects whose wording goes where no run belongs:
+    # worksheet labels and cells, tick-indexed strings and named ticks.
+    bare = set() if bare is None else bare
+    plan = partial(
+        _record_changes, label_insertions=insertions, column_metadata=column_metadata, bare=bare
+    )
     if plot_order is not None:
         edits, moved = plot_order.prepare(edits, scaffold, options.get("hot_manifest"))
     if worksheet_plan is not None:
@@ -1770,6 +1776,7 @@ def plan_records(
             original_manifest=options.get("original_manifest"),
             worksheet_changes=options.get("worksheet_changes"),
             columns=options.get("columns"),
+            bare=bare,
         )
     else:
         changes, slots = plan(
@@ -1901,6 +1908,7 @@ def _record_changes(
     edits,
     *,
     label_insertions,
+    bare,
     new_ring_labels=None,
     root_inks=None,
     legend_box=None,
@@ -2870,6 +2878,7 @@ def _record_changes(
         if encoding in ("signed_bar_fill", "bridge_bar_fill", "category_bar_fill", "point_color"):
             continue
         if encoding == "named_tick_label":
+            bare.add(gid)
             dim, slot = offset
             style_updates.setdefault((dim, "near"), {}).setdefault("named_labels", {})[slot] = value
             continue
@@ -3323,6 +3332,7 @@ def _record_changes(
         if encoding == "box_category":
             if not isinstance(value, str) or not value or any(c in value for c in "\0\r\n"):
                 raise OriginFormatError("A worksheet category must be a single nonempty line")
+            bare.add(gid)
             text = value.encode()
             if len(text) > 8192 or (start, end) in changes:
                 raise OriginFormatError("Cannot represent the worksheet category edit")
@@ -3334,6 +3344,7 @@ def _record_changes(
         if encoding in ("column_long_name", "column_caption"):
             if not isinstance(value, str) or not value or any(c in value for c in "\0\r\n"):
                 raise OriginFormatError("A worksheet label must be a single nonempty line")
+            bare.add(gid)
             prefix, suffix = offset if encoding == "column_caption" else (b"", offset or b"\0")
             payload = prefix + value.encode() + suffix
             packet = _literal_runs(payload)
@@ -3501,6 +3512,7 @@ def _record_changes(
             ):
                 raise OriginFormatError("A native tick-indexed label must be one word")
             if encoding == "indexed_text":
+                bare.add(gid)
                 offset, header_span = offset
                 indexed_headers[start, end] = header_span
             text_changes.setdefault(((start, end), encoding), {})[offset] = value.encode()
