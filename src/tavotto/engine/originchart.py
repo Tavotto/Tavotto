@@ -1181,6 +1181,9 @@ def _axis_format(
             # label also needs the project's calendar epoch and tick schedule.
             diagnostics.append("calendar_ticks_" + axis)
         length_style = near
+        # 本侧不画文字、对侧画时（如纵轴反向的矩阵图，底部那排由 layer.x2 控制），
+        # 这排标签的字号、颜色、字形、旋转都记在对侧那条记录里。
+        far_drawn = label_sides == (False, True)
         if (
             (
                 (cell_axes and axis in cell_axes.get("tick_sources", {}))
@@ -1189,7 +1192,7 @@ def _axis_format(
                 or right_y
                 and axis == "y"
             )
-            and label_sides == (False, True)
+            and far_drawn
             or axis in far_label_axes
             and not label_sides[0]
         ):
@@ -1197,6 +1200,8 @@ def _axis_format(
             # edge. Font, rotation and mark length belong to that edge.
             label, label_record = far_label, far_record
             length_style, length_record = far, group[5][1:]
+        elif far_drawn:
+            label, label_record = far_label, far_record
 
         def label_field(prop, offset, encoding):
             if polar and prop in ("rotation", "length", "visible"):
@@ -1221,29 +1226,17 @@ def _axis_format(
             gid, "length", length_record, *originaxisstyle.point_field(74, scale, "tenth_points")
         )
         if cell_axes is None:
-            if (
-                not far_label[38] & 64
-                or (axis in far_label_axes or right_y and axis == "y")
-                and label_record == far_record
-            ):
+            if not far_label[38] & 64 or label_record == far_record:
                 remember(gid, "visible", label_record, 38, "tick_labels")
         else:
             origingroupmatrix.read_frame_axis(b, group, axis, cell_axes, remember)
         ink = None
         family = origintext.native_family(label, 17)
-        if family is not None and (
-            both
-            or not far_label[38] & 64
-            or (axis in far_label_axes or polar or (right_y and axis == "y"))
-            and label_record == far_record
-        ):
+        # 样式只绑到实际画出这排标签的那条记录；两侧都画又对不上时不绑，列入未写入。
+        drawn = both or not far_label[38] & 64 or label_record == far_record
+        if family is not None and drawn:
             label_field("fontfamily", 17, "tick_family")
-        if len(label) >= 366 and (
-            both
-            or not far_label[38] & 64
-            or (axis in far_label_axes or polar or (right_y and axis == "y"))
-            and label_record == far_record
-        ):
+        if len(label) >= 366 and drawn:
             try:
                 # The renderer uses the full native pen here. The earlier
                 # duplicate colour and legacy palette index can both be stale.
@@ -4435,7 +4428,9 @@ def _read_layer(
                     # Show and its pen. Keep its spine link across a cold import.
                     if not label_sides[1]:
                         label_slot = "near", frames[2]
-                    elif label_sides == (False, True) and (far_only or right_y and axis == "y"):
+                    elif label_sides == (False, True) and (
+                        far_only or right_y and axis == "y" or "top" in bound_spines and axis == "x"
+                    ):
                         label_slot = "far", frames[4]
                     bind_tick_inks(ax, axis, gid, label_slot)
                     # Keep the physical bottom anchor even if the user hides
