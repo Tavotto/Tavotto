@@ -4382,6 +4382,25 @@ def _legend_cases(good, binding):
     )
     ends = dict(swatch, overlay=["s2", "s3"])
     yield legend_case("legend-bar-overlay-endpoints", linked, [legend_item([ends])], "ok")
+    # The same legend rows can pair bars and points without joining their
+    # independent paint orders across layers.
+    layered = copy.deepcopy(bars)
+    bar, dot = layered["series"]
+    layered["series"] = [
+        bar,
+        dict(bar, id="b2", node="bar2"),
+        dot,
+        dict(dot, id="p2", node="point2"),
+    ]
+    for i in (0, 2):
+        first, last = layered["series"][i : i + 2]
+        first["row_order"] = dict(group=first["id"], rows=[1, 3, 5])
+        last["row_order"] = dict(group=first["id"], rows=[0, 2, 4])
+    samples = [
+        dict(swatch, label="A"),
+        dict(swatch, index=1, label="B", series="b2", overlay=["p2"]),
+    ]
+    yield legend_case("legend-bar-overlay-row-order", layered, [legend_item(samples)], "ok")
     error = copy.deepcopy(bars)
     error["series"][0]["yerr"] = "x"
     curve = copy.deepcopy(bars)
