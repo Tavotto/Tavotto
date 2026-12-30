@@ -4989,6 +4989,70 @@ def _interval_cases(binding):
 
 
 def _box_and_error_cases(binding):
+    for suffix, kind, pairs, verdict in (
+        ("exact", "scatter", [[0, 0.1], [-0.2, 0], [0, 0]], "ok"),
+        ("short", "scatter", [[0, 0]], "chart_data_invalid"),
+        ("bad-kind", "line", [[0, 0]] * 3, "chart_model_invalid"),
+        ("missing", "scatter", [[0]] * 3, "chart_model_invalid"),
+        ("boolean", "scatter", [[False, 0]] * 3, "chart_model_invalid"),
+        ("string", "scatter", [[0, ""]] * 3, "chart_model_invalid"),
+    ):
+        m = base_model()
+        m["series"][0].update(kind=kind, point_offsets=pairs, style={})
+        yield _bind_on_success("point-offsets-" + suffix, m, verdict, binding)
+    for suffix, missing, dy, verdict in (
+        ("gaps", "break", 0, "ok"),
+        ("moved-gap", "break", 1, "chart_data_invalid"),
+        ("connected", "connect", 0, "chart_model_invalid"),
+    ):
+        m = base_model()
+        m["dataset"]["columns"]["y1"] = ["", 2, ""]
+        m["series"][0].update(
+            kind="scatter",
+            style={},
+            missing_rows=missing,
+            point_offsets=[[0.1, dy], [0.2, 0.2], [-0.2, 0]],
+        )
+        m["data_digest"] = cm.digest_of(m["dataset"])
+        yield _bind_on_success("point-offsets-" + suffix, m, verdict, binding)
+    five = [1, 2, 3, 4, 4]
+    dot = dict(column="tail", markersize=3.5, markeredgewidth=0.5)
+    for suffix, values, spec, verdict in (
+        (
+            "complete",
+            five,
+            dict(
+                cap_width=0.5, median_width_ratio=2, outliers=dict(dot, color="#626363", alpha=0.7)
+            ),
+            "ok",
+        ),
+        ("single", [3] * 5, dict(orientation="horizontal"), "ok"),
+        ("wrong-length", five[:4], {}, "chart_data_invalid"),
+        ("reversed", five[::-1], {}, "chart_data_invalid"),
+        ("text", [1, 2, "3", 4, 5], {}, "chart_data_invalid"),
+        ("wrong-part", five, dict(part="body", cap_width=0.5), "chart_model_invalid"),
+        ("width", five, dict(width=0), "chart_model_invalid"),
+        ("median", five, dict(median_width_ratio=-2), "chart_model_invalid"),
+        ("cap", five, dict(cap_width=-0.1), "chart_model_invalid"),
+        ("outlier-column", five, dict(outliers=dict(dot, column="absent")), "chart_data_invalid"),
+        ("outlier-size", five, dict(outliers=dict(dot, markersize=0)), "chart_model_invalid"),
+        ("outlier-alpha", five, dict(outliers=dict(dot, alpha=1.1)), "chart_model_invalid"),
+        ("outlier-color", five, dict(outliers=dict(dot, color="red")), "chart_model_invalid"),
+        (
+            "outlier-width",
+            five,
+            dict(outliers=dict(dot, markeredgewidth=-1)),
+            "chart_model_invalid",
+        ),
+    ):
+        m = base_model()
+        m["dataset"]["columns"].update(x=[1], y1=values, tail=[10, 11])
+        m["series"][0].update(
+            kind="region", style={}, quartile_box={"part": "summary", "width": 0.75, **spec}
+        )
+        m["data_digest"] = cm.digest_of(m["dataset"])
+        yield _bind_on_success("summary-box-" + suffix, m, verdict, binding)
+
     attached = base_model()
     points = attached["series"][0]
     points.update(kind="scatter", style={"marker": "o", "alpha": 0.6, "alpha_steps": 255})

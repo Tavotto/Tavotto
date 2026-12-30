@@ -349,6 +349,75 @@ def add(ax, series, columns, render_scale):
                     self._paths = original
 
         cls = ExteriorRegion
+    elif series.get("quartile_box", {}).get("part") == "summary":
+        from matplotlib.lines import Line2D
+
+        spec = series["quartile_box"]
+        (centre,) = columns[series["x"]]
+        low, first, middle, last, high = columns[series["y"]]
+
+        class SummaryBox(Regions):
+            """Draw all five supplied values under the same selectable region id."""
+
+            def draw(self, renderer):
+                if not self.get_visible():
+                    return
+                width = self.get_linewidths()[0]
+                colors = self.get_edgecolor()
+                ink = colors[0] if len(colors) else "none"
+                horizontal = spec.get("orientation") == "horizontal"
+
+                def line(x, y, weight=1, color=ink, **options):
+                    if horizontal:
+                        x, y = y, x
+                    artist = Line2D(
+                        x,
+                        y,
+                        color=color,
+                        linewidth=width * weight,
+                        solid_capstyle="butt",
+                        **options,
+                    )
+                    artist.set_figure(self.get_figure())
+                    artist.set_transform(self.get_transform())
+                    artist.set_clip_on(self.get_clip_on())
+                    artist.set_clip_box(self.get_clip_box())
+                    artist.set_clip_path(self.get_clip_path())
+                    artist.draw(renderer)
+
+                gid = self.get_gid()
+                renderer.open_group("box", gid=gid)
+                try:
+                    if dots := spec.get("outliers"):
+                        values = columns[dots["column"]]
+                        line(
+                            [centre] * len(values),
+                            values,
+                            color=dots.get("color", ink),
+                            alpha=dots.get("alpha"),
+                            marker="o",
+                            linestyle="none",
+                            markersize=dots["markersize"] / render_scale,
+                            markeredgewidth=dots["markeredgewidth"] / render_scale,
+                        )
+                    if cap := spec.get("cap_width"):
+                        for end in (high, low):
+                            line([centre - cap / 2, centre + cap / 2], [end, end])
+                    line([centre, centre], [last, high])
+                    line([centre, centre], [first, low])
+                    self.set_gid(None)
+                    super().draw(renderer)
+                    half = spec["width"] / 2
+                    line(
+                        [centre - half, centre + half],
+                        [middle, middle],
+                        spec.get("median_width_ratio", 2),
+                    )
+                finally:
+                    self.set_gid(gid)
+                    renderer.close_group("box")
+
+        cls = SummaryBox
     else:
         cls = Regions
 
@@ -361,6 +430,8 @@ def add(ax, series, columns, render_scale):
         label=style.get("label"),
         linestyle=style.get("linestyle", "-"),
     )
+    if series.get("quartile_box", {}).get("part") == "summary":
+        collection.set_joinstyle("miter")
     collection.region_shape = shape
     # The split violin closes with the same pen along its straight centre edge.
     segment = Path.CURVE4 if shape == "ellipse" else Path.LINETO

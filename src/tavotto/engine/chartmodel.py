@@ -1046,6 +1046,13 @@ def series_coordinates(series, columns, axes=None):
             ys.extend((b, d))
         return xs, ys
     xs, ys = columns[series["x"]], columns[series["y"]]
+    if pairs := series.get("point_offsets"):
+        rows = [
+            (x + dx, y + dy)
+            for x, y, (dx, dy) in zip(xs, ys, pairs, strict=True)
+            if x != "" and y != ""
+        ]
+        return [x for x, _ in rows], [y for _, y in rows]
     if "row_x_start" in series:
         first = series["row_x_start"]
         return list(range(first, first + len(xs))), ys
@@ -1139,7 +1146,11 @@ def series_coordinates(series, columns, axes=None):
                     spec, width=spec["width"] * len(ys) / max(len(columns[k]) for k in peers)
                 )
             cache = spec.get("cache")
-            if cache and digest_of(ys) == cache["digest"]:
+            if spec["part"] == "summary":
+                half = spec["width"] / 2
+                left, right = xs[0] - half, xs[0] + half
+                slots, values = [left, left, right, right], [ys[3], ys[1], ys[1], ys[3]]
+            elif cache and digest_of(ys) == cache["digest"]:
                 values = cache["values"]
                 part = spec["part"]
                 if part in ("body", "median"):
@@ -4456,6 +4467,8 @@ def _validate_series(
                         f"series[{i}].{key} {sr.get(key)!r} is not a dataset column",
                     )
         projection = series_projection(axes_by_id, sr["axes"])
+        if "point_offsets" in sr:
+            _validate_point_offsets(sr, axis, columns, projection)
         if "row_x_start" in sr:
             if (
                 type(sr["row_x_start"]) is not int
@@ -5760,6 +5773,8 @@ def _validate_histogram(sr, axis, columns):
 def _validate_box_component(sr, axis, columns):
     field = "notched_box" if "notched_box" in sr else "quartile_box"
     spec = sr[field]
+    if field == "quartile_box" and isinstance(spec, dict) and spec.get("part") == "summary":
+        return _validate_summary_box(sr, spec, axis, columns)
     _keys(spec, chartfields.BOX_COMPONENT_KEYS, "box component")
     part = spec.get("part")
     kinds = {
@@ -7454,3 +7469,70 @@ def panel_identity(
             "binding": digest_of(binding),
         }
     )
+
+
+def _validate_point_offsets(sr, axis, columns, projection):
+    _keys(sr, chartfields.OFFSET_POINT_KEYS, "offset points")
+    pairs = sr["point_offsets"]
+    if (
+        sr["kind"] != "scatter"
+        or axis.get("kind", "numeric") != "numeric"
+        or projection
+        or not isinstance(pairs, list)
+        or sr.get("missing_rows", "break") != "break"
+    ):
+        raise ChartModelError("chart_model_invalid", "offsets require a Cartesian scatter")
+    for pair in pairs:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ChartModelError("chart_model_invalid", "expected two point offsets")
+        for d in pair:
+            _finite(d, "point offset")
+    for i, key in enumerate(("x", "y")):
+        values = columns[sr[key]]
+        if (
+            not pairs
+            or len(values) != len(pairs)
+            or any(
+                ("missing_rows" not in sr or v != "" or p[i] != 0)
+                if isinstance(v, str)
+                else not math.isfinite(v + p[i])
+                for v, p in zip(values, pairs)
+            )
+        ):
+            raise ChartModelError("chart_data_invalid", "offsets must match observations")
+
+
+def _validate_summary_box(sr, spec, axis, columns):
+    _keys(sr, (*chartfields.BASE_SERIES_KEYS, "quartile_box"), "summary box")
+    _keys(spec, chartfields.SUMMARY_BOX_KEYS, "summary box")
+    if (
+        sr["kind"] != "region"
+        or axis.get("kind", "numeric") != "numeric"
+        or "orientation" in spec
+        and spec["orientation"] != "horizontal"
+        or _finite(spec.get("width"), "box width") <= 0
+        or _finite(spec.get("cap_width", 0), "box cap") < 0
+        or _finite(spec.get("median_width_ratio", 2), "median width") <= 0
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid summary box")
+    x, y = columns[sr["x"]], columns[sr["y"]]
+    if len(x) != 1 or len(y) != 5 or any(isinstance(v, str) for v in x + y) or y != sorted(y):
+        raise ChartModelError("chart_data_invalid", "expected one position and five ordered values")
+    if "outliers" in spec:
+        dots = spec["outliers"]
+        _keys(dots, chartfields.SUMMARY_OUTLIER_KEYS, "outlier points")
+        if (
+            _finite(dots.get("markersize"), "outlier size") <= 0
+            or _finite(dots.get("markeredgewidth"), "outlier pen") < 0
+            or "color" in dots
+            and not _is_rgb(dots["color"])
+            or not 0 <= _finite(dots.get("alpha", 1), "outlier opacity") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid outlier style")
+        key = dots.get("column")
+        if (
+            not isinstance(key, str)
+            or not columns.get(key)
+            or any(isinstance(v, str) for v in columns[key])
+        ):
+            raise ChartModelError("chart_data_invalid", "expected numeric outlier values")
