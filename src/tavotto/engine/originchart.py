@@ -783,6 +783,7 @@ def _caption(
     worksheet_link=None,
     first_plot_title=False,
     projected_title=False,
+    concealed=(),
 ):
     """Resolve native references against their own plot, independently of the legend swatch."""
     if "%(" not in text:
@@ -809,6 +810,11 @@ def _caption(
             tick_abscissa = index == "?" and axis == "X" and automatic_x_column is not None
             if named_ordinate:
                 plot = automatic_y_plot
+            # Origin names the first shown plot. A title that follows no worksheet
+            # link stays on the hidden one, as the copy is read back; say so.
+            fixed = worksheet_link is None or match.span() != (0, len(text))
+            if index == "?" and fixed and plot in concealed:
+                diagnostics.append("caption_defaults")
             dimension = 1 if axis == "X" else 2
             key = None
             if matrix_y is not None and index == "?" and option is None:
@@ -2798,6 +2804,7 @@ def _read_layer(
                 automatic_y_plot=automatic_y_plot,
                 column_ids=ids,
                 automatic_x_column=interval_tick_key if gid == "axes_0.ylabel" else None,
+                concealed=concealed if caption_curves is curves else (),
             )
             axis_link = (
                 {}
