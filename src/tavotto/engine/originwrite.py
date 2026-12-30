@@ -3388,7 +3388,9 @@ def _record_changes(
                 continue
             _, _, _, begin = _text_layout(memoryview(raw)[start:end])
             native = raw[start + begin + offset[0] : start + begin + offset[1]]
-            value = _keep_codes(value, native.decode(errors="replace"), displayed)
+            # 只有坐标轴标题的读法认得“代号 + 后加的字”；图例项照写文字。
+            if gid.endswith((".xlabel", ".ylabel")):
+                value = _keep_codes(value, native.decode(errors="replace"), displayed)
             encoding = "text"
         if encoding == "subdivisions":
             continue
