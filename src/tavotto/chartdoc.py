@@ -493,6 +493,8 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
         }
         if parent is None:
             series_gids[item["id"]] = gid
+            if item["kind"] == "bar" and not members[gid]:
+                entry["svg_id"] = None
             if "row_order" in item and len(members[gid]) > 1:
                 entry["svg_ids"] = members[gid]
                 if item["kind"] == "bar":
@@ -506,7 +508,7 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
                 type="bar",
                 category_index=index,
                 value=chartmodel.series_coordinates(item, columns)[along][index],
-                svg_id=members[gid][0],
+                svg_id=members[gid][0] if members[gid] else None,
             )
         found.append(entry)
     return found

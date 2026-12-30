@@ -5,6 +5,7 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
+from tavotto import chartdoc
 from tavotto.engine import chartmodel, svgchart
 from tavotto.svgcompose import compose_native_scene
 from tests.test_chart_native import element, native, setup_chart
@@ -31,6 +32,36 @@ def _columns(horizontal=False, blocks=False, gap=0.0):
 
 def _ids(svg):
     return [gid for node in ET.fromstring(svg).iter() if ".bar_" in (gid := node.get("id", ""))]
+
+
+@pytest.mark.parametrize("whole", [False, True])
+def test_hidden_bars_keep_their_object_ids_until_their_svg_nodes_return(whole):
+    source, model, binding, frame = _columns(horizontal=True)
+    first, second = (_B + f".bar_{i}" for i in (0, 1))
+
+    def objects(visible):
+        changes = [dict(gid=_B if whole else first, prop="visible", value=visible)]
+        scaffold = native(model, frame, changes)
+        scene = compose_native_scene(source, binding, scaffold, model)
+        items = chartdoc._objects(
+            {"chart": {"model": model}},
+            scene["svg"],
+            {**scaffold, "manifest": scene["manifest"]},
+        )
+        return {item["id"]: item for item in items if item["id"].startswith(_B)}
+
+    hidden = objects(False)
+    assert hidden[first]["svg_id"] is None
+    assert hidden[second]["svg_id"] == (None if whole else second)
+    assert hidden[_B]["svg_id"] == (None if whole else _B)
+    restored = objects(True)
+    assert set(hidden) == set(restored) == {_B, first, second}
+    assert restored[_B]["svg_id"] == first
+    assert restored[_B]["svg_ids"] == [first, second]
+    for gid in (first, second):
+        assert restored[gid]["svg_id"] == gid
+        assert hidden[gid]["category_index"] == restored[gid]["category_index"]
+        assert hidden[gid]["value"] == restored[gid]["value"]
 
 
 @pytest.mark.parametrize("horizontal", [False, True])
