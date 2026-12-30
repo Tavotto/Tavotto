@@ -61,7 +61,8 @@ def profiles(row):
 
 def style(row):
     code = row["shape"]
-    outline = pen(row) if not 15 <= code <= 18 and (code < 21 or row["alpha"]) else 0
+    edge = code < 21 or row.get("edge_ink", row["alpha"])
+    outline = pen(row) if edge and not 15 <= code <= 18 else 0
     result = dict(
         marker=marker(code),
         markersize=diameter(row),
@@ -76,7 +77,9 @@ def style(row):
             result.update(color=row["fill"], alpha=row["fill_alpha"])
         else:
             _need(row["fill_alpha"] in (0, row["alpha"]), "r_translucent_colour")
-            result["markerfacecolor"] = row["fill"] if row["fill_alpha"] else "none"
+            result["markerfacecolor"] = (
+                row["fill"] if row.get("fill_ink", row["fill_alpha"]) else "none"
+            )
     return result
 
 
