@@ -54,8 +54,7 @@ def _claimed(found: dict, page: dict):
     """
     panels, several = found["panels"], len(found["panels"]) > 1
     names = [
-        {d: {key(t["label"]) for t in axis.get("named_ticks", {}).get(d, [])} for d in "xy"}
-        for axis in found["axes"]
+        {d: {key(t["label"]) for t in _names(axis, d)} for d in "xy"} for axis in found["axes"]
     ]
     headings = _headings(found, page)
 
@@ -260,12 +259,18 @@ def _frame_from_data(axis, ref, page) -> None:
         axis["rect"] = [x + move[0], y + move[1], w + move[2] - move[0], h + move[3] - move[1]]
 
 
+def _names(axis: dict, dim: str) -> list:
+    """一根轴写死了文字的主刻度。"""
+    fixed = axis.get("fixed_ticks", {}).get(dim, {}).get("major", [])
+    return [*axis.get("named_ticks", {}).get(dim, []), *fixed]
+
+
 def turned_labels(found: dict) -> dict | None:
     """横轴斜排刻度标签的认领条件；没有斜排就没有。"""
     axis = found["axes"][0]
     if not (at := axis.get("tick_label_baseline")):
         return None
-    names = axis.get("named_ticks", {}).get("x", [])
+    names = _names(axis, "x")
     return dict(
         keys={key(t["label"]) for t in names}, align=at["align"], below=found["panels"][0]["y1"]
     )

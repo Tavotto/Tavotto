@@ -141,14 +141,15 @@ def build(facts: dict, ref: dict) -> dict:
         )
         need(not (several and panel["hidden"]), "matlab_not_supported", what="hidden_axes")
         for dim in ("x", "y"):
-            need(panel[dim]["scale"] == "linear", "matlab_not_supported", what="axis_scale")
+            log = panel[dim]["scale"] == "log"
+            need(log or panel[dim]["scale"] == "linear", "matlab_not_supported", what="axis_scale")
             need(panel[dim].get("unit") != "date", "matlab_not_supported", what="date_axis")
             need(
                 not (panel.get(dim + "2") or {}).get("show_labels"),
                 "matlab_not_supported",
                 what="second_axis",
             )
-            need(panel[dim]["minor_grid"] is None, "matlab_not_supported", what="minor_grid")
+            need(log or panel[dim]["minor_grid"] is None, "matlab_not_supported", what="minor_grid")
             need(not panel[dim].get("multiplier"), "matlab_not_supported", what="axis_multiplier")
     unknown = ref.get("unknown_symbols", [])
     need(not unknown, "matlab_not_supported", what="symbol", detail=", ".join(unknown))
@@ -237,8 +238,8 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
         kind="numeric",
         xlim=x["limits"],
         ylim=y["limits"],
-        xscale="linear",
-        yscale="linear",
+        xscale=x["scale"],
+        yscale=y["scale"],
         invert_x=False,
         invert_y=False,
         xlabel=(x["title"] or {}).get("text", ""),
@@ -256,6 +257,15 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
     }
     if panel["hidden"]:  # 不画刻度与文字：每根轴只留一个无名、无长度的刻度
         named = {d: [{"value": panel[d]["limits"][0], "label": ""}] for d in "xy"}
+    # 对数轴的主次刻度整组写死（次刻度不等距，步长定位器表达不了）
+    for dim in "xy":
+        if panel[dim]["scale"] != "log" or panel["hidden"]:
+            continue
+        major = sorted(named.pop(dim, []), key=lambda t: t["value"])
+        need(bool(major), "matlab_not_supported", what="log_ticks_missing")
+        axis.setdefault("fixed_ticks", {})[dim] = dict(
+            major=major, minor=_log_minor(panel, dim, facts_marks)
+        )
     if named:
         axis["named_ticks"] = named
     if axis["xlabel"]:
@@ -322,8 +332,12 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
             gid,
             fontsize=draft.size(gid, first, text["size"]),
             color=_color(text["color"]),
-            major_mode="fixed",
-            major_values=[t["at"] for t in data["ticks"]],
+            # 对数轴的刻度已由 fixed_ticks 写死；改刻度方式会换掉文字格式
+            **(
+                {}
+                if data["scale"] == "log"
+                else dict(major_mode="fixed", major_values=[t["at"] for t in data["ticks"]])
+            ),
         )
         if tick:
             draft.put(
@@ -356,20 +370,11 @@ def _minor_ticks(panel, facts_marks, marks) -> dict:
             continue
         need(near in edges and not panel["hidden"], "matlab_not_supported", what="minor_ticks")
         found = edges[near]
-        major = [t["at"] for t in panel[dim]["ticks"]]
-        values = sorted({*found["at"], *major})
-        low, high = sorted(panel[dim]["limits"])
-        step = min((b - a for a, b in zip(values, values[1:])), default=0)
-        # 步长定位器画的是 0 起的整倍数：来源的主次刻度须正好是范围内的全部整倍数
-        need(step > 0, "matlab_not_supported", what="minor_ticks")
-        grid = range(math.ceil(low / step - 1e-6), math.floor(high / step + 1e-6) + 1)
-        need(
-            len(grid) == len(values)
-            and all(math.isclose(k * step, v, abs_tol=step * 1e-6) for k, v in zip(grid, values)),
-            "matlab_not_supported",
-            what="minor_ticks",
-        )
-        steps[dim] = step
+        log = panel[dim]["scale"] == "log"
+        if not log:
+            step = _minor_step(panel, dim, found)
+        if not log:
+            steps[dim] = step
         marks[f"{dim}_minor"] = dict(
             direction=panel[dim]["tick"]["direction"],
             near=True,
@@ -382,17 +387,46 @@ def _minor_ticks(panel, facts_marks, marks) -> dict:
     return steps
 
 
+def _minor_step(panel, dim, found) -> float:
+    major = [t["at"] for t in panel[dim]["ticks"]]
+    values = sorted({*found["at"], *major})
+    low, high = sorted(panel[dim]["limits"])
+    step = min((b - a for a, b in zip(values, values[1:])), default=0)
+    # 步长定位器画的是 0 起的整倍数：来源的主次刻度须正好是范围内的全部整倍数
+    need(step > 0, "matlab_not_supported", what="minor_ticks")
+    grid = range(math.ceil(low / step - 1e-6), math.floor(high / step + 1e-6) + 1)
+    need(
+        len(grid) == len(values)
+        and all(math.isclose(k * step, v, abs_tol=step * 1e-6) for k, v in zip(grid, values)),
+        "matlab_not_supported",
+        what="minor_ticks",
+    )
+    return step
+
+
+def _log_minor(panel, dim, facts_marks) -> list:
+    """次刻度记号与次网格的位置（去掉与主刻度重合的）。"""
+    number = 1 if dim == "x" else 2
+    found = [v for m in facts_marks if str(m["id"]).startswith(f"minor-{number}-") for v in m["at"]]
+    major = [t["at"] for t in panel[dim]["ticks"]]
+    return [
+        v
+        for v in sorted({*found, *panel[dim]["minor"]})
+        if not any(math.isclose(v, m, rel_tol=1e-9) for m in major)
+    ]
+
+
 def _grid(panel, axis, draft) -> None:
     pens = {}
-    for dim in "xy":
-        if pen := panel[dim]["grid"]:
+    for dim, which in (("x", "major"), ("y", "major"), ("x", "minor"), ("y", "minor")):
+        if pen := panel[dim]["grid" if which == "major" else "minor_grid"]:
             color, style = pen["color"], "-"
             if dash := pen["dash"]:
                 style = _LINE_STYLES[(dash[0] < dash[1], False)]
                 axis.setdefault("grid_dash_stroke", dict(capstyle="butt", patterns={}))["patterns"][
                     style
                 ] = [v / pen["width"] for v in dash]
-            pens[f"{dim}_major"] = dict(
+            pens[f"{dim}_{which}"] = dict(
                 visible=True, color=color[:7], linestyle=style, linewidth=pen["width"]
             )
             if len(color) == 9:
@@ -421,6 +455,17 @@ def _series(marks, panel, axis, before):
     def add(kind, x, y, style, label="", **more):
         sid = f"s{before + len(series) + 1}"
         columns[f"x_{sid}"], columns[f"y_{sid}"] = list(x), list(y)
+        # MATLAB 在对数轴上丢掉零和负值（连线就此断开）；照画要先能说明“遮住”，现在整图拒绝
+        need(
+            not any(
+                v is not None and v <= 0
+                for scale, data in ((axis["xscale"], x), (axis["yscale"], y))
+                if scale == "log"
+                for v in data
+            ),
+            "matlab_not_supported",
+            what="log_nonpositive",
+        )
         series.append(
             dict(
                 id=sid,

@@ -974,3 +974,36 @@ def test_a_wrong_error_key_is_rejected(change, engine):
         chartmodel.validate_legend_spec(
             opened["chart"]["binding"]["legend"], opened["chart"]["model"]
         )
+
+
+@pytest.mark.parametrize(
+    ("name", "scales"),
+    [
+        ("log_both", ("log", "log")),
+        ("log_errorbar", ("log", "log")),
+        ("log_narrow", ("linear", "log")),
+        ("log_grid", ("log", "log")),
+    ],
+)
+def test_log_axes_keep_the_source_ticks(name, scales, engine):
+    facts, page = _load(name)
+    axis = cm.from_page(facts, page, engine)["chart"]["model"]["axes"][0]
+    assert (axis["xscale"], axis["yscale"]) == scales
+    for dim, scale in zip("xy", scales):
+        if scale != "log":
+            continue
+        source = facts["panels"][0][dim]
+        fixed = axis["fixed_ticks"][dim]
+        assert [t["value"] for t in fixed["major"]] == sorted(t["at"] for t in source["ticks"])
+        assert not {t["value"] for t in fixed["major"]} & set(fixed["minor"])
+        assert fixed["minor"] == sorted(set(fixed["minor"]))
+        assert dim not in axis.get("named_ticks", {})
+
+
+@pytest.mark.parametrize("value", [0, -3])
+def test_nonpositive_data_on_a_log_axis_is_refused(value):
+    facts, page = _load("log_both")
+    facts["marks"][0]["y"][2] = value
+    with pytest.raises(Refusal) as refused:
+        build.build(facts, page)
+    assert refused.value.params["what"] == "log_nonpositive"
