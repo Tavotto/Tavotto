@@ -145,3 +145,236 @@ def test_unsupported_annotations_leave_just_the_source(tmp_path, layer, code):
     result = chartdoc.open_source(source, folder / "chart.json")
     assert not result["ok"] and result["code"] == code
     assert source.read_bytes() == original and list(folder.iterdir()) == [source]
+
+
+@pytest.mark.parametrize("variant", ["columns", "horizontal", "groups"])
+def test_thresholds_either_side_of_bars_repaint_only_the_selected_layers(tmp_path, variant):
+    bars = 'geom_col(aes(fill=g),position="dodge")' if variant == "groups" else "geom_col()"
+    flip = " + coord_flip()" if variant == "horizontal" else ""
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(k=rep(c("A","B","C"),each=2), y=c(-2,3,6,3,4,7), g=rep(c("one","two"),3))
+p <- ggplot(d, aes(k, y)) + geom_hline(yintercept=1,colour="red") +
+"""
+        + bars
+        + ' + geom_hline(yintercept=4,colour="blue",linetype="dashed")'
+        + flip,
+    )
+    opened, _ = _round_trip(
+        source,
+        [_edit(0, "linestyle", "--"), _edit(1, "linestyle", "-"), _edit(1, "linewidth", 3)],
+        """
+d <- ggplot_build(printed[[1]])$data
+stopifnot(nrow(d[[2]]) == 6L, d[[1]]$linetype == "44", d[[3]]$linetype == "solid")
+stopifnot(d[[1]]$colour=="red", d[[3]]$colour=="blue", d[[1]]$linewidth==0.5)
+""",
+    )
+    series = opened["chart"]["model"]["series"]
+    axis = "x" if flip else "y"
+    assert series[0]["reference_line"] == {axis: 1}
+    assert series[-1]["reference_line"] == {axis: 4}
+    assert all(s["kind"] == "bar" for s in series[1:-1])
+
+
+@pytest.mark.parametrize("reverse", [False, True])
+def test_steep_negative_and_flat_lines_preserve_their_dash_origins(tmp_path, reverse):
+    source = _plot(
+        tmp_path,
+        _DATA
+        + """
+geom_point() + geom_abline(slope=c(-.8,50,0),intercept=c(7,-145,1.5),
+                           linetype="twodash",colour=c("purple","blue","red"))
+""".strip()
+        + (" + scale_y_reverse()" if reverse else ""),
+    )
+    opened, _ = _round_trip(
+        source,
+        [_edit(1, "linestyle", "-"), _edit(2, "linewidth", 3), _edit(3, "color", "#867123")],
+        """
+d <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(identical(d$slope,c(-.8,50,0)), identical(d$intercept,c(7,-145,1.5)))
+stopifnot(identical(d$linetype,c("solid","twodash","twodash")))
+""",
+    )
+    _, *lines = opened["chart"]["model"]["series"]
+    sign = -1 if reverse else 1
+    assert [line["reference_line"]["slope"] for line in lines] == [-0.8 * sign, 50 * sign, 0]
+
+
+def _fill(n, prop, value):
+    return dict(object=f"axes_0.fill_{n}", prop=prop, value=value)
+
+
+def test_smooth_keeps_the_actual_grid_and_independent_fill_and_fit(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA + 'geom_point() + geom_smooth(method="lm",formula=y~x,n=17,alpha=.4)',
+    )
+    opened, edits = _round_trip(
+        source,
+        [
+            _fill(0, "facecolor", "#A99233"),
+            _fill(0, "alpha", 0.2),
+            _edit(1, "color", "#154783"),
+            _edit(1, "alpha", 0.6),
+        ],
+        """
+d <- ggplot_build(printed[[1]])$data
+stopifnot(all(d[[1]]$colour=="black"), is.na(d[[1]]$y[3]), nrow(d[[2]])==17L)
+stopifnot(all(d[[2]]$colour=="#15478399"), all(d[[2]]$alpha==.2), all(d[[2]]$fill=="#A99233"))
+stopifnot(identical(d[[2]]$x,seq(1,6,length.out=17L)))
+""",
+    )
+    model = opened["chart"]["model"]
+    point, band, fit = model["series"]
+    columns = model["dataset"]["columns"]
+    assert [point["kind"], band["kind"], fit["kind"]] == ["scatter", "band", "line"]
+    assert len(columns[fit["x"]]) == len(columns[band["y2"]]) == 17
+    assert columns[band["x"]] == columns[fit["x"]]
+    assert all(e["layer"] == 2 for e in edits)
+
+
+def test_smooth_brush_and_pen_can_each_be_hidden_without_hiding_the_other(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(1:5,1:4), y=c(1,3,3,NA,4,2,3,4,3), g=rep(c("A","B"),c(5,4)))
+p <- ggplot(d, aes(x,y,group=g)) + geom_smooth(method="lm",formula=y~x,n=13)
+""",
+    )
+    _, records = _round_trip(
+        source,
+        [_fill(0, "visible", False), _edit(1, "visible", False)],
+        """
+d <- ggplot_build(printed[[1]])$data[[1]]
+alpha <- grDevices::col2rgb(d$colour, alpha=TRUE)[4,]
+stopifnot(all(d$alpha[d$group==1]==0), all(alpha[d$group==1]==255))
+stopifnot(all(d$alpha[d$group==2]==.4), all(alpha[d$group==2]==0))
+""",
+    )
+    assert all(r["writable"] for r in records)
+
+
+def test_ribbon_tracks_both_outlines_and_interior_gaps(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA + 'geom_ribbon(aes(ymin=y-.4,ymax=y+.5),colour="blue",fill="tan",alpha=.6)',
+    )
+    opened, _ = _round_trip(
+        source,
+        [_fill(0, "facecolor", "#227744"), _edit(0, "linestyle", "--")],
+        """
+d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(is.na(d$ymin[3]), is.na(d$ymax[3]), all(d$fill=="#227744"), all(d$alpha==.6))
+stopifnot(all(d$linetype=="44"), all(d$colour=="blue"))
+""",
+    )
+    model = opened["chart"]["model"]
+    band, edges = model["series"]
+    assert model["dataset"]["columns"][band["x"]] == [1, 2, "", 4, 5, 6]
+    assert model["dataset"]["columns"][edges["x"]].count("") == 3
+
+
+@pytest.mark.parametrize(
+    "geom",
+    [
+        'geom_area(colour="blue", fill="orchid",alpha=.4)',
+        'geom_density(aes(y=after_stat(density)),colour="blue", fill="orchid",alpha=.4,n=64)',
+    ],
+    ids=["area", "density"],
+)
+def test_area_and_density_only_stroke_the_requested_boundary(tmp_path, geom):
+    source = _plot(tmp_path, _DATA + geom)
+    opened, _ = _round_trip(
+        source,
+        [_fill(0, "alpha", 0.6), _edit(0, "color", "#654321")],
+        """
+d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(d$fill=="orchid"), all(d$alpha==.6), all(d$colour=="#654321"))
+""",
+    )
+    model = opened["chart"]["model"]
+    band, line = model["series"]
+    columns = model["dataset"]["columns"]
+    assert columns[band["y"]] == columns[line["y"]]
+    if "density" in geom:
+        assert len(columns[band["x"]]) == 64
+
+
+def test_reference_preview_doubles_the_limits_without_claiming_axis_write_back(tmp_path):
+    import json
+    from xml.etree import ElementTree as ET
+
+    from tavotto.rchart import svg
+    from tests.test_chartdoc_r import _ok
+
+    source = _plot(
+        tmp_path,
+        _DATA + "geom_point() + geom_hline(yintercept=3) + geom_vline(xintercept=4)",
+    )
+    opened, edited = tmp_path / "start.json", tmp_path / "zoom.json"
+    _ok(chartdoc.open_source(source, opened))
+    axis = json.loads(opened.read_bytes())["chart"]["model"]["axes"][0]
+    edits = []
+    for key in ("xlim", "ylim"):
+        lo, hi = axis[key]
+        pad = (hi - lo) / 2
+        edits.append(dict(object="axes_0", prop=key, value=[lo - pad, hi + pad]))
+    result = _ok(chartdoc.edit(opened, edits, edited))
+    assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "refused"
+    copy = tmp_path / "copy.R"
+    assert not chartdoc.write_copy(edited, copy)["ok"] and not copy.exists()
+    out = tmp_path / "zoom.svg"
+    _ok(chartdoc.render(edited, out))
+    root = ET.parse(out)
+    x, y, width, height = axis["rect"]
+    for i, dim, ends in [(1, 0, [x, x + width]), (2, 1, [y + height, y])]:
+        path = root.find(f".//*[@id='axes_0.lines_{i}']/{svg._SVG}path")
+        assert path is not None
+        assert svg._numbers(path.get("d"))[dim::2] == pytest.approx(ends, abs=0.5)
+
+
+def test_raster_export_keeps_the_saved_dash_origin_after_a_pen_and_range_change(tmp_path):
+    from io import BytesIO
+    from math import hypot
+
+    from matplotlib.figure import Figure
+    from PIL import Image
+
+    from tavotto.engine import svgchart
+    from tavotto.rchart import lines
+
+    fig = Figure(figsize=(5, 4), dpi=72)
+    ax = fig.add_axes((0.1, 0.1, 0.8, 0.8))
+    ax.set_axis_off()
+    ax.set(xlim=(0, 10), ylim=(-2, 8))
+    line = svgchart._reference_line(
+        ax,
+        dict(color="red", linestyle="-", linewidth=1),
+        1,
+        reference=dict(slope=-0.65, intercept=6),
+    )
+    chartconnections.apply_dash_stroke(line, lines.stroke("dashed")["dash_stroke"], reference=True)
+    line.set_linewidth(2)
+    line.set_linestyle("--")
+    ax.set(xlim=(-5, 15), ylim=(-7, 13))
+    output = BytesIO()
+    fig.savefig(output, format="png", dpi=288)
+    image = Image.open(output).convert("RGB")
+    # Sample the centre of every dash and gap along the visible part. The
+    # first dash begins at x=-25, one full panel width left of the frame.
+    span, rise = 864, 449.28
+    step = 2 * 4 * 4 / 3
+    count = 0
+    for i in range(100):
+        fraction = (i + 0.5) * step / hypot(span, rise)
+        x, y = -252 + fraction * span, -77.76 + fraction * rise
+        if 38 < x < 322 and 31 < y < 257:
+            red, green, _ = image.getpixel((int(4 * x), int(4 * y)))
+            assert red > 240 and (green < 40 if i % 2 == 0 else green > 240)
+            count += 1
+    assert count > 20
+    for suffix in ("pdf", "eps"):
+        fig.savefig(tmp_path / f"reference.{suffix}")
+        assert (tmp_path / f"reference.{suffix}").stat().st_size > 100

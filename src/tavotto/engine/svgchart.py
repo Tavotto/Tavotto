@@ -2497,14 +2497,17 @@ def _scaffold_fragment(
             if "line_join" in sr:
                 artists[0].set_solid_joinstyle(sr["line_join"])
                 artists[0].set_dash_joinstyle(sr["line_join"])
-            if stroke := sr.get("dash_stroke"):
+            if ref or "dash_stroke" in sr:
+                stroke = sr.get("dash_stroke", {"patterns": {}})
                 chartconnections.apply_dash_stroke(
-                    artists[0], stroke, unit=stroke.get("unit_pt", 0) / render_scale, curve=True
+                    artists[0],
+                    stroke,
+                    unit=stroke.get("unit_pt", 0) / render_scale,
+                    curve=True,
+                    reference=bool(ref),
                 )
             if "interval" in sr or sr.get("separate_strokes"):
                 chartconnections.separate_strokes(artists[0])
-            if "reference_line" in sr:
-                chartconnections.preserve_path(artists[0])
             data_transform = ax.transData
             if offset := displacements[sr["id"]]:
                 from matplotlib.transforms import Affine2D

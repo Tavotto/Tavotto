@@ -76,8 +76,16 @@ segment_reader <- function(reader) {
     layer <- locate(layer, axes)
     dim <- layer$reference
     if (is.null(dim)) return(layer)
-    if (dim == "slope")
-      need(axes$x$kind == "linear" && axes$y$kind == "linear", "r_coordinates")
+    if (dim == "slope") {
+      # GeomAbline interprets coefficients after the scales have transformed
+      # the axes. Store the equation in the original data coordinates.
+      sign <- function(axis) {
+        need(axis$kind %in% c("linear", "reverse"), "r_coordinates")
+        if (axis$kind == "reverse") -1 else 1
+      }
+      layer$data$slope <- layer$data$slope * sign(axes$x) * sign(axes$y)
+      layer$data$intercept <- layer$data$intercept * sign(axes$y)
+    }
     for (j in seq_along(layer$guide$groups)) {
       i <- 2L * j - 1L
       d <- layer$data

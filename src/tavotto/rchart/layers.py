@@ -7,13 +7,14 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import Refusal, _diff, _need, axes, bars, labels, lines, ranges, svg, text
+from . import Refusal, _diff, _need, axes, bands, bars, labels, lines, ranges, svg, text
 
 _GEOMETRIES = {
     "bars": bars,
     "lines": lines,
     "paths": lines,
     "segments": lines,
+    "bands": bands,
     "steps": lines,
     "points": lines,
     "ranges": ranges,
@@ -92,7 +93,7 @@ def build(layers: list[Layer], marks: dict, names: dict, put) -> dict:
     sections = dict(series=[], dataset={"columns": columns}, column_metadata={})
     for layer in layers:
         layer.geometry.build(layer, sections, marks, names, put)
-        if len(layers) > 1:
+        if len(layers) > 1 or layer.kind == "bands":
             # Equal zorder makes the renderer follow insertion order even when
             # two geometries have different defaults (a line, then a bar).
             for series in layer.series:
@@ -144,22 +145,32 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
     if model_ids != [s.id for s in series] or [p.owner for p in drawn] != ordered:
         # Per-geometry comparisons would now report changes against the wrong series.
         return [_diff("layer_order")]
-    wrong, start = [], 0
+    wrong, start, offset = [], 0, 0
     for kind, _, expected in plan:
         end = start + len(expected)
         actual = source[start:end]
+        # svglite emits the empty outlines of an unedged ribbon. Require the
+        # exact number, vertices and absence of ink before consuming them.
+        shown = sum(p.owner is not None for p in expected)
+        stop = offset + shown
         if (
             len(actual) != len(expected)
-            or len(drawn) < end
+            or len(drawn) < stop
+            or any(
+                p.owner is None and (kind != "bands" or p.style not in (("NONE",), ("NONE", None)))
+                for p in expected
+            )
             or not all(a.matches(b) for a, b in zip(expected, actual))
         ):
             wrong.append(_diff(kind))
         else:
             # Bind each R mark to its series before the geometry reorders it for comparison.
-            claimed = [replace(a, owner=e.owner) for a, e in zip(actual, expected)]
-            wrong.extend(_GEOMETRIES[kind].verify(claimed, drawn[start:end]))
-        start = end
-    if len(source) > start or len(drawn) > start:
+            claimed = [
+                replace(a, owner=e.owner) for a, e in zip(actual, expected) if e.owner is not None
+            ]
+            wrong.extend(_GEOMETRIES[kind].verify(claimed, drawn[offset:stop]))
+        start, offset = end, stop
+    if len(source) > start or len(drawn) > offset:
         wrong.append(_diff("unclaimed_marks"))
     return wrong
 

@@ -83,8 +83,12 @@ def _box(node):
         if w.endswith("%") or h.endswith("%"):
             return None
         return x0, y0, x0 + float(w.rstrip("pt")), y0 + float(h.rstrip("pt"))
-    values = _vertices(node)
-    if len(values) != 4 or any(
+    return closed_box(_vertices(node), singleton=node.tag == _SVG + "polygon")
+
+
+def closed_box(values, *, singleton=False):
+    # grid emits an isolated ribbon sample as a two-vertex closed polygon.
+    if not (len(values) == 4 or singleton and len(values) == 2) or any(
         x != a and y != b for (x, y), (a, b) in zip(values, values[1:] + values[:1])
     ):
         return None
@@ -104,6 +108,28 @@ def _vertices(node):
     else:
         return []
     pairs = list(zip(points[::2], points[1::2]))
+    # fill_between wraps the two sampled boundaries with their lower
+    # endpoints. Remove only these redundant vertices, after checking the
+    # two runs have exactly the same abscissae in reverse order.
+    if node.tag == _SVG + "path" and len(pairs) >= 6:
+        mid = len(pairs) // 2
+        # A path with no brush may also repeat the closing vertex.
+        upper, lower = pairs[1:mid], pairs[mid + 1 : 2 * mid]
+        if (
+            pairs[0] == lower[-1]
+            and pairs[mid] == lower[0]
+            and pairs[-1] == pairs[0]
+            and all(a[0] == b[0] for a, b in zip(upper, reversed(lower)))
+        ):
+            return upper + lower
+    # An explicitly sampled end is still a vertex when the two heights
+    # round to the same SVG coordinate. Preserve it on both boundaries.
+    if (
+        node.tag == _SVG + "polygon"
+        and len(pairs) % 2 == 0
+        and all(a[0] == b[0] for a, b in zip(pairs, reversed(pairs)))
+    ):
+        return pairs
     if pairs and pairs[0] == pairs[-1] and (len(pairs) != 4 or len(set(pairs)) > 2):
         return pairs[:-1]
     return pairs

@@ -542,12 +542,17 @@ def _page_dashes(pattern, cells, *, drawing):
     return lengths
 
 
-def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False):
+def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False, reference=False):
     """Keep named, editable linestyles while drawing their supplied pen-relative dash lengths."""
     from itertools import accumulate, pairwise
     from math import floor
 
     from matplotlib.patheffects import Normal
+
+    def paint(renderer, gc, path, transform, face):
+        if reference:
+            return _reference_path(renderer, gc, path, transform)
+        return renderer.draw_path(gc, path, transform, face)
 
     class DashStroke(Normal):
         def draw_path(self, renderer, gc, tpath, affine, rgbFace=None):
@@ -555,7 +560,7 @@ def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False):
                 return
             pattern = stroke["patterns"].get(artist.get_linestyle())
             if not pattern or not gc.get_dashes()[1]:
-                return renderer.draw_path(gc, tpath, affine, rgbFace)
+                return paint(renderer, gc, tpath, affine, rgbFace)
             pen = renderer.new_gc()
             try:
                 pen.copy_properties(gc)
@@ -582,7 +587,7 @@ def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False):
                     lengths = [v * width for v in pattern]
                 pen.set_dashes(0, lengths)
                 pen.set_capstyle(stroke["capstyle"])
-                renderer.draw_path(pen, tpath, affine, rgbFace)
+                paint(renderer, pen, tpath, affine, rgbFace)
             finally:
                 pen.restore()
 
@@ -606,25 +611,42 @@ def reference_segment(rule, xlim, ylim):
     if slope:
         a, b = sorted((y - intercept) / slope for y in extended(ylim))
         left, right = max(left, a), min(right, b)
+    if xlim[0] > xlim[1]:
+        left, right = right, left
     return (left, right), (slope * left + intercept, slope * right + intercept)
 
 
-def preserve_path(artist):
-    """Let the viewport clip a complete stroke, retaining its dash origin."""
-    from matplotlib.patheffects import Normal
+def _reference_path(renderer, gc, path, transform):
+    """Keep the lead-in of off-page dashes through both vector and raster exports."""
+    from matplotlib.backends.backend_agg import RendererAgg
 
-    effects = artist.get_path_effects() or [Normal()]
-
-    class WholePath(Normal):
-        def draw_path(self, renderer, gc, tpath, affine, rgbFace=None):
-            # The SVG backend truncates unfilled paths at the page before
-            # stroking. A transparent brush keeps all vertices and the
-            # graphics context's original clip, even for off-page endpoints.
-            face = (0, 0, 0, 0) if rgbFace is None else rgbFace
-            for effect in effects:
-                effect.draw_path(renderer, gc, tpath, affine, face)
-
-    artist.set_path_effects([WholePath()])
+    if not isinstance(renderer, RendererAgg):
+        # Vector backends truncate unfilled paths before stroking. A
+        # transparent brush preserves the full path and its original clip.
+        return renderer.draw_path(gc, path, transform, (0, 0, 0, 0))
+    offset, dashes = gc.get_dashes()
+    if dashes and len(path.vertices) == 2:
+        # Agg clips even a filled path to the canvas before applying dashes.
+        # Start at the page edge and carry forward the omitted dash phase.
+        first, last = transform.transform(path.vertices)
+        delta = last - first
+        at = 0.0
+        for origin, step, limit in zip(first, delta, (renderer.width, renderer.height)):
+            if step:
+                at = max(at, min(-origin / step, (limit - origin) / step))
+        if 0 < at < 1:
+            pen = renderer.new_gc()
+            try:
+                pen.copy_properties(gc)
+                pen.set_dashes(
+                    offset + at * np.hypot(*delta) / renderer.points_to_pixels(1), dashes
+                )
+                return renderer.draw_path(
+                    pen, Path([first + at * delta, last]), IdentityTransform()
+                )
+            finally:
+                pen.restore()
+    return renderer.draw_path(gc, path, transform)
 
 
 def separate_strokes(artist):
