@@ -78,9 +78,13 @@ def _claimed(found: dict, page: dict):
             fits = []  # (距离, 子图序号, 名目)
             for index, (axis, panel) in enumerate(zip(found["axes"], panels, strict=True)):
                 below, left = cy > panel["y1"], cx < panel["x0"]
-                if text in names[index]["x"] and below:
+                # 几个子图时刻度文字只能落在自己那一段轴旁：别处同字的（另一图对数刻度的指数）不认
+                reach = item["size"] if several else math.inf
+                beside_x = panel["x0"] - reach <= cx <= panel["x1"] + reach
+                beside_y = panel["y0"] - reach <= cy <= panel["y1"] + reach
+                if text in names[index]["x"] and below and beside_x:
                     name = "tick_x"
-                elif text in names[index]["y"] and left and not item["angle"]:
+                elif text in names[index]["y"] and left and beside_y and not item["angle"]:
                     name = "tick_y"
                 elif claims(axis["xlabel"], text) and below:
                     name = "xlabel"
