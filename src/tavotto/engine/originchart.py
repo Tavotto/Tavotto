@@ -3203,8 +3203,12 @@ def _read_layer(
                 spatial_categories=spatial_categories,
             )
         # A plot the file hides is read as a shown one, and hidden afterwards.
+        concealable = HIDDEN_PLOT_BYTES
+        if not reader.native_hidden_heads:
+            # The older reading knew the switch of an ordinary plot only.
+            concealable = frozenset({0x20, 0x21})
         for index, (r, *rest) in enumerate(curves):
-            if r[38] in HIDDEN_PLOT_BYTES:
+            if r[38] in concealable:
                 concealed.add(index + 1)
                 curves[index] = (bytes(r[:38]) + bytes([r[38] | 0x40]) + bytes(r[39:]), *rest)
         if radar and (
@@ -7103,12 +7107,13 @@ def _read_layer(
         items = drawn.get(i, ())
         primary = next((item for item in items if item["id"] == f"plot{i}"), None)
         if i in concealed:
-            # Regions, contours and value-mapped marks cannot be hidden yet.
-            if not items or any(
-                item["kind"] not in ("bar", "line", "scatter", "band", "errorbar")
-                or item.keys() & {"color_scale", "square_cells"}
-                for item in items
-            ):
+            # Sectors and ribbons share one series with their neighbours.
+            # So does a series built from several plots: hiding one of them
+            # has no drawing of its own. An arrow is its first plot alone.
+            composite = any(
+                j not in drawn and curve[0][76] == r[76] for j, curve in enumerate(curves, 1)
+            ) and not any("event_span" in item for item in items)
+            if not items or composite or any(item["kind"] in ("pie", "chord") for item in items):
                 raise OriginFormatError("Unsupported hidden plot")
             for item in items:
                 if "visible" not in item.get("style_sources", {}):

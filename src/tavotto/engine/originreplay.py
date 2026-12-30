@@ -205,6 +205,7 @@ class ReadOptions(_Standalone):
     native_box_labels: bool = True
     native_report_outliers: bool = True
     native_shaded_symbols: bool = True
+    native_hidden_heads: bool = True
     # None for a fresh import. A replay names the axes its archived chart split
     # into two tick groups, and adds no refusal: that chart opened already.
     saved_split_ticks: frozenset[str] | None = None
@@ -293,6 +294,8 @@ def _archived_features(model):
             for s in series
         ),
         native_shaded_symbols=any("marker_shading" in s.get("style", {}) for s in series),
+        # Older reads drew a hidden plot that heads a group.
+        native_hidden_heads=any(s.get("style", {}).get("visible") is False for s in series),
     )
 
 

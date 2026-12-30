@@ -2494,6 +2494,17 @@ def _grouped_series_cases(binding):
     linked = copy.deepcopy(binding)
     linked["entries"].append(dict(object="series:prediction", node="contours"))
     yield case("prediction-region-of-grouped-observations", prediction, "ok", linked)
+    # Any series may carry the visibility switch; kinds the first schema could not
+    # hide are written under the second one.
+    hidden = copy.deepcopy(prediction)
+    hidden["schema"] = "tavotto.chart-model/2"
+    for series in hidden["series"]:
+        series.setdefault("style", {})["visible"] = False
+    yield case("hidden-region-and-grouped-observations", hidden, "ok", linked)
+    for number, series in enumerate(hidden["series"]):
+        invalid = copy.deepcopy(hidden)
+        invalid["series"][number]["style"]["visible"] = 0
+        yield case(f"invalid-hidden-{series['kind']}", invalid, "chart_model_invalid")
     for key, value in (("source", "missing"), ("level", 1), ("tint", 100.5)):
         invalid = copy.deepcopy(prediction)
         invalid["series"][1]["region"][key] = value
@@ -3287,8 +3298,8 @@ def _stacked_columns_cases(binding):
 
 
 def _schema_cases(binding):
-    def set_schema_v2(m):
-        m["schema"] = "tavotto.chart-model/2"
+    def set_schema_v3(m):
+        m["schema"] = "tavotto.chart-model/3"
 
     def add_unknown_key(m):
         m["script"] = "import os"
@@ -3325,7 +3336,7 @@ def _schema_cases(binding):
             lambda m: m["series"][0].update(y_offset="4"),
             "chart_model_invalid",
         ),
-        mutated("reject-schema-major", set_schema_v2, "chart_model_unsupported"),
+        mutated("reject-schema-major", set_schema_v3, "chart_model_unsupported"),
         mutated(
             "metric-compatible-fonts",
             lambda m: m.update(metric_compatible_fonts=True),

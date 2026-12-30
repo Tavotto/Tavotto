@@ -2542,6 +2542,11 @@ def _scaffold_fragment(
                     level = chartmodel.series_depth(projection, model["column_metadata"], sr["y"])
                 chartdepth.place(artist, ax, projection, level, ordinate=ordinate)
             artist.set_gid(f"{role}-{j + 1}" if j else role)
+    # A hidden series draws nothing, whatever path drew it. Its colour bar stays.
+    for sr in model["series"]:
+        if series_styles[sr["id"]].get("visible") is False:
+            for artist in _iter_artists(ownership["series:" + sr["id"]]):
+                artist.set_visible(False)
     span_artists = {}
     for key, ax in axes.items():
         if spans := configs[key].get("x_spans"):
