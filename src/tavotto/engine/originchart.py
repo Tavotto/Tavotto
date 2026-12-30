@@ -7136,17 +7136,25 @@ def _read_layer(
                     item["style"]["visible"] = False
         # Columns of one group share their rectangle switch. The display bit is
         # each plot's own, so a page with a hidden plot lets them go separately.
-        linked = concealed and primary and "visible" in primary.get("style_sources", {})
+        linked = (
+            concealed
+            and primary
+            and primary["kind"] == "bar"
+            and "visible" in primary.get("style_sources", {})
+        )
         if linked:
             del primary["style_sources"]["visible"]
             primary["style"]["visible"] = i not in concealed and authored[primary["id"]]
         if (
             primary
             and r[38] | 0x40 in SHOWN_PLOT_BYTES
+            # Columns drawn only as symbols have their own switch.
+            and (concealed or authored[primary["id"]])
             and (primary["id"] not in visibility_plots or concealed and primary["kind"] == "bar")
         ):
-            # A bubble page keeps its keys laid out as before until it hides one.
-            if concealed or "point_scale" not in primary:
+            # Keys and titles follow a plot's switch. A bubble page and the rows
+            # of one grouped plot keep their keys until the file hides a plot.
+            if concealed or not primary.keys() & {"point_scale", "row_groups"}:
                 visibility_plots.add(primary["id"])
             remember(
                 "series:" + primary["id"], "visible", curve_locations[i - 1], 38, "plot_visible"
