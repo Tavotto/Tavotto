@@ -654,11 +654,15 @@ def area(points):
     return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(points, [*points[1:], points[0]]))) / 2
 
 
-def scale_bar(ax, unit):
+def scale_bar(ax, unit, gap):
+    """比例尺画多长就标多少；取 1 / 2 / 5 × 10ⁿ，长度是相邻两条线间距的三成到一整格，既看得清也不超过错开的距离。"""
     (bar,) = [i for i in ax["lines"] if i["label"] == "_scale"]
     tall = bar["xy"][1][1] - bar["xy"][0][1]
     (text,) = [t for t, *_ in ax["texts"] if t.strip().endswith(unit)]
     assert math.isclose(float(text.split()[0]), tall, rel_tol=1e-5)
+    lead = tall / 10 ** math.floor(math.log10(tall) + 1e-9)
+    assert any(math.isclose(lead, m, rel_tol=1e-6) for m in (1, 2, 5))
+    assert 0.29 <= tall / gap <= 1 + 1e-9
 
 
 @needs_worker
@@ -705,7 +709,7 @@ def test_stacked_traces_are_only_shifted_never_rescaled(drawn, seed, kind):
             assert math.isclose(max(ys) - base, max(v for _, v in pts), rel_tol=1e-9)
             assert art["colors"] == [named(ax["lines"], name)["color"]]
     else:
-        scale_bar(ax, "uV" if kind == "signal_stack" else "a.u.")
+        scale_bar(ax, "uV" if kind == "signal_stack" else "a.u.", gaps[0])
     if kind == "offset_lines":
         assert ax["xlim"][0] > ax["xlim"][1]  # 红外波数从大到小
 
