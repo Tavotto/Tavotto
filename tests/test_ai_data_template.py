@@ -813,6 +813,7 @@ def worker_results(folder, profile, tmp_path_factory):
             (work / f.name).write_bytes(f.read_bytes())
         script = T.render_recipe_script(e, recipe, data_rel=table, stem="fig")
         man = run_in_worker(work, script, "fig")
+        man["_axis"] = T.expected_figure(values, recipe)[-1]
         return cid, (script, man, T.expected_fingerprints(values, recipe))
 
     with ThreadPoolExecutor(max_workers=4) as ex:
@@ -911,6 +912,15 @@ def test_awkward_but_correct_boxes_are_not_blocked(tmp_path, values, scale):
     assert [c.verdict for c in checks] == ["verified"] * 8, (
         checks
     )  # 两组箱线 + 四个小提琴 + 图例两项
+
+
+@needs_worker
+@pytest.mark.parametrize("cid", IDS)
+def test_the_axis_checks_never_refuse_what_the_template_drew(cid, worker_results):
+    _script, man, expected = worker_results[cid]
+    if expected:  # 脚本自己定的轴（不照配方的 `scale`）漏在 `_expected_axes` 外面，会挡住保存
+        checks = figureverify.data_matches_expected(man, [man["_axis"]])
+        assert {c.verdict for c in checks} <= {"verified"}, checks
 
 
 def _axis_verdicts(tmp_path, recipe, table, edit=None, stem="fig"):

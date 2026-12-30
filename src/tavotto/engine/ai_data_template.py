@@ -6620,6 +6620,7 @@ def _expected_axes(values, recipe) -> dict:
         names = special_mod.expected_names(values, recipe)
     if recipe.family != "special" and not recipe.panel_scales:
         logs = [recipe.scale in (f"log_{a}", "log_xy") for a in "xy"]
+        logs[0] |= recipe.convention == "null_one"  # 比值的森林图自己用对数横轴
         scale = logs[::-1] if sideways else logs
     kinds = {_ERR_OF_SUMMARY.get(m.summary) for m in recipe.layers} | {recipe.err_kind}
     return {
