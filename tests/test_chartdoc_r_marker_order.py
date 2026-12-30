@@ -25,6 +25,40 @@ def _series_order(document):
     return [s.get("marker_order") for s in document["chart"]["model"]["series"]]
 
 
+def _legend_labels(svg):
+    return [
+        "".join(node.itertext()).strip()
+        for node in ET.fromstring(svg).iter()
+        if node.get("id", "").startswith("axes_0.legend.texts_")
+    ]
+
+
+def test_common_start_keeps_b_before_a_even_when_the_legend_sorts_a_first(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(1,2,1,2), y=c(3,5,3,4), g=c("B","B","A","A"))
+p <- ggplot(d, aes(x,y,colour=g)) + geom_line() + geom_point()
+""",
+    )
+    _, records = _round_trip(
+        source,
+        [_edit(1, "linestyle", "--"), _edit(3, "marker", "D")],
+        """
+layers <- ggplot_build(printed[[1]])$data
+stopifnot(all(layers[[1]]$linetype[layers[[1]]$group==2] == "44"))
+stopifnot(all(layers[[2]]$shape == c(23,23,19,19)))
+""",
+    )
+    assert all(record["writable"] for record in records)
+    for name in ("a.svg", "b.svg", "c.svg"):
+        drawing = (tmp_path / name).read_bytes()
+        assert _legend_labels(drawing) == ["A", "B"]
+        # The two lines remain underneath both dots. Only the point layer
+        # follows the worksheet rows, with A on top at the shared start.
+        assert _groups(drawing) == [f"axes_0.lines_{i}" for i in (0, 1, 3, 2)]
+
+
 def test_opposite_stacks_at_two_sites_still_have_two_editable_groups(tmp_path):
     source = _plot(
         tmp_path,
@@ -111,9 +145,9 @@ stopifnot(all(points$shape == c(19,23,19,23)), all(points$alpha == .6))
     points = [b, a, b + ".symbols_1", a + ".symbols_1"]
     lines = [f"axes_0.lines_{i}" for i in (line, line + 1)]
     for name in ("a.svg", "b.svg", "c.svg"):
-        assert _groups((tmp_path / name).read_bytes()) == (
-            points + lines if points_first else lines + points
-        )
+        drawing = (tmp_path / name).read_bytes()
+        assert _legend_labels(drawing) == ["A", "B"]
+        assert _groups(drawing) == (points + lines if points_first else lines + points)
 
 
 def test_disjoint_groups_use_the_original_svg_until_an_edit_creates_an_overlap(tmp_path):
@@ -168,12 +202,7 @@ p <- ggplot(d, aes(x,y,colour=g)) + geom_point(size=4, alpha=.5)
     assert placeholder.get("display") == "none" and len(placeholder) == 0
     assert [gid for gid in _groups(hidden) if gid != b] == [c, a, c + ".symbols_1"]
     for drawing in (before, hidden):
-        labels = [
-            "".join(node.itertext()).strip()
-            for node in ET.fromstring(drawing).iter()
-            if node.get("id", "").startswith("axes_0.legend.texts_")
-        ]
-        assert labels == ["A", "B", "C"]
+        assert _legend_labels(drawing) == ["A", "B", "C"]
     document["overrides"].pop()
     assert chartdoc._checked(document)[0] == before
 
