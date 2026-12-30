@@ -2148,6 +2148,9 @@ def _fit_sample(leg, box, artist, shift, stretch, high, ink) -> None:
 
 def build_row_layout(leg: Legend) -> None:
     """Apply the declared line boxes and outer insets to a freshly constructed legend."""
+    if hasattr(leg, "_tavotto_grid"):
+        leg._legend_box = leg._tavotto_grid_box(leg, _entry_boxes(leg))
+        return
     if hasattr(leg, "_tavotto_title_gap"):
         leg._legend_box.sep = leg._tavotto_title_gap * leg._fontsize
     tabbed = hasattr(leg, "_tavotto_tab_rows")

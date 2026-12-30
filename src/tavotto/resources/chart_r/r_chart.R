@@ -59,7 +59,7 @@ local({
     W <- size[1L] * 72
     H <- size[2L] * 72
     svg_file <- file.path(out, "source.svg")
-    svglite(svg_file, width = size[1L], height = size[2L])
+    svg <- svgstring(width = size[1L], height = size[2L])
     gt <- ggplotGrob(p)
     need(!isTRUE(gt$respect), "r_fixed_aspect")
     spans <- function(units, total, convert) {
@@ -76,9 +76,7 @@ local({
     axes <- axis_fields(params, scales, gt)
     background <- panel_background(el)
     paint <- theme_fields(el, background, !identical(bare$coordinates$clip, "off"))
-    grid.newpage()
-    grid.draw(gt)
-    invisible(dev.off())
+    guides <- draw_guides(gt, built$plot$guides$params, el, xs, ys, svg)
     cell <- function(pattern) {
       i <- which(grepl(pattern, gt$layout$name) & !vapply(gt$grobs, inherits, TRUE, "zeroGrob"))
       if (length(i) != 1L) return(NULL)
@@ -121,11 +119,12 @@ local({
     }
     layers <- lapply(layers, function(layer) layer$reader$locate(layer, axes))
     titles <- read_titles(labels, el, doubled)
-    legend <- legend_layout(gt, cells)
+    invisible(dev.off())
+    writeLines(tail(svg(), 1L), svg_file, useBytes = TRUE)
 
     finish(c(
-      list(page = list(width_pt = W, height_pt = H), legend_align = legend$align, cells = legend$cells),
-      list(axes = axes, titles = titles, legend_key = legend_key(layers, el),
+      list(page = list(width_pt = W, height_pt = H), cells = cells, guides = guides),
+      list(axes = axes, titles = titles,
            layers = lapply(layers, layer_fields)),
       paint,
       list(versions = list(r = as.character(getRversion()), ggplot2 = as.character(packageVersion("ggplot2"))),
