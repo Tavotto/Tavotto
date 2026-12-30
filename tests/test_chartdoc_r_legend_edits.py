@@ -166,17 +166,18 @@ def test_legend_faces_survive_both_paint_and_text_edits(tmp_path, style, face, t
         assert [m["face"] for m in drawing if m.get("text") == text] == [face]
 
 
-def test_bold_legend_never_grants_a_face_to_the_plot_title(tmp_path):
+def test_the_legend_heading_and_plot_title_can_both_be_bold(tmp_path):
     source = _script(
         tmp_path,
         ' + labs(title="Study") + theme(legend.position="bottom",'
         'legend.title=element_text(face="bold"),plot.title=element_text(face="bold"))',
     )
     before = source.read_bytes()
-    output = tmp_path / "rejected.json"
-    result = chartdoc.open_source(source, output)
-    assert not result["ok"] and result["code"] == "r_styled_text"
-    assert source.read_bytes() == before and not output.exists()
+    output = tmp_path / "opened.json"
+    _ok(chartdoc.open_source(source, output))
+    ink = _previewed(tmp_path, output)
+    assert [m["face"] for m in ink if m.get("text") in ("Study", "group")] == ["bold", "bold"]
+    assert source.read_bytes() == before
 
 
 def test_a_dashed_frame_has_a_specific_refusal(tmp_path):

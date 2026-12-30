@@ -110,7 +110,8 @@ def build(facts: dict, source: str) -> dict:
     indexed = layers.read(facts)
     entries = [layer for layer in indexed if layer.kind != "labels"]
     spans = [guide["span"] for guide in facts["guides"]]
-    if found := _unread(source, legend_spans=spans, **layers.features(entries)):
+    words = [f["span"] for f in (facts.get("faces") or {}).values()]
+    if found := _unread(source, legend_spans=spans, text_spans=words, **layers.features(entries)):
         raise Refusal(found[0], what=found[1])
     panel_svg, pieces = legend.split(source, facts["guides"], source=True)
     marks = landmarks(panel_svg, float("inf"), set())
@@ -229,6 +230,14 @@ def _parts(found: dict, engine: dict) -> dict:
     return {"scene": scene, "chart": chart, "overrides": overrides}
 
 
+def scaffold(folder, model, frame, **options):
+    """Use the same check on opening, calibration and every subsequent edit."""
+    result = chartrender.scaffold(folder, model, frame, check_font_faces=True, **options)
+    missing = result["facts"].get("missing_font_face", {})
+    _need(not missing, code="r_font_face_unavailable", **missing)
+    return result
+
+
 def _render(folder: Path, parts: dict) -> str:
     scene = parts["scene"]
     inventory = svgscene.scene_inventory(scene)
@@ -239,7 +248,7 @@ def _render(folder: Path, parts: dict) -> str:
         chartrender.source_frame(scene, inventory),
         chartprofile.NATIVE_PROFILE,
         parts["overrides"],
-        scaffold=functools.partial(chartrender.scaffold, folder),
+        scaffold=functools.partial(scaffold, folder),
     )
     return svg.decode("utf-8")
 
@@ -247,6 +256,8 @@ def _render(folder: Path, parts: dict) -> str:
 def _notices(texts: list) -> list[dict]:
     """What the user should know about a picture that did open."""
     from matplotlib import font_manager
+
+    from tavotto.engine import chartmanifest, facemetadata
 
     missing = set()
     for family, face in {(t["family"], t.get("face", "")) for t in texts if t["family"]}:
@@ -260,10 +271,12 @@ def _notices(texts: list) -> list[dict]:
             path = font_manager.findfont(prop, fallback_to_default=False)
             if bold or italic:
                 # findfont may return a regular file for a missing bold or italic
-                # face in an installed family. Check FreeType's actual style flags.
-                raw = font_manager.get_font(path).style_flags
-                flags = getattr(raw, "value", raw)
-                if (bold and not flags & 2) or (italic and not flags & 1):
+                # face in an installed family. Match the worker's style check.
+                index = facemetadata.font_face_index(path)
+                if chartmanifest.font_styles(path, index, font_manager.get_font(path)) != (
+                    bold,
+                    italic,
+                ):
                     missing.add(family)
         except (ValueError, OSError, RuntimeError):
             missing.add(family)

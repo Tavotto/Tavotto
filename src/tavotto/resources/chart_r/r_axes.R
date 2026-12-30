@@ -88,7 +88,8 @@ axis_fields <- function(params, scales, gt) {
       need(is.character(text$label), "r_formula_ticks")
       # An unused opposite edge, or a guide with no breaks, has no ink to
       # reject. Only inspect the face on an actual block of captions.
-      need(all((gp$font %||% 1L) == 1L), "r_styled_ticks")
+      face <- unique(as.integer(gp$font %||% 1L))
+      need(length(face) == 1L && face %in% 1:4, "r_styled_ticks")
       align <- c(text$hjust, text$vjust)
       need(is.numeric(align) && length(align) == 2L && all(is.finite(align)),
            "r_tick_text_rearranged")

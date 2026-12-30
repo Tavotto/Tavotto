@@ -464,6 +464,7 @@ def scaffold_fragment(
     legend=(),
     outline_text: bool = False,
     include_series_points: bool = True,
+    check_font_faces: bool = False,
     archive_order=None,
     simplify_paths: bool = False,
     former_looks=(),
@@ -476,6 +477,8 @@ def scaffold_fragment(
     """
     if not isinstance(include_series_points, bool):
         raise ValueError("include_series_points must be a boolean")
+    if not isinstance(check_font_faces, bool):
+        raise ValueError("check_font_faces must be a boolean")
     if archive_order not in (None, "host", "twin"):
         raise ValueError("unknown archive draw order")
     if not isinstance(simplify_paths, bool):
@@ -515,6 +518,7 @@ def scaffold_fragment(
             salt=salt,
             native=True,
             patches=edits,
+            check_font_faces=check_font_faces,
             outline_text=outline_text,
             include_series_points=include_series_points,
             **({"complete_frame": True} if profile == chartprofile.COMPLETE_PROFILE else {}),
@@ -1459,6 +1463,7 @@ def _scaffold_fragment(
     legend=(),
     outline_text: bool = False,
     include_series_points: bool = True,
+    check_font_faces: bool = False,
 ) -> dict:
     """模型 + 场景框 → ``{"fragment": bytes, "facts": {...}}``。
 
@@ -3098,6 +3103,7 @@ def _scaffold_fragment(
             list(patches),
             salt=salt,
             coordinate_space="scene-viewport-pt",
+            check_font_faces=check_font_faces,
             binned_scales=binned_scales,
             legend_follow=legend_follow,
             visibility_titles=[
@@ -3405,6 +3411,7 @@ def _scaffold_fragment(
                 and (offsets := title.get_transform().native_offsets()) is not None
             }
         for prop in (
+            "missing_font_face",
             "title_anchors",
             "fixed_title_y",
             "range_view_edits",
@@ -4678,6 +4685,7 @@ def execute_request(req: dict) -> dict:
                     legend=req.get("legend", ()),
                     outline_text=outline_text,
                     include_series_points=req.get("include_series_points", True),
+                    check_font_faces=req.get("check_font_faces", False),
                     archive_order=req.get("archive_order"),
                     simplify_paths=req.get("simplify_paths", False),
                     former_looks=req.get("former_looks", ()),

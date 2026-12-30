@@ -142,16 +142,14 @@ def test_zero_length_with_a_visible_tip_cannot_lose_its_ink(tmp_path, cap):
 
 
 @pytest.mark.parametrize("side", ["top", "bottom"])
-def test_only_the_face_of_a_drawn_guide_can_block_an_axis(tmp_path, side):
+def test_only_the_drawn_guide_supplies_the_tick_face(tmp_path, side):
     source = _script(tmp_path, f' + theme(axis.text.x.{side}=element_text(face="bold"))')
     original = source.read_bytes()
     document = tmp_path / "chart.json"
-    result = chartdoc.open_source(source, document)
-    if side == "top":
-        _ok(result)
-    else:
-        assert not result["ok"] and result["code"] == "r_styled_ticks"
-        assert not document.exists()
+    _ok(chartdoc.open_source(source, document))
+    marks = _previewed(tmp_path, document)
+    drawn = [m["face"] for m in marks if m.get("text") in ("A", "B", "C")]
+    assert drawn == (["bold"] * 3 if side == "bottom" else [""] * 3)
     assert source.read_bytes() == original
 
 

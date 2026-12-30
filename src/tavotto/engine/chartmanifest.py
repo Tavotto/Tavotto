@@ -17,7 +17,8 @@ import copy
 import io
 import math
 import struct
-from functools import lru_cache
+from contextlib import contextmanager, nullcontext
+from functools import lru_cache, wraps
 
 from . import chartlooks
 from .manifest_fields import bar_paint_fields, bar_width_field, layer_order_field, visibility_field
@@ -1511,6 +1512,81 @@ def _script_spans(text):
             yield glyph
 
 
+def font_styles(path, index, font):
+    """The style of this actual face, including a variable font's selected instance."""
+    flags = getattr(font.style_flags, "value", font.style_flags)
+    # A semibold face can have an OS/2 weight of 600 without FT_STYLE_FLAG_BOLD.
+    # Follow the same 600 boundary as the font picker in overrides.
+    os2 = font.get_sfnt_table("OS/2") or {}
+    bold = bool(flags & 2) or os2.get("usWeightClass", 0) >= 600
+    italic = bool(flags & 1)
+    if getattr(font.face_flags, "value", font.face_flags) & (1 << 8):  # MULTIPLE_MASTERS
+        from fontTools.ttLib import TTFont
+
+        # FreeType encodes a one-based named instance above the collection
+        # index. With no instance selected only the default axes are active.
+        with TTFont(path, fontNumber=index & 0xFFFF, lazy=True) as table:
+            if "fvar" in table:
+                axes = table["fvar"]
+                instance = index >> 16
+                coords = (
+                    axes.instances[instance - 1].coordinates
+                    if instance
+                    else {axis.axisTag: axis.defaultValue for axis in axes.axes}
+                )
+                if "wght" in coords:
+                    bold = coords["wght"] >= 600
+                if "ital" in coords or "slnt" in coords:
+                    italic = bool(coords.get("ital") or coords.get("slnt"))
+    return bold, italic
+
+
+def _missing_font_face(text, prop, manifest):
+    """Check the file that supplies each glyph, including faces inside a TTC."""
+    from matplotlib import font_manager
+
+    weight = prop.get_weight()
+    if isinstance(weight, str):
+        weight = font_manager.weight_dict.get(weight, 400)
+    bold, italic = weight >= 600, prop.get_style() in ("italic", "oblique")
+    if not (bold or italic):
+        return None
+    face = ("bold" if bold else "") + ("italic" if italic else "")
+    remaining = {ord(char) for char in text if not char.isspace()}
+    for path, index, font in manifest._readable_faces(prop.get_family(), prop.get_file(), prop):
+        drawn = {c for c in remaining if font.get_char_index(c)}
+        if not drawn:
+            continue
+        if font_styles(path, index, font) != (bold, italic):
+            return dict(family=font.family_name, face=face)
+        remaining -= drawn
+        if not remaining:
+            return None
+    if remaining:
+        return dict(family=prop.get_family()[0], face=face)
+    return None
+
+
+@contextmanager
+def _check_drawn_faces(manifest):
+    """Observe only painted runs, not hidden text or a preliminary measurement."""
+    from matplotlib import cbook
+    from matplotlib.backends.backend_svg import RendererSVG
+
+    missing = {}
+    draw = RendererSVG.draw_text
+
+    @wraps(draw)
+    def draw_text(self, gc, x, y, s, prop, angle, ismath=False, mtext=None):
+        if not missing and not ismath and s:
+            if error := _missing_font_face(s, prop, manifest):
+                missing.update(error)
+        return draw(self, gc, x, y, s, prop, angle, ismath, mtext)
+
+    with cbook._setattr_cm(RendererSVG, draw_text=draw_text):
+        yield missing
+
+
 def render_scaffold(
     fig,
     ownership: dict,
@@ -1521,6 +1597,7 @@ def render_scaffold(
     salt: str = "tavotto",
     coordinate_space: str = "viewbox-user",
     complete_frame: bool = False,
+    check_font_faces: bool = False,
     legend_follow: dict | None = None,
     visibility_titles=(),
     visibility_legends=(),
@@ -2289,7 +2366,9 @@ def render_scaffold(
     fonttype = "path" if outline_text else "none"
     with rc_context({"svg.fonttype": fonttype, "svg.hashsalt": salt, "savefig.bbox": None}):
         with runtime.manifest.capture_preview_manifest(state, stem) as measured:
-            fig.savefig(stream, format="svg", metadata={"Date": None, "Creator": None})
+            check = _check_drawn_faces(runtime.manifest) if check_font_faces else nullcontext()
+            with check as missing:
+                fig.savefig(stream, format="svg", metadata={"Date": None, "Creator": None})
             manifest = measured()
             render_frame = None
             if complete_frame:
@@ -2419,6 +2498,7 @@ def render_scaffold(
     _retain_owned_elements(manifest, gid_roles, state)
     result = {
         "fragment": fragment,
+        **({"missing_font_face": missing} if missing else {}),
         **({"scale_font_sizes": scale_font_sizes} if scale_font_sizes else {}),
         **({"title_anchors": title_anchors} if title_anchors else {}),
         **({"fixed_title_y": fixed_title_y} if fixed_title_y else {}),

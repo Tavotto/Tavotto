@@ -13,6 +13,21 @@ from .svg import _inside
 TITLE = re.compile(r"fig\.texts_(\d+)")
 
 
+def face_style(face):
+    """Map grid's whole-font faces to existing artist properties."""
+    style = {}
+    if face in (2, 4):
+        style["weight"] = "bold"
+    if face in (3, 4):
+        style["style"] = "italic"
+    return style
+
+
+def face(facts, owner):
+    slot = (facts.get("faces") or {}).get(owner, {})
+    return face_style(slot.get("face"))
+
+
 def _plain(text):
     """Text that shows as written: R reads no math between dollar signs, matplotlib does."""
     return text and text.replace("$", r"\$")
@@ -105,8 +120,11 @@ def build(facts: dict, marks: dict, put):
                 ),
             )
         )
+        properties = face(facts, title["name"])
         if title["hjust"]:
-            put(f"fig.texts_{len(texts) - 1}", ha={0.5: "center", 1: "right"}[title["hjust"]])
+            properties["ha"] = {0.5: "center", 1: "right"}[title["hjust"]]
+        if properties:
+            put(f"fig.texts_{len(texts) - 1}", **properties)
     return texts, titled, own_steps
 
 

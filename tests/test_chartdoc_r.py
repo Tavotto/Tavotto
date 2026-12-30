@@ -610,8 +610,6 @@ _DROPPED = [
         "panel.background = element_rect(fill = grid::pattern(grid::circleGrob(r = 0.2),"
         ' width = 0.1, height = 0.1, extend = "repeat"))',
     ),
-    ("r_styled_text", 'axis.title = element_text(face = "bold")'),
-    ("r_styled_text", 'axis.title.x = element_text(face = "italic")'),
 ]
 
 
@@ -701,7 +699,6 @@ def test_opens_titles_subtitles_and_captions(tmp_path, extra):
     [
         ("r_formula_text", " + ggtitle(expression(alpha^2))"),
         ("r_title_align", ' + ggtitle("T") + theme(plot.title = element_text(hjust = 0.3))'),
-        ("r_styled_text", ' + ggtitle("T") + theme(plot.title = element_text(face = "bold"))'),
         ("r_figure_titles", ' + labs(tag = "A")'),
     ],
 )

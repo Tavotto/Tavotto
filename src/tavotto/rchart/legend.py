@@ -20,7 +20,7 @@ from .svg import (
     _style,
     landmarks,
 )
-from .text import _plain
+from .text import _plain, face_style
 
 
 def _groups(layers):
@@ -151,10 +151,7 @@ def _ink(style):
     paint = {}
     if style["color"] != "#000000":
         paint["color"] = style["color"]
-    if style.get("face") in (2, 4):
-        paint["weight"] = "bold"
-    if style.get("face") in (3, 4):
-        paint["style"] = "italic"
+    paint.update(face_style(style.get("face")))
     return paint
 
 

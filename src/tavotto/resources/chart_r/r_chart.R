@@ -76,7 +76,8 @@ local({
     axes <- axis_fields(params, scales, gt)
     background <- panel_background(el)
     paint <- theme_fields(el, background, !identical(bare$coordinates$clip, "off"))
-    guides <- draw_guides(gt, built$plot$guides$params, el, xs, ys, svg)
+    watched <- watch_faces(gt, svg)
+    guides <- draw_guides(watched$table, built$plot$guides$params, el, xs, ys, svg)
     cell <- function(pattern) {
       i <- which(grepl(pattern, gt$layout$name) & !vapply(gt$grobs, inherits, TRUE, "zeroGrob"))
       if (length(i) != 1L) return(NULL)
@@ -124,7 +125,7 @@ local({
 
     finish(c(
       list(page = list(width_pt = W, height_pt = H), cells = cells, guides = guides),
-      list(axes = axes, titles = titles,
+      list(axes = axes, titles = titles, faces = watched$faces(),
            layers = lapply(layers, layer_fields)),
       paint,
       list(versions = list(r = as.character(getRversion()), ggplot2 = as.character(packageVersion("ggplot2"))),

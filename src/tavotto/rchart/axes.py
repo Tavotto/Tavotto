@@ -6,7 +6,7 @@ import math
 
 from . import TOLERANCE_PT, _need, theme
 from .svg import Primitive, _inside
-from .text import _find, _line_step, _plain
+from .text import _find, _line_step, _plain, face
 
 _TITLE_OFFSETS = {"title_x": "xlabel_tick_clearance", "title_y": "left_ylabel_layout"}
 _SCALES = ("category", "linear", "date", "log", "reverse")
@@ -132,10 +132,11 @@ def build(facts: dict, put) -> dict:
         prefix = "opposite_" if number else ""
         label = facts["text"][f"{prefix}tick_{dim}"]
         gid = f"axes_{number}.{dim}ticks"
+        side = _side(dim, scale)[0]
         if scale.get("hidden") or not _major(scale):
             put(gid, visible=False)
         else:
-            put(gid, fontsize=label["size"], color=label["color"])
+            put(gid, fontsize=label["size"], color=label["color"], **face(facts, f"axis-{side}"))
         if tick and _major(scale):
             put(gid, direction=_direction(tick), length=abs(tick["length"]), width=tick["width"])
             put(gid, mark_color=tick["color"])
@@ -154,6 +155,7 @@ def build(facts: dict, put) -> dict:
                     fontsize=title["size"],
                     color=title["color"],
                     rotation=(270 if scale.get("far") else 90) if dim == "y" else 0,
+                    **face(facts, f"{dim}lab-{side}"),
                 )
             continue
         if tick and not tick["length"]:
@@ -183,7 +185,13 @@ def build(facts: dict, put) -> dict:
     for dim in ("x", "y"):
         if scales[dim]["title"]:
             title = facts["text"][f"title_{dim}"]
-            put(f"axes_0.{dim}label", fontsize=title["size"], color=title["color"])
+            side = _side(dim, scales[dim])[0]
+            put(
+                f"axes_0.{dim}label",
+                fontsize=title["size"],
+                color=title["color"],
+                **face(facts, f"{dim}lab-{side}"),
+            )
             if dim == "y" and scales[dim].get("far"):
                 put("axes_0.ylabel", rotation=270)
     for dim in ("x", "y"):
