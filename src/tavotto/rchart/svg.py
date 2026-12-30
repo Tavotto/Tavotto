@@ -329,13 +329,17 @@ class Primitive:
     points: tuple
     style: tuple
     owner: str | None = None
+    dashed: bool = False
 
     def matches(self, other: Primitive) -> bool:
         return (
             self.kind == other.kind
             and self.style == other.style
-            and len(self.points) == len(other.points)
-            and all(abs(a - b) <= TOLERANCE_PT for a, b in zip(self.points, other.points))
+            and self.dashed == other.dashed
+            and point_distance(
+                self.points, other.points, ring=self.kind == "polygon" and not self.dashed
+            )
+            <= TOLERANCE_PT
         )
 
 
@@ -389,18 +393,46 @@ def circle(node, fill, stroke) -> Primitive | None:
     return Primitive("circle", values, _colors(node, fill, stroke))
 
 
+def point_distance(before, after, *, ring):
+    """Max coordinate deviation, with equivalent traversals of a solid closed ring.
+
+    Device rounding can change which of several adjacent vertices is leftmost.
+    Keep the original vertex order for dashes, whose phase starts at vertex zero.
+    """
+    if len(before) != len(after):
+        return math.inf
+    if not ring:
+        return max((abs(a - b) for a, b in zip(before, after)), default=0.0)
+    best = math.inf
+    for start in range(0, len(after), 2):
+        first = max(abs(before[0] - after[start]), abs(before[1] - after[start + 1]))
+        if first > TOLERANCE_PT or first >= best:
+            continue
+        for direction in (1, -1):
+            off = first
+            for i in range(2, len(before), 2):
+                j = (start + direction * i) % len(after)
+                off = max(off, abs(before[i] - after[j]), abs(before[i + 1] - after[j + 1]))
+                if off > TOLERANCE_PT or off >= best:
+                    break
+            else:
+                best = off
+                if best == 0:
+                    return best
+    return best
+
+
 def polygon_points(pairs):
-    """Normalize the starting corner and winding without losing edge adjacency."""
-    start = pairs.index(min(pairs))
-    ring = pairs[start:] + pairs[:start]
-    return tuple(v for p in min(ring, ring[:1] + ring[:0:-1]) for v in p)
+    return tuple(v for pair in pairs for v in pair)
 
 
 def polygon(node, fill, stroke) -> Primitive | None:
     pairs = _vertices(node)
     if len(pairs) < 3 or _box(node):
         return None
-    return Primitive("polygon", polygon_points(pairs), _colors(node, fill, stroke))
+    colors = _colors(node, fill, stroke)
+    dashed = bool(colors[1] and _numbers(_word(node, "stroke-dasharray") or ""))
+    return Primitive("polygon", polygon_points(pairs), colors, dashed=dashed)
 
 
 def primitives(

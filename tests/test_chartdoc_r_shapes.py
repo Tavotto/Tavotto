@@ -241,3 +241,40 @@ def test_corner_labels_with_the_same_text_belong_to_their_own_axis_once():
         with pytest.raises(Refusal) as exc:
             targets(*corner, x6, y6)
         assert exc.value.reason_code == "r_tick_text_rearranged"
+
+
+def test_rounded_closed_polygons_keep_every_vertex_and_adjacent_edge():
+    # R rounds the left edge of this violin to 2,2 while the other device
+    # reaches the minimum at the second vertex. Both points must be kept.
+    ring = ["2,2", "2,4", "3,7", "6,10", "9,6", "8,4", "6,1"]
+
+    def marks(points, kind="polygon", pen=""):
+        text = _source(f'<{kind} points="{" ".join(points)}" style="fill: #338890;{pen}"/>')
+        (shape,) = svg.primitives(text, 80, _PANEL, None, [svg.polygon, svg.polyline], (), None)
+        (paint,) = drawing.display(text)
+        return shape, paint
+
+    def check(other, same, **kwargs):
+        a, first = marks(ring, **kwargs)
+        b, second = marks(other, **kwargs)
+        assert a.matches(b) is same
+        assert (drawing._apart(first, second) is not None) is same
+
+    rounded = ["2.004,2", "1.999,4", *ring[2:]]
+    check(rounded, True)
+    for order in (rounded[2:] + rounded[:2], rounded[::-1], rounded[:1] + rounded[:0:-1]):
+        check(order, True)
+        check(order, False, pen="stroke-dasharray: 1,3;")
+        check(order, False, kind="polyline")
+    check([*ring[:2], "3.5,7", *ring[3:]], True)
+    check([*ring[:2], "3.501,7", *ring[3:]], False)
+    check([*ring[:2], "2.5,5", *ring[2:]], False)
+    check([*ring[:2], *ring[3:]], False)
+    check([*ring[:2], ring[3], ring[2], *ring[4:]], False)
+    # Near-identical overlapping violins with different fills must not
+    # exchange their outlines or their paint order.
+    second = [*ring[:2], "3.7,7", *ring[3:]]
+    (_, a), (_, b) = marks(ring), marks(second)
+    b["paint"] = "#883311/#000000"
+    assert drawing._compare([a, b], [b, a])[0]["code"] == "paint_order"
+    assert drawing._compare([a, b], [dict(a, points=b["points"]), dict(b, points=a["points"])])
