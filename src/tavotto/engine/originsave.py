@@ -252,6 +252,14 @@ def _plan_origin_page(host, body, project):
     embedded = chartbundle.extract_chart(hot.input_svg)
     if embedded is None:
         raise ValueError("Missing original worksheet binding")
+    # 属性栏改不了的坐标项，经接口硬写的也不存进副本，逐项列进「未写入」。
+    held = {
+        (element["gid"], field["prop"])
+        for element in hot.manifest["elements"]
+        for field in element.get("locked_fields", ())
+    }
+    if asked := sorted(held & {(p["gid"], p["prop"]) for p in hot.overrides}):
+        raise opju.not_written("This axis is locked by the page layout", *asked)
     # A project stores a legend as a page position and minor ticks as a count.
     # Say a named corner or an automatic interval that way before saving,
     # provided the page stays pixel for pixel what is on screen.

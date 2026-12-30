@@ -2225,6 +2225,8 @@ def render_scaffold(
                 for prop in (dim + "lim", dim + "scale", "invert_" + dim)
             }
             if held:
+                # 改不了的从 editable 拿掉，各处按同一张表判断；另列一份只供属性栏显示当前值。
+                el["locked_fields"] = [f for f in el["editable"] if f["prop"] in held]
                 el["editable"] = [f for f in el["editable"] if f["prop"] not in held]
     if series_fields or width_fields or inactive:
         for el in manifest["elements"]:

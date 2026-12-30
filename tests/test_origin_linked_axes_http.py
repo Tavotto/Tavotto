@@ -1261,7 +1261,7 @@ def test_page_sync_on_a_paired_panel_page_links_or_holds(project, span, linked):
         + raw[record.end() - 1 :]
     )
     assert len(patched) == len(raw)
-    _, panel = import_origin_page(client, "paired.opju&page=Graph1", patched)
+    file, panel = import_origin_page(client, "paired.opju&page=Graph1", patched)
     model = panel["chart"]["model"]
     if linked:
         assert {(a["parent"], a["child"]) for a in model["axis_links"]} == {
@@ -1272,6 +1272,34 @@ def test_page_sync_on_a_paired_panel_page_links_or_holds(project, span, linked):
         assert "axis_links" not in model
         assert {a["axes"] for a in model["locked_ranges"]} == {a["id"] for a in model["axes"][1:]}
         assert "axis_format" in panel["omissions"]
+        # 改不了的范围只列给属性栏显示，不在任何写入口读的那张表里。
+        page = _render(client, panel["chart"], panel["overrides"], file=file)
+        held = {"xlim", "ylim", "xscale", "yscale", "invert_x", "invert_y"}
+        for gid, locked in (("axes_0", set()), ("axes_1", held), ("axes_2", held)):
+            element = _element(page, gid)
+            assert {f["prop"] for f in element.get("locked_fields", ())} == locked
+            assert {f["prop"] for f in element["editable"]} & held == held - locked
+        # 经接口硬写的不进副本，逐项列出。
+        forced = [
+            dict(gid="axes_1", prop="xlim", value=[0, 99]),
+            dict(gid="axes_1", prop="invert_x", value=True),
+        ]
+        edits = [*panel["overrides"], *forced]
+        hot = _render(client, panel["chart"], edits, file=file)
+        reply = post_origin_copy(
+            client, file, panel, chart=panel["chart"], patches=edits, render=hot
+        )
+        assert reply.status_code == 201, reply.json
+        unsaved = {(e["gid"], e["prop"]): e["reason"] for e in reply.json["not_saved"]}
+        assert unsaved[("axes_1", "xlim")] == unsaved[("axes_1", "invert_x")] == "unsupported"
+        copy, saved = import_origin_page(
+            client, "saved.opju&page=Graph1", read_origin_copy(reply.json)
+        )
+        again = _render(client, saved["chart"], saved["overrides"], file=copy)
+        for prop in ("xlim", "invert_x"):
+            now = {f["prop"]: f["value"] for f in _element(again, "axes_1")["locked_fields"]}
+            was = {f["prop"]: f["value"] for f in _element(page, "axes_1")["locked_fields"]}
+            assert now[prop] == was[prop]
 
 
 @pytest.mark.parametrize(
