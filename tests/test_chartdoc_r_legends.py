@@ -12,6 +12,25 @@ from tests.test_chartdoc_r_lines import _edit, _plot
 from tests.test_chartdoc_r_multilayer import _round_trip
 
 
+@pytest.mark.parametrize("layout", ["ncol=2,byrow=FALSE", "ncol=2,byrow=TRUE", "nrow=1"])
+def test_bottom_shape_keys_keep_device_order_even_when_centres_round_differently(tmp_path, layout):
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(u=rep(3:5,4), score=c(8,5,2,9,1,3,0,1,5,3,4,3),
+                grade=rep(c("Control","New","Local","Other"),each=3))
+p <- ggplot(d,aes(u,score,shape=grade)) + geom_point(size=2.8) +
+     guides(shape=guide_legend({layout})) +
+     theme(legend.position="bottom",legend.text.position="top",legend.title.position="right")
+pdf.options(width=5.7,height=3.4)
+""",
+    )
+    opened, _ = _round_trip(source, [_edit(1, "marker", "s")])
+    (key,) = opened["chart"]["binding"]["legend"]
+    assert [entry["label"] for entry in key["entries"]] == ["Control", "Local", "New", "Other"]
+    assert key["grid_layout"]["by_row"] == (layout != "ncol=2,byrow=FALSE")
+
+
 @pytest.mark.parametrize(
     "theme,background",
     [("theme_bw()", "#FFFFFF"), ("theme_bw() + theme(legend.key=element_blank())", "none")],

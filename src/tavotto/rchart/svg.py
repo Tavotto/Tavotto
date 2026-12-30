@@ -512,9 +512,11 @@ def _sample_boxes(root, left, samples):
             centers.append((x, y))
     if len(centers) != len(samples):
         return {}
+    # Both devices paint samples in guide order. It may run down columns
+    # or across rows. Equal baselines can also differ after SVG rounding.
     return {
         key: (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
-        for key, (x, y) in zip(samples, sorted(centers, key=lambda p: p[1]))
+        for key, (x, y) in zip(samples, centers, strict=True)
     }
 
 

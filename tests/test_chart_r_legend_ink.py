@@ -11,6 +11,58 @@ from tavotto import chartdoc, chartdoc_r
 from tavotto.rchart import Refusal, legend, svg
 
 
+@pytest.mark.parametrize(
+    "positions",
+    [
+        [(20, 28), (60, 28), (20, 66), (60, 66)],
+        [(20, 28), (20, 66), (60, 28), (60, 66)],
+        [(20, 28), (60, 28), (100, 28), (140, 28)],
+    ],
+    ids=["by-row", "by-column", "single-row"],
+)
+def test_grid_slots_follow_paint_order_and_keep_their_own_symbols_and_words(positions):
+    def draw(cells=positions, shapes=range(4), words="ABCD", rounding=0):
+        ink = []
+        for (x, y), shape, label in zip(cells, shapes, words, strict=True):
+            y -= rounding if x > 20 else 0
+            r = shape + 2
+            if shape % 2:
+                ink.append(f'<rect x="{x - r}" y="{y - r}" width="{2 * r}" height="{2 * r}"/>')
+            else:
+                ink.append(f'<circle cx="{x}" cy="{y}" r="{r}"/>')
+            ink.append(f'<text x="{x}" y="{y - 12}" style="font-size: 9px">{label}</text>')
+        return '<svg xmlns="http://www.w3.org/2000/svg">' + "".join(ink) + "</svg>"
+
+    source = draw()
+    slots = {(k, 16, 16) for k in range(4)}
+    keys = svg.landmarks(source, -float("inf"), slots)["keys"]
+    for i, (x, y) in enumerate(positions):
+        assert keys[i, 16, 16] == (x - 8, y - 8, x + 8, y + 8)
+    guide = dict(source_keys=[keys], source_paint=[legend.paint(source)])
+    assert not legend.verify(guide, [draw(rounding=0.003)])
+    for count in (3, 5):
+        expected = {(k, 16, 16) for k in range(count)}
+        assert not svg.landmarks(source, -float("inf"), expected)["keys"]
+
+    marks = chartdoc_r.display(source)
+    # Exchange only symbols or only words across the top row.
+    sibling = positions.index((60, 28))
+    for name in ("shapes", "words"):
+        values = list(range(4) if name == "shapes" else "ABCD")
+        values[0], values[sibling] = values[sibling], values[0]
+        assert chartdoc_r.picture_differs(marks, draw(**{name: values}).encode())
+    # Moving all symbols and words together still leaves the same set of
+    # centres. The comparison must catch a whole swapped row or column.
+    columns = {20: 60, 60: 20}
+    exchanges = [[(columns.get(x, x), y) for x, y in positions]]
+    if (20, 66) in positions:
+        exchanges.append([(x, 66 if y == 28 else 28) for x, y in positions])
+    for cells in exchanges:
+        changed = draw(cells)
+        assert chartdoc_r.picture_differs(marks, changed.encode())
+        assert "legend_key" in {d["code"] for d in legend.verify(guide, [changed])}
+
+
 @pytest.mark.parametrize("owner", ["axes_0.legend", "fig.legend_0"])
 @pytest.mark.parametrize(
     "prop,field,value", [("title", "text", "Dose"), ("title_fontsize", "fontsize", 14)]
