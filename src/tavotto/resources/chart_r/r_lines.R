@@ -31,45 +31,29 @@ read_trace <- function(data, painted, scale, layer) {
        join = params$linejoin %||% "round")
 }
 
-# Match the trained, merged guide against the *unmodified* aesthetics. Otherwise
-# two groups painted the same colour in a copy could trade their series ids.
+# Match each trained guide against the unedited scale. A partial or reversed
+# guide changes the sample list, never the order or membership of the series.
 trace_guide <- function(layer, item, scale, guides, reserve) {
   data <- layer$original
   mapped <- intersect(setdiff(names(item$computed_mapping), names(item$aes_params)),
                       c("colour", "linetype", "linewidth", "shape", "size", "fill", "alpha"))
-  visible <- if (isFALSE(item$show.legend)) list() else
-    Filter(function(g) length(intersect(g$aesthetic, mapped)) > 0L, guides)
-  need(length(visible) <= 1L, "r_multiple_legends")
-  key <- rep(NA_integer_, nrow(data))
+  discrete <- Filter(function(n) {
+    s <- scale(n)
+    !is.null(s) && s$is_discrete()
+  }, mapped)
+  visible <- if (isFALSE(item$show.legend)) integer() else
+    which(vapply(guides, function(g) length(intersect(g$aesthetic, mapped)) > 0L, TRUE))
   guide <- list(aesthetic = "", mapped = mapped, levels = character())
-  if (length(visible)) {
-    spec <- visible[[1L]]
-    paints <- intersect(spec$aesthetic, mapped)
-    guide$aesthetic <- paints[1L]
-    guide$scale <- scale(guide$aesthetic)
-    need(!is.null(guide$scale) && guide$scale$is_discrete(), "r_multiple_legends")
-    guide$levels <- as.character(spec$key$.value)
-    for (i in seq_along(guide$levels)) {
-      hit <- rep(TRUE, nrow(data))
-      for (name in paints) hit <- hit & data[[name]] %in% spec$key[[name]][i]
-      need(!any(hit & !is.na(key)), "r_legend_colours_repeated")
-      key[hit] <- i
-    }
-  }
-  # Point groups derived only from x/y categories or an unscaled vector
-  # of literal colours are one editable cloud. An explicit group is retained.
+  identities <- lapply(discrete, function(n) {
+    s <- scale(n)
+    match(data[[n]], s$map(s$get_limits()))
+  })
   groups <- data$group
   if (layer$point && !"group" %in% names(item$computed_mapping)) {
-    discrete <- Filter(function(n) {
-      s <- scale(n)
-      !is.null(s) && s$is_discrete()
-    }, mapped)
     if (length(discrete)) {
-      # Omitted breaks still belong to editable groups. A categorical x
-      # contributes to ggplot's group number but not to the colour legend.
-      ids <- lapply(data[discrete], function(x) match(x, unique(x)))
-      membership <- do.call(paste, unname(ids))
-      groups <- ifelse(is.na(key), length(guide$levels) + match(membership, unique(membership)), key)
+      # A categorical x contributes to ggplot's group number, not its colour.
+      membership <- do.call(paste, identities)
+      groups <- match(membership, unique(membership[do.call(order, identities)]))
     } else groups[] <- 1L
   }
   drawn <- groups[layer$data$.source_row]
@@ -77,17 +61,63 @@ trace_guide <- function(layer, item, scale, guides, reserve) {
   ids <- sort(unique(drawn))
   if (layer$point) reserve(length(ids))
   layer$data$.level <- match(drawn, ids)
-  guide$groups <- lapply(ids, function(id) {
-    rows <- which(groups == id)
-    keys <- unique(na.omit(key[rows]))
-    need(length(keys) <= 1L, "r_legend_unrecognised")
-    list(groups = as.list(sort(unique(data$group[rows]))), key = if (length(keys)) keys[[1L]])
-  })
+  rows <- lapply(ids, function(id) which(groups == id))
+  guide$groups <- lapply(rows, function(ix) list(groups = as.list(sort(unique(data$group[ix]))), key = NULL))
   membership <- unlist(lapply(guide$groups, function(g) g$groups))
   need(!anyDuplicated(membership), "r_legend_unrecognised")
-  if (length(visible)) {
-    drawn_keys <- unlist(lapply(guide$groups, function(g) g$key))
-    need(setequal(drawn_keys, seq_along(guide$levels)), "r_legend_subset")
+  fields <- c(colour="color", shape="marker", linetype="linestyle", size="markersize",
+              alpha="alpha", linewidth="linewidth", fill="markerfacecolor")
+  if (length(discrete) > 1L) {
+    # A colour belongs to the whole group, even when another mapped variable
+    # splits it into different shapes. Each property follows its own first series.
+    for (i in seq_along(discrete)) {
+      values <- vapply(rows, function(ix) identities[[i]][ix[1L]], 0L)
+      heads <- match(values, values)
+      for (j in seq_along(ids)) guide$groups[[j]]$heads[[fields[[discrete[i]]]]] <- heads[j]
+    }
+  }
+
+  for (index in visible) {
+    spec <- guides[[index]]
+    paints <- intersect(spec$aesthetic, mapped)
+    need(all(paints %in% discrete), "r_multiple_legends")
+    levels <- as.character(spec$key$.value)
+    if (index == visible[1L]) {
+      guide$aesthetic <- paints[1L]
+      guide$scale <- scale(guide$aesthetic)
+      guide$levels <- levels
+    }
+    key <- rep(NA_integer_, nrow(data))
+    for (i in seq_along(levels)) {
+      hit <- rep(TRUE, nrow(data))
+      for (name in paints) hit <- hit & data[[name]] %in% spec$key[[name]][i]
+      need(!any(hit & !is.na(key)), "r_legend_colours_repeated")
+      key[hit] <- i
+    }
+    need(setequal(na.omit(key[layer$data$.source_row]), seq_along(levels)), "r_legend_subset")
+    keys <- vapply(rows, function(ix) {
+      k <- unique(na.omit(key[ix]))
+      need(length(k) <= 1L, "r_legend_unrecognised")
+      if (length(k)) k[[1L]] else NA_integer_
+    }, 0L)
+    independent <- length(visible) > 1L || anyDuplicated(na.omit(keys)) > 0L ||
+      length(setdiff(discrete, paints)) > 0L
+    if (independent) {
+      need(length(spec$decor) == 1L, "r_legend_unrecognised")
+      d <- spec$decor[[1L]]$data
+      d$x <- d$y <- 0
+      d$.level <- d$.id
+      if (layer$point) d$shape <- point_shapes(d$shape)
+      glyphs <- trace_marks(list(data = d, point = layer$point))
+    }
+    for (j in which(!is.na(keys))) {
+      i <- keys[j]
+      if (index == visible[1L]) guide$groups[[j]]$key <- i
+      if (!independent) next
+      entry <- list(mapping = index, level = levels[i], key = i, fields = as.list(unname(fields[paints])),
+                    glyph = if (j == match(i, keys)) glyphs[[i]])
+      guide$groups[[j]]$samples <- c(guide$groups[[j]]$samples, list(entry))
+    }
   }
   guide$cap <- layer$cap
   guide$join <- layer$join

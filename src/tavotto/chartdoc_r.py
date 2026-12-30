@@ -105,25 +105,16 @@ def draft(script: Path, home: str = "", figure: int | None = None) -> tuple[dict
 
 
 def build(facts: dict, source: str) -> dict:
-    cells, panel = facts["cells"], facts["cells"]["panel"]
+    panel = facts["cells"]["panel"]
     indexed = layers.read(facts)
     entries = [layer for layer in indexed if layer.kind != "labels"]
     if found := _unread(source, **layers.features(entries)):
         raise Refusal(found[0], what=found[1])
-    box = cells.get("legend")
-    # The cell edge and a legend's own box share a coordinate up to rounding.
-    left = box["x0"] - 0.5 if box else float("inf")
-    keys = legend.collect(entries, facts["legend_key"]) if box else []
-    # An overlaid point shares the bar's cell instead of locating a second key.
-    cells_to_find = {
-        color
-        for samples in keys
-        for _, color in samples
-        if isinstance(color, str) or isinstance(samples[0][1], tuple)
-    }
-    marks = landmarks(source, left, cells_to_find)
-    measured = layers.measure(entries, source, left, facts)
-    family = theme.font(marks)
+    panel_svg, pieces = legend.split(source, facts["guides"], source=True)
+    marks = landmarks(panel_svg, float("inf"), set())
+    measured = layers.measure(entries, panel_svg, float("inf"), facts)
+    all_marks = landmarks(source, float("inf"), set())
+    family = theme.font(all_marks)
     overrides = []
 
     def put(gid, **values):
@@ -140,38 +131,36 @@ def build(facts: dict, source: str) -> dict:
 
     axis = axes.build(facts, put)
     panel_labels, page_marks = labels.split(indexed, facts, marks)
-    guide = legend.read(facts, page_marks, keys)
-    sections = layers.build(entries, marks, guide.names if guide else {}, put)
+    legend_steps = []
+    guides, names = legend.read(facts, entries, pieces, marks, put, legend_steps)
+    sections = layers.build(entries, marks, names, put)
     # A layer can produce both a range and its point. Clip by emitted series.
     if facts["clip"] and any(s["kind"] == "scatter" for s in sections["series"]):
         axis["clip_data"] = True
     texts, titled, own_steps = text.build(facts, page_marks, put)
     labels.build(panel_labels, panel, texts, put)
     targets, steps = axes.targets(facts, page_marks, titled, put)
-    boxes = legend.paint(source, left, guide)
-    legends = legend.build(facts, guide, boxes, put, targets, steps)
 
     # A legend rebuild re-samples the series, so lay the legend out before any
     # individual mark is painted. R keeps the key at the group style.
-    overrides.sort(key=lambda o: o["gid"] != "axes_0.legend")
+    overrides.sort(key=lambda o: ".legend" not in o["gid"])
     return dict(
         page=facts["page"],
-        line_step=text.line_step(steps, own_steps),
+        line_step=text.line_step(steps + legend_steps, own_steps),
         default_fontfamily=family,
         axes=[axis],
         **sections,
-        legends=legends,
+        legends=[g.binding for g in guides],
         texts=texts,
         overrides=overrides,
         targets=targets,
-        source_texts=marks["texts"],
-        source_keys=marks["keys"],
+        source_texts=all_marks["texts"],
+        source_keys=[g.marks["keys"] for g in guides],
         panel=panel,
-        legend_size=facts["text"]["legend"]["size"] if guide else None,
         **measured,
-        source_paint=boxes,
-        source_segments=drawing.segments(source, left),
-        source_areas=painted(source, left),
+        source_paint=[g.paint for g in guides],
+        source_segments=drawing.segments(source, float("inf")),
+        source_areas=painted(source, float("inf")),
         source_marks=display(source),
         source_background=background(source, _corners(panel)),
     )
@@ -185,21 +174,21 @@ def calibrate(found: dict, render, passes: int = 3) -> dict:
     result = copy.deepcopy(found)
     axes.prepare(result)
     for _ in range(passes):
-        marks = landmarks(render(result), legend.left_edge(result), set(result["source_keys"]))
+        panel, _ = legend.split(render(result), result["legends"])
+        marks = landmarks(panel, float("inf"), set())
         ours = functools.partial(text.locate, marks)
         axes.calibrate(result, ours)
-        legend.calibrate(result, marks, ours)
     return result
 
 
 def verify(found: dict, svg: str) -> list[dict]:
     """Preserve the order of differences, including the final check of all visible paint."""
-    left = legend.left_edge(found)
-    marks = landmarks(svg, left, set(found["source_keys"]))
+    panel, pieces = legend.split(svg, found["legends"])
+    marks = landmarks(svg, float("inf"), set())
     wrong = text.verify(found["source_texts"], marks["texts"])
-    wrong += legend.verify(found, marks, svg, left)
-    wrong += layers.verify(found, svg, left)
-    wrong += drawing.verify(found, svg, left)
+    wrong += legend.verify(found, pieces)
+    wrong += layers.verify(found, panel, float("inf"))
+    wrong += drawing.verify(found, svg, float("inf"))
     return wrong
 
 
@@ -208,7 +197,7 @@ def _parts(found: dict, engine: dict) -> dict:
     # Match the frame here without changing R's device size or measured layout.
     width, height = (round(found["page"][key], 6) for key in ("width_pt", "height_pt"))
     names = ["panel", *(s["id"] for s in found["series"])]
-    names += ["legend"] if found["legends"] else []
+    names += [g["node"] for g in found["legends"]]
     names += [t["id"] for t in found["texts"]]
     nodes = "".join(f'<g id="{n}"><rect width="1" height="1" fill="none"/></g>' for n in names)
     root = ET.fromstring(

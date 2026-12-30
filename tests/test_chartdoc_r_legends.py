@@ -5,7 +5,8 @@ import json
 import pytest
 
 from tavotto import chartdoc
-from tests.test_chartdoc_r import _renderer as _renderer, _script, pytestmark as pytestmark
+from tavotto.rchart.svg import landmarks
+from tests.test_chartdoc_r import _renderer as _renderer, _script, _title, pytestmark as pytestmark
 from tests.test_chartdoc_r_bars import _paint
 from tests.test_chartdoc_r_lines import _edit, _plot
 from tests.test_chartdoc_r_multilayer import _round_trip
@@ -82,10 +83,9 @@ d <- data.frame(x=rep(c("x","y"),3),y=c(1,2,-4,1,3,NA),g=rep(LETTERS[1:3],each=2
 p <- ggplot(d,aes(x,y,colour=g)) + geom_point(na.rm=TRUE) + {extra}
 """,
     )
-    level = 2 if shown else 1
     opened, records = _round_trip(
         source,
-        [_edit(level, "color", "#558822")],
+        [_edit(1, "color", "#558822")],
         """points <- ggplot_build(printed[[1]])$data[[1]]
 stopifnot(identical(which(points$colour == "#558822"), 3:4))""",
     )
@@ -101,6 +101,30 @@ def test_key_dimensions_in_centimetres_preserve_the_row_spacing(tmp_path):
     _round_trip(source, [_paint()])
 
 
+@pytest.mark.parametrize("labels", [("Control\nsample", "treat"), ("a\nb", "c")])
+def test_multiline_entries_determine_the_key_height(tmp_path, labels):
+    extra = f' + scale_fill_discrete(labels = c({json.dumps(labels[0])}, "{labels[1]}"))'
+    opened, _ = _round_trip(_script(tmp_path, extra), [_paint()])
+    assert [e["label"] for e in _entries(opened)] == list(labels)
+
+
+def test_zero_sized_keys_leave_the_script_alone(tmp_path):
+    # A nonzero stroke imposes its own positive minimum, even at key.size=0.
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:2,y=c(2,5),g=c("A","B"))
+p <- ggplot(d,aes(factor(x),y,fill=g)) + geom_col(linewidth=0) +
+     theme(legend.key.size=unit(0,"pt"))
+""",
+    )
+    original = source.read_bytes()
+    target = tmp_path / "d.json"
+    result = chartdoc.open_source(source, target)
+    assert not result["ok"] and result["code"] == "r_legend_key_size"
+    assert source.read_bytes() == original and not target.exists()
+
+
 def test_a_key_without_any_drawable_points_has_no_series(tmp_path):
     source = _plot(
         tmp_path,
@@ -114,3 +138,210 @@ p <- ggplot(d,aes(x,y,colour=g)) + geom_point(na.rm=TRUE)
     result = chartdoc.open_source(source, target)
     assert not result["ok"] and result["code"] == "r_legend_subset"
     assert source.read_bytes() == original and not target.exists()
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        ' + theme(legend.position = "top")',
+        ' + theme(legend.position = "bottom")',
+        ' + theme(legend.position = "left", legend.justification.left = "top")',
+        ' + theme(legend.position = "inside", legend.position.inside = c(.4, .68), '
+        "legend.justification.inside = c(.25, .8))",
+        ' + theme(legend.key.size = unit(3, "cm"))',
+        " + guides(fill = guide_legend(ncol = 2))",
+        " + theme(legend.title = element_text(hjust = 0.5))",
+        ' + theme(legend.title.position = "bottom")',
+    ],
+    ids=["top", "bottom", "left", "inside", "three-cm", "two-columns", "center", "below"],
+)
+def test_legend_moves_with_title_bands_and_keeps_its_swatch(tmp_path, extra):
+    source = _script(tmp_path, ' + labs(title="Experiment")' + extra)
+    opened, _ = _round_trip(source, [_title(0, "text", "Experiment\nRun 2"), _paint()])
+    legends = opened["chart"]["binding"]["legend"]
+    assert len(legends) == 1 and "grid_layout" in legends[0]
+    assert [e["label"] for e in _entries(opened)] == ["ctrl", "treat"]
+
+
+@pytest.mark.parametrize("by_row", ["TRUE", "FALSE"])
+def test_wrapped_keys_keep_their_order_and_spacing(tmp_path, by_row):
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(x=1:5,y=c(1,4,-3,6,2),g=LETTERS[1:5])
+p <- ggplot(d,aes(x,y,colour=g)) + geom_point(size=3) +
+     guides(colour=guide_legend(nrow=2,byrow={by_row},reverse=TRUE)) +
+     theme(legend.position="bottom",legend.text.position="top",legend.title.position="right",
+           legend.key.spacing.x=unit(.37,"cm"),legend.key.spacing.y=unit(.14,"cm"))
+""",
+    )
+    opened, _ = _round_trip(source, [_edit(1, "color", "#256579")])
+    assert [(e["series"], e["label"]) for e in _entries(opened)] == [
+        (f"g{i}", label) for i, label in zip(range(5, 0, -1), "EDCBA", strict=True)
+    ]
+    grid = opened["chart"]["binding"]["legend"][0]["grid_layout"]
+    assert len(grid["widths"]) == 3 and len(grid["heights"]) == 2
+    assert grid["by_row"] is (by_row == "TRUE")
+
+
+def test_fractional_row_gaps_do_not_accumulate_roundoff(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:12,y=rep(c(2,-1,3),4),g=sprintf("item-%02d",1:12))
+p <- ggplot(d,aes(x,y,colour=g)) + geom_point() +
+     theme(legend.text=element_text(size=11), legend.key.height=unit(.52,"cm"),
+           legend.key.spacing.y=unit(1.16,"pt"))
+""",
+    )
+    _round_trip(source, [_edit(11, "color", "#0A6468")])
+
+    def last(name):
+        svg = (tmp_path / name).read_text("utf-8")
+        words = landmarks(svg, float("inf"), set())["texts"]
+        return next(item["y"] for item in words if item["text"] == "item-12")
+
+    assert abs(last("redrawn.svg") - last("b.svg")) <= 0.5
+
+
+@pytest.mark.parametrize(
+    "extra, labels",
+    [
+        ('guide="none"', []),
+        ('breaks=c("C", "A")', ["C", "A"]),
+        ('breaks=c(NA, "A")', ["NA", "A"]),
+    ],
+)
+def test_missing_colour_level_is_independently_editable(tmp_path, extra, labels):
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(x=c(1,2,1,2,1),y=c(-2,3,4,1,2),g=c("A","A",NA,NA,"C"))
+p <- ggplot(d,aes(x,y,colour=g)) + geom_point() +
+     scale_colour_discrete(na.value="#996633", {extra})
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_edit(2, "color", "#116677")],
+        """points <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(which(points$colour == "#116677"), 3:4))""",
+    )
+    assert [row["label"] for row in _entries(opened)] == labels
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        'theme(legend.position="bottom")',
+        'theme(legend.position="right") + scale_colour_discrete(breaks="B")',
+        'guides(colour=guide_legend(position="left"),shape=guide_legend(position="top"))',
+    ],
+    ids=["horizontal", "omit-a", "separate-sides"],
+)
+def test_colour_and_shape_have_independent_membership_and_samples(tmp_path, extra):
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(x=rep(1:2,4),y=c(3,4,-2,5,4,3,1,5),
+                g=rep(c("A","B"),each=4),h=rep(rep(c("I","II"),each=2),2))
+p <- ggplot(d,aes(x,y,colour=g,shape=h)) + geom_point(size=3) + {extra}
+""",
+    )
+    opened, records = _round_trip(
+        source,
+        [_edit(0, "color", "#35687A"), _edit(1, "marker", "s")],
+        """pts <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(which(pts$colour == "#35687A"), 1:4),
+          identical(which(pts$shape == 15), c(3L,4L,7L,8L)))""",
+    )
+    assert all(row["writable"] and len(row["locators"]) == 1 for row in records)
+    assert len(opened["chart"]["binding"]["legend"]) == 2
+    legend = {e["label"]: e["sample_style"] for e in _entries(opened)}
+    assert ("A" in legend) == ("breaks" not in extra)
+    assert legend["B"]["marker"] == "o" and "color" not in legend["B"]
+    assert legend["II"]["color"] == "#000000" and "marker" not in legend["II"]
+
+
+def _intervals(folder, geom, more=""):
+    return _plot(
+        folder,
+        f"""
+d <- data.frame(x=rep(c("Day 1","Day 2","Day 3"),each=2),y=c(2,3,-1,4,5,6),
+                g=rep(c("C","S"),3))
+p <- ggplot(d,aes(x,y,fill=g)) + geom_col(position="dodge") +
+     {geom}(aes(colour=g,ymin=y-.4,ymax=y+.3),position=position_dodge(width=.9)){more}
+""",
+    )
+
+
+@pytest.mark.parametrize("geom", ["geom_errorbar", "geom_linerange", "geom_pointrange"])
+def test_bar_and_interval_share_a_key_but_keep_separate_edits(tmp_path, geom):
+    source = _intervals(tmp_path, geom)
+    point = geom == "geom_pointrange"
+    opened, records = _round_trip(
+        source,
+        [_paint(), _edit(0, "color", "#336688"), _edit(2 if point else 1, "color", "#336688")],
+        """layers <- ggplot_build(printed[[1]])$data
+stopifnot(identical(which(layers[[1]]$fill == "#34785B"), c(1L,3L,5L)),
+          all(layers[[2]]$colour == "#336688"))""",
+    )
+    assert all(row["writable"] for row in records)
+    first, second = _entries(opened)
+    assert first["series"] == "g1" and second["series"] == "g2"
+    assert first["overlay"] == (["l2_g1", "l2_g2"] if point else ["l2_g1"])
+    assert second["overlay"] == (["l2_g3", "l2_g4"] if point else ["l2_g2"])
+
+
+def test_interval_and_fill_can_belong_to_different_guides(tmp_path):
+    source = _intervals(tmp_path, "geom_errorbar", ' + scale_colour_discrete(name="Stroke")')
+    opened, _ = _round_trip(source, [_edit(1, "color", "#336688")])
+    assert len(opened["chart"]["binding"]["legend"]) == 2
+    assert all("overlay" not in entry for entry in _entries(opened))
+
+
+def test_an_unrepresentable_crossbar_key_leaves_nothing(tmp_path):
+    source = _intervals(tmp_path, "geom_crossbar")
+    original = source.read_bytes()
+    target = tmp_path / "d.json"
+    result = chartdoc.open_source(source, target)
+    assert not result["ok"] and result["code"] == "r_legend_unrecognised"
+    assert source.read_bytes() == original and not target.exists()
+
+
+def test_a_broken_interval_copy_is_never_written(tmp_path, monkeypatch):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=rep(c("day","night"),each=2),y=c(2,2,4,4),g=rep(c("A","B"),2))
+p <- ggplot(d,aes(x,y,fill=g)) + geom_col(position="dodge") +
+     geom_errorbar(data=d, aes(colour=g,ymin=y-1,ymax=y+1),width=.3) +
+     scale_colour_manual(values=c("red","blue"))
+""",
+    )
+    original = source.read_bytes()
+    doc = tmp_path / "a.json"
+    assert chartdoc.open_source(source, doc)["ok"]
+    edited = chartdoc.edit(doc, [_paint()], doc)
+    assert chartdoc.copy_status(edited["copy"]["seq"], wait=120)["state"] == "ok"
+    check = chartdoc._check_copy
+
+    def spoil(document, adapter, copied, home):
+        text = copied.read_text("utf-8")
+        assert old in text
+        copied.write_text(text.replace(old, new, 1), encoding="utf-8")
+        return check(document, adapter, copied, home)
+
+    monkeypatch.setattr(chartdoc, "_check_copy", spoil)
+    for old, new in [
+        ('values=c("red","blue")', 'values=c("blue","red")'),
+        ("data=d,", "data=d[-2,],"),
+        ("width=.3", "width=.5"),
+        ("data=d,", "data=d[c(2,1,4,3),],"),
+    ]:
+        target = tmp_path / "bad.R"
+        result = chartdoc.write_copy(doc, target)
+        assert not result["ok"] and result["code"] in {"r_copy_differs", "r_copy_not_reopenable"}, (
+            new
+        )
+        assert not target.exists() and source.read_bytes() == original

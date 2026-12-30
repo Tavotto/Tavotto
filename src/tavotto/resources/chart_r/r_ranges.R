@@ -1,5 +1,47 @@
-# 分离点估计、区间和误差帽。区间不是柱长，直接读位置调整后的端点。
+# Split only a mapped discrete stroke. Literal style vectors retain the
+# existing single-group checks. Preserve the original rows for paint order
+# and the original group numbers for editing the complete group.
 read_ranges <- function(data, painted, scale, layer) {
+  if (!"colour" %in% names(layer$computed_mapping) || "colour" %in% names(layer$aes_params))
+    return(range_part(data, painted, scale, layer))
+  ink <- scale("colour")
+  need(!is.null(ink) && ink$is_discrete(), "r_multiple_legends")
+  need(!inherits(layer$geom, "GeomCrossbar"), "r_legend_unrecognised")
+  limits <- ink$get_limits()
+  colours <- ink$map(limits)
+  need(!anyDuplicated(colours), "r_legend_colours_repeated")
+  indices <- match(data$colour, colours)
+  need(!anyNA(indices), "r_legend_unrecognised")
+  used <- sort(unique(indices))
+  parts <- lapply(used, function(id) {
+    rows <- which(indices == id)
+    painted$.order <- seq_len(nrow(painted))
+    part <- range_part(data[rows, ], painted[rows, ], scale, layer)
+    part$guide$style$groups <- as.list(sort(unique(data$group[rows])))
+    part$data$.level <- match(id, used)
+    part
+  })
+  membership <- unlist(lapply(parts, function(part) part$guide$style$groups))
+  need(!anyDuplicated(membership), "r_legend_unrecognised")
+  rows <- do.call(rbind, lapply(parts, function(part) part$data))
+  list(data=rows[order(rows$.order), ], guide=list(
+    aesthetic="colour", levels=as.character(limits[used]), scale=ink,
+    style=list(parts=lapply(parts, function(part) part$guide$style))))
+}
+
+range_guide <- function(layer, item, scale, guides) {
+  if (is.null(layer$guide$style$parts) || isFALSE(item$show.legend)) return(layer)
+  chosen <- Filter(function(g) "colour" %in% g$aesthetic, guides)
+  if (length(chosen)) {
+    levels <- as.character(chosen[[1L]]$key$.value)
+    ids <- match(layer$guide$levels, levels)
+    for (i in which(!is.na(ids))) layer$guide$style$parts[[i]]$key <- ids[i]
+  }
+  layer
+}
+
+# 分离点估计、区间和误差帽。区间不是柱长，直接读位置调整后的端点。
+range_part <- function(data, painted, scale, layer) {
   params <- layer$computed_geom_params
   d <- ggplot2::flip_data(layer$geom$handle_na(painted, params))
   need(nrow(d) > 0L, "r_missing_values")
@@ -41,6 +83,7 @@ read_ranges <- function(data, painted, scale, layer) {
                 line = line, linetype = linetype, cap = params$lineend %||% "butt",
                 join = params$linejoin %||% "round",
                 opacity = round(255 * opacity) / 255)
+  if (".order" %in% names(d)) fields <- c(fields, ".order")
   list(data = d[fields], guide = list(aesthetic = "interval", levels = character(), style = style))
 }
 
@@ -50,6 +93,9 @@ range_reader <- list(
   check = function(layer) need(!inherits(layer$position, c("PositionJitter", "PositionJitterdodge")),
                                "r_geometry_unrecognised"),
   check_data = function(d) need(nrow(d) > 0L, "r_missing_values"),
-  read = read_ranges, locate = function(layer, axes) layer,
+  read = read_ranges, guide = range_guide, locate = function(layer, axes) {
+    if (length(layer$guide$style$parts)) layer$reader$name <- "grouped_ranges"
+    layer
+  },
   fields = function(layer) layer$data, scale = function(guide) guide$style
 )

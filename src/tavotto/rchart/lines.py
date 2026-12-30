@@ -32,7 +32,11 @@ def read(item):
 def keys(layer: Layer):
     scale = layer.scale
     for series, group in zip(layer.series, scale["groups"]):
-        if key := group["key"]:
+        if samples := group.get("samples"):
+            for sample in samples:
+                if sample["glyph"]:
+                    yield (sample["mapping"], sample["level"]), (series.id, sample["key"])
+        elif key := group["key"]:
             level = scale["levels"][key - 1]
             yield (scale["mapping"], level), (series.id, key)
 
@@ -165,7 +169,27 @@ def build(layer, sections, marks, names, put):
             item.update(stroke(rows[0]["linetype"], layer.scale["cap"], layer.scale["join"]))
             if any(row["x"] is None or row["y"] is None for row in rows):
                 item.update(missing_rows="break", separate_strokes=True)
+        for prop, head in group.get("heads", {}).items():
+            source = layer.series[head - 1].id
+            if key != source and prop in item["style"]:
+                item.setdefault("style_sources", {})[prop] = source
+                del item["style"][prop]
         sections["series"].append(item)
+
+
+def sample_styles(layer):
+    """Only the mapped channels of a separate guide follow its representative."""
+    for series, group in zip(layer.series, layer.scale["groups"]):
+        for sample in group.get("samples", ()):
+            if not (glyph := sample["glyph"]):
+                continue
+            if "shape" in glyph:
+                style = markers.style(glyph)
+                style["linewidth"] = style.pop("markeredgewidth")
+            else:
+                style = _line(glyph)
+            detached = {k: v for k, v in style.items() if k not in sample["fields"]}
+            yield (series.id, sample["mapping"]), detached
 
 
 def plan(layer, level, record, at, given):
@@ -214,7 +238,18 @@ def plan(layer, level, record, at, given):
     groups = layer.scale["groups"]
     target = groups[level - 1]
     location = dict(groups=target["groups"], key=target["key"])
-    if prop in target.get("links", ()):
+    if samples := target.get("samples"):
+        sample = next((s for s in samples if prop in s["fields"]), None)
+        location["key"] = sample["key"] if sample else None
+        if sample:
+            location["guide"] = sample["mapping"]
+    if head := target.get("heads", {}).get(prop):
+        members = [
+            (s, g) for s, g in zip(layer.series, groups) if g.get("heads", {}).get(prop) == head
+        ]
+        record["affected"] = [s.gid for s, _ in members]
+        location["groups"] = sorted({v for _, g in members for v in g["groups"]})
+    elif prop in target.get("links", ()):
         members = [(s, g) for s, g in zip(layer.series, groups) if g.get("head") == target["head"]]
         record["affected"] = [s.gid for s, _ in members]
         location["groups"] = sorted({v for _, g in members for v in g["groups"]})
@@ -236,6 +271,8 @@ def calls(name, record, at):
     rows = ""
     if "rows" in target:
         rows = ", rows = c(" + ", ".join(str(int(i)) for i in target["rows"]) + ")"
+    if "guide" in target:
+        rows += f", guide = {int(target['guide'])}L"
     return [
         f"{name} <- tavotto_trace({name}, layer = {record['layer']}L, "
         f"groups = c({groups}), key = {_literal(target['key'])}, "

@@ -140,8 +140,9 @@ def test_opens_several_line_names_and_titles(tmp_path, extra):
             "r_line_spacing_mixed",
         ),
         (
-            ' + scale_fill_discrete(labels = c("Control\\nsample", "treat"))',
-            "r_legend_text_multiline",
+            ' + scale_fill_discrete(labels = c("Control\\nsample", "treat"))'
+            ' + labs(x = "one\\ntwo") + theme(axis.title.x = element_text(lineheight = 2))',
+            "r_line_spacing_mixed",
         ),
     ],
 )
@@ -238,7 +239,6 @@ def test_half_an_outline_cannot_be_written(tmp_path, gid, half):
         # a fixed aspect would move the plot sideways too when a title grows
         (" + coord_fixed()", "r_fixed_aspect"),
         (" + theme(aspect.ratio = 1)", "r_fixed_aspect"),
-        (' + theme(legend.key.size = unit(3, "cm"))', "r_legend_key_size"),
         (' + scale_fill_manual(values = c("red", "red"))', "r_shared_group_colour"),
         (" + theme_void()", "r_hidden_ticks"),
     ],
@@ -349,17 +349,23 @@ def test_legend_is_drawn_where_r_draws_it(tmp_path, extra, labels, title):
 @pytest.mark.parametrize(
     ("extra", "reason"),
     [
-        (' + scale_fill_discrete(labels = c("a\\nb", "c"))', "r_legend_text_multiline"),
         (" + scale_fill_discrete(labels = expression(alpha, beta))", "r_legend_formula_text"),
-        (" + guides(fill = guide_legend(ncol = 2))", "r_legend_columns"),
-        (" + theme(legend.title = element_text(hjust = 0.5))", "r_legend_title_align"),
-        (' + theme(legend.title.position = "bottom")', "r_legend_title_position"),
+        (" + theme(legend.title = element_text(hjust = 1.5))", "r_legend_title_align"),
+        (' + theme(legend.key.spacing.y = unit(-1, "pt"))', "r_legend_spacing"),
+        (
+            ' + theme(legend.position = "inside", legend.position.inside = c(1.4,.5))',
+            "r_legend_position",
+        ),
         (' + theme(legend.background = element_rect(fill = "#FFEEAA"))', "legend_paint"),
     ],
 )
 def test_names_the_legend_feature_it_does_not_support(tmp_path, extra, reason):
-    result = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
+    source = _script(tmp_path, extra)
+    original = source.read_bytes()
+    target = tmp_path / "d.json"
+    result = chartdoc.open_source(source, target)
     assert not result["ok"] and reason in _said(result), result
+    assert source.read_bytes() == original and not target.exists()
 
 
 def test_says_when_the_scripts_font_cannot_be_drawn_here(tmp_path):
