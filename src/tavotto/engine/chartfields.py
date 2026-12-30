@@ -759,7 +759,8 @@ ANCHORED_AXIS_KEYS = ("lower", "upper")
 AXIS_PEN_KEYS = ("visible", "linewidth", "color", "labels")
 # value：数据坐标位置（本轴内唯一）；label：代替数字显示的文字。
 NAMED_TICK_KEYS = ("value", "label")
-FIXED_TICK_KEYS = ("major", "minor")
+# auto_when_rescaled（布尔）：只在范围与刻度方式还是文件里那样时用这组刻度，改过就自动取。
+FIXED_TICK_KEYS = ("major", "minor", "auto_when_rescaled")
 DIRECTION_ARROW_KEYS = ("start", "end", "head_pt", "pen", "tick_axis", "space", "dash_stroke")
 # 可见范围超过 max_intervals（2-1000）个主步长时改用自动刻度；minor_count：每个主区间的次刻度数。
 LINEAR_INTERVAL_POLICY_KEYS = ("max_intervals", "minor_count")

@@ -6103,6 +6103,19 @@ def _histogram_cases(binding):
             axis["grid_dash_stroke"]["unit_pt"] = unit
         yield _bind_on_success(name, model, verdict, binding)
     for name, value, verdict in (
+        ("fixed-ticks-until-rescaled", True, "ok"),
+        ("fixed-ticks-until-rescaled-not-bool", 1, "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0]["fixed_ticks"] = {
+            "x": {
+                "major": [{"value": 1.0, "label": "one"}],
+                "minor": [],
+                "auto_when_rescaled": value,
+            }
+        }
+        yield _bind_on_success(name, model, verdict, binding)
+    for name, value, verdict in (
         ("above-frame", True, "ok"),
         ("below-frame", False, "ok"),
         ("above-frame-not-bool", 1, "chart_model_invalid"),

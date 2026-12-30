@@ -1080,3 +1080,31 @@ def test_dashed_grids_on_log_axes_start_at_the_far_end(name, far, engine):
     facts, page = _load(name)  # 打开即过画面比对：虚线段的起笔端对得上来源
     axes = cm.from_page(facts, page, engine)["chart"]["model"]["axes"]
     assert [a["grid_dash_stroke"].get("from_far_end") for a in axes] == far
+
+
+@pytest.mark.parametrize(("name", "low", "high"), [("grid", 1.3, 3.7), ("log_both", 3, 40)])
+def test_source_ticks_give_way_only_while_the_range_differs(name, low, high, engine, tmp_path):
+    facts, page = _load(name)
+    facts["panels"][0]["x"]["auto"] = True  # 提取端对 MATLAB 自动取的刻度写的标记
+    opened = cm.from_page(facts, page, engine)
+    spec = opened["chart"]["model"]["axes"][0]["fixed_ticks"]["x"]
+    assert spec["auto_when_rescaled"] is True
+    source = opened["chart"]["model"]["axes"][0]["xlim"]
+
+    def texts(limits, edits=()):
+        document = dict(opened)
+        if limits:
+            edits = [dict(gid="axes_0", prop="xlim", value=limits)]
+        document["overrides"] = opened["overrides"] + list(edits)
+        _, drawn = _drawn(document, facts["size"], tmp_path)
+        return [t["text"] for t in drawn["texts"]]
+
+    original = texts(None)
+    assert texts(list(source)) == original  # 写了覆盖但范围没变，仍是来源刻度
+    assert texts([low, high]) != original
+    # 只是反向：还是来源那组数
+    assert sorted(texts([source[1], source[0]])) == sorted(original)
+    other = "log" if name == "grid" else "linear"
+    if name == "log_both":  # 换刻度方式再换回
+        edits = [dict(gid="axes_0", prop="xscale", value=v) for v in (other, "log")]
+        assert texts(None, edits) == original

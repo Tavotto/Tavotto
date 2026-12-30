@@ -1069,7 +1069,9 @@ def _add_chart_axes(
         from . import chartnamedticks
 
         for dim, spec in fixed.items():
-            chartnamedticks.install_fixed(getattr(ax, dim + "axis"), spec)
+            chartnamedticks.install_fixed(
+                getattr(ax, dim + "axis"), spec, ax_cfg[dim + "scale"], ax_cfg[dim + "lim"]
+            )
     hidden = ax_cfg.get("hidden_bound_labels", {})
     if named or hidden:
         from . import chartnamedticks

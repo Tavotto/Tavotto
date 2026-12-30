@@ -276,7 +276,7 @@ export interface ChartAxes {
   /** 常规刻度之外追加的带文字刻度。 */
   named_ticks?: Partial<Record<'x' | 'y', { value: number; label: string }[]>>
   /** 全部主、次刻度的数据坐标；主刻度文字逐个给定。 */
-  fixed_ticks?: Partial<Record<'x' | 'y', { major: { value: number; label: string }[]; minor: number[] }>>
+  fixed_ticks?: Partial<Record<'x' | 'y', { major: { value: number; label: string }[]; minor: number[]; auto_when_rescaled?: boolean }>>
   /** 整数位置 1..n 的标签。 */
   row_tick_labels?: Partial<Record<'x' | 'y', string | (string | WorksheetCaptionPart)[] | null | ({ column: string } & WorksheetNumberFormat)>>
   /** 主刻度位置取自数值列或序号 1..n；unlabelled_step 在首末之外续无文字刻度。 */
@@ -1356,6 +1356,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (!keysAllowed(spec, contract.FIXED_TICK_KEYS) || (scale !== 'linear' && scale !== 'log')
           || ['linear_ticks', 'log_ticks', 'calendar_ticks', 'tick_columns', 'row_tick_labels', 'secondary_ticks'].some(k =>
             ax[k] && typeof ax[k] === 'object' && dim in (ax[k] as object))) return invalid()
+        if ('auto_when_rescaled' in spec && typeof spec.auto_when_rescaled !== 'boolean') return invalid()
         const positions = new Set<number>()
         for (const kind of ['major', 'minor'] as const) {
           const ticks = spec[kind]

@@ -1,5 +1,6 @@
 """Additional labelled positions on a numeric axis, alongside its regular major ticks."""
 
+import math
 from types import SimpleNamespace
 
 from matplotlib import ticker
@@ -22,7 +23,129 @@ class _FixedLabels(ticker.ScalarFormatter):
         return "" if self.axis.get_major_locator() is self.locator else super().get_offset()
 
 
-def install_fixed(axis, ticks):
+class _SourceTicks(ticker.Locator):
+    """视图还是来源的范围时给来源刻度；范围或刻度方式改过就自动取。"""
+
+    def __init__(self, values, auto, scale, limits):
+        self.values, self.auto, self.scale = list(values), auto, scale
+        self.limits = sorted(float(v) for v in limits)
+
+    def set_axis(self, axis):
+        super().set_axis(axis)
+        self.auto.set_axis(axis)
+
+    def unchanged(self) -> bool:
+        tolerance = (self.limits[1] - self.limits[0]) * 1e-9
+        view = sorted(self.axis.get_view_interval())
+        return self.axis.get_scale() == self.scale and all(
+            math.isclose(a, b, rel_tol=1e-9, abs_tol=tolerance) for a, b in zip(view, self.limits)
+        )
+
+    def __call__(self):
+        return self.values if self.unchanged() else self.auto()
+
+
+class _DecadeTicks(ticker.Locator):
+    """对数轴的自动主刻度：跨得下两个十倍程按十倍程取，更窄的按数值均分。"""
+
+    def __init__(self):
+        self.decades = ticker.LogLocator(base=10)
+        self.values = ticker.MaxNLocator(nbins="auto", steps=[1, 2, 5, 10])
+
+    def set_axis(self, axis):
+        super().set_axis(axis)
+        self.decades.set_axis(axis)
+        self.values.set_axis(axis)
+
+    def __call__(self):
+        low, high = sorted(self.axis.get_view_interval())
+        if math.floor(math.log10(high)) > math.ceil(math.log10(low)):
+            return self.decades()
+        return [v for v in self.values.tick_values(low, high) if v > 0]
+
+
+def _decade(value) -> bool:
+    power = math.log10(value)
+    return math.isclose(power, round(power), abs_tol=1e-9)
+
+
+class _SourceLabels(ticker.Formatter):
+    """来源刻度写来源文字；自动刻度按数值写，来源写 10 的幂的照样写幂。"""
+
+    def __init__(self, locator, ticks):
+        self.locator = locator
+        self.labels = {item["value"]: item["label"] for item in ticks}
+        self.powers = any(label.startswith("10$^{") for label in self.labels.values())
+        self.number = ticker.ScalarFormatter(useOffset=False)
+        self.decades = True
+
+    def _source(self) -> bool:
+        return self.axis.get_major_locator() is self.locator and self.locator.unchanged()
+
+    def set_axis(self, axis):
+        super().set_axis(axis)
+        self.number.set_axis(axis)
+
+    def set_locs(self, locs):
+        super().set_locs(locs)
+        self.number.set_locs(locs)
+        # 按数值均分取的对数刻度里混有非整幂，整组都按数值写
+        self.decades = all(v > 0 and _decade(v) for v in locs)
+
+    def __call__(self, value, pos=None):
+        if self._source():
+            return self.labels.get(value, "")
+        if self.axis.get_scale() != "log":
+            return self.number(value, pos)
+        if self.powers and self.decades and value > 0:
+            return f"10$^{{{round(math.log10(value))}}}$"
+        return f"{value:g}"
+
+    def get_offset(self):
+        if self._source() or self.axis.get_scale() == "log":
+            return ""
+        return self.number.get_offset()
+
+
+class _RescalingDefaults:
+    """轴的缺省刻度（``_tavotto_scale_defaults``）：换过刻度方式再换回来源那种时重新装上。"""
+
+    def __init__(self, ticks, scale, limits):
+        if scale == "log":
+            auto = _DecadeTicks()
+            between = ticker.LogLocator(base=10, subs="auto")
+        else:
+            auto = ticker.MaxNLocator(nbins="auto", steps=[1, 2, 5, 10])
+            between = ticker.AutoMinorLocator()
+        self.scale = scale
+        self.major = _SourceTicks([item["value"] for item in ticks["major"]], auto, scale, limits)
+        self.minor = _SourceTicks(
+            ticks["minor"], between if ticks["minor"] else ticker.NullLocator(), scale, limits
+        )
+        self.labels = _SourceLabels(self.major, ticks["major"])
+
+    def __call__(self, axis):
+        if axis.get_scale() != self.scale:
+            return
+        axis.set_major_locator(self.major)
+        axis.set_major_formatter(self.labels)
+        axis.set_minor_locator(self.minor)
+        axis.set_minor_formatter(ticker.NullFormatter())
+
+    def scale_edits(self, edits, gid, dim, axis):
+        return edits
+
+    def apply_break(self, axis, geometry):
+        pass
+
+
+def install_fixed(axis, ticks, scale=None, limits=None):
+    """``ticks["auto_when_rescaled"]`` 时须给来源的刻度方式与范围。"""
+    if ticks.get("auto_when_rescaled"):
+        defaults = _RescalingDefaults(ticks, scale, limits)
+        axis._tavotto_scale_defaults = defaults
+        defaults(axis)
+        return
     major = ticker.FixedLocator([item["value"] for item in ticks["major"]])
     axis.set_major_locator(major)
     axis.set_major_formatter(_FixedLabels(major, ticks["major"]))

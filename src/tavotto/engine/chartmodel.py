@@ -2759,6 +2759,8 @@ def _validate_fixed_ticks(ax):
         raise ChartModelError("chart_model_invalid", "invalid fixed tick axis")
     for dim, spec in ticks.items():
         _keys(spec, chartfields.FIXED_TICK_KEYS, "fixed tick sequences")
+        if "auto_when_rescaled" in spec and type(spec["auto_when_rescaled"]) is not bool:
+            raise ChartModelError("chart_model_invalid", "invalid fixed ticks")
         scale = ax.get(dim + "scale")
         if scale not in ("linear", "log") or any(
             isinstance(ax.get(k), dict) and dim in ax[k]

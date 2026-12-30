@@ -258,15 +258,18 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
     }
     if panel["hidden"]:  # 不画刻度与文字：每根轴只留一个无名、无长度的刻度
         named = {d: [{"value": panel[d]["limits"][0], "label": ""}] for d in "xy"}
-    # 对数轴的主次刻度整组写死（次刻度不等距，步长定位器表达不了）
+    # 整组写进 fixed_ticks：对数轴（次刻度不等距，步长定位器表达不了），以及刻度由 MATLAB
+    # 自动取的轴（打开后改了范围换自动刻度）
     for dim in "xy":
-        if panel[dim]["scale"] != "log" or panel["hidden"]:
+        log, auto = panel[dim]["scale"] == "log", bool(panel[dim].get("auto"))
+        if not (log or auto) or panel["hidden"] or (not log and dim not in named):
             continue
         major = sorted(named.pop(dim, []), key=lambda t: t["value"])
         need(bool(major), "matlab_not_supported", what="log_ticks_missing")
-        axis.setdefault("fixed_ticks", {})[dim] = dict(
-            major=major, minor=_log_minor(panel, dim, facts_marks)
-        )
+        spec = dict(major=major, minor=_tick_minor(panel, dim, facts_marks))
+        if auto:
+            spec["auto_when_rescaled"] = True
+        axis.setdefault("fixed_ticks", {})[dim] = spec
     if named:
         axis["named_ticks"] = named
     if axis["xlabel"]:
@@ -319,7 +322,8 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
             )
         return axis
     for dim in "xy":
-        if dim in steps:
+        fixed = dim in axis.get("fixed_ticks", {})
+        if dim in steps and not fixed:
             draft.put(f"axes_0.{dim}ticks", minor_mode="step", minor_step=steps[dim])
         data, tick = panel[dim], panel[dim]["tick"]
         text, gid = data["tick_text"], f"axes_0.{dim}ticks"
@@ -333,10 +337,10 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
             gid,
             fontsize=draft.size(gid, first, text["size"]),
             color=_color(text["color"]),
-            # 对数轴的刻度已由 fixed_ticks 写死；改刻度方式会换掉文字格式
+            # fixed_ticks 里的刻度不再另写覆盖；改刻度方式会换掉它
             **(
                 {}
-                if data["scale"] == "log"
+                if fixed
                 else dict(major_mode="fixed", major_values=[t["at"] for t in data["ticks"]])
             ),
         )
@@ -405,7 +409,7 @@ def _minor_step(panel, dim, found) -> float:
     return step
 
 
-def _log_minor(panel, dim, facts_marks) -> list:
+def _tick_minor(panel, dim, facts_marks) -> list:
     """次刻度记号与次网格的位置（去掉与主刻度重合的）。"""
     number = 1 if dim == "x" else 2
     found = [v for m in facts_marks if str(m["id"]).startswith(f"minor-{number}-") for v in m["at"]]

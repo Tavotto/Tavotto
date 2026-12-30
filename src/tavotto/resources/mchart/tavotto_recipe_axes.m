@@ -118,6 +118,9 @@ for d = 1:2
         values = ruler.MinorTickValues;
         minor{d} = values(values >= lim(1) & values <= lim(2));
     end
+    % 刻度与文字都是 MATLAB 自动取的数值轴：打开后改了范围可以换自动刻度
+    spec.auto = ~named && strcmp(ax.([U 'TickMode']), 'auto') && strcmp(ax.([U 'TickLabelMode']), 'auto') ...
+        && isa(ruler, 'matlab.graphics.axis.decorator.NumericRuler') && any(strcmp(ruler.TickLabelFormat, {'%g', ''}));
     spec.side = side;
     spec.show_labels = show;
     line = tavotto_rx.line(color, ax.LineWidth, '-');
