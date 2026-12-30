@@ -741,6 +741,12 @@ def _worksheet_label(column, short, option):
     )
 
 
+# DataPlot header byte 38: bit 0x40 shows the plot, the rest names its place in
+# its group.
+HIDDEN_PLOT_BYTES = frozenset({0x11, 0x20, 0x21, 0x30, 0x31})
+SHOWN_PLOT_BYTES = frozenset(value | 0x40 for value in HIDDEN_PLOT_BYTES)
+
+
 def _ordinary_caption_plots(curves):
     return bool(curves) and all(curve[0][76] in (200, 201, 202, 203, 207, 231) for curve in curves)
 
@@ -1788,6 +1794,7 @@ def _read_layer(
 ):
     (name, header, anchors, stop), ids, records, page_properties = selected
     start = anchors[0]
+    concealed = set()
     layer_end = opju.record_end(raw, start)
     layer = opju.sparse(memoryview(raw)[start:layer_end], 0, 385, minimum=190)
     # A 2D scatter DataPlot is also used on a ternary layer, where its two
@@ -3195,6 +3202,11 @@ def _read_layer(
                 grouped_bars=grouped_bars,
                 spatial_categories=spatial_categories,
             )
+        # A plot the file hides is read as a shown one, and hidden afterwards.
+        for index, (r, *rest) in enumerate(curves):
+            if r[38] in HIDDEN_PLOT_BYTES:
+                concealed.add(index + 1)
+                curves[index] = (bytes(r[:38]) + bytes([r[38] | 0x40]) + bytes(r[39:]), *rest)
         if radar and (
             spoke_key not in columns
             or len(columns[spoke_key]) != struct.unpack_from("<d", layer, 23)[0] - 1
@@ -5746,7 +5758,7 @@ def _read_layer(
         }
     map_members = {}
     visibility_plots = set()
-    hidden_plots = set()
+    hidden_plots = {f"plot{i}" for i in concealed}
 
     def has_display_flag(r):
         return r[38] in (0x20, 0x21, 0x60, 0x61)
@@ -7081,25 +7093,45 @@ def _read_layer(
         header = next(reversed(xy_parents.values()))[-1][2]
     # A line or scatter that is a plot of its own shows and hides by that
     # plot's display bit. Bars and filled areas restack, so their paths decide.
-    # A bubble plot shows and hides by its own display bit. It stays out of
-    # visibility_plots: its colour scale and size key remain, as in Origin.
-    # Origin takes a category key away with its plot; the preview keeps it, so
-    # such a plot is not switched here.
-    drawn = {
-        item["id"]: item
-        for item in series
-        if "point_scale" in item and "category_color" not in item["point_scale"]
-    }
-    own_display = set()
-    for i, (r, *_) in individual_plots:
-        sid = f"plot{i}"
-        if sid in drawn and sid not in visibility_plots and has_display_flag(r):
-            own_display.add(sid)
-            remember("series:" + sid, "visible", curve_locations[i - 1], 38, "plot_visible")
-            if sid in hidden_plots:
-                drawn[sid]["style"]["visible"] = False
-    if hidden_plots - visibility_plots - own_display:
-        raise OriginFormatError("Unsupported hidden plot")
+    # Every other DataPlot shows and hides by its own display bit too: the
+    # series it draws are those named after its place in the layer.
+    drawn = {}
+    for item in series:
+        if named := re.fullmatch(r"(?:plot|band|error|tips)(\d+)(?:_\w+)?", item["id"]):
+            drawn.setdefault(int(named[1]), []).append(item)
+    for i, (r, *_) in enumerate(curves, 1):
+        items = drawn.get(i, ())
+        primary = next((item for item in items if item["id"] == f"plot{i}"), None)
+        if i in concealed:
+            # Regions, contours and value-mapped marks cannot be hidden yet.
+            if not items or any(
+                item["kind"] not in ("bar", "line", "scatter", "band", "errorbar")
+                or item.keys() & {"color_scale", "square_cells"}
+                for item in items
+            ):
+                raise OriginFormatError("Unsupported hidden plot")
+            for item in items:
+                if "visible" not in item.get("style_sources", {}):
+                    item["style"]["visible"] = False
+        # Columns of one group share their rectangle switch. The display bit is
+        # each plot's own, so a page with a hidden plot lets them go separately.
+        linked = concealed and primary and "visible" in primary.get("style_sources", {})
+        if linked:
+            del primary["style_sources"]["visible"]
+            primary["style"]["visible"] = i not in concealed
+        if (
+            primary
+            and r[38] | 0x40 in SHOWN_PLOT_BYTES
+            and (primary["id"] not in visibility_plots or concealed and primary["kind"] == "bar")
+        ):
+            visibility_plots.add(primary["id"])
+            remember(
+                "series:" + primary["id"], "visible", curve_locations[i - 1], 38, "plot_visible"
+            )
+    # Columns standing side by side close the place of a hidden one.
+    if any(s["kind"] == "bar" and s["id"] in {f"plot{i}" for i in concealed} for s in series):
+        if not scale_owners and not layer[104] & 32:
+            ax["collapse_hidden_columns"] = True
     from .originbarcolors import long_point_spans
 
     if long_point_spans(raw, headers, stop) - claimed_points:
