@@ -368,7 +368,6 @@ p <- ggplot(d,aes({formula})) +
     position=position_jitterdodge({seed}jitter.width=.32,jitter.height=.09,dodge.width=.7,reverse=TRUE)) +
   scale_colour_discrete(guide="none"){extra}
 print(p)
-proof <- list(sample(30,5),rnorm(4))
 """,
         encoding="utf-8",
     )
@@ -377,11 +376,12 @@ proof <- list(sample(30,5),rnorm(4))
         [_brush(1, "facecolor", "#283950"), _edit(0, "color", "#DC5A2C")],
         """
 after <- function(file) {
-  env <- new.env(parent=globalenv())
   pdf(NULL)
-  source(file,local=env,encoding="UTF-8")
+  source(file,local=new.env(parent=globalenv()),encoding="UTF-8")
   invisible(dev.off())
-  list(env$proof, .Random.seed)
+  # The copy runs in its own local environment. Observe the global stream
+  # immediately after the print and the next draws available to the script.
+  list(state=.Random.seed, following=list(sample(30,5),rnorm(4)))
 }
 stopifnot(identical(after("figure.R"),after(a[1])))
 """,
