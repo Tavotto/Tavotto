@@ -287,6 +287,12 @@ export interface ChartAxes {
   xlabel_tick_clearance?: (TickClearance & { alignment?: never; offset_pt?: [number, number] }) | (AxisTitleLayout & Required<Pick<AxisTitleLayout, 'alignment'>>)
   /** 未列出的组用绘图默认。 */
   gridlines?: Partial<Record<'x_major' | 'x_minor' | 'y_major' | 'y_minor' | 'z_major' | 'z_minor', ChartGridPen>>
+  /** 从外臂端向右、向下的 pt 偏移，对齐点从文字左下角量，字高和基线距按字号缩放。 */
+  tick_anchors?: Partial<Record<'bottom' | 'left' | 'top' | 'right', {
+    offset_pt: [number, number]; align: [number, number]; cap_em: number; line_step: number
+  }>>
+  /** 上、右对侧的主、次刻度，位置以主轴数据单位表示。 */
+  opposite_ticks?: ChartAxes['fixed_ticks']
 }
 
 export interface ChartBandGradient {
@@ -1300,14 +1306,19 @@ export function validateChartModel(model: unknown): ChartVerdict {
           || hidden.length === 2 && hidden[0] === 'lower' && hidden[1] === 'upper')) return invalid()
       }
     }
-    if ('fixed_ticks' in ax) {
-      const fixed = ax.fixed_ticks
+    for (const key of ['fixed_ticks', 'opposite_ticks'] as const) {
+      if (!(key in ax)) continue
+      const fixed = ax[key]
       if (!keysAllowed(fixed, contract.XY_KEYS) || !Object.keys(fixed).length || (ax.kind ?? 'numeric') !== 'numeric') return invalid()
       for (const [dim, spec] of Object.entries(fixed)) {
         const scale = ax[dim + 'scale']
-        if (!keysAllowed(spec, contract.FIXED_TICK_KEYS) || (scale !== 'linear' && scale !== 'log')
-          || ['linear_ticks', 'log_ticks', 'calendar_ticks', 'tick_columns', 'row_tick_labels', 'secondary_ticks'].some(k =>
-            ax[k] && typeof ax[k] === 'object' && dim in (ax[k] as object))) return invalid()
+        const has = (k: string) => ax[k] && typeof ax[k] === 'object' && dim in (ax[k] as object)
+        if (!keysAllowed(spec, contract.FIXED_TICK_KEYS)) return invalid()
+        if (key === 'opposite_ticks') {
+          if (!has('secondary_ticks')) return invalid()
+        } else if ((scale !== 'linear' && scale !== 'log')
+          || ['linear_ticks', 'log_ticks', 'calendar_ticks', 'tick_columns', 'row_tick_labels'].some(has)
+          || (has('secondary_ticks') && !has('opposite_ticks'))) return invalid()
         const positions = new Set<number>()
         for (const kind of ['major', 'minor'] as const) {
           const ticks = spec[kind]
@@ -1509,6 +1520,19 @@ export function validateChartModel(model: unknown): ChartVerdict {
           || !keysAllowed(marks, contract.SECONDARY_TICK_MARKS_KEYS)
           || !('major' in marks) || !('minor' in marks)
           || !Object.values(marks).every(v => v === null || oneOf(contract.TICK_MARK_DIRECTION_VALUES, v))) return invalid()
+      }
+    }
+    if ('tick_anchors' in ax) {
+      const anchors = ax.tick_anchors
+      if (!keysAllowed(anchors, contract.SPINE_SIDE_VALUES) || !Object.keys(anchors).length
+        || (ax.kind ?? 'numeric') !== 'numeric'
+        || ['depth_projection', 'rotation', 'tick_label_shift', 'tick_label_baseline'].some(k => k in ax)) return invalid()
+      for (const [side, anchor] of Object.entries(anchors)) {
+        if ((side === 'top' || side === 'right') && (!ax.secondary_ticks || typeof ax.secondary_ticks !== 'object'
+          || !((side === 'top' ? 'x' : 'y') in ax.secondary_ticks))) return invalid()
+        if (!keysAllowed(anchor, contract.TICK_ANCHOR_KEYS)
+          || ![anchor.offset_pt, anchor.align].every(v => Array.isArray(v) && v.length === 2 && v.every(isFiniteNumber))
+          || ![anchor.cap_em, anchor.line_step].every(v => isFiniteNumber(v) && v > 0 && v <= 10)) return invalid()
       }
     }
     if ('tick_label_spines' in ax) {

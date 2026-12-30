@@ -2183,6 +2183,7 @@ def _validate_axes(model):
         axes_by_id[ax_id] = ax
         _validate_tick_spacing(ax)
         _validate_tick_appearance(ax)
+        _validate_tick_anchors(ax)
         _validate_axis_kind(ax, i)
     return axes_by_id
 
@@ -2695,24 +2696,33 @@ def _validate_axis_frame(ax):
                 raise ChartModelError("chart_model_invalid", "invalid anchored axis pen")
 
 
-def _validate_fixed_ticks(ax):
-    ticks = ax["fixed_ticks"]
+def _validate_fixed_ticks(ax, *, opposite=False):
+    ticks = ax["opposite_ticks" if opposite else "fixed_ticks"]
     _keys(ticks, chartfields.XY_KEYS, "fixed ticks")
     if not ticks or ax.get("kind", "numeric") != "numeric":
         raise ChartModelError("chart_model_invalid", "invalid fixed tick axis")
     for dim, spec in ticks.items():
         _keys(spec, chartfields.FIXED_TICK_KEYS, "fixed tick sequences")
         scale = ax.get(dim + "scale")
-        if scale not in ("linear", "log") or any(
-            isinstance(ax.get(k), dict) and dim in ax[k]
-            for k in (
-                "linear_ticks",
-                "log_ticks",
-                "calendar_ticks",
-                "tick_columns",
-                "row_tick_labels",
-                "secondary_ticks",
-            )
+
+        def has(key, dimension=dim):
+            return isinstance(ax.get(key), dict) and dimension in ax[key]
+
+        policies = (
+            "linear_ticks",
+            "log_ticks",
+            "calendar_ticks",
+            "tick_columns",
+            "row_tick_labels",
+        )
+        if opposite:
+            if not has("secondary_ticks"):
+                raise ChartModelError("chart_model_invalid", "missing opposite edge")
+        elif (
+            scale not in ("linear", "log")
+            or any(map(has, policies))
+            or has("secondary_ticks")
+            and not has("opposite_ticks")
         ):
             raise ChartModelError("chart_model_invalid", "conflicting tick policies")
         locations = set()
@@ -2741,6 +2751,8 @@ def _validate_fixed_ticks(ax):
 def _validate_tick_spacing(ax):
     if "fixed_ticks" in ax:
         _validate_fixed_ticks(ax)
+    if "opposite_ticks" in ax:
+        _validate_fixed_ticks(ax, opposite=True)
     if "tick_divisors" in ax:
         factors = ax["tick_divisors"]
         _keys(factors, chartfields.TICK_DIVISOR_KEYS, "tick divisors")
@@ -7454,3 +7466,33 @@ def panel_identity(
             "binding": digest_of(binding),
         }
     )
+
+
+def _validate_tick_anchors(ax):
+    if "tick_anchors" not in ax:
+        return
+    anchors = ax["tick_anchors"]
+    _keys(anchors, chartfields.SPINE_SIDE_VALUES, "tick anchors")
+    if (
+        not anchors
+        or ax.get("kind", "numeric") != "numeric"
+        or any(
+            k in ax
+            for k in ("depth_projection", "rotation", "tick_label_shift", "tick_label_baseline")
+        )
+    ):
+        raise ChartModelError("chart_model_invalid", "conflicting tick anchors")
+    for side, anchor in anchors.items():
+        _keys(anchor, chartfields.TICK_ANCHOR_KEYS, "tick anchor")
+        if side in ("top", "right") and {"top": "x", "right": "y"}[side] not in ax.get(
+            "secondary_ticks", {}
+        ):
+            raise ChartModelError("chart_model_invalid", "missing secondary tick anchor")
+        for key in ("offset_pt", "align"):
+            pair = anchor.get(key)
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise ChartModelError("chart_model_invalid", "invalid tick anchor pair")
+            for value in pair:
+                _finite(value, "tick anchor component")
+        if any(not 0 < _finite(anchor.get(key), key) <= 10 for key in ("cap_em", "line_step")):
+            raise ChartModelError("chart_model_invalid", "invalid tick anchor metrics")

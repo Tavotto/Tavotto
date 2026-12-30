@@ -330,6 +330,7 @@ def build_vectors() -> list[dict]:
         *_spatial_cases(binding),
         *_histogram_cases(binding),
         *_captured_cases(),
+        *_anchored_tick_cases(binding, upper_ticks),
     ]
     names = set()
     for vector in vectors:
@@ -6112,6 +6113,43 @@ def _histogram_cases(binding):
         if unit is not None:
             axis["grid_dash_stroke"]["unit_pt"] = unit
         yield _bind_on_success(name, model, verdict, binding)
+
+
+def _anchored_tick_cases(binding, upper):
+    point = dict(offset_pt=[-0.1, 2.2], align=[0.5, 1], cap_em=0.715, line_step=1.08)
+    anchors = dict(tick_anchors={"left": point, "bottom": point})
+    marks = dict(major=[dict(value=2, label="32"), dict(value=7, label="41")], minor=[3.5, 5])
+    far = dict(secondary_ticks=upper, opposite_ticks={"x": marks})
+    for name, fields in (
+        ("tick-anchors", anchors),
+        ("opposite-ticks", far),
+        ("both-fixed", dict(far, fixed_ticks={"x": marks})),
+        ("opposite-anchor", dict(far, tick_anchors={"top": point})),
+    ):
+        yield mutated(name, lambda m, v=fields: m["axes"][0].update(v), "ok", binding)
+    for name, fields in (
+        ("empty", dict(tick_anchors={})),
+        ("extra-field", dict(tick_anchors={"left": dict(point, unused=0)})),
+        ("wrong-side", dict(tick_anchors={"x": point})),
+        ("missing-side", dict(tick_anchors={"right": point}, secondary_ticks=upper)),
+        ("shift", dict(anchors, tick_label_shift={"x": [0, 1]})),
+        ("baseline", dict(anchors, tick_label_baseline={"x": 5})),
+        ("offset", dict(tick_anchors={"left": dict(point, offset_pt=[2])})),
+        ("align", dict(tick_anchors={"left": dict(point, align=[True, 1])})),
+        ("size", dict(tick_anchors={"left": dict(point, cap_em=0)})),
+        ("step", dict(tick_anchors={"left": dict(point, line_step=-0.1)})),
+        ("host", dict(secondary_ticks=upper, fixed_ticks={"x": marks})),
+        ("orphan", dict(opposite_ticks={"x": marks})),
+        ("opposite-side", dict(far, opposite_ticks={"y": marks})),
+        ("repeated", dict(far, opposite_ticks={"x": dict(marks, minor=[2])})),
+        ("order", dict(far, opposite_ticks={"x": dict(marks, minor=[4, 3])})),
+    ):
+        yield mutated(
+            f"invalid-tick-anchor-{name}",
+            lambda m, v=fields: m["axes"][0].update(v),
+            "chart_model_invalid",
+            binding,
+        )
 
 
 def main() -> int:
