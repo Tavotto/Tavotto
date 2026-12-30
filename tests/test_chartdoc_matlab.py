@@ -922,6 +922,23 @@ def test_the_error_key_keeps_a_cap_size_up_to_six(engine, tmp_path):
     assert _key_strokes(opened, facts["size"], tmp_path) == sorted(bare + _whisker(ORANGE, 3.0))
 
 
+def test_a_dashed_errorbar_keeps_solid_whiskers(engine, tmp_path):
+    facts, page = _load("errorbar_dashed")  # 连线分别为虚线、点线、点划线
+    _, drawn = _drawn(cm.from_page(facts, page, engine), facts["size"], tmp_path)
+    dashes = [
+        [round(v, 2) for v in stroke["dash"]]
+        for stroke in drawn["strokes"]
+        if len(stroke["points"]) == 5 and stroke["dash"]  # 方形记号也是 5 点，但是实线
+    ]
+    assert sorted(dashes) == [[1.88, 1.88], [3.0, 1.12, 0.75, 1.12], [6.0, 6.0]]
+    upright = [
+        stroke
+        for stroke in drawn["strokes"]
+        if len(stroke["points"]) == 2 and stroke["points"][0][0] == stroke["points"][1][0]
+    ]
+    assert len(upright) >= 30 and not any(s["dash"] for s in upright)
+
+
 def test_the_error_key_lies_over_its_own_line_series(engine):
     for name in ("errorbar_legend", "errorbar_points_legend"):
         facts, page = _load(name)

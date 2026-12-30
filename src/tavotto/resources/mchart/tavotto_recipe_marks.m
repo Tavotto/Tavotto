@@ -450,14 +450,9 @@ flat2d(h, bag);
 x = numbers(bag, onRuler(h, h.XData, 'X'), 'XData');
 y = numbers(bag, onRuler(h, h.YData, 'Y'), 'YData');
 if numel(x) ~= numel(y) || isempty(x), tavotto_rx.refuse(bag, 'empty or uneven errorbar'); return, end
-% LineStyle 'none' 只去掉连线，误差棒本身仍是实线
-if strcmp(h.LineStyle, 'none')
-    line = tavotto_rx.line(h.Color, h.LineWidth, '-');
-else
-    % 虚线误差棒的须与帽怎么画没量过
-    if ~strcmp(h.LineStyle, '-'), tavotto_rx.refuse(bag, 'dashed error bar', h.LineStyle); end
-    line = stroke(bag, h);
-end
+% LineStyle 只管连线，须与帽恒为实线（R2025a 矢量导出实测）
+whisker = tavotto_rx.line(h.Color, h.LineWidth, '-');
+if ~strcmp(h.LineStyle, 'none'), line = stroke(bag, h); end
 half = h.CapSize / 2;
 directions = {'v', 'Y'; 'h', 'X'};
 for d = 1:2
@@ -487,7 +482,7 @@ for d = 1:2
     m.orient = directions{d, 1};
     m.cap = half;
     if ~isempty(capEnd), m.cap_end = capEnd; end
-    m.line = line;
+    m.line = whisker;
     m.marker = NaN;
     made{end + 1} = m; %#ok<AGROW>
 end
