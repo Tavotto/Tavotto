@@ -444,6 +444,22 @@ def written_wrongly(saved, allowed, compared) -> list[tuple]:
     return wrong
 
 
+_OPACITY = re.compile(r"(opacity: )([0-9]*\.?[0-9]+)")
+
+
+def stored_opacity(svg: str | bytes) -> bytes:
+    """``svg`` with each opacity at the nearest of the 256 levels a project stores.
+
+    A preview at 50% and its saved copy at 128/255 are the same ink.
+    """
+
+    def level(match):
+        return f"{match[1]}{chartmodel.opacity_level(float(match[2]), 255) / 255:.6f}"
+
+    text = svg.decode("utf-8") if isinstance(svg, bytes) else svg
+    return _OPACITY.sub(level, text).encode("utf-8")
+
+
 def redrawn(manifest, before: str, after: str) -> list[dict]:
     """The innermost objects drawn differently, so the list can name them."""
     gids = {element["gid"] for element in manifest.get("elements", ())}

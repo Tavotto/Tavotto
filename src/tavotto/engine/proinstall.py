@@ -71,6 +71,9 @@ MAX_ENTRIES = 50_000
 DOWNLOAD_TIMEOUT_S = 30  # 每次 socket 操作
 DOWNLOAD_DEADLINE_S = 30 * 60  # 整个下载的总时限（大陆慢网络下 300 MiB 也够）
 LOCK_TIMEOUT_S = 60.0
+#: Windows 上刚解出的文件常被杀毒或索引程序短暂占着，整个目录这时改不了名：
+#: 等它放手的上限（秒）。全程持安装锁，要短于 `mark_bad` 等锁的 10 秒
+MOVE_WAIT_S = 8.0
 STALE_TMP_S = 3600  # 孤儿 `.tmp-` / `.dl-` 超过一小时才清（别的进程可能正在用）
 MAX_BAD = 32
 
@@ -597,7 +600,8 @@ def _write_state(current: str | None, previous: str | None) -> None:
         "utf-8"
     )
     try:
-        atomicio.write_bytes(pro_dir() / STATE_FILE, data)
+        path = pro_dir() / STATE_FILE
+        atomicio.retry_windows_replace(lambda: atomicio.write_bytes(path, data))
     except OSError:
         raise ProInstallError("io_error") from None
 
@@ -610,7 +614,8 @@ def read_bad() -> list[str]:
 def _write_bad(names: list[str]) -> None:
     data = json.dumps({"v": 1, "bad": names[-MAX_BAD:]}, separators=(",", ":")).encode("utf-8")
     try:
-        atomicio.write_bytes(pro_dir() / BAD_FILE, data)
+        path = pro_dir() / BAD_FILE
+        atomicio.retry_windows_replace(lambda: atomicio.write_bytes(path, data))
     except OSError:
         raise ProInstallError("io_error") from None
 
@@ -783,6 +788,23 @@ def _check_package(tmp: Path, payload: dict) -> None:
         raise ProInstallError("release_mismatch")
 
 
+def _move_into_place(tmp: Path, final: Path) -> None:
+    """把解好的临时目录改名成版本目录。Windows 上被占用（winerror 5 / 32 / 33）就在 `MOVE_WAIT_S` 内反复再试；
+    别的错误、或等满仍被占用，抛 `io_error`（调用方清理临时目录，`current.json` 不动，下次检查更新再装）。"""
+    deadline = time.monotonic() + MOVE_WAIT_S
+    pause = 0.05
+    while True:
+        try:
+            os.rename(tmp, final)
+            return
+        except OSError as exc:
+            held = getattr(exc, "winerror", None) in (5, 32, 33)
+            if not held or time.monotonic() >= deadline:
+                raise ProInstallError("io_error") from None
+        time.sleep(pause)
+        pause = min(pause * 2, 1.0)
+
+
 def install(zip_path: Path | str, envelope: object) -> dict:
     """把已下载的 zip 装成版本目录并切 `current.json`。`envelope` 是服务端给的清单信封（这里**再验一次**，不信调用方）。
     持锁；任何一步失败清理临时目录、`current.json` 不动。成功回 `{"current", "previous", "pro_version"}`。"""
@@ -812,7 +834,7 @@ def install(zip_path: Path | str, envelope: object) -> dict:
                 if name == _running_version() or _in_use_elsewhere(name):
                     raise ProInstallError("busy")  # 目标目录正有 sidecar 在跑：不动它
                 _discard(final)
-            os.rename(tmp, final)
+            _move_into_place(tmp, final)
             renamed = True
             prev = st["current"]
             _write_state(name, prev)

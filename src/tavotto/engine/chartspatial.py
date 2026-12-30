@@ -1524,8 +1524,16 @@ def _spatial_tick_text(ax, camera, dim, value):
         degrees, minutes = divmod(math.floor(abs(value) * 60 + 0.5), 60)
         return f"{'-' if value < 0 else ''}{degrees}°{minutes:02d}′"
     if dim < 2 and source == "worksheet":
-        text = (ax.xaxis, ax.yaxis)[dim].get_major_formatter()(value)
-        return text if floor or (dim == 0 and "back_planes" in camera) else text or f"{value:g}"
+        formatter = (ax.xaxis, ax.yaxis)[dim].get_major_formatter()
+        text = formatter(value)
+        if text or floor or (dim == 0 and "back_planes" in camera):
+            return text
+        # A category axis has no label past its last category.
+        if getattr(formatter, "_tavotto_categories", False) and chartlooks.applies(
+            "blank_category_ends"
+        ):
+            return text
+        return f"{value:g}"
     return f"{value:g}"
 
 

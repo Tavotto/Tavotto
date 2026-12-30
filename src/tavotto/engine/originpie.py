@@ -897,6 +897,10 @@ def ring_labels(raw, rings, notes, locations, fields, layer_scale, rows, columns
                 gid=f"axes_0.ring_{depth}_label_{row}",
                 radial=True,
             )
+            if fields is not None:
+                # Origin 2027 keeps drawing a ring label whose object is hidden,
+                # so hiding one is not written and the save lists it.
+                fields.pop((f"axes_0.ring_{depth}_label_{row}", "visible"), None)
             if style and "min_label_percent" in pie and style.pop("visible", None) is False:
                 if layout is not None:
                     layout.setdefault("cached_hidden_labels", []).append((depth - 1, str(row)))

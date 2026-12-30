@@ -2636,7 +2636,7 @@ def _scaffold_fragment(
         elif key in category_ticks:
             ticks = category_ticks[key]
             ax.xaxis.set_major_locator(matplotlib.ticker.FixedLocator(list(ticks)))
-            ax.xaxis.set_major_formatter(lambda x, _, names=ticks: names.get(x, ""))
+            ax.xaxis.set_major_formatter(_category_names(ticks))
         if column := ax_cfg.get("y_category_column"):
             levels = chartmodel.category_positions(model["dataset"]["columns"][column])
             ticks = (
@@ -2645,7 +2645,7 @@ def _scaffold_fragment(
                 else {i: name for name, i in levels.items()}
             )
             ax.yaxis.set_major_locator(_category_rows(list(ticks)))
-            ax.yaxis.set_major_formatter(lambda y, _, names=ticks: names.get(y, ""))
+            ax.yaxis.set_major_formatter(_category_names(ticks))
         # 轴家具的 pt 量按用户单位换算（刻度字号/线长/线宽）
         ax.tick_params(
             labelsize=10.0 / render_scale, length=3.5 / render_scale, width=0.8 / render_scale
@@ -2893,6 +2893,13 @@ def _scaffold_fragment(
                     sr["id"]: color
                     for sr in model["series"]
                     if (color := sr.get("bar_plane", {}).get("key_edge"))
+                },
+                area_outlines={
+                    sr["id"]: ownership[f"series:{sr['id']}_curve"][0]
+                    for sr in model["series"]
+                    if sr["kind"] == "band"
+                    and "histogram_normal" in sr
+                    and f"series:{sr['id']}_curve" in ownership
                 },
                 marker_gaps={
                     line: None if symbols.get("legend_marker_only") else symbols["legend_gap"]
@@ -3937,6 +3944,15 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
     return cbar
 
 
+def _category_names(names):
+    """类目轴的刻度文字：类目之外的位置留空（立体图不许拿序号补上）。"""
+    from matplotlib.ticker import FuncFormatter
+
+    formatter = FuncFormatter(lambda value, _: names.get(value, ""))
+    formatter._tavotto_categories = True
+    return formatter
+
+
 def _scaffold_legends(
     fig,
     main_ax,
@@ -3950,6 +3966,7 @@ def _scaffold_legends(
     box_handles,
     marker_gaps,
     key_edges,
+    area_outlines,
     u2pt,
     w_pt,
     h_pt,
@@ -4085,6 +4102,13 @@ def _scaffold_legends(
                 for artist, center in region_handles.items()
             }
         for handle, entry in zip(handles, entries, strict=True):
+            curve = area_outlines.get(entry.get("series"))
+            if curve is not None and chartlooks.applies("area_key_pen"):
+                from . import chartregions
+
+                kwargs.setdefault("handler_map", {})[handle] = chartregions.curve_edged_key_handler(
+                    curve
+                )
             if color := key_edges.get(entry.get("series")):
                 from . import chartregions
 
