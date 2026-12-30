@@ -4,7 +4,7 @@ import struct
 from dataclasses import dataclass
 from itertools import groupby
 
-from . import opju
+from . import opju, origintext
 from .opju import OriginFormatError
 from .originrowgroups import column_markers
 
@@ -1144,10 +1144,12 @@ def column_body(
     *,
     shared_outline,
     controls_visibility,
+    edge_scale,
 ):
     """Read indexed fills per member and link pens controlled by the first plot."""
     owner = "series:" + sid
-    style = {"linewidth": opju.uint16(head, 208) / 500}
+    # 柱框线与坐标轴线一样随图层缩放；Origin 2027 导出声明的线宽即缩放后的值。
+    style = {"linewidth": origintext.page_points(opju.uint16(head, 208) / 500, edge_scale)}
     pigment, slot = paints[i, "facecolor"]
     remember(owner, "facecolor", record, (194, slot), "group_color")
     if (i, "color") in paints:
@@ -1181,7 +1183,10 @@ def column_body(
     shared = {}
     symbols = (i, "markeredgecolor") in paints
     if symbols or (shared_outline and (i, "hatch") not in paints):
-        remember(owner, "linewidth", controller, 208, "shared_points")
+        if edge_scale == 1:
+            remember(owner, "linewidth", controller, 208, "shared_points")
+        else:
+            remember(owner, "linewidth", controller, (208, edge_scale), "shared_scaled_points")
         shared["linewidth"] = None
     if symbols:
         remember(owner, "edgecolor", controller, 210, "shared_color")

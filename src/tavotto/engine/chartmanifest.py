@@ -2192,7 +2192,7 @@ def render_scaffold(
     hard = {
         artist.get_gid()
         for ax in fig.axes
-        for artist in ax.collections
+        for artist in (*ax.collections, *ax.patches)
         if getattr(artist, "touching", False) and artist.get_gid()
     }
     if key_layers or scripted_notes or hard:

@@ -1,6 +1,6 @@
 """Text and tick geometry in a Cartesian axis plane of the shared renderer."""
 
-from functools import lru_cache
+from functools import lru_cache, partial
 
 import numpy as np
 from matplotlib import cbook
@@ -28,13 +28,14 @@ def numeric_spec(step):
 class FixedScaleLabels(FormatStrFormatter):
     """Printed decimal labels for projected scales and colour scales."""
 
-    def __init__(self, fmt, *, minus="-"):
+    def __init__(self, fmt, *, minus="-", divisor=1.0):
         super().__init__(fmt)
         self.minus = minus
+        self.divisor = divisor
 
     def __call__(self, value, pos=None):
         spec = {"mode": "fixed", "digits": int(self.fmt[2:-1])}
-        return chartbars.format_row_number(value, spec).replace("-", self.minus)
+        return chartbars.format_row_number(value / self.divisor, spec).replace("-", self.minus)
 
 
 class NumericScaleLabels(Formatter):
@@ -43,22 +44,31 @@ class NumericScaleLabels(Formatter):
     _tavotto_fixed_formatter = FixedScaleLabels
     spec = "g"
 
+    def __init__(self, divisor=1.0):
+        self.divisor = divisor
+        if divisor != 1:
+            # 改成固定小数位后除数照用。
+            self._tavotto_fixed_formatter = partial(FixedScaleLabels, divisor=divisor)
+
     def set_locs(self, locs):
         super().set_locs(locs)
-        locator = self.axis.get_major_locator()
+        # 换算单位的外壳给的是只记范围的替身轴，没有定位器。
+        locator = getattr(self.axis, "get_major_locator", lambda: None)()
         # Measure a regular locator at zero: subtracting tiny increments at
         # a large axis offset loses the very digits this formatter displays.
         positions = locator.tick_values(0, 0) if isinstance(locator, MultipleLocator) else locs
         intervals = np.diff(np.unique(positions))
         limits = self.axis.get_view_interval()
         step = float(np.median(intervals)) if intervals.size else abs(limits[1] - limits[0])
+        step /= abs(self.divisor)
         self.spec = numeric_spec(step)
         if isinstance(locator, FixedLocator) and len(locs) and self.spec.endswith("f"):
             # A manual list can start at 1.25 even when adjacent ticks are one unit apart.
-            self.spec = f".{max(_decimals(step), *map(_decimals, locs))}f"
+            places = (_decimals(loc / self.divisor) for loc in locs)
+            self.spec = f".{max(_decimals(step), *places)}f"
 
     def __call__(self, value, pos=None):
-        return format(value or 0.0, self.spec)
+        return format(value / self.divisor or 0.0, self.spec)
 
 
 @lru_cache(maxsize=256)

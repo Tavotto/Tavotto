@@ -2008,3 +2008,16 @@ def test_scale_thumbnail_requires_one_isolated_axis():
     assert update("axes_7.yticks", "axes_0.title") is None
     for collision in ("background", "changed_plot"):
         assert update("axes_7.yticks") is None
+
+
+def test_an_unknown_property_of_a_colour_scale_title_is_named():
+    raw = (FIXTURES / "WindVectorStick.opju").read_bytes()
+    fields = {}
+    originchart.import_page(raw, {"tavotto": "t", "matplotlib": "m", "numpy": "n"}, fields=fields)
+    span, title, _ = fields["axes_1.title", "text"]
+    body = opju.lz4_object(raw, *span, limit=8192)
+    mask = opju.property_mask
+    with opju.track_unread() as unread, pytest.MonkeyPatch.context() as patch:
+        patch.setattr(opju, "property_mask", lambda root: mask(root) + b"\1")
+        assert originscaleaxis.read_title(body) is None
+    assert unread == ["colorbar_style"]

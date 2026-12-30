@@ -52,6 +52,12 @@ def drawn_like(chart, like):
         ):
             camera = {k: v for k, v in projection["camera"].items() if k != "front_ticks"}
             axis["depth_projection"] = {**projection, "camera": camera}
+            projection = axis["depth_projection"]
+        if "depth_divisor" in projection.get("camera", {}) and "depth_divisor" not in stored.get(
+            "camera", {}
+        ):
+            camera = {k: v for k, v in projection["camera"].items() if k != "depth_divisor"}
+            axis["depth_projection"] = {**projection, "camera": camera}
         if "edges" in projection and any(
             "label_shift_em" in edge for edge in projection["edges"].values()
         ):
@@ -86,14 +92,6 @@ def drawn_like(chart, like):
                 k: {n: x for n, x in v.items() if n != "width" or k not in thin}
                 for k, v in marks.items()
             }
-    # 只用于图例的实体框色是后来才记的；归档里没有就不补。
-    keyed = {s["id"] for s in like["series"] if "key_edge" in s.get("bar_plane", {})}
-    model["series"] = [
-        s
-        if s["id"] in keyed or "key_edge" not in s.get("bar_plane", {})
-        else {**s, "bar_plane": {k: v for k, v in s["bar_plane"].items() if k != "key_edge"}}
-        for s in model["series"]
-    ]
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])
@@ -107,6 +105,10 @@ def drawn_like(chart, like):
             if "minus_sign" in old:
                 style["minus_sign"] = old["minus_sign"]
     return {**chart, "model": model}
+
+
+#: 混合图层里缩小的柱形色块：平移、长度倍数、高（em）。
+REDUCED_KEY_SAMPLE_BOX = (0.0, 0.88, 0.78)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -132,8 +134,10 @@ class _Standalone:
     native_mixed_rows: bool = True
     native_unscaled_box: bool = True
     native_tall_image_key: bool = True
+    native_key_overflow: bool = True
     native_plain_keys: bool = True
     native_tall_column_key: bool = True
+    native_reduced_keys: bool = True
     native_frame: bool = True
     native_vertex_titles: bool = True
 
@@ -151,6 +155,8 @@ class ReadOptions(_Standalone):
     native_device_faces: bool = True
     native_title_share: bool = True
     native_title_full_steps: bool = True
+    # Older reads dropped the half of a half point text size.
+    native_half_point_text: bool = True
     native_row_positions: bool = True
     saved_column_pens: dict[str, tuple[bool, bool]] | None = None
     native_title_spacing: bool = True
@@ -177,6 +183,9 @@ class ReadOptions(_Standalone):
     # 旧导入的星号序列没有实测几何，重放时不补
     archived_bare_star: bool = False
     native_column_bodies: bool = True
+    # 旧读法不给模式 3 的实体描边；其中一版另记了只给图例色块用的边色。
+    native_column_rims: bool = True
+    column_key_edges: bool = False
     native_far_axes: bool = True
     # Not reset for composite children: an old layer keeps its row box unmoved.
     native_framed_outset: bool = True
@@ -195,6 +204,10 @@ class ReadOptions(_Standalone):
     native_box_summaries: bool = True
     native_mean_markers: bool = True
     native_calendar: bool = True
+    # 旧读法把凹口箱线的均值槽位排在所有箱体之后，画面上盖住中位线。
+    native_mean_slots: bool = True
+    # 旧读法的柱框线不随图层缩放。
+    native_column_edge_scale: bool = True
     native_y_stack: bool = True
     native_spatial_view: bool = True
     native_spatial_titles: bool = True
@@ -273,6 +286,33 @@ def _archived_features(model):
     )
 
 
+_BOX_SLOT = re.compile(rb'id="((?:layer\d+_)?plot\d+)_(mean|median)"')
+
+
+def means_painted_last(source_svg):
+    """归档来源里均值槽位在中位线槽位之后。只有凹口箱线的读法看这一项。"""
+    # 组合图层的节点号带图层前缀，同一图层、同一序号的均值与中位线才配对。
+    medians = {}
+    for match in _BOX_SLOT.finditer(source_svg):
+        plot, part = match.groups()
+        if part == b"median":
+            medians[plot] = match.start()
+        elif plot in medians:
+            return True
+    return False
+
+
+def scaled_column_edges(displayed, today):
+    """归档的柱框线宽与今天读出的一致；``today`` 打不开时按今天的读法。"""
+    if today is None:
+        return True
+    old, new = (
+        [s.get("style", {}).get("linewidth") for s in m["series"] if s["kind"] == "bar"]
+        for m in (displayed, today)
+    )
+    return old == new
+
+
 def drawing_options(displayed, today):
     """Read an archived chart the way it was drawn.
 
@@ -305,9 +345,32 @@ def whole_step_titles(moved, whole):
     return bool(moved) and all(offsets.get(k) == v for k, v in moved.items())
 
 
+def _text_sizes(model, patches):
+    sizes = {t["id"]: t["fontsize"] for t in model.get("texts", ()) if "fontsize" in t}
+    sizes.update((p["gid"], p["value"]) for p in patches if p["prop"] == "fontsize")
+    return sizes
+
+
+def resized_texts(model, patches, today_model, today_patches):
+    """Text sizes that two readings give differently, keyed to the first one's value."""
+    old, new = _text_sizes(model, patches), _text_sizes(today_model, today_patches)
+    return {k: old[k] for k in old.keys() & new.keys() if old[k] != new[k]}
+
+
+def whole_point_texts(halved, model, patches):
+    """Whether the archive holds the whole size of every text that has a half point.
+
+    ``halved`` maps those texts to their size without it. Other sizes may differ
+    from today's reading for unrelated reasons and say nothing about this.
+    """
+    sizes = _text_sizes(model, patches)
+    return bool(halved) and all(sizes.get(k) == v for k, v in halved.items())
+
+
 def annotation_options(model):
     """The fresh verification render keeps only the archived annotation bindings."""
     series = model.get("series", ())
+    columns = [s for s in series if "width_fraction" in s.get("bar_plane", {})]
     polar = [ax["polar"] for ax in model["axes"] if "polar" in ax]
     # A caption filled from the worksheet never records its line advance.
     notes = [
@@ -317,6 +380,8 @@ def annotation_options(model):
         and not {"caption_parts", "cell_value"} & t.keys()
     ]
     return dict(
+        native_column_rims=not any(s["style"].get("edgecolor") == "none" for s in columns),
+        column_key_edges=any("key_edge" in s["bar_plane"] for s in columns),
         # Older readers drew every note in one style, 80% down its box.
         native_note_lines=not notes or any("line_step" in t or "runs" in t for t in notes),
         native_cell_notes=any("cell_value" in t for t in model.get("texts", ())),
@@ -631,7 +696,9 @@ def archive_options(embedded, displayed):
         ),
         # Boxes mixing columns with other plots gained the row offset later.
         native_mixed_rows=any(
-            "row_offset" in leg and "sample_box" not in leg
+            "row_offset" in leg
+            # 混合图层里缩小的柱形色块自带 sample_box，其余带它的行框不是混合图层。
+            and leg.get("sample_box") in (None, list(REDUCED_KEY_SAMPLE_BOX))
             for leg in embedded["binding"].get("legend", ())
         ),
         # 无框图例的柱色块后来才按标准样本读；旧面板的图例不带样本尺寸。
@@ -644,9 +711,18 @@ def archive_options(embedded, displayed):
             math.isclose(leg.get("handle_height", 0), (0.9 - 0.35 * 0.7) / 0.65)
             for leg in embedded["binding"].get("legend", ())
         ),
+        # 会被页面右缘裁掉的图像图例名后来挪到色条下方；旧面板存的是并排的那一种。
+        native_key_overflow=not any(
+            leg.get("column_layout") != "stacked" for leg in embedded["binding"].get("legend", ())
+        ),
         # 带旧内距的单组柱图例后来读成与旧版本一样高；旧面板存的是矮的那一档。
         native_tall_column_key=not any(
             math.isclose(leg.get("handle_height", 0), (SHORT_COLUMN_KEY_EM - 0.35 * 0.7) / 0.65)
+            for leg in embedded["binding"].get("legend", ())
+        ),
+        # 缩小的柱色块是后来才按此尺寸画的；旧面板里没有它，重读时不能凭空多出来。
+        native_reduced_keys=any(
+            leg.get("sample_box") == list(REDUCED_KEY_SAMPLE_BOX)
             for leg in embedded["binding"].get("legend", ())
         ),
         # Unscaled one-row boxes took their saved size later.

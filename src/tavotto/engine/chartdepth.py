@@ -225,6 +225,39 @@ class DepthFloor(Artist):
             renderer.close_group("depth_floor")
 
 
+class DepthBackWall(Artist):
+    """The layer's brush on the back plane, where Origin paints it.
+
+    Not a Patch, so the figure's own patches keep their numbering.
+    """
+
+    def __init__(self, ax, spec):
+        super().__init__()
+        x, y = (-v for v in spec["offset"])
+        self.patch = Polygon(
+            ((x, y), (x + 1, y), (x + 1, y + 1), (x, y + 1)),
+            facecolor=ax.patch.get_facecolor(),
+            edgecolor="none",
+            transform=ax.transAxes,
+        )
+        self.patch.set_figure(ax.figure)
+        self.patch.set_clip_on(False)
+        self.set_in_layout(False)
+
+    def get_facecolor(self):
+        return self.patch.get_facecolor()
+
+    def set_facecolor(self, value):
+        self.patch.set_facecolor(value)
+        self.stale = True
+
+    def draw(self, renderer):
+        if self.get_visible():
+            renderer.open_group("depth_wall", gid=self.get_gid())
+            self.patch.draw(renderer)
+            renderer.close_group("depth_wall")
+
+
 class DepthWalls(Artist):
     """Borders of the enabled waterfall planes, half as heavy as the depth axis."""
 

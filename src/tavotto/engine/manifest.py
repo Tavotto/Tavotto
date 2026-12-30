@@ -4900,7 +4900,7 @@ def _axes_fields(ax, el: dict | None = None) -> list[dict]:
                 },
             }
         ),
-        axis_facecolor_field(to_hex(ax.get_facecolor())),
+        axis_facecolor_field(to_hex(getattr(ax, "tv_back_wall", ax.patch).get_facecolor())),
     ]
     if hasattr(ax, "_tavotto_angular_axis_units"):
         fields.append(

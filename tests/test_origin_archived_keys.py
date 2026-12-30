@@ -14,20 +14,6 @@ def _read(name, page, **options):
     return chart
 
 
-def test_a_panel_saved_before_the_key_edge_is_redrawn_without_it():
-    chart = _read("originlab/3DConLine.opju", "Graph2")
-    assert any("key_edge" in s.get("bar_plane", {}) for s in chart["model"]["series"])
-    stored = {**chart["model"]}
-    stored["series"] = [
-        {**s, "bar_plane": {k: v for k, v in s["bar_plane"].items() if k != "key_edge"}}
-        if "bar_plane" in s
-        else s
-        for s in chart["model"]["series"]
-    ]
-    assert originreplay.drawn_like(chart, stored)["model"]["series"] == stored["series"]
-    assert originreplay.drawn_like(chart, chart["model"])["model"] == chart["model"]
-
-
 def test_a_panel_saved_before_the_plain_column_key_is_reread_without_it():
     chart = _read("tips.opju", "Graph7")
     new = {"handle_height", "sample_ink"}
@@ -47,3 +33,14 @@ def test_a_panel_saved_with_the_lower_image_key_is_reread_at_that_height():
     saved = {**chart, "binding": {**chart["binding"], "legend": old}}
     options = originreplay.archive_options(saved, saved["model"])
     assert _read("origin104/image-key.opju", "ImageKey", **options)["binding"]["legend"] == old
+
+
+def test_a_panel_saved_with_the_cut_off_name_beside_the_strip_keeps_it_there():
+    today = _read("refused/key-names.opju", "N05")
+    moved = today["binding"]["legend"]
+    assert [leg.get("column_layout") for leg in moved] == ["stacked"]
+    stored = _read("refused/key-names.opju", "N05", native_key_overflow=False)
+    old = stored["binding"]["legend"]
+    assert not any("column_layout" in leg for leg in old)
+    options = originreplay.archive_options(stored, stored["model"])
+    assert _read("refused/key-names.opju", "N05", **options)["binding"]["legend"] == old

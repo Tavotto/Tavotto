@@ -2423,7 +2423,10 @@ def test_waterfall_visibility_does_not_flatten_independent_edge_arms():
     assert read(None, (2 | titles._ARM_MASK, 0)) == ["both", "line"]
     assert read((titles._ARM_MASK, 0), None) is None
     assert read(None, (2 | titles._ARM_MASK, 1 << 26)) is None
-    assert read((1 << 92, 0), None) is None
+    # 不认识的一项只提示，线和标签的开关照读。
+    with opju.track_unread() as unread:
+        assert read((1 << 92, 0), None) == ["both", "none"]
+    assert unread == ["axis_format"]
 
 
 def test_automatic_end_letters_take_their_curve_colour_and_follow_its_edits():
@@ -2564,3 +2567,78 @@ def test_floor_band_names_paint_from_far_to_near():
 
     assert printed() == ["U", "P", "O", "B"]
     assert printed(("band_whiteout",)) == ["B", "O", "P", "U"]
+
+
+@pytest.mark.parametrize(
+    ("properties", "data", "style", "notes"),
+    [
+        # 取自 Origin 2027 改一项另存的样张：标志字 80800c 之后按属性顺序排。
+        ((35, 82), "e0030131", dict(fontsize=24), []),
+        ((34,), "01", dict(color="#000000"), []),
+        ((82,), "0131", {}, []),
+        ((82,), "023130", dict(divisor=10), []),
+        ((82,), "03782a32", {}, ["axis_format"]),
+        ((85, 86), "02", dict(format="%.2f"), []),
+        ((37,), "b38ba5f306", {}, ["axis_format"]),
+    ],
+)
+def test_one_edge_of_an_axis_can_keep_its_own_label_style(properties, data, style, notes):
+    # 小数位的开关记在标志字最高位。
+    flags = "80808c8008" if 85 in properties else "80800c"
+    mask = sum(1 << k for k in (0, 1, *properties)).to_bytes(12, "little")
+    with opju.track_unread() as unread:
+        read = originspatialtitles._edge_labels(mask, bytes.fromhex(flags + data))
+    if "color" in style:
+        read["color"] = style["color"] = bool(read.get("color"))
+    assert read == style
+    assert list(unread) == notes
+
+
+def test_label_settings_do_not_hide_the_screen_facing_rulers():
+    def values(record):
+        return record
+
+    near = (sum(1 << k for k in (0, 1, 35, 82)).to_bytes(12, "little"), bytes.fromhex("80800c"))
+    edges = originspatialtitles._waterfall_edges(None, near, None, values, 3 << 16)
+    assert edges == ["both", "none"]
+
+
+def test_an_unknown_property_is_named_without_dropping_the_ruler():
+    near = (sum(1 << k for k in (0, 1, 120)).to_bytes(16, "little"), bytes.fromhex("80800c"))
+    with opju.track_unread() as unread:
+        edges = originspatialtitles._waterfall_edges(None, near, None, lambda r: r, 3 << 16)
+    assert edges == ["both", "none"]
+    assert unread == ["axis_format"]
+
+
+def _axis_record(*properties, data=""):
+    mask = sum(1 << k for k in properties).to_bytes(16, "little")
+    return mask, bytes.fromhex(data)
+
+
+def test_an_unknown_property_on_a_floor_axis_or_edge_is_named():
+    edge = _axis_record(0, 1, 120, data="80800c")
+    with opju.track_unread() as unread:
+        floor = originspatialtitles._floor_dimension(
+            _axis_record(120, data="00"), (edge, None), lambda r: r, 3 << 16, 7
+        )
+    assert floor[1] == 7 and len(floor[0]) == 2
+    assert unread == ["axis_format", "axis_format"]
+
+
+def test_an_unknown_property_on_a_section_axis_is_named():
+    with opju.track_unread() as unread:
+        read = originspatialtitles._section_grid_axis(
+            "x", _axis_record(120, data="00"), b"", object(), lambda r: r
+        )
+    assert read is not None
+    assert unread == ["axis_format"]
+
+
+def test_an_unknown_property_on_a_plane_axis_is_named():
+    with opju.track_unread() as unread:
+        read = originspatialtitles._plane_axis(
+            _axis_record(0, 1, 120, data="808004"), lambda r: r, 3 << 16, 0, 500, 0, 0
+        )
+    assert read["line"] and not read["labels"]
+    assert unread == ["axis_format"]

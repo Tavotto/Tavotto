@@ -19,7 +19,7 @@ from support.origin_http import (
     worksheet_tsv,
 )
 from tavotto import app as m
-from tavotto.engine import chartmodel, opju, originchart, originwrite
+from tavotto.engine import chartmodel, opju, originchart, originspatial, originwrite
 from test_chart_native_api import (
     NS,
     NUMBER,
@@ -942,12 +942,33 @@ def test_grouped_spatial_stacks_follow_native_worksheet_comments_and_signed_valu
     )
 
 
-def test_legend_keys_of_unedged_cones_take_the_project_pen(project):
-    """模式 3 的实体不描边，但 Origin 仍按工程里的灰笔给图例色块加框。"""
+def test_cones_and_their_legend_keys_take_the_project_pen(project):
+    """Origin 2027 按工程里的灰笔描锥底和图例色块；原件与另存件画得一样。"""
     client, _ = project
     raw = (Path(__file__).parent / "fixtures/origin/originlab/3DConLine.opju").read_bytes()
     fid, imported = import_origin_page(client, "key.opju", raw)
     svg = _render(client, imported["chart"], imported["overrides"], file=fid)["svg"]
     legend = svg[svg.index('id="axes_0.legend"') :]
     assert legend.count("stroke: #808080") == 3
-    assert svg.count("stroke: #808080") == 3
+    # 9 行 × 3 列的锥体各描一次底边。
+    assert svg.count("stroke: #808080") == 27 + 3
+
+
+@pytest.mark.parametrize("key_edges", [False, True])
+def test_a_panel_read_without_cone_rims_still_saves_cleanly(project, monkeypatch, key_edges):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/3DConLine.opju").read_bytes()
+    current = originspatial.add_plane_bars
+
+    def former(*args, **kwargs):
+        current(*args, **{**kwargs, "rims": False, "key_edges": key_edges})
+
+    with monkeypatch.context() as patch:
+        patch.setattr(originspatial, "add_plane_bars", former)
+        file, page = import_origin_page(client, "old.opju", raw)
+    assert page["chart"]["model"]["series"][0]["style"]["edgecolor"] == "none"
+    edits = [*page["overrides"], dict(gid="axes_0.lines_0", prop="linewidth", value=3)]
+    hot = _render(client, page["chart"], edits, file=file)
+    response = post_origin_copy(client, file, page, chart=page["chart"], patches=edits, render=hot)
+    assert response.status_code == 201, response.get_json()
+    assert not response.get_json().get("not_saved"), response.get_json()["not_saved"]

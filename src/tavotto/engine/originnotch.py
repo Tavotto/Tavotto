@@ -9,7 +9,20 @@ from .opju import OriginFormatError
 
 
 def add_layer(
-    raw, curves, locations, stop, data, use, add, remember, layout, *, cfg, cfg_span, diagnostics
+    raw,
+    curves,
+    locations,
+    stop,
+    data,
+    use,
+    add,
+    remember,
+    layout,
+    *,
+    cfg,
+    cfg_span,
+    diagnostics,
+    mean_under_median=True,
 ):
     fills = origingroupstyle._sequential_slots(raw, curves, {(1,)}, group_flags=3, binned_fill=True)
     head = curves[0][0]
@@ -139,12 +152,12 @@ def add_layer(
                 stored["value"], statistics.mean(sample), rel_tol=1e-12, abs_tol=1e-12
             ):
                 diagnostics.append("box_layout")  # The mark follows the observations.
-            means.append((i, sid + "_mean", seat, source))
+            means.append((i, sid + "_mean", sid + "_median", seat, source))
         if layout is not None:
             layout.setdefault("box_histograms", []).append((source, result))
             layout.setdefault("box_summaries", {})[result.frame] = (source, None)
     # After every box, so the marks already on the page keep their numbers.
-    for i, name, seat, source in means:
+    for i, name, median, seat, source in means:
         # Origin strokes an automatic zero-width symbol edge as a black hairline.
         style = {"marker": "o", "markeredgecolor": "#000000", "markeredgewidth": 0.48}
         links = {"color": "plot1"}
@@ -160,6 +173,8 @@ def add_layer(
             style,
             notched_box={"part": "mean"},
             style_sources=links,
+            # 组合画面按来源槽位的次序叠放；Origin 2027 里中位线压在均值圆点之上。
+            **({"behind": median} if mean_under_median else {}),
         )
         remember("series:" + name, "color", locations[0], 210, "shared_color")
         remember("series:" + name, "markersize", cfg_span, 108, "box_symbol")

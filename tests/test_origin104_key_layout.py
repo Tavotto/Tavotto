@@ -106,15 +106,40 @@ def _open(client, path, page):
 
 
 @pytest.mark.parametrize("page", [f"N{i:02d}" for i in range(12)])
-def test_typed_captions_open_beside_the_strip_or_are_refused(project, page):
+def test_typed_captions_open_or_are_refused(project, page):
     response = _open(project[0], FIXTURES / "key-names.opju", page)
     if page == "N06":  # two lines: not drawn yet
         assert response.status_code != 201
         return
     assert response.status_code == 201, response.get_json()
-    assert '"column_layout": "stacked"' not in str(response.get_json()).replace("'", '"')
+    stacked = '"column_layout": "stacked"' in str(response.get_json()).replace("'", '"')
+    assert stacked == (page == "N05")
 
 
 @pytest.mark.parametrize("page", ["Default", "TwoWords", "LongOne", "Chinese", "Mixed"])
 def test_names_written_on_several_lines_are_refused(project, page):
     assert _open(project[0], FIXTURES / "key-wraps.opju", page).status_code != 201
+
+
+_STACKED = '"column_layout": "stacked"'
+
+
+def _placement(client, path, page):
+    response = _open(client, path, page)
+    assert response.status_code == 201, response.get_json()
+    return str(response.get_json()).replace("'", '"')
+
+
+def test_a_name_the_page_edge_would_cut_goes_under_the_strip(project):
+    """Origin, drawing N05 in Arial, writes it under the strip; N04 still fits."""
+    path = FIXTURES / "key-names.opju"
+    assert _STACKED in _placement(project[0], path, "N05")
+    assert _STACKED not in _placement(project[0], path, "N04")
+
+
+def test_only_a_line_that_leaves_the_page_is_moved():
+    name = "ABCDEFGHIJKLMNOPQRST"
+    assert originlegend.key_overflows(name, 14, 177.0, 215.0, auto=False)
+    assert not originlegend.key_overflows(name, 14, 177.0, 260.0, auto=False)
+    # A box that holds the Arial line keeps it beside the strip, as Origin does.
+    assert not originlegend.key_overflows(name, 14, 260.0, 215.0, auto=False)

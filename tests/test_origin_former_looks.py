@@ -41,19 +41,28 @@ def test_a_grid_drawn_on_top_before_it_was_layered_opens_again(project, monkeypa
 
 
 def test_a_colour_scale_drawn_before_its_seams_were_closed_opens_again(project, monkeypatch):
-    _reopens(project[0], monkeypatch, "csunburst", ["scale_seams"])
+    _reopens(project[0], monkeypatch, "csunburst", ["scale_seams", "scale_end_seams"])
 
 
 def test_an_image_key_drawn_before_its_strip_moved_down_opens_again(project, monkeypatch):
-    _reopens(project[0], monkeypatch, "../origin104/image-key", ["image_key_drop"])
+    _reopens(
+        project[0], monkeypatch, "../origin104/image-key", ["image_key_drop", "scale_end_seams"]
+    )
 
 
 def test_waterfall_strips_drawn_before_their_seams_were_closed_open_again(project, monkeypatch):
-    _reopens(project[0], monkeypatch, "waterfallcolorfill", ["strip_seams"])
+    looks = ["strip_seams", "scale_end_seams", "waterfall_back_wall"]
+    _reopens(project[0], monkeypatch, "waterfallcolorfill", looks)
 
 
 def test_polar_sectors_drawn_before_their_seams_were_closed_open_again(project, monkeypatch):
-    _reopens(project[0], monkeypatch, "PolarHeatmap", ["scale_seams", "strip_seams"])
+    _reopens(
+        project[0], monkeypatch, "PolarHeatmap", ["scale_seams", "strip_seams", "scale_end_seams"]
+    )
+
+
+def test_colour_scale_ends_drawn_before_they_were_sealed_open_again(project, monkeypatch):
+    _reopens(project[0], monkeypatch, "TriContourNoLine", ["scale_end_seams"])
 
 
 def _reopens(client, monkeypatch, name, lacking, change=None):

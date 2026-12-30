@@ -185,6 +185,15 @@ def _title_style(raw, record):
     return opju.sparse(memoryview(raw)[start : start + size], 0, 103, minimum=6)
 
 
+def _half_point(raw, record):
+    try:
+        style = _title_style(raw, record)
+    except OriginFormatError:
+        return False
+    byte = origintext.HALF_POINT_BYTE
+    return len(style) > byte and bool(style[byte] & origintext.HALF_POINT_MASK)
+
+
 def _key_margins(raw, record):
     return _title_style(raw, record)[86:94] == _KEY_MARGINS
 
@@ -206,6 +215,10 @@ _ROW_BOX_OFFSET = (0.08, ((0.905 - 0.212) - (0.716 - 0.207)) / 2)
 # any other name. Values: shift in em, length factor, rectangle height in em.
 _ROW_BOX_SAMPLE_BOX = (0.045, 1.1, 1.09 * _SAMPLE_INK)
 _SECTOR_KEY_HEIGHT = 1.09
+# 同层还有别的图型、且图例记录第 94 字节起的整数非零时，柱的色块按这个尺寸画：
+# 长 2 × 0.88 = 1.76 em、高 0.78 em。两页 Origin 2027 导出带这个值的柱形图例
+# （ColumnLine、2Ys_StackedCol）都是 1.76 em；该整数的单位没有解出。
+_REDUCED_KEY_FIELD = slice(94, 98)
 _SECTOR_BORDER_PAD = 0.025
 
 
@@ -458,6 +471,7 @@ def _texts(
     retain_right_title=False,
     sector_labels=False,
     prefixes=opju.framed_prefixes,
+    half_points=True,
 ):
     result = {}
     for hdr, header_start, length in prefixes(b, start, end, 105):
@@ -579,10 +593,15 @@ def _texts(
                 font_families[name] = family
             elif diagnostics is not None and not hdr[40] & 16:
                 diagnostics.append("text_appearance")
+        size = struct.unpack_from("<h", font, 4)[0]
+        # The record stores whole points; a flag in the style blob adds the half.
+        # The legend reads the same flag together with its own layout rules.
+        if half_points and name != "Legend" and size > 0 and _half_point(b, locations[name][0]):
+            size += 0.5
         result[name] = (
             text,
             struct.unpack_from("<4h", hdr, 3),
-            struct.unpack_from("<h", font, 4)[0],
+            size,
             hdr[41],
             color,
         )
@@ -1802,7 +1821,14 @@ def _read_layer(
     frame_rect = rect(layer_box)
     prefixes = opju.layer_prefixes(raw, start, stop)
     headers = partial(prefixes, raw, start, stop)
-    read_texts = partial(_texts, raw, start, stop, prefixes=prefixes)
+    read_texts = partial(
+        _texts,
+        raw,
+        start,
+        stop,
+        prefixes=prefixes,
+        half_points=reader.native_half_point_text,
+    )
     read_drawings = partial(
         originpolygon.read,
         raw,
@@ -2098,6 +2124,7 @@ def _read_layer(
     distribution = plot_type == 219
     spatial_titles = {}
     spatial_tick_styles = {}
+    spatial_edge_labels = {}
     spatial_tick_marks = {}
     plane_plots = []
     spatial_ordinate = {}
@@ -2141,6 +2168,7 @@ def _read_layer(
             undrawn=undrawn,
             titles=spatial_titles if reader.native_spatial_titles else None,
             tick_styles=spatial_tick_styles,
+            edge_labels=spatial_edge_labels,
             tick_marks=spatial_tick_marks,
             ordinate=spatial_ordinate,
             plot_index=spatial_bars,
@@ -5065,6 +5093,7 @@ def _read_layer(
             cfg=vertical_box,
             cfg_span=box_spans[0],
             diagnostics=diagnostics,
+            mean_under_median=reader.native_mean_slots,
         )
     if i_shape:
         if ax["xscale"] != "linear" or ax["yscale"] != "linear":
@@ -5371,6 +5400,8 @@ def _read_layer(
                 remember,
                 indexed_rows=row_label_key is not None,
                 axis=ax,
+                rims=reader.native_column_rims,
+                key_edges=reader.column_key_edges,
             )
         else:
             owners, spatial_leader = opju.plot_ordinates(
@@ -5403,8 +5434,16 @@ def _read_layer(
                         "length": arm,
                         "clearance": arm * _TICK_LABEL_ARMS["outward"],
                     }
-            for tick_gid in ("axes_0.xticks", "axes_0.yticks", "axes_1.yticks"):
-                patch(tick_gid, "fontsize", spatial_ordinate["tick_size"])
+            # 左右纵轴各记在纵向记录的一侧，单独改过的那根用自己的。
+            for tick_gid, edge in (
+                ("axes_0.xticks", ("x", "near")),
+                ("axes_0.yticks", ("y", "near")),
+                ("axes_1.yticks", ("y", "far")),
+            ):
+                own = spatial_edge_labels.get(edge, {})
+                for prop, value in {"fontsize": spatial_ordinate["tick_size"], **own}.items():
+                    if prop != "divisor":
+                        patch(tick_gid, prop, value)
             span = spatial_ordinate["span"]
             remember("axes:right", "ylim", span, None, "spatial_ordinate")
             remember("axes_1.yticks", "major_step", span, None, "spatial_ordinate")
@@ -5419,6 +5458,13 @@ def _read_layer(
                 {"column": sr["y"], "fallback": labels(curve[2])[1][0]}
                 for sr, curve in zip(plane_plots, curves, strict=True)
             ]
+        for (dim, side), style in spatial_edge_labels.items():
+            if side != "near" or "divisor" not in style:
+                continue
+            if dim == "z":
+                camera["camera"]["depth_divisor"] = style["divisor"]
+            else:
+                ax.setdefault("tick_divisors", {})[dim] = style["divisor"]
         for dim, style in spatial_tick_styles.items():
             for prop, value in style.items():
                 patch(f"axes_0.{dim}ticks", prop, value)
@@ -5498,7 +5544,10 @@ def _read_layer(
                     visible=style["visible"],
                     offset_em=[style["normal_offset"] / 100, style["along_offset"] / 100],
                     tick_gap=20 if flags & (1 << 27) else 5,
-                    tick_fontsize=tick_size,
+                    # 轴标题按它自己那一侧刻度标签的字号让位。
+                    tick_fontsize=spatial_edge_labels.get(
+                        (dim, "far" if edge == "YR" else "near"), {}
+                    ).get("fontsize", tick_size),
                     **title_binding,
                 )
                 if (
@@ -6070,6 +6119,7 @@ def _read_layer(
                     remember,
                     shared_outline=shared_outline,
                     controls_visibility=reader.native_column_bodies and column_top,
+                    edge_scale=column_text_scale if reader.native_column_edge_scale else 1,
                 )
                 x_source = x if stacks[0].get("x_mode") == "data" else None
                 remember(
@@ -7205,7 +7255,18 @@ def _read_layer(
                         "Unsupported Origin image legend layout", code="origin_key_wrapped_name"
                     )
                 else:
-                    image_key_under = under
+                    # A name SimSun fits beside the strip can be cut off by the
+                    # page edge in the Arial it is drawn in here.
+                    image_key_under = under or (
+                        reader.native_key_overflow
+                        and originlegend.key_overflows(
+                            shown,
+                            size,
+                            (box[2] - box[0]) * unit,
+                            w - box[0] * unit,
+                            auto=auto,
+                        )
+                    )
         if hidden and (unreadable or not image_key):
             # A hidden key this reader cannot bind draws nothing: leave it be.
             legend_name = image_key = None
@@ -7921,7 +7982,7 @@ def _read_layer(
                 spacing[prop] = opju.optional_color(brush, at)
                 remember("axes_0.legend", prop, payload, at, "legend_paint")
             half_points = text_sample or connected_keys
-            if half_points and brush[origintext.HALF_POINT_BYTE] & origintext.HALF_POINT_MASK:
+            if half_points and _half_point(raw, payload):
                 size += 0.5
             layer_scale = axis_scale if text_sample and (line_symbol or scaled_xy) else 1
             if boxed_keys and column_keys:
@@ -8021,6 +8082,13 @@ def _read_layer(
                     legends[-1]["row_offset"] = list(_ROW_BOX_OFFSET)
                 if not mixed and (keys <= {"line", "scatter"} or keys == {"bar"}):
                     legends[-1]["sample_box"] = list(_ROW_BOX_SAMPLE_BOX)
+                elif (
+                    mixed
+                    and reader.native_reduced_keys
+                    and keys == {"bar"}
+                    and any(_title_style(raw, legend_payload)[_REDUCED_KEY_FIELD])
+                ):
+                    legends[-1]["sample_box"] = list(originreplay.REDUCED_KEY_SAMPLE_BOX)
             if frame_on and reader.native_key_margins and _key_margins(raw, legend_payload):
                 legends[-1]["frame_outset"] = 0.125
             if layout is not None:

@@ -244,6 +244,26 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
         yield orders
 
 
+def _category_rows(seats):
+    """类别刻度；范围改到首末类别之外时，Origin 按同一间距续排（没有名字）。
+
+    不续排的话，半格的次刻度会连整数位置一起补上。
+    """
+    from matplotlib.ticker import FixedLocator
+
+    class Rows(FixedLocator):
+        def __call__(self):
+            consecutive = all(b - a == 1 for a, b in zip(seats, seats[1:]))
+            if not consecutive or not chartlooks.applies("open_category_rows"):
+                return super().__call__()
+            low, high = sorted(self.axis.get_view_interval())
+            before = range(math.ceil(low - seats[0]), 0)
+            after = range(1, math.floor(high - seats[-1]) + 1)
+            return [*(seats[0] + i for i in before), *seats, *(seats[-1] + i for i in after)]
+
+    return Rows(seats)
+
+
 def _draw_data_on_top(ax, *, clip=False):
     """坐标轴垫到数据下面（Origin 的“数据画在坐标轴之上”）。
 
@@ -1056,6 +1076,13 @@ def _add_chart_axes(
     elif depth := ax_cfg.get("depth_projection"):
         ax.depth_projection = depth
         ax.position_guides()
+        if chartlooks.applies("waterfall_back_wall"):
+            wall = chartdepth.DepthBackWall(ax, depth)
+            wall.set_gid("tv-depth-wall-" + ax_cfg["id"])
+            wall.set_zorder(0.55)
+            ax.add_artist(wall)
+            ax.patch.set_facecolor("none")  # still the clip path, without a colour
+            ax.tv_back_wall = wall
         if "floor_fill" in depth:
             floor = chartdepth.DepthFloor(ax, depth)
             floor.set_gid("tv-depth-floor-" + ax_cfg["id"])
@@ -2402,6 +2429,11 @@ def _scaffold_fragment(
                 **plot_style,
             )
             artists = [ax.lines[-1]]
+            # A multipart outline is a drawing on the layer: Origin paints it
+            # over the frame, which shows once its colour differs from the frame's.
+            # Seen on one public graph (Climate Graph4) against Origin's own export.
+            if sr.get("missing_rows") == "close" and chartlooks.applies("outline_over_frame"):
+                artists[0].set_zorder(ax.spines["bottom"].get_zorder() + 0.05)
             if stroke := sr.get("dash_stroke"):
                 chartconnections.apply_dash_stroke(
                     artists[0], stroke, unit=stroke.get("unit_pt", 0) / render_scale, curve=True
@@ -2612,7 +2644,7 @@ def _scaffold_fragment(
                 if key in grouped_row_ticks
                 else {i: name for name, i in levels.items()}
             )
-            ax.yaxis.set_major_locator(matplotlib.ticker.FixedLocator(list(ticks)))
+            ax.yaxis.set_major_locator(_category_rows(list(ticks)))
             ax.yaxis.set_major_formatter(lambda y, _, names=ticks: names.get(y, ""))
         # 轴家具的 pt 量按用户单位换算（刻度字号/线长/线宽）
         ax.tick_params(
@@ -2684,8 +2716,10 @@ def _scaffold_fragment(
             if spatial_ticks["labels"] == "auto_numeric":
                 from .chartplanetext import NumericScaleLabels
 
-                ax.xaxis.set_major_formatter(NumericScaleLabels())
-                ax.yaxis.set_major_formatter(NumericScaleLabels())
+                for axis in (ax.xaxis, ax.yaxis):
+                    units = getattr(axis, "_tavotto_label_units", None)
+                    labels = NumericScaleLabels()
+                    axis.set_major_formatter(units(labels) if units else labels)
 
             def set_arms(level, style, factor=1):
                 inward, outward = style["inward"], style["outward"]
@@ -4045,8 +4079,9 @@ def _scaffold_legends(
         if region_handles:
             from . import chartregions
 
+            cap = 0.48 / render_scale if chartlooks.applies("region_key_hairline") else None
             kwargs["handler_map"] = {
-                artist: chartregions.legend_handler(center)
+                artist: chartregions.legend_handler(center, edge_cap=cap)
                 for artist, center in region_handles.items()
             }
         for handle, entry in zip(handles, entries, strict=True):

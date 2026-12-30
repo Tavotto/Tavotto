@@ -194,7 +194,8 @@ def _unsealed(svg):
     """缩略图要仿 Origin 的像素：去掉色段的补缝细线，它会改变色条边上一级灰度。"""
     root = ElementTree.fromstring(svg)
     for group in root.iter():
-        if group.get("id", "").endswith(".colorbar.solids"):
+        name = group.get("id", "")
+        if name.endswith(".colorbar.solids") or name.startswith("tavotto.colorbar.end_"):
             for path in group.iter():
                 if style := path.get("style"):
                     kept = (d for d in style.split(";") if not d.strip().startswith("stroke"))

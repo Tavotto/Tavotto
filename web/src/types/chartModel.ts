@@ -170,6 +170,7 @@ export interface ChartAxes {
       z_grid_faces?: ('xz' | 'yz')[]
       axis_edges?: ['back' | 'front', 'back' | 'front' | 0 | 1][]
       depth_labels?: boolean
+      depth_divisor?: number
       front_ticks?: { length: number; clearance: number }
       marker_scale?: number
       clip_margin?: number
@@ -1088,6 +1089,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
             || !keysAllowed(camera.back_planes, contract.CAMERA_BACKPLANES_KEYS) || !Object.keys(camera.back_planes).length
             || Object.values(camera.back_planes).some(ink => typeof ink !== 'string' || (ink !== 'none' && !/^#[a-fA-F0-9]{8}$/.test(ink)))))
           || ('floor_plane' in camera && !oneOf(contract.FLOOR_PLANE_VALUES, camera.floor_plane))
+          || ('depth_divisor' in camera && (!isFiniteNumber(camera.depth_divisor) || !camera.depth_divisor))
           || ('side_wall' in camera && (camera.side_wall !== true || 'back_planes' in camera))
           || ('light' in camera && (!keysAllowed(camera.light, contract.DIRECTIONAL_LIGHT_KEYS) || !vector(camera.light.direction, 3) || camera.light.direction.some(v => Math.abs(v) > 1) || Math.abs(Math.hypot(...camera.light.direction) - 1) > 1e-6 || !vector(camera.light.rgb, 3) || camera.light.rgb.some(v => v < 0 || v > 1)))
           || ('clip_margin' in camera && (!('clip_volume' in camera) || !isFiniteNumber(camera.clip_margin) || camera.clip_margin < 0))

@@ -338,10 +338,10 @@ def _plan_origin_page(host, body, project):
     # A chart that a fresh import splits the same way is not an archived one: it
     # keeps today's refusals, above all when the written copy is read again.
     try:
-        _, today, _, _ = originchart.import_view(original, selected, engine, view=view)
+        _, today, today_edits, _ = originchart.import_view(original, selected, engine, view=view)
         opens_today = True
     except opju.OriginFormatError:
-        today, opens_today = None, False
+        today, today_edits, opens_today = None, [], False
     if today and _split_ticks(today["model"]) == _split_ticks(hot.chart["model"]):
         replay_options.update(saved_split_ticks=None, saved_tick_pad=False)
     drawing = originreplay.drawing_options(hot.chart["model"], today and today["model"])
@@ -353,7 +353,24 @@ def _plan_origin_page(host, body, project):
         )
         whole_steps = originreplay.whole_step_titles(moved, whole["model"])
     replay_options["native_title_full_steps"] = not whole_steps
+    resized = today and originreplay.resized_texts(
+        embedded.model, embedded.overrides, today["model"], today_edits
+    )
+    whole_points = False
+    if resized:
+        _, whole, whole_edits, _ = originchart.import_view(
+            original, selected, engine, view=view, native_half_point_text=False
+        )
+        halved = originreplay.resized_texts(
+            whole["model"], whole_edits, today["model"], today_edits
+        )
+        whole_points = originreplay.whole_point_texts(halved, embedded.model, embedded.overrides)
+    replay_options["native_half_point_text"] = not whole_points
     replay_options.update(drawing)
+    replay_options["native_column_edge_scale"] = originreplay.scaled_column_edges(
+        hot.chart["model"], today and today["model"]
+    )
+    replay_options["native_mean_slots"] = not originreplay.means_painted_last(hot.source_svg)
     baseline = read_base()
     # Static palette strips live in the source SVG, not in editable series.
     # Match the old source exactly before offering to refresh those drawings.
@@ -1408,13 +1425,18 @@ def _plan_origin_page(host, body, project):
             # A copy of an older panel is compared in the look that panel has.
             "native_title_share",
             "native_title_full_steps",
+            "native_half_point_text",
             "native_tall_column_key",
+            "native_reduced_keys",
+            "native_mean_slots",
+            "native_column_edge_scale",
             "native_device_faces",
             "native_key_margins",
             "native_bare_keys",
             "native_mixed_rows",
             "native_unscaled_box",
             "native_tall_image_key",
+            "native_key_overflow",
             "native_plain_keys",
             "native_framed_outset",
             *drawing,

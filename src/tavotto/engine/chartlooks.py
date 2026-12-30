@@ -40,6 +40,14 @@ ORDER = (
     "scale_seams",
     "image_key_drop",
     "strip_seams",
+    "scale_end_seams",
+    "area_key_pen",
+    "blank_category_ends",
+    "front_rules",
+    "region_key_hairline",
+    "open_category_rows",
+    "outline_over_frame",
+    "waterfall_back_wall",
 )
 
 _applied: set[str] = set()
