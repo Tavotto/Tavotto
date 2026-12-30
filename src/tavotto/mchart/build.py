@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import functools
 import math
 
 from ..rendercore.svgfonts import cjk_substitute
@@ -564,18 +565,17 @@ def _series(marks, panel, axis, before):
             _baseline(mark, axis, spine, add)
         else:
             raise Refusal("matlab_not_supported", what=kind)
+    over = {}
     if references and not panel["frame_below"]:
         # 柱图的框线压在数据上，参考线又压在框线上；线框只有整组开关，有别的线或点时分不开
-        need(
-            not any(m["kind"] in ("line", "points") for m in marks),
-            "matlab_not_supported",
-            what="reference_line_mixed",
-        )
-        axis["line_frame"]["above_axes"] = True
+        if any(m["kind"] in ("line", "points") for m in marks):
+            over = dict(above_frame=True)  # 只抬参考线，数据线仍在框线之下
+        else:
+            axis["line_frame"]["above_axes"] = True
     for mark in references:
         across = "x" if mark["orient"] == "h" else "y"
         for value in mark["at"]:
-            _reference(value, across, mark["line"], axis, add)
+            _reference(value, across, mark["line"], axis, functools.partial(add, **over))
     need(series, "matlab_not_supported", what="no_data")
     return columns, series, labels, bars
 

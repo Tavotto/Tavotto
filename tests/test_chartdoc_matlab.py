@@ -290,14 +290,33 @@ def test_reference_lines_over_bars_stay_above_the_frame(engine):
     facts, page = _load("bars_ref_line")
     model = cm.from_page(facts, page, engine)["chart"]["model"]
     assert model["axes"][0]["line_frame"]["above_axes"] is True
-    # 线框只有整组开关：同图还有普通曲线时分不开
-    facts["marks"].append(
-        {"id": "extra", "kind": "line", "panel": "p1", "x": [1, 2], "y": [0, 1], "label": ""}
-        | {"line": {"color": "#000000FF", "width": 1, "dash": None}}
-    )
-    with pytest.raises(Refusal) as refused:
-        cm.from_page(facts, page, engine)
-    assert refused.value.params["what"] == "reference_line_mixed"
+    assert not any("above_frame" in s for s in model["series"])
+
+
+@pytest.mark.parametrize("hidden", [False, True])
+def test_only_the_reference_lines_go_over_the_frame_beside_a_curve(hidden, engine, tmp_path):
+    facts, page = _load("bars_ref_mixed")  # 柱、曲线、yline（上沿与零处）与 xline
+    opened = cm.from_page(facts, page, engine)
+    model = opened["chart"]["model"]
+    assert model["axes"][0]["line_frame"]["above_axes"] is False
+    assert [s.get("above_frame") for s in model["series"]] == [None, None, True, True, True]
+    if hidden:  # 藏掉上框线后层次照旧
+        opened["overrides"] = opened["overrides"] + [
+            dict(gid="axes_0", prop="spine_top", value=False)
+        ]
+    _, drawn = _drawn(opened, facts["size"], tmp_path)
+
+    def level(color, width):
+        return [
+            s["z"]
+            for s in drawn["strokes"]
+            if tuple(s["color"][:3]) == color and s["width"] == pytest.approx(width, abs=0.01)
+        ]
+
+    frame, curve = level((33, 33, 33), 0.5), level(ORANGE, 3)
+    colors = ((0, 0, 0), (255, 0, 0), (0, 255, 0))  # 三条参考线，读页后是细矩形
+    references = [f["z"] for f in drawn["fills"] if tuple(f["color"][:3]) in colors]
+    assert max(curve) < max(frame) and references and min(references) > max(frame)
 
 
 def test_minor_ticks_follow_a_step(engine):

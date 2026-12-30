@@ -6103,6 +6103,14 @@ def _histogram_cases(binding):
             axis["grid_dash_stroke"]["unit_pt"] = unit
         yield _bind_on_success(name, model, verdict, binding)
     for name, value, verdict in (
+        ("above-frame", True, "ok"),
+        ("below-frame", False, "ok"),
+        ("above-frame-not-bool", 1, "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["series"][0]["above_frame"] = value
+        yield _bind_on_success(name, model, verdict, binding)
+    for name, value, verdict in (
         ("log-nonpositive-mask", "mask", "ok"),
         ("log-nonpositive-clip", "clip", "chart_model_invalid"),
     ):

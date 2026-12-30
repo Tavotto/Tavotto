@@ -512,6 +512,8 @@ export interface ChartSeries {
   /** 替换线型的段长与端帽。 */
   dash_stroke?: ChartDashStroke & { unit_pt?: number }
   line_cap?: ChartDashStroke['capstyle']
+  /** 这条线画在框线之上 / 之下；缺省跟随坐标区。 */
+  above_frame?: boolean
   line_join?: ChartStrokeJoin
   separate_strokes?: true
   /** 分组极坐标柱（轴须有 bar_inner_ratio）；grouped_intervals 为分组横向区间柱。 */
@@ -2992,6 +2994,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       lineStyles.set(String(sr.id), { ...lineStyles.get(String(sr.id)), marker: symbols.fixed_shape })
       fixedGroupShapes.set(String(sr.id), new Set(symbols.markers.map(m => m.shape)))
     }
+    if ('above_frame' in sr && (sr.kind !== 'line' || typeof sr.above_frame !== 'boolean')) return invalid()
     if ('dash_stroke' in sr || 'line_cap' in sr || 'line_join' in sr) {
       if (sr.kind !== 'line' || ['row_groups', 'stroke_scale', 'sample_means'].some(key => key in sr)
         || ('line_cap' in sr && !oneOf(contract.LINE_CAP_VALUES, sr.line_cap))

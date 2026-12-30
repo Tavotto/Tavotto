@@ -4660,6 +4660,8 @@ def _validate_series(
         if "width_column" in sr or "fill_scale" in sr:
             _validate_bar_scale(sr, axis, columns, style)
         styles.validate(sr, style, radar)
+        if "above_frame" in sr and (sr["kind"] != "line" or type(sr["above_frame"]) is not bool):
+            raise ChartModelError("chart_model_invalid", "invalid frame layer")
         if any(key in sr for key in ("dash_stroke", "line_cap", "line_join")):
             if sr["kind"] != "line" or any(
                 key in sr for key in ("row_groups", "stroke_scale", "sample_means")

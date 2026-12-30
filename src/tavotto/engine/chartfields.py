@@ -228,6 +228,8 @@ SERIES_KEYS = (
     "dash_stroke",
     "line_cap",
     "line_join",
+    # above_frame（布尔，仅线）：这条线画在框线之上 / 之下，缺省跟随坐标区的 line_frame.above_axes。
+    "above_frame",
     "separate_strokes",
     "connection",
     "event_span",
@@ -729,6 +731,7 @@ PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes", "trim_to_limits")
 # 能按 trim_to_limits 画的系列：只有数据本身的几何。
 TRIMMED_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
+    "above_frame",
     "dash_stroke",
     "line_cap",
     "marker_geometry",

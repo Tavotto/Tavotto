@@ -805,6 +805,17 @@ def _frame_options(ax, frame):
     return options
 
 
+def _set_frame_layer(ax, artist, cfg, above):
+    """单条线的层次（``series.above_frame``）：压在框线之上，或回到框线之下的缺省层。"""
+    frame = cfg.get("line_frame")
+    if above:
+        # axis_paint 稍后把框线抬到 2.5–2.6
+        top = max(spine.get_zorder() for spine in ax.spines.values())
+        artist.set_zorder(max(math.nextafter(top, math.inf), 2.7 if "axis_paint" in cfg else 0))
+    elif frame and frame["above_axes"]:
+        artist.set_zorder(type(artist).zorder)
+
+
 def _linked_frame(ax, source, gid):
     """Own missing plot-box edges as axes furniture, without creating data series or patches."""
     from matplotlib.artist import Artist
@@ -2579,6 +2590,8 @@ def _scaffold_fragment(
                     artist.set_visible(False)
             if (kind in ("line", "scatter") or "boundary_series" in sr) and cfg.get("line_frame"):
                 artist.set(**_frame_options(ax, cfg["line_frame"]))
+            if "above_frame" in sr:
+                _set_frame_layer(ax, artist, cfg, sr["above_frame"])
             plot_frame = cfg.get("line_frame" if kind in ("line", "scatter") else "bar_frame")
             if (
                 plot_frame
