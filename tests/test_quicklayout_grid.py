@@ -974,6 +974,68 @@ def test_margin_reask_keeps_the_arrangement_or_drops_the_candidate(worker, monke
         grid.close_job(job.id, "p")
 
 
+def test_reask_tries_outside_first_for_legends_already_moved_out(monkeypatch):
+    """轴内八个位置都压数据的图例，边距重问后不必再逐个试一遍；轴外不行仍回头试轴内。"""
+    manifest = {
+        "size_mm": [50.0, 40.0],
+        "elements": [{"gid": "axes_0.legend", "role": "legend", "bbox": [0.2, 0.2, 0.2, 0.1],
+                      "editable": [{"prop": "loc", "value": "best"},
+                                   {"prop": "loc_anchor", "value": None}]}],
+    }  # fmt: skip
+    works: list = []
+    tried: list = []
+
+    def render(p, patches):
+        tried.append({x["prop"]: x["value"] for x in patches})
+        p.manifest = {**manifest, "now": dict(tried[-1])}
+
+    def issues(man):
+        now = man.get("now", {})
+        where = "outside" if now.get("loc_anchor") else now.get("loc")
+        return [] if where in works else [{"legend": "axes_0.legend", "kind": "data"}]
+
+    monkeypatch.setattr(quicklayout, "_render", render)
+    monkeypatch.setattr(quicklayout, "legend_issues", issues)
+
+    def run(found, outside_first):
+        works[:], tried[:] = [found], []
+        p = quicklayout.Panel("a", "a.pdf", [], [0.0, 0.0, 50.0, 40.0], None)
+        p.manifest = dict(manifest)
+        quicklayout._fix_legends(p, outside_first=outside_first)
+        return len(tried), bool(quicklayout._anchored(p.patches, "axes_0.legend"))
+
+    inside = len(quicklayout.LEGEND_INSIDE)
+    assert run("outside", set()) == (inside + 1, True)
+    assert run("outside", {"axes_0.legend"}) == (1, True)
+    assert run(quicklayout.LEGEND_INSIDE[0], {"axes_0.legend"})[1] is False
+
+
+def test_reask_rounds_pass_on_which_legends_went_outside(worker, monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    short = iter([True, True])
+    monkeypatch.setattr(grid, "_short", lambda p, *_a: deepcopy(p) if next(short, False) else None)
+    legend = {"gid": "axes_0.legend", "role": "legend", "bbox": [0.4, 0.4, 0.1, 0.1]}
+    seen: list = []
+
+    def fix(p, *_a, outside_first=frozenset(), **_k):
+        seen.append((p.key, sorted(outside_first)))
+        p.manifest = {**p.manifest, "elements": [*p.manifest["elements"], legend]}
+
+    monkeypatch.setattr(quicklayout, "_fix_legends", fix)
+    monkeypatch.setattr(quicklayout, "_anchored", lambda _patches, _gid: True)
+    monkeypatch.setattr(
+        grid, "_finish", lambda _j, c, *_a: {"candidate": c, "result": {"panels": []}}
+    )
+    monkeypatch.setattr(grid, "_once", lambda *_a: None)
+    job, _ = _listed(worker, _side_by_side)
+    try:
+        grid.preview(job, "g1", {"a": worker, "b": worker}, solver=_side_by_side)
+    finally:
+        grid.close_job(job.id, "p")
+    rounds = [got for key, got in seen if key == "a"]
+    assert rounds == [[], ["axes_0.legend"], ["axes_0.legend"]]
+
+
 def test_the_same_arrangement_is_delivered_once(worker, monkeypatch):
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
 

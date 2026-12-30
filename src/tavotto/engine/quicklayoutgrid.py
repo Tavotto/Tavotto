@@ -2001,6 +2001,8 @@ def _stray_gap(candidate: dict, payload: dict) -> bool:
 
 def _draw(job, payload, candidate, renders, solver, bind=None):
     """把一版几何落到各图并真渲染；实测边距比报出去的大就重问（至多 `MAX_REASK` 次）。"""
+    # 重问只加大边距，格子只会更紧：上一轮挪到轴外的图例，这一轮先试轴外，省掉轴内八次真渲染
+    outside: dict[str, set[str]] = {}
     for attempt in range(MAX_REASK + 1):
         panels = {}
         for pre, sent in zip(job.prepared, job.payload["panels"], strict=True):
@@ -2020,7 +2022,12 @@ def _draw(job, payload, candidate, renders, solver, bind=None):
             ref = refs[id(p)]
             pre = pres[ref]
             quicklayout._render(p, p.patches)  # noqa: SLF001
-            quicklayout._fix_legends(p, grow=True)  # noqa: SLF001
+            quicklayout._fix_legends(p, grow=True, outside_first=outside.get(ref, set()))  # noqa: SLF001
+            outside[ref] = {
+                e["gid"]
+                for e in (p.manifest or {}).get("elements") or []
+                if e.get("role") == "legend" and quicklayout._anchored(p.patches, e["gid"])  # noqa: SLF001
+            }
             if pre.plots[0].gid:
                 if pre.plots[0].bars:
                     _shared_labels(p, pre.original, [f.gid for f in pre.plots])
