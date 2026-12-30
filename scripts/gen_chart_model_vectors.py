@@ -3556,6 +3556,7 @@ def _tick_cases(binding, upper_ticks):
     for name, fields in (
         ("default-font-family", dict(default_fontfamily="Arial")),
         ("long-minus", dict(long_minus=True)),
+        ("page-formulas", dict(page_formulas=True)),
         ("tick-label-arms", dict(tick_label_arms=dict(outward=1.5, inward=0))),
     ):
         yield mutated(name, lambda m, spec=fields: m.update(spec), "ok", binding)

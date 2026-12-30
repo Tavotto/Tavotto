@@ -3021,6 +3021,7 @@ def _scaffold_fragment(
                 for dim, rows in cfg.get("axis_label_sources", {}).items()
             ],
             visibility_legends=[item["id"] for item in legend if item.get("follow_visibility")],
+            page_formulas=model.get("page_formulas", False),
             frames_over_keys=[item["id"] for item in legend if item.get("frame_over_keys")],
             mirrored_axis_pens={
                 axes[key]: cfg["mirrored_axis_pens"]

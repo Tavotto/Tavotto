@@ -163,6 +163,28 @@ def _origin_page_thumbnail(host, project, engine, page, width):
     return host.thumbnail(svg, (size["w_pt"], size["h_pt"]), width)
 
 
+def _literal_wordings(manifest, overrides, formulas):
+    """Page-text wordings the preview does not parse (``origintext.drawn_as_formula``)."""
+    from . import origintext
+
+    originals = {
+        element["gid"]: field["value"]
+        for element in manifest["elements"]
+        if element["gid"].startswith("fig.texts_")
+        for field in element["editable"]
+        if field["prop"] == "text"
+    }
+    return {
+        patch["value"]
+        for patch in overrides
+        if patch["prop"] == "text"
+        and patch["gid"] in originals
+        and isinstance(value := patch["value"], str)
+        and "$" in value
+        and not origintext.drawn_as_formula(value, originals[patch["gid"]], formulas)
+    }
+
+
 def _split_ticks(model):
     """Which tick groups a chart split, and how the labels then keep clear of them."""
     return [
@@ -214,6 +236,7 @@ def _plan_origin_page(host, body, project):
         originsoftsave,
         originspatialtitles,
         originternary,
+        origintext,
         origintextbox,
         originworksheet,
         originwrite,
@@ -424,6 +447,11 @@ def _plan_origin_page(host, body, project):
     # Data edits must originate from the chart embedded on import. The
     # editable panel can change its table; the archived page must still
     # reproduce that original table and all of its bindings.
+    # An older panel shows a newly typed page-text formula as characters; write it so.
+    # (``OriginWriter.plan`` restores the variable.)
+    origintext.LITERAL_FORMULAS.set(
+        _literal_wordings(original_manifest, hot.overrides, "page_formulas" in embedded.model)
+    )
     new_dataset = originworksheet.native_dataset(
         base["model"]["dataset"], hot.chart["model"]["dataset"]
     )
@@ -2003,7 +2031,8 @@ class OriginWriter:
         stored = project.raw.decode("latin-1")
         token = origintext.PROJECT_SYMBOLS.set(origintext.symbol_letters(stored))
         try:
-            return _plan_origin_page(host, body, project)
+            with origintext.writing_formulas_literally(()):
+                return _plan_origin_page(host, body, project)
         finally:
             origintext.PROJECT_SYMBOLS.reset(token)
 

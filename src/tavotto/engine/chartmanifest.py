@@ -1396,6 +1396,7 @@ def render_scaffold(
     legend_follow: dict | None = None,
     visibility_titles=(),
     visibility_legends=(),
+    page_formulas=False,
     frames_over_keys=(),
     gradient_bars=(),
     stroke_sources: dict | None = None,
@@ -1977,10 +1978,7 @@ def render_scaffold(
             original = state.originals.get((gid, prop))
             if not isinstance(original, str):
                 continue
-            label = origintext.scripted_caption(original)
-            if (
-                label and (value == label.text or origintext.native_script_edit(value))
-            ) or origintext.writable_formula(value, original):
+            if origintext.drawn_as_formula(value, original, page_formulas):
                 state.resolve(gid).set_parse_math(True)
                 scripted_notes.add(gid)
     complete_legends = {}

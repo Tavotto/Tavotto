@@ -780,6 +780,32 @@ def writing_as_characters(gids):
         AS_CHARACTERS.reset(token)
 
 
+# Wordings an older panel shows as the characters they are: saved the same way.
+LITERAL_FORMULAS: ContextVar[frozenset] = ContextVar("origin_literal_formulas", default=frozenset())
+
+
+@contextlib.contextmanager
+def writing_formulas_literally(wordings):
+    """Writers inside state these wordings as characters, formulas included."""
+    token = LITERAL_FORMULAS.set(frozenset(wordings))
+    try:
+        yield
+    finally:
+        LITERAL_FORMULAS.reset(token)
+
+
+def drawn_as_formula(value, original, formulas):
+    """Whether the preview parses a page text's ``$…$``; a save writes what it shows.
+
+    ``formulas`` is the model's ``page_formulas``. Without it only the script
+    runs a native caption already had are parsed.
+    """
+    label = scripted_caption(original)
+    if label and (value == label.text or native_script_edit(value)):
+        return True
+    return formulas and writable_formula(value, original)
+
+
 def symbol_letters(text):
     """The letters ``text`` states through Symbol runs."""
     return frozenset(c for run in _SYMBOL_RUN.findall(text) for c in run if c in _GREEK)
@@ -833,7 +859,7 @@ def math_runs(text, source=""):
 
     Dollar signs the replaced text already stored are its own characters.
     """
-    if not is_math(text):
+    if not is_math(text) or text in LITERAL_FORMULAS.get():
         return text
 
     def run(match):

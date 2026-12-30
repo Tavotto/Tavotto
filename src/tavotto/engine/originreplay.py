@@ -29,6 +29,7 @@ from . import (
 DRAWING_KEYS = (
     "default_fontfamily",
     "long_minus",
+    "page_formulas",
     "tick_label_arms",
     "axis_links",
     "locked_ranges",
@@ -99,6 +100,8 @@ def drawn_like(chart, like):
                 k: {n: x for n, x in v.items() if n != "width" or k not in thin}
                 for k, v in marks.items()
             }
+    if "page_formulas" not in like:
+        model.pop("page_formulas", None)
     if "long_minus" not in like:
         # 那时曲面、环形色标的负号不跟页面开关走：按归档自己存的写法。
         model["series"] = copy.deepcopy(model["series"])
@@ -186,6 +189,8 @@ class ReadOptions(_Standalone):
     native_group_pens: bool = True
     # 旧读法不管“跟随网格色”，幂律参考线一律用记录里存的颜色。
     native_guide_grid_color: bool = True
+    # Older panels draw a formula newly typed into a page text as the characters.
+    native_page_formulas: bool = True
     # Per layer of an archived composite page: the switches `_layer_switches` judges.
     layer_standalone: dict[int, dict] | None = None
     archived_scatter_defaults: bool = False
@@ -402,6 +407,8 @@ def annotation_options(model):
             for dim in ("x" if guide["exponent"] == 1 else "y",)
             if f"{dim}_major" in ax.get("gridlines", {})
         ),
+        # 旧面板的页面文字里新写的公式按原文画，存回也要照原文写。
+        native_page_formulas=not model.get("texts") or "page_formulas" in model,
         native_column_rims=not any(s["style"].get("edgecolor") == "none" for s in columns),
         column_key_edges=any("key_edge" in s["bar_plane"] for s in columns),
         # Older readers drew every note in one style, 80% down its box.

@@ -1658,6 +1658,9 @@ def _selected_page(
     # 页面自己存着刻度负号写长减号还是连字符。
     if len(header) > 176:
         result[1]["model"]["long_minus"] = bool(header[176] & 32)
+    # 页面文字里新写的公式按公式画；没有这一项的是早先导入的面板。
+    if reader.native_page_formulas and result[1]["model"].get("texts"):
+        result[1]["model"]["page_formulas"] = True
     return result
 
 

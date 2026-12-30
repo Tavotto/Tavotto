@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
-from tavotto.engine import origintext
+from tavotto.engine import originchart, origintext
 from tavotto.engine.opju import OriginFormatError
 from test_chart_native_api import _render, project as _native_project
 from test_origin_save_scripts import _values
@@ -108,3 +108,54 @@ def test_unsupported_formulas_are_refused(text):
 
 def test_runs_already_in_a_file_still_read_as_characters():
     assert origintext.scientific_text(r"m\+(2)") == "m²"
+
+
+NOTES = Path(__file__).parent / "fixtures" / "origin" / "markup" / "rich-notes.opju"
+# 单层页面，与由两个以上图层合成的页面。
+NOTE_PAGES = {"one-layer": (NOTES, "&page=Words"), "layers": (FIXTURES / "BeAfBar.opju", "")}
+
+
+@pytest.mark.parametrize("name", NOTE_PAGES)
+@pytest.mark.parametrize("earlier", [False, True], ids=["new-panel", "earlier-panel"])
+@pytest.mark.parametrize(
+    "text", ["x$^{2}$", r"$\alpha$", "cost $5 and $6"], ids=["script", "greek", "dollars"]
+)
+def test_a_page_text_formula_is_saved_as_it_is_previewed(project, monkeypatch, name, earlier, text):
+    """早先导入的面板按原文画页面文字里的公式，存回也照原文；新面板画成公式、写成 run。"""
+    client, _ = project
+    path, page = NOTE_PAGES[name]
+    with monkeypatch.context() as patch:
+        if earlier:
+            read = originchart.import_selected_page
+            patch.setattr(
+                originchart,
+                "import_selected_page",
+                lambda *a, **k: read(*a, **{**k, "native_page_formulas": False}),
+            )
+        asset, opened = import_origin_page(client, "a.opju" + page, path.read_bytes())
+    chart = opened["chart"]
+    assert ("page_formulas" in chart["model"]) is not earlier
+    patches = [*opened["overrides"], dict(gid="fig.texts_0", prop="text", value=text)]
+    hot = _render(client, chart, patches, file=asset)
+    literal = earlier or "$^" not in text and "\\" not in text
+    plain = _render(
+        client,
+        {**chart, "model": {k: v for k, v in chart["model"].items() if k != "page_formulas"}},
+        patches,
+        file=asset,
+    )
+    assert (hot["svg"] == plain["svg"]) is literal
+    saved = post_origin_copy(client, asset, opened, chart=chart, patches=patches, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    listed = [e for e in saved.get_json().get("not_saved", []) if e["gid"] == "fig.texts_0"]
+    if earlier and name == "layers" and "\\" in text:
+        # 这条文字带格式命令，原样的反斜杠写不进去（此前版本也是如此）：逐项说明，不改写。
+        assert [(e["prop"], e["reason"]) for e in listed] == [("text", "unsupported")]
+        return
+    # Origin 的上下标版式与公式版式不同：文字照写，只报位置对不齐。
+    assert [e["prop"] for e in listed if e["reason"] != "follows"] in (
+        [[]] if literal else [[], ["geometry"]]
+    ), repr(listed)
+    copy = read_origin_copy(saved.get_json())
+    assert (text.encode() in copy) is literal
+    assert _reread(client, copy, "fig.texts_0", page) == text
