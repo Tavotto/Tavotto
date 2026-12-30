@@ -1,5 +1,6 @@
 """“上标 / 下标”按钮写的 ``$^{…}$``：存回写成 Origin 的 run，重读仍是同样的文字。"""
 
+import copy
 from pathlib import Path
 
 import pytest
@@ -186,3 +187,22 @@ def test_the_same_wording_on_a_title_and_an_earlier_page_text(project, monkeypat
     copy = read_origin_copy(saved.get_json())
     assert text.encode() in copy  # the page text
     assert b"x\\p100(\\+(2))" in copy  # the title
+
+
+def test_a_note_keeps_the_dollars_its_file_already_had(project):
+    """文件里原有的 ``$…$`` 照旧按原文画，接着打字也一样；只有新写的公式才按公式画。"""
+    client, _ = project
+    source = (FIXTURES / "multiBridge.opju").read_bytes()
+    asset, opened = import_origin_page(client, "a.opju", source)
+    gid = "fig.texts_0"
+
+    def width(stored, typed):
+        chart = copy.deepcopy(opened["chart"])
+        chart["model"]["texts"][0]["text"] = stored
+        shown = [p for p in opened["overrides"] if (p["gid"], p["prop"]) != (gid, "visible")]
+        patches = [*shown, dict(gid=gid, prop="text", value=typed)]
+        drawn = _render(client, chart, patches, file=asset)["manifest"]
+        return next(e["bbox"][2] for e in drawn["elements"] if e["gid"] == gid)
+
+    literal = width("m$^{2}$", "m$^{2}$ total")
+    assert literal > width("m", "m$^{2}$ total") * 1.1
