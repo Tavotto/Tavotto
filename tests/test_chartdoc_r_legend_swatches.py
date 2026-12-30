@@ -9,6 +9,7 @@ from tavotto.engine import rlocate
 from tavotto.rchart import legend
 from tests.test_chartdoc_r import _renderer as _renderer, pytestmark as pytestmark
 from tests.test_chartdoc_r_bars import _paint
+from tests.test_chartdoc_r_legends import _assert_key_owners
 from tests.test_chartdoc_r_lines import _edit, _plot
 from tests.test_chartdoc_r_multilayer import _round_trip
 
@@ -71,6 +72,7 @@ p <- p + geom_col(position="dodge",{glyph}) +
     opened, _ = _round_trip(source, [_edit(0, "markersize", 9)])
     first = opened["chart"]["binding"]["legend"][0]["entries"][0]
     assert first["series"] == "g1" and first["overlay"] == ["l2_g1"]
+    _assert_key_owners(tmp_path)
 
 
 def test_pointrange_reads_both_palettes_in_their_own_order(tmp_path):

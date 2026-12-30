@@ -1,6 +1,7 @@
 """Discrete guides follow their original series, even when some keys are hidden."""
 
 import json
+from xml.etree import ElementTree as ET
 
 import pytest
 
@@ -10,6 +11,32 @@ from tests.test_chartdoc_r import _renderer as _renderer, _script, _title, pytes
 from tests.test_chartdoc_r_bars import _paint
 from tests.test_chartdoc_r_lines import _edit, _plot
 from tests.test_chartdoc_r_multilayer import _round_trip
+
+
+def _assert_key_owners(folder):
+    """Every visible key, including its backing and overlays, has one owner."""
+    for name in ("a", "b", "undo-0", "c"):
+        path = folder / f"{name}.json"
+        doc = json.loads(path.read_bytes())
+        (legend,) = doc["chart"]["binding"]["legend"]
+        objects = {
+            item["series_id"]: item["legend_svg_ids"]
+            for item in chartdoc.objects(path)
+            if item["type"] == "series"
+        }
+        painted = ET.fromstring(path.with_suffix(".svg").read_bytes())
+        group = painted.find(".//*[@id='axes_0.legend']")
+        cells = {n.get("id"): n for n in group if n.get("id", "").endswith(".key")}
+        assert len(cells) == len(legend["entries"])
+        for row in legend["entries"]:
+            cell = cells[f"axes_0.legend.texts_{row['index']}.key"]
+            parts = [part.get("id") for part in cell if part.get("id")]
+            assert parts and parts == objects[row["series"]]
+        claimed = [part for ids in objects.values() for part in ids]
+        assert len(set(claimed)) == len(claimed)
+        assert set(claimed) == {
+            part.get("id") for cell in cells.values() for part in cell if part.get("id")
+        }
 
 
 @pytest.mark.parametrize("layout", ["ncol=2,byrow=FALSE", "ncol=2,byrow=TRUE", "nrow=1"])
@@ -25,10 +52,15 @@ p <- ggplot(d,aes(u,score,shape=grade)) + geom_point(size=2.8) +
 pdf.options(width=5.7,height=3.4)
 """,
     )
-    opened, _ = _round_trip(source, [_edit(1, "marker", "s")])
+    opened, _ = _round_trip(
+        source,
+        [_edit(1, "marker", "s")],
+        "stopifnot(isTRUE(all.equal(unname(size), c(5.7,3.4))))",
+    )
     (key,) = opened["chart"]["binding"]["legend"]
     assert [entry["label"] for entry in key["entries"]] == ["Control", "Local", "New", "Other"]
     assert key["grid_layout"]["by_row"] == (layout != "ncol=2,byrow=FALSE")
+    _assert_key_owners(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -55,6 +87,7 @@ p <- ggplot(d,aes(x,y,colour=g)) + geom_point(size=5) + {theme}
     assert records[0]["writable"]
     for doc in (opened, json.loads((tmp_path / "c.json").read_bytes())):
         assert doc["chart"]["binding"]["legend"][0]["key_background"]["color"] == background
+    _assert_key_owners(tmp_path)
 
 
 def _entries(document):
@@ -119,8 +152,9 @@ stopifnot(all(bars$fill[1:3] == "#34785B"), all(bars$fill[4:6] != "#34785B"))"""
         ('scale_colour_discrete(guide="none")', []),
         ('theme(legend.position="none")', []),
         ('scale_colour_discrete(breaks=c("C","A"))', ["C", "A"]),
+        ("scale_colour_discrete()", ["A", "B", "C"]),
     ],
-    ids=["scale", "theme", "subset"],
+    ids=["scale", "theme", "subset", "all"],
 )
 def test_points_keep_group_edits_at_categorical_positions(tmp_path, extra, shown):
     source = _plot(
@@ -138,6 +172,8 @@ stopifnot(identical(which(points$colour == "#558822"), 3:4))""",
     )
     assert records[0]["writable"]
     assert [e["label"] for e in _entries(opened)] == shown
+    if shown:
+        _assert_key_owners(tmp_path)
 
 
 def test_key_dimensions_in_centimetres_preserve_the_row_spacing(tmp_path):
