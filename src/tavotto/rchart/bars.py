@@ -6,7 +6,7 @@ import math
 import re
 from typing import TYPE_CHECKING
 
-from . import _diff, _literal, _need, axes
+from . import _diff, _interleaved, _literal, _need, axes
 from .svg import Primitive, rectangle
 
 if TYPE_CHECKING:
@@ -22,12 +22,13 @@ def objects(item: dict) -> tuple[str, str, int]:
 
 
 def read(item: dict) -> dict[int, list[dict]]:
-    """Keep source paint order separate from the category-sorted object ids."""
+    """Keep historical x-sorted IDs unless rows must be interleaved across series."""
     groups = {}
     for row in item["data"]:
         groups.setdefault(row["level"], []).append(row)
-    for group in groups.values():
-        group.sort(key=lambda row: row["x"])
+    if not _interleaved(item["data"]):
+        for group in groups.values():
+            group.sort(key=lambda row: row["x"])
     return groups
 
 
@@ -86,6 +87,7 @@ def build(layer: Layer, sections: dict, marks: dict, names: dict, put) -> None:
     metadata = sections["column_metadata"]
     series = sections["series"]
     horizontal = layer.scale["horizontal"]
+    order = layer.row_order()
     for index, color in enumerate(layer.scale["fills"], 1):
         bars = layer.data.get(index, [])
         _need(bars, "r_legend_group_without_bar")
@@ -117,6 +119,8 @@ def build(layer: Layer, sections: dict, marks: dict, names: dict, put) -> None:
         if translucent(layer):
             style["fill_opacity"] = layer.scale["opacity"]
         item = dict(id=key, kind="bar", axes="panel", node=key, x=position, y=value, style=style)
+        if order:
+            item["row_order"] = order[key]
         if horizontal:
             item.update(orientation="horizontal", x=value, y=position)
         fields = tuple(_fields(bars))
