@@ -5,7 +5,7 @@
 | R0 整理结构 | 已合入 | [#3758](https://github.com/Tavotto/Tavotto/pull/3758) | 联合回归 277 条通过，0 跳过。原有用例的 239 组不同输入、2,017 份结果逐字节一致。 |
 | R0b 多图层与数值横轴底座 | 已合入 | [#3763](https://github.com/Tavotto/Tavotto/pull/3763) | 按层读取、核对和写回。多层与数值横轴只在用例里启用。 |
 | R1 折线与散点 | 验证中 | [#3771](https://github.com/Tavotto/Tavotto/pull/3771) | 折线、路径、阶梯线、散点与线点叠加，按层和原分组写回，核对复合图例。 |
-| R2 脚本写法 | 验证中 | [#3762](https://github.com/Tavotto/Tavotto/pull/3762) | 按绘制顺序选图，隔离图形输出，按原编码和换行保存副本。[三组原图、预览与副本对照](evidence/r2-comparison.png) |
+| R2 脚本写法 | 待评审 | [#3762](https://github.com/Tavotto/Tavotto/pull/3762) | 按绘制顺序选图，隔离图形输出，按原编码和换行保存副本。R、文档与后台任务联合回归 415 条通过，0 跳过。[三组原图、预览与副本对照](evidence/r2-comparison.png) |
 | R3 柱形图补齐 | 未开始 | | |
 | R4 图例与坐标轴 | 未开始 | | |
 | R5 分面 | 未开始 | | |
