@@ -166,6 +166,19 @@ def _fields(manifest: dict) -> dict:
     }
 
 
+def _measured_fields(result: dict) -> dict:
+    fields = _fields(result["manifest"])
+    # 文字拖动坐标是画完后从对象量得的值，不在属性编辑框列表里。
+    if positions := result.get("facts", {}).get("text_data_positions"):
+        for element in result["manifest"]["elements"]:
+            if element.get("drag_prop") == "pos_data":
+                gid = element["gid"]
+                kind, _, key = result["gid_roles"].get(gid, "").partition(":")
+                if kind == "text" and key in positions:
+                    fields[gid]["pos_data"] = positions[key]
+    return fields
+
+
 def _same(got, wanted, prop="") -> bool:
     if isinstance(wanted, bool) or isinstance(got, bool):
         return got is wanted
@@ -248,7 +261,7 @@ def _on_lattice(minor: list, major: list, step: float) -> bool:
 
 def _unapplied(edits: list[dict], result: dict) -> list[str]:
     """回读核对：没有生效的覆盖项逐条列出来。"""
-    fields, failed = _fields(result["manifest"]), []
+    fields, failed = _measured_fields(result), []
     # 整组关掉的对象不进清单：清单里确实没有它，就是关掉生效了，它的其它样式无从回读。
     hidden = {e["gid"] for e in edits if e["prop"] == "visible" and e["value"] is False}
     # 清空的文字同理：没有字的对象清单里不列。
@@ -379,12 +392,12 @@ def render(doc_path, svg_out) -> dict:
 
 def values(document: dict, *, user: bool = True) -> dict:
     """画面上各对象当前的属性值 {gid: {prop: value}}；``user=False`` 是来源原样。"""
-    return _fields(_draw(document, effective_overrides(document, user=user))[1]["manifest"])
+    return _measured_fields(_draw(document, effective_overrides(document, user=user))[1])
 
 
 def _plan(document: dict) -> list[dict]:
     drawn = _draw(document, effective_overrides(document, user=False))[1]
-    view = {"before": _fields(drawn["manifest"]), "owners": drawn["gid_roles"]}
+    view = {"before": _measured_fields(drawn), "owners": drawn["gid_roles"]}
     return _adapter(document["source"]["kind"]).plan(document, view)
 
 

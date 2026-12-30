@@ -3701,6 +3701,10 @@ def _validate_texts(model, axes_by_id):
     text_ids = set()
     for item in texts:
         _keys(item, chartfields.PAGE_TEXT_KEYS, "page text")
+        if "clip_to_axes" in item and (
+            type(item["clip_to_axes"]) is not bool or "data_anchor" not in item
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid text clipping")
         if "caption_parts" in item:
             parts = item["caption_parts"]
             if (

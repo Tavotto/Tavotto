@@ -1631,6 +1631,10 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            if item.get("clip_to_axes"):
+                # Use the live patch so moving the axes or the text keeps the same boundary.
+                artist.set_clip_path(ax.patch)
+                artist.set_clip_on(True)
             runs, step = item.get("runs"), item.get("line_step")
             if runs or step:
                 runs = runs or dict(lines=[], color=item["color"], follow=False)

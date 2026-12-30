@@ -4720,6 +4720,10 @@ def _annotations_cases(good, binding, upper_ticks):
     coord = {"axes": annotated["axes"][0]["id"], "x": 5, "y": 3}
     for label, extra, verdict in (
         ("valid", {"data_anchor": coord}, "ok"),
+        ("clipped", {"data_anchor": coord, "clip_to_axes": True}, "ok"),
+        ("unclipped", {"data_anchor": coord, "clip_to_axes": False}, "ok"),
+        ("no-clip-owner", {"clip_to_axes": True}, "chart_model_invalid"),
+        ("numeric-clip", {"data_anchor": coord, "clip_to_axes": 1}, "chart_model_invalid"),
         ("unknown-axis", {"data_anchor": {**coord, "axes": "note"}}, "chart_model_invalid"),
         ("wrong-type", {"data_anchor": {**coord, "x": "five"}}, "chart_model_invalid"),
         ("conflicting", {"data_anchor": coord, "series_end": "s1"}, "chart_model_invalid"),

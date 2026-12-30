@@ -694,7 +694,7 @@ export interface ChartModel {
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
   shared_x_ranges?: string[][]
   tables?: { id: string, node: string, axes?: string, number_format?: typeof contract.PAGE_TABLE_FORMAT, rect: number[], columns: string[], widths: number[], facecolor: string, merged_rows?: number[] }[]
-  texts?: { id: string, node: string, text: string, x: number, y: number, fontsize: number, color: string, caption_parts?: (string | WorksheetCaptionPart)[], font_cell_edge?: 'top' | 'bottom', font_cell_anchor?: { axes: string; x: number; y: number }, base_tick_clearance?: { axes: string; unit_pt: number }, series_end?: string, end_at_right?: true, cell_value?: { column: string, row: number, number_format: WorksheetNumberFormat }, bar_value?: { series: string, row: number, end_label_column?: string, number_format?: WorksheetNumberFormat & { minus_sign?: '-' | '−' }, page_unit_pt?: number, at_end?: true, x_max_factor?: number }, data_anchor?: { axes: string, x: number, y: number, space?: 'axes' } | { axes: string, sample: string, percentile: number, y: number, axis_fraction?: true, decimal_places?: number } | { axes: string, row: number, x_column: string, y_column: string, text_column: string }, band?: { edge: (typeof contract.PAGE_BAND_EDGE_VALUES)[number], em: number, baseline_em: number } }[]
+  texts?: { id: string, node: string, text: string, x: number, y: number, fontsize: number, color: string, caption_parts?: (string | WorksheetCaptionPart)[], font_cell_edge?: 'top' | 'bottom', font_cell_anchor?: { axes: string; x: number; y: number }, base_tick_clearance?: { axes: string; unit_pt: number }, series_end?: string, end_at_right?: true, cell_value?: { column: string, row: number, number_format: WorksheetNumberFormat }, bar_value?: { series: string, row: number, end_label_column?: string, number_format?: WorksheetNumberFormat & { minus_sign?: '-' | '−' }, page_unit_pt?: number, at_end?: true, x_max_factor?: number }, clip_to_axes?: boolean, data_anchor?: { axes: string, x: number, y: number, space?: 'axes' } | { axes: string, sample: string, percentile: number, y: number, axis_fraction?: true, decimal_places?: number } | { axes: string, row: number, x_column: string, y_column: string, text_column: string }, band?: { edge: (typeof contract.PAGE_BAND_EDGE_VALUES)[number], em: number, baseline_em: number } }[]
   series: ChartSeries[]
   dataset: ChartDataset
   column_views?: Record<string, { column: string, start: number }>
@@ -1743,6 +1743,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if (!Array.isArray(m.texts)) return invalid()
     for (const item of m.texts) {
       if (!keysAllowed(item, contract.PAGE_TEXT_KEYS)
+          || ('clip_to_axes' in item && (typeof item.clip_to_axes !== 'boolean' || !('data_anchor' in item)))
           || ('font_cell_anchor' in item && (
             !item.font_cell_edge || !keysAllowed(item.font_cell_anchor, contract.FONT_CELL_ANCHOR_KEYS)
             || !isFiniteNumber(item.font_cell_anchor.x) || !isFiniteNumber(item.font_cell_anchor.y)
