@@ -1,8 +1,10 @@
 """Labels in the panel must follow the data through reflow and independent R replay."""
 
+from xml.etree import ElementTree as ET
+
 import pytest
 
-from tavotto import chartdoc
+from tavotto import chartdoc, chartdoc_r
 from tests.test_chartdoc_r import _ok, _renderer as _renderer, pytestmark as pytestmark
 from tests.test_chartdoc_r_multilayer import _round_trip
 
@@ -19,6 +21,19 @@ p <- ggplot(d, aes(visit,n)) + geom_col(fill="#136D73", width=.7) +
         encoding="utf-8",
     )
     return source
+
+
+def _clip(path, color):
+    root = ET.fromstring(path.read_bytes())
+    parents = {child: parent for parent in root.iter() for child in parent}
+    (label,) = [t for t in root.findall(".//{*}text") if color in t.get("style", "").lower()]
+    while label is not None:
+        if ref := label.get("clip-path"):
+            rect = root.find(f".//*[@id='{ref[5:-1]}']/{{*}}rect")
+            assert rect is not None
+            return tuple(float(rect.get(k)) for k in ("x", "y", "width", "height"))
+        label = parents.get(label)
+    return None
 
 
 def test_duplicate_labels_use_the_built_row_even_after_missing_values(tmp_path):
@@ -98,13 +113,6 @@ def test_bar_label_in_title_cell(tmp_path, clip):
         'geom_text(aes(y=n+2,label=n),vjust=-2.3,colour="#243757") + '
         f'coord_cartesian(clip="{clip}") + ggtitle("5")',
     )
-    if clip == "on":
-        original = source.read_bytes()
-        output = tmp_path / "clipped.json"
-        result = chartdoc.open_source(source, output)
-        assert not result["ok"] and result["code"] == "r_label_clipped"
-        assert source.read_bytes() == original and not output.exists()
-        return
     opened, records = _round_trip(
         source,
         [
@@ -120,8 +128,102 @@ stopifnot(printed[[1]]$labels$title == "Total", rows$label[2] == 5,
     title, _, top, *_ = opened["chart"]["model"]["texts"]
     assert title["text"] == top["text"] == "5" and "band" in title
     assert top["data_anchor"] == dict(axes="panel", x=2, y=7)
+    assert "clip_to_axes" not in title
+    if clip == "on":
+        assert top["clip_to_axes"] is True
+        _check_clips(tmp_path, "#915b22")
+    else:
+        assert "clip_to_axes" not in top
+        assert _clip(tmp_path / "b.svg", "#915b22") is None
+        assert _clip(tmp_path / "redrawn.svg", "#915b22") == (0, 0, 360, 288)
     assert records[0]["locators"] == [dict(title="title")]
     assert records[1]["layer"] == 2 and records[1]["locators"][0]["row"] == 2
+
+
+def _check_clips(folder, color):
+    expected = _clip(folder / "redrawn.svg", color)
+    assert expected is not None and expected[0] > 0 and expected[1] > 0
+    for filename in ("b.svg", "c.svg"):
+        assert _clip(folder / filename, color) == pytest.approx(expected, abs=0.5)
+
+
+@pytest.mark.parametrize(
+    "extra",
+    [
+        "geom_text(aes(label=n),vjust=-9)",
+        'geom_text(aes(y=0,label="gyp"),vjust=-.1) + coord_cartesian(expand=FALSE)',
+        "geom_text(aes(y=n+2,label=n),vjust=-.6)",
+    ],
+    ids=["upper", "descenders", "slightly-cut"],
+)
+def test_clipped_labels_survive_enlargement(tmp_path, extra):
+    source = _plot(tmp_path, extra)
+    opened, _ = _round_trip(
+        source,
+        [
+            dict(object="fig.texts_1", prop="fontsize", value=18),
+            dict(object="fig.texts_1", prop="color", value="#BD4715"),
+        ],
+        """
+rows <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(abs(rows$size[2] * .pt - 18) < 1e-5, rows$colour[2] == "#BD4715")
+""",
+    )
+    assert all(t["clip_to_axes"] for t in opened["chart"]["model"]["texts"])
+    _check_clips(tmp_path, "#bd4715")
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_move_and_enlarge_a_label_after_reflow(tmp_path, flip):
+    source = _plot(
+        tmp_path,
+        'geom_text(aes(label=visit),vjust="inward",hjust="inward") + ggtitle("Week")'
+        + (" + coord_flip()" if flip else ""),
+    )
+    point = [2.3, 7.2]
+    opened, records = _round_trip(
+        source,
+        [
+            dict(object="fig.texts_0", prop="text", value="By\nweek"),
+            dict(object="fig.texts_1", prop="pos_data", value=point[::-1] if flip else point),
+            dict(object="fig.texts_1", prop="fontsize", value=19),
+            dict(object="fig.texts_1", prop="color", value="#BD4715"),
+        ],
+        """
+data <- ggplot_build(printed[[1]])$data
+stopifnot(all(data[[1]]$x == 1:4), all(data[[1]]$y == c(3,5,2,4)),
+          all(data[[2]]$x == c(2.3,2,3,4)), all(data[[2]]$y == c(7.2,5,2,4)))
+""",
+    )
+    assert records[1]["writable"] and records[1]["locators"][0]["row"] == 1
+    original = opened["chart"]["model"]["axes"][0]["rect"]
+    assert _clip(tmp_path / "b.svg", "#bd4715")[1] > original[1]
+    _check_clips(tmp_path, "#bd4715")
+
+
+def test_angled_label_at_the_lower_edge_stays_clipped_after_dragging(tmp_path):
+    source = _plot(
+        tmp_path,
+        'geom_text(aes(y=0,label=paste0("Height ",visit)), angle=-35, vjust=.3) + '
+        "coord_cartesian(expand=FALSE)",
+    )
+    opened, _ = _round_trip(
+        source,
+        [
+            dict(object="fig.texts_1", prop="pos_data", value=[2.35, 0.08]),
+            dict(object="fig.texts_1", prop="fontsize", value=16),
+            dict(object="fig.texts_1", prop="rotation", value=90),
+            dict(object="fig.texts_1", prop="color", value="#BD4715"),
+        ],
+        """
+rows <- ggplot_build(printed[[1]])$data[[2]]
+stopifnot(all(rows$angle == c(-35,90,-35,-35)),
+          abs(rows$size[2] * .pt - 16) < 1e-5, rows$x[2] == 2.35, rows$y[2] == .08)
+""",
+    )
+    mark = opened["chart"]["model"]["texts"][1]
+    assert mark["clip_to_axes"] and mark["rotation_mode"] == "anchor"
+    _check_clips(tmp_path, "#bd4715")
 
 
 @pytest.mark.parametrize(
@@ -130,11 +232,6 @@ stopifnot(printed[[1]]$labels$title == "Total", rows$label[2] == 5,
         ("geom_text(aes(label=n),parse=TRUE)", "r_formula_text"),
         ("geom_text(aes(label=n),check_overlap=TRUE)", "r_label_layout"),
         ('geom_text(aes(label=n),position="jitter")', "r_label_layout"),
-        ("geom_text(aes(label=n),vjust=-9)", "r_label_clipped"),
-        (
-            'geom_text(aes(y=0,label="gyp"),vjust=-.1) + coord_cartesian(expand=FALSE)',
-            "r_label_clipped",
-        ),
     ],
 )
 def test_unsupported_labels_leave_no_document(tmp_path, extra, code):
@@ -317,3 +414,60 @@ stopifnot(all(data[[1]]$x == 1:4), all(data[[1]]$y == c(3,5,2,4)),
     assert record["writable"] and record["locators"][0]["row"] == 1
     assert record["before"] == ([3, 1] if flip else [1, 3])
     assert record["after"] == target
+
+
+@pytest.mark.parametrize("fault", ["missing", "moved"])
+def test_wrong_label_clip_never_reaches_the_copy(tmp_path, monkeypatch, fault):
+    # No other mark touches the boundary. The bars stay clear of the edges.
+    source = _plot(
+        tmp_path,
+        "geom_text(aes(label=visit)) + theme_minimal() + theme(panel.grid=element_blank())",
+    )
+    original = source.read_bytes()
+    opened, edited, copy = (tmp_path / f for f in ("a.json", "b.json", "bad.R"))
+    _ok(chartdoc.open_source(source, opened))
+    change = dict(object="fig.texts_2", prop="color", value="#BD4715")
+    result = _ok(chartdoc.edit(opened, [change], edited))
+    assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "ok"
+    if fault == "missing":
+        check = chartdoc._check_copy
+
+        def without_clip(document, adapter, copied, home):
+            lines = copied.read_text(encoding="utf-8").splitlines()
+            at = max(i for i, line in enumerate(lines) if line == "print(p)")
+            lines.insert(at, 'p <- p + ggplot2::coord_cartesian(clip="off")')
+            copied.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            return check(document, adapter, copied, home)
+
+        monkeypatch.setattr(chartdoc, "_check_copy", without_clip)
+    else:
+        run = chartdoc_r._run
+
+        def shifted(script, work, home="", **options):
+            facts = run(script, work, home, **options)
+            if home:
+                # Move the panel clip on the copy's real SVG, leaving the declared
+                # layout and every anchor, character and colour untouched.
+                path = work / "source.svg"
+                xml = ET.parse(path)
+                group = next(
+                    g
+                    for g in xml.findall(".//{*}g")
+                    if any("#BD4715" in t.get("style", "") for t in g.findall("{*}text"))
+                )
+                ref = group.get("clip-path")
+                rect = xml.find(f".//*[@id='{ref[5:-1]}']/{{*}}rect")
+                rect.set("y", str(float(rect.get("y")) + 1.25))
+                xml.write(path, encoding="utf-8")
+            return facts
+
+        monkeypatch.setattr(chartdoc_r, "_run", shifted)
+
+    failure = chartdoc.write_copy(edited, copy)
+    assert not failure["ok"] and not copy.exists()
+    assert source.read_bytes() == original
+    if fault == "missing":
+        assert failure["code"] == "r_copy_differs" and failure["params"] == {"fields": []}
+    else:
+        assert failure["code"] == "r_copy_not_reopenable"
+        assert failure["params"] == {"why": "r_picture_mismatch"}

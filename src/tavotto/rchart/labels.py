@@ -8,7 +8,6 @@ import re
 from tavotto.engine.manifest_fields import signed_rotation
 
 from . import _literal, _need, axes, text
-from .svg import _inside
 
 OBJECT = text.TITLE
 ID = re.compile(r"l([1-9]\d*)_label([1-9]\d*)")
@@ -27,50 +26,31 @@ def data_records(layer):
     return ()
 
 
-def _check_clip(row, mark, panel):
-    # Unlike a ggplot panel, figure texts have no clip. Check the entire label
-    # on both sides of its SVG baseline, including any descending glyphs.
-    angle = math.radians(mark["angle"])
-    c, s = math.cos(angle), math.sin(angle)
-    width = mark["width"]
-    _need(width is not None, code="r_label_layout")
-    left = -width * {"center": 0.5, "right": 1}.get(mark["align"], 0)
-    for u in (left, left + width):
-        for v in (-row["ascent"], row["descent"]):
-            point = dict(x=mark["x"] + c * u + s * v, y=mark["y"] - s * u + c * v)
-            _need(_inside(point, panel), code="r_label_clipped")
-
-
-def split(layers, facts, marks):
+def split(layers, marks):
     """Claim panel labels before matching titles, ticks and guides by their cells."""
     rows = [(layer, row) for layer in layers if layer.kind == "labels" for row in layer.rows]
     if not rows:
-        return [], marks
-    panel = facts["cells"]["panel"]
-    if facts["clip"]:
-        drawn, remaining = [], []
-        for mark in marks["texts"]:
-            (drawn if _inside(mark, panel) else remaining).append(mark)
-    else:
-        # With clipping disabled labels may lie outside the panel. In a ggplot
-        # gtable the panel is drawn before its axes, titles and guides.
-        drawn, remaining = marks["texts"][: len(rows)], marks["texts"][len(rows) :]
-    _need(len(drawn) == len(rows), "r_label_clipped" if facts["clip"] else "r_label_layout")
+        return [], marks, None
+    # A clipped glyph can be visible even when its anchor lies above the
+    # panel. In a ggplot gtable the panel precedes axes, titles and guides.
+    drawn, remaining = marks["texts"][: len(rows)], marks["texts"][len(rows) :]
+    _need(len(drawn) == len(rows), "r_label_layout")
     claimed = []
     for (layer, row), mark in zip(rows, drawn):
         _need(
             mark["text"] == row["text"].strip()
             and mark["color"] == row["color"]
-            and abs(mark["size"] - row["size"]) <= 0.05,
+            and abs(mark["size"] - row["size"]) <= 0.05
+            and mark["width"] is not None,
             "r_label_layout",
         )
-        if facts["clip"]:
-            _check_clip(row, mark, panel)
         claimed.append((layer, row, mark))
-    return claimed, dict(marks, texts=remaining)
+    metrics = [(mark, (row["ascent"], row["descent"])) for _, row, mark in claimed]
+    metrics.extend((mark, None) for mark in remaining)
+    return claimed, dict(marks, texts=remaining), metrics
 
 
-def build(claimed, panel, texts, put):
+def build(claimed, panel, texts, put, *, clip):
     """Append labels after page titles so their existing figure text IDs stay stable."""
     for layer, row, mark in claimed:
         key = f"l{layer.index}_label{row['row']}"
@@ -81,6 +61,7 @@ def build(claimed, panel, texts, put):
                 node=key,
                 data_anchor=dict(axes="panel", x=row["x"], y=row["y"]),
                 rotation_mode="anchor",
+                **({"clip_to_axes": True} if clip else {}),
                 x=mark["x"] - axes.position(layer.axes, panel, "x", row["x"]),
                 y=axes.position(layer.axes, panel, "y", row["y"]) - mark["y"],
                 text=text._plain(row["text"]),

@@ -60,8 +60,8 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         ["r_interval_style"],
     ),
     "rchart/labels.py": (
-        "柱上文字的排版与裁切检查只由试验中的 R 图表文档返回，尚无产品入口",
-        ["r_label_clipped", "r_label_layout"],
+        "柱上文字的排版检查只由试验中的 R 图表文档返回，尚无产品入口",
+        ["r_label_layout"],
     ),
     "rchart/layers.py": (
         "R 通用分派器拒绝未登记的几何，图表文档尚无产品入口",
