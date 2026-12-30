@@ -30,6 +30,77 @@ def _markers(svg, gids):
     ]
 
 
+def _blocks():
+    model, frame = _chart()
+    for series, rows in zip(model["series"], ([2, 3], [0, 1])):
+        series["row_order"]["rows"] = rows
+    return model, frame
+
+
+@pytest.mark.parametrize("slots", ["adjacent", "gap", "split", "planes"])
+def test_whole_marker_groups_follow_their_final_paint_order_or_report_a_conflict(slots):
+    body = {
+        "split": '<g><path id="oldaxis"/><path id="curve1"/></g><g><path id="curve2"/></g>',
+        "gap": '<g><path id="oldaxis"/><path id="curve1"/><path id="gap"/><path id="curve2"/></g>',
+        "planes": '<g><path id="oldaxis"/><path id="curve1"/><path id="curve2"/><path id="curve3"/></g>',
+    }
+    source, _, binding, frame = setup_chart(body.get(slots))
+    model, _ = _blocks()
+    model["scene_digest"] = binding["scene_digest"]
+    if slots == "planes":
+        model["series"].append(dict(id="s3", node="curve3", axes="ax1", kind="line", x="x", y="y1"))
+        binding["entries"].append(dict(object="series:s3", node="curve3"))
+        model["axes"][0]["series_order"] = [["s1", "s2"], ["s3"]]
+    scaffold = native(model, frame)
+    result = compose_native_scene(source, binding, scaffold, model)
+    info = result["composition"]
+    if slots == "split":
+        assert not info["composed"]
+        assert info["limitations"] == ["native_zorder_source_slots_conflict"]
+        return
+    assert info["composed"]
+    assert info["native_dom_shared"] is (slots == "adjacent")
+    first, second = "axes_0.lines_0", "axes_0.lines_1"
+    svg = result["svg"]
+    assert _markers(svg, {first, second}) == [(second, 26), (second, 74), (first, 26), (first, 74)]
+    for gid in (first, second):
+        # Separately placed groups still need their own panel clip.
+        group = ET.fromstring(svg).find(f".//*[@id='{gid}']")
+        assert any("clip-path" in child.attrib for child in group.iter())
+    assert (
+        element(result, first)["geometry"]["paint_order"]
+        > element(result, second)["geometry"]["paint_order"]
+    )
+
+
+def test_reversed_blocks_respect_user_order_and_do_not_change_disjoint_scene_bytes():
+    source, _, binding, frame = setup_chart()
+    model, _ = _blocks()
+    first, second = "axes_0.lines_0", "axes_0.lines_1"
+    raised = native(model, frame, [dict(gid=second, prop="zorder", value=6)])
+    assert raised["paint_order_overrides"] == [second]
+    result = compose_native_scene(source, binding, raised, model)
+    assert result["composition"]["composed"]
+    assert [gid for gid, _ in _markers(result["svg"], {first, second})] == [
+        first,
+        first,
+        second,
+        second,
+    ]
+    assert (
+        element(result, first)["geometry"]["paint_order"]
+        < element(result, second)["geometry"]["paint_order"]
+    )
+    model["dataset"]["columns"]["y2"] = [0.75, 0.75]
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    disjoint = compose_native_scene(source, binding, native(model, frame), model)
+    for sr in model["series"]:
+        del sr["row_order"]
+    old = compose_native_scene(source, binding, native(model, frame), model)
+    assert disjoint["svg"] == old["svg"]
+    assert disjoint["manifest"] == old["manifest"]
+
+
 def test_a_scatter_group_can_pass_another_at_only_one_of_their_two_shared_positions():
     model, frame = _chart()
     chartmodel.validate_model(model)

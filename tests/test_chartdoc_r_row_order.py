@@ -33,6 +33,57 @@ def _legend_labels(svg):
     ]
 
 
+@pytest.mark.parametrize(
+    "x,y,groups,mapping,alpha,surround",
+    [
+        ("1,3,1.02,5", "1,3,1.01,5", ("b", "a"), "colour", 1, False),
+        ("1,3,1,5,1,4", "1,3,1,5,1,4", ("c", "a", "b"), "colour", 0.4, False),
+        ("1,3,1,5", "1,3,1,5", ("b", "a"), "shape", 0.6, False),
+        ("1,3,1.02,5", "1,3,1.01,5", ("b", "a"), "colour", 0.6, True),
+    ],
+)
+def test_whole_point_groups_keep_their_draw_and_hit_order(
+    tmp_path, x, y, groups, mapping, alpha, surround
+):
+    points = f"geom_point(aes({mapping}=g), size=4, alpha={alpha})"
+    if surround:
+        points = f"geom_line(aes(y=3,group=1)) + {points} + geom_line(aes(y=2,group=1))"
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(x=c({x}), y=c({y}), g=rep(c({",".join(map(repr, groups))}), each=2))
+p <- ggplot(d, aes(x,y)) + {points}
+""",
+    )
+    start = int(surround)
+    # The last group in the worksheet is on top, independent of the key order.
+    indices = [start + sorted(groups).index(group) for group in groups]
+    top = indices[-1]
+    opened, records = _round_trip(
+        source,
+        [_edit(top, "color", "#6375AB")],
+        f"""
+d <- ggplot_build(printed[[1]])$data[[{start + 1}]]
+stopifnot(identical(d$x, c({x})), identical(d$y, c({y})))
+stopifnot(all(tail(d$colour, 2) == "#6375AB"), all(d$alpha == {alpha}))
+""",
+    )
+    assert records[0]["writable"]
+    assert _series_order(opened)[top]["rows"] == [len(groups) * 2 - 2, len(groups) * 2 - 1]
+    order = [0, *indices, len(groups) + 1] if surround else indices
+    for name in ("a", "b", "c"):
+        path = tmp_path / f"{name}.json"
+        svg, result = chartdoc._checked(json.loads(path.read_bytes()))
+        assert _groups(svg) == [f"axes_0.lines_{i}" for i in order]
+        targets = {
+            item["gid"]: item["geometry"]
+            for item in result["manifest"]["elements"]
+            if item["gid"].startswith("axes_0.lines_")
+        }
+        hits = [targets[f"axes_0.lines_{i}"]["paint_order"] for i in indices]
+        assert hits == sorted(set(hits))
+
+
 def test_common_start_keeps_b_before_a_even_when_the_legend_sorts_a_first(tmp_path):
     source = _plot(
         tmp_path,

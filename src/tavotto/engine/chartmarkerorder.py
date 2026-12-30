@@ -93,6 +93,15 @@ def _weave(parent, lines, members):
     slots = sorted(positions[line.get_gid()] for line, _ in lines)
     if slots[-1] - slots[0] + 1 != len(slots):
         raise ValueError("scatter markers would cross another artist")
+    # A whole series may move without splitting. Keep its own clip and
+    # definitions in its subtree in case the scene places it separately.
+    blocks = sorted(lines, key=lambda item: item[1][0])
+    if all(a[-1] < b[0] for (_, a), (_, b) in zip(blocks, blocks[1:])):
+        gids = [line.get_gid() for line, _ in blocks]
+        parent[slots[0] : slots[-1] + 1] = [parent[positions[gid]] for gid in gids]
+        for gid in gids:
+            members[gid].append(gid)
+        return
     definitions, wrappers, ordered, inactive = {}, {}, [], []
     for line, rows in lines:
         gid = line.get_gid()

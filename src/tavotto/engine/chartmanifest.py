@@ -2373,6 +2373,8 @@ def render_scaffold(
     if coordinate_space == "scene-viewport-pt":
         result["svg_members"] = _gid_svg_members(state, gid_roles, svg_ids, runtime)
         result["svg_members"].update(marker_runs)
+        for gid in marker_runs:
+            roles[gid_roles[gid]]["markers_reordered"] = True
         result["paint_order_overrides"] = [
             gid for gid, prop in state.applied if prop == "zorder" and gid in gid_roles
         ]

@@ -1338,6 +1338,11 @@ def compose_native_scene(
     native_roles = set(native_sequence)
     native_interleaved = len(native_sequence) != len(native_roles)
     source_sequence = [entry["object"] for entry, _ in targets if entry["object"] in native_roles]
+    # Reversing whole groups leaves just one run per series. Only use this
+    # order when ink actually changed places, not on every row_order chart.
+    reordered = [
+        role for role in ordered_markers & native_roles if roles[role].get("markers_reordered")
+    ]
     # A linked fill and its two curves occupy distinct source slots. Keep
     # the frame in its own slot so a move cannot repaint a spine over the
     # band. Independent lines retain the ordinary shared axes hierarchy.
@@ -1347,13 +1352,14 @@ def compose_native_scene(
     shared = (
         span is not None
         and not separate_planes
-        and (native_interleaved or source_sequence == native_sequence)
+        and (native_interleaved or bool(reordered) or source_sequence == native_sequence)
     )
     if native_interleaved and not shared:
         limitations.append("native_member_slots_underdetermined")
     # Roles the user restacked. A separately placed role can move among the
     # source slots; axes furniture travels with its axes and cannot.
-    moved, furniture_moved = [], False
+    moved = [] if shared or native_interleaved else reordered
+    furniture_moved = False
     for gid in () if shared else scaffold.get("paint_order_overrides") or ():
         role = next((r for r, info in roles.items() if gid in info["gids"]), None)
         if role in native_roles:
