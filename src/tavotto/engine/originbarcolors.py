@@ -6,11 +6,14 @@ from . import opju
 
 FILL, OUTLINE = 150, 166
 LINKED = b"\xfc\xff\xff\xff"
+# 逐点记录展开后的两种长度。长的一种多出的字节与颜色无关，存回时原样保留。
+POINT_SIZE, LONG_POINT_SIZE = 427, 431
+# 长记录里这个字节在只改了颜色的样本中恒为 64；改了图案的样本不是，图案还读不出来。
+PLAIN_POINT_BRUSH = 362, 64
 
 
-def bind_points(raw, headers, stop, rows, patch, remember):
-    """Per-row annotations override a single column plot's brush, never its pen width."""
-    seen = set()
+def point_records(raw, headers, stop):
+    """Yield each column point annotation with its header and expanded record."""
     for header, start, end in headers(42):
         if header[:3] != b"\0\0G" or header[41] != 1:
             continue
@@ -23,27 +26,76 @@ def bind_points(raw, headers, stop, rows, patch, remember):
         size, at = opju.varint(raw, end + 2)
         if at + size > stop:
             raise opju.OriginFormatError("Truncated Origin column point annotation")
-        point = opju.sparse_packet(memoryview(raw)[at : at + size], 427)
-        if not point or len(point) != 427:
+        point = opju.sparse_packet(memoryview(raw)[at : at + size], LONG_POINT_SIZE)
+        if not point or len(point) not in (POINT_SIZE, LONG_POINT_SIZE):
             raise opju.OriginFormatError("Invalid Origin column point style")
-        plot, row = struct.unpack_from("<II", point)
-        if plot or row in seen:
+        yield header, (start, end), (at, at + size), point
+
+
+def long_point_spans(raw, headers, stop):
+    """Spans of the longer point records, ignoring every other annotation."""
+    spans = set()
+    for header, _, end in headers(42):
+        if header[:3] != b"\0\0G" or header[41] != 1 or raw[end : end + 2] != b"\0\x80":
+            continue
+        size, at = opju.varint(raw, end + 2)
+        if at + size <= stop:
+            point = opju.sparse_packet(memoryview(raw)[at : at + size], LONG_POINT_SIZE)
+            if point is not None and len(point) == LONG_POINT_SIZE:
+                spans.add((at, at + size))
+    return spans
+
+
+def bind_points(raw, headers, stop, rows, patch, remember, *, plot=0, series=0, grouped=False):
+    """Per-row annotations override one column plot's brush, never its pen width.
+
+    Returns the spans of the records it took, so a grouped layer can refuse
+    any that no column claimed instead of dropping that ink.
+    """
+    seen, taken = set(), set()
+    for header, frame, span, point in point_records(raw, headers, stop):
+        owner, row = struct.unpack_from("<II", point)
+        if grouped and (len(point) != LONG_POINT_SIZE or owner != plot):
+            continue
+        if owner != plot or row in seen:
             raise opju.OriginFormatError("Ambiguous Origin column point")
+        taken.add(span)
         if row not in rows:
             continue
         seen.add(row)
-        gid = f"axes_0.barseries_0.bar_{row - rows.start}"
+        inks = point[FILL : FILL + 4], point[OUTLINE : OUTLINE + 4]
+        if len(point) == LONG_POINT_SIZE:
+            at, plain = PLAIN_POINT_BRUSH
+            # 认不出改了什么的记录不能放行，否则那根柱的样式会悄悄丢掉。
+            if point[at] != plain or (
+                all(ink == opju.AUTO_COLOR for ink in inks) and not header[40] & 16
+            ):
+                raise opju.OriginFormatError("Unsupported Origin column point brush")
+        gid = f"axes_0.barseries_{series}.bar_{row - rows.start}"
         if header[40] & 16:
             patch(gid, "visible", False)
-        remember(gid, "visible", (start, end), 40, "bar_point")
+        remember(gid, "visible", frame, 40, "bar_point")
         # Automatic pens inherit the DataPlot. A linked outline instead
         # follows this point's fill until the two are edited independently.
-        for prop, offset in (("facecolor", FILL), ("edgecolor", OUTLINE)):
-            ink = point[offset : offset + 4]
+        for (prop, offset), ink in zip(
+            (("facecolor", FILL), ("edgecolor", OUTLINE)), inks, strict=True
+        ):
             if ink != opju.AUTO_COLOR:
                 linked = prop == "edgecolor" and ink == LINKED
                 patch(gid, prop, opju.color(point, FILL if linked else offset))
-            remember(gid, prop, (at, at + size), offset, "bar_point")
+            remember(gid, prop, span, offset, "bar_point")
+    return taken
+
+
+def bind_group_points(raw, headers, stop, rows, patch, remember, plot, series):
+    """The long records name their plot, so each clustered column takes its own."""
+    if not long_point_spans(raw, headers, stop):
+        return set()
+    # 覆盖挂在刚加进去的这一组柱上；组号按柱系列的先后数。
+    index = sum(item["kind"] == "bar" for item in series) - 1
+    return bind_points(
+        raw, headers, stop, rows, patch, remember, plot=plot, series=index, grouped=True
+    )
 
 
 def point_colors(record, gid, requested):

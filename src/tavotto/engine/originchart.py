@@ -4773,6 +4773,7 @@ def _read_layer(
     top_series = {}
     connector_pen = None
     bars = {}
+    claimed_points = set()
     banded = any(origingroupstyle.error_band(curve[0]) for curve in curves)
     xy_parents = {}
     star_codes = {}
@@ -6094,8 +6095,16 @@ def _read_layer(
                     span,
                     LINE_TRANSPARENCY if common_line else FILL_TRANSPARENCY,
                 )
+            # 单个柱图自己存的图案。只认普通的不透明柱，别的组合没有样本。
+            own_hatch = (
+                r[206] in origingroupstyle.COLUMN_HATCHES
+                and r[206] != 0
+                and r[76] == 203
+                and not (stacks or column_top or width_key is not None)
+                and not (r[FILL_TRANSPARENCY] or r[LINE_TRANSPARENCY])
+            )
             if (
-                (r[206] and (i, "hatch") not in column_paints)
+                (r[206] and not own_hatch and (i, "hatch") not in column_paints)
                 or r[207]
                 or (r[LINE_TRANSPARENCY] and not (common_line and pen))
                 or (r[FILL_TRANSPARENCY] and not stacks and width_key is None and not pen)
@@ -6142,6 +6151,18 @@ def _read_layer(
                     indexed_stack=stacks[i - 1],
                     axes=scale_owners[i - 1] if scale_owners else "axis",
                     **({"style_sources": links} if links else {}),
+                )
+                from .originbarcolors import bind_group_points
+
+                claimed_points |= bind_group_points(
+                    raw,
+                    headers,
+                    stop,
+                    range(first, first + len(data[y])),
+                    patch,
+                    remember,
+                    i - 1,
+                    series,
                 )
                 origingroupstyle.bind_column_opacity(series[-1], pen, remember)
                 if i == 1:
@@ -6212,14 +6233,26 @@ def _read_layer(
             for prop, off in (("facecolor", 194), ("edgecolor", 210), ("linewidth", 208)):
                 if prop != "facecolor" or "signed_fill" not in bar_bindings:
                     remember(owner, prop, record, off, "points" if prop == "linewidth" else "color")
+            if own_hatch and (i, "hatch") not in column_paints:
+                origingroupstyle.plain_hatch(owner, r, record, style, remember)
             bind_plot_display(sid, r, record, style)
             add(sid, "bar", x, y, style, **bar_bindings)
-            if len(curves) == 1 and "facecolor" in style and width_key is None:
+            if "facecolor" in style and width_key is None:
                 from . import originbarcolors
 
-                originbarcolors.bind_points(
-                    raw, headers, stop, range(first, first + len(data[y])), patch, remember
-                )
+                rows = range(first, first + len(data[y]))
+                if len(curves) == 1:
+                    claimed_points |= (
+                        originbarcolors.bind_points(raw, headers, stop, rows, patch, remember)
+                        or set()
+                    )
+                else:
+                    claimed_points |= (
+                        originbarcolors.bind_group_points(
+                            raw, headers, stop, rows, patch, remember, i - 1, series
+                        )
+                        or set()
+                    )
             origingroupstyle.bind_column_opacity(series[-1], pen, remember)
             continue
         if typ == 231:
@@ -7038,6 +7071,11 @@ def _read_layer(
         header = next(reversed(xy_parents.values()))[-1][2]
     if hidden_plots - visibility_plots:
         raise OriginFormatError("Unsupported hidden plot")
+    from .originbarcolors import long_point_spans
+
+    if long_point_spans(raw, headers, stop) - claimed_points:
+        # 有逐点样式没有绑到任何一根柱上：放行就是静默丢色。
+        raise OriginFormatError("Unsupported Origin column point annotation")
     if (
         not (exchange_axes or spatial or secondary)
         and ax.get("kind", "numeric") == "numeric"
