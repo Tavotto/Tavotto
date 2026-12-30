@@ -25,6 +25,7 @@ from tavotto.engine import (
     pool,
     project_watch,
 )
+from tests.test_ai_end_ledger_busy import lock_end_writes
 
 try:
     WORKER_PY = pool.find_worker_python()
@@ -438,6 +439,25 @@ def test_reverting_a_relabel_reports_the_rename_so_the_frontend_can_bind_back(pr
     assert res.status_code == 200, res.get_json()
     assert res.get_json()["renamed"] == want
     assert "signal (n=4)" not in (figs / "fig1.py").read_text("utf-8")
+
+
+def test_reverting_before_the_outcome_is_recorded_still_reports_the_rename(project, monkeypatch):
+    """终态还没补记进历史库（锁忙）时马上撤销：回应照样带 `renamed`，前端才能把画布编辑绑回旧名。"""
+    m, client, _figs, _runs, state = project
+    monkeypatch.setattr(ai_history, "BUSY_RETRY_DELAYS_S", (0, 0))
+    ai_bridge.stop_owner_loop()  # 不让心跳线程在断言前补记
+    monkeypatch.setattr(ai_bridge, "ensure_owner_loop", lambda: None)
+    lock_end_writes(monkeypatch)
+    state["code"] = RELABEL
+    _render(client)
+    sid, sess = _ai(client, **LINE)
+    try:
+        assert sid in ai_history.UNRECORDED_ENDS
+        res = client.post(f"/api/ai/sessions/{sid}/revert")
+        assert res.status_code == 200, res.get_json()
+        assert res.get_json()["renamed"] == sess["task"]["renamed"]
+    finally:
+        ai_history.UNRECORDED_ENDS.pop(sid, None)
 
 
 def test_reverting_a_session_without_rename_has_no_renamed_key(project):

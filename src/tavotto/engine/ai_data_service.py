@@ -167,7 +167,7 @@ def commit(
 
 def _release_prepared_hold(held: dict) -> None:
     """放下采用门（正常返回与抛异常的出口都走这里）：**按文件实际有没有落盘**收尾，不看 `run_task()` 有没有正常返回——
-    文件与注册表已提交、而终态登记（`record_end`）抛错时，会话也必须进 `adopted`（并记下已采用的表），否则退回 `ready` 会让再提交生成第二套。"""
+    文件与注册表已提交、而 `run_task()` 之后抛错（例如终态登记抛出账本之外的异常）时，会话也必须进 `adopted`（并记下已采用的表），否则退回 `ready` 会让再提交生成第二套。"""
     job = held.get("job")
     if job is None:
         return
@@ -273,7 +273,8 @@ def _run(
             out.update(script=recorded[0], stem=recorded[1])
     elif committed:
         out.update(script=pl.script_rel, stem=pl.stem, module=pl.module_rel)
-        verdict = ai_data_task.data_verdict(ai_history.get(res.get("task_id")))
+        # 读任务结果而不是历史库：终态因锁忙还没记上时，库里那一行还没有核对结果
+        verdict = ai_data_task.data_verdict(res)
         out["data_check"] = verdict
         out["can_delete_script"] = verdict == "mismatch"
         # 候选会话留到 TTL：用户可以接着把同一批里的另一个备选也出成图
