@@ -2649,6 +2649,8 @@ def _grouped_series_cases(binding):
         ("deeper-sub", {**scripts, "subscript_shift": 0.2}, "ok"),
         ("upright-not-bool", {**scripts, "upright_greek": 1}, "chart_model_invalid"),
         ("sub-too-deep", {**scripts, "subscript_shift": 1.2}, "chart_model_invalid"),
+        ("paired-sub", {**scripts, "paired_subscript_shift": 0.32}, "ok"),
+        ("paired-too-deep", {**scripts, "paired_subscript_shift": 1.2}, "chart_model_invalid"),
         ("unknown-key", {**scripts, "symbols": "cm"}, "chart_model_invalid"),
     ):
         scripted = base_model()

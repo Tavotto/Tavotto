@@ -2082,9 +2082,9 @@ def _validated_dataset(model: Any) -> dict:
             for key in chartfields.LEGEND_SHIFT_KEYS:
                 if not 0 <= _finite(shift.get(key), "legend shift") <= 2:
                     raise ChartModelError("chart_model_invalid", "model.math_layout.legend_shift")
-        if "subscript_shift" in layout:
-            if not 0 <= _finite(layout["subscript_shift"], "subscript shift") <= 1:
-                raise ChartModelError("chart_model_invalid", "model.math_layout.subscript_shift")
+        for key in ("subscript_shift", "paired_subscript_shift"):
+            if key in layout and not 0 <= _finite(layout[key], key) <= 1:
+                raise ChartModelError("chart_model_invalid", f"model.math_layout.{key}")
         if "upright_greek" in layout and type(layout["upright_greek"]) is not bool:
             raise ChartModelError("chart_model_invalid", "model.math_layout.upright_greek")
     if "line_step" in model and not 0 < _finite(model["line_step"], "model.line_step") <= 10:

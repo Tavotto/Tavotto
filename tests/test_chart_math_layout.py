@@ -56,3 +56,30 @@ def test_a_figure_without_the_layout_draws_as_before_after_it_is_installed():
 def test_only_a_recognised_symbol_borrows_a_bundled_face():
     (row,) = mixedtext.math_runs(r"y $\propto$ x", 0.7, 0.4)
     assert [run.get("borrow", False) for run in row if run["text"] == "∝"] == [True]
+
+
+@pytest.mark.parametrize("text", [r"x$^{2}_{3}$", r"x$_{3}^{2}$"])
+def test_a_subscript_beside_a_superscript_takes_its_own_drop(text):
+    def rises(**options):
+        (row,) = mixedtext.math_runs(text, 0.7, 0.4, **options)
+        return {run["text"]: run["rise"] for run in row if "rise" in run}
+
+    assert rises() == {"2": 0.4, "3": -0.4}
+    assert rises(drop=0.2) == {"2": 0.4, "3": -0.2}
+    assert rises(drop=0.2, paired_drop=0.3) == {"2": 0.4, "3": -0.3}
+    (row,) = mixedtext.math_runs("x$_{3}$", 0.7, 0.4, drop=0.2, paired_drop=0.3)
+    assert row[-1]["rise"] == -0.2
+
+
+def test_a_real_minus_in_an_exponent_is_laid_out():
+    (row,) = mixedtext.math_runs("m$^{−2}$ $\\mathrm{a−b}$", 0.7, 0.4)
+    assert [run["text"] for run in row if run.get("borrow_missing")] == ["−2", "a−b"]
+
+
+@pytest.mark.parametrize("lacks", [False, True])
+def test_a_face_without_the_minus_borrows_a_bundled_one(lacks, monkeypatch):
+    from matplotlib.text import Text
+
+    monkeypatch.setattr(mixedtext, "_has_glyph", lambda prop, char: not lacks)
+    prop = mixedtext._run_prop(Text(), {"text": "−2", "borrow_missing": True})
+    assert (prop.get_file() is not None) is lacks

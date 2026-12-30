@@ -688,7 +688,7 @@ export interface ChartModel {
   /** 上下标与 \mathit / \mathbf 段按图表自己的规则排。 */
   math_layout?: {
     script_size: number; script_shift: number; script_sizes?: [number, number][]; legend_shift?: { up: number; down: number }
-    subscript_shift?: number; upright_greek?: boolean
+    subscript_shift?: number; paired_subscript_shift?: number; upright_greek?: boolean
   }
   long_minus?: boolean
   /** Baseline distance between the lines of any multi-line text, in multiples of its font size. */
@@ -1069,7 +1069,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!keysAllowed(shift, contract.LEGEND_SHIFT_KEYS)
         || !contract.LEGEND_SHIFT_KEYS.every(key => isFiniteNumber(shift[key]) && (shift[key] as number) >= 0 && (shift[key] as number) <= 2)) return invalid()
     }
-    if (('subscript_shift' in layout && !within('subscript_shift', 0, 1))
+    if (['subscript_shift', 'paired_subscript_shift'].some(key => key in layout && !within(key, 0, 1))
       || ('upright_greek' in layout && typeof layout.upright_greek !== 'boolean')) return invalid()
   }
   if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
