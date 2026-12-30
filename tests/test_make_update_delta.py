@@ -93,6 +93,18 @@ def test_links_and_modes_survive(trees, tmp_path):
     assert mud.scan(tmp_path / "back") == mud.scan(new)
 
 
+def test_an_app_installed_from_the_dmg_can_use_the_package(trees, tmp_path):
+    """从 DMG 装的 .app 没有公证票据，更新包里的才有：差异包不许拿旧票据做底。"""
+    old, new = trees
+    _write(old, {mud.TICKET: BLOB[:9_000]})
+    _write(new, {mud.TICKET: BLOB[:9_000] + b"new", "app/was-ticket": BLOB[:9_000]})
+    assert _run(old, new, tmp_path / "out") == 0
+    (old / mud.TICKET).unlink()
+    delta = next((tmp_path / "out").iterdir())
+    mud.restore(old, delta, tmp_path / "back")
+    assert mud.scan(tmp_path / "back") == mud.scan(new)
+
+
 def test_same_input_gives_the_same_package(trees, tmp_path):
     for n in "ab":
         assert _run(*trees, tmp_path / n) == 0
