@@ -101,7 +101,7 @@ export interface ChartAxes {
   /** 网格线压在数据之上、框线之下；三元、极坐标、投影和 spatial_major_grid 的轴不生效。 */
   grid_on_top?: true
   /** 网格线 / 参考线的虚线段长；unit_pt 缺省时按笔宽倍数原样画，给出时取整到该磅数网格。 */
-  grid_dash_stroke?: ChartDashStroke & { unit_pt?: number }
+  grid_dash_stroke?: ChartDashStroke & { unit_pt?: number; from_far_end?: boolean }
   reference_dash_stroke?: ChartDashStroke & { unit_pt?: number }
   /** 三维视图各主网格共用一支笔，与 gridlines 互斥；projection 指投到哪些面、是否画深度刻度线。 */
   spatial_major_grid?: ChartGridPen & {
@@ -941,9 +941,10 @@ function isFiniteNumber(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v)
 }
 
-function validDashStroke(value: unknown, pageUnits = false): boolean {
-  const stroke = value as ChartDashStroke & { unit_pt?: number }
-  return keysAllowed(stroke, pageUnits ? contract.PAGE_DASH_STROKE_KEYS : contract.DASH_STROKE_KEYS)
+function validDashStroke(value: unknown, pageUnits = false, grid = false): boolean {
+  const stroke = value as ChartDashStroke & { unit_pt?: number; from_far_end?: boolean }
+  return keysAllowed(stroke, grid ? contract.GRID_DASH_STROKE_KEYS : pageUnits ? contract.PAGE_DASH_STROKE_KEYS : contract.DASH_STROKE_KEYS)
+    && (!('from_far_end' in stroke) || typeof stroke.from_far_end === 'boolean')
     && (!('unit_pt' in stroke) || (isFiniteNumber(stroke.unit_pt) && stroke.unit_pt >= 0.001 && stroke.unit_pt <= 72))
     && oneOf(contract.DASH_CAPSTYLE_VALUES, stroke.capstyle)
     && keysAllowed(stroke.patterns, contract.DASH_STYLES_KEYS) && !!Object.keys(stroke.patterns).length
@@ -1618,7 +1619,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('clip_data' in ax && (ax.clip_data !== true || !('data_on_top' in ax))) return invalid()
   if ('grid_on_top' in ax && (ax.grid_on_top !== true || !('gridlines' in ax))) return invalid()
     if ('grid_dash_stroke' in ax && (!ax.gridlines || !Object.keys(ax.gridlines).length
-      || 'camera' in ((ax.depth_projection as object | undefined) ?? {}) || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && ('radial_grid' in ax.polar || 'angular_category' in ax.polar))) || !validDashStroke(ax.grid_dash_stroke, true))) return invalid()
+      || 'camera' in ((ax.depth_projection as object | undefined) ?? {}) || ('polar' in ax && !(ax.polar && typeof ax.polar === 'object' && ('radial_grid' in ax.polar || 'angular_category' in ax.polar))) || !validDashStroke(ax.grid_dash_stroke, true, true)
+      || ('from_far_end' in (ax.grid_dash_stroke as object) && 'polar' in ax))) return invalid()
     if ('reference_dash_stroke' in ax
       && ((!ax.identity_line && !ax.mean_lines) || !validDashStroke(ax.reference_dash_stroke, true))) return invalid()
     if ('gridlines' in ax) {

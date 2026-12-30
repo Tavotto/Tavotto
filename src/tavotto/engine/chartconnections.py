@@ -571,11 +571,14 @@ def apply_grid_strokes(grids):
         # 三元图的第三分量在 zaxis 上；三维图的 zaxis 不按页面单位画，不取。
         third = (ax.zaxis,) if isinstance(ax, TernaryAxes) and hasattr(ax, "zaxis") else ()
         for axis in (ax.xaxis, ax.yaxis, *third):
+            far = stroke.get("from_far_end")
             for tick in (*axis.get_major_ticks(), *axis.get_minor_ticks()):
                 line = tick.gridline
                 # A vertical native grid starts at the top of the page.
                 if axis is ax.xaxis and ax.name != "polar":
-                    line.set_ydata([1, 0])
+                    line.set_ydata([0, 1] if far else [1, 0])
+                elif far and axis is ax.yaxis:
+                    line.set_xdata([1, 0])
                 apply_dash_stroke(line, stroke, unit=unit)
 
 

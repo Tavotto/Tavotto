@@ -40,6 +40,7 @@ export const BASE_SERIES_KEYS = ["kind", "id", "axes", "node", "x", "y", "style"
 export const CAPTION_FIELD_KEYS = ["column", "fallback", "include_unit", "prefer_comment"] as const
 export const DASH_STROKE_KEYS = ["patterns", "capstyle"] as const
 export const PAGE_DASH_STROKE_KEYS = ["patterns", "capstyle", "unit_pt"] as const
+export const GRID_DASH_STROKE_KEYS = ["patterns", "capstyle", "unit_pt", "from_far_end"] as const
 export const TICK_GROUP_KEYS = ["x_major", "x_minor", "y_major", "y_minor"] as const
 export const PROJECTED_GRID_KEYS = ["x_major", "x_minor", "y_major", "y_minor", "z_major"] as const
 export const DEPTH_TICK_GROUP_KEYS = ["x_major", "x_minor", "y_major", "y_minor", "z_major", "z_minor"] as const

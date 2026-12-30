@@ -422,10 +422,17 @@ def _grid(panel, axis, draft) -> None:
         if pen := panel[dim]["grid" if which == "major" else "minor_grid"]:
             color, style = pen["color"], "-"
             if dash := pen["dash"]:
-                style = _LINE_STYLES[(dash[0] < dash[1], False)]
-                axis.setdefault("grid_dash_stroke", dict(capstyle="butt", patterns={}))["patterns"][
-                    style
-                ] = [v / pen["width"] for v in dash]
+                style = "-." if len(dash) == 4 else _LINE_STYLES[(dash[0] < dash[1], False)]
+                pattern = [v / pen["width"] for v in dash]
+                patterns = axis.setdefault("grid_dash_stroke", dict(capstyle="butt", patterns={}))[
+                    "patterns"
+                ]
+                # 一种线型只有一份段长
+                need(
+                    patterns.setdefault(style, pattern) == pattern,
+                    "matlab_not_supported",
+                    what="grid_dash",
+                )
             pens[f"{dim}_{which}"] = dict(
                 visible=True, color=color[:7], linestyle=style, linewidth=pen["width"]
             )
@@ -433,6 +440,9 @@ def _grid(panel, axis, draft) -> None:
                 draft.put("axes_0", grid_alpha=round(int(color[7:], 16) / 255, 4))
     if pens:
         axis["gridlines"] = pens
+        # MATLAB 任一轴是对数时，网格虚线改从下端与右端起笔
+        if "grid_dash_stroke" in axis and "log" in (axis["xscale"], axis["yscale"]):
+            axis["grid_dash_stroke"]["from_far_end"] = True
         if not panel["frame_below"]:  # 网格要在柱下面、框线与刻度线仍压在柱上面
             axis["data_on_top"] = True
             drawn = [("bottom", "x"), ("left", "y")]

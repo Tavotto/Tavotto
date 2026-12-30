@@ -1015,3 +1015,13 @@ def test_nonpositive_data_on_a_log_axis_is_refused(value):
     with pytest.raises(Refusal) as refused:
         build.build(facts, page)
     assert refused.value.params["what"] == "log_nonpositive"
+
+
+@pytest.mark.parametrize(
+    ("name", "far"),
+    [("log_dashed_grid", [True]), ("log_beside_linear", [True, None]), ("grid_dashed", [None])],
+)
+def test_dashed_grids_on_log_axes_start_at_the_far_end(name, far, engine):
+    facts, page = _load(name)  # 打开即过画面比对：虚线段的起笔端对得上来源
+    axes = cm.from_page(facts, page, engine)["chart"]["model"]["axes"]
+    assert [a["grid_dash_stroke"].get("from_far_end") for a in axes] == far

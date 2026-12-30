@@ -255,15 +255,6 @@ if ~strcmp(style, '-') && width > 1.25 && width < 1.5
     tavotto_rx.refuse(bag, 'dashed grid', sprintf('%s %g', U, width)); return
 end
 out = tavotto_rx.line(color, width, style, alpha);
-if strcmp(style, '-'), return, end
-% MATLAB 虚线网格的起笔端（R2025a 实测三种线型）：两轴都线性时竖线从上往下、横线从左往右，
-% 任一轴是对数时正好反过来。建图端固定从下往上、从左往右，反向的换相位。
-logged = strcmp(ax.XScale, 'log') || strcmp(ax.YScale, 'log');
-if (U == 'X') ~= logged
-    if U == 'X', span = rect(4); else, span = rect(3); end
-    out.offset = mod(out.dash(1) - span, sum(out.dash));
-    out.dash = [out.dash(1), fliplr(out.dash(2:end))];
-end
 end
 
 function out = multiplier(bag, ax, U, rect, specs)

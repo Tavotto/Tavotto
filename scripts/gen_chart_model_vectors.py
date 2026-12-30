@@ -6102,6 +6102,20 @@ def _histogram_cases(binding):
         if unit is not None:
             axis["grid_dash_stroke"]["unit_pt"] = unit
         yield _bind_on_success(name, model, verdict, binding)
+    for name, value, verdict in (
+        ("grid-dash-far-end", True, "ok"),
+        ("grid-dash-near-end", False, "ok"),
+        ("grid-dash-far-end-not-bool", 1, "chart_model_invalid"),
+    ):
+        model = base_model()
+        axis = model["axes"][0]
+        axis["gridlines"] = {
+            "x_minor": dict(color="#808080", linewidth=1, linestyle="--", visible=True)
+        }
+        axis["grid_dash_stroke"] = dict(
+            patterns={"--": [5.5, 5]}, capstyle="butt", from_far_end=value
+        )
+        yield _bind_on_success(name, model, verdict, binding)
     for name, frame, series, verdict in (
         ("trim-to-limits", dict(clip_to_frame=True, trim_to_limits=True), {}, "ok"),
         (

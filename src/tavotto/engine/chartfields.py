@@ -371,6 +371,8 @@ DASH_STROKE_KEYS = ("patterns", "capstyle")
 # patterns：各线型交替的线段/间隙长，以笔宽倍数计，未列出的线型保持原样。unit_pt（0.001-72，可缺省）：
 # 笔宽与段端取整到该磅数网格。
 PAGE_DASH_STROKE_KEYS = (*DASH_STROKE_KEYS, "unit_pt")
+# from_far_end：网格虚线从线的另一端起笔（缺省竖线从上端、横线从左端；置真后从下端、右端）。
+GRID_DASH_STROKE_KEYS = (*PAGE_DASH_STROKE_KEYS, "from_far_end")
 TICK_GROUP_KEYS = ("x_major", "x_minor", "y_major", "y_minor")
 PROJECTED_GRID_KEYS = (*TICK_GROUP_KEYS, "z_major")
 DEPTH_TICK_GROUP_KEYS = (*PROJECTED_GRID_KEYS, "z_minor")

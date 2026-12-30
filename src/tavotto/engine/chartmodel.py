@@ -1171,12 +1171,11 @@ def opacity_level(alpha, steps):
     return round(alpha * steps)
 
 
-def _validate_dash_stroke(stroke, *, page_units=False):
-    _keys(
-        stroke,
-        chartfields.PAGE_DASH_STROKE_KEYS if page_units else chartfields.DASH_STROKE_KEYS,
-        "dash stroke",
-    )
+def _validate_dash_stroke(stroke, *, page_units=False, grid=False):
+    keys = chartfields.PAGE_DASH_STROKE_KEYS if page_units else chartfields.DASH_STROKE_KEYS
+    _keys(stroke, chartfields.GRID_DASH_STROKE_KEYS if grid else keys, "dash stroke")
+    if "from_far_end" in stroke and type(stroke["from_far_end"]) is not bool:
+        raise ChartModelError("chart_model_invalid", "invalid dash start")
     if "unit_pt" in stroke and not 0.001 <= _finite(stroke["unit_pt"], "drawing unit") <= 72:
         raise ChartModelError("chart_model_invalid", "invalid dash drawing unit")
     patterns = stroke.get("patterns")
@@ -3276,7 +3275,9 @@ def _validate_axis_kind(ax, i):
             )
         ):
             raise ChartModelError("chart_model_invalid", "expected planar grid pens")
-        _validate_dash_stroke(ax["grid_dash_stroke"], page_units=True)
+        _validate_dash_stroke(ax["grid_dash_stroke"], page_units=True, grid=True)
+        if "from_far_end" in ax["grid_dash_stroke"] and "polar" in ax:
+            raise ChartModelError("chart_model_invalid", "dash start needs straight grid lines")
     if "reference_dash_stroke" in ax:
         if not ax.get("identity_line") and not ax.get("mean_lines"):
             raise ChartModelError("chart_model_invalid", "expected reference lines")
