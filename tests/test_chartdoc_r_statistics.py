@@ -443,3 +443,48 @@ stopifnot(all(d[[2]]$colour=="black"),d[[3]]$colour=="#316CAA")
 """,
     )
     assert [record["layer"] for record in records] == [1, 3]
+
+
+def test_hiding_or_fading_a_closed_ribbon_also_updates_its_outline(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=rep(1:7,2),y=c(1,2,3,2,3,2,4,2,3,4,3,4,3,5),g=rep(c("A","B"),each=7))
+p <- ggplot(d,aes(x,y,group=g)) +
+    geom_ribbon(aes(ymin=y-.35,ymax=y+.85),fill="tan",alpha=.45,
+                colour="blue",outline.type="full",linewidth=.72)
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [
+            _fill(0, "alpha", 0.2),
+            _fill(0, "edgecolor", "#166388"),
+            _fill(0, "linewidth", 1.8),
+            _fill(1, "visible", False),
+        ],
+        """
+d <- ggplot_build(printed[[1]])$data[[1]]
+a <- d$group==1L
+stroke <- grDevices::col2rgb(d$colour,alpha=TRUE)
+stopifnot(all(d$fill=="tan"),all(d$alpha[a]==.2),all(d$alpha[!a]==0))
+stopifnot(all(d$colour[a]=="#16638833"),all(stroke[4,!a]==0))
+stopifnot(all(abs(d$linewidth[a]*ggplot2::.pt*.75-1.8)<1e-8),all(d$linewidth[!a]==.72))
+""",
+    )
+    assert [s["kind"] for s in opened["chart"]["model"]["series"]] == ["region", "region"]
+
+
+def test_adding_a_density_fill_keeps_its_unpainted_opacity(tmp_path):
+    source = _plot(
+        tmp_path,
+        _DATA + 'geom_density(aes(y=after_stat(density)),colour="brown",alpha=.45,n=32)',
+    )
+    _round_trip(
+        source,
+        [_fill(0, "facecolor", "#DE984C")],
+        """
+d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(all(d$fill=="#DE984C"),all(d$alpha==.45),all(d$colour=="brown"))
+""",
+    )

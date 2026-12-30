@@ -40,12 +40,14 @@ band_fields <- function(layer) {
     d <- layer$data[layer$data$.level == level, , drop = FALSE]
     ink <- trace_ink(d$colour, rep(NA_real_, nrow(d)))
     brush <- trace_ink(d$fill, d$alpha)
+    # An empty density fill can still carry an alpha for a later colour edit.
+    if (all(is.na(d$fill))) brush <- trace_ink(rep("white", nrow(d)), d$alpha)
     need(length(unique(brush$rgb)) == 1L && length(unique(brush$alpha)) == 1L, "r_gradient_fill")
     need(nrow(unique(d[c("colour", "linewidth", "linetype")])) == 1L, "r_line_style")
     ribbon <- !is.null(layer$outline)
     list(
       fill = if (ribbon) list(colour = if (is.na(d$fill[1])) "none" else brush$rgb[1],
-         alpha = if (is.na(d$fill[1])) 1 else brush$alpha[1], visible = d$.brush[1]),
+         alpha = brush$alpha[1], visible = d$.brush[1]),
       pen = if (!is.na(d$colour[1])) list(colour = ink$rgb[1], alpha = ink$alpha[1],
         linewidth = stroke(d$linewidth[1]), linetype = as.character(d$linetype[1]), visible = d$.pen[1]),
       runs = unname(lapply(split(d, factor(d$group)), function(run) {

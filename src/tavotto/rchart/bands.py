@@ -185,11 +185,9 @@ def build(layer, sections, marks, names, put):
             if part.kind == "region":
                 item["region"] = dict(shape="polygon")
                 if layer.scale.get("outline") == "full" and (pen := layer.rows[part.group]["pen"]):
-                    style.update(
-                        edgecolor=pen["colour"],
-                        linewidth=pen["linewidth"],
-                        fill_opacity=ink["alpha"],
-                    )
+                    style.update(edgecolor=pen["colour"], linewidth=pen["linewidth"])
+                    if pen["alpha"] != ink["alpha"]:
+                        style["fill_opacity"] = ink["alpha"]
         if "fill_opacity" not in style:
             style["alpha"] = ink["alpha"]
         if "" in part.columns["x"]:
@@ -207,7 +205,10 @@ def plan(layer, level, record, at, given):
     group = layer.scale["groups"][part.group]
     prop, value = record["prop"], record["after"]
     line = part.kind == "line"
+    closed = layer.scale.get("outline") == "full" and layer.rows[part.group]["pen"] is not None
     allowed = ("color", "linestyle", "linewidth") if line else ("facecolor",)
+    if closed:
+        allowed += ("edgecolor", "linewidth")
     if prop not in (*allowed, "alpha", "visible"):
         record["reason"] = "r_trace_style_unsupported"
         return
@@ -219,7 +220,12 @@ def plan(layer, level, record, at, given):
     elif prop not in ("alpha", "visible") and (reason := bars.invalid_pen(prop, value)):
         record["reason"] = reason
         return
-    record.update(writable=True, locators=[dict(**group, pen=line, value=value)])
+    # A full contour and its brush share one region. Its visibility and
+    # overall opacity apply to both inks; a separate outline is its own line.
+    pens = [line or prop in ("edgecolor", "linewidth")]
+    if closed and prop in ("alpha", "visible"):
+        pens.append(True)
+    record.update(writable=True, locators=[dict(**group, pen=pen, value=value) for pen in pens])
 
 
 def helper():
@@ -228,10 +234,12 @@ def helper():
 
 def calls(name, record, at):
     loc = record["locators"][0]
+    prop = "color" if record["prop"] == "edgecolor" else record["prop"]
     groups = ", ".join(str(int(i)) for i in loc["groups"])
     value = loc["value"]
     value = str(value).upper() if type(value) is bool else _literal(value)
     return [
         f"{name} <- tavotto_band({name}, {record['layer']}L, c({groups}), {_literal(loc['key'])}, "
-        f"{str(loc['pen']).upper()}, {_literal(record['prop'])}, {value})"
+        f"{str(target['pen']).upper()}, {_literal(prop)}, {value})"
+        for target in record["locators"]
     ]
