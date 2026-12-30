@@ -136,6 +136,9 @@ stopifnot(d[[2]]$colour=="red", d[[2]]$xend==3)
     [
         ("geom_segment(aes(xend=x+1,yend=y),arrow=grid::arrow())", "r_line_style"),
         ('annotate("text", x=2,y=3,label="A") + geom_point()', "r_layer_count"),
+        ('annotate("rect", xmin=2,xmax=4,ymin=-Inf,ymax=Inf) + geom_line()', "r_unbounded_rect"),
+        ('annotate("rect", xmin=-Inf,xmax=4,ymin=-2,ymax=3)', "r_unbounded_rect"),
+        ('annotate("rect", xmin=NA_real_,xmax=4,ymin=-2,ymax=3)', "r_missing_values"),
         ("geom_point() + geom_abline() + scale_x_log10()", "r_coordinates"),
     ],
 )

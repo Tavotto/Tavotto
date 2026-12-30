@@ -31,6 +31,11 @@ layer_readers <- function(layers) {
       rectangle <- bar_reader
       rectangle$name <- "rectangles"
       rectangle$geoms <- "GeomRect"
+      rectangle$check_data <- function(data) {
+        bounds <- data[c("xmin", "xmax", "ymin", "ymax")]
+        need(!any(vapply(bounds, function(v) any(is.infinite(v)), TRUE)), "r_unbounded_rect")
+        check_bar_data(data)
+      }
       return(layer_reader(layer, unknown, list(rectangle)))
     }
     layer_reader(layer, unknown, registry)
