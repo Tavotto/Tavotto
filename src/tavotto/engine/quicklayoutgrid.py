@@ -967,6 +967,11 @@ def get_job(job_id: str, project: object) -> Job:
         return job
 
 
+def has_job(project: object) -> bool:
+    with _JOBS_LOCK:
+        return any(j.project == project for j in _JOBS.values())
+
+
 def close_job(job_id: str, project: object) -> bool:
     """关掉本项目的这个任务；回「真关掉了没有」（已经换了新任务、过期清掉的回 False）。"""
     with _JOBS_LOCK:

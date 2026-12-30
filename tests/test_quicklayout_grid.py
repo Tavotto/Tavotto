@@ -608,9 +608,10 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
     }
 
 
-def _cold_route(monkeypatch, tmp_path, worker, names, scripts, fail):
+def _cold_route(monkeypatch, tmp_path, worker, names, scripts, fail, dies=False):
     """真路由 + 真 `_engine_attempt`，worker 是真渲染子进程。`env["fail"]` 时内置环境缺依赖，换到
-    项目环境（打桩）后好了；同一脚本只许换一次（`projectenv.mark_attempted` 的语义）。"""
+    项目环境（打桩）后好了；同一脚本只许换一次（`projectenv.mark_attempted` 的语义）。`dies`：同一脚本
+    共用的内置环境会话第一次缺依赖之后就废了（真 worker 的项目副本只许跑一次），几张图不同时撞上。"""
     from types import SimpleNamespace
 
     from tavotto import app as m
@@ -625,13 +626,20 @@ def _cold_route(monkeypatch, tmp_path, worker, names, scripts, fail):
     tried: set = set()
     both = threading.Barrier(len(names), timeout=5)
     waited: set = set()
+    broke: set = set()
 
     def handle(rel):
         python, name = env["python"], scripts[rel]
 
         def override(_stem, patches, *_a):
             if env["fail"] and python == "builtin":
-                if rel not in waited:  # 几张图一起撞上缺依赖
+                if dies:
+                    with lock:
+                        used = name in broke
+                        broke.add(name)
+                    if used:
+                        raise engine_pool.WorkerError("copy already used", code="session_dead")
+                elif rel not in waited:  # 几张图一起撞上缺依赖
                     waited.add(rel)
                     with contextlib.suppress(threading.BrokenBarrierError):
                         both.wait()
@@ -726,6 +734,66 @@ def test_a_missing_dependency_during_parallel_drawing_switches_environment(
     assert seen[-1] and seen[-1]["module"] == "scipy"
 
 
+@pytest.mark.parametrize("parallel", [False, True])
+def test_two_figures_of_one_script_survive_the_environment_switch(
+    worker, monkeypatch, tmp_path, parallel
+):
+    """第一张缺依赖换了环境，第二张手里的会话已经废了：另取一条，第一次排版就成（真环境下原来回 render_failed）。"""
+    m, _env, body = _cold_route(
+        monkeypatch,
+        tmp_path,
+        worker,
+        ["a", "b"],
+        {"a.pdf": "a.py", "b.pdf": "a.py"},
+        fail=True,
+        dies=True,
+    )
+    monkeypatch.setattr(m, "_quick_layout_room", lambda _ids: parallel)
+    got = m.app.test_client().post("/api/pro/quick-layout/grid", json=body).get_json()
+    assert got.get("ok"), got
+
+
+def test_a_superseded_listing_keeps_the_new_jobs_seats(worker, monkeypatch, tmp_path):
+    """清单还在量时改了选项：旧请求走失败路径（cancelled），撤掉的不能是新任务的席位。"""
+    from tavotto.engine import pool as engine_pool
+
+    m, _env, body = _cold_route(
+        monkeypatch, tmp_path, worker, ["a", "b"], {"a.pdf": "a.py", "b.pdf": "b.py"}, fail=False
+    )
+    monkeypatch.setattr(engine_pool, "MAX_ALIVE", None)
+    monkeypatch.delenv(engine_pool.MAX_ALIVE_ENV, raising=False)
+    monkeypatch.setattr(engine_pool, "_rooms", {})
+    monkeypatch.setattr(engine_pool, "_room_fits", lambda _n: True)
+    owner = f"quicklayout:{m.DEFAULT_PROJECT}"
+    real = grid.list_candidates
+    started, newer = threading.Event(), threading.Event()
+    calls, left, first = [], [], {}
+
+    def post(into):
+        into.update(m.app.test_client().post("/api/pro/quick-layout/grid", json=body).get_json())
+
+    old = threading.Thread(target=post, args=(first,))
+
+    def slow(job, *a, **k):
+        calls.append(job)
+        if len(calls) == 1:
+            started.set()
+            assert newer.wait(60)  # 新任务已经开了，这个任务随即自己抛 cancelled
+        else:
+            newer.set()
+            old.join(60)
+            left.append(engine_pool._rooms[owner][1] - engine_pool.time.monotonic())
+        return real(job, *a, **k)
+
+    monkeypatch.setattr(grid, "list_candidates", slow)
+    old.start()
+    assert started.wait(60)
+    second: dict = {}
+    post(second)
+    assert first["code"] == "cancelled" and second["ok"], (first, second)
+    assert left[0] > engine_pool.ROOM_GRACE
+
+
 def test_only_the_current_job_gives_up_its_seats(worker, monkeypatch, tmp_path):
     """迟到的旧任务取消不能缩短当前任务的席位；清单失败与关项目要撤掉（ADR 0159）。"""
     from tavotto import app as m
@@ -748,6 +816,9 @@ def test_only_the_current_job_gives_up_its_seats(worker, monkeypatch, tmp_path):
     old = client.post("/api/pro/quick-layout/grid", json=body).get_json()
     new = client.post("/api/pro/quick-layout/grid", json=body).get_json()
     client.delete(f"/api/pro/quick-layout/grid/{old['job']}")
+    assert seconds_left() > engine_pool.ROOM_GRACE
+    # 没开任务就回去的请求（这里是一张可排的都没有）也不能缩短当前任务的
+    assert client.post("/api/pro/quick-layout/grid", json={**body, "panels": []}).get_json()["code"]
     assert seconds_left() > engine_pool.ROOM_GRACE
     client.delete(f"/api/pro/quick-layout/grid/{new['job']}")
     assert seconds_left() <= engine_pool.ROOM_GRACE

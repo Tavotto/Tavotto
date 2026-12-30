@@ -17255,6 +17255,7 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
 
         def render(patches: list, state=state) -> dict:
             _require_route_unchanged(state["id"])
+            renewed = False
             for left in (2, 1, 0):
                 try:
                     wk, st, resp = _engine_attempt(
@@ -17268,6 +17269,10 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
                 except BaseException as exc:
                     # 画布上同一张图恰好也在重渲，把这条从队列里顶掉了：不是失败，重排一次即可（2026-12-11 用户实例）
                     if left and getattr(exc, "code", None) == "queue_superseded":
+                        continue
+                    if left and not renewed and _quick_layout_shares_session(state, states, exc):
+                        renewed = True
+                        state["worker"], state["stem"] = _engine_worker(state["id"], safe_only=True)
                         continue
                     state["clean"] = False
                     state["failed"] = True
@@ -17295,6 +17300,22 @@ def _quick_layout_room(panel_ids: list) -> bool:
     不能就照旧一张张来。任务期间按项目记着，这几张图不会互相挤掉。"""
     scripted = {str(i) for i in panel_ids if i and Path(str(i)).suffix.lower() not in IMG_EXT}
     return engine_pool.reserve_sessions(f"quicklayout:{current_ctx().id}", len(scripted))
+
+
+def _quick_layout_give_up(owner: str) -> None:
+    """还没开任务就回去了：本项目没有别的任务在用这些席位才撤。"""
+    if not engine_quicklayoutgrid.has_job(current_ctx().id):
+        engine_pool.release_sessions(owner)
+
+
+def _quick_layout_shares_session(state: dict, states: list[dict], exc: BaseException) -> bool:
+    """同一脚本的几张图握着同一条会话：另一张换过环境后，这张手里的已经死了（或它的项目副本用过了）。
+    脚本还没在这条会话上跑成过，另取一条重来是安全的。"""
+    if getattr(exc, "code", None) != "session_dead" or getattr(state["worker"], "built", False):
+        return False
+    script = getattr(state["worker"], "script_name", None)
+    same = [s for s in states if getattr(s["worker"], "script_name", None) == script]
+    return script is not None and len(same) > 1
 
 
 def _quick_layout_rollback(states: list[dict], panels: list, bind=None) -> bool:
@@ -17499,11 +17520,11 @@ def api_pro_quick_layout_grid():
     owner = f"quicklayout:{current_ctx().id}"
     setup = _quick_layout_setup(body, raw_panels, rasters)
     if not (isinstance(setup, tuple) and len(setup) == 3):
-        engine_pool.release_sessions(owner)
+        _quick_layout_give_up(owner)
         return setup
     states, panels, fixed = setup
     if not panels and not rasters:
-        engine_pool.release_sessions(owner)
+        _quick_layout_give_up(owner)
         return _quick_layout_grid_failure(engine_quicklayout.QuickLayoutError("too_few"), [], [])
     # 量之前先留一份原样的渲染闭包：回滚必须真画一次，不能撞上任务里的缓存
     untouched = [dataclasses.replace(p) for p in panels]
@@ -17545,8 +17566,9 @@ def api_pro_quick_layout_grid():
             bind=bind,
         )
     except BaseException as exc:
-        engine_quicklayoutgrid.close_job(job.id, job.project)
-        engine_pool.release_sessions(owner)
+        # 被新请求顶掉的旧清单走到这里时，席位已经是新任务的
+        if engine_quicklayoutgrid.close_job(job.id, job.project):
+            engine_pool.release_sessions(owner)
         return _quick_layout_grid_failure(exc, states, untouched, bind)
     finally:
         if deliver is not None:
