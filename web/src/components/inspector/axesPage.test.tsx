@@ -694,6 +694,7 @@ describe('改不了的范围', () => {
     const range = host.querySelector('[data-locked-prop="xlim"]')!
     expect(range.getAttribute('title')).toBe('当前版本无法在这里修改')
     expect(range.querySelector('[inert]')).not.toBeNull()
+    // first-ok: 范围行的两个输入框依次是下限、上限，这里取下限
     expect(range.querySelectorAll('input')[0].value).toBe('-2.33')
     expect(host.querySelectorAll('[data-locked-prop]')).toHaveLength(2)
     expect(host.querySelector('[data-prop="xscale"]')).toBeNull()
