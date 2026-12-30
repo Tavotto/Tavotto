@@ -1512,13 +1512,15 @@ def _script_spans(text):
             yield glyph
 
 
-def font_styles(path, index, font):
+def _font_attributes(path, index, font):
     """The style of this actual face, including a variable font's selected instance."""
     flags = getattr(font.style_flags, "value", font.style_flags)
     # A semibold face can have an OS/2 weight of 600 without FT_STYLE_FLAG_BOLD.
     # Follow the same 600 boundary as the font picker in overrides.
     os2 = font.get_sfnt_table("OS/2") or {}
-    bold = bool(flags & 2) or os2.get("usWeightClass", 0) >= 600
+    weight = os2.get("usWeightClass") or 400
+    if flags & 2 and weight < 600:
+        weight = 700
     italic = bool(flags & 1)
     if getattr(font.face_flags, "value", font.face_flags) & (1 << 8):  # MULTIPLE_MASTERS
         from fontTools.ttLib import TTFont
@@ -1535,10 +1537,42 @@ def font_styles(path, index, font):
                     else {axis.axisTag: axis.defaultValue for axis in axes.axes}
                 )
                 if "wght" in coords:
-                    bold = coords["wght"] >= 600
+                    weight = coords["wght"]
                 if "ital" in coords or "slnt" in coords:
                     italic = bool(coords.get("ital") or coords.get("slnt"))
-    return bold, italic
+    return weight, italic
+
+
+def font_styles(path, index, font):
+    weight, italic = _font_attributes(path, index, font)
+    return weight >= 600, italic
+
+
+def supports_font_style(path, index, font, prop, bold, italic):
+    """Require the requested styles on the face that actually paints the glyph."""
+    from matplotlib import font_manager
+
+    from .facemetadata import font_face_index
+
+    weight, slanted = _font_attributes(path, index, font)
+    if (bold and weight < 600) or (italic and not slanted):
+        return False
+    if bold or weight < 600:
+        return True
+    # Italic alone can resolve to Heavy Italic. Accept that only if Heavy is
+    # this family's ordinary weight, not just the only slanted face installed.
+    regular = prop.copy()
+    regular.set_family([font.family_name])
+    regular.set_weight("normal")
+    regular.set_style("normal")
+    try:
+        default = font_manager.findfont(regular, fallback_to_default=False)
+        ordinary, _ = _font_attributes(
+            default, font_face_index(default), font_manager.get_font(default)
+        )
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return weight == ordinary
 
 
 def _missing_font_face(text, prop, manifest):
@@ -1557,7 +1591,7 @@ def _missing_font_face(text, prop, manifest):
         drawn = {c for c in remaining if font.get_char_index(c)}
         if not drawn:
             continue
-        if font_styles(path, index, font) != (bold, italic):
+        if not supports_font_style(path, index, font, prop, bold, italic):
             return dict(family=font.family_name, face=face)
         remaining -= drawn
         if not remaining:

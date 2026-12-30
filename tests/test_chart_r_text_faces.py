@@ -68,6 +68,46 @@ def test_numeric_weights_alone_can_identify_a_real_bold_face(tmp_path, weight):
     )
 
 
+@pytest.mark.parametrize(
+    "upright,slanted,available",
+    [(900, True, True), (400, True, False), (700, True, False), (900, False, False)],
+)
+def test_italic_in_a_heavy_family_keeps_its_normal_weight(
+    monkeypatch, tmp_path, upright, slanted, available
+):
+    from fontTools.ttLib import TTFont
+    from matplotlib import font_manager
+
+    def save_face(name, weight):
+        path = tmp_path / name
+        with TTFont(_LATIN / name) as table:
+            table["OS/2"].usWeightClass = weight
+            table.save(path)
+        return str(path)
+
+    regular = save_face("DejaVuSans.ttf", upright)
+    selected = save_face("DejaVuSans-BoldOblique.ttf", 900) if slanted else regular
+    drawn = FT2Font(selected)
+
+    def resolve(prop, *, fallback_to_default):
+        assert not fallback_to_default and prop.get_family() == [drawn.family_name]
+        assert prop.get_weight() == "normal"
+        return regular if prop.get_style() == "normal" else selected
+
+    monkeypatch.setattr(font_manager, "findfont", resolve)
+    # The second family supplies the glyph. Its ordinary face is the reference.
+    prop = FontProperties(family=["First", drawn.family_name], style="italic")
+    manifest = SimpleNamespace(_readable_faces=lambda *args: [(selected, 0, drawn)])
+    problem = chartmanifest._missing_font_face("Dose", prop, manifest)
+    notices = chartdoc_r._notices([dict(family=drawn.family_name, face="italic")])
+    assert prop.get_family()[0] == "First" and prop.get_style() == "italic"
+    if available:
+        assert problem is None and not notices
+    else:
+        assert problem == dict(family=drawn.family_name, face="italic")
+        assert notices == [dict(code="r_font_unavailable", params=dict(family=drawn.family_name))]
+
+
 def test_a_variable_font_only_counts_at_the_selected_weight_and_slant(tmp_path):
     from fontTools.ttLib import TTFont, newTable
     from fontTools.ttLib.tables._f_v_a_r import Axis, NamedInstance

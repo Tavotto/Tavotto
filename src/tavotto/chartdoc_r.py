@@ -273,9 +273,8 @@ def _notices(texts: list) -> list[dict]:
                 # findfont may return a regular file for a missing bold or italic
                 # face in an installed family. Match the worker's style check.
                 index = facemetadata.font_face_index(path)
-                if chartmanifest.font_styles(path, index, font_manager.get_font(path)) != (
-                    bold,
-                    italic,
+                if not chartmanifest.supports_font_style(
+                    path, index, font_manager.get_font(path), prop, bold, italic
                 ):
                     missing.add(family)
         except (ValueError, OSError, RuntimeError):
