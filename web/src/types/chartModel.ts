@@ -648,6 +648,8 @@ export interface ChartSeries {
    *  作填色。fill_opacity：只改填充透明度。cap_thickness='linewidth'：帽线与误差棒同宽。error_direction：
    *  误差画哪一侧。label：图元名，分组图例条目读它。 */
   style?: Partial<Record<Exclude<ChartSeriesStyleKey, 'visible' | 'hatch_spacing_pt'>, number | string>> & { visible?: boolean; hatch_spacing_pt?: number | Record<string, number> }
+  /** 按当前范围求端点。单个位置共用同一列，斜线按 x、y 顺序存斜率与截距。 */
+  reference_line?: { x: number } | { y: number } | { slope: number; intercept: number }
 }
 
 export type GridEncoding = keyof typeof contract.GRID_CELL_BYTES
@@ -3303,6 +3305,26 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (key in style && !isFiniteNumber(style[key])) return invalid()
       }
       if ('vmin' in style && 'vmax' in style && (style.vmin as number) >= (style.vmax as number)) return invalid()
+    }
+    if ('reference_line' in sr) {
+      const rule = sr.reference_line as Record<string, unknown>
+      if (!keysAllowed(rule, contract.REFERENCE_LINE_KEYS) || sr.kind !== 'line' ||
+        (axis.kind ?? 'numeric') !== 'numeric' || 'y_stack' in axis ||
+        !keysAllowed(sr, contract.REFERENCE_LINE_SERIES_KEYS) || !keysAllowed(sr.style ?? {}, contract.INTERVAL_STYLE_KEYS)) return invalid()
+      const count = Object.keys(rule).length
+      let first: number, second: number
+      if (count === 1 && ('x' in rule || 'y' in rule)) {
+        const dim = 'x' in rule ? 'x' : 'y'
+        const value = rule[dim]
+        if (!isFiniteNumber(value) || sr.x !== sr.y || (axis[dim === 'x' ? 'xscale' : 'yscale'] === 'log' && value <= 0)) return invalid()
+        first = second = value
+      } else if (count === 2 && isFiniteNumber(rule.slope) && isFiniteNumber(rule.intercept) &&
+        axis.xscale === 'linear' && axis.yscale === 'linear') {
+        first = rule.slope
+        second = rule.intercept
+      } else return invalid()
+      const x = columns[sr.x as string], y = columns[sr.y as string]
+      if (x.length !== 1 || x[0] !== first || y.length !== 1 || y[0] !== second) return reject('chart_data_invalid')
     }
   }
   if (clearances.some(([symbol, parent]) => anchoredMarkers.get(symbol) !== parent)) return invalid()

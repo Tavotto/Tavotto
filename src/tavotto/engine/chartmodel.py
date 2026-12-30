@@ -4678,6 +4678,8 @@ def _validate_series(
             _validate_region_series(sr, axis, columns, style, grouped_scatters)
         _validate_band(sr, axis, columns, i)
         _validate_series_style(sr, axis, columns, style, i)
+        if "reference_line" in sr:
+            _validate_reference_line(sr, axis, columns, style)
 
     _validate_axis_series(axes_by_id, members_by_axis, sources, columns)
     for sr in series:
@@ -7454,3 +7456,24 @@ def panel_identity(
             "binding": digest_of(binding),
         }
     )
+
+
+def _validate_reference_line(series, axis, columns, style):
+    _keys(series, chartfields.REFERENCE_LINE_SERIES_KEYS, "reference line series")
+    _keys(style, chartfields.INTERVAL_STYLE_KEYS, "reference line pen")
+    rule = series["reference_line"]
+    _keys(rule, chartfields.REFERENCE_LINE_KEYS, "reference line")
+    if series["kind"] != "line" or axis.get("kind", "numeric") != "numeric" or "y_stack" in axis:
+        raise ChartModelError("chart_model_invalid", "reference lines require Cartesian axes")
+    if set(rule) in ({"x"}, {"y"}):
+        dim = next(iter(rule))
+        value = _finite(rule[dim], "reference position")
+        if series["x"] != series["y"] or axis[dim + "scale"] == "log" and value <= 0:
+            raise ChartModelError("chart_model_invalid", "invalid reference position")
+        values = value, value
+    elif set(rule) == {"slope", "intercept"} and axis["xscale"] == axis["yscale"] == "linear":
+        values = _finite(rule["slope"], "slope"), _finite(rule["intercept"], "intercept")
+    else:
+        raise ChartModelError("chart_model_invalid", "invalid reference equation")
+    if any(columns[series[dim]] != [v] for dim, v in zip("xy", values)):
+        raise ChartModelError("chart_data_invalid", "reference columns disagree")

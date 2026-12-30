@@ -589,6 +589,44 @@ def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False):
     artist.set_path_effects([DashStroke()])
 
 
+def reference_segment(rule, xlim, ylim):
+    """Resolve a reference at draw time, including the lead-in for dashed oblique lines."""
+    if "x" in rule:
+        return (rule["x"],) * 2, ylim
+    if "y" in rule:
+        return xlim, (rule["y"],) * 2
+
+    def extended(limits):
+        low, high = sorted(limits)
+        span = high - low
+        return low - span, high + span
+
+    left, right = extended(xlim)
+    slope, intercept = rule["slope"], rule["intercept"]
+    if slope:
+        a, b = sorted((y - intercept) / slope for y in extended(ylim))
+        left, right = max(left, a), min(right, b)
+    return (left, right), (slope * left + intercept, slope * right + intercept)
+
+
+def preserve_path(artist):
+    """Let the viewport clip a complete stroke, retaining its dash origin."""
+    from matplotlib.patheffects import Normal
+
+    effects = artist.get_path_effects() or [Normal()]
+
+    class WholePath(Normal):
+        def draw_path(self, renderer, gc, tpath, affine, rgbFace=None):
+            # The SVG backend truncates unfilled paths at the page before
+            # stroking. A transparent brush keeps all vertices and the
+            # graphics context's original clip, even for off-page endpoints.
+            face = (0, 0, 0, 0) if rgbFace is None else rgbFace
+            for effect in effects:
+                effect.draw_path(renderer, gc, tpath, affine, face)
+
+    artist.set_path_effects([WholePath()])
+
+
 def separate_strokes(artist):
     """Let translucent subpaths composite independently while keeping one editable line."""
     from itertools import pairwise

@@ -13,6 +13,7 @@ _GEOMETRIES = {
     "bars": bars,
     "lines": lines,
     "paths": lines,
+    "segments": lines,
     "steps": lines,
     "points": lines,
     "ranges": ranges,

@@ -22,7 +22,7 @@ local({
   if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
   here <- dirname(normalizePath(file, mustWork = TRUE))
   for (part in c("inputs", "devices", "scripts", "theme", "axes", "text", "legend", "bars", "ranges",
-                 "labels", "layers", "lines", "chart_helpers")) {
+                 "labels", "layers", "lines", "segments", "chart_helpers")) {
     sys.source(file.path(here, paste0("r_", part, ".R")), envir = environment())
   }
   delayedAssign("result", {

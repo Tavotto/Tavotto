@@ -1373,6 +1373,27 @@ def _radial_and_xy_cases(binding):
         model = copy.deepcopy(curve) if "missing_rows" in change else base_model()
         model["series"][0].update({"separate_strokes": True, **change})
         yield case("separate-strokes-" + name, model, verdict, binding)
+    for name, ref, verdict in (
+        ("vertical", {"x": 2}, "ok"),
+        ("horizontal", {"y": 2}, "ok"),
+        ("slope", {"slope": 2, "intercept": -3}, "ok"),
+        ("mixed", {"x": 2, "y": 2}, "chart_model_invalid"),
+        ("incomplete", {"slope": 2}, "chart_model_invalid"),
+        ("boolean", {"y": True}, "chart_model_invalid"),
+        ("unsupported", {"equation": "x"}, "chart_model_invalid"),
+        ("scatter", {"y": 2}, "chart_model_invalid"),
+        ("log-origin", {"x": 0}, "chart_model_invalid"),
+        ("data", {"y": 3}, "chart_data_invalid"),
+    ):
+        model = base_model()
+        model["dataset"]["columns"] = {"x": [2], "y1": [-3]}
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        model["series"][0].update(reference_line=ref, y="y1" if "slope" in ref else "x")
+        if name == "scatter":
+            model["series"][0]["kind"] = "scatter"
+        if name == "log-origin":
+            model["axes"][0].update(xscale="log", xlim=[1, 10])
+        yield case("reference-line-" + name, model, verdict, binding)
     for name, changes, verdict in (
         ("full-circle", {}, "ok"),
         ("zero-step", {"angular_step_deg": 0}, "chart_model_invalid"),
