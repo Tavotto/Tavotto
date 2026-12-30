@@ -21,7 +21,7 @@ import pymupdf
 import pytest
 
 from tavotto import app as m
-from tavotto.engine import execspec, pool as engine_pool, preparation
+from tavotto.engine import execspec, pool as engine_pool, preparation, userenvs
 
 SCRIPT = "import matplotlib.pyplot as plt\nfig, ax = plt.subplots()\nax.plot([1, 2])\nfig.savefig('fig.pdf')\n"
 REGISTRY = '{"version": 1, "scripts": {"fig.py": {"entry": "__main__", "cost": "light", "notes": "", "stems": ["fig"]}}}'
@@ -140,6 +140,9 @@ def fake_pool(monkeypatch):
     monkeypatch.setattr(engine_pool, "peek", lambda script, root: box["peek"])
     monkeypatch.setattr(engine_pool, "force_cancel", force_cancel)
     monkeypatch.setattr(engine_pool, "control_plane_of", lambda w: "python_pool")
+    # 环境检测会顺手问一次登录 shell（上限 8 s）。这里考的是准备接口，不起这台机器上真的 shell：
+    # 它一卡住，`_wait` 的 10 s 就只剩不到 2 s（2026-12-30 合入后检查偶发红）
+    monkeypatch.setattr(userenvs, "_ask_login_shell", lambda shell: [])
     return box
 
 
