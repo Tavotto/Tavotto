@@ -222,3 +222,148 @@ stopifnot(d[[1]]$fill[1]=="#583132",all(d[[2]]$colour=="#149599"))""",
     point = opened["chart"]["model"]["series"][-1]
     assert all(dy == 0 and abs(dx) <= 0.18 for dx, dy in point["point_offsets"])
     _again(tmp_path)
+
+
+@pytest.mark.parametrize("flip", [True, False])
+def test_horizontal_boxes_keep_the_jitter_on_the_correct_axes(tmp_path, flip):
+    mapping = "trial,v" if flip else "v,trial"
+    width, height = (0.15, 0.04) if flip else (0.04, 0.15)
+    source = _plot(
+        tmp_path,
+        "set.seed(351)\n"
+        + _ROWS.replace("trial,v", mapping)
+        + f'geom_boxplot(fill="tan")+geom_jitter(width={width},height={height},colour="blue")'
+        + ("+coord_flip()" if flip else ""),
+    )
+    opened, _ = _round_trip(
+        source,
+        [_brush(0, "facecolor", "#E09865"), _edit(0, "color", "#206775")],
+        """d <- ggplot_build(printed[[1]])$data
+stopifnot(d[[1]]$fill[1]=="#E09865", all(d[[2]]$colour=="#206775"))""",
+    )
+    _again(tmp_path)
+    first, second, scatter = opened["chart"]["model"]["series"]
+    assert (
+        first["quartile_box"]["orientation"]
+        == second["quartile_box"]["orientation"]
+        == "horizontal"
+    )
+    assert all(abs(dx) <= 0.04 and abs(dy) <= 0.15 for dx, dy in scatter["point_offsets"])
+    assert scatter["point_offsets"][-1][0] == 0
+
+
+def test_first_jitter_edit_preserves_a_later_plots_random_stream_and_refuses_new_rows(tmp_path):
+    from tests.test_chartdoc_r import _ok
+
+    source = tmp_path / "trials.R"
+    source.write_text(
+        """library(ggplot2)
+set.seed(838)
+d <- data.frame(x=rep(1:3,2), y=c(1,2,3,1,2,NA))
+if (file.exists("more")) d <- rbind(d, data.frame(x=4,y=4))
+p <- ggplot(d,aes(x,y)) + geom_jitter(width=.23,height=.12,colour="navy",na.rm=TRUE) +
+  geom_point(position=position_jitter(width=.24,height=0,seed=NULL),na.rm=TRUE) +
+  geom_point(position=position_jitter(width=.16,height=.32,seed=835L),na.rm=TRUE)
+print(p)
+second <- data.frame(x=sample(1:20,8), y=rnorm(8))
+print(ggplot(second, aes(x,y))+geom_jitter())
+""",
+        encoding="utf-8",
+    )
+    before = source.read_bytes()
+    first, edited, copy = (tmp_path / k for k in ("first.json", "edited.json", "copy.R"))
+    _ok(chartdoc.open_source(source, first, figure=1))
+    result = _ok(chartdoc.edit(first, [_edit(0, "color", "#901543")], edited))
+    assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "ok"
+    _ok(chartdoc.write_copy(edited, copy))
+    observe = """suppressPackageStartupMessages(library(ggplot2))
+base <- asNamespace("base")
+draw <- utils::getS3method("print", "ggplot2::ggplot", envir=base)
+seen <- list()
+observe <- function(x, ...) {
+  number <<- number+1L
+  if (number == 2L) seen[[phase]] <<- list(data=x$data, before=.Random.seed)
+  draw(x, ...)
+}
+registerS3method("print", "ggplot2::ggplot", observe, envir=base)
+for (phase in 1:2) {
+  number <- 0L
+  pdf(NULL)
+  source(commandArgs(TRUE)[phase],local=new.env(parent=globalenv()),encoding="UTF-8")
+  invisible(dev.off())
+  stopifnot(number==2L)
+  seen[[phase]]$after <- .Random.seed
+}
+stopifnot(identical(seen[[1]],seen[[2]]))
+"""
+    command = [rlocate.find_rscript(), "--vanilla"]
+    subprocess.run(
+        [*command, "-e", observe, str(source), str(copy)],
+        cwd=tmp_path,
+        check=True,
+        capture_output=True,
+        timeout=120,
+    )
+    (tmp_path / "more").touch()
+    error = subprocess.run(
+        [*command, str(copy)],
+        cwd=tmp_path,
+        capture_output=True,
+        timeout=120,
+    )
+    assert error.returncode and "散点数据行数已改变，请重新打开原脚本。".encode() in error.stderr
+    refused = tmp_path / "refused.json"
+    assert chartdoc.open_source(copy, refused, figure=1)["code"] == "r_jitter_rows_changed"
+    assert not refused.exists() and source.read_bytes() == before
+
+
+@pytest.mark.parametrize("codec,bom", [("utf-8", b"\xef\xbb\xbf"), ("gbk", b"")])
+def test_long_jitter_copy_preserves_source_encoding_and_breaks_only_new_vectors(
+    tmp_path, codec, bom
+):
+    from tavotto.rchart import jitter, scripts
+
+    count = 5000
+    original = "library(ggplot2)\r\n# 论文分组\r\nprint(ggplot(data.frame(x=1:5000),aes(x,x))+geom_jitter())"
+    source = tmp_path / "original.R"
+    raw = original.encode(codec)
+    source.write_bytes(bom + raw)
+    numbers = list(range(1, count + 1))
+    model = dict(
+        series=[
+            dict(
+                id="trial",
+                x="a",
+                y="a",
+                point_offsets=[[0.012345678912345, -0.02345678912345]] * count,
+            )
+        ],
+        dataset=dict(columns=dict(a=numbers)),
+    )
+    records = [
+        dict(
+            positions=[
+                dict(
+                    layer=1,
+                    keys=["trial"],
+                    levels=[1] * count,
+                    swapped=False,
+                    kinds=["linear", "linear"],
+                )
+            ]
+        )
+    ]
+    block = jitter.write(chartdoc_r._R, dict(chart=dict(model=model)), records)
+    assert max(len(line) for line in block[-1].splitlines()) < 300
+    assert block[-1].count(",\n") >= 2 * (count // 10 - 1)
+    result = scripts.copy_bytes(
+        chartdoc_r._R,
+        dict(path=str(source)),
+        str(tmp_path),
+        block,
+        filename="copy.R",
+        canvas_pt=(360, 288),
+    )
+    assert result.startswith(bom)
+    assert raw in result and source.read_bytes() == bom + raw
+    assert "\n" not in result.decode(codec).replace("\r\n", "")

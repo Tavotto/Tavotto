@@ -35,7 +35,7 @@ jitter_recorder <- function() {
     freeze = function(plot) {
       for (i in seq_along(recorded)) {
         data <- recorded[[i]]
-        if (!is.null(data)) plot <- tavotto_positions(plot, i, data$x, data$y)
+        if (!is.null(data)) plot <- tavotto_positions(plot, i, data$x, data$y, advance = FALSE)
       }
       plot
     }

@@ -51,6 +51,11 @@ def _at(data, series, dim, i, j, kind):
 def write(folder, document, records):
     if not (positions := records[0].get("positions")):
         return []
+
+    def vector(values):
+        rows = [", ".join(values[start : start + 10]) for start in range(0, len(values), 10)]
+        return "c(\n  " + ",\n  ".join(rows) + "\n)"
+
     lines = [(folder / "r_layer_offsets.R").read_text("utf-8").rstrip()]
     model = document["chart"]["model"]
     series = {s["id"]: s for s in model["series"]}
@@ -65,6 +70,6 @@ def write(folder, document, records):
             count[level] += 1
         if spec["swapped"]:
             xy.reverse()
-        x, y = (", ".join(a) for a in xy)
-        lines.append(f".plot <- tavotto_positions(.plot, {spec['layer']}L, c({x}), c({y}))")
+        x, y = map(vector, xy)
+        lines.append(f".plot <- tavotto_positions(.plot, {spec['layer']}L, {x}, {y})")
     return lines

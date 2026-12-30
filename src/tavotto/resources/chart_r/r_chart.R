@@ -28,6 +28,7 @@ local({
   delayedAssign("result", {
     # 只保留脚本实际抛出的报错。标准输出、警告和进程错误可能包含无关的用户数据。
     selected <- tryCatch(read_script(script, home, size), error = function(e) {
+      if (rlang::cnd_inherits(e, "tavotto_jitter_rows")) refuse("r_jitter_rows_changed")
       finish(list(refuse = list(code = "r_script_failed", params = list()),
                   local_only = list(message = enc2utf8(conditionMessage(e)))))
     })
