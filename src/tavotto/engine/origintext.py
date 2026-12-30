@@ -838,15 +838,30 @@ def unwritable_scripts(text, source=""):
 # 仍读成 mathtext（能接着取消），文件里原有的 ``\+(…)`` 照旧读成上标字符。
 _DOLLAR = re.compile(r"(?<!\\)\$")
 _MATH = re.compile(r"(?<!\\)\$((?:\\.|[^$\\])*)\$")
-_MATH_SCRIPT = re.compile(r"([_^])(?:\{([^{}\\^_$\s]+)\}|([^{}\\^_$\s]))")
+# 编辑框的写法：``\mathrm`` 直立，``\mathit`` / ``\mathbf`` / ``\mathbfit`` 带样式；裸写的字母
+# 只有手打源码才会出现，多套一层身份记号好读回原写法。正文里只认这几种转义。
+_LITERAL = r"(?:[^{}\\^_$\s]|\\[ {}$%_])+"
+_STYLED = re.compile(rf"\\(mathit|mathbfit|mathbf|mathrm)\{{({_LITERAL})\}}")
+_MATH_SCRIPT = re.compile(
+    rf"([_^])(?:\{{((?:\\[a-z]+\{{{_LITERAL}\}})|[^{{}}\\^_$\s]+)\}}|([^{{}}\\^_$\s]))"
+)
+_STYLE_RUNS = {"mathit": r"\i({})", "mathbf": r"\b({})", "mathbfit": r"\b(\i({}))", "mathrm": "{}"}
 _OPERAND = r"((?:[^()\\]|\([^()\\]*\)|\\\(4[01]\))+?)"
-_MARKED = re.compile(rf"\\p100\(\\([+-])\({_OPERAND}\)\)")
+_WRAPPED = (
+    rf"(?:\\b\(\\i\({_OPERAND}\)\)|\\i\({_OPERAND}\)|\\b\({_OPERAND}\)"
+    rf"|\\p100\({_OPERAND}\)|{_OPERAND})"
+)
+_MARKED_SCRIPT = re.compile(rf"\\p100\(\\([+-])\({_WRAPPED}\)\)")
+_MARKED_STYLE = re.compile(
+    rf"\\p100\((?:\\b\(\\i\({_OPERAND}\)\)|\\i\({_OPERAND}\)|\\b\({_OPERAND}\))\)"
+)
 _GREEK_COMMANDS = {
     name if char.islower() else name.capitalize(): char
     for char in _GREEK.values()
     if (name := unicodedata.name(char).split()[-1].lower())
 }
 _MARKED_GREEK = re.compile(r"\\p100\(\\g\(([A-Za-z])\)\)")
+_MARKED_RUNS = (_MARKED_SCRIPT, _MARKED_GREEK, _MARKED_STYLE)
 
 
 def is_math(text):
@@ -868,8 +883,18 @@ def math_runs(text, source=""):
             return match[0]
         body = match[1]
         if script := _MATH_SCRIPT.fullmatch(body):
-            operand = _escaped(script[2] or script[3])
+            content = script[2] or script[3]
+            if styled := _STYLED.fullmatch(content):
+                operand = _STYLE_RUNS[styled[1]].format(_spelled(styled[2]))
+            elif content.startswith("\\"):
+                raise OriginFormatError("Unsupported formula in Origin text")
+            else:
+                operand = _spelled(content)
+                if any(char.isalpha() for char in content):
+                    operand = f"\\p100({operand})"
             return f"\\p100(\\{'+' if script[1] == '^' else '-'}({operand}))"
+        if (styled := _STYLED.fullmatch(body)) and styled[1] != "mathrm":
+            return f"\\p100({_STYLE_RUNS[styled[1]].format(_spelled(styled[2]))})"
         if body.startswith("\\") and (char := _GREEK_COMMANDS.get(body[1:])):
             letter = next(key for key, value in _GREEK.items() if value == char)
             symbol = f"\\g({letter})"
@@ -877,6 +902,11 @@ def math_runs(text, source=""):
         raise OriginFormatError("Unsupported formula in Origin text")
 
     return _MATH.sub(run, text)
+
+
+def _spelled(literal):
+    """A formula's literal body as the text of one run."""
+    return _escaped(re.sub(r"\\([ {}$%_])", r"\1", literal))
 
 
 def writable_formula(text, source=""):
@@ -899,16 +929,36 @@ def unmarked_math(text):
     if "\\p100(" not in text:
         return text
 
+    def body(operand):
+        operand = operand.replace("\\(40)", "(").replace("\\(41)", ")")
+        return re.sub(r"([ {}$%_])", r"\\\1", operand)
+
     def script(match):
-        operand = match[2].replace("\\(40)", "(").replace("\\(41)", ")")
-        return f"${'^' if match[1] == '+' else '_'}{{{operand}}}$"
+        styles = ("mathbfit", "mathit", "mathbf", None, "mathrm")
+        style, operand = next(
+            (style, value) for style, value in zip(styles, match.groups()[1:]) if value is not None
+        )
+        content = body(operand)
+        if style == "mathrm" and not any(char.isalpha() for char in operand):
+            style = None
+        if style:
+            content = f"\\{style}{{{content}}}"
+        return f"${'^' if match[1] == '+' else '_'}{{{content}}}$"
+
+    def styled(match):
+        style, operand = next(
+            (style, value)
+            for style, value in zip(("mathbfit", "mathit", "mathbf"), match.groups())
+            if value is not None
+        )
+        return f"$\\{style}{{{body(operand)}}}$"
 
     def greek(match):
         char = _GREEK[match[1]]
         name = next(key for key, value in _GREEK_COMMANDS.items() if value == char)
         return f"$\\{name}$"
 
-    return _MARKED_GREEK.sub(greek, _MARKED.sub(script, text))
+    return _MARKED_STYLE.sub(styled, _MARKED_GREEK.sub(greek, _MARKED_SCRIPT.sub(script, text)))
 
 
 def native_scripts(text, source=""):
@@ -1034,7 +1084,7 @@ def _parse_line(text):
     left, right = 0, len(text)
     style, percentages = {}, []
     while left < right and text[left] == "\\":
-        if _MARKED.match(text, left) or _MARKED_GREEK.match(text, left):
+        if any(p.match(text, left) for p in _MARKED_RUNS):
             break
         match = _WRAPPER.match(text, left, right)
         if not match or text[right - 1] != ")":
@@ -1051,7 +1101,9 @@ def _parse_line(text):
         else:
             style["color"] = _run_color(int(match[4]))
     # Runs written from formulas stay inside the wording; readers unmark them.
-    plain = _MARKED_GREEK.sub("", _MARKED.sub("", text))
+    plain = text
+    for pattern in _MARKED_RUNS:
+        plain = pattern.sub("", plain)
     if left:
         depth = 0
         for char in plain[left : len(plain) - (len(text) - right)]:

@@ -89,7 +89,7 @@ def test_a_formula_another_dollar_keeps_literal_is_listed(project):
     [
         ("Cost ($)", "", "Cost ($)"),
         ("a $x$ b$^{2}$", "a $x$ b", r"a $x$ b\p100(\+(2))"),
-        ("x$^{2}$$_{i}$", "", r"x\p100(\+(2))\p100(\-(i))"),
+        ("x$^{2}$$_{i}$", "", r"x\p100(\+(2))\p100(\-(\p100(i)))"),
         ("x$^{(2)}$", "", r"x\p100(\+((2)))"),
         ("x$^{)}$", "", r"x\p100(\+(\(41)))"),
     ],
@@ -211,4 +211,34 @@ def test_a_note_keeps_the_dollars_its_file_already_had(project):
 def test_formula_letters_stay_upright_as_the_preview_draws_them():
     """来源工程的图把公式按正体画（``mathtext.default = regular``），写回不加斜体。"""
     written = origintext.math_runs(r"v$_{max}$ $\alpha$ $\Delta$")
-    assert written == r"v\p100(\-(max)) \p100(\g(a)) \p100(\g(D))"
+    assert written == r"v\p100(\-(\p100(max))) \p100(\g(a)) \p100(\g(D))"
+
+
+@pytest.mark.parametrize(
+    "text, expected",
+    [
+        (r"v$_{\mathrm{max}}$", r"v\p100(\-(max))"),
+        (r"x$^{\mathit{a}}$", r"x\p100(\+(\i(a)))"),
+        (r"x$_{\mathbf{2}}$", r"x\p100(\-(\b(2)))"),
+        (r"x$_{\mathbfit{n}}$", r"x\p100(\-(\b(\i(n))))"),
+        (r"$\mathit{T}$ (K)", r"\p100(\i(T)) (K)"),
+        (r"$\mathbf{a}$ $\mathbfit{b}$", r"\p100(\b(a)) \p100(\b(\i(b)))"),
+        (r"$\mathit{a\ b}$", r"\p100(\i(a b))"),
+        (r"x$_{\mathrm{(max)}}$", r"x\p100(\-((max)))"),
+    ],
+)
+def test_the_button_spellings_round_trip(text, expected):
+    written = origintext.math_runs(text)
+    assert written == expected
+    assert origintext.unmarked_math(written) == text
+    assert origintext.scientific_text(written) == text
+
+
+@pytest.mark.parametrize("gid", ["axes_0.xlabel", "axes_0.legend.texts_0"])
+def test_what_the_button_writes_survives_a_save(project, gid):
+    client, _ = project
+    text = r"$\mathit{v}$$_{\mathrm{max}}$ $\mathbf{b}$$^{\mathit{2}}$ H$_{2}$O"
+    source = (FIXTURES / "ColumnLine.opju").read_bytes()
+    copy_, listed = _save(client, source, "a.opju", gid, text)
+    assert not listed and b"mathrm" not in copy_ and b"mathit" not in copy_
+    assert _reread(client, copy_, gid) == text
