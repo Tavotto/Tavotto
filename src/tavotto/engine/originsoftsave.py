@@ -16,8 +16,12 @@ import xml.etree.ElementTree as ET
 from . import chartmodel, origintext
 
 # One probe replays the page, so both bounds keep a bad page from stalling a save.
+# Both grow with the number of changes: naming the unwritable ones among many
+# takes about two probes each.
 PROBE_LIMIT = 40
 TIME_LIMIT_S = 90.0
+PROBES_PER_CHANGE = 2
+SECONDS_PER_CHANGE = 2.0
 
 
 def _same(left, right) -> bool:
@@ -246,8 +250,12 @@ class Isolation:
     def __init__(self, items, attempt, *, limit=None, seconds=None):
         self.items = list(items)
         self.attempt = attempt
-        self.limit = PROBE_LIMIT if limit is None else limit
-        self.deadline = time.monotonic() + (TIME_LIMIT_S if seconds is None else seconds)
+        if limit is None:
+            limit = max(PROBE_LIMIT, PROBES_PER_CHANGE * len(self.items) + 8)
+        if seconds is None:
+            seconds = TIME_LIMIT_S + SECONDS_PER_CHANGE * len(self.items)
+        self.limit = limit
+        self.deadline = time.monotonic() + seconds
         self.probes = 0
         self.exhausted = False
         self.reasons: dict = {}

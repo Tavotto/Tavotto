@@ -260,6 +260,20 @@ def test_isolation_budget_lists_what_it_did_not_try():
     assert result == "base" and dropped == list("abcdefgh")
 
 
+def test_many_changes_get_enough_probes_to_name_every_unwritable_one():
+    items = list(range(64))
+
+    def attempt(dropped):
+        kept = set(items) - set(dropped)
+        return (kept, None) if not any(i % 2 for i in kept) else (None, "unsupported")
+
+    isolation = originsoftsave.Isolation(items, attempt)
+    result, dropped = isolation.run(hinted=items[1:40:2])
+    assert not isolation.exhausted
+    assert dropped == items[1::2]
+    assert result == set(items[::2])
+
+
 def test_isolation_finds_a_change_the_page_cannot_be_written_without():
     # An older panel: nothing is writable until "needed" is included.
     def attempt(dropped):
