@@ -802,7 +802,7 @@ def test_a_failed_or_stopped_script_is_run_once(monkeypatch, tmp_path, mode):
         SIDE_EFFECT.format(ctl=str(ctl), marks=str(marks)), encoding="utf-8"
     )
     subprocess.run([sys.executable, str(root / "one.py")], check=True)
-    ctl.write_text(mode)
+    ctl.write_text(mode, encoding="utf-8")
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
     monkeypatch.setattr(prohost, "call", lambda _c, payload, **_k: _side_by_side(payload))
     m.open_project(str(root))
@@ -830,7 +830,7 @@ def test_a_failed_or_stopped_script_is_run_once(monkeypatch, tmp_path, mode):
             assert engine_pool.force_cancel("one.py", str(root.resolve()))
         request.join(120)
         assert got.get("code") == "render_failed", got
-        assert marks.read_text().split() == [mode]
+        assert marks.read_text(encoding="utf-8").split() == [mode]
     finally:
         engine_pool.shutdown_all(wait=True)
 
