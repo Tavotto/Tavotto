@@ -119,6 +119,10 @@ R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的�
 - `r_copy_not_reopenable`（`why`）建议提示“副本无法重新打开，未保存。”
 - `r_copy_differs`（`fields`）建议提示“副本重开后的样式或画面与预览不同，未保存。”
 
+## 基础 PDF 设备与新增中文
+
+R4 保留了[原脚本、两项编辑和两份实际 PDF](evidence/r4-axes-pdf/README.md)。默认 `pdf()` 无法编码汉字时，原图和副本都会出现点号，`svglite` 与编辑器里仍能显示中文。[后续接入时](https://github.com/Tavotto/Tavotto/pull/3792#issuecomment-8217694787)需提示新增中文的保存风险，沿用原脚本的设备选择。
+
 ## 中文标题的地区字形差异
 
 R3 在 Linux 的 `C.UTF-8` 环境复核四张区间图时，22 pt 的“温室增重”在 R 副本与重开画面中的文字、字号、颜色和基线一致。
