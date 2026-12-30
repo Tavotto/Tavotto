@@ -15,6 +15,7 @@ _GEOMETRIES = {
     "paths": lines,
     "segments": lines,
     "bands": bands,
+    "rectangles": bars,
     "steps": lines,
     "points": lines,
     "ranges": ranges,
@@ -140,7 +141,9 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
     series = [s for _, group, _ in plan for s in group]
     counts = Counter(p.owner for _, _, expected in plan for p in expected)
     ordered = [s.gid for s in series for _ in range(counts[s.gid])]
-    drawn = _primitives(plan, drawing, left, found["panel"], found["panel_fill"], set(ordered))
+    drawn = _primitives(
+        plan, drawing, left, found["panel"], found["panel_fill"], {s.gid for s in series}
+    )
     model_ids = [s["id"] for s in found["series"]]
     if model_ids != [s.id for s in series] or [p.owner for p in drawn] != ordered:
         # Per-geometry comparisons would now report changes against the wrong series.

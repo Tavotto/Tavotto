@@ -4706,11 +4706,17 @@ def _validate_series(
 
 def _validate_missing_rows(sr, axis, columns, projection):
     if "missing_rows" in sr:
+        rings = (
+            sr["kind"] == "region"
+            and isinstance(sr.get("region"), dict)
+            and sr["region"].get("shape") == "polygon"
+            and sr["missing_rows"] == "break"
+        )
         if (
             sr["missing_rows"] not in chartfields.MISSING_ROWS_VALUES
             or sr["missing_rows"] == "close"
             and sr["kind"] != "line"
-            or sr["kind"] not in ("line", "scatter", "band")
+            or (sr["kind"] not in ("line", "scatter", "band") and not rings)
             or axis.get("kind", "numeric") != "numeric"
             or projection
             or "connection" in sr
@@ -4739,7 +4745,7 @@ def _validate_missing_rows(sr, axis, columns, projection):
         or any(isinstance(v, str) and v != "" for col in xy for v in col)
     ):
         raise ChartModelError("chart_data_invalid", "invalid nullable curve columns")
-    if sr.get("missing_rows") == "close":
+    if sr.get("missing_rows") == "close" or sr["kind"] == "region":
         closed_paths(*xy)
 
 
@@ -6666,7 +6672,7 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
     if any(not isinstance(k, str) or k not in columns for k in keys) or (
         len({len(columns[k]) for k in keys}) != 1
         or (polygon and len(columns[sr["x"]]) < 3)
-        or any(isinstance(v, str) for k in keys for v in columns[k])
+        or ("missing_rows" not in sr and any(isinstance(v, str) for k in keys for v in columns[k]))
     ):
         raise ChartModelError("chart_data_invalid", "region requires matched numeric columns")
 

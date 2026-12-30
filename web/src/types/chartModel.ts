@@ -3168,6 +3168,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!errors.length || errors.length !== columns[sr.x as string].length || errors.length !== columns[sr.y as string].length ||
         !errors.every(v => isFiniteNumber(v) && v >= 0)) return reject('chart_data_invalid')
     }
+    const polygonRuns = sr.kind === 'region' && sr.missing_rows === 'break' &&
+      (sr.region as Record<string, unknown> | undefined)?.shape === 'polygon'
+    if (sr.kind === 'region' && 'missing_rows' in sr && !polygonRuns) return invalid()
     if (!radar && (sr.kind === 'region' || 'region' in sr) && !('notched_box' in sr || 'quartile_box' in sr)) {
       const spec = sr.region as Record<string, unknown> | undefined
       const polygon = spec?.shape === 'polygon' || spec?.shape === 'polygon_exterior'
@@ -3194,11 +3197,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const keys = violin || prediction || polygon ? [sr.x, sr.y] : [sr.x, sr.y, spec.radius_x, spec.radius_y]
       if (polygon && (columns[sr.x as string]?.length ?? 0) < 3) return reject('chart_data_invalid')
       if (!keys.every(k => hasColumn(k)
-        && columns[k].length === columns[sr.x as string].length && columns[k].every(isFiniteNumber))) return reject('chart_data_invalid')
+        && columns[k].length === columns[sr.x as string].length && columns[k].every(v => isFiniteNumber(v) || (polygonRuns && v === '')))) return reject('chart_data_invalid')
     }
     const observation = (v: unknown) => isFiniteNumber(v) || ((sr.skip_missing === true || 'missing_rows' in sr) && v === '')
     if ('missing_rows' in sr) {
-      if (!oneOf(contract.MISSING_ROWS_VALUES, sr.missing_rows as string) || (sr.missing_rows === 'close' && sr.kind !== 'line') || !['line', 'scatter', 'band'].includes(sr.kind as string) ||
+      if (!oneOf(contract.MISSING_ROWS_VALUES, sr.missing_rows as string) || (sr.missing_rows === 'close' && sr.kind !== 'line') || (!polygonRuns && !['line', 'scatter', 'band'].includes(sr.kind as string)) ||
         (axis.kind ?? 'numeric') !== 'numeric' || projection ||
         ('connection' in sr && (sr.connection !== 'bspline' || sr.missing_rows === 'close')) ||
         !keysAllowed(sr, contract.MISSING_ROWS_SERIES_KEYS)) return invalid()
@@ -3209,7 +3212,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('skip_missing' in sr || 'missing_rows' in sr) {
       const xs = columns[sr.x as string], ys = columns[sr.y as string]
       if (!xs?.length || xs.length !== ys?.length || !xs.every(observation) || !ys.every(observation)) return reject('chart_data_invalid')
-      if (sr.missing_rows === 'close') {
+      if (sr.missing_rows === 'close' || polygonRuns) {
         let vertices = 0
         for (let row = 0; row < xs.length; row++) {
           if (xs[row] === '' || ys[row] === '') {

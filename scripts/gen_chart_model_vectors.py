@@ -1400,6 +1400,26 @@ def _radial_and_xy_cases(binding):
         if name == "log-origin":
             model["axes"][0].update(xscale="log", xlim=[1, 10])
         yield case("reference-line-" + name, model, verdict, binding)
+    for name, xs, ys, verdict in (
+        ("pieces", [1, 2, 1, "", 4, 3, 4], [1, 1, 2, "", 1, 1, 2], "ok"),
+        ("start", ["", 1, 2, 1], ["", 1, 1, 2], "chart_data_invalid"),
+        ("end", [1, 2, 1, ""], [1, 1, 2, ""], "chart_data_invalid"),
+        ("one-axis", [1, 2, 1, "", 4, 3, 4], [1, 1, 2, 1, 1, 1, 2], "chart_data_invalid"),
+        ("short", [1, 2, 1, "", 4, 3], [1, 1, 2, "", 1, 1], "chart_data_invalid"),
+        ("empty", [1, 2, 1, "", "", 4, 3, 4], [1, 1, 2, "", "", 1, 1, 2], "chart_data_invalid"),
+        ("exterior", [1, 2, 1], [1, 1, 2], "chart_model_invalid"),
+        ("close", [1, 2, 1], [1, 1, 2], "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["dataset"]["columns"] = {"x": xs, "y1": ys}
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        model["series"][0].update(
+            kind="region",
+            region=dict(shape="polygon_exterior" if name == "exterior" else "polygon"),
+            missing_rows="close" if name == "close" else "break",
+            style=dict(facecolor="#336699", alpha=0.5),
+        )
+        yield case("polygon-break-" + name, model, verdict, binding)
     for name, changes, verdict in (
         ("full-circle", {}, "ok"),
         ("zero-step", {"angular_step_deg": 0}, "chart_model_invalid"),

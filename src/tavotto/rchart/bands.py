@@ -62,9 +62,12 @@ def _parts(item):
         runs, pen = row["runs"], row["pen"]
         if brush := row["fill"]:
             if horizontal or outline == "full" or any(r["padding"] for r in runs):
+                rings = []
                 for run in runs:
                     upper, lower = _bounds(run)
-                    yield Part(i, "region", _coordinates([upper + lower], horizontal), brush)
+                    # An isolated sample is a zero-width closed rectangle.
+                    rings.append(upper + lower if len(upper + lower) > 2 else upper * 2 + lower * 2)
+                yield Part(i, "region", _coordinates(rings, horizontal), brush)
             else:
                 yield Part(i, "band", _band(runs), brush)
         if pen and outline != "full":
@@ -128,16 +131,15 @@ def measure(layer, panel):
     expected = []
     for i, row in enumerate(layer.rows):
         parts = [(s, p) for s, p in zip(layer.series, layer.data) if p.group == i]
-        fills = [s.gid for s, p in parts if p.kind != "line" and p.style["visible"]]
+        owner = next((s.gid for s, p in parts if p.kind != "line" and p.style["visible"]), None)
         line = next((s.gid for s, p in parts if p.kind == "line" and p.style["visible"]), None)
         pen = row["pen"]
         edge = pen["colour"] if pen and pen["alpha"] and pen["visible"] else "NONE"
-        for j, run in enumerate(row["runs"]):
+        for run in row["runs"]:
             if fill := row["fill"]:
                 upper, lower = _bounds(run)
                 face = fill["colour"].upper() if fill["visible"] and fill["alpha"] else "NONE"
                 stroke = edge if outline == "full" and edge != "NONE" else None
-                owner = fills[min(j, len(fills) - 1)] if fills else None
                 expected.append(_polygon(project(upper + lower), (face, stroke), owner))
                 for side in _edges(run, outline):
                     points = tuple(v for p in project(side) for v in p)

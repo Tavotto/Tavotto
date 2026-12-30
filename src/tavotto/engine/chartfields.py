@@ -1045,6 +1045,7 @@ MISSING_ROWS_SERIES_KEYS = (
     "line_join",
     "separate_strokes",
     "y2",
+    "region",
 )
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
 # 色。height_colors：沿高度色带（按最高柱缩放，首色换成系列面色）。

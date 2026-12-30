@@ -169,6 +169,11 @@ def paths(series, columns, *, source=None):
     if spec["shape"] == "half_violin":
         yield density_path(columns[series["y"]], spec)
         return
+    if spec["shape"] == "polygon" and series.get("missing_rows") == "break":
+        from .chartmodel import closed_paths
+
+        yield from closed_paths(columns[series["x"]], columns[series["y"]])
+        return
     if spec["shape"] in ("polygon", "polygon_exterior"):
         ring = list(zip(columns[series["x"]], columns[series["y"]], strict=True))
         yield [*ring, ring[0]]
@@ -365,6 +370,15 @@ def add(ax, series, columns, render_scale):
     # The split violin closes with the same pen along its straight centre edge.
     segment = Path.CURVE4 if shape == "ellipse" else Path.LINETO
     codes = [[Path.MOVETO, *([segment] * (len(ring) - 2)), Path.CLOSEPOLY] for ring in shapes]
+    if shape == "polygon" and series.get("missing_rows") == "break":
+        # Use one compound path. Equal winding fills an overlap once even
+        # when one ring was sampled in the opposite direction. Every ring
+        # still starts with MOVETO and has its own closing stroke.
+        for ring in shapes:
+            if sum((x - u) * (v + y) for (x, y), (u, v) in zip(ring, ring[1:])) < 0:
+                ring.reverse()
+        shapes = [[point for ring in shapes for point in ring]]
+        codes = [[code for ring in codes for code in ring]]
     collection.set_verts_and_codes(shapes, codes)
     ax.add_collection(collection, autolim=shape != "polygon_exterior")
     return collection
