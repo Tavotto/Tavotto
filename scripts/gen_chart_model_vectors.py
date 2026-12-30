@@ -4252,6 +4252,23 @@ def _legend_cases(good, binding):
         entry = dict(index=0, series="s1", label="observations") | fields
         entry = {k: v for k, v in entry.items() if v is not None}
         yield legend_case("legend-marker-size-" + name, cluster, [legend_item([entry])], result)
+    whisker = two_series_model()
+    whisker["dataset"]["columns"]["e"] = [0.1] * len(whisker["dataset"]["columns"]["x"])
+    whisker["series"][1].update(kind="errorbar", yerr="e")
+    key = dict(index=0, series="s1", label="observations", overlay=["s2"])
+    for name, fields, result in (
+        ("drawn", {}, "ok"),
+        ("height", {"overlay_height": 0.85}, "ok"),
+        ("too-tall", {"overlay_height": 4}, "binding:chart_model_invalid"),
+        (
+            "height-without-bar",
+            {"overlay_height": 1, "overlay": None},
+            "binding:chart_model_invalid",
+        ),
+        ("cannot-lead", {"series": "s2", "overlay": ["s1"]}, "binding:chart_model_invalid"),
+    ):
+        entry = {k: v for k, v in (key | fields).items() if v is not None}
+        yield legend_case("legend-error-key-" + name, whisker, [legend_item([entry])], result)
     for name, primary, alternate, result in (
         ("legend-follows-hidden-column-symbol", "s1", "connector", "ok"),
         ("legend-fallback-wrong-parent", "err", "connector", "binding:chart_model_invalid"),
