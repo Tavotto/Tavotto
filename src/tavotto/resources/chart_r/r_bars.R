@@ -86,7 +86,7 @@ bar_fields <- function(layer) {
 
 bar_reader <- list(
   name = "bars", geoms = c("GeomCol", "GeomBar"), wrapper = "tavotto_bar",
-  x = c("category", "linear"), y = c("category", "linear"), flip = TRUE,
+  x = c("category", "linear", "date"), y = c("category", "linear", "date"), flip = TRUE,
   scale = function(guide) list(fills = as.list(vapply(guide$fills, hex, "", USE.NAMES = FALSE)),
                                horizontal = guide$horizontal, edge = guide$edge, opacity = guide$opacity),
   check = check_bar, check_data = check_bar_data, read = read_bars,
