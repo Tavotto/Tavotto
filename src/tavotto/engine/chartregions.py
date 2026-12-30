@@ -351,31 +351,31 @@ def add(ax, series, columns, render_scale):
         cls = ExteriorRegion
     elif series.get("quartile_box", {}).get("part") == "summary":
         from matplotlib.lines import Line2D
+        from matplotlib.transforms import Bbox
 
         spec = series["quartile_box"]
         (centre,) = columns[series["x"]]
         low, first, middle, last, high = columns[series["y"]]
 
         class SummaryBox(Regions):
-            """Draw all five supplied values under the same selectable region id."""
+            """Draw and hit-test all the supplied measurements as one selectable box."""
 
-            def draw(self, renderer):
-                if not self.get_visible():
-                    return
+            def _pieces(self):
                 width = self.get_linewidths()[0]
                 colors = self.get_edgecolor()
                 ink = colors[0] if len(colors) else "none"
-                horizontal = spec.get("orientation") == "horizontal"
 
                 def line(x, y, weight=1, color=ink, **options):
-                    if horizontal:
+                    if spec.get("orientation") == "horizontal":
                         x, y = y, x
                     artist = Line2D(
                         x,
                         y,
                         color=color,
                         linewidth=width * weight,
+                        linestyle=options.pop("linestyle", self._us_linestyles[0]),
                         solid_capstyle="butt",
+                        dash_capstyle="butt",
                         **options,
                     )
                     artist.set_figure(self.get_figure())
@@ -383,36 +383,66 @@ def add(ax, series, columns, render_scale):
                     artist.set_clip_on(self.get_clip_on())
                     artist.set_clip_box(self.get_clip_box())
                     artist.set_clip_path(self.get_clip_path())
-                    artist.draw(renderer)
+                    return artist
 
+                if dots := spec.get("outliers"):
+                    values = columns[dots["column"]]
+                    yield line(
+                        [centre] * len(values),
+                        values,
+                        color=dots.get("color", ink),
+                        alpha=dots.get("alpha"),
+                        marker="o",
+                        linestyle="none",
+                        markersize=dots["markersize"] / render_scale,
+                        markeredgewidth=dots["markeredgewidth"] / render_scale,
+                    )
+                if cap := spec.get("cap_width"):
+                    for end in (high, low):
+                        yield line([centre - cap / 2, centre + cap / 2], [end, end])
+                yield line([centre, centre], [last, high])
+                yield line([centre, centre], [first, low])
+                half = spec["width"] / 2
+                yield line(
+                    [centre - half, centre + half],
+                    [middle, middle],
+                    spec.get("median_width_ratio", 2),
+                )
+
+            def get_datalim(self, transData):
+                bounds = super().get_datalim(transData)
+                transform = self.get_transform() - transData
+                for piece in self._pieces():
+                    bounds.update_from_data_xy(
+                        transform.transform(piece.get_xydata()), ignore=False
+                    )
+                return bounds
+
+            def get_window_extent(self, renderer=None):
+                transform = self.get_transform()
+                body = transform.transform_bbox(super().get_datalim(transform))
+                return Bbox.union([body, *(p.get_window_extent(renderer) for p in self._pieces())])
+
+            def contains(self, mouseevent):
+                hit, detail = super().contains(mouseevent)
+                if hit or not self.get_visible():
+                    return hit, detail
+                if any(p.contains(mouseevent)[0] for p in self._pieces()):
+                    return True, {"ind": [0]}
+                return False, detail
+
+            def draw(self, renderer):
+                if not self.get_visible():
+                    return
+                *under, median = self._pieces()
                 gid = self.get_gid()
                 renderer.open_group("box", gid=gid)
                 try:
-                    if dots := spec.get("outliers"):
-                        values = columns[dots["column"]]
-                        line(
-                            [centre] * len(values),
-                            values,
-                            color=dots.get("color", ink),
-                            alpha=dots.get("alpha"),
-                            marker="o",
-                            linestyle="none",
-                            markersize=dots["markersize"] / render_scale,
-                            markeredgewidth=dots["markeredgewidth"] / render_scale,
-                        )
-                    if cap := spec.get("cap_width"):
-                        for end in (high, low):
-                            line([centre - cap / 2, centre + cap / 2], [end, end])
-                    line([centre, centre], [last, high])
-                    line([centre, centre], [first, low])
+                    for piece in under:
+                        piece.draw(renderer)
                     self.set_gid(None)
                     super().draw(renderer)
-                    half = spec["width"] / 2
-                    line(
-                        [centre - half, centre + half],
-                        [middle, middle],
-                        spec.get("median_width_ratio", 2),
-                    )
+                    median.draw(renderer)
                 finally:
                     self.set_gid(gid)
                     renderer.close_group("box")
