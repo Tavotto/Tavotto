@@ -113,7 +113,7 @@ R 生成的 SVG 指定 `Noto Sans`，本机 fontconfig 为汉字选用 `Noto San
 
 ## 遗留
 
-- R6 的 `annotate("rect", …)` 先支持所有边界有限的矩形。按 [#3788 的约定](https://github.com/Tavotto/Tavotto/pull/3788#issuecomment-8211663476)，第三批在小提琴分位线之后补随坐标范围伸缩的矩形。拟合线端点在纸外时，可能因 SVG 提前裁剪而报 `r_picture_mismatch`，后续与 R1 的普通路径一并解决。
+- R6 的 `annotate("rect", …)` 先支持所有边界有限的矩形。含一条或多条无穷边界仍报 `r_unbounded_rect`。按 [#3788 的约定](https://github.com/Tavotto/Tavotto/pull/3788#issuecomment-8211663476)，第三个 PR 在小提琴分位线之后补随坐标范围伸缩的矩形。拟合线端点在纸外时，可能因 SVG 提前裁剪而报 `r_picture_mismatch`，后续与 R1 的普通路径一并解决。
 - R6 先拒绝带箭头的线段（`r_line_style`）、未放在最后的图内文字（`r_layer_count`）和斜参考线配合对数轴、横向翻转或关闭裁切（`r_coordinates`）。坐标范围改动后可预览参考线，保存范围仍由原有规则拦截，按 [#3788 的约定](https://github.com/Tavotto/Tavotto/pull/3788#issuecomment-8210816347) 留到 R8 单独处理。
 - R6 先拒绝组内渐变填色（`r_gradient_fill`）及同一条轮廓上变化的笔画（`r_line_style`）。带图例的组合还需要 R4 的图例键。
 - R3 仅在首层为柱时登记文字和区间读取器。单层文字或区间沿用 `r_geometry_unrecognised`。柱上的文字层必须位于各几何层之后，否则返回 `r_layer_count`。每层误差棒的同一部位需要统一样式。区间边界倒置、端帽或外框宽度非正、同层的框线或点样式随行变化时先拒绝。随机抖动的区间层和散点层留到 R6。
