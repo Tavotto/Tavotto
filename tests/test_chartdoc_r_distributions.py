@@ -224,6 +224,35 @@ stopifnot(d[[1]]$fill[1]=="#583132",all(d[[2]]$colour=="#149599"))""",
     _again(tmp_path)
 
 
+@pytest.mark.parametrize("filled", [False, True])
+def test_jittered_circles_keep_their_own_fill_and_box(tmp_path, filled):
+    extra = ',fill="#D4C767",stroke=.9,alpha=.57,width=.1' if filled else ""
+    source = _plot(
+        tmp_path,
+        "set.seed(344)\n" + _ROWS + f"geom_boxplot()+geom_jitter(shape=21{extra})",
+    )
+    changes = [_brush(1, "facecolor", "#1E3862"), _edit(0, "color", "#A04823")]
+    opened, _ = _round_trip(
+        source,
+        changes,
+        """
+d <- ggplot_build(printed[[1]])$data
+stopifnot(d[[1]]$fill[2]=="#1E3862",all(d[[2]]$shape==21),all(d[[2]]$colour=="#A04823"))
+"""
+        + (
+            "stopifnot(all(d[[2]]$fill=='#D4C767'))"
+            if filled
+            else "stopifnot(all(is.na(d[[2]]$fill)))"
+        ),
+    )
+    *boxes, points = opened["chart"]["model"]["series"]
+    assert len(boxes) == 2
+    assert points["style"]["markerfacecolor"] == ("#D4C767" if filled else "none")
+    assert points["style"]["markeredgewidth"] > 0
+    assert len(points["point_offsets"]) == 15
+    _again(tmp_path)
+
+
 @pytest.mark.parametrize("flip", [True, False])
 def test_horizontal_boxes_keep_the_jitter_on_the_correct_axes(tmp_path, flip):
     mapping = "trial,v" if flip else "v,trial"
@@ -250,6 +279,58 @@ stopifnot(d[[1]]$fill[1]=="#E09865", all(d[[2]]$colour=="#206775"))""",
     )
     assert all(abs(dx) <= 0.04 and abs(dy) <= 0.15 for dx, dy in scatter["point_offsets"])
     assert scatter["point_offsets"][-1][0] == 0
+
+
+@pytest.mark.parametrize(
+    "formula,extra,seed",
+    [("k,v", "", "seed=NULL,"), ("v,k", "", "seed=99L,"), ("k,v", " + coord_flip()", "")],
+)
+def test_dodged_jitter_preserves_positions_slots_and_rng(tmp_path, formula, extra, seed):
+    source = tmp_path / "figure.R"
+    source.write_text(
+        f"""library(ggplot2)
+set.seed(438L)
+d <- data.frame(k=rep(c("East","West","South"),c(9,8,4)),
+  a=c(rep(c("A","B"),8),"A",rep("B",4)),
+  v=c(-3,-3,1,2,NA,1,2,2,8,-3,-3,-2,3,0,0,4,8,2,2,3,6))
+p <- ggplot(d,aes({formula})) +
+  geom_boxplot(aes(group=interaction(k,a)),position=position_dodge(width=.7),
+               fill="#AACFC0",outlier.shape=NA,na.rm=TRUE) +
+  geom_point(aes(colour=a,group=a),size=2.5,na.rm=TRUE,
+    position=position_jitterdodge({seed}jitter.width=.32,jitter.height=.09,dodge.width=.7,reverse=TRUE)) +
+  scale_colour_discrete(guide="none"){extra}
+print(p)
+proof <- list(sample(30,5),rnorm(4))
+""",
+        encoding="utf-8",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_brush(1, "facecolor", "#283950"), _edit(0, "color", "#DC5A2C")],
+        """
+after <- function(file) {
+  env <- new.env(parent=globalenv())
+  pdf(NULL)
+  source(file,local=env,encoding="UTF-8")
+  invisible(dev.off())
+  list(env$proof, .Random.seed)
+}
+stopifnot(identical(after("figure.R"),after(a[1])))
+""",
+    )
+    model = opened["chart"]["model"]
+    points = [s for s in model["series"] if s["kind"] == "scatter"]
+    assert len(points) == 2
+    assert [p["row_order"]["rows"] for p in points] == [
+        list(range(0, 17, 2)),
+        [*range(1, 17, 2), 17, 18, 19, 20],
+    ]
+    first = points[0]
+    value_dim = int(formula == "k,v" and not extra)
+    values = model["dataset"]["columns"][first["xy"[value_dim]]]
+    assert values == [-3, 1, "", 2, 8, -3, 3, 0, 8]
+    assert first["point_offsets"][2][value_dim] == 0
+    _again(tmp_path)
 
 
 def test_first_jitter_edit_preserves_a_later_plots_random_stream_and_refuses_new_rows(tmp_path):

@@ -21,7 +21,8 @@ jitter_recorder <- function() {
       pending <<- FALSE
       for (i in seq_along(x$layers)) {
         layer <- x$layers[[i]]
-        if (inherits(layer$geom, "GeomPoint") && inherits(layer$position, "PositionJitter"))
+        if (inherits(layer$geom, "GeomPoint") &&
+            inherits(layer$position, c("PositionJitter", "PositionJitterdodge")))
           x$layers[[i]] <- wrap(layer, i)
       }
     }
