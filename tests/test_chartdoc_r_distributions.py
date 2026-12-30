@@ -7,7 +7,7 @@ import pytest
 
 from tavotto import chartdoc, chartdoc_r
 from tavotto.engine import rlocate
-from tests.test_chartdoc_r import _renderer as _renderer, pytestmark as pytestmark
+from tests.test_chartdoc_r import _ok, _renderer as _renderer, pytestmark as pytestmark
 from tests.test_chartdoc_r_lines import _edit, _plot
 from tests.test_chartdoc_r_multilayer import _round_trip, _run_copy
 
@@ -19,6 +19,24 @@ p <- ggplot(d,aes(trial,v)) +
 
 def _brush(i, prop, value):
     return dict(object=f"axes_0.fill_{i}", prop=prop, value=value)
+
+
+def _continue(source, stem, changes):
+    """Edit the standalone copy once again and compare with a fresh R process."""
+    folder = source.parent
+    original = source.read_bytes()
+    edited, script, reopened = [folder / (stem + ext) for ext in (".json", ".R", "-open.json")]
+    result = _ok(chartdoc.edit(source, changes, edited))
+    assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "ok"
+    _ok(chartdoc.write_copy(edited, script))
+    independent = _run_copy(folder, script)
+    _ok(chartdoc.open_source(script, reopened))
+    for name in edited, reopened:
+        path = name.with_suffix(".svg")
+        _ok(chartdoc.render(name, path))
+        assert not chartdoc_r.picture_differs(independent, path.read_bytes())
+    assert source.read_bytes() == original
+    return edited, reopened
 
 
 def test_boxes_are_whole_objects_with_the_original_five_numbers_and_outliers(tmp_path):
@@ -84,6 +102,25 @@ stopifnot(abs(d$linewidth[1]*ggplot2::.pt*.75-1.7)<1e-8)
             assert dots["color"] == "#FF6347" and dots["markersize"] > 8
         else:
             assert "color" not in dots and dots["markersize"] < 5
+
+
+def test_box_and_outliers_reappear_with_the_saved_outline(tmp_path):
+    source = _plot(tmp_path, _ROWS + "geom_boxplot(outlier.shape=17,staplewidth=.6)")
+    _round_trip(
+        source,
+        [_brush(0, "visible", False), _brush(0, "edgecolor", "#237869")],
+        """
+d <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(identical(d$.tavotto_visible,c(FALSE,TRUE)), identical(d$outliers[[1]],22),
+          d$colour[[1]]=="#237869")
+""",
+    )
+    hidden = tmp_path / "c.json"
+    fields = chartdoc.values(json.loads(hidden.read_bytes()))
+    assert not fields["axes_0.fill_0"]["visible"] and fields["axes_0.fill_1"]["visible"]
+    _, restored = _continue(hidden, "restored", [_brush(0, "visible", True)])
+    entry = chartdoc.values(json.loads(restored.read_bytes()))["axes_0.fill_0"]
+    assert entry["visible"] and entry["edgecolor"].upper() == "#237869"
 
 
 @pytest.mark.parametrize("outlier", ['outlier.colour="purple"', "outlier.shape=NA"])

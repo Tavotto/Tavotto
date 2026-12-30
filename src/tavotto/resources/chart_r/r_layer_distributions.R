@@ -14,6 +14,7 @@ tavotto_distribution <- function(plot, layer, groups, key, property, value) {
     brush
   }
   prepare <- function(item) {
+    if (property == "visible") item <- tavotto_visibility(item)
     if (is.null(key)) return(item)
     previous <- item$geom$draw_key
     ggplot2::ggproto(NULL, item, geom = ggplot2::ggproto(NULL, item$geom,
@@ -25,7 +26,10 @@ tavotto_distribution <- function(plot, layer, groups, key, property, value) {
   tavotto_layer(plot, layer, function(data, original, built) {
     hit <- original$group %in% groups
     stopifnot(any(hit))
-    data[[property]][hit] <- repaint(data[[property]][hit])
+    if (property == "visible") {
+      if (is.null(data$.tavotto_visible)) data$.tavotto_visible <- TRUE
+      data$.tavotto_visible[hit] <- value
+    } else data[[property]][hit] <- repaint(data[[property]][hit])
     data
   }, prepare)
 }

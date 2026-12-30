@@ -47,6 +47,8 @@ def measure(layer, panel):
 
     expected = []
     for series, row in zip(layer.series, layer.rows):
+        if row.get("visible") is False:
+            continue
         owner = series.gid
         ink = row["colour"]
         face = row["fill"].upper() if row["opacity"] else "NONE"
@@ -91,6 +93,8 @@ def data_records(layer):
 def build(layer, sections, marks, names, put):
     for series, row in zip(layer.series, layer.rows):
         key = series.id
+        if row.get("visible") is False:
+            put(series.gid, visible=False)
         label = names.get(key, "")
         item = dict(
             id=key,
@@ -142,13 +146,21 @@ def build(layer, sections, marks, names, put):
 
 def plan(layer, level, record, at, given):
     prop, value = record["prop"], record["after"]
+    group = layer.scale["groups"][level - 1]
+    if (
+        prop == "visible"
+        and isinstance(value, bool)
+        and group["key"] is None
+        and "width" in layer.rows[level - 1]
+    ):
+        record.update(writable=True, locators=[dict(**group, property=prop, value=value)])
+        return
     key = {"facecolor": "fill", "edgecolor": "colour", "linewidth": "linewidth"}.get(prop)
     if key is None:
         record["reason"] = "r_trace_style_unsupported"
     elif reason := bars.invalid_pen(prop, value):
         record["reason"] = reason
     else:
-        group = layer.scale["groups"][level - 1]
         record.update(writable=True, locators=[dict(**group, property=key, value=value)])
 
 
@@ -158,8 +170,11 @@ def helper():
 
 def calls(name, record, at):
     t = record["locators"][0]
+    value = _literal(t["value"])
+    if t["property"] == "visible":
+        value = "TRUE" if t["value"] else "FALSE"
     groups = ", ".join(str(int(g)) for g in t["groups"])
     return [
         f"{name} <- tavotto_distribution({name}, {record['layer']}L, c({groups}), "
-        f"{_literal(t['key'])}, {_literal(t['property'])}, {_literal(t['value'])})"
+        f"{_literal(t['key'])}, {_literal(t['property'])}, {value})"
     ]

@@ -23,6 +23,7 @@ distribution_fields <- function(layer) {
     need(edge$alpha == 1, "r_line_style")
     style <- list(colour = edge$rgb, fill = if (empty) "none" else fill$rgb,
                   opacity = fill$alpha, linewidth = stroke(d$linewidth[1L]))
+    if (isFALSE(d$.tavotto_visible[1L])) style$visible <- FALSE
     if (!layer$boxes) {
       left <- d$x - d$violinwidth * (d$x - d$xmin)
       right <- d$x + d$violinwidth * (d$xmax - d$x)
