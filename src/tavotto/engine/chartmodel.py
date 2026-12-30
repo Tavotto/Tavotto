@@ -7088,6 +7088,25 @@ _OBJECT_RE = re.compile(r"^(axes|series|text|table):([a-z][a-z0-9_]{0,63})$")
 _HEX_COLOR = re.compile(r"#[0-9A-Fa-f]{6}")
 
 
+def _error_overlays(entry: dict, item: dict, axes, series_by_id: dict) -> list:
+    """图例条目叠加项里的误差棒系列：示意画成居中竖棒加帽。其余叠加项由调用处照线、点核。"""
+    others = entry.get("overlay")
+    bars = [
+        name
+        for name in (others if isinstance(others, list) else ())
+        if isinstance(name, str) and series_by_id.get(name, {}).get("kind") == "errorbar"
+    ]
+    if "overlay_height" in entry:
+        low, high = chartfields.OVERLAY_HEIGHT_RANGE
+        if not bars or not low <= _finite(entry["overlay_height"], "legend bar height") <= high:
+            raise ChartModelError("chart_model_invalid", "invalid legend bar height")
+    for name in bars:
+        member = series_by_id[name]
+        if member["axes"] != axes or "yerr" not in member or "key_background" in item:
+            raise ChartModelError("chart_model_invalid", "invalid legend overlay source")
+    return bars
+
+
 def validate_legend_spec(legend: Any, model: dict) -> list:
     """校验绑定里的可选 ``legend`` 合同（就地返回它）；判据唯一出处。
 
@@ -7287,7 +7306,8 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                     or sum(isinstance(e, dict) and e.get("series") == sid for e in entries) != 1
                 ):
                     raise ChartModelError("chart_model_invalid", "invalid overlaid legend key")
-                for name in [sid, *others]:
+                bars = _error_overlays(entry, item, source["axes"], series_by_id)
+                for name in [sid, *(n for n in others if n not in bars)]:
                     member = series_by_id.get(name)
                     if (
                         not member
@@ -7298,6 +7318,8 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                         raise ChartModelError(
                             "chart_model_invalid", "invalid legend overlay source"
                         )
+            elif "overlay_height" in entry:
+                raise ChartModelError("chart_model_invalid", "invalid legend bar height")
             if grouped or "member" in entry or "group_label" in entry:
                 if (
                     (not grouped and (source is None or source["kind"] != "pie"))

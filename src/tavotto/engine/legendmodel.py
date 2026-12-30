@@ -2211,10 +2211,12 @@ def build_row_layout(leg: Legend) -> None:
 
 def source_visible(source) -> bool:
     """Read the series display state before masking any zero cells or whole layers."""
-    from matplotlib.container import BarContainer
+    from matplotlib.container import BarContainer, ErrorbarContainer
 
     if isinstance(source, BarContainer):
         return any(rect.get_visible() for rect in source.patches)
+    if isinstance(source, ErrorbarContainer):
+        return any(part.get_visible() for part in source.get_children())
     if isinstance(source, list):
         return any(source_visible(item) for item in source)
     return not hasattr(source, "get_visible") or source.get_visible()

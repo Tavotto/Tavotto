@@ -4116,6 +4116,57 @@ def _line_key(backing, overlay):
     return LineKey()
 
 
+def _error_key(x, low, high, cap, pen) -> list:
+    """图例格里的一根竖直误差示意：上下端与两个帽。``pen`` / ``cap`` 是竖棒与帽的笔，``cap`` 可无。"""
+    from matplotlib.lines import Line2D
+
+    parts = [Line2D([x, x], [low, high], solid_capstyle="butt", **pen)]
+    if cap:
+        parts += [Line2D([x], [end], linestyle="none", marker="_", **cap) for end in (low, high)]
+    return parts
+
+
+def _error_pens(container) -> tuple:
+    """误差棒容器此刻画在图上的笔：``(帽, 竖棒)``，整根看不见时竖棒为 ``None``。"""
+    _, caps, bars = container.lines
+    pen = cap = None
+    if bars and bars[0].get_visible():
+        ink = bars[0]
+        pen = dict(color=ink.get_color()[0], linewidth=ink.get_linewidth()[0])
+    if caps and caps[0].get_visible():
+        mark = caps[0]
+        cap = dict(
+            markersize=mark.get_markersize(),
+            markeredgewidth=mark.get_markeredgewidth(),
+            markeredgecolor=mark.get_markeredgecolor(),
+        )
+    return cap, pen
+
+
+def _with_error_bars(handler, containers, height):
+    """``handler`` 的示意之下再垫误差竖棒，高 ``height`` 倍图例字号；每次重画都取系列此刻的样子。"""
+    if not containers:
+        return handler
+
+    draw = handler.legend_artist
+
+    def legend_artist(legend, orig_handle, fontsize, handlebox):
+        sample = draw(legend, orig_handle, fontsize, handlebox)
+        x = -handlebox.xdescent + handlebox.width / 2
+        y = sample.get_ydata()[0]  # 竖棒以样本线的高度为中心
+        half = height * fontsize / 2
+        for container in containers:
+            cap, pen = _error_pens(container)
+            if pen:
+                for part in _error_key(x, y - half, y + half, cap, pen):
+                    part.set_transform(handlebox.get_transform())
+                    handlebox.add_artist(part)
+        return sample
+
+    handler.legend_artist = legend_artist
+    return handler
+
+
 def _scaffold_legends(
     fig,
     main_ax,
@@ -4156,6 +4207,7 @@ def _scaffold_legends(
     """
     from matplotlib import font_manager
     from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.container import ErrorbarContainer
     from matplotlib.lines import Line2D
 
     from .chartmanifest import line_metrics, typographic_extents
@@ -4328,8 +4380,15 @@ def _scaffold_legends(
         for entry, handle in zip(entries, handles):
             if isinstance(handle, Line2D) and ("key_background" in item or "overlay" in entry):
                 backing = item.get("key_background", {"color": "none", "inset": 0})
-                overlay = [ownership[f"series:{sid}"][0] for sid in entry.get("overlay", ())]
-                kwargs.setdefault("handler_map", {})[handle] = _line_key(backing, overlay)
+                members = [ownership[f"series:{sid}"] for sid in entry.get("overlay", ())]
+                bars = [m for m in members if isinstance(m, ErrorbarContainer)]
+                overlay = [m[0] for m in members if not isinstance(m, ErrorbarContainer)]
+                handlers = kwargs.setdefault("handler_map", {})
+                # 只叠误差棒时，记号限大之类已经配好的处理器接着用
+                base = None if overlay or "key_background" in item else handlers.get(handle)
+                handlers[handle] = _with_error_bars(
+                    base or _line_key(backing, overlay), bars, entry.get("overlay_height", 0.8)
+                )
         if "title_align" in item:
             kwargs["alignment"] = item["title_align"]
         for entry in entries:

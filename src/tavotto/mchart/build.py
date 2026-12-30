@@ -185,14 +185,14 @@ def build(facts: dict, ref: dict) -> dict:
         axis = _axis(panel, [x0, top, w, h], draft, marks)
         if index:
             axis["id"] = f"panel{index + 1}"
-        more, mine, labels = _series(marks, panel, axis, len(series))
+        more, mine, labels, bars = _series(marks, panel, axis, len(series))
         if panel["frame_below"]:  # 数据画在框线与刻度线之上（纯线、点的图）
             axis["data_on_top"] = True
         need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
         guides = [g for g in facts["guides"] if not several or g.get("panel") == own]
         axes.append(axis)
         series += mine
-        legends += _legends(guides, labels, len(series), axis["id"], height, ref, draft)
+        legends += _legends(guides, labels, bars, len(series), axis["id"], height, ref, draft)
         columns.update(more)
         boxes.append(dict(x0=x0, y0=top, x1=x0 + w, y1=top + h))
     texts, headings = _titles(facts, height, ref, draft, axes, boxes)
@@ -411,8 +411,12 @@ def _grid(panel, axis, draft) -> None:
 
 
 def _series(marks, panel, axis, before):
-    """一个子图的系列；``before`` = 前面子图已有几条。"""
+    """一个子图的系列；``before`` = 前面子图已有几条。
+
+    末项是 ``{连线或记号系列: 同一对象的误差棒系列}``，图例要把两者叠成一个示意。
+    """
     columns, series, labels = {}, [], []
+    whiskers, bars = {}, {}
 
     def add(kind, x, y, style, label="", **more):
         sid = f"s{before + len(series) + 1}"
@@ -430,6 +434,7 @@ def _series(marks, panel, axis, before):
             )
         )
         labels.append(label)
+        return series[-1]
 
     spine = {
         "x": bool(panel.get("border") or panel["x"]["line"]),
@@ -481,6 +486,8 @@ def _series(marks, panel, axis, before):
                 extra["missing_rows"] = "break"
                 x, y = (["" if v is None else v for v in column] for column in (x, y))
             add("line", x, y, style, mark["label"], **extra)
+            if bar := whiskers.get(_object(mark["id"])):
+                bars[series[-1]["id"]] = bar
         elif kind == "points":
             need(
                 isinstance(mark["marker"], str) and not isinstance(mark["size"], list),
@@ -496,8 +503,11 @@ def _series(marks, panel, axis, before):
                 mark["label"],
                 **_shape(mark),
             )
+            if bar := whiskers.get(_object(mark["id"])):
+                bars[series[-1]["id"]] = bar
         elif kind == "errorbars":
             _errorbar(mark, axis, columns, add)
+            whiskers[_object(mark["id"])] = series[-1]["id"]
         elif kind == "rules":
             _baseline(mark, axis, spine, add)
         else:
@@ -515,7 +525,13 @@ def _series(marks, panel, axis, before):
         for value in mark["at"]:
             _reference(value, across, mark["line"], axis, add)
     need(series, "matlab_not_supported", what="no_data")
-    return columns, series, labels
+    return columns, series, labels, bars
+
+
+def _object(mark_id) -> str:
+    """同一绘图对象的几条标记共用的部分：id 末段是种类（误差棒、连线、记号），多子图时再带 ``@面板``。"""
+    name, _, panel = str(mark_id).partition("@")
+    return name.rsplit("-", 1)[0] + "@" + panel
 
 
 def _marker(spot) -> dict:
@@ -567,9 +583,9 @@ def _errorbar(mark, axis, columns, add) -> None:
         capsize=mark["cap"],
         cap_thickness="linewidth",
     )
-    column = f"e{len(columns)}"
-    columns[column] = half
-    add("errorbar", x, y, style, yerr=column)
+    series = add("errorbar", x, y, style)
+    series["yerr"] = f"e_{series['id']}"  # 按系列起名：多个子图的数据列合在一张表里
+    columns[series["yerr"]] = half
 
 
 def _shape(spot) -> dict:
@@ -620,7 +636,7 @@ def _baseline(mark, axis, spine, add) -> None:
     add("line", x, y, dict(color=_color(pen["color"]), linewidth=pen["width"], linestyle="-"))
 
 
-def _legends(guides, labels, total, axes, height, ref, draft) -> list:
+def _legends(guides, labels, bars, total, axes, height, ref, draft) -> list:
     """一个子图的图例；``labels`` 是它自己的系列名，``total`` = 连它在内已有几条系列。"""
     need(len(guides) <= 1, "matlab_not_supported", what="guides")
     if not guides:
@@ -635,20 +651,23 @@ def _legends(guides, labels, total, axes, height, ref, draft) -> list:
         used.add(at)
         series = f"s{total - len(labels) + at + 1}"
         entries.append(dict(index=index, series=series, label=entry["label"]))
+        # 误差棒的图例键是横线叠竖须与两个帽
+        if more := entry["swatch"].get("more"):
+            need(len(more) == 1 and series in bars, "matlab_not_supported", what="errorbar_legend")
+            _, low, _, high = more[0]["strokes"][0]
+            rise = abs(high - low) * guide["key_size"][1]  # pt
+            entries[-1].update(overlay=[bars[series]], overlay_height=rise)
         if spot := entry["swatch"].get("marker") or None:
             if spot.get("fixed"):
                 entries[-1]["marker_size"] = _marker(spot)["markersize"]
             elif "max" in spot:
                 entries[-1]["marker_size_max"] = _marker(dict(spot, size=spot["max"]))["markersize"]
-    # 误差棒的图例键是横线叠竖须与两个帽，共用图例画不出
-    need(
-        not any(entry["swatch"].get("more") for entry in guide["entries"]),
-        "matlab_not_supported",
-        what="errorbar_legend",
-    )
     first = guide["entries"][0]
     text = guide["entry_text"]
     size = draft.size("axes_0.legend", first["label"], text["size"])
+    for item in entries:
+        if "overlay_height" in item:  # 合同里是图例字号的倍数
+            item["overlay_height"] = round(item["overlay_height"] / size, 4)
     key_w, key_h = guide["key_size"]
     patch = first["swatch"].get("patch") or None
     cell = key_h * patch["box"][3] if patch else size

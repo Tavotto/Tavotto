@@ -335,7 +335,7 @@ LEGEND_ITEM_KEYS = (
     "index",
     "sample",
     "series",
-    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。
+    "overlay",  # 按绘制顺序叠加的同轴折线、散点或竖直误差棒系列 id。
     "label",
     "member",
     "group_label",
@@ -345,7 +345,10 @@ LEGEND_ITEM_KEYS = (
     # marker_size 是固定值（不随系列大小变）。两者不同时给。
     "marker_size_max",
     "marker_size",
+    # 误差示意的竖棒高度（图例字号的倍数，缺省 0.8，0.2–3）；只用于叠有误差棒系列的条目。
+    "overlay_height",
 )
+OVERLAY_HEIGHT_RANGE = (0.2, 3.0)
 # levels：分箱边界（严格递增，比 colors 多一个，末界归末箱）。under/over：越界色或 none，缺省不画。
 # palette：色图名，仅当它能原样复现 colors/under/over 时使用。
 PALETTE_KEYS = ("levels", "colors", "under", "over", "palette")

@@ -13,7 +13,7 @@ import numpy as np
 import pytest
 
 from tavotto import chartbundle, chartdoc_matlab as cm, chartjob, chartrender
-from tavotto.engine import chartprofile
+from tavotto.engine import chartmodel, chartprofile
 from tavotto.mchart import Refusal, build, fit, key, layers, paint
 from test_chart_fallback_fonts import fonts_in
 
@@ -875,3 +875,78 @@ def test_a_plain_figure_keeps_its_own_face_for_the_proportional_sign():
     finally:
         mixedtext.disarm()
     assert set(_faces(buffer.getvalue().decode("utf-8"), "∝")) == {"DejaVu Sans"}
+
+
+def _key_strokes(document, size, tmp_path):
+    """图例框里的两点线段：``(颜色, 宽, 高)``，即误差示意的竖棒与帽。"""
+    _, drawn = _drawn(document, size, tmp_path)
+    x, y, w, h = document["chart"]["binding"]["legend"][0]["rect"]
+    found = []
+    for stroke in drawn["strokes"]:
+        xs, ys = [p[0] for p in stroke["points"]], [p[1] for p in stroke["points"]]
+        inside = min(xs) >= x - 1 and max(xs) <= x + w + 1 and min(ys) >= y - 1
+        if inside and max(ys) <= y + h + 1 and len(xs) == 2:
+            wide, tall = round(max(xs) - min(xs), 1), round(max(ys) - min(ys), 1)
+            found.append((tuple(stroke["color"][:3]), wide, tall))
+    return sorted(found)
+
+
+BLUE, ORANGE, GREEN = (17, 113, 190), (221, 84, 0), (0, 255, 0)
+
+
+def _whisker(color, cap=6.0):
+    return [(color, 0.0, 7.6), (color, cap, 0.0), (color, cap, 0.0)]
+
+
+@pytest.mark.parametrize(
+    ("edit", "first"),
+    [
+        (None, _whisker(BLUE)),
+        (dict(prop="color", value="#00FF00"), _whisker(GREEN)),
+        (dict(prop="capsize", value=12), _whisker(BLUE, 12.0)),  # 记号大小，即帽全长
+        (dict(prop="visible", value=False), []),
+    ],
+)
+def test_the_error_key_follows_its_series(edit, first, engine, tmp_path):
+    facts, page = _load("errorbar_legend")  # 同一坐标区两条各带误差棒
+    opened = cm.from_page(facts, page, engine)
+    if edit:
+        opened["overrides"] = opened["overrides"] + [dict(gid="axes_0.errorbar_0", **edit)]
+    assert _key_strokes(opened, facts["size"], tmp_path) == sorted(first + _whisker(ORANGE))
+
+
+def test_the_error_key_lies_over_its_own_line_series(engine):
+    for name in ("errorbar_legend", "errorbar_points_legend"):
+        facts, page = _load(name)
+        cm.from_page(facts, page, engine)
+        found = build.build(facts, page)
+        kinds = {s["id"]: s["kind"] for s in found["series"]}
+        for entry in found["legends"][0]["entries"]:
+            assert kinds[entry["series"]] == "line"
+            assert [kinds[s] for s in entry["overlay"]] == ["errorbar"]
+            assert entry["overlay_height"] == pytest.approx(0.848, abs=0.002)
+
+
+def test_each_panel_keeps_its_own_error_column(engine):
+    facts, page = _load("errorbar_panels")
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    bars = [s for s in model["series"] if s["kind"] == "errorbar"]
+    assert [model["dataset"]["columns"][s["yerr"]][0] for s in bars] == [0.3, 0.5]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        lambda e: e[0].update(overlay_height=5),
+        lambda e: e[0].pop("overlay"),  # 没有误差棒就不许给高度
+        lambda e: e[0].update(series=e[0]["overlay"][0], overlay=[e[0]["series"]]),
+    ],
+)
+def test_a_wrong_error_key_is_rejected(change, engine):
+    facts, page = _load("errorbar_legend")
+    opened = cm.from_page(facts, page, engine)
+    change(opened["chart"]["binding"]["legend"][0]["entries"])
+    with pytest.raises(chartmodel.ChartModelError):
+        chartmodel.validate_legend_spec(
+            opened["chart"]["binding"]["legend"], opened["chart"]["model"]
+        )

@@ -332,6 +332,7 @@ def _key_drop(legend, page, items):
     for stroke in page["strokes"]:
         xs, ys = [p[0] for p in stroke["points"]], [p[1] for p in stroke["points"]]
         boxes.append((min(xs), min(ys), max(xs), max(ys)))
+    found = []  # (优先级, 高出基线)
     for left, low, right, high in boxes:
         middle = (low + high) / 2
         if (
@@ -340,8 +341,9 @@ def _key_drop(legend, page, items):
             and (high - low < 0.05 or max(right - left, high - low) < 9)
             and top[1] - 9 < middle < top[1] + 2
         ):
-            return middle - top[1]
-    return None
+            found.append(((right - left > 9, high - low >= 0.05), middle - top[1]))
+    # 长线样本优先，其次记号、竖棒：误差示意的帽也是短横线，高低不代表样本中心
+    return max(found, key=lambda f: f[0])[1] if found else None
 
 
 def _legend(found, index, item, ref, page, want, got, moved) -> None:
