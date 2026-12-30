@@ -119,3 +119,37 @@ def test_moving_the_host_carries_its_grid_without_substituting_the_other_breaks(
     segments = drawing.segments(data.decode(), float("inf"))
     positions = [at for ink, d, at, *_ in segments if ink == grid["color"] and d == dim]
     assert positions == pytest.approx([30 if dim == "x" else 70])
+
+
+def test_only_single_solid_butt_strokes_with_identical_endpoints_have_no_ink():
+    def segments(body, group="", device=False):
+        style = 'class="svglite"' if device else ""
+        root = f'<svg xmlns="http://www.w3.org/2000/svg"><g {style} {group}>{body}</g></svg>'
+        return drawing.segments(root, 80)
+
+    style = 'style="stroke: #214456"'
+    for segment in (
+        f'<line x1="15" y1="8" x2="15" y2="8" {style}/>',
+        f'<polyline points="15,8 15,8" {style}/>',
+        f'<path d="M 15,8 L 15,8" {style}/>',
+    ):
+        assert not segments(segment)  # SVG defaults to butt.
+        assert segments(segment, device=True)  # svglite sets round in the stylesheet.
+        assert not segments(segment, 'style="stroke-linecap: butt"', device=True)
+        assert segments(segment, 'stroke-linecap="round"')
+        assert segments(segment, 'style="stroke-linecap: square"')
+        assert segments(segment, 'stroke-dasharray="3,1"')
+    assert segments(f'<path d="M 15,8 L 15.000001,8" {style}/>')
+    assert segments(f'<path d="M 15,8 L 15,8 M 15,10 L 15,10" {style}/>')
+
+
+@pytest.mark.parametrize("cap", ["butt", "round", "square"])
+def test_a_missing_round_or_square_dot_remains_a_picture_difference(cap):
+    body = (
+        '<polyline points="12,10 12,10" style="stroke: #891642; stroke-width: 3; '
+        f'stroke-linecap: {cap}"/>'
+    )
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg">{body}</svg>'
+    assert bool(drawing.segments(svg, 80)) == (cap != "butt")
+    assert bool(drawing.painted(svg, 80)) == (cap != "butt")
+    assert bool(drawing._compare(drawing.display(svg), [])) == (cap != "butt")
