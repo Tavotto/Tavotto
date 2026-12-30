@@ -169,6 +169,47 @@ def test_unsupported_label_edit_is_reported_separately_from_the_bar(tmp_path):
     assert source.read_bytes() == raw and not copy.exists()
 
 
+@pytest.mark.parametrize(
+    ("bars", "labels", "before"),
+    [
+        ("position_dodge(.8)", "position_dodge(.8)", [2.2, 3]),
+        ("position_stack()", "position_stack(vjust=.5)", [2, 1.5]),
+    ],
+    ids=["dodge", "stack"],
+)
+def test_drag_one_adjusted_label_without_repositioning_the_others(tmp_path, bars, labels, before):
+    source = tmp_path / "adjusted.R"
+    plot = f"""ggplot(d, aes(site,n,group=farm)) +
+    geom_col(aes(fill=farm), position={bars}, width=.8) +
+    geom_text(aes(label=tag), position={labels}) +
+    scale_y_continuous(limits=c(0,10))"""
+    source.write_text(
+        f"""library(ggplot2)
+d <- data.frame(site=rep(c("A","B","C"),each=2), farm=rep(c("I","II"),3),
+                n=c(3,1,5,3,6,3), tag=rep("Count",6))
+p <- {plot}
+print(p)
+""",
+        encoding="utf-8",
+    )
+    target = [2.37, 7.45]
+    _, (record,) = _round_trip(
+        source,
+        [dict(object="fig.texts_3", prop="pos_data", value=target)],
+        f"""
+d <- printed[[1]]$data
+reference <- ggplot_build({plot})$data
+actual <- ggplot_build(printed[[1]])$data
+reference[[2]]$x[4] <- 2.37
+reference[[2]]$y[4] <- 7.45
+stopifnot(identical(actual[[1]],reference[[1]]), identical(actual[[2]],reference[[2]]))
+""",
+    )
+    assert record["writable"] and record["locators"][0]["row"] == 4
+    assert record["before"] == pytest.approx(before)
+    assert record["after"] == target
+
+
 @pytest.mark.parametrize(("initial", "angle", "flip"), [(33, -20, False), (-20, 90, True)])
 def test_rotate_and_move_one_label_after_a_missing_row(tmp_path, initial, angle, flip):
     source = _plot(
