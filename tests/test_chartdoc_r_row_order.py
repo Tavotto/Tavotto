@@ -22,7 +22,7 @@ def _groups(svg):
 
 
 def _series_order(document):
-    return [s.get("marker_order") for s in document["chart"]["model"]["series"]]
+    return [s.get("row_order") for s in document["chart"]["model"]["series"]]
 
 
 def _legend_labels(svg):
@@ -99,7 +99,7 @@ stopifnot(all(points$shape == c(19,23,23,19)))
     _, found = chartdoc_r.draft(source)
     legacy = copy.deepcopy(opened)
     for series in legacy["chart"]["model"]["series"]:
-        del series["marker_order"]
+        del series["row_order"]
     grouped = chartdoc._checked(legacy)[0].decode()
     assert [e["code"] for e in chartdoc_r.verify(found, grouped)] == ["paint_order"]
     wrong_owner = (tmp_path / "a.svg").read_text().replace(a + ".symbols_1", b + ".symbols_1")
@@ -163,7 +163,7 @@ p <- ggplot(d, aes(x,y,colour=g)) + geom_point(size=1.5, show.legend=FALSE)
     original = (tmp_path / "a.svg").read_bytes()
     assert _groups(original) == [a, b]
     for series in opened["chart"]["model"]["series"]:
-        del series["marker_order"]
+        del series["row_order"]
     assert chartdoc._checked(opened)[0] == original
     for name in ("b.svg", "c.svg"):
         assert _groups((tmp_path / name).read_bytes()) == [a, b, a + ".symbols_1", b + ".symbols_1"]

@@ -134,7 +134,7 @@ def data_records(layer):
             yield series, f"{key}_{series.id}", [r[dim] if r[dim] is not None else "" for r in rows]
 
 
-def _marker_order(layer):
+def _row_order(layer):
     # GeomPoint paints rows in the order left after handle_na. Keep that order
     # even when markers only start to overlap after a later size change.
     if not any(a["level"] > b["level"] for a, b in pairwise(layer.rows)):
@@ -147,7 +147,7 @@ def _marker_order(layer):
 
 def build(layer, sections, marks, names, put):
     point = layer.kind == "points"
-    order = _marker_order(layer) if point and len(layer.series) > 1 else {}
+    order = _row_order(layer) if point and len(layer.series) > 1 else {}
     for series, rows, group in zip(layer.series, layer.data, layer.scale["groups"]):
         key = series.id
         x, y = f"x_{key}", f"value_{key}"
@@ -169,7 +169,7 @@ def build(layer, sections, marks, names, put):
         if point:
             item["marker_geometry"] = markers.profiles(rows[0])
             if order:
-                item["marker_order"] = dict(group=layer.series[0].id, rows=order[key])
+                item["row_order"] = dict(group=layer.series[0].id, rows=order[key])
             if group.get("links"):
                 source = layer.series[group["head"] - 1].id
                 if source != key:

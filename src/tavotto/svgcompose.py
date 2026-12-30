@@ -1096,7 +1096,7 @@ def compose_native_scene(
     roles = scaffold.get("roles", {})
     axes_roles = [f"axes:{cfg['id']}" for cfg in model["axes"]]
     role_axes = {f"series:{sr['id']}": f"axes:{sr['axes']}" for sr in model["series"]}
-    ordered_markers = {f"series:{sr['id']}" for sr in model["series"] if "marker_order" in sr}
+    ordered_markers = {f"series:{sr['id']}" for sr in model["series"] if "row_order" in sr}
     role_axes.update({f"table:{item['id']}": axes_roles[0] for item in model.get("tables", [])})
     if not set(axes_roles).issubset(roles) or not all(r.get("primary_gid") for r in roles.values()):
         raise ComposeError("compose_fragment_invalid", "native ownership roles")

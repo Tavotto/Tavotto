@@ -2926,10 +2926,10 @@ def _scaffold_fragment(
     hidden_scales = {
         axes[key]: cfg["hidden_scales"] for key, cfg in configs.items() if cfg.get("hidden_scales")
     }
-    marker_orders = [
-        (ownership["series:" + sr["id"]][0], sr["marker_order"])
+    scatter_orders = [
+        (ownership["series:" + sr["id"]][0], sr["row_order"])
         for sr in model["series"]
-        if "marker_order" in sr
+        if "row_order" in sr
     ]
     if native:
         from tavotto.engine.bridgeboot import load_render_modules
@@ -3159,7 +3159,7 @@ def _scaffold_fragment(
             },
             linked_error_pens=shared_error_pens,
             column_symbols=column_symbols,
-            marker_orders=marker_orders,
+            scatter_orders=scatter_orders,
             marker_geometry=[
                 (ownership["series:" + sr["id"]][0], geometry)
                 for sr in model["series"]
@@ -3454,7 +3454,7 @@ def _scaffold_fragment(
     from tavotto.engine.chartgradient import paint_fills
 
     fragment = paint_fills(text.encode("utf-8"), model["series"], ownership)
-    if marker_orders:
+    if scatter_orders:
         from xml.etree import ElementTree as ET
 
         from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
@@ -3462,7 +3462,7 @@ def _scaffold_fragment(
         from . import chartmarkerorder
 
         root = parse_svg(strip_matplotlib_doctype(fragment))
-        if chartmarkerorder.paint(root, marker_orders):
+        if chartmarkerorder.paint(root, scatter_orders):
             fragment = ET.tostring(root, encoding="utf-8")
     return {"fragment": fragment, "facts": facts}
 

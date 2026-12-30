@@ -14,7 +14,7 @@ def _chart(gap=0.0):
     for sr, rows in zip(model["series"], ([0, 3], [1, 2])):
         sr["kind"] = "scatter"
         sr["style"].update(marker="o", markersize=6)
-        sr["marker_order"] = dict(group="s1", rows=rows)
+        sr["row_order"] = dict(group="s1", rows=rows)
     model["dataset"]["columns"].update(x=[0.2, 0.8], y2=[0.5, 0.5 + gap])
     model["data_digest"] = chartmodel.digest_of(model["dataset"])
     return model, frame
@@ -73,12 +73,12 @@ def test_only_a_reversed_overlap_changes_the_original_bytes_even_after_a_size_ed
     hidden = [dict(gid=second, prop="visible", value=False)]
     one = native(model, frame, hidden)
     for sr in model["series"]:
-        del sr["marker_order"]
+        del sr["row_order"]
     assert initial["fragment"] == native(model, frame)["fragment"]
     assert one["fragment"] == native(model, frame, hidden)["fragment"]
 
 
-def test_marker_order_cannot_cross_explicit_layer_boundaries():
+def test_row_order_cannot_cross_explicit_layer_boundaries():
     model, _ = _chart()
     model["axes"][0]["series_order"] = [["s1"], ["s2"]]
     with pytest.raises(chartmodel.ChartModelError, match="chart_model_invalid"):
@@ -107,7 +107,7 @@ def test_disjoint_groups_need_no_per_path_hit_metadata():
     model, frame = _chart(0.25)
     result = compose_native_scene(source, binding, native(model, frame), model)
     for sr in model["series"]:
-        del sr["marker_order"]
+        del sr["row_order"]
     legacy = compose_native_scene(source, binding, native(model, frame), model)
     assert result["manifest"] == legacy["manifest"]
 
@@ -125,7 +125,7 @@ def test_hidden_or_clipped_overlaps_do_not_change_the_original_bytes(axis, edits
     model["axes"][0].update(axis)
     result = native(model, frame, edits)
     for sr in model["series"]:
-        del sr["marker_order"]
+        del sr["row_order"]
     assert result["fragment"] == native(model, frame, edits)["fragment"]
 
 
@@ -143,7 +143,7 @@ def test_only_touching_arms_of_a_translucent_cross_can_reverse_paint():
     larger = [dict(gid=f"axes_0.lines_{i}", prop="markersize", value=12) for i in range(2)]
     assert b".symbols_1" in native(model, frame, larger)["fragment"]
     for sr in model["series"]:
-        del sr["marker_order"]
+        del sr["row_order"]
     assert separate["fragment"] == native(model, frame)["fragment"]
 
 
@@ -151,7 +151,7 @@ def test_only_touching_arms_of_a_translucent_cross_can_reverse_paint():
 def test_an_empty_artist_between_two_interleaved_groups_still_has_a_target(prop, value):
     model, frame = _chart()
     middle = dict(model["series"][0], id="s3", node="curve3")
-    middle["marker_order"] = dict(group="s1", rows=[4, 5])
+    middle["row_order"] = dict(group="s1", rows=[4, 5])
     model["series"].insert(1, middle)
     chartmodel.validate_model(model)
     a, b, c = (f"axes_0.lines_{i}" for i in range(3))
@@ -190,15 +190,15 @@ def test_a_stack_is_a_permutation_of_its_rows(change):
     chartmodel.validate_model(model)
     first, second = model["series"]
     if change == "extra":
-        second["marker_order"]["unknown"] = "extra"
+        second["row_order"]["unknown"] = "extra"
     elif change == "line":
         first["kind"] = "line"
     elif change == "head":
-        second["marker_order"]["group"] = "s2"
+        second["row_order"]["group"] = "s2"
     elif change == "stride":
         second["style"]["marker_stride"] = 2
     else:
-        first["marker_order"]["rows"] = {
+        first["row_order"]["rows"] = {
             "gap": [0, 4],
             "duplicate": [0, 2],
             "crossed": [3, 0],

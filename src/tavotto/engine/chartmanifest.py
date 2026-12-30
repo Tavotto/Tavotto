@@ -1484,7 +1484,7 @@ def render_scaffold(
     linked_error_pens: set | None = None,
     grid_strokes=(),
     marker_geometry=(),
-    marker_orders=(),
+    scatter_orders=(),
     column_symbols=(),
     relative_marker_edges=(),
     mean_marker_groups=(),
@@ -2262,10 +2262,10 @@ def render_scaffold(
     fragment = strip_matplotlib_doctype(stream.getvalue())
     svg = parse_svg(fragment)
     marker_runs = {}
-    if marker_orders:
+    if scatter_orders:
         from . import chartmarkerorder
 
-        marker_runs = chartmarkerorder.paint(svg, marker_orders)
+        marker_runs = chartmarkerorder.paint(svg, scatter_orders)
         for gid, runs in marker_runs.items():
             members[gid_roles[gid]].extend(runs[1:])
     # Cells that meet (chartcells) must not be antialiased apart by SVG viewers.

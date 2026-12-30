@@ -132,9 +132,7 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
     model = found["series"]
     if [s["id"] for s in model] != [s.id for s in series]:
         return [_diff("layer_order")]
-    batches = {
-        s.gid: m["marker_order"]["group"] for s, m in zip(series, model) if "marker_order" in m
-    }
+    batches = {s.gid: m["row_order"]["group"] for s, m in zip(series, model) if "row_order" in m}
     drawn = _primitives(
         plan, drawing, left, found["panel"], found["panel_fill"], set(ordered), symbol_gids=batches
     )
