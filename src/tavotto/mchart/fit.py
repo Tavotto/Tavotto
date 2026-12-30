@@ -16,46 +16,92 @@ def _mean(values):
     return sum(values) / len(values) if values else 0.0
 
 
+def _away(point, box) -> float:
+    """点到矩形的距离（框内为 0）。"""
+    x, y = point
+    return math.hypot(max(box["x0"] - x, 0, x - box["x1"]), max(box["y0"] - y, 0, y - box["y1"]))
+
+
+def _headings(found: dict, page: dict) -> dict:
+    """整页总标题、总轴标题各认页上字同、离落点最近的那一处：``{id(图元): 文字 id}``。"""
+    taken: dict = {}
+    for text in found["texts"]:
+        if text["id"] not in found["headings"]:
+            continue
+        same = [i for i in page["texts"] if claims(text["text"], i["key"]) and id(i) not in taken]
+        if same:
+            best = min(same, key=lambda i: math.dist(_center(i["box"]), (text["x"], text["y"])))
+            taken[id(best)] = text["id"]
+    return taken
+
+
 def _claimed(found: dict, page: dict):
-    """页上的文字各认到哪个角色：``(角色, 文字)``；认不到的角色是 None。"""
-    axis, panel = found["axes"][0], found["panel"]
-    names = {d: {key(t["label"]) for t in axis.get("named_ticks", {}).get(d, [])} for d in "xy"}
-    legend = found["legends"][0] if found["legends"] else None
-    entries = [e["label"] for e in legend["entries"]] if legend else []
-    for item in page["texts"]:
-        (cx, cy), text = _center(item["box"]), item["key"]
-        role = None
-        if legend:
+    """页上的文字各认到哪个角色：``(角色, 图元)``。
+
+    角色是 ``(子图序号, 名目)`` 或 ``("text", 文字 id)``；认不到的是 None。几个子图都认得时归最近的那个：
+    横轴的字只认在它上方的子图，纵轴的字只认在它右侧的。
+    """
+    panels, several = found["panels"], len(found["panels"]) > 1
+    names = [
+        {d: {key(t["label"]) for t in axis.get("named_ticks", {}).get(d, [])} for d in "xy"}
+        for axis in found["axes"]
+    ]
+    headings = _headings(found, page)
+
+    def legend_of(cx, cy, text):
+        for legend in found["legends"]:
             x, y, w, h = legend["rect"]
             if (
                 x - 2 <= cx <= x + w + 2
                 and y - 2 <= cy <= y + h + 2
-                and any(claims(e, text) for e in entries)
+                and any(claims(e["label"], text) for e in legend["entries"])
             ):
-                role = "legend"
+                return next(i for i, a in enumerate(found["axes"]) if a["id"] == legend["axes"])
+        return None
+
+    for item in page["texts"]:
+        (cx, cy), text = _center(item["box"]), item["key"]
+        role = ("text", headings[id(item)]) if id(item) in headings else None
+        if role is None and (at := legend_of(cx, cy, text)) is not None:
+            role = (at, "legend")
         if role is None:
-            if text in names["x"] and cy > panel["y1"]:
-                role = "tick_x"
-            elif text in names["y"] and cx < panel["x0"] and not item["angle"]:
-                role = "tick_y"
-            elif claims(axis["xlabel"], text) and cy > panel["y1"]:
-                role = "xlabel"
-            elif claims(axis["ylabel"], text) and item["angle"]:
-                role = "ylabel"
-            else:
-                role = next((t["id"] for t in found["texts"] if claims(t["text"], text)), None)
+            fits = []  # (距离, 子图序号, 名目)
+            for index, (axis, panel) in enumerate(zip(found["axes"], panels, strict=True)):
+                below, left = cy > panel["y1"], cx < panel["x0"]
+                if text in names[index]["x"] and below:
+                    name = "tick_x"
+                elif text in names[index]["y"] and left and not item["angle"]:
+                    name = "tick_y"
+                elif claims(axis["xlabel"], text) and below:
+                    name = "xlabel"
+                elif claims(axis["ylabel"], text) and item["angle"] and (left or not several):
+                    name = "ylabel"
+                else:
+                    continue
+                fits.append((_away((cx, cy), panel), index, name))
+            if fits:
+                role = min(fits)[1:]
+        if role is None:
+            same = [
+                t
+                for t in found["texts"]
+                if t["id"] not in found["headings"] and claims(t["text"], text)
+            ]
+            if same:
+                best = min(same, key=lambda t: math.dist((cx, cy), (t["x"], t["y"])))
+                role = ("text", best["id"])
         yield role, item
 
 
 def _roles(found: dict, page: dict) -> dict:
     """页上的文字按角色分组，每组按键值排好。"""
-    axis, groups = found["axes"][0], {}
+    groups: dict = {}
     for role, item in _claimed(found, page):
         text = item["key"]
         if role:
             x, y = item["origin"]
-            turned = axis.get("tick_label_baseline")
-            if role == "tick_x" and turned and turned["align"] == "right" and item.get("end"):
+            turned = found["axes"][0].get("tick_label_baseline")
+            if role[1] == "tick_x" and turned and turned["align"] == "right" and item.get("end"):
                 x, y = item["end"]  # 右对齐的斜排标签钉在末端
             groups.setdefault(role, []).append((text, (x, y, x, y)))
     for items in groups.values():
@@ -75,7 +121,6 @@ def anchored(found: dict, page: dict) -> tuple[dict, list]:
     """
     if not any(item.get("widen") for item in page["texts"]):
         return page, []
-    centered = {t["id"] for t in found["texts"]}
     spans = []
     for role, item in _claimed(found, page):
         angle = math.radians(item["angle"])
@@ -85,7 +130,8 @@ def anchored(found: dict, page: dict) -> tuple[dict, list]:
         start = x * u[0] + y * u[1]
         reach = max(cx * u[0] + cy * u[1] for cx in (left, right) for cy in (top, bottom))
         across = x * -u[1] + y * u[0]
-        anchor = 0.5 if role in centered else _ANCHORS.get(role, 0.0)
+        name = role[1] if role else None
+        anchor = 0.5 if role and role[0] == "text" else _ANCHORS.get(name, 0.0)
         spans.append((item["angle"], across, start, reach, u, anchor if role else None, item))
     lines: list = []
     for span in sorted(spans, key=lambda s: (s[0], s[2])):  # 同向的按走向
@@ -159,8 +205,8 @@ def _deltas(want, got):
     return found
 
 
-def _frame(found: dict, page: dict):
-    x, y, w, h = found["legends"][0]["rect"]
+def _frame(legend: dict, page: dict):
+    x, y, w, h = legend["rect"]
     boxes = []
     for stroke in page["strokes"]:
         xs, ys = [p[0] for p in stroke["points"]], [p[1] for p in stroke["points"]]
@@ -210,7 +256,7 @@ def turned_labels(found: dict) -> dict | None:
         return None
     names = axis.get("named_ticks", {}).get("x", [])
     return dict(
-        keys={key(t["label"]) for t in names}, align=at["align"], below=found["panel"]["y1"]
+        keys={key(t["label"]) for t in names}, align=at["align"], below=found["panels"][0]["y1"]
     )
 
 
@@ -225,39 +271,50 @@ def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
         if result["hidden"]:
             _frame_from_data(axis, ref, page)
         moved = {role: _deltas(items, got.get(role, [])) for role, items in want.items()}
-        if (below := axis.get("tick_label_baseline")) and (rows := moved.get("tick_x")):
-            below["x"] = max(below["x"] + _mean([d[2] for d in rows]), 0.0)
-            below["dx"] += _mean([d[1] for d in rows])
-        pad = axis["tick_label_pad"]
-        pad["x"] = max(pad["x"] + _mean([d[2] for d in moved.get("tick_x", [])]), 0.0)
-        pad["y"] = max(pad["y"] - _mean([d[1] for d in moved.get("tick_y", [])]), 0.0)
-        if rows := moved.get("tick_y"):
-            size = _value(result, "axes_0.yticks", "fontsize")
-            axis["tick_label_shift"]["y"][1] -= _mean([d[2] for d in rows]) / size
-        for role, name in (("xlabel", "xlabel_tick_clearance"), ("ylabel", "left_ylabel_layout")):
-            if rows := moved.get(role):
-                offset = axis[name]["offset_pt"]
-                offset[0] += _mean([d[1] for d in rows])
-                offset[1] += _mean([d[2] for d in rows])
+        for index, axis in enumerate(result["axes"]):
+            _axis_text(result, index, axis, moved)
         for text in result["texts"]:
-            if rows := moved.get(text["id"]):
+            if rows := moved.get(("text", text["id"])):
                 text["x"] += _mean([d[1] for d in rows])
                 text["y"] += _mean([d[2] for d in rows])
-        if result["legends"]:
+        for legend in result["legends"]:
+            index = next(i for i, a in enumerate(result["axes"]) if a["id"] == legend["axes"])
+            role = (index, "legend")
             _legend(
                 result,
+                index,
+                legend,
                 ref,
                 page,
-                want.get("legend", []),
-                got.get("legend", []),
-                moved.get("legend", []),
+                want.get(role, []),
+                got.get(role, []),
+                moved.get(role, []),
             )
     return result
 
 
-def _key_drop(found, page, items):
+def _axis_text(found, index, axis, moved) -> None:
+    """一个子图的刻度文字与轴标题按量到的差挪。"""
+    x, y = (moved.get((index, f"tick_{d}"), []) for d in "xy")
+    if (below := axis.get("tick_label_baseline")) and x:
+        below["x"] = max(below["x"] + _mean([d[2] for d in x]), 0.0)
+        below["dx"] += _mean([d[1] for d in x])
+    pad = axis["tick_label_pad"]
+    pad["x"] = max(pad["x"] + _mean([d[2] for d in x]), 0.0)
+    pad["y"] = max(pad["y"] - _mean([d[1] for d in y]), 0.0)
+    if y:
+        size = _value(found, f"axes_{index}.yticks", "fontsize")
+        axis["tick_label_shift"]["y"][1] -= _mean([d[2] for d in y]) / size
+    for role, name in (("xlabel", "xlabel_tick_clearance"), ("ylabel", "left_ylabel_layout")):
+        if rows := moved.get((index, role)):
+            offset = axis[name]["offset_pt"]
+            offset[0] += _mean([d[1] for d in rows])
+            offset[1] += _mean([d[2] for d in rows])
+
+
+def _key_drop(legend, page, items):
     """最上面一行里，线样本或记号的中心比文字基线高出多少（向下为正）。"""
-    x, y, w, h = found["legends"][0]["rect"]
+    x, y, w, h = legend["rect"]
     top = min(items, key=lambda i: (i[1][1], i[1][0]))[1]
     boxes = [f["box"] for f in page["fills"]]  # 实心记号没有描边
     for stroke in page["strokes"]:
@@ -275,23 +332,23 @@ def _key_drop(found, page, items):
     return None
 
 
-def _legend(found, ref, page, want, got, moved) -> None:
-    size = _value(found, "axes_0.legend", "fontsize")
+def _legend(found, index, item, ref, page, want, got, moved) -> None:
+    gid = f"axes_{index}.legend"
+    size = _value(found, gid, "fontsize")
     for axis, prop in ((1, "labelspacing"), (0, "columnspacing")):
         theirs, ours = _pitch(want, axis), _pitch(got, axis)
         if axis == 0:  # 列距按每列最左的文字量
             theirs, ours = _columns(want), _columns(got)
         if theirs is not None and ours is not None:
-            _set(found, "axes_0.legend", prop, (theirs - ours) / size, 0.0, 6.0)
+            _set(found, gid, prop, (theirs - ours) / size, 0.0, 6.0)
     if want and got:
-        theirs, ours = _key_drop(found, ref, want), _key_drop(found, page, got)
+        theirs, ours = _key_drop(item, ref, want), _key_drop(item, page, got)
         if theirs is not None and ours is not None:  # 键高决定线样本对文字的高低
-            item = found["legends"][0]
             item["handle_height"] = round(
                 min(max(item["handle_height"] - (theirs - ours) / size / 0.35, 0.05), 10.0), 4
             )
-    edges = found["legends"][0]["row_padding"]["clear"]
-    a, b = _frame(found, ref), _frame(found, page)
+    edges = item["row_padding"]["clear"]
+    a, b = _frame(item, ref), _frame(item, page)
     if moved and want and got:
         first_want = min(want, key=lambda i: (round(i[1][0]), i[1][1]))
         first_got = min(got, key=lambda i: (round(i[1][0]), i[1][1]))
@@ -305,7 +362,7 @@ def _legend(found, ref, page, want, got, moved) -> None:
                 _center(first_want[1])[1] - _center(first_got[1])[1]
             ) / size
     edges[:] = [round(min(max(v, 0.0), 10.0), 4) for v in edges]
-    found["legends"][0]["row_padding"]["painted"] = list(edges)
+    item["row_padding"]["painted"] = list(edges)
 
 
 def _columns(items):

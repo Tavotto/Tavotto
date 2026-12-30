@@ -769,3 +769,69 @@ def test_the_step_after_a_substituted_letter_is_checked(engine):
     with pytest.raises(Refusal) as refused:
         cm.from_page(facts, page, engine)
     assert refused.value.reason_code == "matlab_picture_mismatch"
+
+
+def test_each_panel_keeps_its_own_axis_series_and_title(engine):
+    facts, page = _load("grid")  # 3×2，折线、柱、散点混排
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    axes = [axis["id"] for axis in model["axes"]]
+    assert len(axes) == 6
+    assert [s["axes"] for s in model["series"]] == axes
+    assert [t["id"].split("_")[1] for t in model["texts"]] == [f"panel{i}" for i in range(1, 7)]
+    for series, mark in zip(model["series"], facts["marks"], strict=True):
+        assert model["dataset"]["columns"][series["x"]] == mark.get("x", mark.get("pos"))
+
+
+def test_page_headings_and_legends_of_two_panels(engine):
+    facts, page = _load("tiled")
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    headings = {t["text"] for t in model["texts"] if "_panel" not in t["id"]}
+    assert headings == {"Tiled title", "Shared x", "Shared y"}
+
+    facts, page = _load("twins")  # 两个子图的标题、轴标题、图例项同名
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert [legend["axes"] for legend in model["legends"]] == ["panel", "panel2"]
+    assert [legend["entries"][0]["series"] for legend in model["legends"]] == ["s1", "s2"]
+
+
+def _shift_one_panel(facts, page):
+    """第二个子图里数据色的描边整体右移 1 pt。"""
+    x, y, w, h = facts["panels"][1]["rect"]
+    top = facts["size"][1] - y - h
+    moved = 0
+    for stroke in page["strokes"]:
+        points = stroke["points"]
+        inside = all(x <= p[0] <= x + w and top <= p[1] <= top + h for p in points)
+        if inside and len(set(stroke["color"][:3])) > 1:
+            stroke["points"] = [[p[0] + 1, p[1]] for p in points]
+            moved += 1
+    assert moved
+
+
+def _swap_panel_data(facts, page):
+    first, second = (m for m in facts["marks"] if m["kind"] == "line")
+    first["y"], second["y"] = second["y"], first["y"]
+
+
+@pytest.mark.parametrize("change", [_shift_one_panel, _swap_panel_data])
+def test_a_wrong_panel_is_refused(change, engine):
+    facts, page = _load("twins")
+    change(facts, page)
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"
+
+
+@pytest.mark.parametrize(
+    ("change", "what"),
+    [
+        (lambda p: p["x"]["tick_text"].update(rotation=45), "tick_rotation"),
+        (lambda p: p.update(hidden=True), "hidden_axes"),
+    ],
+)
+def test_what_several_panels_cannot_do_yet_is_refused(change, what):
+    facts, page = _load("twins")
+    change(facts["panels"][1])
+    with pytest.raises(Refusal) as refused:
+        build.build(facts, page)
+    assert refused.value.params == {"what": what}

@@ -137,7 +137,8 @@ classdef tavotto_rx
         end
         function out = textStyle(h, family)
             % 文字样式；h 是带 FontName / FontSize / Color 的对象
-            assert(strcmp(h.FontUnits, 'points'), 'tavotto:fontunits', 'FontUnits 不是 points');
+            % 版面的总标题没有 FontUnits 属性，字号就是磅
+            assert(~isprop(h, 'FontUnits') || strcmp(h.FontUnits, 'points'), 'tavotto:fontunits', 'FontUnits 不是 points');
             assert(isfinite(h.FontSize) && h.FontSize > 0, 'tavotto:fontsize', '字号不是正数');
             out = struct('size', h.FontSize, 'color', tavotto_rx.color(h.Color, 1), ...
                 'weight', h.FontWeight, 'style', h.FontAngle, 'family', family, 'rotation', 0);

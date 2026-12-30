@@ -74,6 +74,7 @@ recipe.background = tavotto_rx.color(fig.Color, 1);
 
 axesList = gobjects(0);
 legends = gobjects(0);
+headings = {};   % 整页的总标题与总轴标题：属于图窗或版面，不属于哪个坐标区
 kids = allchild(fig);
 for k = 1:numel(kids)
     h = kids(k);
@@ -85,9 +86,9 @@ for k = 1:numel(kids)
         case 'matlab.graphics.illustration.ColorBar'
             % 由所属坐标区写（见下）
         case 'matlab.graphics.layout.TiledChartLayout'
-            % 版面自带的总标题与总轴标题还没做
-            for name = {'Title', 'Subtitle', 'XLabel', 'YLabel'}
-                if ~isempty(h.(name{1}).String), tavotto_rx.refuse(bag, 'layout title', name{1}); end
+            if ~isempty(h.Subtitle.String), tavotto_rx.refuse(bag, 'layout title', 'Subtitle'); end
+            for name = {'Title', 'XLabel', 'YLabel'}
+                headings = heading(bag, h.(name{1}), headings);
             end
             inner = allchild(h);
             for i = 1:numel(inner)
@@ -98,11 +99,15 @@ for k = 1:numel(kids)
                         if strcmp(inner(i).Visible, 'on'), legends(end + 1) = inner(i); end %#ok<AGROW>
                     case 'matlab.graphics.illustration.ColorBar'
                     case 'matlab.graphics.layout.Text'
-                        if ~isempty(inner(i).String), tavotto_rx.refuse(bag, 'layout title'); end
+                        % 版面自己的总标题与总轴标题，上面按属性读过
+                        if ~isempty(inner(i).String) && ~any(arrayfun(@(n) isequal(inner(i), h.(n{1})), ...
+                                {'Title', 'XLabel', 'YLabel'})), tavotto_rx.refuse(bag, 'layout title'); end
                     otherwise
                         tavotto_rx.refuse(bag, 'layout child', class(inner(i)));
                 end
             end
+        case 'matlab.graphics.illustration.subplot.Text'   % sgtitle
+            headings = heading(bag, h, headings);
         case 'matlab.graphics.shape.internal.AnnotationPane'
             if ~isempty(allchild(h)), tavotto_rx.refuse(bag, 'annotation'); end
         case {'matlab.ui.container.Menu', 'matlab.ui.container.Toolbar', 'matlab.ui.container.ContextMenu'}
@@ -182,6 +187,25 @@ for k = 1:numel(axesList)
     recipe.panels{end + 1} = panel;
     recipe.marks = [recipe.marks, marks];
     recipe.texts = [recipe.texts, texts];
-    if ~isempty(guide), recipe.guides{end + 1} = guide; end
+    if ~isempty(guide)
+        if several, guide.panel = panel.id; end
+        recipe.guides{end + 1} = guide;
+    end
 end
+recipe.texts = [recipe.texts, headings];
+end
+
+function list = heading(bag, h, list)
+% 版面级文字只记内容与样式，落点由建文档那一侧从导出页上读
+if isempty(h.String) || strcmp(h.Visible, 'off'), return, end
+if isprop(h, 'BackgroundColor') && ~strcmp(h.BackgroundColor, 'none') || ...
+        isprop(h, 'EdgeColor') && ~strcmp(h.EdgeColor, 'none')
+    tavotto_rx.refuse(bag, 'title decoration');
+end
+item = tavotto_rx.textStyle(h, tavotto_rx.family(bag, h.FontName));
+item = tavotto_rx.withText(item, bag, h.String, h.Interpreter);
+item.role = 'title';
+item.rotation = 0;
+if isprop(h, 'Rotation'), item.rotation = h.Rotation; end
+list{end + 1} = item;
 end

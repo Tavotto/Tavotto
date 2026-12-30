@@ -81,8 +81,13 @@ class _Draft:
         self.sizes = _sizes(ref)
         self.overrides: list = []
         self.nominal: dict = {}
+        self.at = 0  # 正在写第几个子图：``axes_0`` 开头的 gid 换成它
+
+    def gid(self, gid: str) -> str:
+        return f"axes_{self.at}{gid[6:]}" if gid.startswith("axes_0") else gid
 
     def put(self, gid, **values):
+        gid = self.gid(gid)
         self.overrides.extend(
             dict(gid=gid, prop=k, value=round(v, 4) if isinstance(v, float) else v)
             for k, v in values.items()
@@ -90,7 +95,7 @@ class _Draft:
 
     def size(self, gid, text, nominal):
         """画面用导出页上量到的字号，原值记下。"""
-        self.nominal[gid] = nominal
+        self.nominal[self.gid(gid)] = nominal
         if (found := self.sizes.get(key(text))) is not None:
             return found
         # 带上下标的一行在页上断成几段：按认到的最长一段定字号，短段可能是别处的同一个字
@@ -124,24 +129,30 @@ def build(facts: dict, ref: dict) -> dict:
         raise Refusal(
             "matlab_not_supported", what=first.get("what"), detail=str(first.get("detail", ""))
         )
-    need(len(facts["panels"]) == 1, "matlab_not_supported", what="panels")
-    panel = facts["panels"][0]
-    need(panel["coord"]["kind"] == "cartesian", "matlab_not_supported", what="polar")
-    need(not panel.get("strips"), "matlab_not_supported", what="strips")
-    for dim in ("x", "y"):
-        need(panel[dim]["scale"] == "linear", "matlab_not_supported", what="axis_scale")
-        need(panel[dim].get("unit") != "date", "matlab_not_supported", what="date_axis")
+    several = len(facts["panels"]) > 1
+    for panel in facts["panels"]:
+        need(panel["coord"]["kind"] == "cartesian", "matlab_not_supported", what="polar")
+        need(not panel.get("strips"), "matlab_not_supported", what="strips")
+        # 多子图里斜排刻度标签、隐藏坐标区的认领与校位还没做
         need(
-            not (panel.get(dim + "2") or {}).get("show_labels"),
+            not (several and panel["x"]["tick_text"].get("rotation")),
             "matlab_not_supported",
-            what="second_axis",
+            what="tick_rotation",
         )
-        need(panel[dim]["minor_grid"] is None, "matlab_not_supported", what="minor_grid")
-        need(not panel[dim].get("multiplier"), "matlab_not_supported", what="axis_multiplier")
+        need(not (several and panel["hidden"]), "matlab_not_supported", what="hidden_axes")
+        for dim in ("x", "y"):
+            need(panel[dim]["scale"] == "linear", "matlab_not_supported", what="axis_scale")
+            need(panel[dim].get("unit") != "date", "matlab_not_supported", what="date_axis")
+            need(
+                not (panel.get(dim + "2") or {}).get("show_labels"),
+                "matlab_not_supported",
+                what="second_axis",
+            )
+            need(panel[dim]["minor_grid"] is None, "matlab_not_supported", what="minor_grid")
+            need(not panel[dim].get("multiplier"), "matlab_not_supported", what="axis_multiplier")
     unknown = ref.get("unknown_symbols", [])
     need(not unknown, "matlab_not_supported", what="symbol", detail=", ".join(unknown))
     facts = _written(facts)
-    panel = facts["panels"][0]
     width, height = facts["size"]
     # 页面与图窗大小的差只放到 2 pt（厘米尺寸经整像素取整实测差到 1.3）；图元位置另按 0.5 pt 逐个核对
     need(
@@ -153,9 +164,7 @@ def build(facts: dict, ref: dict) -> dict:
         what="export_page_size",
     )
     draft = _Draft(ref)
-    x0, y0, w, h = panel["rect"]
-    x0, top, w, h = _drawn(ref, [x0, height - y0 - h, w, h])
-    axis = _axis(panel, [x0, top, w, h], draft, facts["marks"])
+    need(all(g["kind"] == "legend" for g in facts["guides"]), "matlab_not_supported", what="guides")
     # 透明的线来源导出成填充轮廓，提取结果里也没有透明度；照不透明的线画会画错
     pens = {m["line"]["color"][:7] for m in facts["marks"] if m["kind"] == "line" and m.get("line")}
     need(
@@ -166,12 +175,27 @@ def build(facts: dict, ref: dict) -> dict:
         "matlab_not_supported",
         what="line_transparency",
     )
-    columns, series, labels = _series(facts["marks"], panel, axis)
-    if panel["frame_below"]:  # 数据画在框线与刻度线之上（纯线、点的图）
-        axis["data_on_top"] = True
-    need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
-    legends = _legends(facts["guides"], labels, height, ref, draft)
-    texts = _titles(facts["texts"], height, draft)
+    axes, boxes, series, columns, legends = [], [], [], {}, []
+    for index, panel in enumerate(facts["panels"]):
+        draft.at = index
+        own = panel.get("id") if several else None  # 归属取提取端按对象父子记的
+        marks = [m for m in facts["marks"] if not several or m["panel"] == own]
+        x0, y0, w, h = panel["rect"]
+        x0, top, w, h = _drawn(ref, [x0, height - y0 - h, w, h])
+        axis = _axis(panel, [x0, top, w, h], draft, marks)
+        if index:
+            axis["id"] = f"panel{index + 1}"
+        more, mine, labels = _series(marks, panel, axis, len(series))
+        if panel["frame_below"]:  # 数据画在框线与刻度线之上（纯线、点的图）
+            axis["data_on_top"] = True
+        need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
+        guides = [g for g in facts["guides"] if not several or g.get("panel") == own]
+        axes.append(axis)
+        series += mine
+        legends += _legends(guides, labels, len(series), axis["id"], height, ref, draft)
+        columns.update(more)
+        boxes.append(dict(x0=x0, y0=top, x1=x0 + w, y1=top + h))
+    texts, headings = _titles(facts, height, ref, draft)
     fallback = list(facts["font"].get("fallback", []))
     notices = [
         dict(code="chart_font_unavailable", params={"family": name})
@@ -191,7 +215,7 @@ def build(facts: dict, ref: dict) -> dict:
         default_fontfamily=facts["font"]["family"],
         fallback_fontfamilies=fallback,
         math_layout=_math_layout(facts["font"].get("script"), ref),
-        axes=[axis],
+        axes=axes,
         series=series,
         dataset=dict(columns=columns),
         legends=legends,
@@ -199,8 +223,9 @@ def build(facts: dict, ref: dict) -> dict:
         overrides=draft.overrides,
         nominal_sizes=draft.nominal,
         notices=notices,
-        panel=dict(x0=x0, y0=top, x1=x0 + w, y1=top + h),
-        hidden=panel["hidden"],
+        panels=boxes,
+        headings=headings,
+        hidden=facts["panels"][0]["hidden"],
     )
 
 
@@ -385,17 +410,18 @@ def _grid(panel, axis, draft) -> None:
             ]
 
 
-def _series(marks, panel, axis):
+def _series(marks, panel, axis, before):
+    """一个子图的系列；``before`` = 前面子图已有几条。"""
     columns, series, labels = {}, [], []
 
     def add(kind, x, y, style, label="", **more):
-        sid = f"s{len(series) + 1}"
+        sid = f"s{before + len(series) + 1}"
         columns[f"x_{sid}"], columns[f"y_{sid}"] = list(x), list(y)
         series.append(
             dict(
                 id=sid,
                 kind=kind,
-                axes="panel",
+                axes=axis["id"],
                 node=sid,
                 x=f"x_{sid}",
                 y=f"y_{sid}",
@@ -594,12 +620,9 @@ def _baseline(mark, axis, spine, add) -> None:
     add("line", x, y, dict(color=_color(pen["color"]), linewidth=pen["width"], linestyle="-"))
 
 
-def _legends(guides, labels, height, ref, draft) -> list:
-    need(
-        len(guides) <= 1 and all(g["kind"] == "legend" for g in guides),
-        "matlab_not_supported",
-        what="guides",
-    )
+def _legends(guides, labels, total, axes, height, ref, draft) -> list:
+    """一个子图的图例；``labels`` 是它自己的系列名，``total`` = 连它在内已有几条系列。"""
+    need(len(guides) <= 1, "matlab_not_supported", what="guides")
     if not guides:
         return []
     guide = guides[0]
@@ -610,7 +633,8 @@ def _legends(guides, labels, height, ref, draft) -> list:
         at = next((i for i, v in enumerate(labels) if v == entry["label"] and i not in used), None)
         need(at is not None, "matlab_not_supported", what="legend_entry")
         used.add(at)
-        entries.append(dict(index=index, series=f"s{at + 1}", label=entry["label"]))
+        series = f"s{total - len(labels) + at + 1}"
+        entries.append(dict(index=index, series=series, label=entry["label"]))
         if spot := entry["swatch"].get("marker") or None:
             if spot.get("fixed"):
                 entries[-1]["marker_size"] = _marker(spot)["markersize"]
@@ -629,9 +653,9 @@ def _legends(guides, labels, height, ref, draft) -> list:
     patch = first["swatch"].get("patch") or None
     cell = key_h * patch["box"][3] if patch else size
     item = dict(
-        id="main",
-        axes="panel",
-        node="legend",
+        id=f"main{draft.at + 1}" if draft.at else "main",
+        axes=axes,
+        node=f"legend{draft.at + 1}" if draft.at else "legend",
         rect=_drawn(ref, [x, height - y - h, w, h]),
         anchor="upper left",
         handle_height=max((cell / size - 0.245) / 0.65, 0.05),
@@ -691,29 +715,55 @@ def _math_layout(script, ref: dict) -> dict:
     return layout
 
 
-def _titles(texts, height, draft) -> list:
-    found = []
-    for item in texts:
+def _spot(item, ref, page) -> tuple:
+    """版面级总标题的落点（提取端只有字与样式）：页上字同、字号相近、最居中的那一处的中心。"""
+    same = [t for t in ref["texts"] if claims(item["text"], t["key"])]
+    need(same, "matlab_not_supported", what="figure_text")
+    across = 1 if item["rotation"] else 0
+
+    def off(text):
+        box = text["box"]
+        middle = (box[across] + box[across + 2]) / 2
+        return round(abs(text["size"] - item["size"])), abs(middle - page[across] / 2)
+
+    box = min(same, key=off)["box"]
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+def _titles(facts, height, ref, draft) -> tuple[list, list]:
+    """页面文字；返回 ``(文字, 其中整页总标题的 id)``。子图标题的 id 带子图序号。"""
+    found, headings = [], []
+    ids = [p.get("id") for p in facts["panels"]]
+    several = len(ids) > 1
+    for item in facts["texts"]:
         need(item["role"] == "title", "matlab_not_supported", what="figure_text")
-        need(
-            item["weight"] == "normal" or item["role"] == "title",
-            "matlab_not_supported",
-            what="bold_text",
-        )
         need("\n" not in item["text"], "matlab_not_supported", what="multiline_text")
         gid = f"title{len(found) + 1}"
+        artist = f"fig.texts_{len(found)}"
+        if "x" in item:
+            x, y = item["x"], height - item["y"]
+            if several:
+                gid = f"{gid}_panel{ids.index(item['panel']) + 1}"
+        else:
+            need(item["rotation"] in (0, 90), "matlab_not_supported", what="figure_text")
+            x, y = _spot(item, ref, (facts["size"][0], height))
+            headings.append(gid)
+            if item["rotation"]:
+                draft.put(artist, rotation=item["rotation"])
+        if item["weight"] == "bold":
+            draft.put(artist, fontweight="bold")
         found.append(
             dict(
                 id=gid,
                 node=gid,
-                x=item["x"],
-                y=height - item["y"],
+                x=x,
+                y=y,
                 text=item["text"],
                 fontsize=draft.size(gid, item["text"], item["size"]),
                 color=_color(item["color"]),
             )
         )
-    return found
+    return found, headings
 
 
 def _reference(at, across, pen, axis, add) -> None:
