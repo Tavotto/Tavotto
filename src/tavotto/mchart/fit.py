@@ -22,6 +22,17 @@ def _away(point, box) -> float:
     return math.hypot(max(box["x0"] - x, 0, x - box["x1"]), max(box["y0"] - y, 0, y - box["y1"]))
 
 
+def _spot(found: dict, text: dict) -> tuple:
+    """页面文字在页上的落点（挂在子图上的按它的锚点与偏移换算）。"""
+    if not (anchor := text.get("data_anchor")):
+        return text["x"], text["y"]
+    box = found["panels"][next(i for i, a in enumerate(found["axes"]) if a["id"] == anchor["axes"])]
+    return (
+        box["x0"] + anchor["x"] * (box["x1"] - box["x0"]) + text["x"],
+        box["y1"] - anchor["y"] * (box["y1"] - box["y0"]) - text["y"],
+    )
+
+
 def _headings(found: dict, page: dict) -> dict:
     """整页总标题、总轴标题各认页上字同、离落点最近的那一处：``{id(图元): 文字 id}``。"""
     taken: dict = {}
@@ -30,7 +41,7 @@ def _headings(found: dict, page: dict) -> dict:
             continue
         same = [i for i in page["texts"] if claims(text["text"], i["key"]) and id(i) not in taken]
         if same:
-            best = min(same, key=lambda i: math.dist(_center(i["box"]), (text["x"], text["y"])))
+            best = min(same, key=lambda i: math.dist(_center(i["box"]), _spot(found, text)))
             taken[id(best)] = text["id"]
     return taken
 
@@ -88,7 +99,7 @@ def _claimed(found: dict, page: dict):
                 if t["id"] not in found["headings"] and claims(t["text"], text)
             ]
             if same:
-                best = min(same, key=lambda t: math.dist((cx, cy), (t["x"], t["y"])))
+                best = min(same, key=lambda t: math.dist((cx, cy), _spot(found, t)))
                 role = ("text", best["id"])
         yield role, item
 
@@ -276,7 +287,8 @@ def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
         for text in result["texts"]:
             if rows := moved.get(("text", text["id"])):
                 text["x"] += _mean([d[1] for d in rows])
-                text["y"] += _mean([d[2] for d in rows])
+                # 挂在子图上的偏移向上为正，页面坐标向下为正
+                text["y"] += _mean([d[2] for d in rows]) * (-1 if "data_anchor" in text else 1)
         for legend in result["legends"]:
             index = next(i for i, a in enumerate(result["axes"]) if a["id"] == legend["axes"])
             role = (index, "legend")

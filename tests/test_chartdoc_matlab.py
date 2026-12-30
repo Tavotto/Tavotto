@@ -778,7 +778,7 @@ def test_each_panel_keeps_its_own_axis_series_and_title(engine):
     axes = [axis["id"] for axis in model["axes"]]
     assert len(axes) == 6
     assert [s["axes"] for s in model["series"]] == axes
-    assert [t["id"].split("_")[1] for t in model["texts"]] == [f"panel{i}" for i in range(1, 7)]
+    assert [t["data_anchor"]["axes"] for t in model["texts"]] == axes  # 标题归各自的子图
     drawn = [m for m in facts["marks"] if m["kind"] != "rules"]  # 柱基线并在框线里
     for series, mark in zip(model["series"], drawn, strict=True):
         assert model["dataset"]["columns"][series["x"]] == mark.get("x", mark.get("pos"))
@@ -787,7 +787,7 @@ def test_each_panel_keeps_its_own_axis_series_and_title(engine):
 def test_page_headings_and_legends_of_two_panels(engine):
     facts, page = _load("tiled")
     model = cm.from_page(facts, page, engine)["chart"]["model"]
-    headings = {t["text"] for t in model["texts"] if "_panel" not in t["id"]}
+    headings = {t["text"] for t in model["texts"] if "data_anchor" not in t}
     assert headings == {"Tiled title", "Shared x", "Shared y"}
 
     facts, page = _load("twins")  # 两个子图的标题、轴标题、图例项同名

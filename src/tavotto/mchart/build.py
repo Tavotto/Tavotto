@@ -195,7 +195,7 @@ def build(facts: dict, ref: dict) -> dict:
         legends += _legends(guides, labels, len(series), axis["id"], height, ref, draft)
         columns.update(more)
         boxes.append(dict(x0=x0, y0=top, x1=x0 + w, y1=top + h))
-    texts, headings = _titles(facts, height, ref, draft)
+    texts, headings = _titles(facts, height, ref, draft, axes, boxes)
     fallback = list(facts["font"].get("fallback", []))
     notices = [
         dict(code="chart_font_unavailable", params={"family": name})
@@ -730,8 +730,12 @@ def _spot(item, ref, page) -> tuple:
     return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
 
 
-def _titles(facts, height, ref, draft) -> tuple[list, list]:
-    """页面文字；返回 ``(文字, 其中整页总标题的 id)``。子图标题的 id 带子图序号。"""
+def _titles(facts, height, ref, draft, axes, boxes) -> tuple[list, list]:
+    """页面文字；返回 ``(文字, 其中整页总标题的 id)``。
+
+    子图标题挂在所属坐标区上（``data_anchor``，锚在上沿中点）：归属由此记下，挪、缩子图时跟着走；
+    ``x`` / ``y`` 是离锚点的偏移（pt，向右、向上）。
+    """
     found, headings = [], []
     ids = [p.get("id") for p in facts["panels"]]
     several = len(ids) > 1
@@ -740,10 +744,13 @@ def _titles(facts, height, ref, draft) -> tuple[list, list]:
         need("\n" not in item["text"], "matlab_not_supported", what="multiline_text")
         gid = f"title{len(found) + 1}"
         artist = f"fig.texts_{len(found)}"
+        anchor = {}
         if "x" in item:
-            x, y = item["x"], height - item["y"]
-            if several:
-                gid = f"{gid}_panel{ids.index(item['panel']) + 1}"
+            index = ids.index(item["panel"]) if several else 0
+            box = boxes[index]
+            x = item["x"] - (box["x0"] + box["x1"]) / 2
+            y = box["y0"] - (height - item["y"])
+            anchor["data_anchor"] = dict(axes=axes[index]["id"], x=0.5, y=1.0, space="axes")
         else:
             need(item["rotation"] in (0, 90), "matlab_not_supported", what="figure_text")
             x, y = _spot(item, ref, (facts["size"][0], height))
@@ -761,6 +768,7 @@ def _titles(facts, height, ref, draft) -> tuple[list, list]:
                 text=item["text"],
                 fontsize=draft.size(gid, item["text"], item["size"]),
                 color=_color(item["color"]),
+                **anchor,
             )
         )
     return found, headings
