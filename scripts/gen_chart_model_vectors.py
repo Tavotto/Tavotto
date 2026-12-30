@@ -4255,6 +4255,7 @@ def _legend_cases(good, binding):
     whisker = two_series_model()
     whisker["dataset"]["columns"]["e"] = [0.1] * len(whisker["dataset"]["columns"]["x"])
     whisker["series"][1].update(kind="errorbar", yerr="e")
+    whisker["data_digest"] = cm.digest_of(whisker["dataset"])
     key = dict(index=0, series="s1", label="observations", overlay=["s2"])
     for name, fields, result in (
         ("drawn", {}, "ok"),

@@ -714,6 +714,8 @@ export interface ChartLegendEntry {
   series?: string
   /** 与首个示意叠放的系列，按图中绘制次序。 */
   overlay?: string[]
+  /** 误差示意的竖棒高度（图例字号倍数）。 */
+  overlay_height?: number
   /** none 只占位；colormap 画图像系列色标条。 */
   sample?: (typeof contract.LEGEND_SAMPLE_VALUES)[number]
   member?: number
@@ -3604,13 +3606,17 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         const sizes = ['marker_size_max', 'marker_size'].filter(key => key in le)
         if (sizes.length && (sizes.length > 1 || !sourceSeries || ramp || !isFiniteNumber(le[sizes[0]]) || (le[sizes[0]] as number) <= 0 || (le[sizes[0]] as number) > 1000)) return invalid()
+        // 叠加项里的误差棒画成竖棒加帽（engine 侧 `_error_overlays`）
+        const bars = (Array.isArray(le.overlay) ? le.overlay : []).filter(id => typeof id === 'string' && seriesById.get(id)?.kind === 'errorbar') as string[]
+        if ('overlay_height' in le && (!bars.length || !isFiniteNumber(le.overlay_height) || le.overlay_height < 0.2 || le.overlay_height > 3)) return invalid()
+        if (bars.some(id => seriesById.get(id)!.axes !== sourceSeries?.axes || !('yerr' in seriesById.get(id)!) || 'key_background' in item)) return invalid()
         if ('overlay' in le) {
           const others = le.overlay
           if (!sourceSeries || 'sample' in le || 'when_hidden' in le
             || !Array.isArray(others) || !others.length || others.length > 255 || !others.every(id => typeof id === 'string')
             || new Set([le.series, ...others]).size !== others.length + 1
             || items.filter(entry => entry?.series === le.series).length !== 1) return invalid()
-          for (const id of [sourceSeries.id, ...others]) {
+          for (const id of [sourceSeries.id, ...others.filter(other => !bars.includes(other))]) {
             const member = seriesById.get(id)
             if (!member || member.axes !== sourceSeries.axes || !['line', 'scatter'].includes(member.kind)
               || 'row_groups' in member || 'point_scale' in member || 'stroke_scale' in member) return invalid()
