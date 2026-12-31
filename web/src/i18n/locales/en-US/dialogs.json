@@ -1921,7 +1921,8 @@
       "theme": "Appearance",
       "themeSystem": "System",
       "themeLight": "Light",
-      "themeDark": "Dark"
+      "themeDark": "Dark",
+      "uiScale": "Interface size"
     },
     "helpAbout": "About {{label}}",
     "navLabel": "Settings sections",
@@ -2183,6 +2184,7 @@
       "clear": "Clear search",
       "noResults": "No matching settings",
       "kw": {
+        "uiScale": "font text size zoom scale larger bigger",
         "language": "language locale chinese english",
         "layout": "layout reset restore panel width open panels canvas preferences default interface",
         "shortcuts": "keyboard shortcuts hotkeys cheat sheet",

@@ -1668,6 +1668,20 @@
       ]
     },
     {
+      "id": "desktop.interface-size",
+      "status": "active",
+      "platform": "desktop",
+      "summary": {
+        "zh-CN": "桌面壳：界面大小 100 / 110 / 125%，画布上的图与导出尺寸不变",
+        "en-US": "Desktop: interface size 100 / 110 / 125%; figures on the canvas and exported sizes stay the same"
+      },
+      "entry": "设置 › 通用 › 界面大小",
+      "e2e": [],
+      "desktop_manual": [
+        "设置 › 通用 › 界面大小选 125%：文字与按钮整体变大，画布上的图大小与导出尺寸不变，属性栏不盖住图；关掉再开仍是 125%"
+      ]
+    },
+    {
       "id": "desktop.reveal-export",
       "status": "active",
       "platform": "desktop",

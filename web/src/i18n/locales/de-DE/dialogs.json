@@ -1921,7 +1921,8 @@
       "theme": "Darstellung",
       "themeSystem": "System",
       "themeLight": "Hell",
-      "themeDark": "Dunkel"
+      "themeDark": "Dunkel",
+      "uiScale": "Größe der Oberfläche"
     },
     "helpAbout": "Über {{label}}",
     "navLabel": "Bereiche der Einstellungen",
@@ -2183,6 +2184,7 @@
       "clear": "Suche löschen",
       "noResults": "Keine passenden Einstellungen",
       "kw": {
+        "uiScale": "schrift text größe zoom skalierung vergrößern",
         "language": "Sprache Gebietsschema Deutsch Englisch Chinesisch language locale",
         "layout": "Anordnung Layout zurücksetzen wiederherstellen Bereichsbreite Bereiche Zeichenfläche Einstellungen Standard Oberfläche",
         "shortcuts": "Tastenkombinationen Tastatur Kurzbefehle Shortcuts Übersicht",

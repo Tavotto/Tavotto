@@ -14,6 +14,8 @@ import {
 import { useOnboardingStore } from '@/store/onboardingStore'
 import { useProjectStore } from '@/store/projectStore'
 import { THEME_PREFS, type ThemePref } from '@/lib/theme'
+import { UI_SCALES } from '@/lib/uiScale'
+import { isDesktop } from '@/lib/desktop'
 import { isRightPinned, useUiStore } from '@/store/uiStore'
 import { Ellipsis, Lightbulb, RotateCcw } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
@@ -70,6 +72,7 @@ const THEME_LABEL: Record<ThemePref, string> = {
 function LanguageAndLayout() {
   const locale = useLocale()
   const theme = useUiStore((s) => s.theme)
+  const uiScale = useUiStore((s) => s.uiScale)
   return (
     <FormSection title={st('general.groupLanguage')}>
       <FieldGroup>
@@ -82,6 +85,23 @@ function LanguageAndLayout() {
             items={THEME_PREFS.map((v) => ({ value: v, label: st(THEME_LABEL[v]) }))}
           />
         </SettingRow>
+        {/* 界面大小（反馈 TVM-PW9K）：整页缩放由壳做，浏览器里用浏览器自己的缩放、不出这一行。
+            与上一行同宽，两颗分段控件左右边线对齐 */}
+        {isDesktop() && (
+          <SettingRow label={st('general.uiScale')} data-settings-anchor="general.uiScale">
+            <Segmented
+              className="min-w-[148px]"
+              ariaLabel={st('general.uiScale')}
+              data-testid="settings-ui-scale"
+              value={String(uiScale)}
+              onChange={(v) => {
+                const next = UI_SCALES.find((s) => String(s) === v)
+                if (next) useUiStore.getState().setUiScale(next)
+              }}
+              items={UI_SCALES.map((v) => ({ value: String(v), label: `${v}%` }))}
+            />
+          </SettingRow>
+        )}
         {/*
           语言：选完立刻生效（i18next 的 languageChanged 会让整棵树重渲染），
           偏好写在独立的 tavotto.locale 里，不进任何文档或项目数据。

@@ -1891,7 +1891,8 @@
       "theme": "外观",
       "themeSystem": "跟随系统",
       "themeLight": "浅色",
-      "themeDark": "深色"
+      "themeDark": "深色",
+      "uiScale": "界面大小"
     },
     "helpAbout": "关于{{label}}",
     "navLabel": "设置分区",
@@ -2152,6 +2153,7 @@
       "clear": "清除搜索",
       "noResults": "没有匹配的设置",
       "kw": {
+        "uiScale": "字体 字号 文字 大小 放大 缩放 看不清",
         "language": "语言 中文 英文 locale",
         "layout": "布局 重置 恢复 侧栏宽度 开合 画布偏好 默认 界面",
         "shortcuts": "快捷键 键盘 速查表",

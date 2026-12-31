@@ -33,6 +33,7 @@ mod rescue;
 mod screen_ppi;
 mod shell_report;
 mod sidecar;
+mod ui_scale;
 mod update_delta;
 mod update_notes;
 mod update_package;
@@ -2254,6 +2255,15 @@ fn screen_ppi(window: tauri::WebviewWindow) -> Result<Option<f64>, String> {
         .and_then(|state| state.screen_ppi.get()))
 }
 
+/// 界面大小：主窗口整页缩放到 `percent`（闭集见 [`ui_scale::UI_SCALES`]）。倍率跨导航保留，
+/// 不落盘——偏好归页面，页面每次开机来要一次。
+#[tauri::command]
+fn set_ui_scale(window: tauri::WebviewWindow, percent: u32) -> Result<(), String> {
+    only_main_window(&window)?;
+    let factor = ui_scale::factor(percent).ok_or_else(|| "不支持的界面大小".to_string())?;
+    window.set_zoom(factor).map_err(|e| e.to_string())
+}
+
 /// 重读主窗口所在屏幕的 ppi；真变了（含第一次）才发 `tavotto:screen-ppi`。只在主线程调
 /// （窗口建好时、`Moved` / `ScaleFactorChanged`）。
 fn announce_screen_ppi(window: &tauri::Window) {
@@ -2774,6 +2784,7 @@ fn main() {
             current_engine_exit,
             current_fullscreen,
             screen_ppi,
+            set_ui_scale,
             restart_engine,
             rescue::rescue_status,
             rescue::rescue_retry,

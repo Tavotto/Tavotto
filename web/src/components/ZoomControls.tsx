@@ -2,7 +2,7 @@ import { useTranslation } from 'react-i18next'
 import { ChevronDown } from '@/components/ui/icons'
 import { ICON_SIZE } from '@/components/ui/Icon'
 import { keyOf } from '@/lib/keymap'
-import { MAX_ZOOM, MIN_ZOOM, useViewportStore } from '@/store/viewportStore'
+import { MAX_ZOOM, MIN_ZOOM, shownZoom, useViewportStore } from '@/store/viewportStore'
 import { fitStage, useCanZoomToSelection, zoomToSelection } from '@/store/zoomToSelection'
 import { Numbers } from '@sfinterface/numbers'
 import { Button } from './ui/Button'
@@ -17,9 +17,9 @@ const ZOOM_PRESETS = [0.5, 0.75, 1, 1.5, 2, 4]
  */
 export function ZoomControls() {
   const { t, i18n } = useTranslation('workspace')
-  const zoom = useViewportStore((s) => s.zoom)
+  const zoom = useViewportStore((s) => shownZoom(s.zoom))
   // 读数显示的是「用户要去的那一档」（补间的终点），不是补间中的每一帧；见 viewportStore
-  const readoutZoom = useViewportStore((s) => s.readoutZoom)
+  const readoutZoom = useViewportStore((s) => shownZoom(s.readoutZoom))
   const readoutRolls = useViewportStore((s) => s.readoutRolls)
   // 预设那一组是**互斥取值**：当前档带勾。缩放不是整数档时一个都不勾（「不知道是哪一档」
   // 有自己的取值，不能就近归到相邻那一档）

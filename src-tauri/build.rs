@@ -132,6 +132,7 @@ fn main() {
             "current_engine_exit",
             "current_fullscreen",
             "screen_ppi",
+            "set_ui_scale",
             "restart_engine",
             "rescue_status",
             "rescue_retry",
