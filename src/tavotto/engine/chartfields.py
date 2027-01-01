@@ -1122,7 +1122,7 @@ SECTOR_LABEL_KEYS = (*_SECTOR_LABEL, "distance", "decimals")
 # pie：扇区布局，x 为类别、y 为非负权重；须独占线性轴，框隐藏。
 PIE_SERIES_KEYS = (*BASE_SERIES_KEYS, "pie", "cbar_node")
 # 扇区描边：edgecolor 缺省 none，linewidth 缺省 0 磅。
-SECTOR_PEN_KEYS = ("edgecolor", "linewidth")
+SECTOR_PEN_KEYS = ("edgecolor", "linewidth", "linestyle")
 # content：category 或 category_value（追加扇区首行权重，decimals 位、去尾零）；沿圆周旋转。
 # radial_offset 同上，缺省 0。
 RING_LABELS_KEYS = (

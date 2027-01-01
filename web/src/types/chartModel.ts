@@ -3046,6 +3046,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         !keysAllowed(sr, contract.PIE_SERIES_KEYS) || !keysAllowed(shownStyle(pen), contract.SECTOR_PEN_KEYS) ||
         ('edgecolor' in pen && pen.edgecolor !== 'none' && !isRgb(pen.edgecolor)) ||
         ('linewidth' in pen && (!isFiniteNumber(pen.linewidth) || pen.linewidth < 0)) ||
+        ('linestyle' in pen && !(contract.GRID_LINESTYLE_VALUES as readonly unknown[]).includes(pen.linestyle)) ||
         (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear' || axis.yscale !== 'linear' ||
         !soleSeries ||
         !isFiniteNumber(spec.radius) || spec.radius <= 0 || spec.radius > 655.35 ||
