@@ -116,21 +116,28 @@ classdef tavotto_rx
         function u = unit()
             % 矢量导出按屏幕设备像素取整（虚线段长、图例留白）。一个设备像素 = u pt。
             % 只量过 96 与 192 dpi（100% / 200% 缩放）
+            if ismac  % 导出页一个逻辑像素 = 1 pt；只量过 Retina（一个逻辑像素 = 两个设备像素）
+                device = java.awt.GraphicsEnvironment.getLocalGraphicsEnvironment().getDefaultScreenDevice();
+                scale = device.getDefaultConfiguration().getDefaultTransform().getScaleX();
+                assert(scale == 2, 'tavotto:dpi', '屏幕缩放 %g%% 还没有量过', round(scale * 100));
+                u = 0.5;
+                return
+            end
             dpi = java.awt.Toolkit.getDefaultToolkit().getScreenResolution();
             assert(any(dpi == [96 192]), 'tavotto:dpi', '屏幕缩放 %d%% 还没有量过', round(dpi / 0.96));
             u = 72 / dpi;
         end
         function d = dash(style, width)
-            % R2025a 矢量导出实测：线宽 >= 1.5 pt 时按 n = floor(线宽 / u) 个设备像素放大；
-            % <= 1.25 pt 用固定像素段长；两者之间没量过
+            % R2025a 矢量导出实测：线宽满 2 个逻辑像素（Windows 1.5 pt，Mac 2 pt）时按
+            % n = floor(线宽 / u) 个设备像素放大，更细的用固定像素段长。Windows 上 1.25 到 1.5 pt 没量过
             u = tavotto_rx.unit();
             at = find(strcmp({'--', ':', '-.'}, style), 1);
             assert(~isempty(at), 'tavotto:dash', '未知线型 %s', style);
-            if width >= 1.5
+            if width >= 1.5 + 0.5 * ismac
                 n = floor(width / u + 1e-9);
                 patterns = {[4 4] * n, [1 1] * n, [4 1 2 1] * n};
             else
-                assert(width <= 1.25, 'tavotto:dash', '线宽 %g pt 的虚线段长还没有量过', width);
+                assert(ismac || width <= 1.25, 'tavotto:dash', '线宽 %g pt 的虚线段长还没有量过', width);
                 patterns = {[10 6], [1 3], [8 3 2 3]};
             end
             d = patterns{at} * u;
