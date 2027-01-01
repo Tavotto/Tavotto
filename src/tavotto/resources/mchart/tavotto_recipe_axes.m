@@ -34,7 +34,7 @@ rect = spot .* [stretch stretch];
 rect = plotBox(ax, rect);
 % 色条落点要在下面改版面量刻度之前读：改过坐标区位置后色条会挪一个像素
 barRect = [];
-if isprop(ax, 'Colorbar') && ~isempty(ax.Colorbar), barRect = tavotto_rx.place(ax.Colorbar) .* [stretch stretch]; end
+if isprop(ax, 'Colorbar') && ~isempty(ax.Colorbar), barRect = tavotto_rx.drawn(ax.Colorbar) .* [stretch stretch]; end
 family = tavotto_rx.family(bag, ax.FontName);
 box = strcmp(ax.Box, 'on');
 if box && ~pair && ~isequal(ax.XColor, ax.YColor)

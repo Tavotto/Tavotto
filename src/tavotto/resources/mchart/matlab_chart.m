@@ -62,7 +62,7 @@ try
     place = fig.Position;
     spots = {};
     for pass = 1:6
-        watch = tavotto_rx.keepLabels(fig);
+        watch = tavotto_rx.keepLayout(fig);
         exportgraphics(fig, pdf, 'ContentType', 'vector', 'Padding', 'figure');
         cellfun(@delete, watch);
         fig.Position = place;

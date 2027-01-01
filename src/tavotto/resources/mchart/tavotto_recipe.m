@@ -132,7 +132,7 @@ for k = 1:numel(legends)
 end
 several = numel(axesList) > 1 || any(arrayfun(@(a) numel(a.YAxis) == 2, axesList));
 % 读一个子图要临时改它，带总标题的版面会跟着重排：位置先一次读完
-spots = arrayfun(@(a) tavotto_rx.place(a), axesList, 'UniformOutput', false);
+spots = arrayfun(@(a) tavotto_rx.drawn(a), axesList, 'UniformOutput', false);
 % 坐标区小或多时 MATLAB 自动缩小字号（subplot 四格是 9），坐标区单位一改就弹回 10。
 % 全部先按当前值固定住，读完放回自动
 auto = axesList(arrayfun(@(a) strcmp(a.FontSizeMode, 'auto'), axesList));

@@ -239,7 +239,8 @@ function m = contourLabels(m, ax, h, bag, lined)
 % 写在线上的数值：位置、角度由 MATLAB 排好；线在文字处断开，断口从断开后的线段端点读
 if strcmp(h.ShowText, 'off'), return, end
 if ~lined, tavotto_rx.refuse(bag, 'contour labels without lines'); return, end
-if isappdata(h, 'tavotto_labels'), laid = getappdata(h, 'tavotto_labels'); else, laid = tavotto_rx.labels(h); end
+laid = tavotto_rx.kept(h, 'labels');
+if isempty(laid), laid = tavotto_rx.labels(h); end
 prims = laid.texts;
 if isempty(prims), return, end
 levels = double(h.LevelList(:)');

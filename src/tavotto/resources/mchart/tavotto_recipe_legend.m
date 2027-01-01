@@ -6,7 +6,7 @@ guide = [];
 if ~strcmp(lg.Visible, 'on'), return, end
 if ~isempty(lg.Title.String), tavotto_rx.refuse(bag, 'legend title'); return, end
 drawnow;
-rect = tavotto_rx.place(lg) .* [stretch stretch];
+rect = tavotto_rx.drawn(lg) .* [stretch stretch];
 page = view.page;
 if any(rect(1:2) < -0.5) || any(rect(1:2) + rect(3:4) > page + 0.5)
     tavotto_rx.refuse(bag, 'legend outside the figure'); return

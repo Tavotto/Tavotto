@@ -155,17 +155,49 @@ classdef tavotto_rx
             end
             d = patterns{at} * u;
         end
-        function watch = keepLabels(fig)
-            % 等高线标注在导出时按导出页另排一次，画完马上还原：记下导出中的第一次重排
+        function r = drawn(h)
+            % 对象在导出页上的落点；没有另排过就是它现在的位置
+            r = tavotto_rx.kept(h, 'place');
+            if isempty(r), r = tavotto_rx.place(h); end
+        end
+
+        function watch = keepLayout(fig)
+            % 自动排版的绘图框、色条和等高线标注在导出时按导出页另排，画完再还原
             watch = {};
+            for h = findall(fig, 'Type', 'axes')'
+                for part = tavotto_rx.parts(h), tavotto_rx.forget(part{1}, 'place'); end
+                watch{end + 1} = addlistener(h, 'MarkedClean', @(s, ~) tavotto_rx.keepPlace(s)); %#ok<AGROW>
+            end
             for h = findall(fig, 'Type', 'contour', 'ShowText', 'on')'
-                if isappdata(h, 'tavotto_labels'), rmappdata(h, 'tavotto_labels'); end
-                watch{end + 1} = addlistener(h, 'MarkedClean', @(s, ~) tavotto_rx.keepFirst(s)); %#ok<AGROW>
+                tavotto_rx.forget(h, 'labels');
+                watch{end + 1} = addlistener(h, 'MarkedClean', ...
+                    @(s, ~) tavotto_rx.keep(s, 'labels', tavotto_rx.labels(s))); %#ok<AGROW>
             end
         end
 
-        function keepFirst(h)
-            if ~isappdata(h, 'tavotto_labels'), setappdata(h, 'tavotto_labels', tavotto_rx.labels(h)); end
+        function out = parts(ax)
+            out = [{ax}, num2cell(ax.Colorbar), num2cell(ax.Legend)];
+        end
+
+        function keepPlace(ax)
+            for part = tavotto_rx.parts(ax), tavotto_rx.keep(part{1}, 'place', tavotto_rx.place(part{1})); end
+        end
+
+        function keep(h, name, value)
+            % 只留最近两次
+            seen = [getappdata(h, ['tavotto_' name]), {value}];
+            setappdata(h, ['tavotto_' name], seen(max(1, end - 1):end));
+        end
+
+        function forget(h, name)
+            if isappdata(h, ['tavotto_' name]), rmappdata(h, ['tavotto_' name]); end
+        end
+
+        function value = kept(h, name)
+            % 导出中的最后一次重排是还原，它前面那次才是画上导出页的；只排过一次就是没有另排
+            value = [];
+            seen = getappdata(h, ['tavotto_' name]);
+            if numel(seen) == 2, value = seen{1}; end
         end
 
         function out = labels(h)
