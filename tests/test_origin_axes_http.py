@@ -1793,6 +1793,13 @@ def test_origin_plot_frame_uses_the_bottom_pen_on_only_missing_edges(project, mo
     for edit, expected in rounds:
         patches = panel["overrides"] + edit
         hot = _render(client, panel["chart"], patches, file=asset["id"])
+        if edit is edits:
+            reply = post_origin_copy(
+                client, asset["id"], panel, chart=panel["chart"], patches=patches, render=hot
+            )
+            bottom = {} if legacy else dict(x=3, x_minor=3)
+            patches += shared_tick_widths(reply, y=6, y_minor=6, **bottom)
+            hot = _render(client, panel["chart"], patches, file=asset["id"])
         edges = frame_edges(hot)
         assert [d for d, _ in edges] == ([right] if expected else [])
         if expected:
