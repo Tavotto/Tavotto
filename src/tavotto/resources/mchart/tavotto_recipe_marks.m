@@ -333,7 +333,6 @@ for k = 1:numel(kids)
     stacked = true;
     if ~strcmp(o.Visible, 'on') || ~isequal(double(o.XData(:)'), x), tavotto_rx.refuse(bag, 'uneven stacked area'); return, end
 end
-if stacked && h.BaseValue ~= 0, tavotto_rx.refuse(bag, 'stacked area with base value'); return, end
 for k = 1:numel(before)
     o = before(k);
     if isa(o, 'matlab.graphics.chart.primitive.Area') && o.AreaPeerID == h.AreaPeerID

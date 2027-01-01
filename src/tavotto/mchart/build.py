@@ -688,7 +688,9 @@ def _series(marks, panel, axis, before, draft):
             _boxes(mark, columns, add)
             boxes[mark["id"]] = [item["id"] for item in series[at:]]
         elif kind == "rules":
-            _baseline(mark, axis, spine, add)
+            # 面积图的基线压在第一层之下还是后几层之下看得出来，不能并进坐标轴的零线
+            plain = any(m["kind"] == "band" for m in marks)
+            _baseline(mark, axis, spine, add, plain)
         elif kind in _SCALED:
             _image(mark, grids, add)
         else:
@@ -1040,7 +1042,7 @@ def _pen(pen) -> tuple[dict, dict]:
     return style, extra
 
 
-def _baseline(mark, axis, spine, add) -> None:
+def _baseline(mark, axis, spine, add, plain=False) -> None:
     """柱基线：与框线重合时不用另画；框内且框线在时用零线；其余画一条两点线。"""
     across = "x" if mark["orient"] == "h" else "y"  # 基线沿哪根轴
     low, high = axis["ylim" if across == "x" else "xlim"]
@@ -1050,7 +1052,7 @@ def _baseline(mark, axis, spine, add) -> None:
     if spine[across]:
         if at in (low, high):
             return
-        if at == 0:
+        if at == 0 and not plain:
             axis.setdefault("zero_lines", []).append(across)
             return
     ends = axis["xlim" if across == "x" else "ylim"]

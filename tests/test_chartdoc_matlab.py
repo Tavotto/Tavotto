@@ -460,6 +460,28 @@ def test_a_wrong_box_is_refused(change, engine):
     assert refused.value.reason_code == "matlab_picture_mismatch"
 
 
+def test_a_band_is_cut_where_its_two_edges_cross():
+    # 上边 0→2→0，下边 1→1→1：两处交叉，切成三块
+    ring = [(0, 1), (10, 1), (20, 1), (20, 0), (10, 2), (0, 0), (0, 1)]
+    lobes = paint._lobes(ring)
+    assert [(min(p[0] for p in x), max(p[0] for p in x)) for x in lobes] == [
+        (0, 5),
+        (5, 15),
+        (15, 20),
+    ]
+    assert paint._lobes([(0, 0), (10, 0), (10, 5), (0, 5), (0, 0)]) == []  # 没有交叉
+    assert paint._lobes([(0, 0), (10, 0), (5, 3), (10, 5), (0, 5), (0, 0)]) == []  # 不是上下两条边
+
+
+@pytest.mark.parametrize("row", [1, 3, 5])
+def test_a_wrong_crossing_area_is_refused(row, engine):
+    facts, page = _load("area_crossing")
+    [m for m in facts["marks"] if m["kind"] == "band"][1]["high"][row] += 0.3
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"
+
+
 def test_only_marks_lying_on_the_border_may_be_missing_from_the_page():
     box = (0.0, 0.0, 100.0, 50.0)
     black = (0, 0, 0, 255)

@@ -602,7 +602,7 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None, bands=()) -> l
     found: list[dict] = []
     for box, colors in bands:
         theirs, ours = (_one_picture(page, box, colors) for page in (theirs, ours))
-    ours = _mosaic(theirs, ours)
+    ours = _untwisted(_mosaic(theirs, ours), theirs)
     theirs = dict(theirs, fills=[f for f in theirs["fills"] if not _corner(f, ours["strokes"])])
     if not _box_close(theirs["page"], ours["page"]):
         found.append(dict(code="page_size", want=_where(theirs["page"]), got=_where(ours["page"])))
@@ -647,6 +647,82 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None, bands=()) -> l
         found += [dict(code=f"{code}_missing", **spot(i)) for i in missing]
         found += [dict(code=f"{code}_extra", **spot(i)) for i in extra]
     return found + _pictures(theirs, ours) + layers.differences(theirs, ours)
+
+
+_CLOSED = 0.03  # 两条边相距不到这么多（pt）就算碰上
+
+
+def _lobes(points: list) -> list:
+    """上下两条边互相穿过的带，在交叉处切成几块；认不出两条边或没有交叉时返回空表。"""
+    ring = [p for p, q in zip(points, [*points[1:], points[0]]) if math.dist(p, q) > 1e-6]
+    if len(ring) < 4:
+        return []
+    left, right = min(p[0] for p in ring), max(p[0] for p in ring)
+    start = next(
+        (
+            k
+            for k, p in enumerate(ring)
+            if p[0] - left < 1e-6 and ring[(k + 1) % len(ring)][0] - left >= 1e-6
+        ),
+        None,
+    )
+    if start is None:
+        return []
+    ring = ring[start:] + ring[:start]
+    ends = [k for k, p in enumerate(ring) if right - p[0] < 1e-6]
+    there, back = ring[: ends[0] + 1], [*ring[ends[-1] :][::-1]]
+    if back[0][0] - left >= 1e-6:  # 两条边在左端汇成一点
+        back.insert(0, ring[0])
+    if any(q[0] - p[0] < -1e-6 for side in (there, back) for p, q in zip(side, side[1:])):
+        return []
+
+    def levels(side):
+        found, k = [], 0
+        for x in xs:
+            while k < len(side) - 2 and side[k + 1][0] < x:
+                k += 1
+            (ax, ay), (bx, by) = side[k], side[k + 1]
+            found.append(ay + (by - ay) * min(max((x - ax) / (bx - ax), 0), 1) if bx > ax else ay)
+        return found
+
+    if min(len(there), len(back)) < 2:
+        return []
+    xs = sorted({p[0] for p in there + back})
+    upper, lower = levels(there), levels(back)
+    gaps = [u - v for u, v in zip(upper, lower)]
+    lobes, run = [], []
+    for k, x in enumerate(xs):
+        if k and gaps[k - 1] * gaps[k] < 0 and min(abs(gaps[k - 1]), abs(gaps[k])) > _CLOSED:
+            share = gaps[k - 1] / (gaps[k - 1] - gaps[k])
+            at = xs[k - 1] + share * (x - xs[k - 1])
+            y = upper[k - 1] + share * (upper[k] - upper[k - 1])
+            lobes.append([*run, (at, y, y)])
+            run = [(at, y, y)]
+        run.append((x, upper[k], lower[k]))
+        if abs(gaps[k]) <= _CLOSED:  # 两条边在这一点碰上
+            lobes.append(run)
+            run = [run[-1]]
+    if not lobes:
+        return []
+    return [
+        [(x, u) for x, u, _ in lobe] + [(x, v) for x, _, v in reversed(lobe)]
+        for lobe in [*lobes, run]
+        if max(abs(u - v) for _, u, v in lobe) > _CLOSED
+    ]
+
+
+def _untwisted(ours: dict, theirs: dict) -> dict:
+    """正负交叉的面积：来源在交叉处切成几块，我们画成一整块，按同样的切法再比。"""
+    fills = []
+    for fill in ours["fills"]:
+        alike = [f for f in theirs["fills"] if _near(f["color"], fill["color"])]
+        lobes = [] if any(_box_close(f["box"], fill["box"]) for f in alike) else None
+        for points in _lobes(fill["points"]) if lobes is None else ():
+            fills.append(dict(fill, points=points, box=_extent(points)))
+            lobes = points
+        if not lobes:
+            fills.append(fill)
+    return dict(ours, fills=fills)
 
 
 def _corner(fill, strokes) -> bool:
