@@ -41,14 +41,30 @@ def test_native_scripts(text, source, native):
     assert origintext.native_scripts(text, source) == native
 
 
+def _reread(gid, text):
+    """A 2D title or legend label reads its runs back as formulas, other texts as characters."""
+    caption = gid.endswith("label") or gid.startswith("axes_0.legend")
+    return origintext.scripts_as_formulas(text) if caption else text
+
+
+def test_scripts_as_formulas():
+    read = origintext.scripts_as_formulas
+    assert read("H₂O s⁻¹ x²₃") == "H$_{2}$O s$^{-1}$ x$^{2}$$_{3}$"
+    assert read("$5 m⁻¹") == r"\$5 m$^{-1}$"
+    assert read("$x^2$ m⁻¹") == "$x^2$ m$^{-1}$"
+    assert read("m² s⁻¹", "Area (m²)") == "m² s$^{-1}$"  # stored as a character before
+    assert read("plain $5") == "plain $5"
+
+
 @pytest.mark.parametrize(
     "name, gid, text, native",
     [
         # A 3D axis title, stored in the title theme's XML.
         ("3DXRD", "axes_0.texts_0", "2θ (ᵒ) H₂", "2\\g(q) (\\+(o)) H\\-(2)"),
         # A 2D axis title and a legend entry, stored in text objects.
-        ("gLineSymbol", "axes_0.xlabel", "Age (ᵒ) H₂", r"Age (\+(o)) H\-(2)"),
-        ("gLineSymbol", "axes_0.legend.texts_0", "Run s⁻¹", r"Run s\+(-1)"),
+        ("gLineSymbol", "axes_0.xlabel", "Age (ᵒ) H₂", r"Age (\p100(\+(\p100(o)))) H\p100(\-(2))"),
+        ("gLineSymbol", "axes_0.xlabel", "浓度 mol L⁻¹", r"浓度 mol L\p100(\+(-1))"),
+        ("gLineSymbol", "axes_0.legend.texts_0", "Run s⁻¹", r"Run s\p100(\+(-1))"),
     ],
 )
 def test_the_saved_project_holds_the_runs(project, name, gid, text, native):
@@ -67,7 +83,7 @@ def test_the_saved_project_holds_the_runs(project, name, gid, text, native):
     assert text.encode() not in copy
     cold_asset, cold_page = import_origin_page(client, f"{name}-saved.opju", copy)
     cold = _render(client, cold_page["chart"], cold_page["overrides"], file=cold_asset)
-    assert _values(cold["manifest"])[gid, "text"] == text
+    assert _values(cold["manifest"])[gid, "text"] == _reread(gid, text)
 
 
 @pytest.mark.parametrize("text", ["aₑ", "xᵢ", "tᵃ"])
@@ -103,8 +119,9 @@ def test_later_edits_keep_or_drop_the_run(project, name, gid, before, after):
     source = (FIXTURES / f"{name}.opju").read_bytes()
     first = _save(client, source, f"{name}.opju", [_patch(gid, "text", before)])[0]
     second, listed, _, cold = _save(client, first, f"{name}-2.opju", [_patch(gid, "text", after)])
-    assert not listed and cold[gid, "text"] == after
-    assert after.replace("ᵒ", r"\+(o)").encode() in second
+    assert not listed and cold[gid, "text"] == _reread(gid, after)
+    run = r"\+(o)" if name == "3DXRD" else r"\p100(\+(\p100(o)))"
+    assert after.replace("ᵒ", run).encode() in second
     plain = after.replace(" (ᵒ)", "")
     third, listed, _, cold = _save(client, second, f"{name}-3.opju", [_patch(gid, "text", plain)])
     assert not listed and cold[gid, "text"] == plain
@@ -126,11 +143,12 @@ def test_runs_inside_a_bold_italic_label(project, gid, text):
     first, listed, hot, cold = _save(client, source, "a.opju", styled)
     for prop in ("text", "weight", "style"):
         if not any((e["gid"], e["prop"]) == (gid, prop) for e in listed):
-            assert cold[gid, prop] == hot[gid, prop], (prop, listed)
-    assert cold[gid, "text"] == text, listed
+            shown = _reread(gid, hot[gid, prop]) if prop == "text" else hot[gid, prop]
+            assert cold[gid, prop] == shown, (prop, listed)
+    assert cold[gid, "text"] == _reread(gid, text), listed
     again = text + " ₂"
     copy, listed, hot, cold = _save(client, first, "b.opju", [_patch(gid, "text", again)])
-    assert cold[gid, "text"] == again, listed
+    assert cold[gid, "text"] == _reread(gid, again), listed
     assert cold[gid, "weight"] == hot[gid, "weight"] and cold[gid, "style"] == hot[gid, "style"]
     assert rb"\-(2)" in copy
 
@@ -145,7 +163,7 @@ def test_an_unwritable_character_is_written_and_listed(project):
     ]
     assert "Age xᵢ".encode() in copy
     assert cold["axes_0.xlabel", "text"] == "Age xᵢ"
-    assert cold["axes_0.ylabel", "text"] == "N s⁻¹"
+    assert cold["axes_0.ylabel", "text"] == "N s$^{-1}$"
 
 
 # Labels drawn from worksheet cells or a formula: our reader cannot read a run back there.
@@ -220,17 +238,22 @@ def test_the_fallback_stays_on_the_label_that_needs_it(project, name, gid, wordi
     changes = [_patch(gid, "text", text), _patch(other, "text", wording.format(text))]
     copy, listed, _, cold = _save(client, source, f"{name}-edit.opju", changes)
     assert [(e["gid"], e["prop"]) for e in listed] == [(gid, "text")]
-    assert cold[gid, "text"] == text and cold[other, "text"] == wording.format(text)
-    assert wording.format(text).replace("⁻¹", r"\+(-1)").encode() in copy
+    spelled = wording.format(text)
+    assert cold[gid, "text"] == text and cold[other, "text"] == _reread(other, spelled)
+    assert spelled.replace("⁻¹", r"\p100(\+(-1))").encode() in copy
 
 
 @pytest.mark.parametrize("fallback", [0, 1], ids=["first-page", "second-page"])
-def test_the_fallback_stays_on_its_page(project, fallback):
+def test_the_fallback_stays_on_its_page(project, monkeypatch, fallback):
     """两页有同编号的纵轴标题：一页的退回字符，另一页照样写成上下标，清单只列前者。"""
     client, _ = project
     pages = _two_pages(client)  # Graph4、Graph2
     texts = ["N s⁻¹", "N s⁻¹"]
-    texts[fallback] = "$(v) s⁻¹"  # 公式样的文字写成上下标后读不回
+    texts[fallback] = "Q s⁻¹"
+    read = origintext.unmarked_math  # 让这一条写成上下标后读不回
+    monkeypatch.setattr(
+        origintext, "unmarked_math", lambda t: t if t.startswith("Q s\\") else read(t)
+    )
     bodies = [
         _shown(client, page, [_patch("axes_0.ylabel", "text", text)])[0]
         for page, text in zip(pages, texts, strict=True)
@@ -239,7 +262,7 @@ def test_the_fallback_stays_on_its_page(project, fallback):
     listed = [(e["page"], e["gid"]) for e in saved.get("not_saved", [])]
     assert listed == [(("Graph4", "Graph2")[fallback], "axes_0.ylabel")]
     copy = read_origin_copy(saved)
-    assert rb"N s\+(-1)" in copy and "$(v) s⁻¹".encode() in copy
+    assert rb"N s\p100(\+(-1))" in copy and "Q s⁻¹".encode() in copy
     assert "N s⁻¹".encode() not in copy
 
 
