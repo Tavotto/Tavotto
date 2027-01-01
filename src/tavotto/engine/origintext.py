@@ -929,9 +929,9 @@ _MATH = re.compile(r"(?<!\\)\$((?:\\.|[^$\\])*)\$")
 _LITERAL = r"(?:[^{}\\^_$\s]|\\[ {}$%_])+"
 _STYLED = re.compile(rf"\\(mathit|mathbfit|mathbf|mathrm)\{{({_LITERAL})\}}")
 _MATH_SCRIPT = re.compile(
-    rf"([_^])(?:\{{((?:\\[a-z]+\{{{_LITERAL}\}})|[^{{}}\\^_$\s]+)\}}|([^{{}}\\^_$\s]))"
+    rf"([_^])(?:\{{((?:\\[a-z]+\{{{_LITERAL}\}})|{_LITERAL})\}}|([^{{}}\\^_$\s]))"
 )
-_SCRIPT_BODY = rf"(?:\\[a-z]+\{{{_LITERAL}\}}|[^{{}}\\^_$\s]+)"
+_SCRIPT_BODY = rf"(?:\\[a-z]+\{{{_LITERAL}\}}|{_LITERAL})"
 _MATH_STACKED = re.compile(rf"_\{{({_SCRIPT_BODY})\}}\^\{{({_SCRIPT_BODY})\}}")
 _STYLE_RUNS = {"mathit": r"\i({})", "mathbf": r"\b({})", "mathbfit": r"\b(\i({}))", "mathrm": "{}"}
 _OPERAND = r"((?:[^()\\]|\([^()\\]*\)|\\\(4[01]\))+?)"

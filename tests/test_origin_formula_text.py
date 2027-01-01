@@ -350,3 +350,25 @@ def test_words_added_to_an_automatic_title_keep_its_code(project, name, added):
     assert not listed
     assert (b"%(?X) Z" if added == " Z" else rb"%(?X) x\p100(\+(2))") in copy
     assert _reread(client, copy, gid, "&page=Graph1") == text
+
+
+@pytest.mark.parametrize(
+    "native",
+    [
+        r"x\+(a b)",
+        r"x\-(a b c)",
+        r"x\=(a b,c d)",
+        r"x\+(-1)",
+        r"x\+(a/b)",
+        r"x\=(+,-)",
+        r"\i(x)\-(0)",
+    ],
+)
+def test_every_generated_script_is_drawn_and_saved_as_a_formula(native):
+    """读工程时写成的公式，画图与存回两处都要认得，不能当成字面的美元号。"""
+    from tavotto.engine import origintext, svgchart
+
+    shown = origintext.formula_caption(native).text
+    model = {"title_formulas": True, "axes": [{"xlabel": shown}]}
+    assert svgchart._literal_captions(model) == frozenset()
+    assert origintext.unmarked_math(origintext.math_runs(shown)) == shown
