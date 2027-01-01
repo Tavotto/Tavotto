@@ -273,7 +273,7 @@ source(a[1],encoding="UTF-8"); invisible(dev.off())""",
     )
     opened, _ = _round_trip(source, [_edit(1, "color", "#3485A3")])
     assert not chartdoc_r.picture_differs(
-        chartdoc_r.display(before.read_text()), (tmp_path / "a.svg").read_bytes()
+        chartdoc_r.display(before.read_text(encoding="utf-8")), (tmp_path / "a.svg").read_bytes()
     )
     first, second = opened["chart"]["model"]["series"]
     assert first["point_offsets"] != second["point_offsets"]
