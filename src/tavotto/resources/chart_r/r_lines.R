@@ -93,9 +93,14 @@ trace_guide <- function(layer, item, scale, guides, reserve) {
 
 trace_ink <- function(colours, alpha) {
   need(!inherits(colours, "GridPattern") && !is.list(colours), "r_gradient_fill")
+  # Hiding a point leaves its edge and face colours independently editable.
+  hidden <- !is.na(alpha) & alpha == 0
+  alpha[hidden] <- NA_real_
   rgba <- grDevices::col2rgb(scales::alpha(colours, alpha), alpha = TRUE)
+  opacity <- rgba[4L, ] / 255
+  opacity[hidden] <- 0
   list(rgb = sprintf("#%02X%02X%02X", rgba[1L, ], rgba[2L, ], rgba[3L, ]),
-       alpha = rgba[4L, ] / 255)
+       alpha = opacity, ink = rgba[4L, ] > 0)
 }
 
 # Resolve aliases before counting runs. Shapes without a fill ignore fill
@@ -104,12 +109,12 @@ point_styles <- function(data) {
   shape <- point_shapes(data$shape)
   edge <- trace_ink(data$colour, data$alpha)
   fill <- trace_ink(data$fill, data$alpha)
-  outlined <- shape >= 21L & data$stroke > 0 & edge$alpha > 0
+  outlined <- shape >= 21L & data$stroke > 0 & edge$ink
   face <- shape >= 21L & !outlined
   data.frame(shape = shape, size = data$size, stroke = data$stroke, face = face,
              colour = ifelse(face, fill$rgb, edge$rgb),
              alpha = ifelse(face, fill$alpha, edge$alpha),
-             fill = ifelse(outlined & fill$alpha > 0, fill$rgb, NA_character_),
+             fill = ifelse(outlined & fill$ink, fill$rgb, NA_character_),
              fill_alpha = ifelse(outlined, fill$alpha, 0))
 }
 
@@ -165,8 +170,13 @@ trace_marks <- function(layer) {
                    y = if (is.finite(rows$y[i])) rows$y[i],
                    colour = edge$rgb[i], alpha = edge$alpha[i])
     style <- if (layer$point) {
-      list(shape = as.integer(rows$shape[i]), size = as.numeric(rows$size[i]), stroke = as.numeric(rows$stroke[i]),
-           fill = fill$rgb[i], fill_alpha = fill$alpha[i])
+      symbol <- list(shape = as.integer(rows$shape[i]), size = as.numeric(rows$size[i]),
+                     stroke = as.numeric(rows$stroke[i]), fill = fill$rgb[i], fill_alpha = fill$alpha[i])
+      if (symbol$shape >= 21L && isTRUE(rows$alpha[i] == 0)) {
+        symbol$edge_ink <- edge$ink[i]
+        symbol$fill_ink <- fill$ink[i]
+      }
+      symbol
     } else {
       list(linewidth = stroke(as.numeric(rows$linewidth[i])), linetype = as.character(rows$linetype[i]))
     }

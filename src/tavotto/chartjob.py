@@ -47,7 +47,7 @@ def checkpoint() -> None:
 
 
 def _status(seq: int, state: str, code: str = "", **more) -> dict:
-    return {
+    result = {
         "seq": seq,
         "state": state,
         "code": code,
@@ -55,6 +55,9 @@ def _status(seq: int, state: str, code: str = "", **more) -> dict:
         "reason": more.get("reason", ""),
         "records": more.get("records", []),
     }
+    if local := more.get("local_only"):
+        result["local_only"] = local
+    return result
 
 
 def _settle(job: dict, result: dict) -> None:
