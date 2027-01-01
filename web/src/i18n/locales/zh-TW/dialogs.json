@@ -1891,7 +1891,8 @@
       "theme": "外觀",
       "themeSystem": "跟隨系統",
       "themeLight": "淺色",
-      "themeDark": "深色"
+      "themeDark": "深色",
+      "uiScale": "介面大小"
     },
     "helpAbout": "關於{{label}}",
     "navLabel": "設定類別",
@@ -2152,6 +2153,7 @@
       "clear": "清除搜尋",
       "noResults": "沒有相符的設定",
       "kw": {
+        "uiScale": "字型 字級 文字 大小 放大 縮放 看不清",
         "language": "語言 地區 中文 英文 language locale",
         "layout": "配置 版面配置 重設 還原 面板寬度 展開 收合 畫布偏好設定 預設 介面 layout reset",
         "shortcuts": "鍵盤快速鍵 快速鍵 熱鍵 一覽表 shortcuts hotkeys",

@@ -258,6 +258,19 @@ class _OriginPagePlan:
     bare_wordings: frozenset
 
 
+def _restated(hot, embedded):
+    """The displayed overrides as the copy states them, or ``None`` when that changes nothing.
+
+    Typed script characters are saved as the runs a fresh import reads as formulas.
+    """
+    from . import origintext
+
+    if not hot.chart["model"].get("title_formulas"):
+        return None
+    stored = {p["gid"]: p["value"] for p in embedded.overrides if p["prop"] == "text"}
+    return origintext.spelled_scripts(hot.overrides, stored)
+
+
 def _plan_origin_page(host, body, project):
     """Resolve one displayed snapshot on the archived bytes and retain its final-file checks."""
     from .. import chartbundle
@@ -327,6 +340,14 @@ def _plan_origin_page(host, body, project):
     }
     if asked := sorted(held & {(p["gid"], p["prop"]) for p in hot.overrides}):
         raise opju.not_written("This axis is locked by the page layout", *asked)
+    if spelled := _restated(hot, embedded):
+        hot = host.render_snapshot(
+            file_id,
+            hot.chart,
+            render_profile=hot.render_profile,
+            overrides=spelled,
+            **source_ref,
+        )
     # A project stores a legend as a page position and minor ticks as a count.
     # Say a named corner or an automatic interval that way before saving,
     # provided the page stays pixel for pixel what is on screen.
@@ -2150,6 +2171,9 @@ class OriginWriter:
         from . import originworksheet
 
         return originworksheet.native_dataset(like, base)
+
+    def restated(self, hot, embedded):
+        return _restated(hot, embedded)
 
     def compared_values(self, gid, values):
         from . import originwrite

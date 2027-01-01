@@ -1,6 +1,7 @@
 import { useDocumentStore, writesBlocked, type CanvasSession } from './documentStore'
 import { useSelectionStore } from './selectionStore'
 import { type FitFrame, useViewportStore } from './viewportStore'
+import { appliedUiScale } from '@/lib/uiScale'
 import { fitStageNow } from '@/store/zoomToSelection'
 import { finishActiveGesture } from './gestureCoordinator'
 import { takeProjectCheckpoint, captureMoment } from '@/lib/timelineCheckpoint'
@@ -44,11 +45,13 @@ const sessions = new Map<string, UiSession>()
 function capture(canvasId: string): void {
   const ui = useUiStore.getState()
   const vp = useViewportStore.getState()
+  const k = appliedUiScale()
   sessions.set(canvasId, {
     selection: useSelectionStore.getState().ids,
-    zoom: vp.zoom,
-    panX: vp.panX,
-    panY: vp.panY,
+    // 按屏幕上的大小记：离开期间换过界面大小，回来时图仍是原来那么大
+    zoom: vp.zoom * k,
+    panX: vp.panX * k,
+    panY: vp.panY * k,
     fitted: vp.fitted,
     fitFrame: vp.fitFrame(),
     elementPanelId: ui.elementPanelId,
@@ -84,7 +87,10 @@ function restore(canvasId: string): void {
   const vp = useViewportStore.getState()
   if (saved.fitted && saved.fitFrame) vp.fitRect(saved.fitFrame, saved.fitFrame.padding)
   else if (saved.fitted) fitStageNow()
-  else vp.setView({ zoom: saved.zoom, panX: saved.panX, panY: saved.panY })
+  else {
+    const k = appliedUiScale()
+    vp.setView({ zoom: saved.zoom / k, panX: saved.panX / k, panY: saved.panY / k })
+  }
   useUiStore.setState({ leftOpen: saved.leftOpen, rightOpen: saved.rightOpen })
 }
 

@@ -1891,7 +1891,8 @@
       "theme": "外観",
       "themeSystem": "自動",
       "themeLight": "ライト",
-      "themeDark": "ダーク"
+      "themeDark": "ダーク",
+      "uiScale": "表示サイズ"
     },
     "helpAbout": "{{label}}について",
     "navLabel": "設定のセクション",
@@ -2152,6 +2153,7 @@
       "clear": "検索をクリア",
       "noResults": "一致する設定はありません",
       "kw": {
+        "uiScale": "文字 フォント サイズ 拡大 縮小 ズーム",
         "language": "言語 ロケール 日本語 中国語 英語 language locale",
         "layout": "レイアウト リセット 復元 パネルの幅 パネルの開閉 キャンバス 環境設定 デフォルト インターフェイス layout",
         "shortcuts": "キーボードショートカット ショートカット ホットキー キー 一覧 shortcuts",

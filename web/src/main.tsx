@@ -7,6 +7,7 @@
  */
 // 全局样式随入口本身链接在 index.html 上（应用与舞台都用它，首帧之前就位；只是 CSS，不求值任何应用模块）
 import './index.css'
+import { bootUiScale } from './lib/uiScale'
 
 // Vite 把入口 CSS 独立挂在 head 上。它加载失败时 JS 模块仍会成功，appMain 会撤销
 // 看门狗并消耗一次性登录凭证，留下无样式、点不到的界面。在解析后的入口处先检查
@@ -26,4 +27,5 @@ function missingEntryStyle() {
 
 if (new URLSearchParams(window.location.search).get('stage') === '1') void import('./onboardingStage/entry')
 else if (window.__tavottoBoot && missingEntryStyle()) window.__tavottoBoot.fail()
-else import('./appMain').catch(() => window.__tavottoBoot?.fail())
+// 界面大小先落好再加载应用：开机读偏好要按缩放后的窗口宽度决定侧栏开合（有上限，绝不卡住启动）
+else bootUiScale().then(() => import('./appMain')).catch(() => window.__tavottoBoot?.fail())

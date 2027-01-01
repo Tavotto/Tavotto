@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import math
 import re
 import unicodedata
@@ -732,6 +733,20 @@ def _operand(value):
     return body, space
 
 
+def _symbol_spans(text):
+    """Where a font run decides which letters are drawn, as (start, stop) pairs."""
+    spans, opened = [], []
+    openers = {m.end() - 1 for m in re.finditer(r"\\(?:g|f:[^()\\]*)\(", text)}
+    for at, char in enumerate(text):
+        if char == "(":
+            opened.append(at)
+        elif char == ")" and opened:
+            start = opened.pop()
+            if start in openers:
+                spans.append((start, at))
+    return spans
+
+
 def formula_caption(text, plots=0):
     """A title or legend label whose scripts are formulas, or None to read it as before.
 
@@ -753,7 +768,10 @@ def formula_caption(text, plots=0):
     # An italic or bold word beside upright ones is its own formula; a face the
     # whole label shares is already the label's style.
     words = {}
+    letters = _symbol_spans(text)
     for match in reversed(list(_WORD_FACE.finditer(text))):
+        if any(start <= match.start() < stop for start, stop in letters):
+            continue  # ``\g(\i(n))`` is ν: the run around the word names its letters.
         key = {"b": "weight", "i": "style"}[match[1]]
         if label and key not in label.style:
             mark = chr(0xE000 + len(words))
@@ -1055,6 +1073,46 @@ def unmarked_math(text):
         styled,
         _MARKED_GREEK.sub(greek, _MARKED_SCRIPT.sub(script, _MARKED_STACKED.sub(stacked, text))),
     )
+
+
+_CAPTION_GID = re.compile(r"(?:^|\.)(?:[xy]label|legend\.texts_\d+)$")
+
+
+def spelled_scripts(overrides, stored):
+    """Overrides with typed script characters of titles and legend labels as formulas.
+
+    ``formula_caption`` reads the saved runs as formulas, so a save states them that
+    way too. None when nothing changes. ``stored`` is each object's wording before
+    the edit: characters the file holds stay characters.
+    """
+    spelled = [
+        {**p, "value": scripts_as_formulas(p["value"], stored.get(p["gid"]))}
+        if p["prop"] == "text"
+        and isinstance(p["value"], str)
+        and _CAPTION_GID.search(p["gid"])
+        and p["gid"] not in AS_CHARACTERS.get()
+        else p
+        for p in overrides
+    ]
+    return spelled if spelled != list(overrides) else None
+
+
+def scripts_as_formulas(text, source=None):
+    """``text`` with the raised and lowered characters ``source`` lacks as formulas."""
+    chars = "".join(char for char in _UNSCRIPT if char not in (source or ""))
+    if not any(char in text for char in chars):
+        return text
+    if not is_math(text):
+        text = _DOLLAR.sub(r"\$", text)  # A dollar beside a formula is a character.
+
+    def formula(match):
+        run = [_UNSCRIPT[char] for char in match[0]]
+        return "".join(
+            f"${'^' if mark == '+' else '_'}{{{''.join(char for _, char in group)}}}$"
+            for mark, group in itertools.groupby(run, key=lambda pair: pair[0])
+        )
+
+    return re.sub(f"[{re.escape(chars)}]+", formula, text)
 
 
 def native_scripts(text, source=""):

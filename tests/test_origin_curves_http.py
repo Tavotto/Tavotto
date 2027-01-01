@@ -995,11 +995,11 @@ def test_source_preview_remeasures_new_legend_text_without_moving_a_drag(
 @pytest.mark.parametrize(
     "target,native,expected",
     [
-        ("axes_0.xlabel", r"\g(\i(n)) / cm\+(-1)", "ν / cm⁻¹"),
+        ("axes_0.xlabel", r"\g(\i(n)) / cm\+(-1)", r"ν / cm$^{-1}$"),
         ("axes_0.xlabel", r"\p163(\g(h) / mV)", "η / mV"),
         ("axes_0.ylabel", r"\p135(\p121(Re))\p135(\f:Symbol(\p121(W)))", "ReΩ"),
-        ("axes_0.legend.texts_0", r"SiO\-(2 )at t\-(0)", "SiO₂ at t₀"),
-        ("axes_0.legend.texts_1", r"Ga1\-((500-air))", "Ga1₍₅₀₀₋ₐᵢᵣ₎"),
+        ("axes_0.legend.texts_0", r"SiO\-(2 )at t\-(0)", "SiO$_{2}$ at t$_{0}$"),
+        ("axes_0.legend.texts_1", r"Ga1\-((500-air))", "Ga1$_{(500-air)}$"),
     ],
 )
 def test_mixed_annotation_preview_keeps_native_escapes_until_text_is_replaced(

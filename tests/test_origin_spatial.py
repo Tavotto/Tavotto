@@ -9,9 +9,9 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from originspheres import base_layer
 
 from support.origin_http import post_origin_copy
+from support.originspheres import base_layer
 from tavotto.engine import (
     chartmodel,
     chartprofile,

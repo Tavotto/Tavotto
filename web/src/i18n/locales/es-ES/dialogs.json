@@ -1951,7 +1951,8 @@
       "theme": "Apariencia",
       "themeSystem": "Sistema",
       "themeLight": "Claro",
-      "themeDark": "Oscuro"
+      "themeDark": "Oscuro",
+      "uiScale": "Tamaño de la interfaz"
     },
     "helpAbout": "Acerca de {{label}}",
     "navLabel": "Secciones de Configuración",
@@ -2214,6 +2215,7 @@
       "clear": "Borrar búsqueda",
       "noResults": "Ninguna opción coincide",
       "kw": {
+        "uiScale": "fuente texto letra tamaño zoom escala ampliar",
         "language": "idioma lengua español chino inglés locale language",
         "layout": "diseño disposición restablecer restaurar ancho panel paneles abiertos lienzo preferencias predeterminado interfaz layout",
         "shortcuts": "atajos de teclado teclas métodos abreviados hoja de referencia shortcuts",

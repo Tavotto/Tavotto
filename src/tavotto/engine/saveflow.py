@@ -9,6 +9,8 @@ format; a *writer* (``originsave.WRITER``) supplies that:
 * ``new_edits()``, ``fork_edits(edits)`` (with ``include`` and ``apply(original)``),
   ``has_edits(plan)``.
 * ``assert_same_source(project, body, embedded)``, ``align_dataset(like, base)``.
+* ``restated(hot, embedded)``: the displayed overrides in the spelling the copy reads back
+  as, or ``None`` when it is the same.
 * ``compared_values(gid, values)``: an element's values as the reopen comparison reads them.
 * ``read_page(host, data, body, hot, embedded)``, ``read_stored(data, body)``,
   ``read_chart(host, data, body, hot, embedded)``.
@@ -599,6 +601,10 @@ def save_pages(writer, host, pages, original, left_out):
                 v for k, v in accepted.items() if set(k) == set(dropped)
             )
             dropped = [*dropped, *clamped]
+        with origintext.writing_as_characters(characters):
+            stated = writer.restated(hot, embedded)
+        if stated:  # The copy is compared with the panel as the copy spells it.
+            hot = twice(index, body, functools.partial(snapshot, {**body, "patches": stated}))
         hot = renumbered(hot, mapping)
         bare = plan.bare_wordings if plan else ()
         approximate[index] = _approximate_wordings(

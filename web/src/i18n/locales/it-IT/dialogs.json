@@ -1951,7 +1951,8 @@
       "theme": "Aspetto",
       "themeSystem": "Sistema",
       "themeLight": "Chiaro",
-      "themeDark": "Scuro"
+      "themeDark": "Scuro",
+      "uiScale": "Dimensione dell’interfaccia"
     },
     "helpAbout": "Informazioni su {{label}}",
     "navLabel": "Sezioni delle impostazioni",
@@ -2214,6 +2215,7 @@
       "clear": "Cancella ricerca",
       "noResults": "Nessuna impostazione corrispondente",
       "kw": {
+        "uiScale": "carattere testo dimensione zoom scala ingrandire",
         "language": "lingua lingue cinese inglese italiano locale language",
         "layout": "layout disposizione reimposta ripristina larghezza pannelli pannelli aperti tela preferenze predefinito interfaccia",
         "shortcuts": "scorciatoie da tastiera tasti di scelta rapida riepilogo shortcut",

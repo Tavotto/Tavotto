@@ -21,6 +21,11 @@ order: 140
   点结果 = 切页 + 把 `data-settings-anchor` 那一行滚进视野、亮一下，只在某些状态下才渲染的行退到一定在场的那一组上，
   `SettingsDialog.test` 逐条核对锚点在场）；内容是居中的 680 一列；每页一个页头（只有页名，无导语；钻入页是面包屑）。 九个分区在 `SECTIONS`（2026-09-30 由十一个并成，ADR 0038 修订）；旧 id 走 `resolveSection()`
   的别名表（`profiles → spec`、`interface / canvas / sidebars / shortcuts → general`、`update → about`），深链的调用方**不要**再写旧 id。
+* **界面大小**（2026-12-30，反馈 TVM-PW9K，维护者定 100 / 110 / 125 三档；150% 在 1024×680 的最小窗口会截断底部工具条，不提供）：
+  只有桌面版有这一行（`isDesktop()`），壳的 `set_ui_scale` 对主窗口整页缩放，档位两侧同源（`tests/test_desktop_ui_scale.py`）。
+  偏好是 `uiStore.uiScale`，**生效倍率**只读 `lib/uiScaleState.appliedUiScale()`（壳答应了才变）。凡是把 CSS 像素交给壳、或与系统画的
+  东西对齐的地方都要乘 / 除它：菜单弹出位置、macOS 红绿灯让位与顶栏高。画布百分比 = `shownZoom(zoom)`，换档时图在屏幕上不变大小。
+  窗口本身 ≥1280、只因放大才落进 medium 的（`roomy`），属性栏没表过态仍按固定算。看护：`lib/uiScale.test.ts`、`settings/uiScaleRow.test.tsx`。
 * **深链带返回**：`setSettingsOpen(true, section, { returnTo: 'export' })`；`settingsReturnTo` 是闭集
   （`'export' | null`），每次打开重置。要加新的返回目标先扩闭集。
 * **编码 Agent 一级列表只有名称 · 状态**（审计 T44：列表与详情不重复，版本号只在详情里；
