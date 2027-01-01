@@ -310,6 +310,17 @@ def test_each_stacked_layer_starts_where_the_ones_below_end(name, starts, engine
     assert found == starts
 
 
+def test_each_area_layer_is_a_band_with_its_top_edge_in_source_order(engine):
+    facts, page = _load("area_translucent_layers")
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    kinds = [s["kind"] for s in model["series"]]
+    assert kinds == ["band", "line"] * 3 + ["line"]
+    columns = model["dataset"]["columns"]
+    tops = [columns[s["y"]] for s in model["series"] if s["kind"] == "band"]
+    assert [columns[s["y2"]] for s in model["series"] if s["kind"] == "band"][1:] == tops[:2]
+    assert model["axes"][0]["series_order"] == [[s["id"]] for s in model["series"]]
+
+
 @pytest.mark.parametrize(("name", "count"), [("steps_cut", 2), ("steps_log", 1)])
 def test_stairs_keep_their_own_points_and_say_how_they_connect(name, count, engine):
     facts, page = _load(name)

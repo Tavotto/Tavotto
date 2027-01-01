@@ -87,7 +87,9 @@ def clip_polyline(points: np.ndarray, box) -> list:
                 low = max(low, q / p)
             else:
                 high = min(high, q / p)
-        if low > high:
+        span = math.hypot(dx, dy)
+        # 擦角而过的线段画不出东西：框每边放宽了 _EPS，擦角留下的一段至多几个 _EPS 长
+        if low > high or (span and span * (high - low) < 8 * _EPS):
             continue
         start = (ax_ + low * dx, ay + low * dy)
         end = (ax_ + high * dx, ay + high * dy)

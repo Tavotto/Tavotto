@@ -150,6 +150,12 @@ _BAR = {
     "label": ("DisplayName", _plain),
     "visible": ("Visible", _switch),
 }
+_AREA = {name: _BAR[name] for name in ("facecolor", "label", "visible")}
+_AREA_EDGE = {
+    "color": ("EdgeColor", _color),
+    "linewidth": ("LineWidth", _positive),
+    "linestyle": ("LineStyle", _style),
+}
 _RULE = {name: _LINE[name] for name in ("color", "linewidth", "linestyle", "visible")}
 # 来源类型 → {模型系列种类: 属性表}
 _SERIES = {
@@ -157,6 +163,7 @@ _SERIES = {
     "ErrorBar": {"line": _LINE, "errorbar": _ERRORBAR},
     "Bar": {"bar": _BAR},
     "ConstantLine": {"line": _RULE},
+    "Area": {"band": _AREA, "line": _AREA_EDGE},
 }
 _AXES = {
     "xlim": ("XLim", _range),

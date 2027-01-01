@@ -139,3 +139,11 @@ def test_a_step_line_is_cut_along_its_corners_and_keeps_its_points(style, corner
         pytest.approx(c, abs=0.01) for c in corners
     ]
     assert line.get_drawstyle() == style and line.get_xydata().tolist() == [[0, 5], [1, 20]]
+
+
+def test_a_segment_that_only_grazes_a_corner_leaves_nothing():
+    box = (0 - 1e-6, 0 - 1e-6, 10 + 1e-6, 10 + 1e-6)
+    grazing = charttrim.np.array([[8, 12], [12, 8.0]])  # 只过右上角一点
+    assert charttrim.clip_polyline(grazing, box) == []
+    dot = charttrim.np.array([[5, 5], [5, 5.0]])  # 两点重合的线段照旧留下
+    assert charttrim.clip_polyline(dot, box) == [[(5, 5), (5, 5)]]

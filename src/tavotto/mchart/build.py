@@ -483,15 +483,15 @@ def _grid(panel, axis, draft) -> None:
         # MATLAB 任一轴是对数时，网格虚线改从下端与右端起笔
         if "grid_dash_stroke" in axis and "log" in (axis["xscale"], axis["yscale"]):
             axis["grid_dash_stroke"]["from_far_end"] = True
-        if not panel["frame_below"]:  # 网格要在柱下面、框线与刻度线仍压在柱上面
-            axis["data_on_top"] = True
-            drawn = [("bottom", "x"), ("left", "y")]
-            drawn += [("top", "x"), ("right", "y")] if panel["border"] else []
-            axis["axis_paint"] = [
-                dict(side=side, cap="projecting")  # 来源框线与刻度线一样，两端各伸出半个线宽
-                for side, dim in drawn
-                if panel["border"] or panel[dim]["line"]
-            ]
+    if not panel["frame_below"]:  # 网格在数据下面，框线与刻度线压在所有数据上面
+        axis["data_on_top"] = True
+        drawn = [("bottom", "x"), ("left", "y")]
+        drawn += [("top", "x"), ("right", "y")] if panel["border"] else []
+        axis["axis_paint"] = [
+            dict(side=side, cap="projecting")  # 来源框线与刻度线一样，两端各伸出半个线宽
+            for side, dim in drawn
+            if panel["border"] or panel[dim]["line"]
+        ]
 
 
 def _series(marks, panel, axis, before):
@@ -613,6 +613,8 @@ def _series(marks, panel, axis, before):
         elif kind == "errorbars":
             _errorbar(mark, axis, columns, add)
             whiskers[_object(mark["id"])] = series[-1]["id"]
+        elif kind == "band":
+            _area(mark, columns, add)
         elif kind == "rules":
             _baseline(mark, axis, spine, add)
         elif kind in _SCALED:
@@ -632,7 +634,26 @@ def _series(marks, panel, axis, before):
         for value in mark["at"]:
             _reference(value, across, mark["line"], axis, functools.partial(add, **over))
     need(series, "matlab_not_supported", what="no_data")
+    layered = {item["kind"] for item in series}
+    if len(series) > 1 and "band" in layered <= {"band", "line"}:
+        # 后一层面积盖住前一层的顶边：填色与线要按来源的先后交错着画
+        axis["series_order"] = [[item["id"]] for item in series]
     return columns, grids, series, labels, bars
+
+
+def _area(mark, columns, add) -> None:
+    """``area``：填色是带（上、下两条边各一列），顶边另是一条线。"""
+    face = mark["face"]
+    need(face not in (None, "none"), "matlab_not_supported", what="area_without_fill")
+    style = dict(facecolor=face[:7], linewidth=0)
+    if len(face) == 9 and not face.upper().endswith("FF"):
+        style["alpha"] = round(int(face[7:], 16) / 255, 4)
+    made = add("band", mark["x"], mark["high"], style, mark["label"])
+    made["y2"] = f"low_{made['id']}"
+    columns[made["y2"]] = list(mark["low"])
+    if edge := (mark.get("edge") or {}).get("high"):
+        style, extra = _pen(edge)
+        add("line", mark["x"], mark["high"], style, **extra)
 
 
 _STEPS = {"post": "step_after"}  # MATLAB 的 stairs 只有先横后竖这一种
