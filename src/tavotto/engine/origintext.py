@@ -15,6 +15,7 @@ from .. import richtext
 from . import opju, origincolumns
 from .chartmodel import windows_font_metrics as windows_font_metrics
 from .opju import CLASSIC_COLORS, OriginFormatError
+from .patchspec import with_patch_value
 
 _WRAPPER = re.compile(r"\\(?:f:([^()\\]+)|([bi])|[pP]([1-9][0-9]{0,4})|c([1-9][0-9]{0,7}))\(")
 # Origin's text-tool defaults are application preferences. Viewer renders the
@@ -1086,7 +1087,7 @@ def spelled_scripts(overrides, stored):
     the edit: characters the file holds stay characters.
     """
     spelled = [
-        {**p, "value": scripts_as_formulas(p["value"], stored.get(p["gid"]))}
+        with_patch_value(p, scripts_as_formulas(p["value"], stored.get(p["gid"])))
         if p["prop"] == "text"
         and isinstance(p["value"], str)
         and _CAPTION_GID.search(p["gid"])
