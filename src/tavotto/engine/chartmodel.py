@@ -4679,6 +4679,8 @@ def _validate_series(
             _validate_region_series(sr, axis, columns, style, grouped_scatters)
         _validate_band(sr, axis, columns, i)
         _validate_series_style(sr, axis, columns, style, i)
+        if "segment_heads" in sr:
+            _validate_segment_heads(sr, axis, columns, style)
 
     _validate_axis_series(axes_by_id, members_by_axis, sources, columns)
     for sr in series:
@@ -7535,3 +7537,30 @@ def _validate_interior_lines(lines, vertices):
             or any(_finite(v, "interior dash length") <= 0 for v in dashes)
         ):
             raise ChartModelError("chart_model_invalid", "invalid interior dash pattern")
+
+
+def _validate_segment_heads(series, axis, columns, style):
+    _keys(series, chartfields.SEGMENT_SERIES_KEYS, "segment series")
+    _keys(style, chartfields.INTERVAL_STYLE_KEYS, "segment pen")
+    heads = series["segment_heads"]
+    _keys(heads, chartfields.SEGMENT_HEAD_KEYS, "segment heads")
+    size = heads.get("head_pt")
+    if (
+        series["kind"] != "line"
+        or axis.get("kind", "numeric") != "numeric"
+        or "y_stack" in axis
+        or heads.get("type") not in chartfields.SEGMENT_HEAD_VALUES
+        or heads.get("ends") not in chartfields.SEGMENT_END_VALUES
+        or not isinstance(size, list)
+        or len(size) != 2
+        or not all(_finite(v, "head dimension") > 0 for v in size)
+        or "fill" in heads
+        and (heads["type"] != "closed" or heads["fill"] != "none" and not _is_rgb(heads["fill"]))
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid segment heads")
+    for dim in "xy":
+        data = columns[series[dim]]
+        if len(data) != 2 or any(
+            type(v) not in (int, float) or axis[dim + "scale"] == "log" and v <= 0 for v in data
+        ):
+            raise ChartModelError("chart_data_invalid", "expected two segment endpoints")

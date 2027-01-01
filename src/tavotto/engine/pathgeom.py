@@ -1708,11 +1708,16 @@ def element_geometry(
             # 会把那条折线一起变成多边形。两种语义要并存得先给 geometry 分层，
             # 不值得为这一档开先例。
             subs = _display_subpaths(artist.get_path(), artist.get_transform())
+            fill = False
+            if heads := getattr(artist, "_tavotto_segment_heads", None):
+                wings, fill = heads()
+                # A straight shaft has just two vertices, so only the heads enclose area.
+                subs.extend(wings)
             geom = _pack(
                 subs,
                 W,
                 H,
-                fill=False,
+                fill=fill,
                 stroke=True,
                 stroke_pt=float(artist.get_linewidth() or 0.0),
                 clip=_clip_rect(artist, W, H),

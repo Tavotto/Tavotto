@@ -279,6 +279,7 @@ SERIES_KEYS = (
     "quartile_box",
     "sample_means",
     "style",
+    "segment_heads",  # 两端点直线附带的物理尺寸箭头。
 )
 DATASET_KEYS = ("columns", "grids")
 BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
@@ -1467,3 +1468,9 @@ INTERIOR_POLYGON_KEYS = (*POLYGON_KEYS, "interior_lines")
 INTERIOR_LINES_KEYS = ("paths", "color", "linewidth", "alpha", "dashes")
 MAX_INTERIOR_PATHS = 256
 MAX_INTERIOR_VERTICES = 4096
+
+
+SEGMENT_HEAD_KEYS = ("ends", "type", "head_pt", "fill")
+SEGMENT_END_VALUES = ("first", "last", "both")
+SEGMENT_HEAD_VALUES = ("open", "closed")
+SEGMENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "segment_heads", "dash_stroke", "line_cap", "line_join")

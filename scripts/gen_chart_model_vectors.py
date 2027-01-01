@@ -333,6 +333,7 @@ def build_vectors() -> list[dict]:
         *_histogram_cases(binding),
         *_captured_cases(),
         *_interior_line_cases(binding),
+        *_segment_head_cases(binding),
     ]
     names = set()
     for vector in vectors:
@@ -6215,6 +6216,52 @@ def _interior_line_cases(binding):
             lambda m, p=base | changes: polygon(m, p),
             "chart_model_invalid",
         )
+
+
+def _segment_head_cases(binding):
+    head = dict(ends="last", type="open", head_pt=[8, 6])
+    closed = dict(head, type="closed")
+    for name, spec, n, verdict in (
+        ("open", head, 2, "ok"),
+        ("dashed", head, 2, "ok"),
+        ("first", dict(closed, ends="first", fill="#AABB00"), 2, "ok"),
+        ("both", dict(closed, ends="both", fill="none"), 2, "ok"),
+        ("zero", closed, 2, "ok"),
+        ("open-fill", dict(head, fill="#009955"), 2, "chart_model_invalid"),
+        ("colour", dict(closed, fill="red"), 2, "chart_model_invalid"),
+        ("number", dict(head, head_pt=[3, False]), 2, "chart_model_invalid"),
+        ("width", dict(head, head_pt=[0, 2]), 2, "chart_model_invalid"),
+        ("length", dict(head, head_pt=[5, -2]), 2, "chart_model_invalid"),
+        ("shape", dict(head, type="diamond"), 2, "chart_model_invalid"),
+        ("ends", dict(head, ends="center"), 2, "chart_model_invalid"),
+        ("unknown", dict(head, angle=40), 2, "chart_model_invalid"),
+        ("scatter", head, 2, "chart_model_invalid"),
+        ("marker", head, 2, "chart_model_invalid"),
+        ("one", head, 1, "chart_data_invalid"),
+        ("three", head, 3, "chart_data_invalid"),
+        ("log-zero", head, 2, "chart_data_invalid"),
+    ):
+        model = base_model()
+        model["dataset"]["columns"] = dict(
+            x=[1] * n, y1=[1] * n if name == "zero" else list(range(n))
+        )
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        series = model["series"][0]
+        series.update(segment_heads=spec)
+        if name == "dashed":
+            series.update(
+                line_cap="butt",
+                line_join="miter",
+                dash_stroke=dict(capstyle="round", patterns={"--": [4, 2]}),
+            )
+            series["style"]["linestyle"] = "--"
+        if name == "log-zero":
+            model["axes"][0].update(yscale="log", ylim=[0.1, 2])
+        if name == "scatter":
+            series["kind"] = "scatter"
+        if name == "marker":
+            series["style"]["marker"] = "o"
+        yield case("segment-heads-" + name, model, verdict, binding)
 
 
 def main() -> int:

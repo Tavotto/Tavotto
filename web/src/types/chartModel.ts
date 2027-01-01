@@ -650,6 +650,13 @@ export interface ChartSeries {
    *  作填色。fill_opacity：只改填充透明度。cap_thickness='linewidth'：帽线与误差棒同宽。error_direction：
    *  误差画哪一侧。label：图元名，分组图例条目读它。 */
   style?: Partial<Record<Exclude<ChartSeriesStyleKey, 'visible' | 'hatch_spacing_pt'>, number | string>> & { visible?: boolean; hatch_spacing_pt?: number | Record<string, number> }
+  /** 两端点直线的箭头，head_pt 依次为两翼的宽与尖端到翼底的长（pt）。 */
+  segment_heads?: {
+    ends: (typeof contract.SEGMENT_END_VALUES)[number]
+    type: (typeof contract.SEGMENT_HEAD_VALUES)[number]
+    head_pt: [number, number]
+    fill?: string
+  }
 }
 
 export type GridEncoding = keyof typeof contract.GRID_CELL_BYTES
@@ -3338,6 +3345,19 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (key in style && !isFiniteNumber(style[key])) return invalid()
       }
       if ('vmin' in style && 'vmax' in style && (style.vmin as number) >= (style.vmax as number)) return invalid()
+    }
+    if ('segment_heads' in sr) {
+      const head = sr.segment_heads as Record<string, unknown>
+      if (!keysAllowed(head, contract.SEGMENT_HEAD_KEYS) || sr.kind !== 'line' ||
+        (axis.kind ?? 'numeric') !== 'numeric' || 'y_stack' in axis ||
+        !keysAllowed(sr, contract.SEGMENT_SERIES_KEYS) || !keysAllowed(sr.style ?? {}, contract.INTERVAL_STYLE_KEYS) ||
+        !oneOf(contract.SEGMENT_END_VALUES, head.ends) || !oneOf(contract.SEGMENT_HEAD_VALUES, head.type) ||
+        !Array.isArray(head.head_pt) || head.head_pt.length !== 2 || !head.head_pt.every(v => isFiniteNumber(v) && v > 0) ||
+        ('fill' in head && (head.type !== 'closed' || typeof head.fill !== 'string' || !/^(none|#[0-9a-fA-F]{6})$/.test(head.fill)))) return invalid()
+      for (const dim of ['x', 'y'] as const) {
+        const data = columns[sr[dim] as string]
+        if (data.length !== 2 || data.some(v => !isFiniteNumber(v) || (axis[dim === 'x' ? 'xscale' : 'yscale'] === 'log' && v <= 0))) return reject('chart_data_invalid')
+      }
     }
   }
   if (!validRowOrder(series, columns)) return invalid()
