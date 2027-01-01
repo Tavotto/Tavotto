@@ -5,12 +5,14 @@
  */
 import { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { redo, undo } from 'prosemirror-history'
+import { TextSelection } from 'prosemirror-state'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 
 import { TooltipProvider } from '@/components/ui/Tooltip'
-import { figureTextCodec } from '@/lib/richEditor'
+import { docToRuns, figureTextCodec } from '@/lib/richEditor'
 import { PRESSED_GLYPH } from './buttonClass'
-import { RichTextField } from './RichTextField'
+import { richViewOf, RichTextField } from './RichTextField'
 
 declare global {
   // eslint-disable-next-line no-var
@@ -79,6 +81,23 @@ describe('文字框', () => {
     expect(bold().getAttribute('aria-pressed')).toBe('true')
     for (const c of PRESSED_GLYPH.split(' ')) expect(bold().className).toContain(c)
     expect(bold().className).not.toContain('accent')
+  })
+
+  it('按钮引出的上下标改写与这次操作是同一步撤销', async () => {
+    const before = 'x H₂O'
+    let value = before
+    render({ value: before, onChange: (v) => (value = v) })
+    focusEditor()
+    await flush()
+    const view = richViewOf(editor())!
+    act(() => view.dispatch(view.state.tr.setSelection(TextSelection.create(view.state.doc, 0, 1))))
+    act(() => pill()!.querySelector<HTMLButtonElement>('[data-rich-action="sup"]')!.click())
+    expect(value).toBe('$^{\\mathrm{x}}$ H$_{2}$O')
+    act(() => void undo(view.state, view.dispatch))
+    expect(value).toBe(before)
+    expect(docToRuns(view.state.doc)).toEqual(figureTextCodec.parse(before))
+    act(() => void redo(view.state, view.dispatch))
+    expect(value).toBe('$^{\\mathrm{x}}$ H$_{2}$O')
   })
 
   it('焦点离开框与条后收起；移到条里不收', async () => {
