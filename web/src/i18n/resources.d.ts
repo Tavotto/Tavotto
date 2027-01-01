@@ -4727,7 +4727,8 @@ export default interface Resources {
         "theme": "外观",
         "themeDark": "深色",
         "themeLight": "浅色",
-        "themeSystem": "跟随系统"
+        "themeSystem": "跟随系统",
+        "uiScale": "界面大小"
       },
       "helpAbout": "关于{{label}}",
       "hosts": {
@@ -5030,6 +5031,7 @@ export default interface Resources {
           "telemetry": "隐私 统计 遥测 数据",
           "theme": "主题 深色 浅色 暗色 夜间 外观 模式 颜色 画布纸面 白色",
           "tutorial": "教程 新手 提示 引导",
+          "uiScale": "字体 字号 文字 大小 放大 缩放 看不清",
           "updates": "更新 版本 升级",
           "workdir": "运行目录 工作目录 沙盒 脚本目录 项目根目录 相对路径 cwd",
           "writeBack": "写回 原始文件 覆盖 备份"

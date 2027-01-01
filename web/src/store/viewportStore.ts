@@ -1,9 +1,19 @@
 import { create } from 'zustand'
 import { DURATION, tween } from '@/lib/motion'
 import { BASE_PX_PER_MM, clamp } from '@/lib/units'
+import { appliedUiScale, onUiScaleApplied } from '@/lib/uiScale'
 
 export const MIN_ZOOM = 0.25
 export const MAX_ZOOM = 8
+
+/**
+ * 界面大小（整页缩放）放大的是界面，不是图：`zoom` 是 CSS 像素里的倍率（几何一律用它），用户看到、输入的
+ * **百分比**是屏幕上的倍率 = `zoom × 生效的界面倍率`。读数、预设、「实际大小」与上下限都按百分比算，
+ * 换界面大小时图在屏幕上的大小与读数都不变。
+ */
+export const shownZoom = (zoom: number): number => zoom * appliedUiScale()
+const minZoom = () => MIN_ZOOM / appliedUiScale()
+const maxZoom = () => MAX_ZOOM / appliedUiScale()
 
 /** 世界坐标：1mm = BASE_PX_PER_MM 世界像素，缩放 1.0 即 100% */
 export const mmToWorld = (mm: number) => mm * BASE_PX_PER_MM
@@ -49,8 +59,8 @@ interface ViewportState {
   panBy: (dx: number, dy: number) => void
   /** 以视口内某点为锚点缩放（滚轮 / 捏合：必须跟手，永远瞬时） */
   zoomAt: (factor: number, anchorX: number, anchorY: number) => void
-  /** 以视口中心缩放到指定比例；带缓动（缩放预设、⌘0 归 100% 走它） */
-  setZoomCentered: (zoom: number) => void
+  /** 以视口中心缩放到指定**显示比例**（`shownZoom` 那个量，1 = 100%）；带缓动（缩放预设、⌘0 归 100% 走它） */
+  setZoomCentered: (shown: number) => void
   /**
    * 以视口中心按倍率缩放（顶栏 ± 与 ⌘±）。
    * **不要在调用方写 `setZoomCentered(zoom * 1.25)`**：`zoom` 是当前这一帧的值，
@@ -283,7 +293,7 @@ function fitTarget(
   const hPx = mmToWorld(pageH)
   const top = Math.max(padding / 2, topClear)
   const bottom = Math.max(padding / 2, bottomClear)
-  const zoom = clamp(Math.min((viewW - padding) / wPx, (viewH - top - bottom) / hPx), MIN_ZOOM, MAX_ZOOM)
+  const zoom = clamp(Math.min((viewW - padding) / wPx, (viewH - top - bottom) / hPx), minZoom(), maxZoom())
   return {
     zoom,
     panX: (viewW - wPx * zoom) / 2 - mmToWorld(x) * zoom,
@@ -362,7 +372,7 @@ export const useViewportStore = create<ViewportState>((set, get) => ({
     stopAnim()
     leaveFitMode(set, get)
     const { zoom, panX, panY } = get()
-    const next = clamp(zoom * factor, MIN_ZOOM, MAX_ZOOM)
+    const next = clamp(zoom * factor, minZoom(), maxZoom())
     if (next === zoom) return
     const k = next / zoom
     set({
@@ -374,14 +384,14 @@ export const useViewportStore = create<ViewportState>((set, get) => ({
     })
   },
 
-  setZoomCentered: (target) => {
-    zoomCenteredTo(set, get, clamp(target, MIN_ZOOM, MAX_ZOOM))
+  setZoomCentered: (shown) => {
+    zoomCenteredTo(set, get, clamp(shown / appliedUiScale(), minZoom(), maxZoom()))
   },
 
   zoomBy: (factor) => {
     const s = get()
     const base = animTarget?.zoom ?? s.zoom
-    zoomCenteredTo(set, get, clamp(base * factor, MIN_ZOOM, MAX_ZOOM))
+    zoomCenteredTo(set, get, clamp(base * factor, minZoom(), maxZoom()))
   },
 
   fit: (pageW, pageH, padding = 72) => {
@@ -415,7 +425,7 @@ export const useViewportStore = create<ViewportState>((set, get) => ({
       (viewW - padding) / Math.max(mmToWorld(w), 1),
       (viewH - padding) / Math.max(mmToWorld(h), 1),
     )
-    const next = clamp(Math.min(zoom, fitZoom), MIN_ZOOM, MAX_ZOOM)
+    const next = clamp(Math.min(zoom, fitZoom), minZoom(), maxZoom())
     animateTo(set, get, {
       zoom: next,
       panX: viewW / 2 - mmToWorld(x + w / 2) * next,
@@ -428,7 +438,7 @@ export const useViewportStore = create<ViewportState>((set, get) => ({
     // 会把还原出来的视口盖掉
     leaveFitMode(set, get)
     if (!get().viewW || !get().viewH) return
-    animateTo(set, get, { zoom: clamp(zoom, MIN_ZOOM, MAX_ZOOM), panX, panY })
+    animateTo(set, get, { zoom: clamp(zoom, minZoom(), maxZoom()), panX, panY })
   },
 
   freezeView: () => {
@@ -457,10 +467,24 @@ export const useViewportStore = create<ViewportState>((set, get) => ({
   setView: ({ zoom, panX, panY }) => {
     stopAnim()
     leaveFitMode(set, get)
-    const next = clamp(zoom, MIN_ZOOM, MAX_ZOOM)
+    const next = clamp(zoom, minZoom(), maxZoom())
     set({ zoom: next, panX, panY, readoutZoom: next, readoutRolls: false })
   },
 }))
+
+/**
+ * 界面大小换档：CSS 像素变了，图在屏幕上的大小与位置不该变。适应模式不用管——舞台尺寸跟着变，
+ * `setViewRect` 会按取景框重算；用户自己定过的视口按比例折算。
+ */
+onUiScaleApplied((next, prev) => {
+  const k = prev / next
+  stopAnim()
+  useViewportStore.setState((s) =>
+    s.fitted
+      ? { readoutRolls: false }
+      : { zoom: s.zoom * k, panX: s.panX * k, panY: s.panY * k, readoutZoom: s.zoom * k, readoutRolls: false },
+  )
+})
 
 /* --------------------------- 坐标换算 -------------------------------------- */
 

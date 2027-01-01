@@ -1891,7 +1891,8 @@
       "theme": "모양",
       "themeSystem": "시스템 설정",
       "themeLight": "라이트",
-      "themeDark": "다크"
+      "themeDark": "다크",
+      "uiScale": "인터페이스 크기"
     },
     "helpAbout": "{{label}} 정보",
     "navLabel": "설정 섹션",
@@ -2152,6 +2153,7 @@
       "clear": "검색 지우기",
       "noResults": "일치하는 설정 없음",
       "kw": {
+        "uiScale": "글꼴 글자 크기 확대 축소 배율",
         "language": "언어 로캘 한국어 영어 중국어 language locale",
         "layout": "배치 레이아웃 재설정 복원 패널 너비 열린 패널 캔버스 환경설정 기본값 인터페이스 layout",
         "shortcuts": "키보드 단축키 바로 가기 키 단축키 목록 shortcuts",

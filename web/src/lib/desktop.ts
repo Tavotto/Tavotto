@@ -12,6 +12,8 @@
 import { currentLocale, t } from '@/i18n'
 import { CodexShellError } from '@/lib/codexInstall'
 import { HostShellError } from '@/lib/hostConnect'
+import type { UiScale } from '@/lib/uiScale'
+import { appliedUiScale } from '@/lib/uiScaleState'
 import { BOOT_REQUEST_TIMEOUT_MS, isConnectFailure, PROJECT_CONNECT_RETRY_DELAYS_MS } from '@/lib/startupProbe'
 
 /**
@@ -769,7 +771,9 @@ export async function showDesktopAppMenu(x: number, y: number): Promise<boolean>
   if (windowChrome() !== 'menu-button') return false
   try {
     const { invoke } = await import('@tauri-apps/api/core')
-    await invoke('show_app_menu', { x, y })
+    // 壳按窗口逻辑像素弹菜单；页面整页缩放过时 CSS 像素比它大（界面大小）
+    const k = appliedUiScale()
+    await invoke('show_app_menu', { x: x * k, y: y * k })
     return true
   } catch {
     return false
@@ -1112,6 +1116,18 @@ export async function relaunchDesktop(): Promise<void> {
 export function __resetDesktopUpdate(): void {
   pendingUpdate = null
   updateOutcome = {}
+}
+
+/** 界面大小：请壳把主窗口整页缩放到这一档。浏览器 / 远程实例窗口 / 旧壳 / 出错一律 false（没有生效）。 */
+export async function setDesktopUiScale(percent: UiScale): Promise<boolean> {
+  if (!isDesktop()) return false
+  try {
+    const { invoke } = await import('@tauri-apps/api/core')
+    await invoke('set_ui_scale', { percent })
+    return true
+  } catch {
+    return false
+  }
 }
 
 /**
