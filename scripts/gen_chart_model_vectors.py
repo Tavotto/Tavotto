@@ -2148,6 +2148,19 @@ def _worksheet_cases(binding):
         invalid["data_digest"] = cm.digest_of(invalid["dataset"])
         yield case("horizontal-errorbar-" + name, invalid, expected, binding)
 
+    cells = base_model()
+    binned_image(cells, [0, 0.2, 1], exact_cells=True)
+    yield case("image-exact-cells", cells, "ok", binding)
+    for name, fields in (
+        ("false", dict(exact_cells=False)),
+        ("number", dict(exact_cells=1)),
+        ("gaps", dict(cell_gaps=[1, 1])),
+        ("contour-axes", dict(contour_axes=[[1, 2], [1, 2]])),
+    ):
+        invalid = copy.deepcopy(cells)
+        invalid["series"][0]["image_spec"].update(fields)
+        yield case("image-exact-cells-" + name, invalid, "chart_model_invalid", binding)
+
     mapped = copy.deepcopy(horizontal)
     del mapped["series"][0]["bar_gradient"]
     mapped["series"][0]["fill_scale"] = {

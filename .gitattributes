@@ -162,3 +162,6 @@ tests/fixtures/chart_bundle_1_0_3/*.svg -text
 
 # 差异包样本（ADR 0258）：旧文件参与逐字节还原，换行符一变就对不上清单里的 sha256
 src-tauri/testdata/delta/** -text
+
+# MATLAB 位图样本：来源导出的 PDF，逐像素比
+tests/fixtures/matlab_chart/*.pdf binary

@@ -58,8 +58,9 @@ def test_open_change_limits_undo_and_export(name, tmp_path):
 
         width, height = case["facts"]["size"]
         cm.page_of(changed, width, height, tmp_path / "changed.pdf")
-        exported = cm.page_of(undone, width, height, tmp_path / "undone.pdf")
-        assert exported == cm.page_of(before, width, height, tmp_path / "before.pdf")
+        sheet = tmp_path / "undone.pdf"  # 读出的页面记着文件位置，两次用同一处
+        exported = cm.page_of(undone, width, height, sheet)
+        assert exported == cm.page_of(before, width, height, sheet)
         tall = cm.page_of(changed, width, height, tmp_path / "again.pdf")
         top = min(y for s in exported["strokes"] for _, y in s["points"])
         for stroke in tall["strokes"]:  # 被裁掉的部分没有进 PDF

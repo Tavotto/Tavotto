@@ -1,6 +1,7 @@
 """MATLAB 来源经统一图表文档打开：逐图元核对、拒绝原因、项目副本与存图替身。
 
-固定样本是 MATLAB R2025a（Windows）跑开发脚本得到的提取结果与导出页图元。
+固定样本是 MATLAB R2025a（Windows；``*_horizontal``、``image_*`` 与 ``*_mac`` 在 Mac 上）跑开发脚本
+得到的提取结果与导出页图元。位图要逐像素比，所以 ``image_*`` 另存来源导出的 PDF。
 """
 
 import copy
@@ -23,7 +24,8 @@ _NAMES = sorted(p.stem for p in _FIXTURES.glob("*.json"))
 
 def _load(name):
     case = json.loads((_FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
-    return case["facts"], case["page"]
+    source = _FIXTURES / f"{name}.pdf"
+    return case["facts"], case["page"] if "page" in case else paint.read(source)
 
 
 @pytest.fixture(scope="module")
@@ -465,7 +467,6 @@ def test_errorbars_open_as_their_own_series_beside_the_curves(engine):
     ("change", "what"),
     [
         (lambda m: m["high"].__setitem__(0, m["high"][0] + 0.1), "asymmetric_errorbars"),
-        (lambda m: m.update(orient="h"), "horizontal_errorbars"),
         (lambda m: m.update(cap_end="high"), "one_sided_errorbars"),
         (lambda m: m["low"].__setitem__(0, None), "nan_errorbar"),
     ],
@@ -1108,3 +1109,94 @@ def test_source_ticks_give_way_only_while_the_range_differs(name, low, high, eng
     if name == "log_both":  # 换刻度方式再换回
         edits = [dict(gid="axes_0", prop="xscale", value=v) for v in (other, "log")]
         assert texts(None, edits) == original
+
+
+def _marks(facts, kind):
+    return [m for m in facts["marks"] if m["kind"] == kind]
+
+
+def _swap_first_bars(facts):
+    top = _marks(facts, "bars")[0]["top"]
+    top[0], top[1] = top[1], top[0]
+
+
+def _stand_up(facts):
+    _marks(facts, "bars")[0]["orient"] = "v"
+
+
+@pytest.mark.parametrize("change", [_swap_first_bars, _stand_up])
+def test_wrong_horizontal_bars_are_refused(change, engine):
+    facts, page = _load("bars_horizontal")
+    change(facts)
+    with pytest.raises(Refusal):
+        cm.from_page(facts, page, engine)
+
+
+def test_horizontal_marks_keep_their_direction(engine):
+    for name, kind in (("bars_horizontal", "bar"), ("errorbars_horizontal", "errorbar")):
+        series = cm.from_page(*_load(name), engine)["chart"]["model"]["series"]
+        assert {s.get("orientation") for s in series if s["kind"] == kind} == {"horizontal"}
+
+
+def _grid(facts):
+    return _marks(facts, "grid")[0]
+
+
+def _upside_down(facts):
+    _grid(facts)["values"].reverse()
+
+
+def _mirrored(facts):
+    for row in _grid(facts)["values"]:
+        row.reverse()
+
+
+def _rows_moved(facts):
+    values = _grid(facts)["values"]
+    values.insert(0, values.pop())
+
+
+def _two_cells_swapped(facts):
+    row = _grid(facts)["values"][0]
+    row[0], row[1] = row[1], row[0]
+
+
+def _wider_colour_limits(facts):
+    low, high = _grid(facts)["limits"]
+    _grid(facts)["limits"] = [low, low + (high - low) * 1.15]
+
+
+def _reversed_colours(facts):
+    table = _grid(facts)["cmap"]
+    colours = [colour for _, colour in table]
+    _grid(facts)["cmap"] = [[at, c] for (at, _), c in zip(table, reversed(colours), strict=True)]
+
+
+@pytest.mark.parametrize("name", ["image_cells", "image_line"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        _upside_down,
+        _mirrored,
+        _rows_moved,
+        _two_cells_swapped,
+        _wider_colour_limits,
+        _reversed_colours,
+    ],
+)
+def test_an_image_with_wrong_cells_or_colours_is_refused(change, name, engine):
+    facts, page = _load(name)
+    change(facts)
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert "picture" in {d["code"] for d in refused.value.params["differences"]}
+
+
+def test_an_image_keeps_its_numbers(engine):
+    """热图记的是数值与色阶，不是画好的颜色：改了数据能重算。"""
+    facts, page = _load("image_cells")
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    (image,) = [s for s in model["series"] if s["kind"] == "image"]
+    assert image["image_spec"]["exact_cells"] is True
+    (grid,) = model["dataset"]["grids"].values()
+    assert np.asarray(chartmodel.grid_values(grid)).tolist() == _grid(facts)["values"]
