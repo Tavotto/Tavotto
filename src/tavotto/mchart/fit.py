@@ -72,6 +72,15 @@ def _claimed(found: dict, page: dict):
     for item in page["texts"]:
         (cx, cy), text = _center(item["box"]), item["key"]
         role = ("text", headings[id(item)]) if id(item) in headings else None
+        if role is None:
+            for at, scale in enumerate(found.get("scales", ())):
+                x, y, w, h = scale["rect"]
+                beside = x + w < cx < x + w + 6 * item["size"]
+                if beside and y - item["size"] <= cy <= y + h + item["size"]:
+                    if item["angle"] and claims(scale["spec"]["colorbar_title"], text):
+                        role = (at, "scale_title")
+                    elif text in {key(name) for name in scale["names"]}:
+                        role = (at, "scale")
         if role is None and (at := legend_of(cx, cy, text)) is not None:
             role = (at, "legend")
         if role is None:
@@ -298,6 +307,15 @@ def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
                 text["x"] += _mean([d[1] for d in rows])
                 # 挂在子图上的偏移向上为正，页面坐标向下为正
                 text["y"] += _mean([d[2] for d in rows]) * (-1 if "data_anchor" in text else 1)
+        for at, scale in enumerate(result["scales"]):
+            if rows := moved.get((at, "scale")):
+                style = scale["spec"]["colorbar_style"]
+                size = _value(result, scale["gid"], "fontsize")
+                style["label_pad"] = max(style["label_pad"] + _mean([d[1] for d in rows]), 0.0)
+                style["label_shift_em"][1] -= _mean([d[2] for d in rows]) / size
+            if rows := moved.get((at, "scale_title")):
+                title = scale["spec"]["colorbar_style"]["title"]
+                title["gap"] = max(title["gap"] + _mean([d[1] for d in rows]), 0.0)
         for legend in result["legends"]:
             index = next(i for i, a in enumerate(result["axes"]) if a["id"] == legend["axes"])
             role = (index, "legend")

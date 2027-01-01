@@ -313,13 +313,14 @@ interface ColorScaleEdge {
   color: string
   width: number
   length: number
+  cap?: 'butt' | 'round' | 'projecting'
 }
 
 interface ChartColorScale extends ChartPalette {
   /** title 给出时关闭自动标题摆放；label_cell 按当前字号推导色带尺寸；layer_anchor 按坐标轴分数贴住色带；
    *  edges 为 bottom/top 时色条横向。 */
   colorbar_style?: {
-    title?: { fontfamily: string; fontsize: number; color: string; gap: number; side?: 'bottom'; cell?: { unit_pt: number; em_scale?: number; offset: [number, number] } }
+    title?: { fontfamily: string; fontsize: number; color: string; gap: number; side?: 'bottom' | 'right'; cell?: { unit_pt: number; em_scale?: number; offset: [number, number] } }
     label_fontfamily?: string
     label_cell?: { unit_pt: number; strip_percent: number; pad_percent: number; top_pt?: number; left_tick_scale?: number; em_scale?: number; include_leading?: boolean; center_end_labels?: boolean }
     layer_anchor?: { x: number; y: number; width?: number; height: number; unit_pt: number }
@@ -336,6 +337,8 @@ interface ChartColorScale extends ChartPalette {
   colorbar_significant_digits?: number
   /** 要标注的 levels 递增子集。 */
   colorbar_ticks?: number[]
+  /** 色阶范围内任意数值处的刻度与照写的文字；独占刻度，不与其它刻度字段并用。 */
+  colorbar_named_ticks?: { value: number; label: string }[]
   /** 横向色条端三角磅长（小于半宽），需 colorbar_extend 且刻度恰为首末边界。 */
   horizontal_endcap_pt?: number
   colorbar_extend?: 'neither' | 'min' | 'max' | 'both'
@@ -410,6 +413,8 @@ function validColorScaleLayout(spec: Partial<ChartColorScale>, hasNode: boolean)
       ('label_fontfamily' in style && (typeof style.label_fontfamily !== 'string' || !style.label_fontfamily)) ||
       ('outline_color' in style && !isRgb(style.outline_color)) ||
       ('outline_visible' in style && typeof style.outline_visible !== 'boolean') ||
+      ('label_shift_em' in style && (!Array.isArray(style.label_shift_em) || style.label_shift_em.length !== 2 ||
+        !style.label_shift_em.every(v => isFiniteNumber(v) && Math.abs(v) <= 100))) ||
       (['outline_width', 'label_pad'] as const).some(k => k in style && !dimension(style[k]))) return false
     if ('label_cell' in style) {
       const cell = style.label_cell
@@ -434,6 +439,7 @@ function validColorScaleLayout(spec: Partial<ChartColorScale>, hasNode: boolean)
     if ('title' in style) {
       const t = style.title
       if (!keysAllowed(t, contract.COLOUR_SCALE_TITLE_KEYS) || ('side' in t && !oneOf(contract.SCALE_TITLE_SIDE_VALUES, t.side)) ||
+        (t.side === 'right' && ('cell' in t || 'horizontal_endcap_pt' in spec || (!!style.edges && typeof style.edges === 'object' && 'top' in style.edges))) ||
         ('cell' in t && (!keysAllowed(t.cell, contract.COLOUR_SCALE_TITLE_CELL_KEYS) ||
           !isFiniteNumber(t.cell.unit_pt) || t.cell.unit_pt < 1e-6 || t.cell.unit_pt > 1e4 ||
           ('em_scale' in t.cell && (!isFiniteNumber(t.cell.em_scale) || t.cell.em_scale <= 0 || t.cell.em_scale > 100)) ||
@@ -449,7 +455,7 @@ function validColorScaleLayout(spec: Partial<ChartColorScale>, hasNode: boolean)
       for (const edge of Object.values(edges)) {
         if (!keysAllowed(edge, contract.COLOUR_SCALE_EDGE_KEYS) ||
           typeof edge.visible !== 'boolean' || typeof edge.labels !== 'boolean' ||
-          !oneOf(contract.SCALE_EDGE_DIRECTION_VALUES, edge.direction) || !isRgb(edge.color) ||
+          !oneOf(contract.SCALE_EDGE_DIRECTION_VALUES, edge.direction) || ('cap' in edge && !oneOf(contract.LINE_CAP_VALUES, edge.cap!)) || !isRgb(edge.color) ||
           !dimension(edge.width) || !dimension(edge.length)) return false
       }
     }
@@ -469,6 +475,14 @@ function validColorScaleLayout(spec: Partial<ChartColorScale>, hasNode: boolean)
     const levels = new Set(spec.levels)
     if (!hasScale || !Array.isArray(ticks) || !ticks.length ||
       !ticks.every((v, i) => isFiniteNumber(v) && levels.has(v) && (!i || v > ticks[i - 1]))) return false
+  }
+  if ('colorbar_named_ticks' in spec) {
+    const ticks = spec.colorbar_named_ticks
+    const levels = spec.levels as number[]
+    if (!hasScale || !Array.isArray(ticks) || !ticks.length || ticks.length > 1024 ||
+      ['colorbar_ticks', 'colorbar_tick_count', 'colorbar_significant_digits', 'colorbar_decimal_places'].some(k => k in spec) ||
+      !ticks.every((t, i) => keysAllowed(t, contract.NAMED_TICK_KEYS) && isFiniteNumber(t.value) && typeof t.label === 'string' &&
+        t.value >= levels[0] && t.value <= levels[levels.length - 1] && (!i || t.value > ticks[i - 1].value))) return false
   }
   if ('colorbar_extend' in spec && (!hasScale || !oneOf(contract.COLORBAR_EXTEND_VALUES, spec.colorbar_extend!))) return false
   if (hasScale !== ('colorbar_title' in spec) || (hasNode && !hasScale)) return false

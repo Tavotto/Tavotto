@@ -398,11 +398,13 @@ GRID_PROJECTION_KEYS = ("faces", "depth", "depth_color", "dash_stroke")
 # colorbar_rect [左, 上, 宽, 高]（场景单位）与 colorbar_title（可空串）同时出现，缺省不画色条。
 # colorbar_ticks：要标注的 levels 递增子集，缺省约六段加末界。colorbar_extend 缺省 both。
 # colorbar_decimal_places（0-15）与 colorbar_significant_digits（1-15）互斥；trim_zeros 只配前者。
-# 有效数字时默认负号为 U+2212。
+# 有效数字时默认负号为 U+2212。colorbar_named_ticks：[{value, label}]，在色阶范围内任意数值处的刻度
+# 与照写的文字，不必落在分色边界上；独占刻度，不与上面几项并用。
 COLOR_SCALE_KEYS = (
     *PALETTE_KEYS,
     "colorbar_rect",
     "colorbar_ticks",
+    "colorbar_named_ticks",
     "colorbar_title",
     "colorbar_style",
     "colorbar_extend",
@@ -526,6 +528,7 @@ SQUARE_PALETTE_KEYS = (
     "colorbar_rect",
     "colorbar_title",
     "colorbar_ticks",
+    "colorbar_named_ticks",
     "colorbar_decimal_places",
     "colorbar_style",
 )
@@ -536,7 +539,8 @@ SECTOR_LABEL_STYLE_KEYS = ("text", "fontsize", "color", "visible", "bold", "ital
 # 端帽尺寸，覆盖 colorbar_rect 对应维。layer_anchor：按分数贴在所属坐标轴上随其移动（显式改位置优
 # 先）。
 # minus_sign：仅配合小数位或有效数字。label_pad：色带到文字（磅），有 label_cell 时重算。edges：两
-# 条长边各自的刻度与文字，bottom/top 形式即横向色条。
+# 条长边各自的刻度与文字，bottom/top 形式即横向色条。label_shift_em [右, 上]：刻度文字再挪多少，
+# 单位为字号。
 COLOUR_SCALE_STYLE_KEYS = (
     "label_fontfamily",
     "label_cell",
@@ -544,6 +548,7 @@ COLOUR_SCALE_STYLE_KEYS = (
     "title",
     "minus_sign",
     "label_pad",
+    "label_shift_em",
     "outline_color",
     "outline_visible",
     "outline_width",
@@ -565,13 +570,14 @@ COLOUR_SCALE_CELL_KEYS = (
 # x / y：色带左、上边在坐标轴内的分数（y 自顶向下）。width：仅横条有。height：色带高；横条且标题在
 # 上时是色带顶到刻度线底的跨度。unit_pt：位置取整步长。
 COLOUR_SCALE_ATTACHMENT_KEYS = ("x", "y", "width", "height", "unit_pt")
-# gap：色带与标题字格间距（磅）；side：bottom 放下方，缺省上方；cell：用取整网格与偏移代替字体自身
+# gap：色带与标题字格间距（磅）；side：bottom 放下方，right 竖排在右侧、对准色带中点（仅竖色条、不与
+# cell 并用），缺省上方；cell：用取整网格与偏移代替字体自身
 # 度量。
 COLOUR_SCALE_TITLE_KEYS = ("fontfamily", "fontsize", "color", "gap", "side", "cell")
 # unit_pt / em_scale：标题字号与摆放的取整；offset [dx, dy]：字格高的倍数，dy 向下为正。
 COLOUR_SCALE_TITLE_CELL_KEYS = ("unit_pt", "em_scale", "offset")
-# labels：本边是否带刻度文字；width 线与刻度宽（磅）；length 刻度记号长（磅，inout 为总长）。
-COLOUR_SCALE_EDGE_KEYS = ("visible", "labels", "direction", "color", "width", "length")
+# cap（可缺省）：刻度线的线端。labels：本边是否带刻度文字；width 线与刻度宽（磅）；length 刻度记号长（磅，inout 为总长）。
+COLOUR_SCALE_EDGE_KEYS = ("visible", "labels", "direction", "color", "width", "length", "cap")
 # x / y：每列、行的组值（列表或列 id），相邻同值成组。gap_fraction：组间总缝占网格宽的分数，纵向取
 # 同样屏幕长度。label_columns：格心刻度文字列。triangle：只留下三角或上三角（方阵）。
 # value_label_decimals：在格内写值（黑白按对比，去尾零，不与 grid.labels 并用）。value_label_size
@@ -1419,7 +1425,7 @@ SQUARE_LABEL_ANCHOR_VALUES = ("center", "right")
 FONT_WEIGHT_VALUES = ("normal", "bold")
 FONT_STYLE_VALUES = ("normal", "italic")
 MINUS_SIGN_VALUES = ("-", "−")
-SCALE_TITLE_SIDE_VALUES = ("bottom",)
+SCALE_TITLE_SIDE_VALUES = ("bottom", "right")
 SCALE_EDGE_DIRECTION_VALUES = ("none", "in", "out", "inout")
 COLORBAR_EXTEND_VALUES = ("neither", "min", "max", "both")
 CELL_TRIANGLE_VALUES = ("lower", "upper")

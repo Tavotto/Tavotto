@@ -1200,3 +1200,67 @@ def test_an_image_keeps_its_numbers(engine):
     assert image["image_spec"]["exact_cells"] is True
     (grid,) = model["dataset"]["grids"].values()
     assert np.asarray(chartmodel.grid_values(grid)).tolist() == _grid(facts)["values"]
+
+
+def _scale(facts):
+    return next(g for g in facts["guides"] if g["kind"] == "colorbar")
+
+
+def _move_a_scale_tick(facts):
+    _scale(facts)["ticks"][1]["at"] += 0.3
+
+
+def _rename_a_scale_tick(facts):
+    _scale(facts)["ticks"][1]["label"] = "9"
+
+
+def _reverse_every_colour(facts):
+    for item in (_scale(facts), _grid(facts)):
+        colours = [colour for _, colour in item["cmap"]]
+        item["cmap"] = [[at, c] for (at, _), c in zip(item["cmap"], reversed(colours), strict=True)]
+
+
+def _reverse_the_scale_only(facts):
+    _scale(facts)["cmap"] = [list(stop) for stop in reversed(_scale(facts)["cmap"])]
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        _move_a_scale_tick,
+        _rename_a_scale_tick,
+        _reverse_every_colour,
+        _reverse_the_scale_only,
+    ],
+)
+def test_a_wrong_colour_scale_is_refused(change, engine):
+    facts, page = _load("image_scale")
+    change(facts)
+    with pytest.raises(Refusal):
+        cm.from_page(facts, page, engine)
+
+
+def test_a_colour_scale_shares_its_levels_with_the_image(engine):
+    facts, page = _load("image_scale_named")
+    (image,) = cm.from_page(facts, page, engine)["chart"]["model"]["series"]
+    ticks = image["image_spec"]["colorbar_named_ticks"]
+    assert [t["label"] for t in ticks] == ["low", "zero", "high"]
+    assert [t["value"] for t in ticks] == [-3.3, 0, 2.5]  # 不在分色边界上
+
+
+def test_each_panel_gets_its_own_colour_scale(engine):
+    facts, page = _load("image_scale_panels")
+    series = cm.from_page(facts, page, engine)["chart"]["model"]["series"]
+    assert len({s["cbar_node"] for s in series}) == 2
+    want = [m["limits"] for m in _marks(facts, "grid")]
+    got = [s["image_spec"]["levels"] for s in series]
+    assert [[levels[0], levels[-1]] for levels in got] == want
+
+
+def test_a_wrong_second_picture_is_not_hidden_by_its_own_panel(engine):
+    """第二个子图的白底在第一块位图之后画，不能把第二块位图当成被盖住而放过。"""
+    facts, page = _load("image_scale_panels")
+    _marks(facts, "grid")[1]["values"].reverse()
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert "picture" in {d["code"] for d in refused.value.params["differences"]}

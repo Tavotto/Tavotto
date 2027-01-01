@@ -574,10 +574,29 @@ def scale_label_cell(label, em, *, include_leading=True):
     return None
 
 
+def _place_title_beside(ax, bounds, gap, pinned):
+    """竖排在色带右侧的标题：对准整条色带的中点，字格离色带 ``gap`` 磅。"""
+    from matplotlib.transforms import ScaledTranslation
+
+    middle = (bounds.ymin + bounds.ymax) / 2
+    clearance = (gap + font_box(ax.title)[0]) / 72
+    if pinned:
+        locator = ax.get_axes_locator()
+        frame = locator(ax, None) if locator else ax.get_position()
+        x = frame.x0 + bounds.xmax * frame.width + clearance / ax.figure.get_figwidth()
+        return [x, 1 - (frame.y0 + middle * frame.height)]
+    ax.title.set(x=bounds.xmax, y=middle, rotation=90, ha="center", va="baseline")
+    ax.title.set_rotation_mode("anchor")
+    shift = ScaledTranslation(clearance, 0, ax.figure.dpi_scale_trans)
+    ax.title.set_transform(ax.transAxes + shift)
+
+
 def place_scale_title(ax, gap, *, pinned=False):
     # A single end swatch shifts the centre of the numbered mesh. The title
     # belongs to the whole strip, including both extensions outside the axes.
     bounds = ax.spines["outline"].get_path().get_extents()
+    if getattr(ax.title, "_tavotto_beside_scale", False):
+        return _place_title_beside(ax, bounds, gap, pinned)
     center = (bounds.xmin + bounds.xmax) / 2
     if not pinned:
         ax.title.set_x(center)
@@ -1302,6 +1321,10 @@ def scale_ticks(spec, levels):
         from .chartmodel import evenly_spaced_ticks
 
         return evenly_spaced_ticks(levels, count)
+    if named := spec.get("colorbar_named_ticks"):
+        # 数值处的刻度不随分色边界挪；改小范围后落在外面的不画。
+        kept = [t["value"] for t in named if levels[0] <= t["value"] <= levels[-1]]
+        return kept or [levels[0], levels[-1]]
     if "colorbar_ticks" in spec:
         slots = dict(zip(spec["levels"], levels, strict=True))
         return [slots[t] for t in spec["colorbar_ticks"]]

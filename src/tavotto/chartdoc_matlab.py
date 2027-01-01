@@ -128,6 +128,7 @@ def parts(found: dict, engine: dict) -> dict:
     panels = [a["id"] for a in found["axes"]]
     names = [*panels, *(s["id"] for s in found["series"])]
     names += [legend["node"] for legend in found["legends"]]
+    names += [s["cbar_node"] for s in found["series"] if "cbar_node" in s]
     names += [t["id"] for t in found["texts"]]
     nodes = "".join(f'<g id="{n}"><rect width="1" height="1" fill="none"/></g>' for n in names)
     root = ET.fromstring(
@@ -135,6 +136,11 @@ def parts(found: dict, engine: dict) -> dict:
         f'viewBox="0 0 {width} {height}">{nodes}</svg>'
     )
     entries = [{"object": f"series:{s['id']}", "node": s["id"]} for s in found["series"]]
+    entries += [
+        {"object": f"axes:{s['axes']}", "node": s["cbar_node"]}
+        for s in found["series"]
+        if "cbar_node" in s
+    ]
     entries += [{"object": f"axes:{n}", "node": n} for n in panels]
     entries += [{"object": f"text:{t['id']}", "node": t["node"]} for t in found["texts"]]
     scene, chart, overrides, _ = chartpage.bound_page(

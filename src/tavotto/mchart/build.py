@@ -48,9 +48,12 @@ def _opaque(value, what):
     return _color(value)
 
 
-def _sizes(ref: dict) -> dict:
+def _sizes(ref: dict, area=(-math.inf, -math.inf, math.inf, math.inf)) -> dict:
     found: dict = {}
     for item in ref["texts"]:
+        x, y = (item["box"][0] + item["box"][2]) / 2, (item["box"][1] + item["box"][3]) / 2
+        if not (area[0] <= x <= area[2] and area[1] <= y <= area[3]):
+            continue
         # 同样的字可能又作上下标出现：正文字号是大的那个
         found[item["key"]] = max(found.get(item["key"], 0), round(item["size"], 4))
     return found
@@ -79,7 +82,7 @@ def _drawn(ref: dict, rect: list) -> list:
 
 class _Draft:
     def __init__(self, ref):
-        self.sizes = _sizes(ref)
+        self.ref, self.sizes = ref, _sizes(ref)
         self.overrides: list = []
         self.nominal: dict = {}
         self.at = 0  # 正在写第几个子图：``axes_0`` 开头的 gid 换成它
@@ -94,9 +97,11 @@ class _Draft:
             for k, v in values.items()
         )
 
-    def size(self, gid, text, nominal):
-        """画面用导出页上量到的字号，原值记下。"""
+    def size(self, gid, text, nominal, area=None):
+        """画面用导出页上量到的字号，原值记下。``area``：先在这一块里找，别处同样的字可能是另一号。"""
         self.nominal[self.gid(gid)] = nominal
+        if area and (found := _sizes(self.ref, area).get(key(text))) is not None:
+            return found
         if (found := self.sizes.get(key(text))) is not None:
             return found
         # 带上下标的一行在页上断成几段：按认到的最长一段定字号，短段可能是别处的同一个字
@@ -166,7 +171,11 @@ def build(facts: dict, ref: dict) -> dict:
         what="export_page_size",
     )
     draft = _Draft(ref)
-    need(all(g["kind"] == "legend" for g in facts["guides"]), "matlab_not_supported", what="guides")
+    need(
+        all(g["kind"] in ("legend", "colorbar") for g in facts["guides"]),
+        "matlab_not_supported",
+        what="guides",
+    )
     # 透明的线来源导出成填充轮廓，提取结果里也没有透明度；照不透明的线画会画错
     pens = {m["line"]["color"][:7] for m in facts["marks"] if m["kind"] == "line" and m.get("line")}
     need(
@@ -177,7 +186,7 @@ def build(facts: dict, ref: dict) -> dict:
         "matlab_not_supported",
         what="line_transparency",
     )
-    axes, boxes, series, columns, grids, legends = [], [], [], {}, {}, []
+    axes, boxes, series, columns, grids, legends, scales = [], [], [], {}, {}, [], []
     for index, panel in enumerate(facts["panels"]):
         draft.at = index
         own = panel.get("id") if several else None  # 归属取提取端按对象父子记的
@@ -191,9 +200,18 @@ def build(facts: dict, ref: dict) -> dict:
         if panel["frame_below"]:  # 数据画在框线与刻度线之上（纯线、点的图）
             axis["data_on_top"] = True
         need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
-        guides = [g for g in facts["guides"] if not several or g.get("panel") == own]
+        shades = {m.get("scale") for m in marks if m["kind"] == "grid"}  # 色条按色阶认子图
+        guides = [
+            g
+            for g in facts["guides"]
+            if not several or g.get("panel") == own or g.get("scale", "") in shades
+        ]
         axes.append(axis)
         series += mine
+        bars_of_colour = [g for g in guides if g["kind"] == "colorbar"]
+        guides = [g for g in guides if g["kind"] == "legend"]
+        behind = len(facts["panels"]) + len(scales)  # 色条的坐标轴排在所有子图之后
+        scales += _colorbars(bars_of_colour, marks, mine, (index, behind), height, ref, draft)
         legends += _legends(guides, labels, bars, len(series), axis["id"], height, ref, draft)
         columns.update(more)
         grids.update(cells)
@@ -222,6 +240,7 @@ def build(facts: dict, ref: dict) -> dict:
         series=series,
         dataset=dict(columns=columns, grids=grids) if grids else dict(columns=columns),
         legends=legends,
+        scales=scales,
         texts=texts,
         overrides=draft.overrides,
         nominal_sizes=draft.nominal,
@@ -334,9 +353,13 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
             draft.put(gid, rotation=angle)
             axis["tick_label_baseline"] = dict(x=10.0, dx=0.0, align=text["ha"])
         first = data["ticks"][0]["label"] if data["ticks"] else ""
+        x0, y0, x1, y1 = rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]
+        beside = (
+            (x0 - 30, y1, x1 + 30, math.inf) if dim == "x" else (-math.inf, y0 - 30, x0, y1 + 30)
+        )
         draft.put(
             gid,
-            fontsize=draft.size(gid, first, text["size"]),
+            fontsize=draft.size(gid, first, text["size"], beside),
             color=_color(text["color"]),
             # fixed_ticks 里的刻度不再另写覆盖；改刻度方式会换掉它
             **(
@@ -611,6 +634,89 @@ def _image(mark, grids, add) -> None:
     series["x"] = series["y"] = "-"
     series["grid"] = f"g_{series['id']}"
     grids[series["grid"]] = dict(values=mark["values"])
+
+
+def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
+    """一个子图的色条：与它的格子图同一份色阶，刻度在数值处、文字照写。"""
+    if not guides:
+        return []
+    cells = [m for m in marks if m["kind"] == "grid"]
+    need(len(guides) == len(cells) == 1, "matlab_not_supported", what="colorbar")
+    guide, mark, (index, own) = guides[0], cells[0], places
+    need(
+        guide["orient"] == "vertical"
+        and guide["scale_type"] == "linear"
+        and guide["ticks"]
+        and guide["tick"]["direction"] == "in"
+        and guide["border"]
+        and (guide["limits"], guide["cmap"]) == (mark["limits"], mark["cmap"]),
+        "matlab_not_supported",
+        what="colorbar",
+    )
+    (image,) = [s for s in series if s["kind"] == "image"]
+    spec, (low, high) = image["image_spec"], mark["limits"]
+    x, y, w, h = guide["rect"]
+    rect = _drawn(ref, [x, height - y - h, w, h])
+    pen = dict(color=_color(guide["tick"]["color"]), width=guide["tick"]["width"])
+    need(
+        (_color(guide["border"]["color"]), guide["border"]["width"])
+        == (pen["color"], pen["width"]),
+        "matlab_not_supported",
+        what="colorbar",
+    )
+    plain = dict(pen, visible=True, labels=False, direction="none", length=0.0)
+    # 来源的刻度线是方头；细线上看不出
+    mark = dict(plain, labels=True, direction="in", length=guide["tick"]["length"])
+    text = guide["tick_text"]
+    spec.update(
+        colorbar_rect=rect,
+        colorbar_title="",
+        colorbar_extend="neither",
+        colorbar_named_ticks=[
+            dict(value=min(max(t["at"], low), high), label=t["label"])
+            for t in sorted(guide["ticks"], key=lambda t: t["at"])
+        ],
+        colorbar_style=dict(
+            label_pad=3.0,
+            label_shift_em=[0.0, 0.0],
+            outline_color=pen["color"],
+            outline_width=pen["width"],
+            edges=dict(left=plain, right=dict(mark, cap="projecting")),
+        ),
+    )
+    if title := guide["title"]:
+        need(
+            (title["weight"], title["style"], title["rotation"]) == ("normal", "normal", 90),
+            "matlab_not_supported",
+            what="colorbar",
+        )
+        spec["colorbar_title"] = title["text"]
+        spec["colorbar_style"]["title"] = dict(
+            fontfamily=title["family"],
+            fontsize=draft.size(f"axes_{own}.title", title["text"], title["size"]),
+            color=_color(title["color"]),
+            gap=20.0,
+            side="right",
+        )
+    need(
+        (text["weight"], text["style"]) == ("normal", "normal"),
+        "matlab_not_supported",
+        what="colorbar",
+    )
+    gid = f"axes_{own}.yticks"
+    draft.put(
+        gid,
+        fontsize=draft.size(
+            gid,
+            guide["ticks"][0]["label"],
+            text["size"],
+            (rect[0] + rect[2], rect[1] - 30, rect[0] + rect[2] + 60, rect[1] + rect[3] + 30),
+        ),
+        color=_color(text["color"]),
+    )
+    names = [t["label"] for t in guide["ticks"]]
+    image["cbar_node"] = f"scale{index + 1}" if index else "scale"
+    return [dict(at=index, spec=spec, rect=rect, names=names, gid=gid)]
 
 
 def _object(mark_id) -> str:

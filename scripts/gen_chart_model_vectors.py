@@ -127,6 +127,44 @@ def _bind_on_success(name, model, expect, binding):
     return case(name, model, expect, binding if expect == "ok" else None)
 
 
+def _written_scale_cases(vectors):
+    """每一类色阶（线、点、等高线、扇区、方格……）都能把刻度写成任意数值处的文字。"""
+    done = set()
+    others = (
+        "colorbar_ticks",
+        "colorbar_tick_count",
+        "colorbar_significant_digits",
+        "colorbar_decimal_places",
+        "colorbar_trim_zeros",
+    )
+
+    def scales(series):
+        named = ("stroke_scale", "point_scale", "contour_scale")
+        yield from ((kind, series.get(kind)) for kind in named)
+        for holder in ("square_cells", "pie"):
+            yield holder, (series.get(holder) or {}).get("scale")
+
+    for vector in list(vectors):
+        if vector["expect"] != "ok":
+            continue
+        for at, series in enumerate(vector["model"]["series"]):
+            for kind, scale in scales(series):
+                if kind in done or not scale or "colorbar_rect" not in scale:
+                    continue
+                if "horizontal_endcap_pt" in scale:
+                    continue
+                done.add(kind)
+                model = copy.deepcopy(vector["model"])
+                scale = dict(scales(model["series"][at]))[kind]
+                for key in others:
+                    scale.pop(key, None)
+                scale.get("colorbar_style", {}).pop("minus_sign", None)
+                low, high = scale["levels"][0], scale["levels"][-1]
+                scale["colorbar_named_ticks"] = [dict(value=low + (high - low) * 0.3, label="mid")]
+                name = "scale-named-ticks-" + kind.replace("_", "-")
+                yield case(name, model, "ok", vector["binding"])
+
+
 def _captured_cases() -> list[dict]:
     seeds = json.loads(SEEDS.read_text(encoding="utf-8"))
     return [case(seed["name"], seed["model"], "ok", seed["binding"]) for seed in seeds]
@@ -330,6 +368,7 @@ def build_vectors() -> list[dict]:
         *_histogram_cases(binding),
         *_captured_cases(),
     ]
+    vectors += _written_scale_cases(vectors)
     names = set()
     for vector in vectors:
         name = vector["name"]
@@ -2160,6 +2199,43 @@ def _worksheet_cases(binding):
         invalid = copy.deepcopy(cells)
         invalid["series"][0]["image_spec"].update(fields)
         yield case("image-exact-cells-" + name, invalid, "chart_model_invalid", binding)
+
+    edge = dict(visible=True, labels=False, direction="none", color="#212121", width=0.5, length=0)
+    named = base_model()
+    binned_image(
+        named,
+        [0, 0.2, 1],
+        colorbar_named_ticks=[dict(value=0.1, label="low"), dict(value=0.75, label="0.75")],
+        colorbar_style=dict(
+            label_shift_em=[0, 0.1],
+            title=dict(fontfamily="Arial", fontsize=9, color="#212121", gap=20, side="right"),
+            edges=dict(
+                left=edge, right=dict(edge, labels=True, direction="in", length=4, cap="projecting")
+            ),
+        ),
+    )
+    yield case("scale-named-ticks", named, "ok", binding)
+    low, high = named["series"][0]["image_spec"]["colorbar_named_ticks"]
+    sides = dict(bottom=edge, top=dict(edge, labels=True))
+    for name, where, fields in (
+        ("empty", "spec", dict(colorbar_named_ticks=[])),
+        ("unordered", "spec", dict(colorbar_named_ticks=[high, low])),
+        ("repeated", "spec", dict(colorbar_named_ticks=[low, low])),
+        ("outside", "spec", dict(colorbar_named_ticks=[dict(value=1.5, label="x")])),
+        ("numeric-label", "spec", dict(colorbar_named_ticks=[dict(value=0.5, label=5)])),
+        ("extra-key", "spec", dict(colorbar_named_ticks=[dict(low, size=3)])),
+        ("with-boundaries", "spec", dict(colorbar_ticks=[0, 1])),
+        ("with-decimals", "spec", dict(colorbar_decimal_places=1)),
+        ("short-shift", "style", dict(label_shift_em=[0])),
+        ("far-shift", "style", dict(label_shift_em=[0, 101])),
+        ("unknown-cap", "right", dict(cap="flat")),
+        ("side-title-on-a-row", "style", dict(edges=sides)),
+    ):
+        invalid = copy.deepcopy(named)
+        spec = invalid["series"][0]["image_spec"]
+        style = spec["colorbar_style"]
+        dict(spec=spec, style=style, right=style["edges"]["right"])[where].update(fields)
+        yield case("scale-named-ticks-" + name, invalid, "chart_model_invalid", binding)
 
     mapped = copy.deepcopy(horizontal)
     del mapped["series"][0]["bar_gradient"]

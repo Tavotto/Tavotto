@@ -123,6 +123,18 @@ def _apply_source_text_defaults(model):
         matplotlib.rcParams["axes.unicode_minus"] = False
 
 
+def _scale_shifts(model, ownership):
+    """色条的刻度文字相对缺省摆法再挪的量。"""
+    result = []
+    for series in model["series"]:
+        scale = chartmodel.series_color_scale(series) or {}
+        bar = ownership.get(f"colorbar:{series['id']}")
+        if bar is not None and (shift := scale.get("colorbar_style", {}).get("label_shift_em")):
+            axis = bar.ax.xaxis if bar.orientation == "horizontal" else bar.ax.yaxis
+            result.append((axis, {"anchor": "shift", "shift_em": shift}))
+    return result
+
+
 def _tick_clearances(model, configs, axes, label_tables, row_tables):
     """按刻度臂长摆文字的坐标轴；模型带 ``tick_label_arms`` 时覆盖所有直角坐标轴。"""
     from matplotlib.axes import Axes
@@ -3176,9 +3188,12 @@ def _scaffold_fragment(
                 for key, cfg in configs.items()
                 if (policy := cfg.get("left_ylabel_layout") or cfg.get("right_ylabel_layout"))
             },
-            tick_clearances=_tick_clearances(
-                model, configs, axes, label_tables, {axes[key] for key in grouped_row_ticks}
-            ),
+            tick_clearances=[
+                *_tick_clearances(
+                    model, configs, axes, label_tables, {axes[key] for key in grouped_row_ticks}
+                ),
+                *_scale_shifts(model, ownership),
+            ],
             date_tick_units=[
                 (axes[key].xaxis, cfg["date_tick_unit_pt"])
                 for key, cfg in configs.items()
@@ -3807,6 +3822,8 @@ def _colorbar_edges(cax, edges):
         spine.set_color(edge["color"])
         spine.set_linewidth(edge["width"])
     apply_colorbar_edge_marks(cax, edges)
+    if cap := next((edge["cap"] for edge in edges.values() if "cap" in edge), None):
+        _cap_ticks(cax.xaxis if horizontal else cax.yaxis, "major", cap)
 
 
 def _scale_number_formatter(spec):
@@ -3905,8 +3922,13 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
     from .chartmanifest import scale_ticks
 
     ticks = scale_ticks(spec, levels)
-    explicit_ticks = "colorbar_ticks" in spec or "colorbar_tick_count" in spec
+    named = spec.get("colorbar_named_ticks")
+    explicit_ticks = bool(named) or "colorbar_ticks" in spec or "colorbar_tick_count" in spec
     formatter = "{x:g}" if explicit_ticks else None
+    if named:
+        from .chartplanetext import WrittenScaleLabels
+
+        formatter = WrittenScaleLabels({tick["value"]: tick["label"] for tick in named})
     if "colorbar_significant_digits" in spec or "colorbar_decimal_places" in spec:
         formatter = _scale_number_formatter(spec)
     cap = spec.get("horizontal_endcap_pt")
@@ -4064,6 +4086,7 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
         if "cell" in title_style:
             cax.title._tavotto_scale_cell = title_style["cell"]
         cax.title._tavotto_below_scale = below
+        cax.title._tavotto_beside_scale = title_style.get("side") == "right"
         place_scale_title(cax, title_style.get("gap"))
     return cbar
 

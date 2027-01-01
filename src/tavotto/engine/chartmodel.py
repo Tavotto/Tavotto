@@ -1662,6 +1662,12 @@ def _validate_color_scale(spec):
                     )
             if "side" in title and title["side"] not in chartfields.SCALE_TITLE_SIDE_VALUES:
                 raise ChartModelError("chart_model_invalid", "invalid colour scale title side")
+            if title.get("side") == "right" and (
+                "cell" in title
+                or "horizontal_endcap_pt" in spec
+                or (isinstance(style.get("edges"), dict) and "top" in style["edges"])
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid colour scale title side")
             _str(title.get("fontfamily"), "colour scale title font")
             _validate_scale_pen(title.get("color"))
             if (
@@ -1680,6 +1686,12 @@ def _validate_color_scale(spec):
         for prop in ("outline_width", "label_pad"):
             if prop in style and _finite(style[prop], prop) < 0:
                 raise ChartModelError("chart_model_invalid", "negative colour scale dimension")
+        if "label_shift_em" in style:
+            shift = style["label_shift_em"]
+            if not isinstance(shift, list) or len(shift) != 2:
+                raise ChartModelError("chart_model_invalid", "invalid colour scale label shift")
+            if any(abs(_finite(value, "colour scale label shift")) > 100 for value in shift):
+                raise ChartModelError("chart_model_invalid", "invalid colour scale label shift")
         if "edges" in style:
             edges = style["edges"]
             _keys(edges, chartfields.SIDES_KEYS, "colour scale edges")
@@ -1694,6 +1706,7 @@ def _validate_color_scale(spec):
                     type(edge.get("visible")) is not bool
                     or type(edge.get("labels")) is not bool
                     or edge.get("direction") not in chartfields.SCALE_EDGE_DIRECTION_VALUES
+                    or ("cap" in edge and edge["cap"] not in chartfields.LINE_CAP_VALUES)
                 ):
                     raise ChartModelError("chart_model_invalid", "invalid colour scale edge")
                 _validate_scale_pen(edge.get("color"))
@@ -1726,6 +1739,31 @@ def _validate_color_scale(spec):
         for i, tick in enumerate(ticks):
             if _finite(tick, "colour scale tick") not in levels or (i and tick <= ticks[i - 1]):
                 raise ChartModelError("chart_model_invalid", "invalid colour scale tick boundary")
+    if "colorbar_named_ticks" in spec:
+        ticks = spec["colorbar_named_ticks"]
+        if (
+            "colorbar_rect" not in spec
+            or not isinstance(ticks, list)
+            or not 1 <= len(ticks) <= 1024
+            or {
+                "colorbar_ticks",
+                "colorbar_tick_count",
+                "colorbar_significant_digits",
+                "colorbar_decimal_places",
+            }.intersection(spec)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid labelled colour scale ticks")
+        last = None
+        for tick in ticks:
+            _keys(tick, chartfields.NAMED_TICK_KEYS, "colour scale tick")
+            value = _finite(tick.get("value"), "colour scale tick position")
+            if (
+                not spec["levels"][0] <= value <= spec["levels"][-1]
+                or (last is not None and value <= last)
+                or not isinstance(tick.get("label"), str)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid labelled colour scale tick")
+            last = value
     if "colorbar_extend" in spec and (
         "colorbar_rect" not in spec
         or spec["colorbar_extend"] not in chartfields.COLORBAR_EXTEND_VALUES

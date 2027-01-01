@@ -61,6 +61,17 @@ class NumericScaleLabels(Formatter):
         return format(value or 0.0, self.spec)
 
 
+class WrittenScaleLabels(NumericScaleLabels):
+    """来源写好的刻度文字；用户改过刻度位置后，新位置按数值写。"""
+
+    def __init__(self, labels):
+        super().__init__()
+        self.labels = labels
+
+    def __call__(self, value, pos=None):
+        return self.labels[value] if value in self.labels else super().__call__(value, pos)
+
+
 @lru_cache(maxsize=256)
 def advance(text, font):
     return TextToPath().get_text_width_height_descent(text, font, False)[0]

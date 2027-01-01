@@ -579,6 +579,8 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None) -> list[dict]:
     ``turned``：横轴斜排刻度标签（``keys`` 字串、``align`` 钉住的一端、``below`` 绘图区底边）。
     """
     found: list[dict] = []
+    ours = _mosaic(theirs, ours)
+    theirs = dict(theirs, fills=[f for f in theirs["fills"] if not _corner(f, ours["strokes"])])
     if not _box_close(theirs["page"], ours["page"]):
         found.append(dict(code="page_size", want=_where(theirs["page"]), got=_where(ours["page"])))
     for code, a, b in (
@@ -624,6 +626,87 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None) -> list[dict]:
     return found + _pictures(theirs, ours) + layers.differences(theirs, ours)
 
 
+def _corner(fill, strokes) -> bool:
+    """来源给框线补角的小方块：同色、边长等于线宽、中心正在一条闭合折线的直角拐点上。
+
+    闭合折线的尖角接头本来就盖满这一块。
+    """
+    x0, y0, x1, y1 = fill["box"]
+    if x1 - x0 > 20 or abs((x1 - x0) - (y1 - y0)) > 0.02:
+        return False
+    for stroke in strokes:
+        points = stroke["points"]
+        if (
+            stroke["dash"]
+            or abs(stroke["width"] - (x1 - x0)) > 0.02
+            or not _near(stroke["color"], fill["color"])
+            or len(points) < 4
+            or math.dist(points[0], points[-1]) > 0.01
+        ):
+            continue
+        ring = points[:-1]
+        for k, at in enumerate(ring):
+            (ax, ay), (bx, by) = ring[k - 1], ring[(k + 1) % len(ring)]
+            turn = (at[0] - ax) * (bx - at[0]) + (at[1] - ay) * (by - at[1])
+            if abs(turn) < 0.01 and math.dist(at, _middle(fill["box"])) <= 0.05:
+                return True
+    return False
+
+
+def _middle(box) -> tuple:
+    return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+
+
+def _mosaic(theirs: dict, ours: dict) -> dict:
+    """来源的色条是一整块位图，共用画法是一条条不透明色带：严丝合缝铺满同一块地方的并成一块位图。
+
+    颜色仍由 ``_pictures`` 逐像素比，这里只认“铺满且互不重叠”。色带描着同色细边（免得相邻色带间
+    露缝），与色带同框、同色的细边一起并掉，别的线照旧逐条核。
+    """
+    fills, strokes = list(ours["fills"]), list(ours["strokes"])
+    for want in (f for f in theirs["fills"] if f["color"] == _PATTERN):
+        if any(f.get("picture") and _box_close(f["box"], want["box"]) for f in fills):
+            continue
+        x0, y0, x1, y1 = want["box"]
+        bands = sorted(
+            (
+                f
+                for f in fills
+                if f["color"][3] == 255
+                and not _box_close(f["box"], want["box"])
+                and abs(f["box"][0] - x0) <= TOLERANCE_PT
+                and abs(f["box"][2] - x1) <= TOLERANCE_PT
+                and y0 - TOLERANCE_PT <= f["box"][1] < f["box"][3] <= y1 + TOLERANCE_PT
+            ),
+            key=lambda f: f["box"][1],
+        )
+        edges = [y0, *(f["box"][3] for f in bands)]
+        if len(bands) < 2 or any(
+            abs(f["box"][1] - edge) > 0.01 + (k == 0) * TOLERANCE_PT
+            for k, (edge, f) in enumerate(zip(edges, bands))
+        ):
+            continue
+        if abs(edges[-1] - y1) > TOLERANCE_PT or len({f["z"] for f in bands}) != len(bands):
+            continue
+        first = min(f["z"] for f in bands)
+        # 色带底下的坐标框底色整块被盖住，看不见
+        under = [f for f in fills if f["z"] < first and _box_close(f["box"], want["box"])]
+        taken = {id(f) for f in (*bands, *under)}
+        box = (bands[0]["box"][0], bands[0]["box"][1], bands[0]["box"][2], bands[-1]["box"][3])
+        corners = [(box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3])]
+        whole = dict(color=_PATTERN, box=box, points=corners, z=first, picture=True)
+        fills = [f for f in fills if id(f) not in taken] + [whole]
+        seams = {(tuple(f["color"]), *(round(v, 2) for v in f["box"])) for f in bands}
+        strokes = [
+            s
+            for s in strokes
+            if s["width"] > 0.25
+            or s["dash"]
+            or (tuple(s["color"]), *(round(v, 2) for v in _extent(s["points"]))) not in seams
+        ]
+    return dict(ours, fills=fills, strokes=strokes)
+
+
 def _pictures(theirs: dict, ours: dict) -> list[dict]:
     """位图区域逐像素比颜色；边框与叠放次序已按面核过。
 
@@ -660,10 +743,21 @@ def _pictures(theirs: dict, ours: dict) -> list[dict]:
             pen.line(points, fill=0, width=math.ceil((stroke["width"] + 3) * _RASTER))
         for item in page["texts"]:
             pen.rectangle([v * _RASTER + d for v, d in zip(item["box"], (-3, -3, 3, 3))], fill=0)
-        first = min((f["z"] for f in page["fills"] if f["color"] == _PATTERN), default=0)
-        for fill in page["fills"]:
-            if fill["color"] != _PATTERN and fill["z"] > first:
-                pen.polygon([(x * _RASTER, y * _RASTER) for x, y in fill["points"]], fill=0)
+
+    def bare(box):  # 再涂黑这块位图之后才画的面；别的子图先画的位图不算数
+        mask = clear.copy()
+        pen = ImageDraw.Draw(mask)
+        for page in (theirs, ours):
+            same = [
+                f["z"]
+                for f in page["fills"]
+                if f["color"] == _PATTERN and _box_close(f["box"], box)
+            ]
+            for fill in page["fills"] if same else ():
+                if fill["color"] != _PATTERN and fill["z"] > min(same):
+                    pen.polygon([(x * _RASTER, y * _RASTER) for x, y in fill["points"]], fill=0)
+        return mask
+
     found = []
     for box in boxes:
         window = [math.ceil(v * _RASTER) + 2 for v in box[:2]]
@@ -671,7 +765,7 @@ def _pictures(theirs: dict, ours: dict) -> list[dict]:
         if window[2] - window[0] < 1 or window[3] - window[1] < 1:
             found.append(dict(code="picture", at=_where(box)))
             continue
-        want, got, seen = (image.crop(window) for image in (*pages, clear))
+        want, got, seen = (image.crop(window) for image in (*pages, bare(box)))
         low, high = spread(got, 4)
         flat = worst(ImageChops.subtract(high, low)).point(lambda v: 255 if v <= 1 else 0)
         flat = ImageChops.multiply(flat, seen)
