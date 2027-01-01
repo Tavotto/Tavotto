@@ -4066,6 +4066,8 @@ class EngineWorker:
         self.rev = 0  # 每次 override 递增，用于前端缓存穿透
         # 这一代的序号：同一 (项目, 脚本) 每重建一次 +1，随每个请求发给 worker
         # 并原样回显（worker 不理解它，校验归调用方/未来的 supervisor）。
+        #: 起会话这一刻：之后动过的输入，不能当成这条会话装着的那份（`rendermemo.take_stamp`）
+        self.spawned_ns = time.time_ns()
         self.generation = _next_generation(
             _worker_key(
                 figures_dir,
@@ -5371,6 +5373,8 @@ class WorkerdWorker:
         self._touched = 0.0
         self._touch()
         self.rev = 0
+        #: 起会话这一刻：之后动过的输入，不能当成这条会话装着的那份（`rendermemo.take_stamp`）
+        self.spawned_ns = time.time_ns()
         self.generation = _next_generation(
             _worker_key(
                 figures_dir,
@@ -7897,6 +7901,7 @@ def _detach_for_retirement(keys) -> list:
             del _workers[k]
         w._retiring = True  # 在同一把锁里立：等名额的人看见它就知道「正在收尾」，`_shutdown_retired` 收完才放下
         w._retired = True  # 不随收尾完成放下：调用方据此换一个会话重取（`was_retired`）
+        w.__dict__.pop("render_memo", None)  # 会话没了，一键排版的渲染记忆当场放掉
         victims.append((k, w))
     return victims
 
@@ -8881,6 +8886,8 @@ def shutdown_all(figures_dir: str | None = None, wait: bool = False) -> None:
             # 进程退出路径：不会再 acquire，围栏占位也一并收（wait=True 时还会硬杀兜底）
             victims = list(_workers.items())
             _workers.clear()
+            for _key, worker in victims:
+                worker.__dict__.pop("render_memo", None)
         else:
             # 项目关闭：同一项目可能重开再 acquire，围栏占位必须留在表里（由 acquire 重试关闭退役）
             victims = _detach_for_retirement([k for k in _workers if k[0] == target])

@@ -7,7 +7,7 @@
 <!-- agents-route
 sheet: src/tavotto/AGENTS.md
 order: 350
-改到: `engine/quicklayoutgrid.py`、`/api/pro/quick-layout/grid*`、清单的 `layout_shape`、`figcapture.install_aspect_capture`
+改到: `engine/quicklayoutgrid.py`、`engine/rendermemo.py`、`/api/pro/quick-layout/grid*`、清单的 `layout_shape`、`figcapture.install_aspect_capture`
 主题: 一键排版格子版 → `quick-layout-grid.md`
 必守要点: 组件没声明 `layout_grid` 时发给它的请求一个字节不变；不过核验的候选不给前端
 -->
@@ -49,6 +49,8 @@ order: 350
 - **边距重问的图例试位**：上一轮挪到轴外的图例，这一轮先试轴外、都不行再试轴内。重问只加大边距，格子只会更紧；
   这不是逐字节保证（图例理论上可能又放得回轴内），改重问逻辑使格子能变大时要重新对照。
 - **任务只在内存**：同一张图同一份覆盖只渲染一次；每次请求结束 worker 回到请求时的覆盖。
+- **没动过的图跨任务不重画**（`engine/rendermemo.py`，ADR 0199）：记忆挂在热会话上，随会话丢；用前核磁盘指纹，对不上或看不全依赖一律当没有。
+  新增会影响出图的输入时，要么进 `_quick_layout_stamp`，要么让它不记。看护：`tests/test_quicklayout_rendermemo.py`。
 - **整块搬动的图**：位图与 `rigid`（画布上旋转 / 翻转 / 裁剪过）按看得见的外框参排，只移动与等比缩放，覆盖原样带回。
 - **宽图例**：轴外右侧 / 上方的图例挪到标题之上横排：原间距下在绘图区宽内取最多列，排不进两行才收紧条目间距、放宽到轴名那么宽（用户设过的间距不动）；仍伸出轴名宽度才报 `above.w`。上方有图例的绘图区报 `label_blocked`，那一行的序号放行顶。尺寸定下后按最终绘图区再排，锚点按最终轴高对准。
 - **序号与标题同行**：有标题且放得下报 `label_inline`，否则 `label_blocked`；验收里序号对自己那张图逐个图元比，对别的图按整框；相邻图的字至少隔 2 mm（`gap_mm` 更小时以它为准）。
