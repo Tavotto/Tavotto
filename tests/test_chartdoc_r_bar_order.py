@@ -73,7 +73,7 @@ stopifnot(identical(which(bars$fill=="#34785B"), 1L),
         assert [d["code"] for d in chartdoc_r.verify(found, grouped)] == ["paint_order"]
         # Repeating a GID, or swapping IDs within one group, leaves the
         # drawing visually unchanged but would retarget the next edit.
-        original = (tmp_path / "a.svg").read_text()
+        original = (tmp_path / "a.svg").read_text(encoding="utf-8")
         first, next_bar = _B + ".bar_0", _B + ".bar_1"
         repeated = original.replace(first, next_bar)
         swapped = original.replace(first, "#tmp").replace(next_bar, first).replace("#tmp", next_bar)
