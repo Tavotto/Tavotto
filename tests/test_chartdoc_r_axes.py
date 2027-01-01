@@ -6,8 +6,8 @@ from xml.etree import ElementTree as ET
 
 import pytest
 
-from tavotto import chartdoc
-from tavotto.rchart.svg import _text
+from tavotto import chartdoc, chartdoc_r
+from tavotto.rchart.svg import _edge, _text
 from tests.test_chartdoc_r import (
     _ok,
     _previewed,
@@ -331,3 +331,168 @@ def test_the_secondary_title_can_follow_an_unlabelled_arm_or_the_spine(tmp_path,
     for name in ("a", "b", "c"):
         words = [mark["text"] for mark in _marks(tmp_path, name) if mark["kind"] == "text"]
         assert words.count("Right") == 1
+
+
+@pytest.mark.parametrize(
+    "extra,dim,side,length",
+    [
+        (
+            'scale_y_continuous(sec.axis=dup_axis()) + theme(axis.ticks.length.y=unit(-2,"pt"))',
+            "y",
+            "right",
+            2,
+        ),
+        (
+            'scale_x_continuous(sec.axis=dup_axis()) + theme(axis.ticks.length.x.top=unit(-6,"pt"))',
+            "x",
+            "top",
+            6,
+        ),
+        (
+            'scale_y_continuous(position="right", sec.axis=dup_axis()) + '
+            'theme(axis.ticks.length.y.left=unit(-2,"pt"))',
+            "y",
+            "left",
+            2,
+        ),
+    ],
+    ids=["three-points", "long-top", "swapped"],
+)
+def test_paired_edges_keep_inward_marks_above_the_grid(tmp_path, extra, dim, side, length):
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(x=1:3, y=c(1,2,5))
+p <- ggplot(d, aes(x,y)) + geom_point() + {extra}
+""",
+    )
+    document = tmp_path / "chart.json"
+    _ok(chartdoc.open_source(source, document))
+    saved = json.loads(document.read_bytes())
+    axis = saved["chart"]["model"]["axes"][0]
+    assert side in axis["tick_anchors"]
+    assert axis["secondary_ticks"][dim]["major"] == "in"
+    arm = next(
+        e["value"]
+        for e in saved["source_overrides"]
+        if e["gid"] == f"axes_1.{dim}ticks" and e["prop"] == "length"
+    )
+    assert arm == pytest.approx(length * 72 / 72.27, abs=0.01)
+    _check_opposite_targets(saved, dim, side)
+
+
+def _check_opposite_targets(saved, dim, side):
+    svg, result = chartdoc._checked(saved)
+    root = ET.fromstring(svg)
+    manifest = result["manifest"]
+    elements = {e["gid"]: e for e in manifest["elements"]}
+    targets = manifest["svg_targets"]
+    axis = elements["axes_1"]
+    assert axis["role"] == "axes" and axis["spines"][side]["ticks"]
+    group = f"axes_1.{dim}ticks"
+    assert elements[group]["role"] == "ticks"
+    labels = saved["chart"]["model"]["axes"][0]["opposite_ticks"][dim]["major"]
+    ids = [f"axes_1.{dim}ticklabels_{i}" for i in range(len(labels))]
+    assert targets[group] == {"style": ids, "transform": ids}
+    for gid, label in zip(ids, labels, strict=True):
+        assert elements[gid]["role"] == "ticklabel"
+        assert targets[gid] == {"style": [gid], "transform": [gid]}
+        (text,) = root.findall(f".//*[@id='{gid}']//{{*}}text")
+        assert _text(text)["text"] == elements[gid]["text_block"]["text"] == label["label"]
+
+    # Marker origins lie on the selected spine, inside its own narrow hit area.
+    _, _, width, height = map(float, root.get("viewBox").split())
+    x, y, w, h = axis["bbox"]
+    origins = [
+        (float(node.get("x")) / width, float(node.get("y")) / height)
+        for node in root.findall(".//{*}use")
+        if _edge(node, None) == "#333333"
+    ]
+    across = 1 if dim == "x" else 0
+    picked = [p[across] for p in origins if x <= p[0] <= x + w and y <= p[1] <= y + h]
+    at = axis["spines"][side]["from"][across]
+    assert picked == pytest.approx([at] * len(labels), abs=1e-5)
+
+
+def test_paired_edges_keep_rotated_words_over_the_panel(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=1:3, y=1:3)
+p <- ggplot(d, aes(x,y)) + geom_point() +
+  scale_y_continuous(sec.axis=dup_axis(breaks=1:3, labels=c("Series A", "Series B", "Series C"))) +
+  theme(axis.text.y.right=element_text(angle=18, hjust=.8, margin=margin(l=-26)))
+""",
+    )
+    document = tmp_path / "chart.json"
+    _ok(chartdoc.open_source(source, document))
+    marks = _previewed(tmp_path, document)
+    words = [m for m in marks if m.get("text", "").startswith("Series ")]
+    assert [word["text"] for word in words] == ["Series A", "Series B", "Series C"]
+    assert [word["angle"] for word in words] == pytest.approx([18] * 3)
+    grid = [m for m in marks if m["kind"] == "stroke" and m["paint"] == "#FFFFFF"]
+    assert all(any(chartdoc_r._overlap(word, line) for line in grid) for word in words)
+
+
+def _corner_points(tmp_path, *, clip="on", line=""):
+    return _plot(
+        tmp_path,
+        f"""
+d <- data.frame(x=1:3, y=1:3)
+p <- ggplot(d, aes(x,y)) + geom_point(colour="#913572", size=2.5) +
+  scale_x_continuous(sec.axis=dup_axis()) +
+  scale_y_continuous(sec.axis=dup_axis()) +
+  coord_cartesian(expand=FALSE, clip="{clip}") +
+  theme(axis.ticks.length=unit(-6,"pt"),
+        axis.ticks.x.bottom=element_line(colour="#d33128",linewidth=.65),
+        axis.ticks.x.top=element_line(colour="#159856",linewidth=.65),
+        axis.ticks.y.left=element_line(colour="#25369d",linewidth=.65),
+        axis.ticks.y.right=element_line(colour="#e6820f",linewidth=.65),
+        {line}panel.border=element_rect(colour="#0397a1",fill=NA,linewidth=.8))
+""",
+    )
+
+
+def test_paired_edges_paint_once_above_corner_points_and_border(tmp_path):
+    opened, _ = _round_trip(_corner_points(tmp_path), [_edit(0, "color", "#007790")])
+    axis = opened["chart"]["model"]["axes"][0]
+    labels = [item["label"] for item in axis["fixed_ticks"]["x"]["major"]]
+    assert len(labels) == 5
+
+    def words(prefix):
+        return [(f"{prefix}ticklabels_{i}", word) for i, word in enumerate(labels)]
+
+    colors = ["#159856", "#25369D", "#E6820F", "#D33128"]
+    top, left, right, bottom = ([c] * len(labels) for c in colors)
+    expected = (
+        top
+        + words("axes_1.x")
+        + words("axes_0.y")
+        + left
+        + right
+        + words("axes_2.y")
+        + bottom
+        + words("axes_0.x")
+    )
+    for page in ("a", "b", "c"):
+        # Count raw occurrences before the picture check merges covered strokes.
+        painted = []
+        for node in ET.parse(tmp_path / f"{page}.svg").iter():
+            if node.tag.endswith("}use") and (color := _edge(node, None)) in colors:
+                painted.append(color)
+            if "ticklabels_" in node.get("id", ""):
+                (text,) = node.findall(".//{*}text")
+                painted.append((node.get("id"), _text(text)["text"]))
+        assert painted == expected
+
+
+@pytest.mark.parametrize(
+    "line", ["", 'axis.line.y.right=element_line(colour="#9815b1",linewidth=1.1),']
+)
+def test_unclipped_corner_with_an_overlapping_frame_is_still_refused(tmp_path, line):
+    source = _corner_points(tmp_path, clip="off", line=line)
+    original = source.read_bytes()
+    document = tmp_path / "chart.json"
+    result = chartdoc.open_source(source, document)
+    assert not result["ok"] and result["code"] == "r_picture_mismatch"
+    assert not document.exists() and source.read_bytes() == original

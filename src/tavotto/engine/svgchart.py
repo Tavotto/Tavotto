@@ -295,10 +295,31 @@ def _cap_ticks(axis, level, cap, *, scale=1):
     axis.draw = draw
 
 
-def _paint_axes(ax, painted):
-    """数据之上按给定次序画坐标轴线，每条线画完接着画它自己的刻度线。
+def _paired_edges(ax, cfg):
+    """各条轴实际所在的边。跟随主轴定位的对侧刻度沿用原画序。"""
+    if not (cfg.get("labels_over_data") and cfg.get("opposite_ticks")):
+        return {}
+    edges = {}
+    for dim, near, far in (("x", "bottom", "top"), ("y", "left", "right")):
+        primary = cfg.get(dim + "_axis_side", near)
+        edges[getattr(ax, dim + "axis")] = primary
+        if dim in cfg["opposite_ticks"]:
+            for child in ax.child_axes:
+                if getattr(child, "_tavotto_tick_edge", None) == dim:
+                    edges[getattr(child, dim + "axis")] = far if primary == near else near
+    return edges
 
-    只画一遍：刻度线在原来的层次上暂时隐去，轮到这一层时再画。
+
+def _edge_zorder(side):
+    # 边框画完再依次画四条轴。每条轴的刻度和字在自己的轴线上、下一条轴线下。
+    return 2.52 + ("top", "left", "right", "bottom").index(side) / 50
+
+
+def _paint_axes(ax, painted, *, paired=False, clipped=()):
+    """在数据上画边框和轴线。
+
+    有独立对侧刻度时，刻度线和文字由同一层画。其余沿用轴线清单的次序，
+    每画完一条轴线就补画它的刻度线。
     """
     from matplotlib.artist import Artist
 
@@ -307,10 +328,13 @@ def _paint_axes(ax, painted):
 
     for order, entry in enumerate(painted):
         side = entry["side"]
-        axis = ax.yaxis if side in ("left", "right") else ax.xaxis
-        line = "tick1line" if side in ("left", "bottom") else "tick2line"
         spine = ax.spines[side]
         spine.set_capstyle(entry["cap"])
+        if paired:
+            spine.set_zorder(2.5 if side in clipped else _edge_zorder(side))
+            continue
+        axis = ax.yaxis if side in ("left", "right") else ax.xaxis
+        line = "tick1line" if side in ("left", "bottom") else "tick2line"
         spine.set_zorder(2.5 + order / 50)
 
         def at_home(renderer, axis=axis, line=line, draw=axis.draw):
@@ -334,21 +358,22 @@ def _paint_axes(ax, painted):
         ax.add_artist(above)
 
 
-def _draw_labels_over_data(ax, ticks_lifted, *, anchored=False):
-    """刻度文字画在数据之上（斜排的长名字会伸进绘图区，R 让字盖住柱子）。
+def _draw_labels_over_data(ax, ticks_lifted, *, anchored=False, edges=None):
+    """伸进绘图区的刻度文字与朝内的刻度线都要盖住网格和数据。
 
-    次序照 R：下轴的文字在刻度线上面，左轴的文字在刻度线下面。``ticks_lifted`` 表示
-    刻度线已由轴线那一层画在上面。只改先后，位置、归属和可见性仍由坐标轴决定。
+    逐边画时，左边先字后线，其余先线后字。原层临时隐去同一批对象，避免重复
+    落笔。位置、归属和可见性仍由坐标轴决定。
     """
     from matplotlib.artist import Artist
 
-    for axis in (ax.xaxis, ax.yaxis):
-        lines = axis is ax.yaxis and not ticks_lifted
+    for axis, side in (edges or {ax.xaxis: None, ax.yaxis: None}).items():
+        lines = side is not None or (axis is ax.yaxis and not ticks_lifted)
 
-        def held(axis=axis, lines=lines):
+        def held(axis=axis, lines=lines, side=side):
             ticks = axis._update_ticks()
             texts = [t for tick in ticks for t in (tick.label1, tick.label2)]
-            return texts + [m for t in ticks for m in (t.tick1line, t.tick2line) if lines]
+            marks = [m for t in ticks for m in (t.tick1line, t.tick2line) if lines]
+            return texts + marks if side in (None, "left") else marks + texts
 
         def at_home(renderer, held=held, draw=axis.draw):
             marks = held()
@@ -369,12 +394,17 @@ def _draw_labels_over_data(ax, ticks_lifted, *, anchored=False):
 
         class Labels(Artist):
             def draw(self, renderer, axis=axis, held=held):
+                if edges and not (axis.axes.axison and axis.axes.get_visible()):
+                    return
                 if ax.axison and axis.get_visible():
                     for mark in held():
                         mark.draw(renderer)
 
         above = Labels()
-        above.set_zorder(2.7 if axis is ax.xaxis else 2.45)
+        if side is None:
+            above.set_zorder(2.7 if axis is ax.xaxis else 2.45)
+        else:
+            above.set_zorder(_edge_zorder(side) + 0.01)
         ax.add_artist(above)
 
 
@@ -2997,10 +3027,18 @@ def _scaffold_fragment(
             _draw_data_on_top(axes[key], clip=cfg.get("clip_data", False))
         if cfg.get("grid_x_over_y"):
             axes[key].yaxis.set_zorder(axes[key].xaxis.get_zorder() - 0.01)
+        edges = _paired_edges(axes[key], cfg)
         if "axis_paint" in cfg:
-            _paint_axes(axes[key], cfg["axis_paint"])
+            _paint_axes(
+                axes[key],
+                cfg["axis_paint"],
+                paired=bool(edges),
+                clipped=cfg.get("clipped_spines", ()),
+            )
         if cfg.get("labels_over_data"):
-            _draw_labels_over_data(axes[key], "axis_paint" in cfg, anchored="tick_anchors" in cfg)
+            _draw_labels_over_data(
+                axes[key], "axis_paint" in cfg, anchored="tick_anchors" in cfg, edges=edges
+            )
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()

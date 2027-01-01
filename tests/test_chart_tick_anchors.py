@@ -1,10 +1,13 @@
 """Live marker geometry, labels and independent opposite-edge positions."""
 
 import io
+import json
+from functools import partial
+from pathlib import Path
 
 import pytest
 
-from tavotto.engine import chartmodel
+from tavotto.engine import chartmodel, originchart, svgchart
 from tavotto.rchart import axes, drawing
 from tavotto.rchart.svg import _text
 from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
@@ -59,6 +62,48 @@ def _draw(model, frame, *edits):
     return {t["text"]: (t["x"], t["y"]) for t in texts}, drawing.segments(
         data.decode(), float("inf")
     )
+
+
+@pytest.mark.parametrize(
+    "case", ["origin-frame", "host-locations", "independent-locations", "raised-pair"]
+)
+def test_unchanged_edges_keep_the_exact_svg_and_manifest_bytes(monkeypatch, case):
+    if case == "origin-frame":
+        from tests.test_origin_source_text import ENGINE, _draw as draw_page
+
+        source = Path(__file__).parent / "fixtures/origin/frame-ticks.opju"
+        page, chart, edits, _ = originchart.import_page(source.read_bytes(), ENGINE)
+        assert set(chart["model"]["axes"][0]["secondary_ticks"]) == {"x", "y"}
+        render = partial(draw_page, chart, page, edits)
+    else:
+        model, frame = _axis("in", 1)
+        axis = model["axes"][0]
+        axis.update(
+            data_on_top=True,
+            axis_paint=[dict(side=side, cap="butt") for side in ("top", "bottom")],
+        )
+        if case == "host-locations":
+            del axis["fixed_ticks"], axis["opposite_ticks"], axis["tick_anchors"]
+        if case != "independent-locations":
+            axis["labels_over_data"] = True
+        chartmodel.validate_model(model)
+        render = partial(native, model, frame)
+
+    def snapshot():
+        result = render()
+        return result["fragment"], json.dumps(result["manifest"], allow_nan=False).encode()
+
+    svg, manifest = snapshot()
+    # Exercise the original paint path on the same machine with the same fonts.
+    monkeypatch.setattr(svgchart, "_paired_edges", lambda ax, cfg: {})
+    previous_svg, previous_manifest = snapshot()
+    if case == "raised-pair":  # The opt-in changes paint order but keeps object identities.
+        assert svg != previous_svg
+        current = [e["gid"] for e in json.loads(manifest)["elements"]]
+        assert current == [e["gid"] for e in json.loads(previous_manifest)["elements"]]
+    else:
+        assert svg == previous_svg
+        assert manifest == previous_manifest
 
 
 @pytest.mark.parametrize(
