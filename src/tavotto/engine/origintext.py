@@ -720,13 +720,15 @@ _WORD_FACE = re.compile(r"\\([bi])\(([A-Za-z0-9]+)\)")
 
 
 def _operand(value):
+    """One script operand as formula text; ``mathtext.default`` keeps letters upright.
+
+    Bare letters take the label's face, as the export does; ``\\mathrm`` would not.
+    """
     match = _OPERAND_CHARS.fullmatch(value)
     if not match:
         raise ValueError
     body, space = match.groups()
     body = body.replace(" ", "\\ ")
-    if any(char.isalpha() for char in body) and body.isascii():
-        body = "\\mathrm{" + body + "}"
     return body, space
 
 

@@ -249,10 +249,10 @@ def test_what_the_button_writes_survives_a_save(project, gid):
     [
         (r"m s\+(-1)", "m s$^{-1}$"),
         (r"SO\-(4)\+(2-)", "SO$_{4}$$^{2-}$"),
-        (r"k\-(off)", r"k$_{\mathrm{off}}$"),
-        (r"x\=(2,i)", r"x$_{2}^{\mathrm{i}}$"),
-        (r"\g(s)\-(y)", r"σ$_{\mathrm{y}}$"),
-        (r"\i(T)\-(c)", r"$\mathit{T}$$_{\mathrm{c}}$"),
+        (r"k\-(off)", "k$_{off}$"),
+        (r"x\=(2,i)", "x$_{2}^{i}$"),
+        (r"\g(s)\-(y)", "σ$_{y}$"),
+        (r"\i(T)\-(c)", r"$\mathit{T}$$_{c}$"),
     ],
 )
 def test_title_scripts_are_read_as_formulas(native, shown):
