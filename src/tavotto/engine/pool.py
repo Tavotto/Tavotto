@@ -199,10 +199,91 @@ def workerd_session_cap() -> int:
     return max(MAX_ALIVE_CEILING, _env_cap() or 0) + WORKERD_TRANSIENT_HEADROOM
 
 
-def max_alive(*, incoming: tuple | None = None) -> int:
+#: 一次任务要同时握着的会话数（一键排版的几张图）：`{任务键: (张数, 到期)}`。到期自己失效，不靠谁记得撤。
+_rooms: dict[str, tuple[int, float]] = {}
+_rooms_lock = threading.Lock()
+ROOM_TTL = 180.0
+#: 任务结束后再留一会儿：紧跟着的「应用」要重画同一批图，当场收回等于马上淘汰又冷启动。
+ROOM_GRACE = 30.0
+
+
+def _session_charge(worker) -> int:
+    """一条活会话按多少内存记账：量得到峰值的（Windows）按两倍峰值、至少半个预算；量不到按整个预算。
+    与 `_fits_one_more` 同一套口径。"""
+    pid = getattr(worker, "child_pid", None)
+    peak = None
+    if type(pid) is int and pid > 0 and getattr(worker, "built", False):
+        peak = sysmem.worker_peak_bytes(pid)
+    return max(SESSION_MEMORY_ESTIMATE // 2, 2 * peak) if peak else SESSION_MEMORY_ESTIMATE
+
+
+def _room_fits(count: int) -> bool:
+    """现在的内存装不装得下同时 `count` 条会话：已在的按 `_session_charge`、没起的按整个预算，
+    合计仍只用 `MEMORY_SAFETY_FACTOR` 那一份（与 `cap_from_available` 同一条线，只是已在的按实测记账）。"""
+    workers = [w for w in list(_workers.values()) if w.alive()]
+    used = sum(_session_charge(w) for w in workers)
+    available = sysmem.available_memory_bytes()
+    if not isinstance(available, int) or available <= 0:
+        return False
+    projected = used + max(0, count - len(workers)) * SESSION_MEMORY_ESTIMATE
+    return projected <= (available + used) * MEMORY_SAFETY_FACTOR
+
+
+def reserve_sessions(owner: str, count: int) -> bool:
+    """`owner` 这次任务接下来要同时用 `count` 条会话。回「这么多条同时活着放不放得下」（False = 调用方一张张来）。
+
+    各任务的张数**求和**记账：合计超过天花板或内存装不下就回 False、什么都不留（淘汰行为与没调过一样）；
+    放得下就在任务期间把 `max_alive()` 至少抬到合计张数。钩子 / 环境变量给了上限时只看它。
+    一条会话谈不上并行。每个请求调一次：续期，内存变紧了也就当场收回。"""
+    if count <= 1:
+        return True
+    explicit = max_alive(explicit_only=True)
+    if explicit is not None:
+        return count <= explicit
+    with _rooms_lock:
+        total = count + sum(n for other, n in _live_rooms().items() if other != owner)
+        try:
+            fits = total <= MAX_ALIVE_CEILING and _room_fits(total)
+        except Exception:  # noqa: BLE001 - 估不出来就当放不下
+            fits = False
+        if fits:
+            _rooms[owner] = (count, time.monotonic() + ROOM_TTL)
+        else:
+            _rooms.pop(owner, None)
+    return fits
+
+
+def release_sessions(owner: str, *, now: bool = False) -> None:
+    """任务结束：留 `ROOM_GRACE` 秒后失效；`now`（项目关了）当场撤。"""
+    with _rooms_lock:
+        held = _rooms.get(owner)
+        if held and now:
+            _rooms.pop(owner, None)
+        elif held:
+            _rooms[owner] = (held[0], min(held[1], time.monotonic() + ROOM_GRACE))
+
+
+def _live_rooms() -> dict[str, int]:
+    """还没到期的预约 `{任务键: 张数}`，顺手丢掉到期的。"""
+    at = time.monotonic()
+    live = {}
+    for owner, (count, until) in list(_rooms.items()):
+        if until <= at:
+            _rooms.pop(owner, None)
+        else:
+            live[owner] = count
+    return live
+
+
+def _room() -> int:
+    return min(sum(_live_rooms().values()), MAX_ALIVE_CEILING)
+
+
+def max_alive(*, incoming: tuple | None = None, explicit_only: bool = False) -> int | None:
     """worker 会话数上限的**唯一出处**（淘汰、冷启动容量、发布账本都问它）。
 
     优先级：`MAX_ALIVE` 钩子 > 环境变量 `TAVOTTO_MAX_ALIVE` > 按可用内存自适应（缓存 `MAX_ALIVE_REFRESH` 秒）。
+    `explicit_only`：只问钩子 / 环境变量给没给（没给回 None，不读内存）。
     **不要在持 `_lock` 时调**：macOS 上读内存是一个带超时的子进程。"""
     global _cap_cache
     if MAX_ALIVE is not None:
@@ -210,6 +291,13 @@ def max_alive(*, incoming: tuple | None = None) -> int:
     env = _env_cap()
     if env is not None:
         return env
+    if explicit_only:
+        return None
+    return max(_measured_cap(incoming), _room())
+
+
+def _measured_cap(incoming: tuple | None) -> int:
+    global _cap_cache
     cached = _cap_cache
     if cached and cached.usable(time.monotonic(), incoming):
         return cached.limit

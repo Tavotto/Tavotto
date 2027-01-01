@@ -10,6 +10,7 @@ import contextlib
 import sys
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
@@ -95,6 +96,143 @@ def test_every_cap_consumer_goes_through_max_alive():
                 if not (path.name == "pool.py" and is_decl):  # 模块级声明（钩子本身）不算读取
                     offenders.append(f"{path.name}:{node.lineno}")
     assert offenders == []
+
+
+# ------------------------- 任务期间的席位（一键排版） -------------------------
+
+
+@pytest.fixture
+def rooms(adaptive, monkeypatch):
+    monkeypatch.setattr(pool, "_rooms", {})
+
+
+def _live(monkeypatch, count, peak):
+    """`count` 条建好的活会话，峰值 `peak` 字节（None = 量不到）。"""
+    workers = {
+        str(i): SimpleNamespace(alive=lambda: True, built=True, child_pid=100 + i)
+        for i in range(count)
+    }
+    monkeypatch.setattr(pool, "_workers", workers)
+    monkeypatch.setattr(sysmem, "worker_peak_bytes", lambda _pid: peak)
+
+
+def _measured_while_empty(monkeypatch):
+    """打开项目时池是空的，量到 3 席并缓存一分钟；随后画布把 5 张图都起了起来。"""
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: int(3.9 * GIB))
+    _live(monkeypatch, 0, None)
+    assert pool.max_alive() == 3
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: int(3.2 * GIB))
+    _live(monkeypatch, 5, 150 * 1024**2)
+    assert pool.max_alive() == 3  # 取已有会话沿用缓存 → 要淘汰两条
+
+
+def test_reservation_keeps_the_sessions_of_one_task_alive(rooms, monkeypatch):
+    """8 GB 机器上 5 张图（2026-12-30 Windows 实测）：淘汰 3 条又串行重建约 8 s。"""
+    _measured_while_empty(monkeypatch)
+    assert pool.reserve_sessions("t", 5) is True
+    assert pool.max_alive() == 5
+
+
+@pytest.mark.parametrize(
+    ("alive", "peak", "available", "count"),
+    [
+        (5, 900 * 1024**2, int(3.2 * GIB), 5),  # 会话本身很大
+        (0, None, int(3.9 * GIB), 5),  # 一条都没起：按整个预算算不下
+        (5, 150 * 1024**2, 200 * 1024**2, 5),  # 内存见底
+        (5, 150 * 1024**2, None, 5),  # 读不到内存
+        (8, 150 * 1024**2, 64 * GIB, 9),  # 超过天花板
+    ],
+)
+def test_reservation_is_refused_when_memory_is_tight(
+    rooms, monkeypatch, alive, peak, available, count
+):
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: available)
+    _live(monkeypatch, alive, peak)
+    before = pool.max_alive()
+    monkeypatch.setattr(pool, "_cap_cache", None)
+    assert pool.reserve_sessions("t", count) is False
+    assert not pool._rooms
+    assert pool.max_alive() == before
+
+
+def test_reservation_is_withdrawn_when_memory_shrinks(rooms, monkeypatch):
+    _live(monkeypatch, 5, 150 * 1024**2)
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: int(3.2 * GIB))
+    pool.reserve_sessions("t", 5)
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: 200 * 1024**2)
+    pool.reserve_sessions("t", 5)
+    assert not pool._rooms
+
+
+def test_reservation_ends_after_release_and_expiry(rooms, monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(pool.time, "monotonic", lambda: now[0])
+    _live(monkeypatch, 5, 150 * 1024**2)
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: int(3.2 * GIB))
+    pool.reserve_sessions("t", 5)
+    pool.release_sessions("t")
+    now[0] += pool.ROOM_GRACE - 1
+    assert pool.max_alive() == 5  # 紧跟着的应用还能用上
+    now[0] += 2
+    _live(monkeypatch, 0, None)  # 撤掉之后按内存重新算
+    monkeypatch.setattr(pool, "_cap_cache", None)
+    assert pool.max_alive() == 3 and not pool._rooms
+    monkeypatch.setattr(pool, "_cap_cache", None)
+    _live(monkeypatch, 5, 150 * 1024**2)
+    pool.reserve_sessions("t", 5)
+    _live(monkeypatch, 0, None)
+    now[0] += pool.ROOM_TTL + 1  # 没人撤也会自己失效
+    monkeypatch.setattr(pool, "_cap_cache", None)
+    assert pool.max_alive() == 3 and not pool._rooms
+
+
+def test_reservation_never_exceeds_an_explicit_cap(rooms, monkeypatch):
+    monkeypatch.setenv(pool.MAX_ALIVE_ENV, "3")
+    _live(monkeypatch, 5, 150 * 1024**2)
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: 64 * GIB)
+    assert pool.reserve_sessions("t", 5) is False
+    assert pool.max_alive() == 3
+
+
+def test_reservations_of_two_tasks_add_up(rooms, monkeypatch):
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: int(3.9 * GIB))  # 按内存只给 3 席
+    monkeypatch.setattr(pool, "_room_fits", lambda count: count <= pool.MAX_ALIVE_CEILING)
+    _live(monkeypatch, 0, None)
+    assert pool.reserve_sessions("a", 4) is True and pool.reserve_sessions("b", 4) is True
+    assert pool.max_alive() == 8
+    # 合计超过天花板：后来的那个放不下，一张张来，先来的不受影响
+    assert pool.reserve_sessions("c", 2) is False
+    assert pool.max_alive() == 8 and set(pool._rooms) == {"a", "b"}
+    assert pool.reserve_sessions("a", 4) is True  # 续期不把自己算两遍
+
+
+def test_reservation_counts_what_other_tasks_hold_against_memory(rooms, monkeypatch):
+    """A 的 5 条热着、可用只剩 2.5 GB：B 再要 5 条放不下。"""
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: int(2.5 * GIB))
+    _live(monkeypatch, 5, 150 * 1024**2)
+    assert pool.reserve_sessions("a", 5) is True
+    assert pool.reserve_sessions("b", 5) is False
+    assert set(pool._rooms) == {"a"}
+
+
+@pytest.mark.parametrize(("cap", "count", "fits"), [(1, 3, False), (2, 2, True), (1, 1, True)])
+def test_small_tasks_respect_an_explicit_cap(rooms, monkeypatch, cap, count, fits):
+    monkeypatch.setenv(pool.MAX_ALIVE_ENV, str(cap))
+    assert pool.reserve_sessions("t", count) is fits
+
+
+@pytest.mark.parametrize("available", [300 * 1024**2, None])
+def test_small_tasks_go_one_at_a_time_when_memory_is_tight(rooms, monkeypatch, available):
+    _live(monkeypatch, 0, None)
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: available)
+    assert pool.reserve_sessions("t", 3) is False
+
+
+@pytest.mark.parametrize("alive", [0, 3])
+def test_small_tasks_stay_parallel_on_an_ordinary_8gb_machine(rooms, monkeypatch, alive):
+    _live(monkeypatch, alive, 150 * 1024**2)
+    monkeypatch.setattr(sysmem, "available_memory_bytes", lambda: int(3.2 * GIB))
+    assert pool.reserve_sessions("t", 3) is True
 
 
 # ----------------------------- 内存读取（sysmem） ----------------------------

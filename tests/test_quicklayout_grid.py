@@ -395,6 +395,59 @@ def test_figures_are_put_back_at_the_same_time():
     assert seen == {"a": ["a"], "b": ["b"]} and all(s["clean"] for s in states)
 
 
+def _list_two(size, renders, **kwargs):
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *size], renders[k])
+        for i, k in enumerate(("a", "b"))
+    ]
+    job = grid.open_job("p")
+    try:
+        out = grid.list_candidates(
+            job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+            gap_mm=3.0, profile=profiles.load(), solver=_side_by_side, **kwargs,
+        )  # fmt: skip
+        return {**out, "job": None}, job.payload
+    finally:
+        grid.close_job(job.id, "p")
+
+
+def test_figures_are_measured_at_the_same_time_and_the_answer_is_unchanged(worker, monkeypatch):
+    """逐张量 5 张图要 1.7 s 以上（2026-12-30 Windows 实测）：并行量，回包与求解请求逐字不变。"""
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    size = worker([])["manifest"]["size_mm"]
+    one_by_one = _list_two(size, {"a": worker, "b": worker})
+    barrier = threading.Barrier(2, timeout=20)
+    met = {k: _meeting(worker, barrier) for k in ("a", "b")}
+    together = _list_two(size, met, parallel=True, bind=contextlib.nullcontext)
+    assert together == one_by_one
+
+
+def test_parallel_measuring_reports_the_first_failing_figure(worker, monkeypatch):
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    size = worker([])["manifest"]["size_mm"]
+
+    def broken(name):
+        def render(_patches):
+            raise RuntimeError(name)
+
+        return render
+
+    panels = [
+        quicklayout.Panel(k, f"{k}.pdf", [], [i * 90.0, 0.0, *size], broken(k))
+        for i, k in enumerate(("a", "b"))
+    ]
+    job = grid.open_job("p")
+    try:
+        with pytest.raises(RuntimeError, match="a") as caught:
+            grid.list_candidates(
+                job, panels, [], page={"w": 180.0, "h": 120.0, "margin": 0.0}, target="double",
+                gap_mm=3.0, profile=profiles.load(), solver=_side_by_side, parallel=True,
+            )  # fmt: skip
+        assert caught.value.quicklayout_key == "a"
+    finally:
+        grid.close_job(job.id, "p")
+
+
 def test_candidate_that_overlaps_is_not_handed_out(worker, monkeypatch):
     """反证：同一套流程，把第二张摆到第一张上面，就过不了核验。"""
     monkeypatch.setattr(quicklayout, "licensed", lambda: True)
@@ -553,6 +606,333 @@ def test_routes_list_preview_cancel(worker, monkeypatch, tmp_path):
         "ok": False,
         "code": "expired",
     }
+
+
+def _cold_route(monkeypatch, tmp_path, worker, names, scripts, fail, dies=False):
+    """真路由 + 真 `_engine_attempt`，worker 是真渲染子进程。`env["fail"]` 时内置环境缺依赖，换到
+    项目环境（打桩）后好了；同一脚本只许换一次（`projectenv.mark_attempted` 的语义）。`dies`：同一脚本
+    共用的内置环境会话第一次缺依赖之后就废了（真 worker 的项目副本只许跑一次），几张图不同时撞上。"""
+    from types import SimpleNamespace
+
+    from tavotto import app as m
+    from tavotto.engine import pool as engine_pool
+
+    figures = tmp_path / "cold"
+    figures.mkdir()
+    for name in names:
+        (figures / f"{name}.pdf").write_bytes(b"%PDF-1.4\n")
+    lock = threading.Lock()
+    env = {"python": "builtin", "fail": fail}
+    tried: set = set()
+    both = threading.Barrier(len(names), timeout=5)
+    waited: set = set()
+    broke: set = set()
+
+    def handle(rel):
+        python, name = env["python"], scripts[rel]
+
+        def override(_stem, patches, *_a):
+            if env["fail"] and python == "builtin":
+                if dies:
+                    with lock:
+                        used = name in broke
+                        broke.add(name)
+                    if used:
+                        raise engine_pool.WorkerError("copy already used", code="session_dead")
+                elif rel not in waited:  # 几张图一起撞上缺依赖
+                    waited.add(rel)
+                    with contextlib.suppress(threading.BrokenBarrierError):
+                        both.wait()
+                raise engine_pool.WorkerError("no module", code="missing_dependency")
+            with lock:
+                return worker(patches)
+
+        return SimpleNamespace(
+            override=override,
+            python=python,
+            script_name=name,
+            figures_dir=str(figures),
+            svg_path=lambda _s: None,
+            run=None,
+            artifact_source=None,
+        )
+
+    def switch(_root, script, _module):
+        if script in tried:
+            return {"ok": False, "code": engine_pool.PROJECT_ENV_ALREADY_ATTEMPTED}
+        tried.add(script)
+        env["python"] = "project"
+        return {"ok": True, "python": "", "module": "scipy"}
+
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    monkeypatch.setattr(m, "_engine_worker", lambda rel, **_k: (handle(rel), "s"))
+    monkeypatch.setattr(m, "_specfix_profile", lambda _rel: "safe")
+    monkeypatch.setattr(m, "_quick_layout_redrawable", lambda _rel: True)
+    monkeypatch.setattr(m, "_require_route_unchanged", lambda _id: None)
+    monkeypatch.setattr(engine_pool, "try_project_env", switch)
+    monkeypatch.setattr(
+        engine_pool, "resolve_worker_python", lambda *_a, **_k: (env["python"], "test")
+    )
+    monkeypatch.setattr(prohost, "call", lambda _c, payload, **_k: _side_by_side(payload))
+    m.open_project(str(figures))
+    size = worker([])["manifest"]["size_mm"]
+    body = {
+        "panels": [
+            {"key": n, "id": f"{n}.pdf", "patches": [], "box": [i * 90, 0, *size]}
+            for i, n in enumerate(names)
+        ],
+        "page": {"w": 180, "h": 120, "margin": 0},
+        "profile": profiles.load(),
+        "canvas": "fit",
+    }
+    return m, env, body
+
+
+@pytest.mark.parametrize("same_script", [False, True])
+@pytest.mark.parametrize("route", ["list", "candidate", "plan"])
+def test_a_missing_dependency_during_parallel_drawing_switches_environment(
+    worker, monkeypatch, tmp_path, route, same_script
+):
+    """并行线程里没有请求上下文：换项目环境的提示回到请求线程再写，不能 500；同一脚本的两张图一起
+    缺依赖时，后到的那张直接用换好的环境。"""
+    from flask import g
+
+    scripts = {"a.pdf": "a.py", "b.pdf": "a.py" if same_script else "b.py"}
+    m, env, body = _cold_route(
+        monkeypatch, tmp_path, worker, ["a", "b"], scripts, fail=route != "candidate"
+    )
+    monkeypatch.setattr(m, "_quick_layout_room", lambda _ids: True)
+    seen: list = []
+
+    def note(response):
+        seen.append(g.get("environment_switched"))
+        return response
+
+    monkeypatch.setitem(m.app.after_request_funcs, None, [*m.app.after_request_funcs[None], note])
+    client = m.app.test_client()
+    if route == "plan":
+
+        def plan(got, *_a, bind=None, **_k):  # 排版本身不在这里考：按路由给的方式并行画一遍
+            def draw(p):
+                p.manifest = p.render(p.patches)["manifest"]
+
+            quicklayout._each(got, draw, bind)  # noqa: SLF001
+            return {"ok": True, "panels": [], "labels": [], "notes": []}
+
+        monkeypatch.setattr(quicklayout, "plan", plan)
+        res = client.post("/api/pro/quick-layout/plan", json=body)
+    else:
+        res = client.post("/api/pro/quick-layout/grid", json=body)
+    if route == "candidate":
+        listed = res.get_json()
+        assert listed.get("ok"), listed
+        env["fail"] = True  # 列完之后才缺依赖：第二步的并行渲染撞上
+        seen.clear()
+        res = client.post(f"/api/pro/quick-layout/grid/{listed['job']}/candidates/g1", json={})
+    got = res.get_json(silent=True) or {}
+    assert res.status_code == 200 and got.get("ok"), got
+    assert seen[-1] and seen[-1]["module"] == "scipy"
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_two_figures_of_one_script_survive_the_environment_switch(
+    worker, monkeypatch, tmp_path, parallel
+):
+    """第一张缺依赖换了环境，第二张手里的会话已经废了：另取一条，第一次排版就成（真环境下原来回 render_failed）。"""
+    m, _env, body = _cold_route(
+        monkeypatch,
+        tmp_path,
+        worker,
+        ["a", "b"],
+        {"a.pdf": "a.py", "b.pdf": "a.py"},
+        fail=True,
+        dies=True,
+    )
+    monkeypatch.setattr(m, "_quick_layout_room", lambda _ids: parallel)
+    got = m.app.test_client().post("/api/pro/quick-layout/grid", json=body).get_json()
+    assert got.get("ok"), got
+
+
+SIDE_EFFECT = """import os, time
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+from pathlib import Path
+
+
+def main():
+    ctl = Path({ctl!r})
+    mode = ctl.read_text() if ctl.exists() else ""
+    if mode:
+        with open({marks!r}, "a") as fh:
+            fh.write(mode + "\\n")
+    if mode == "exit":
+        os._exit(3)
+    if mode == "hang":
+        time.sleep(15)
+    if mode == "raise":
+        raise ValueError("user bug")
+    for stem in ("A", "B"):
+        fig, ax = plt.subplots(figsize=(3.2, 2.4))
+        ax.plot([0, 1], [0, 1])
+        fig.savefig(Path(__file__).parent / f"{{stem}}.pdf")
+
+
+if __name__ == "__main__":
+    main()
+"""
+
+
+@pytest.mark.parametrize("mode", ["exit", "hang", "raise"])
+def test_a_failed_or_stopped_script_is_run_once(monkeypatch, tmp_path, mode):
+    """脚本可能有副作用、停止必须算数：两张图同出一个脚本时，出错 / 退出 / 被停止都不许自动再跑。"""
+    import subprocess
+    import sys
+    import time
+
+    from tavotto import app as m
+    from tavotto.engine import pool as engine_pool
+
+    for name in ("TAVOTTO_WORKER_PYTHON", "MM_WORKER_PYTHON"):
+        monkeypatch.delenv(name, raising=False)
+    root = tmp_path / "proj"
+    root.mkdir()
+    ctl, marks = tmp_path / "ctl", tmp_path / "marks"
+    (root / "one.py").write_text(
+        SIDE_EFFECT.format(ctl=str(ctl), marks=str(marks)), encoding="utf-8"
+    )
+    subprocess.run([sys.executable, str(root / "one.py")], check=True)
+    ctl.write_text(mode, encoding="utf-8")
+    monkeypatch.setattr(quicklayout, "licensed", lambda: True)
+    monkeypatch.setattr(prohost, "call", lambda _c, payload, **_k: _side_by_side(payload))
+    m.open_project(str(root))
+    body = {
+        "panels": [
+            {"key": k, "id": f"{k}.pdf", "patches": [], "box": [i * 90, 0, 81.28, 60.96]}
+            for i, k in enumerate("AB")
+        ],
+        "page": {"w": 180, "h": 120, "margin": 0},
+        "profile": profiles.load(),
+        "canvas": "fit",
+    }
+    got: dict = {}
+    request = threading.Thread(
+        target=lambda: got.update(
+            m.app.test_client().post("/api/pro/quick-layout/grid", json=body).get_json()
+        )
+    )
+    request.start()
+    try:
+        if mode == "hang":
+            deadline = time.monotonic() + 60
+            while not marks.exists() and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert engine_pool.force_cancel("one.py", str(root.resolve()))
+        request.join(120)
+        assert got.get("code") == "render_failed", got
+        assert marks.read_text(encoding="utf-8").split() == [mode]
+    finally:
+        engine_pool.shutdown_all(wait=True)
+
+
+@pytest.mark.parametrize(("second", "parallel"), [("a.py", False), ("b.py", True)])
+def test_only_figures_of_one_script_are_measured_one_at_a_time(
+    worker, monkeypatch, tmp_path, second, parallel
+):
+    m, _env, body = _cold_route(
+        monkeypatch, tmp_path, worker, ["a", "b"], {"a.pdf": "a.py", "b.pdf": second}, fail=False
+    )
+    monkeypatch.setattr(m, "_quick_layout_room", lambda _ids: True)
+    real, seen = grid.list_candidates, []
+    monkeypatch.setattr(
+        grid,
+        "list_candidates",
+        lambda *a, **k: (seen.append(k["parallel"]), real(*a, **k))[1],
+    )
+    assert m.app.test_client().post("/api/pro/quick-layout/grid", json=body).get_json()["ok"]
+    assert seen == [parallel]
+
+
+def test_a_superseded_listing_keeps_the_new_jobs_seats(worker, monkeypatch, tmp_path):
+    """清单还在量时改了选项：旧请求走失败路径（cancelled），撤掉的不能是新任务的席位。"""
+    from tavotto.engine import pool as engine_pool
+
+    m, _env, body = _cold_route(
+        monkeypatch, tmp_path, worker, ["a", "b"], {"a.pdf": "a.py", "b.pdf": "b.py"}, fail=False
+    )
+    monkeypatch.setattr(engine_pool, "MAX_ALIVE", None)
+    monkeypatch.delenv(engine_pool.MAX_ALIVE_ENV, raising=False)
+    monkeypatch.setattr(engine_pool, "_rooms", {})
+    monkeypatch.setattr(engine_pool, "_room_fits", lambda _n: True)
+    owner = f"quicklayout:{m.DEFAULT_PROJECT}"
+    real = grid.list_candidates
+    started, newer = threading.Event(), threading.Event()
+    calls, left, first = [], [], {}
+
+    def post(into):
+        into.update(m.app.test_client().post("/api/pro/quick-layout/grid", json=body).get_json())
+
+    old = threading.Thread(target=post, args=(first,))
+
+    def slow(job, *a, **k):
+        calls.append(job)
+        if len(calls) == 1:
+            started.set()
+            assert newer.wait(60)  # 新任务已经开了，这个任务随即自己抛 cancelled
+        else:
+            newer.set()
+            old.join(60)
+            left.append(engine_pool._rooms[owner][1] - engine_pool.time.monotonic())
+        return real(job, *a, **k)
+
+    monkeypatch.setattr(grid, "list_candidates", slow)
+    old.start()
+    assert started.wait(60)
+    second: dict = {}
+    post(second)
+    assert first["code"] == "cancelled" and second["ok"], (first, second)
+    assert left[0] > engine_pool.ROOM_GRACE
+
+
+def test_only_the_current_job_gives_up_its_seats(worker, monkeypatch, tmp_path):
+    """迟到的旧任务取消不能缩短当前任务的席位；清单失败与关项目要撤掉（ADR 0159）。"""
+    from tavotto import app as m
+    from tavotto.engine import pool as engine_pool
+
+    _m, _env, body = _cold_route(
+        monkeypatch, tmp_path, worker, ["a", "b"], {"a.pdf": "a.py", "b.pdf": "b.py"}, fail=False
+    )
+    monkeypatch.setattr(engine_pool, "MAX_ALIVE", None)
+    monkeypatch.delenv(engine_pool.MAX_ALIVE_ENV, raising=False)
+    monkeypatch.setattr(engine_pool, "_rooms", {})
+    monkeypatch.setattr(engine_pool, "_room_fits", lambda _n: True)
+    pid = m.DEFAULT_PROJECT
+    owner = f"quicklayout:{pid}"
+    client = m.app.test_client()
+
+    def seconds_left():
+        return engine_pool._rooms[owner][1] - engine_pool.time.monotonic()
+
+    old = client.post("/api/pro/quick-layout/grid", json=body).get_json()
+    new = client.post("/api/pro/quick-layout/grid", json=body).get_json()
+    client.delete(f"/api/pro/quick-layout/grid/{old['job']}")
+    assert seconds_left() > engine_pool.ROOM_GRACE
+    # 没开任务就回去的请求（这里是一张可排的都没有）也不能缩短当前任务的
+    assert client.post("/api/pro/quick-layout/grid", json={**body, "panels": []}).get_json()["code"]
+    assert seconds_left() > engine_pool.ROOM_GRACE
+    client.delete(f"/api/pro/quick-layout/grid/{new['job']}")
+    assert seconds_left() <= engine_pool.ROOM_GRACE
+
+    def boom(*_a, **_k):
+        raise quicklayout.QuickLayoutError("not_converged")
+
+    monkeypatch.setattr(grid, "list_candidates", boom)
+    assert client.post("/api/pro/quick-layout/grid", json=body).get_json()["ok"] is False
+    assert seconds_left() <= engine_pool.ROOM_GRACE
+
+    engine_pool.reserve_sessions(owner, 2)
+    m.close_project(pid)
+    assert owner not in engine_pool._rooms
 
 
 # ---------------------------------------------------------------------------

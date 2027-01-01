@@ -46,6 +46,7 @@ from flask import (
     Response,
     abort,
     g,
+    has_app_context,
     has_request_context,
     jsonify,
     request,
@@ -10783,6 +10784,7 @@ def close_project(pid: str, wait: bool = False) -> bool:
     engine_nativesession.REGISTRY.mark_project_closed(str(ctx.path))
     engine_preparation.SERVICE.cancel_project(pid)
     engine_nativesession.REGISTRY.close_project(str(ctx.path))
+    engine_pool.release_sessions(f"quicklayout:{pid}", now=True)
     engine_pool.shutdown_all(str(ctx.path), wait=wait)
     LOG.info("项目已关闭: %s", ctx.path)
     return True
@@ -15692,6 +15694,43 @@ def _materialize_runtime(
         LOG.info("runtime 物化作废（%s）: %s", exc, script)
 
 
+#: 并行量图时几张图可能同时缺依赖：换环境一张张判
+_ENV_SWITCH_LOCK = threading.Lock()
+
+
+def _parallel_binder(ctx: "ProjectCtx"):
+    """并行线程用的 `(bind, deliver)`：`bind()` 钉住项目；线程里没有请求上下文，「已改用项目环境」
+    的提示先记下，回到请求线程调 `deliver()` 写进 `g`。"""
+    notices: list = []
+
+    @contextlib.contextmanager
+    def bind():
+        previous = getattr(_BOUND_CTX, "notices", None)
+        _BOUND_CTX.notices = notices
+        try:
+            with bound_project(ctx):
+                yield
+        finally:
+            _BOUND_CTX.notices = previous
+
+    def deliver() -> None:
+        if notices:
+            g.environment_switched = notices[-1]
+
+    return bind, deliver
+
+
+def _environment_moved(root: str, worker) -> bool:
+    """这条会话起来之后项目已经换了解释器（另一张图刚换的）：直接重取会话即可。"""
+    used = getattr(worker, "python", "")
+    if not used:
+        return False
+    try:
+        return engine_pool.resolve_worker_python(root, script=worker.script_name)[0] != used
+    except engine_pool.WorkerError:
+        return False
+
+
 def _switched_to_project_env(worker, exc) -> bool:
     """内置环境缺依赖时替**这个项目**切到它自己的 `.venv`；切成了回 True。
 
@@ -15708,7 +15747,10 @@ def _switched_to_project_env(worker, exc) -> bool:
         root = str(require_project())
     except NoProjectError:
         return False
-    outcome = engine_pool.try_project_env(root, worker.script_name, getattr(exc, "module", ""))
+    with _ENV_SWITCH_LOCK:
+        if _environment_moved(root, worker):
+            return True
+        outcome = engine_pool.try_project_env(root, worker.script_name, getattr(exc, "module", ""))
     if outcome.get("ok") and outcome.get("adopted") == engine_pool.SOURCE_SYSTEM:
         # 无提示采用这台机器上的解释器（ADR 0107 §三「不发 SSE、不弹通知」）：不挂 toast——那条说的是
         # 「已改用项目的环境」，拿来说一个项目外的解释器既违背无提示、又说错了来源。可追溯在项目记录里。
@@ -15717,11 +15759,15 @@ def _switched_to_project_env(worker, exc) -> bool:
         # 记在**请求作用域**里：渲染端点据此在响应里带一句「已自动使用这个
         # 项目的 Python 环境」，前端给一条轻量 toast。用户不该被一个阻断式
         # 对话框拦住去读一段他没要求的技术说明——但也不能完全看不见。
-        g.environment_switched = {
+        notice = {
             "source": engine_pool.SOURCE_PROJECT_VENV,
             "python": _project_relative(outcome.get("python", "")),
             "module": outcome.get("module", ""),
         }
+        if has_app_context():
+            g.environment_switched = notice
+        elif (pending := getattr(_BOUND_CTX, "notices", None)) is not None:
+            pending.append(notice)
         return True
     exc.project_env = outcome
     return False
@@ -17208,6 +17254,7 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
 
         def render(patches: list, state=state) -> dict:
             _require_route_unchanged(state["id"])
+            renewed = False
             for left in (2, 1, 0):
                 try:
                     wk, st, resp = _engine_attempt(
@@ -17221,6 +17268,10 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
                 except BaseException as exc:
                     # 画布上同一张图恰好也在重渲，把这条从队列里顶掉了：不是失败，重排一次即可（2026-12-11 用户实例）
                     if left and getattr(exc, "code", None) == "queue_superseded":
+                        continue
+                    if left and not renewed and _quick_layout_shares_session(state, states, exc):
+                        renewed = True
+                        state["worker"], state["stem"] = _engine_worker(state["id"], safe_only=True)
                         continue
                     state["clean"] = False
                     state["failed"] = True
@@ -17241,6 +17292,37 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
             )
         )
     return states, panels, fixed
+
+
+def _quick_layout_room(panel_ids: list) -> bool:
+    """这次排版要重画的几张图，会话能不能同时活着（`pool.reserve_sessions`）：能就按图并行，
+    不能就照旧一张张来。任务期间按项目记着，这几张图不会互相挤掉。"""
+    scripted = {str(i) for i in panel_ids if i and Path(str(i)).suffix.lower() not in IMG_EXT}
+    return engine_pool.reserve_sessions(f"quicklayout:{current_ctx().id}", len(scripted))
+
+
+def _quick_layout_give_up(owner: str) -> None:
+    """还没开任务就回去了：本项目没有别的任务在用这些席位才撤。"""
+    if not engine_quicklayoutgrid.has_job(current_ctx().id):
+        engine_pool.release_sessions(owner)
+
+
+def _quick_layout_shares_session(state: dict, states: list[dict], exc: BaseException) -> bool:
+    """同一脚本的几张图握着同一条会话：另一张换过环境后，这张手里的已经死了（或它的项目副本用过了）。
+    **只认环境真换过**：脚本自己出错、退出、被用户停止也报 `session_dead`，重来等于替用户再跑一遍脚本。"""
+    if getattr(exc, "code", None) != "session_dead" or getattr(state["worker"], "built", False):
+        return False
+    script = getattr(state["worker"], "script_name", None)
+    same = [s for s in states if getattr(s["worker"], "script_name", None) == script]
+    if script is None or len(same) < 2:
+        return False
+    return _environment_moved(str(require_project()), state["worker"])
+
+
+def _quick_layout_one_script_twice(states: list[dict]) -> bool:
+    """有两张图出自同一个脚本：它们本来就共用一条会话，并行量图没有收益，而换环境时逐张量才接得住。"""
+    scripts = [s for st in states if (s := getattr(st["worker"], "script_name", None))]
+    return len(set(scripts)) < len(scripts)
 
 
 def _quick_layout_rollback(states: list[dict], panels: list, bind=None) -> bool:
@@ -17312,6 +17394,7 @@ def api_pro_quick_layout_plan():
     used = engine_quicklayout.used_letters([list(p.box) for p in panels], fixed, page_labels)
     rollback = functools.partial(_quick_layout_rollback, states, panels)
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
+    bind, deliver = _parallel_binder(ql_ctx) if ql_ctx is not None else (None, None)
     # `grid: true` = 格子版退回到这条路：结果还得看得清才给（不带它的请求一切照旧）
     originals: dict[str, dict] = {}
     if body.get("grid") is True:
@@ -17354,7 +17437,7 @@ def api_pro_quick_layout_plan():
                 else None,
                 canvas=str(body.get("canvas") or "fit"),
                 ratios=body.get("ratios") if isinstance(body.get("ratios"), dict) else None,
-                bind=(lambda: bound_project(ql_ctx)) if ql_ctx is not None else None,
+                bind=bind,
                 intent=body.get("intent") if isinstance(body.get("intent"), dict) else None,
                 taken=used,
                 page_labels=page_labels,
@@ -17390,6 +17473,9 @@ def api_pro_quick_layout_plan():
     except BaseException:
         rollback()
         raise
+    finally:
+        if deliver is not None:
+            deliver()
     retired = False
     for st in states:
         if not st["clean"]:
@@ -17433,11 +17519,21 @@ def api_pro_quick_layout_grid():
     except (TypeError, ValueError):
         return jsonify({"error": "label_pt 不合规", "code": "invalid_options"}), 400
     rasters: list[dict] = []
+    roomy = _quick_layout_room([r.get("id") for r in raw_panels])  # 要赶在起第一条会话之前
+    ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
+    bind, deliver = None, None
+    if roomy and ql_ctx is not None:
+        bind, deliver = _parallel_binder(ql_ctx)
+    owner = f"quicklayout:{current_ctx().id}"
     setup = _quick_layout_setup(body, raw_panels, rasters)
     if not (isinstance(setup, tuple) and len(setup) == 3):
+        _quick_layout_give_up(owner)
         return setup
     states, panels, fixed = setup
+    if _quick_layout_one_script_twice(states):
+        bind, deliver = None, None
     if not panels and not rasters:
+        _quick_layout_give_up(owner)
         return _quick_layout_grid_failure(engine_quicklayout.QuickLayoutError("too_few"), [], [])
     # 量之前先留一份原样的渲染闭包：回滚必须真画一次，不能撞上任务里的缓存
     untouched = [dataclasses.replace(p) for p in panels]
@@ -17475,17 +17571,24 @@ def api_pro_quick_layout_grid():
             rasters=rasters,
             page_labels=page_labels,
             label_pt=label_pt,
+            parallel=bind is not None,
+            bind=bind,
         )
     except BaseException as exc:
-        engine_quicklayoutgrid.close_job(job.id, job.project)
-        return _quick_layout_grid_failure(exc, states, untouched)
-    out["replay_required"] = _quick_layout_rollback(states, untouched)
+        # 被新请求顶掉的旧清单走到这里时，席位已经是新任务的
+        if engine_quicklayoutgrid.close_job(job.id, job.project):
+            engine_pool.release_sessions(owner)
+        return _quick_layout_grid_failure(exc, states, untouched, bind)
+    finally:
+        if deliver is not None:
+            deliver()
+    out["replay_required"] = _quick_layout_rollback(states, untouched, bind)
     return jsonify(out)
 
 
-def _quick_layout_grid_failure(exc: BaseException, states: list[dict], panels: list):
+def _quick_layout_grid_failure(exc: BaseException, states: list[dict], panels: list, bind=None):
     """格子版两步共用的失败收口：渲回原样，回闭集里的码；认不出的异常照抛。"""
-    retired = _quick_layout_rollback(states, panels)
+    retired = _quick_layout_rollback(states, panels, bind)
     if isinstance(exc, engine_quicklayout.QuickLayoutError):
         _pro_note_error(exc)
         LOG.info("一键排版（格子版）没有排好: %s", exc)
@@ -17501,6 +17604,8 @@ def _quick_layout_grid_failure(exc: BaseException, states: list[dict], panels: l
     if isinstance(exc, (_SpecfixRouteChanged, NativeWorkerRefused, engine_pool.WorkerError)):
         LOG.warning("一键排版（格子版）途中渲染失败: %s", exc)
         failed = [p.key for st, p in zip(states, panels) if st.get("failed")]
+        if (first := getattr(exc, "quicklayout_key", None)) in failed:
+            failed = [first]  # 并行量图可能不止一张失败：和逐张量一样只点第一张
         return jsonify(
             {"ok": False, "code": "render_failed", "refs": failed, "replay_required": retired}
         )
@@ -17522,12 +17627,13 @@ def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
         for pre in job.prepared
         if not pre.raster
     ]
+    _quick_layout_room([pre.rel_id for pre in job.prepared])  # 续期；内存变紧了就收回
     setup = _quick_layout_setup({}, raw_panels)
     if not (isinstance(setup, tuple) and len(setup) == 3):
         return setup
     states, panels, _fixed = setup
     ql_ctx = _request_ctx()  # 并行渲染线程没有 request context，要钉在发起请求的项目上
-    bind = (lambda: bound_project(ql_ctx)) if ql_ctx is not None else None
+    bind, deliver = _parallel_binder(ql_ctx) if ql_ctx is not None else (None, None)
     try:
         out = engine_quicklayoutgrid.preview(
             job, candidate_id, {p.key: p.render for p in panels}, bind=bind
@@ -17536,6 +17642,9 @@ def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
             _require_route_unchanged(st["id"])
     except BaseException as exc:
         return _quick_layout_grid_failure(exc, states, panels)
+    finally:
+        if deliver is not None:
+            deliver()
     out["replay_required"] = out["result"]["replay_required"] = _quick_layout_rollback(
         states, panels, bind
     )
@@ -17545,7 +17654,8 @@ def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
 @app.delete("/api/pro/quick-layout/grid/<job_id>")
 def api_pro_quick_layout_grid_cancel(job_id: str):
     """取消一个任务：没画完的在两次渲染之间停下，缓存一并丢掉。幂等。"""
-    engine_quicklayoutgrid.close_job(job_id, current_ctx().id)
+    if engine_quicklayoutgrid.close_job(job_id, current_ctx().id):
+        engine_pool.release_sessions(f"quicklayout:{current_ctx().id}")
     return jsonify({"ok": True})
 
 
