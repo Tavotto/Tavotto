@@ -48,6 +48,7 @@
  * 换行：数学段不能跨行，带样式的 run 里的 `\n` 把它拆成若干段，换行写成纯文字。
  */
 import type { TextRun } from './richText'
+import { unicodeScript } from './unicodeScripts'
 
 /** 正文里能直接写的字符（实测在 mathit/mathbf/mathbfit/mathrm 里都原样显示）。 */
 const LITERAL_CHAR =
@@ -262,22 +263,44 @@ function emitLine(pieces: Piece[], verbatimRaw: boolean): string {
 }
 
 /**
+ * 一行里有样式段时，整行交给 mathtext 排版，直接写成字符的上下标（`₂` 等）会画成占位符：
+ * 把它们一起写成上下标段。已经带上下标的段只换回普通字，不再套一层。
+ */
+function scriptWrittenCharacters(line: TextRun[]): TextRun[] {
+  if (!line.some((r) => !r.math && !r.raw && (r.italic || r.bold || r.script !== ''))) return line
+  return line.flatMap((r) => {
+    if (r.math || r.raw) return [r]
+    const out: TextRun[] = []
+    for (const char of r.text) {
+      const found = unicodeScript(char)
+      const script = r.script || (found?.script ?? '')
+      const text = found?.base ?? char
+      const last = out[out.length - 1]
+      if (last && last.script === script) last.text += text
+      else out.push({ ...r, text, script })
+    }
+    return out
+  })
+}
+
+/**
  * 片段列表 → matplotlib 字符串。每个带样式 / 上下标的 run 写成一段规范段（不合并），
  * 公式芯片写回 `$<text>$`，其余是普通文字（`$` 写成 `\$`）。run 里含 mathtext 写不出
  * 的字符（`\ ^ ~ # & " ' `` ` `` 等，详见文件头）时，该 run 退成无样式纯文字——这是有意的限制。
  */
 export function serializeMathtext(runs: TextRun[]): string {
-  const lines: Piece[][] = [[]]
+  const lines: TextRun[][] = [[]]
   for (const r of runs) {
     r.text.split('\n').forEach((part, k) => {
       if (k > 0) lines.push([])
       // 空片段不写；唯一例外是 text 本身就是空串的公式芯片（`$$`）
       if (part === '' && !(r.math && r.text === '')) return
-      lines[lines.length - 1].push(toPiece(r, part))
+      lines[lines.length - 1].push({ ...r, text: part })
     })
   }
   return lines
-    .map((pieces) => {
+    .map((written) => {
+      const pieces = scriptWrittenCharacters(written).map((r) => toPiece(r, r.text))
       const hasSeg = pieces.some((p) => p.kind === 'seg')
       const line = emitLine(pieces, !hasSeg)
       // 原样写 raw 的 `$` 把纯文本行翻成了数学行（偶数个）：全部改写成 `\$`

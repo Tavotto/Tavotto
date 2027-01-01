@@ -12,7 +12,7 @@ import { baseKeymap, toggleMark } from 'prosemirror-commands'
 import { history, redo, undo } from 'prosemirror-history'
 import { keymap } from 'prosemirror-keymap'
 import { Fragment, Schema, type Mark, type MarkType, type Node as PMNode } from 'prosemirror-model'
-import { EditorState, type Command, type Plugin } from 'prosemirror-state'
+import { EditorState, TextSelection, type Command, type Plugin } from 'prosemirror-state'
 import { parseMathtext, serializeMathtext } from './mathtextCodec'
 import {
   parseRuns,
@@ -23,6 +23,7 @@ import {
   type TextFormat,
   type TextRun,
 } from './richText'
+import { unicodeScript, type ScriptKind } from './unicodeScripts'
 
 /** 一种写法 = 一对 parse / serialize。编辑框只认片段，不认写法。 */
 export interface RichCodec {
@@ -300,16 +301,61 @@ export function docToRuns(doc: PMNode): TextRun[] {
 
 export type RichMark = 'italic' | 'bold' | 'sup' | 'sub'
 
+/**
+ * 选区里的上下标现状：`written` = 有直接写成字符的上下标（`²`、`₂`）；`all` = 空白以外的
+ * 每个字都已经是 `kind`（带样式，或本身就是那种字符）。
+ */
+function scriptedSelection(state: EditorState, kind: ScriptKind) {
+  const { from, to } = state.selection
+  const written: { pos: number; base: string; marks: readonly Mark[] }[] = []
+  let all = true
+  state.doc.nodesBetween(from, to, (node, pos) => {
+    if (!node.isText) return
+    const marked = !!M[kind].isInSet(node.marks)
+    for (let at = Math.max(from, pos); at < Math.min(to, pos + node.nodeSize); at++) {
+      const char = (node.text ?? '')[at - pos]
+      const found = unicodeScript(char)
+      if (found) written.push({ pos: at, base: found.base, marks: node.marks })
+      if (char.trim() && !marked && found?.script !== kind) all = false
+    }
+  })
+  return { written, all }
+}
+
 /** 选区（或光标处将要打的字）是否带着这个样式——工具条按钮的「按下」态。 */
 export function markActive(state: EditorState, mark: RichMark): boolean {
   const type = M[mark]
   const { from, to, empty, $from } = state.selection
   if (empty) return !!type.isInSet(state.storedMarks ?? $from.marks())
+  if (mark === 'sup' || mark === 'sub') {
+    const { written, all } = scriptedSelection(state, mark)
+    if (written.length) return all
+  }
   return state.doc.rangeHasMark(from, to, type)
 }
 
-/** 切换一种样式；上下标互斥（schema 的 `excludes`）。 */
-export const toggleRichMark = (mark: RichMark): Command => toggleMark(M[mark])
+/**
+ * 切换一种样式；上下标互斥（schema 的 `excludes`）。
+ *
+ * 选区里有直接写成字符的上下标时不再叠一层：整段都已是这种上下标就还原成普通文字
+ * （`²` → `2`），否则先把那些字符换成普通字再整段加样式。
+ */
+export function toggleRichMark(mark: RichMark): Command {
+  const toggle = toggleMark(M[mark])
+  if (mark !== 'sup' && mark !== 'sub') return toggle
+  return (state, dispatch, view) => {
+    const { from, to, empty } = state.selection
+    const { written, all } = empty ? { written: [], all: false } : scriptedSelection(state, mark)
+    if (!written.length) return toggle(state, dispatch, view)
+    const tr = state.tr
+    // 一换一，位置不动
+    for (const { pos, base, marks } of written) tr.replaceWith(pos, pos + 1, richSchema.text(base, marks))
+    if (all) tr.removeMark(from, to, M[mark])
+    else tr.addMark(from, to, M[mark].create())
+    dispatch?.(tr.setSelection(TextSelection.create(tr.doc, from, to)).scrollIntoView())
+    return true
+  }
+}
 
 /** 在光标处插入换行 */
 export const insertBreak: Command = (state, dispatch) => {

@@ -1,9 +1,11 @@
+import { undo } from 'prosemirror-history'
 import { TextSelection, type EditorState, type Transaction } from 'prosemirror-state'
 import { describe, expect, it } from 'vitest'
 import {
   annotationCodec,
   createRichState,
   docToRuns,
+  figureTextCodec,
   insertBreak,
   markActive,
   runsToDoc,
@@ -199,5 +201,58 @@ describe('粘贴：$$…$$ 不被当钱数转义（Codex #1492 复核）', () =>
       { text: ' ', script: '' },
       { text: 'a+b', script: '', math: true },
     ])
+  })
+})
+
+describe('直接写成字符的上下标', () => {
+  const figure = (text: string) => createRichState(figureTextCodec.parse(text))
+  const written = (s: EditorState) => figureTextCodec.serialize(docToRuns(s.doc))
+
+  it('按上标把 x² 的 ² 还原成 2，再按一次成为公式上标', () => {
+    let s = select(figure('x²'), 1, 2)
+    expect(markActive(s, 'sup')).toBe(true)
+    s = apply(s, toggleRichMark('sup'))
+    expect(written(s)).toBe('x2')
+    s = apply(s, toggleRichMark('sup'))
+    expect(written(s)).toBe('x$^{2}$')
+  })
+
+  it('按下标把 H₂O 的 ₂ 还原', () => {
+    const s = apply(select(figure('H₂O'), 1, 2), toggleRichMark('sub'))
+    expect(written(s)).toBe('H2O')
+  })
+
+  it('对带 ² 的整段加上标，² 不再套一层', () => {
+    const s = apply(select(figure('x²'), 0, 2), toggleRichMark('sup'))
+    expect(written(s)).toBe('$^{\\mathrm{x2}}$')
+  })
+
+  it('同一行有公式段时，别处的 ₂、⁻¹ 一起写成公式', () => {
+    const s = apply(select(figure('x H₂O s⁻¹'), 0, 1), toggleRichMark('sup'))
+    expect(written(s)).toBe('$^{\\mathrm{x}}$ H$_{2}$O s$^{-1}$')
+  })
+
+  it('没按过按钮的行原样写回', () => {
+    for (const text of ['H₂O x²', 'H₂O\nsecond', '$\\alpha$ H₂O']) {
+      expect(written(figure(text))).toBe(text)
+    }
+    const s = apply(select(figure('a\nH₂O'), 0, 1), toggleRichMark('sup'))
+    expect(written(s)).toBe('$^{\\mathrm{a}}$\nH₂O')
+  })
+
+  it('选区里 ² 与 ₂ 都有时按上标，两个都成为上标', () => {
+    let s = apply(select(figure('x²₂'), 1, 3), toggleRichMark('sup'))
+    expect(written(s)).toBe('x$^{22}$')
+    expect(markActive(s, 'sup')).toBe(true)
+    s = apply(s, toggleRichMark('sup'))
+    expect(written(s)).toBe('x22')
+  })
+
+  it('选区跨行时每行都改，换行保留，一次撤销全部还原', () => {
+    const before = 'x²\nH₂O'
+    let s = select(figure(before), 1, 5)
+    s = apply(s, toggleRichMark('sup'))
+    expect(written(s)).toBe('x$^{2}$\n$^{\\mathrm{H2}}$O')
+    expect(written(apply(s, undo))).toBe(before)
   })
 })

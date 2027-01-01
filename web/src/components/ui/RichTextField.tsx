@@ -1,6 +1,6 @@
 import 'prosemirror-view/style/prosemirror.css'
 import { Slice } from 'prosemirror-model'
-import { TextSelection } from 'prosemirror-state'
+import { TextSelection, type Transaction } from 'prosemirror-state'
 import { EditorView, type NodeView } from 'prosemirror-view'
 import type { Node as PMNode } from 'prosemirror-model'
 import { createPortal } from 'react-dom'
@@ -251,15 +251,18 @@ export const RichTextField = forwardRef<RichTextFieldHandle, RichTextFieldProps>
 
   useLayoutEffect(() => {
     if (!host.current) return
-    let pending = false
+    /** 输入法组字期间攒下、还没写回的最后一笔改动 */
+    let pending: Transaction | null = null
     /** 此刻是否持有焦点：带着焦点被卸载时浏览器的 blur 不一定来得及触发（见下方 cleanup） */
     let focused = false
-    const flush = (view: EditorView) => {
-      pending = false
+    const flush = (view: EditorView, cause: Transaction) => {
+      pending = null
       const runs = docToRuns(view.state.doc)
       const text = cb.current.codec.serialize(runs)
       // 写法表达不了的样式（图内文字里的中文斜体等）写回时会被丢掉：框里也要跟着丢，
-      // 不然框里是斜体、图上是正体——所见即所得就是假的。字不变，只换样式，选区原位保留
+      // 不然框里是斜体、图上是正体——所见即所得就是假的。字不变，只换样式，选区原位保留。
+      // 反过来，同一行的 `₂` 也可能被写成下标段。这次改写整篇替换文档，必须与引出它的那笔改动算
+      // 同一步撤销：记成「不进历史」的话，历史把之前的步骤映射过整篇替换就丢光了，撤不回来
       const codec = cb.current.codec
       const back = (codec.reparse ?? codec.parse)(text)
       if (!sameRuns(back, runs)) {
@@ -267,7 +270,7 @@ export const RichTextField = forwardRef<RichTextFieldHandle, RichTextFieldProps>
         const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, runsToDoc(back).content)
         const max = tr.doc.content.size
         tr.setSelection(TextSelection.create(tr.doc, Math.min(from, max), Math.min(to, max)))
-        view.dispatch(tr.setMeta('rt-external', true).setMeta('addToHistory', false))
+        view.dispatch(tr.setMeta('rt-external', true).setMeta('appendedTransaction', cause))
       }
       if (text === emitted.current) return
       emitted.current = text
@@ -315,12 +318,12 @@ export const RichTextField = forwardRef<RichTextFieldHandle, RichTextFieldProps>
         bump()
         if (!tr.docChanged || tr.getMeta('rt-external')) return
         // 输入法组字期间不写回：每个拼音字母都写一次文档，撤销历史就碎成一地
-        if (v.composing) pending = true
-        else flush(v)
+        if (v.composing) pending = tr
+        else flush(v, tr)
       },
       handleDOMEvents: {
         compositionend: (v) => {
-          queueMicrotask(() => pending && flush(v))
+          queueMicrotask(() => pending && flush(v, pending))
           return false
         },
         focus: (v) => {
@@ -337,7 +340,7 @@ export const RichTextField = forwardRef<RichTextFieldHandle, RichTextFieldProps>
         },
         blur: (v) => {
           focused = false
-          if (pending) flush(v)
+          if (pending) flush(v, pending)
           cb.current.onBlur?.()
           return false
         },
@@ -376,7 +379,7 @@ export const RichTextField = forwardRef<RichTextFieldHandle, RichTextFieldProps>
       // 这里补上，保证「任何卸载路径之前，打开的文字编辑事务先提交关闭」（QA-WIN-14 / QA-WIN-28）
       if (focused) {
         focused = false
-        if (pending) flush(view)
+        if (pending) flush(view, pending)
         cb.current.onBlur?.()
       }
       viewRef.current = null
