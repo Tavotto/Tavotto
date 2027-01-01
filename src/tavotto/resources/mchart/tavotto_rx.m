@@ -155,6 +155,37 @@ classdef tavotto_rx
             end
             d = patterns{at} * u;
         end
+        function watch = keepLabels(fig)
+            % 等高线标注在导出时按导出页另排一次，画完马上还原：记下导出中的第一次重排
+            watch = {};
+            for h = findall(fig, 'Type', 'contour', 'ShowText', 'on')'
+                if isappdata(h, 'tavotto_labels'), rmappdata(h, 'tavotto_labels'); end
+                watch{end + 1} = addlistener(h, 'MarkedClean', @(s, ~) tavotto_rx.keepFirst(s)); %#ok<AGROW>
+            end
+        end
+
+        function keepFirst(h)
+            if ~isappdata(h, 'tavotto_labels'), setappdata(h, 'tavotto_labels', tavotto_rx.labels(h)); end
+        end
+
+        function out = labels(h)
+            % 等高线上的数值此刻排在哪里，以及断开后各段线的两端
+            out = struct('texts', {{}}, 'ends', {{}});
+            for t = h.TextPrims(:)'
+                out.texts{end + 1} = struct('at', double(t.VertexData(:)'), 'rotation', t.Rotation, ...
+                    'text', char(t.String), 'interpreter', t.Interpreter, 'font', t.Font, ...
+                    'centred', strcmp(t.HorizontalAlignment, 'center') && strcmp(t.VerticalAlignment, 'middle'), ...
+                    'boxed', ~isempty(t.BackgroundColor) || ~isempty(t.EdgeColor));
+            end
+            for e = h.EdgePrims(:)'
+                v = double(e.VertexData);
+                s = double(e.StripData);
+                for j = 1:numel(s) - 1
+                    out.ends = [out.ends, {num2cell(v(1:2, s(j))'), num2cell(v(1:2, s(j + 1) - 1)')}];
+                end
+            end
+        end
+
         function out = textStyle(h, family)
             % 文字样式；h 是带 FontName / FontSize / Color 的对象
             % 版面的总标题没有 FontUnits 属性，字号就是磅

@@ -137,6 +137,11 @@ def _cut_at(grid, fields):
     return change
 
 
+def _contour_labels(level=1, angle=-30, gaps=(6, 5.5), **fields):
+    at = [[level, 0.5, 0.5, angle, *gaps]]
+    return dict(dict(texts=["0.5", "3"], at=at, fontsize=8), **fields)
+
+
 def _cuts_without_samples(model):
     binned_image(model, [0, 2, 7], contours=dict(levels=[1], filled=True))
 
@@ -4195,6 +4200,35 @@ def _grids_and_styles_cases(binding):
                     "chart_model_invalid",
                 ),
                 ("lines-on-scale", dict(filled=False, line=dict(width=0.5)), "ok"),
+                *(
+                    (f"labels-{name}", dict(line=dict(width=1)) | fields, expect)
+                    for name, fields, expect in (
+                        ("plain", dict(labels=_contour_labels()), "ok"),
+                        ("coloured", dict(labels=_contour_labels(color="#ff0000")), "ok"),
+                        ("no-gap", dict(labels=_contour_labels(gaps=(0, 0))), "ok"),
+                        *(
+                            (bad, dict(labels=_contour_labels(**change)), "chart_model_invalid")
+                            for bad, change in (
+                                ("short-texts", dict(texts=["a"])),
+                                ("empty-text", dict(texts=["a", ""])),
+                                ("no-places", dict(at=[])),
+                                ("unknown-level", dict(level=2)),
+                                ("level-type", dict(level=True)),
+                                ("turned-too-far", dict(angle=361)),
+                                ("negative-gap", dict(gaps=(-1, 1))),
+                                ("one-gap", dict(gaps=(1,))),
+                                ("no-size", dict(fontsize=0)),
+                                ("colour-name", dict(color="red")),
+                                ("unknown-key", dict(bold=True)),
+                            )
+                        ),
+                    )
+                ),
+                (
+                    "labels-without-line",
+                    dict(labels=_contour_labels()),
+                    "chart_model_invalid",
+                ),
                 ("bands-only", {}, "ok"),
                 ("nothing-drawn", dict(filled=False), "chart_model_invalid"),
                 ("empty", dict(levels=[]), "chart_model_invalid"),

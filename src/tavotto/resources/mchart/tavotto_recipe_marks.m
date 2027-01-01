@@ -209,7 +209,6 @@ function made = contourMark(ax, h, view, bag, id)
 made = {};
 data = h.ZData;
 if ~isnumeric(data) || any(~isfinite(data(:))), tavotto_rx.refuse(bag, 'contour data'); return, end
-if ~strcmp(h.ShowText, 'off'), tavotto_rx.refuse(bag, 'contour labels'); return, end
 if h.FaceAlpha ~= 1 || h.EdgeAlpha ~= 1, tavotto_rx.refuse(bag, 'contour transparency'); return, end
 if ~isequal(h.ZLocation, 0), tavotto_rx.refuse(bag, 'contour ZLocation'); return, end
 if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'contour on log axis'); return, end
@@ -232,7 +231,48 @@ if lined
     if ~strcmp(h.LineStyle, '-'), m.line.dash = tavotto_rx.dash(h.LineStyle, h.LineWidth); end
     if ~strcmp(h.EdgeColor, 'flat'), m.line.color = tavotto_rx.color(h.EdgeColor, 1); end
 end
+m = contourLabels(m, ax, h, bag, lined);
 made = {onScale(m, ax)};
+end
+
+function m = contourLabels(m, ax, h, bag, lined)
+% 写在线上的数值：位置、角度由 MATLAB 排好；线在文字处断开，断口从断开后的线段端点读
+if strcmp(h.ShowText, 'off'), return, end
+if ~lined, tavotto_rx.refuse(bag, 'contour labels without lines'); return, end
+if isappdata(h, 'tavotto_labels'), laid = getappdata(h, 'tavotto_labels'); else, laid = tavotto_rx.labels(h); end
+prims = laid.texts;
+if isempty(prims), return, end
+levels = double(h.LevelList(:)');
+[gx, gy] = meshgrid(cell2mat(m.x), cell2mat(m.y));
+if isa(h.LabelFormat, 'function_handle')
+    named = arrayfun(@(v) char(string(h.LabelFormat(v))), levels, 'UniformOutput', false);
+else
+    named = arrayfun(@(v) sprintf(char(h.LabelFormat), v), levels, 'UniformOutput', false);
+end
+items = cell(1, numel(prims));
+for k = 1:numel(prims)
+    t = prims{k};
+    at = t.at;
+    font = t.font;
+    if numel(at) ~= 3 || ~t.centred || t.boxed
+        tavotto_rx.refuse(bag, 'contour label layout'); return
+    end
+    if ~strcmp(font.Name, ax.FontName) || ~strcmp(font.Weight, 'normal') || ~strcmp(font.Angle, 'normal') || font.Size ~= prims{1}.font.Size
+        tavotto_rx.refuse(bag, 'contour label font'); return
+    end
+    str = t.text;
+    if isempty(str) || size(str, 1) ~= 1 || (~strcmp(t.interpreter, 'none') && any(ismember(str, '\^_{}$')))
+        tavotto_rx.refuse(bag, 'contour label text'); return
+    end
+    % 弯处的文字离线有一段，按那里的高度会认到邻近的一条：先看写的是哪条的数值
+    off = abs(levels - interp2(gx, gy, double(h.ZData), at(1), at(2)));
+    off(~strcmp(strtrim(named), strtrim(str))) = Inf;
+    [least, level] = min(off);
+    if ~isfinite(least), tavotto_rx.refuse(bag, 'contour label text', str); return, end
+    items{k} = struct('level', level - 1, 'x', at(1), 'y', at(2), 'angle', mod(t.rotation + 180, 360) - 180, 'text', str);
+end
+m.labels = struct('size', prims{1}.font.Size, 'color', 'flat', 'items', {items}, 'ends', {laid.ends});
+if ~strcmp(h.LabelColor, 'flat'), m.labels.color = tavotto_rx.color(h.LabelColor, 1); end
 end
 
 function at = samples(bag, at, count, dim)

@@ -16,7 +16,7 @@ import numpy as np
 import pytest
 
 from tavotto import chartbundle, chartdoc, chartdoc_matlab as cm, chartjob, chartrender
-from tavotto.engine import chartmodel, chartprofile
+from tavotto.engine import chartcontours, chartmodel, chartprofile
 from tavotto.mchart import Refusal, build, edges, fit, key, layers, paint
 from test_chart_fallback_fonts import fonts_in
 
@@ -1611,6 +1611,78 @@ def test_contours_keep_their_heights_apart_from_the_colour_scale(engine):
     assert spec["contours"]["levels"] == mark["levels"]
     assert [spec["levels"][0], spec["levels"][-1]] == mark["limits"]
     assert spec["contours"]["line"] == dict(width=0.5, color="#212121")
+
+
+def _labels(facts):
+    return _contours(facts)["labels"]
+
+
+def _move_a_label(facts):
+    _labels(facts)["items"][2]["x"] += 0.1
+
+
+def _turn_a_label(facts):
+    _labels(facts)["items"][2]["angle"] += 4
+
+
+def _enlarge_the_labels(facts):
+    _labels(facts)["size"] += 1
+
+
+def _rewrite_a_label(facts):
+    item = _labels(facts)["items"][2]
+    for other in _labels(facts)["items"]:
+        if other["level"] == item["level"]:
+            other["text"] = "9"
+
+
+def _close_the_gaps(facts):
+    _contours(facts)["labels"] = None
+
+
+@pytest.mark.parametrize(
+    "change", [_move_a_label, _turn_a_label, _enlarge_the_labels, _rewrite_a_label, _close_the_gaps]
+)
+def test_wrong_contour_labels_are_refused(change, engine):
+    facts, page = _load("contour_labels")
+    change(facts)
+    with pytest.raises(Refusal):
+        cm.from_page(facts, page, engine)
+
+
+def test_contour_labels_name_their_line_and_measure_both_sides_of_the_gap(engine):
+    facts, page = _load("contour_labels")
+    series = cm.from_page(facts, page, engine)["chart"]["model"]["series"]
+    cuts = series[0]["image_spec"]["contours"]
+    assert cuts["labels"]["fontsize"] == 10
+    for item, (level, x, y, angle, before, after) in zip(
+        _labels(facts)["items"], cuts["labels"]["at"], strict=True
+    ):
+        assert cuts["labels"]["texts"][level] == item["text"] == f"{cuts['levels'][level]:g}"
+        assert (x, y, angle) == (item["x"], item["y"], item["angle"])
+        assert 5 < before < 9 and 5 < after < 9
+
+
+def test_a_closed_line_opens_only_under_its_label():
+    square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
+    # 断口跨过起笔的那个角：剩下的仍是一整段
+    (piece,) = chartcontours._without(square, [(-1, 2)])
+    assert piece[0].tolist() == [2, 0] and piece[-1].tolist() == [0, 1]
+    # 断口在中间：起笔处两段接起来，也是一整段
+    (piece,) = chartcontours._without(square, [(14, 16)])
+    assert piece[0].tolist() == [10, 6] and piece[-1].tolist() == [10, 4]
+    # 不闭合的线断成两段
+    left, right = chartcontours._without(square[:3], [(4, 6)])
+    assert left[-1].tolist() == [4, 0] and right[0].tolist() == [6, 0]
+    # 文字比整圈还长：这条线不画
+    assert chartcontours._without(square, [(-30, 30)]) == []
+
+
+def test_a_gap_is_measured_from_straight_across_the_text():
+    bend = np.array([[0, 0], [10, 0], [10, 10]], float)
+    assert chartcontours.project(bend, (6, 3), 0) == (3, 6, 1)
+    assert chartcontours.project(bend, (6, 3), 180) == (3, 6, -1)
+    assert chartcontours.project(bend, (8, 3), 90) == (2, 13, 1)
 
 
 def _staged(tmp_path, monkeypatch, *names):

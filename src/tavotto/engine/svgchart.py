@@ -3756,8 +3756,11 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
                 style.get("alpha", 1),
                 filled=contours["filled"],
                 line=line and dict(line, width=line["width"] / render_scale),
+                labels=contours.get("labels"),
+                render_scale=render_scale,
             )
             ax.add_collection(image)
+            image.add_labels(ax)
             return image
         image = FilledContours(
             *spec["contour_axes"], rows, spec["levels"], palette, norm, style.get("alpha", 1)

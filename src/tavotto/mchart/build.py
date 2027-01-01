@@ -692,7 +692,7 @@ def _series(marks, panel, axis, before, draft):
             plain = any(m["kind"] == "band" for m in marks)
             _baseline(mark, axis, spine, add, plain)
         elif kind in _SCALED:
-            _image(mark, grids, add)
+            _image(mark, grids, add, panel["rect"], axis)
         else:
             raise Refusal("matlab_not_supported", what=kind)
     over = {}
@@ -813,7 +813,69 @@ _STEPS = {"post": "step_after"}  # MATLAB 的 stairs 只有先横后竖这一种
 _SCALED = ("grid", "contours")  # 按坐标区色阶取色的图元
 
 
-def _image(mark, grids, add) -> None:
+def _contour_labels(mark, box, axis) -> dict:
+    """等高线上的数值：位置照抄；断口取文字两侧到最近的线端、沿这条线量的长度。"""
+    import numpy as np
+    from contourpy import contour_generator
+
+    from ..engine.chartcontours import project
+
+    source, levels = mark["labels"], mark["levels"]
+    scale = [
+        size / (ends[1] - ends[0])  # 轴反向时为负，角度才与页面一致
+        for size, ends in zip(box[2:], (axis["xlim"], axis["ylim"]))
+    ]
+    lines = contour_generator(
+        mark["x"], mark["y"], np.asarray(mark["values"], dtype=float), line_type="Separate"
+    )
+    ends = [np.multiply(p, scale) for p in source["ends"]]
+    texts, at, curves = {}, [], {}
+    for item in source["items"]:
+        level = item["level"]
+        need(
+            texts.setdefault(level, item["text"]) == item["text"],
+            "matlab_not_supported",
+            what="contour label text",
+        )
+        if level not in curves:
+            curves[level] = [
+                np.multiply(c, scale) for c in lines.lines(levels[level]) if len(c) > 1
+            ]
+        spot = np.multiply((item["x"], item["y"]), scale)
+        away, here, way, curve = min(
+            ((*project(c, spot, item["angle"]), c) for c in curves[level]),
+            key=lambda found: found[0],
+            default=(math.inf, 0, 1, None),
+        )
+        need(curve is not None, "matlab_not_supported", what="contour label off its line")
+        around = math.inf
+        if np.array_equal(curve[0], curve[-1]):
+            around = float(np.hypot(*np.diff(curve, axis=0).T).sum())
+        sides = [math.inf, math.inf]  # 往前、往后到最近线端的距离
+        for end in ends:
+            off, there, _ = project(curve, end)
+            if off > 0.05:
+                continue
+            for side, step in enumerate((here - there, there - here)):
+                if around < math.inf:
+                    step %= around
+                if step > 0:
+                    sides[side] = min(sides[side], step)
+        # 文字挨着线的尽头时，只有一侧还剩线
+        half = [v for v in sides if v < math.inf]
+        need(half, "matlab_not_supported", what="contour label gap")
+        gaps = [round(v if v < math.inf else half[0], 3) for v in sides[::way]]
+        # 线弯的地方，来源把文字放在弯的内侧
+        need(away <= max(gaps), "matlab_not_supported", what="contour label off its line")
+        at.append([level, item["x"], item["y"], item["angle"], *gaps])
+    named = [texts.get(k, f"{v:.5g}") for k, v in enumerate(levels)]
+    labels = dict(texts=named, at=at, fontsize=source["size"])
+    if source["color"] != "flat":
+        labels["color"] = _color(source["color"])
+    return labels
+
+
+def _image(mark, grids, add, box, axis) -> None:
     """按色阶取色的格子图与等高线：来源把色阶范围等分给色图的每一色，超出的取两端的色。"""
     low, high = mark["limits"]
     colors = [_color(c) for _, c in mark["cmap"]]
@@ -837,6 +899,8 @@ def _image(mark, grids, add) -> None:
                 spec["contours"]["line"].update(linestyle=style, dash_stroke=stroke)
             if line["color"] != "flat":
                 spec["contours"]["line"]["color"] = _color(line["color"])
+        if mark.get("labels"):
+            spec["contours"]["labels"] = _contour_labels(mark, box, axis)
     else:
         spec["exact_cells"] = True
     series = add("image", (), (), {}, image_spec=spec)

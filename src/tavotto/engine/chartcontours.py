@@ -45,6 +45,66 @@ def _interval_path(generator, low, high):
     return rings[0] if len(rings) == 1 else Path.make_compound_path(*rings)
 
 
+def project(points, spot, angle=None):
+    """Where a text centred on ``spot`` meets a polyline: distance, arc length, direction.
+
+    A text turned by ``angle`` degrees meets the line straight above or below its centre; the
+    nearest point is ambiguous inside a tight bend, and only used when nothing lies there.
+    Direction is 1 where the line runs the way the text reads, else -1.
+    """
+    steps = np.diff(points, axis=0)
+    lengths = np.hypot(*steps.T)
+    arcs = np.concatenate(([0.0], np.cumsum(lengths)))
+    away = np.asarray(spot) - points[:-1]
+    reading = np.array([1.0, 0.0])
+    if angle is not None:
+        reading = np.array([np.cos(np.radians(angle)), np.sin(np.radians(angle))])
+        along = steps @ reading
+        ahead = away @ reading
+        with np.errstate(divide="ignore", invalid="ignore"):
+            share = ahead / along
+        crossed = np.flatnonzero((along != 0) & (share >= 0) & (share <= 1))
+        if len(crossed):
+            gaps = np.hypot(*(away[crossed] - share[crossed, None] * steps[crossed]).T)
+            best = int(np.argmin(gaps))
+            k = crossed[best]
+            way = 1 if along[k] > 0 else -1
+            return float(gaps[best]), float(arcs[k] + share[k] * lengths[k]), way
+    share = np.clip(
+        np.einsum("ij,ij->i", away, steps) / np.where(lengths > 0, lengths, 1) ** 2, 0, 1
+    )
+    gaps = np.hypot(*(away - share[:, None] * steps).T)
+    k = int(np.argmin(gaps))
+    way = 1 if steps[k] @ reading >= 0 else -1
+    return float(gaps[k]), float(arcs[k] + share[k] * lengths[k]), way
+
+
+def _without(points, holes):
+    """The pieces of a polyline left outside ``(from, to)`` stretches of its arc length."""
+    arc = np.concatenate(([0.0], np.cumsum(np.hypot(*np.diff(points, axis=0).T))))
+    total = arc[-1]
+    if np.array_equal(points[0], points[-1]):  # a hole may run over the joint of a closed line
+        holes = [(a + k * total, b + k * total) for a, b in holes for k in (-1, 0, 1)]
+    edges, reach = [], 0.0
+    for a, b in sorted(holes):
+        if b <= 0 or a >= total:
+            continue
+        if a > reach:
+            edges.append((reach, a))
+        reach = max(reach, b)
+    if reach < total:
+        edges.append((reach, total))
+    pieces = []
+    for a, b in edges:
+        inner = points[(arc > a) & (arc < b)]
+        ends = [[np.interp(v, arc, points[:, k]) for k in (0, 1)] for v in (a, b)]
+        pieces.append(np.vstack((ends[0], inner, ends[1])))
+    if len(pieces) > 1 and edges[0][0] == 0 and edges[-1][1] == total:
+        if np.array_equal(points[0], points[-1]):  # keep the line whole across its joint
+            pieces[0] = np.vstack((pieces.pop(), pieces[0][1:]))
+    return pieces
+
+
 class FilledContours(PolyCollection):
     """One scalar-mapped compound path per occupied height interval."""
 
@@ -114,8 +174,23 @@ class CutContours(FilledContours):
     Bands come first, then the isolines, as one collection: one artist, one identity.
     """
 
-    def __init__(self, x, y, z, cuts, palette, norm, alpha, *, filled, line):
+    def __init__(
+        self,
+        x,
+        y,
+        z,
+        cuts,
+        palette,
+        norm,
+        alpha,
+        *,
+        filled,
+        line,
+        labels=None,
+        render_scale=1,
+    ):
         self._cuts, self._filled, self._line = list(cuts), filled, line
+        self._labels, self._render_scale = labels, render_scale
         super().__init__(x, y, z, cuts, palette, norm, alpha)
         from contourpy import contour_generator
 
@@ -156,7 +231,83 @@ class CutContours(FilledContours):
 
     def get_paths(self):
         bands = super().get_paths() if self._paths else []
-        return [*bands, *getattr(self, "_isolines", ())]
+        lines = getattr(self, "_isolines", ())
+        if getattr(self, "_labels", None) and self.axes is not None:
+            lines = self._opened(lines)
+        return [*bands, *lines]
+
+    def _opened(self, lines):
+        """Break each line under its labels, measured on the page as it stands now."""
+        transform = self.axes.transData
+        points = 72 / self.axes.figure.dpi
+        page = [transform.transform(line.vertices) * points for line in lines]
+        holes = {}
+        for level, x, y, angle, *gaps in self._labels["at"]:
+            spot = transform.transform((x, y)) * points
+            found = [
+                (*project(page[k], spot, angle), k)
+                for k, height in enumerate(self._heights)
+                if height == self._cuts[level]
+            ]
+            if found and any(gaps):
+                _, at, way, k = min(found)
+                low, high = (gap / self._render_scale for gap in gaps[::way])
+                holes.setdefault(k, []).append((at - low, at + high))
+        opened = list(lines)
+        for k, cuts in holes.items():
+            # One compound path per line keeps colours and identities aligned.
+            pieces = _without(page[k], cuts)
+            back = [Path(transform.inverted().transform(p / points)) for p in pieces]
+            opened[k] = Path.make_compound_path(*back) if back else Path(np.empty((0, 2)))
+        return opened
+
+    def add_labels(self, ax):
+        """Numbers written on the lines, painted right above this collection."""
+        if not self._labels:
+            return
+        from matplotlib.artist import Artist
+        from matplotlib.text import Text
+
+        from .bridgeboot import load_render_modules
+
+        owner, labels, texts = self, self._labels, []
+        for level, x, y, angle, *_ in labels["at"]:
+            text = Text(
+                x,
+                y,
+                labels["texts"][level],
+                fontsize=labels["fontsize"] / self._render_scale,
+                rotation=angle,
+                rotation_mode="anchor",
+                horizontalalignment="center",
+                verticalalignment="center",
+                parse_math=False,
+                usetex=False,
+            )
+            text.set_figure(ax.figure)
+            text.set_transform(ax.transData)
+            text.set_clip_box(ax.bbox)
+            text.set_clip_on(True)
+            if not text.get_text().isascii():
+                load_render_modules().overrides.ensure_text_fallback(text)
+            texts.append((text, self._cuts[level]))
+
+        class ContourLabels(Artist):
+            def draw(self, renderer):
+                if not self.get_visible() or not owner.get_visible():
+                    return
+                for text, height in texts:
+                    text.set_color(labels.get("color") or owner._line_color(height))
+                    text.set_alpha(owner.get_alpha())
+                    text.draw(renderer)
+                self.stale = False
+
+        overlay = ContourLabels()
+        overlay.set_zorder(self.get_zorder() + 0.001)
+        ax.add_artist(overlay)
+
+    def _line_color(self, height):
+        return (self._line or {}).get("color") or self.to_rgba(height)
 
     def update_scalarmappable(self):
         if self.get_array() is None:

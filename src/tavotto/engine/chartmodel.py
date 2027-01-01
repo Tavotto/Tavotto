@@ -2004,6 +2004,36 @@ def _validate_contours(spec):
             _validate_dash_stroke(line["dash_stroke"])
             if line.get("linestyle") not in line["dash_stroke"]["patterns"]:
                 raise ChartModelError("chart_model_invalid", "contour dashes need their line style")
+    if "labels" in contours:
+        _validate_contour_labels(contours["labels"], levels, "line" in contours)
+
+
+def _validate_contour_labels(labels, levels, lined):
+    _keys(labels, chartfields.CONTOUR_LABELS_KEYS, "contour labels")
+    texts, at = labels.get("texts"), labels.get("at")
+    if (
+        not lined
+        or not isinstance(texts, list)
+        or len(texts) != len(levels)
+        or any(not isinstance(t, str) or not 1 <= len(t) <= 64 for t in texts)
+        or not isinstance(at, list)
+        or not 1 <= len(at) <= 4096
+        or not 0 < _finite(labels.get("fontsize"), "contour label size") <= 512
+        or ("color" in labels and not _is_rgb(labels["color"]))
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid contour labels")
+    for spot in at:
+        if not isinstance(spot, list) or len(spot) != 6:
+            raise ChartModelError("chart_model_invalid", "invalid contour label place")
+        level, *rest = spot
+        _, _, angle, *gaps = (_finite(v, "contour label place") for v in rest)
+        if (
+            type(level) is not int
+            or not 0 <= level < len(levels)
+            or not -360 <= angle <= 360
+            or not all(0 <= gap <= 1000 for gap in gaps)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid contour label place")
 
 
 def _validate_cell_groups(spec, grid, columns, width):

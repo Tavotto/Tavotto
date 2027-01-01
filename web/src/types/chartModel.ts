@@ -358,7 +358,7 @@ export interface ChartImageSpec extends ChartColorScale {
   cell_gaps?: [number, number]
   contour_axes?: [number[], number[]]
   /** 等高线切在 levels 这些高度上（需 contour_axes）；填色取下界的颜色，line.color 缺省取各线自己高度的颜色。 */
-  contours?: { levels: number[]; filled: boolean; line?: { width: number; color?: string; linestyle?: string; dash_stroke?: ChartDashStroke } }
+  contours?: { levels: number[]; filled: boolean; line?: { width: number; color?: string; linestyle?: string; dash_stroke?: ChartDashStroke }; labels?: { texts: string[]; at: [number, number, number, number, number, number][]; fontsize: number; color?: string } }
   /** 分组单元布局与标注；gap_fraction 为组间总缝占网格宽的分数。 */
   cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number; edge_segments?: true }
 }
@@ -2411,6 +2411,15 @@ export function validateChartModel(model: unknown): ChartVerdict {
           c.line.width <= 0 || c.line.width > 100 || ('color' in c.line && !isRgb(c.line.color)) ||
           ('linestyle' in c.line && !oneOf(contract.DASH_STYLES_KEYS, c.line.linestyle)) ||
           ('dash_stroke' in c.line && (!validDashStroke(c.line.dash_stroke) || !((c.line.linestyle ?? '') in (c.line.dash_stroke as ChartDashStroke).patterns))))) return invalid()
+        if ('labels' in c) {
+          const l = c.labels, levels = c.levels
+          if (!('line' in c) || !keysAllowed(l, contract.CONTOUR_LABELS_KEYS) || !Array.isArray(l.texts) || l.texts.length !== levels.length ||
+            !l.texts.every((t) => typeof t === 'string' && [...t].length >= 1 && [...t].length <= 64) ||
+            !Array.isArray(l.at) || !l.at.length || l.at.length > 4096 || !isFiniteNumber(l.fontsize) || l.fontsize <= 0 || l.fontsize > 512 ||
+            ('color' in l && !isRgb(l.color)) ||
+            !l.at.every((p) => Array.isArray(p) && p.length === 6 && p.every(isFiniteNumber) && Number.isInteger(p[0]) &&
+              p[0] >= 0 && p[0] < levels.length && Math.abs(p[3]) <= 360 && p.slice(4).every((gap) => gap >= 0 && gap <= 1000))) return invalid()
+        }
       }
       if (spec && 'contour_axes' in spec) {
         const grid = (ds.grids as ChartDataset['grids'])![sr.grid]

@@ -56,14 +56,15 @@ info.custom_background = isprop(fig, 'ColorMode') && strcmp(fig.ColorMode, 'manu
     && ~isequal(fig.Color, [1 1 1]);
 try
     pdf = fullfile(outdir, [name '.pdf']);
-    % 新进程的第一次导出，字号偶尔整体小 0.5 pt，第二次起稳定（R2025a，24 个进程里 15 个）：先空导一次
     % 新进程的第一次导出，字号偶尔整体小 0.5 pt，第二次起稳定（R2025a，24 个进程里 15 个）：先空导一次。
     % 导出会把图窗撑高不到 1 pt 并重排子图：每次导出后恢复，导出页与随后读到的位置才是同一版
     drawnow;
     place = fig.Position;
     spots = {};
     for pass = 1:6
+        watch = tavotto_rx.keepLabels(fig);
         exportgraphics(fig, pdf, 'ContentType', 'vector', 'Padding', 'figure');
+        cellfun(@delete, watch);
         fig.Position = place;
         drawnow;
         last = spots;

@@ -460,7 +460,12 @@ IMAGE_SPEC_KEYS = (
 # filled：高度间填色，取该段下界在色阶里的颜色，最低一条以下不填。line：等高线描边，width 磅；color
 # 缺省 = 各线取自己高度在色阶里的颜色；linestyle 缺省实线，虚线段长另由 dash_stroke 给（线宽的倍数，
 # 同普通线条），不给时用画图库默认。filled 与 line 至少有一个。缺 contours 时按色阶 levels 切、只填色。
-CONTOURS_KEYS = ("levels", "filled", "line")
+# labels（可缺省，需 line）：写在等高线上的数值，线在文字处断开。texts 与 levels 逐条对应；at 每处
+# [第几条 level, x, y, 角度, 前断口, 后断口]：x、y 为文字中心的数据坐标，角度逆时针（度，按页面）；
+# 断口从文字中心正上或正下方（按文字朝向）碰到线的那点量起，沿线往文字开头、结尾各断开多少磅。
+# color 缺省 = 各处取所在等高线的颜色。来源自动摆放的标注也按摆好的位置写在这里。
+CONTOURS_KEYS = ("levels", "filled", "line", "labels")
+CONTOUR_LABELS_KEYS = ("texts", "at", "fontsize", "color")
 CONTOUR_LINE_KEYS = ("width", "color", "linestyle", "dash_stroke")
 # column：给颜色值的数值列（stroke/point 色阶同用；线段取起点行的值）。
 CONTOUR_SCALE_KEYS = (*_SCALE_WITH_ENDCAP, "column")
