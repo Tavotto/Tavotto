@@ -292,6 +292,33 @@ def test_an_unexpected_error_becomes_a_refusal(monkeypatch, tmp_path, caplog):
     assert "Traceback" in caplog.text
 
 
+@pytest.mark.parametrize(
+    ("name", "starts"),
+    [
+        ("bars_stacked", [None, [2, 4, 3], [5, 5, 5]]),
+        ("bars_stacked_horizontal", [None, [2, 4, 3], [5, 5, 5]]),
+        ("bars_stacked_signed", [None, [0, 0, 3], [2, 1, 0]]),  # 正负各自往外叠
+    ],
+)
+def test_each_stacked_layer_starts_where_the_ones_below_end(name, starts, engine):
+    facts, page = _load(name)
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    columns = model["dataset"]["columns"]
+    found = [
+        columns[s["baseline_column"]] if "baseline_column" in s else None for s in model["series"]
+    ]
+    assert found == starts
+
+
+@pytest.mark.parametrize("name", ["bars_stacked_line", "bars_line_first"])
+def test_a_swatch_keeps_its_height_beside_a_line_key(name, engine):
+    facts, page = _load(name)
+    opened = cm.from_page(facts, page, engine)
+    legend = opened["chart"]["binding"]["legend"][0]
+    # 来源里的色块高是示意格的 0.834 倍
+    assert legend["sample_box"][2] == pytest.approx(9.9 * 0.834 / 9.5, abs=0.001)
+
+
 def test_reference_lines_over_bars_stay_above_the_frame(engine):
     facts, page = _load("bars_ref_line")
     model = cm.from_page(facts, page, engine)["chart"]["model"]

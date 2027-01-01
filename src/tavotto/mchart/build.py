@@ -551,7 +551,6 @@ def _series(marks, panel, axis, before):
                 "matlab_not_supported",
                 what="horizontal_bars",
             )
-            need(not any(mark["base"]), "matlab_not_supported", what="stacked_bars")
             need(all(v is not None for v in mark["top"]), "matlab_not_supported", what="nan_bar")
             add(
                 "bar",
@@ -565,6 +564,10 @@ def _series(marks, panel, axis, before):
                 mark["label"],
                 **(dict(orientation="horizontal") if flat else {}),
             )
+            if any(mark["base"]):  # 堆叠：这一层从前几层的末端画起
+                sid = series[-1]["id"]
+                series[-1]["baseline_column"] = f"b_{sid}"
+                columns[f"b_{sid}"] = list(mark["base"])
         elif kind == "line":
             need(not mark.get("step"), "matlab_not_supported", what="step_line")
             pen, spot = mark["line"], mark.get("marker")
@@ -896,7 +899,9 @@ def _legends(guides, labels, bars, total, axes, height, ref, draft) -> list:
         if "overlay_height" in item:  # 合同里是图例字号的倍数
             item["overlay_height"] = round(item["overlay_height"] / size, 4)
     key_w, key_h = guide["key_size"]
-    patch = first["swatch"].get("patch") or None
+    # 柱与线混排时色块不一定在第一行
+    patches = (entry["swatch"].get("patch") for entry in guide["entries"])
+    patch = next(filter(None, patches), None)
     cell = key_h * patch["box"][3] if patch else size
     item = dict(
         id=f"main{draft.at + 1}" if draft.at else "main",
@@ -908,6 +913,11 @@ def _legends(guides, labels, bars, total, axes, height, ref, draft) -> list:
         entries=entries,
         row_padding={mode: [0.4, 0.4, 0.4, 0.4] for mode in ("clear", "painted")},
     )
+    if patch and any(
+        entry["swatch"].get(k) for entry in guide["entries"] for k in ("line", "marker")
+    ):
+        # 标定时键高随线样本的高低走，色块的高另给
+        item["sample_box"] = [0, 1, cell / size]
     border = guide["border"]
     reach = first["label_at"][0] - first["key_at"][0]  # 键中心到名称左缘
     swatch = first["swatch"]

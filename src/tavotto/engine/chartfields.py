@@ -770,6 +770,7 @@ TRIMMED_SERIES_KEYS = (
     "marker_geometry",
     "orientation",
     "missing_rows",
+    "baseline_column",
 )
 TITLE_CLEARANCE_KEYS = ("outward", "inward", "offset_pt")
 ALIGNED_TITLE_CLEARANCE_KEYS = (

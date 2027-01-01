@@ -6504,6 +6504,22 @@ def _histogram_cases(binding):
         model["axes"][0]["line_frame"] = dict(above_axes=False, **frame)
         model["series"][0].update(series)
         yield _bind_on_success(name, model, verdict, binding)
+    for name, extra, verdict in (
+        ("trim-to-limits-floating-bars", {}, "ok"),
+        ("trim-to-limits-bars-with-errors", dict(yerr="x"), "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["axes"][0]["bar_frame"] = dict(
+            above_axes=False, clip_to_frame=True, trim_to_limits=True
+        )
+        bar = model["series"][0]
+        model["series"][0] = {
+            **{k: bar[k] for k in ("id", "axes", "node", "x", "y")},
+            "kind": "bar",
+            "baseline_column": bar["x"],
+            **extra,
+        }
+        yield _bind_on_success(name, model, verdict, binding)
 
 
 def main() -> int:
