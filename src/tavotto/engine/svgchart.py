@@ -3031,7 +3031,7 @@ def _scaffold_fragment(
     if not native:
         for key, panel in panel_groups.items():
             chartbars.panel_ticks(axes[key], category_ticks[key], panel[0])
-    paired = {
+    framed_pairs = {
         name
         for key, cfg in configs.items()
         if (host := cfg.get("right_y_of")) and "axis_paint" in cfg and "axis_paint" in configs[host]
@@ -3042,11 +3042,11 @@ def _scaffold_fragment(
             _draw_data_on_top(axes[key], clip=cfg.get("clip_data", False))
         if cfg.get("grid_x_over_y"):
             axes[key].yaxis.set_zorder(axes[key].xaxis.get_zorder() - 0.01)
-        if "axis_paint" in cfg and key not in paired:
+        if "axis_paint" in cfg and key not in framed_pairs:
             _paint_axes(axes[key], cfg["axis_paint"])
         if cfg.get("labels_over_data"):
             _draw_labels_over_data(axes[key], "axis_paint" in cfg)
-    for key in paired:
+    for key in framed_pairs:
         if host := configs[key].get("right_y_of"):
             _paint_pair((host, axes[host]), (key, axes[key]), configs)
     grid_strokes = [
