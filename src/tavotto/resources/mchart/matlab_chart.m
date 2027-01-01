@@ -57,8 +57,18 @@ info.custom_background = isprop(fig, 'ColorMode') && strcmp(fig.ColorMode, 'manu
 try
     pdf = fullfile(outdir, [name '.pdf']);
     % 新进程的第一次导出，字号偶尔整体小 0.5 pt，第二次起稳定（R2025a，24 个进程里 15 个）：先空导一次
-    for pass = 1:2
+    % 新进程的第一次导出，字号偶尔整体小 0.5 pt，第二次起稳定（R2025a，24 个进程里 15 个）：先空导一次。
+    % 导出会把图窗撑高不到 1 pt 并重排子图：每次导出后恢复，导出页与随后读到的位置才是同一版
+    drawnow;
+    place = fig.Position;
+    spots = {};
+    for pass = 1:6
         exportgraphics(fig, pdf, 'ContentType', 'vector', 'Padding', 'figure');
+        fig.Position = place;
+        drawnow;
+        last = spots;
+        spots = arrayfun(@(a) tavotto_rx.place(a), findall(fig, 'Type', 'axes'), 'UniformOutput', false);
+        if pass > 1 && isequal(spots, last), break, end
     end
     fid = fopen(pdf, 'r'); head = fread(fid, inf, '*char')'; fclose(fid);
     box = regexp(head, '/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)', 'tokens', 'once');

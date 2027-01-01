@@ -366,7 +366,7 @@ def _phrases(glyphs: list) -> list:
             g["angle"] == after["angle"]
             and g["size"] < 0.9 * after["size"]
             and low < along(g)[0] < high
-            and 0.3 <= abs(along(g)[1] - row) < after["size"]
+            and 0.3 <= abs(along(g)[1] - row) < 0.6 * after["size"]  # 再远的是上下另一行的字
             for g in glyphs
         )
 

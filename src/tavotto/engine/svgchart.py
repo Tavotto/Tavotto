@@ -27,6 +27,7 @@ from tavotto.engine import (
     chartprofile,
     chartstacks,
     charttrim,
+    figcapture,
     mixedtext,
 )
 from tavotto.engine.chartprofile import LEGACY_PROFILE
@@ -1513,6 +1514,10 @@ def _scaffold_fragment(
     figure_w, figure_h = (w_pt, h_pt) if native else (vb_w, vb_h)
     fig = matplotlib.figure.Figure(figsize=(figure_w / 72.0, figure_h / 72.0), dpi=72)
     if layout := model.get("math_layout"):
+        # macOS 自带 Helvetica 的小字号公式会载不进字形：与脚本图同一处兜底，只重试出错的那一次
+        from matplotlib.backends import backend_agg
+
+        figcapture.install_agg_unhinted_glyph_fallback(backend_agg)
         mixedtext.set_math_layout(fig, layout, render_scale)
     model, legend = chartmodel.reflow_page_bands(model, patches, legend)
     configs = {cfg["id"]: cfg for cfg in model["axes"]}

@@ -1089,6 +1089,8 @@ def _titles(facts, height, ref, draft, axes, boxes) -> tuple[list, list]:
             x = item["x"] - (box["x0"] + box["x1"]) / 2
             y = box["y0"] - (height - item["y"])
             anchor["data_anchor"] = dict(axes=axes[index]["id"], x=0.5, y=1.0, space="axes")
+            if "source" in item:
+                sources[gid] = item["source"]
         else:
             need(item["rotation"] in (0, 90), "matlab_not_supported", what="figure_text")
             x, y = _spot(item, ref, (facts["size"][0], height))

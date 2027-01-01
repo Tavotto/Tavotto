@@ -1,4 +1,4 @@
-function [panel, view] = tavotto_recipe_axes(fig, ax, bag, stretch)
+function [panel, view] = tavotto_recipe_axes(fig, ax, bag, stretch, spot)
 %TAVOTTO_RECIPE_AXES  单个直角坐标区 → panels[0]，并给系列换算用的 view。未运行过。
 %   前提：fig.Units 已是 points。坐标区单位一概不改：改了 MATLAB 会重排版面，与导出的不一样。拒绝到无法继续时 panel 为空。
 panel = [];
@@ -28,9 +28,8 @@ if numel(ax.YAxis) ~= 1 || ~plain(ax.XAxis) || ~plain(ax.YAxis)
     end
     return
 end
-if ~isempty(ax.Subtitle.String), tavotto_rx.refuse(bag, 'subtitle'); end
 
-rect = tavotto_rx.place(ax) .* [stretch stretch];
+rect = spot .* [stretch stretch];
 rect = plotBox(ax, rect);
 % 色条落点要在下面改版面量刻度之前读：改过坐标区位置后色条会挪一个像素
 barRect = [];
@@ -216,6 +215,13 @@ if ~isempty(ax.Title.String)
     title = axisTitle(bag, ax.Title, rect);
     title.role = 'title';
     view.texts = {title};
+end
+if ~isempty(ax.Subtitle.String)
+    title = axisTitle(bag, ax.Subtitle, rect);
+    title.role = 'title';
+    title.source = 'Subtitle';
+    if ~isfield(view, 'texts'), view.texts = {}; end
+    view.texts{end + 1} = title;
 end
 for d = 1:2
     U = upper(names{d});

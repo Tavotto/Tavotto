@@ -252,7 +252,7 @@ def _place(gid: str, document: dict, sources: dict, owners: dict):
                 raise Blocked("matlab_save_unsupported")
             return source, _TEXT, ""
         index = next(i for i, a in enumerate(model["axes"]) if a["id"] == anchor["axes"])
-        return f"{_axes(sources, index)}.Title", _TEXT, ""
+        return f"{_axes(sources, index)}.{source or 'Title'}", _TEXT, ""
     found = re.fullmatch(r"axes_(\d+)(?:\.(.+))?", gid)
     if not found:
         raise Blocked("matlab_save_unsupported")

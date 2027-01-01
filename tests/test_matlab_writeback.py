@@ -362,3 +362,17 @@ def test_words_inside_the_axes_are_written_to_the_object_that_holds_them():
         ("ax(1)@4", "LabelColor"),
     ]
     assert hidden["reason"] == "matlab_save_unsupported"
+
+
+def test_a_subtitle_is_written_to_the_subtitle_and_not_the_title():
+    document, view, sources = _with([], {}, {}, {})
+    axes = document["chart"]["model"]["axes"][0]["id"]
+    anchor = dict(axes=axes, x=0.5, y=1.0, space="axes")
+    document["chart"]["model"]["texts"] += [
+        dict(id="main", data_anchor=anchor),
+        dict(id="below", data_anchor=anchor),
+    ]
+    edits = [dict(gid=f"fig.texts_{i}", prop="text", value="New") for i in (1, 2)]
+    sources = dict(sources, texts=dict(below="Subtitle"))
+    made = writeback.plan(edits, document, view, sources)
+    assert [m["target"] for m in made] == ["ax(1).Title", "ax(1).Subtitle"]

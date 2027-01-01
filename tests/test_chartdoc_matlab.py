@@ -359,6 +359,15 @@ def test_layout_titles_remember_which_title_they_are(engine):
     ]
 
 
+def test_a_subtitle_is_a_second_title_with_its_own_size(engine):
+    facts, page = _load("subtitle_own_sizes")
+    opened = cm.from_page(facts, page, engine)
+    main, below = opened["chart"]["model"]["texts"]
+    assert (main["text"], below["text"]) == ("Main", "R$^{2}$ = 0.9")
+    assert main["fontsize"] > below["fontsize"]
+    assert opened["sources"]["texts"] == {below["id"]: "Subtitle"}
+
+
 def test_words_inside_the_axes_are_held_by_their_data_point(engine):
     facts, page = _load("notes_slanted")
     opened = cm.from_page(facts, page, engine)

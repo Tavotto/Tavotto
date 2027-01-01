@@ -131,12 +131,21 @@ for k = 1:numel(legends)
     end
 end
 several = numel(axesList) > 1;
+% 读一个子图要临时改它，带总标题的版面会跟着重排：位置先一次读完
+spots = arrayfun(@(a) tavotto_rx.place(a), axesList, 'UniformOutput', false);
 % 坐标区小或多时 MATLAB 自动缩小字号（subplot 四格是 9），坐标区单位一改就弹回 10。
 % 全部先按当前值固定住，读完放回自动
 auto = axesList(arrayfun(@(a) strcmp(a.FontSizeMode, 'auto'), axesList));
 sizes = arrayfun(@(a) a.FontSize, auto, 'UniformOutput', false);
 restoreFonts = onCleanup(@() set(auto(isvalid(auto)), 'FontSizeMode', 'auto'));
-for k = 1:numel(auto), auto(k).FontSize = sizes{k}; end
+for k = 1:numel(auto)
+    % 设坐标区字号会连带改掉标题与轴标题，单独设过的要放回去
+    heads = [auto(k).Title, auto(k).Subtitle, auto(k).XLabel, auto(k).YLabel];
+    heads = heads(strcmp({heads.FontSizeMode}, 'manual'));
+    own = {heads.FontSize};
+    auto(k).FontSize = sizes{k};
+    for j = 1:numel(heads), heads(j).FontSize = own{j}; end
+end
 rects = zeros(0, 4);
 for k = 1:numel(axesList)
     ax = axesList(k);
@@ -145,7 +154,7 @@ for k = 1:numel(axesList)
         tavotto_rx.refuse(bag, '饼图');
         return
     end
-    [panel, view] = tavotto_recipe_axes(fig, ax, bag, stretch);
+    [panel, view] = tavotto_recipe_axes(fig, ax, bag, stretch, spots{k});
     if isempty(panel), return, end
     panel.source = find(findall(fig, 'Type', 'axes') == ax);   % 存回时按同一次查找认它
     % 叠在一起的坐标区（plotyy、内嵌小图）谁盖谁还没核过
