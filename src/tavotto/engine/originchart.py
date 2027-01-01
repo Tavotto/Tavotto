@@ -1818,6 +1818,7 @@ def _read_layer(
     (name, header, anchors, stop), ids, records, page_properties = selected
     start = anchors[0]
     concealed = set()
+    whole_hidden = False
     captioned: set[int] = set()  # plots a title that cannot follow them names
     layer_end = opju.record_end(raw, start)
     layer = opju.sparse(memoryview(raw)[start:layer_end], 0, 385, minimum=190)
@@ -7225,9 +7226,13 @@ def _read_layer(
             and (concealed or authored[primary["id"]])
             and (primary["id"] not in visibility_plots or concealed and primary["kind"] == "bar")
         ):
-            # Keys and titles follow a plot's switch. A bubble page and the rows
-            # of one grouped plot keep their keys until the file hides a plot.
-            if concealed or not primary.keys() & {"point_scale", "row_groups"}:
+            # Keys and titles follow a plot's switch. A bubble page, the rows of
+            # one grouped plot and columns with their own top marks keep their
+            # keys until the file hides a plot.
+            if concealed or not (
+                primary.keys() & {"point_scale", "row_groups"}
+                or any(item["id"] == f"top{i}" for item in items)
+            ):
                 visibility_plots.add(primary["id"])
             # Origin would move the title to the next plot and the preview
             # keeps it, so hiding this one is listed as not written.

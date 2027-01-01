@@ -328,6 +328,12 @@ class Isolation:
                 break
             self.reasons.update(dict.fromkeys(named, why))
             waiting = [item for item in waiting if item not in named]
+        # Two changes of one object can be refused only as a pair, such as a named
+        # legend corner and an anchor for it: each still gets its own attempt.
+        dropped = [item for item in self.items if item in suspects and item not in kept]
+        for item in dropped:
+            if not self.exhausted and any(o != item and o[:-1] == item[:-1] for o in dropped):
+                probe([item])
         return best, [item for item in self.items if item not in kept]
 
 
