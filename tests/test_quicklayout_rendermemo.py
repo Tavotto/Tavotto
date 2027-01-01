@@ -318,3 +318,26 @@ def test_a_script_whose_inputs_cannot_all_be_seen_is_not_remembered(project, ren
     _layout()
     assert renders
     assert rendermemo.held_bytes() == 0
+
+
+def test_two_requests_hitting_the_same_memory_never_read_half_a_picture(project, monkeypatch):
+    """两个请求同时命中同一份记忆：第二个写到一半时，第一个手里的图必须仍是完整的。"""
+    _layout()
+    worker = _workers()[0]
+    first = rendermemo.get(worker, "One", [])
+    assert first is not None
+    whole = rendermemo.Path(first["svg_path"]).read_bytes()
+    seen = []
+    path_type = type(rendermemo.Path())
+    real = path_type.write_bytes
+
+    def halfway(self, data):
+        real(self, data[: len(data) // 2])
+        seen.append(rendermemo.Path(first["svg_path"]).read_bytes() == whole)
+        return real(self, data)
+
+    monkeypatch.setattr(path_type, "write_bytes", halfway)
+    second = rendermemo.get(worker, "One", [])
+    assert second is not None and seen == [True]
+    assert rendermemo.Path(second["svg_path"]).read_bytes() == whole
+    assert not list(rendermemo.Path(worker.base).glob("*.part"))

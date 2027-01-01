@@ -217,9 +217,13 @@ def get(worker, stem: str, patches: list) -> dict | None:
     out = copy.deepcopy(resp)
     if svg is not None:
         path = Path(worker.base) / f"memo-{key[1].rsplit(':', 1)[-1][:20]}-{stem[:40]}.svg"
+        # 先写临时名再换上：同一份记忆可能被两个请求同时命中，直接覆盖会让另一个读到半张图
+        part = path.with_name(f"{path.name}.{threading.get_ident()}.part")
         try:
-            path.write_bytes(svg)
+            part.write_bytes(svg)
+            os.replace(part, path)
         except OSError:
+            part.unlink(missing_ok=True)
             return None
         out["svg_path"] = str(path)
     return out
