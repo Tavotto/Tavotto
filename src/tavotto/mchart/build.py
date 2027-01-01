@@ -116,8 +116,8 @@ def _written(value):
     if not isinstance(value, dict):
         return value
     out = {name: _written(v) for name, v in value.items()}
-    if isinstance(math_text := out.pop("math", None), str):
-        out["label" if "label" in out else "text"] = math_text
+    if math_text := out.pop("math", None):
+        out["label" if "label" in out and isinstance(math_text, str) else "text"] = math_text
     return out
 
 
@@ -193,11 +193,14 @@ def build(facts: dict, ref: dict) -> dict:
         what="line_transparency",
     )
     axes, boxes, series, columns, grids, legends, scales = [], [], [], {}, {}, [], []
+    notes = []  # 写在坐标区里的文字与它在第几个子图
     sources = {}  # 系列 → 它在来源图里的对象；存回时按这个找
     for index, panel in enumerate(facts["panels"]):
         draft.at = index
         own = panel.get("id") if several else None  # 归属取提取端按对象父子记的
         marks = [m for m in facts["marks"] if not several or m["panel"] == own]
+        notes += [(m, index) for m in marks if m["kind"] == "text"]
+        marks = [m for m in marks if m["kind"] != "text"]
         x0, y0, w, h = panel["rect"]
         x0, top, w, h = _drawn(ref, [x0, height - y0 - h, w, h])
         axis = _axis(panel, [x0, top, w, h], draft, marks)
@@ -227,6 +230,7 @@ def build(facts: dict, ref: dict) -> dict:
         grids.update(cells)
         boxes.append(dict(x0=x0, y0=top, x1=x0 + w, y1=top + h))
     texts, headings, heads = _titles(facts, height, ref, draft, axes, boxes)
+    _notes(notes, facts, draft, axes, boxes, texts, heads)
     fallback = list(facts["font"].get("fallback", []))
     notices = [
         dict(code="chart_font_unavailable", params={"family": name})
@@ -1094,7 +1098,7 @@ def _titles(facts, height, ref, draft, axes, boxes) -> tuple[list, list]:
             if item["rotation"]:
                 draft.put(artist, rotation=item["rotation"])
         if item["weight"] == "bold":
-            draft.put(artist, fontweight="bold")
+            draft.put(artist, weight="bold")
         found.append(
             dict(
                 id=gid,
@@ -1110,8 +1114,38 @@ def _titles(facts, height, ref, draft, axes, boxes) -> tuple[list, list]:
     return found, headings, sources
 
 
+def _notes(notes, facts, draft, axes, boxes, texts, sources) -> None:
+    """坐标区里的文字（``text`` 与参考线的文字），锚在数据坐标上，排在各标题之后。"""
+    for mark, index in notes:
+        artist, gid = f"fig.texts_{len(texts)}", f"note{len(texts) + 1}"
+        text = mark["text"][0]
+        if mark["ha"] != "left":
+            draft.put(artist, ha=mark["ha"])
+        if mark["rotation"]:
+            draft.put(artist, rotation=mark["rotation"])
+        if mark["weight"] == "bold":
+            draft.put(artist, weight="bold")
+        if mark["style"] == "italic":
+            draft.put(artist, style="italic")
+        need(mark["family"] == facts["font"]["family"], "matlab_not_supported", what="text_font")
+        source = mark["source"]
+        sources[gid] = dict(source, axes=facts["panels"][index].get("source"))
+        texts.append(
+            dict(
+                id=gid,
+                node=gid,
+                x=mark["dx"],
+                y=mark["dy"],
+                text=text,
+                fontsize=draft.size(gid, text, mark["size"], tuple(boxes[index].values())),
+                color=_color(mark["color"]),
+                data_anchor=dict(axes=axes[index]["id"], x=mark["x"][0], y=mark["y"][0]),
+            )
+        )
+
+
 def _reference(at, across, pen, axis, add) -> None:
-    low, high = axis["ylim" if across == "x" else "xlim"]
+    low, high = sorted(axis["ylim" if across == "x" else "xlim"])
     if not low <= at <= high:
         return
     ends = axis["xlim" if across == "x" else "ylim"]

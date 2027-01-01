@@ -56,7 +56,10 @@ info.custom_background = isprop(fig, 'ColorMode') && strcmp(fig.ColorMode, 'manu
     && ~isequal(fig.Color, [1 1 1]);
 try
     pdf = fullfile(outdir, [name '.pdf']);
-    exportgraphics(fig, pdf, 'ContentType', 'vector', 'Padding', 'figure');
+    % 新进程的第一次导出，字号偶尔整体小 0.5 pt，第二次起稳定（R2025a，24 个进程里 15 个）：先空导一次
+    for pass = 1:2
+        exportgraphics(fig, pdf, 'ContentType', 'vector', 'Padding', 'figure');
+    end
     fid = fopen(pdf, 'r'); head = fread(fid, inf, '*char')'; fclose(fid);
     box = regexp(head, '/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)', 'tokens', 'once');
     tavotto_recipe(fig, fullfile(outdir, [name '.json']), 'Draft', true, 'Page', str2double(box));

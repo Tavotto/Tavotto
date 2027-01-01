@@ -146,6 +146,12 @@ _TEXT = {
     "style": ("FontAngle", _one_of(normal="normal", italic="italic")),
     "visible": ("Visible", _switch),
 }
+# 参考线上的文字没有单独的显隐开关
+_NOTES = {
+    "Text": _TEXT,
+    "ConstantLine": {name: _TEXT[name] for name in ("fontsize", "weight", "style")}
+    | {"text": ("Label", _plain), "color": ("LabelColor", _color)},
+}
 _LINE = {
     "color": ("Color", _color),
     "linewidth": ("LineWidth", _positive),
@@ -237,9 +243,11 @@ def _place(gid: str, document: dict, sources: dict, owners: dict):
     """``gid`` → (认对象的写法, 属性表, 系列 id 或 "")。"""
     model = document["chart"]["model"]
     if at := re.fullmatch(r"fig\.texts_(\d+)", gid):
-        anchor = model["texts"][int(at[1])].get("data_anchor")
+        item = model["texts"][int(at[1])]
+        anchor, source = item.get("data_anchor"), sources.get("texts", {}).get(item.get("id"))
+        if isinstance(source, dict):  # 写在坐标区里的文字
+            return f"{_ax(source['axes'])}@{source['child']}", _NOTES[source["type"]], ""
         if anchor is None:  # 整页总标题
-            source = sources.get("texts", {}).get(model["texts"][int(at[1])]["id"])
             if not source:
                 raise Blocked("matlab_save_unsupported")
             return source, _TEXT, ""

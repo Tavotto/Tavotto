@@ -26,11 +26,22 @@ def _spot(found: dict, text: dict) -> tuple:
     """页面文字在页上的落点（挂在子图上的按它的锚点与偏移换算）。"""
     if not (anchor := text.get("data_anchor")):
         return text["x"], text["y"]
-    box = found["panels"][next(i for i, a in enumerate(found["axes"]) if a["id"] == anchor["axes"])]
-    return (
-        box["x0"] + anchor["x"] * (box["x1"] - box["x0"]) + text["x"],
-        box["y1"] - anchor["y"] * (box["y1"] - box["y0"]) - text["y"],
+    index = next(i for i, a in enumerate(found["axes"]) if a["id"] == anchor["axes"])
+    box, axis = found["panels"][index], found["axes"][index]
+    across, up = (
+        anchor[d] if anchor.get("space") == "axes" else _fraction(axis, d, anchor[d]) for d in "xy"
     )
+    return (
+        box["x0"] + across * (box["x1"] - box["x0"]) + text["x"],
+        box["y1"] - up * (box["y1"] - box["y0"]) - text["y"],
+    )
+
+
+def _fraction(axis: dict, dim: str, value: float) -> float:
+    low, high = axis[dim + "lim"]
+    if axis[dim + "scale"] == "log":
+        low, high, value = (math.log10(v) for v in (low, high, value))
+    return (value - low) / (high - low)
 
 
 def _headings(found: dict, page: dict) -> dict:

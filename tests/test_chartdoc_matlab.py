@@ -359,6 +359,41 @@ def test_layout_titles_remember_which_title_they_are(engine):
     ]
 
 
+def test_words_inside_the_axes_are_held_by_their_data_point(engine):
+    facts, page = _load("notes_slanted")
+    opened = cm.from_page(facts, page, engine)
+    notes = {t["text"]: t for t in opened["chart"]["model"]["texts"]}
+    assert notes["slope"]["data_anchor"] == dict(axes="panel", x=5, y=30)
+    assert {s["type"] for s in opened["sources"]["texts"].values()} == {"Text"}
+    props = {(o["prop"], o["value"]) for o in opened["overrides"] if "fig.texts" in o["gid"]}
+    assert {("rotation", 45), ("weight", "bold")} <= props
+    facts, page = _load("notes_formula")
+    texts = cm.from_page(facts, page, engine)["chart"]["model"]["texts"]
+    assert sorted(t["text"] for t in texts) == ["$\\alpha$ = 0.05", "R$^{2}$ = 0.98"]
+
+
+def test_reference_lines_and_their_words_stay_on_a_reversed_axis(engine):
+    facts, page = _load("reference_labels_reversed")
+    opened = cm.from_page(facts, page, engine)
+    kinds = [s["type"] for s in opened["sources"]["series"].values()]
+    assert kinds.count("ConstantLine") == 2
+    assert sorted(s["type"] for s in opened["sources"]["texts"].values()) == [
+        "ConstantLine",
+        "ConstantLine",
+        "Text",
+    ]
+
+
+@pytest.mark.parametrize("name", ["notes_slanted", "reference_labels_flat"])
+def test_a_wrong_word_inside_the_axes_is_refused(name, engine):
+    facts, page = _load(name)
+    note = next(m for m in facts["marks"] if m["kind"] == "text")
+    note["text"] = [note["text"][0] + "x"]
+    with pytest.raises(cm.Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"
+
+
 def test_each_area_layer_is_a_band_with_its_top_edge_in_source_order(engine):
     facts, page = _load("area_translucent_layers")
     model = cm.from_page(facts, page, engine)["chart"]["model"]

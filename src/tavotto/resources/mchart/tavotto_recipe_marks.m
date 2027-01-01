@@ -68,7 +68,7 @@ for k = 1:numel(kids)
                     baselineDone = true;
                 end
             case 'matlab.graphics.chart.decoration.ConstantLine'
-                made = constantMark(ax, h, bag, id);
+                made = constantMark(ax, h, view, bag, id);
             otherwise
                 tavotto_rx.refuse(bag, 'graphics object', class(h));
                 made = {};
@@ -360,9 +360,8 @@ end
 made = {m};
 end
 
-function made = constantMark(ax, h, bag, id)
+function made = constantMark(ax, h, view, bag, id)
 made = {};
-if ~isempty(char(strjoin(string(h.Label), ''))), tavotto_rx.refuse(bag, 'constant line label'); return, end
 if isprop(h, 'Layer') && ~strcmp(h.Layer, 'top'), tavotto_rx.refuse(bag, 'constant line layer', h.Layer); return, end
 if strcmp(ax.Layer, 'top'), tavotto_rx.refuse(bag, 'constant line on top-layer axes'); return, end
 tavotto_rx.rulerOnTop(ax, bag);
@@ -376,6 +375,64 @@ m.line = tavotto_rx.line(h.Color, h.LineWidth, h.LineStyle);
 m.line.color = tavotto_rx.color(h.Color, h.Alpha);
 m.line.cap = 'butt';
 made = {m};
+if ~isempty(char(strjoin(string(h.Label), '')))
+    if numel(value) > 1, tavotto_rx.refuse(bag, 'labels on several constant lines'); return, end
+    made = [made, constantLabel(h, value, view, bag, id)];
+end
+end
+
+function made = constantLabel(h, value, view, bag, id)
+% 参考线的文字：沿线离绘图框 2.5 pt；跨线方向是字体上伸 / 下伸外加约 0.8 pt 与四分之一线宽
+% （R2025a 矢量导出实测，另有不到 0.5 pt 的像素取整，由读图端按导出页校准）
+made = {};
+upright = strcmp(h.InterceptAxis, 'x');
+onLine = (upright && strcmp(h.LabelOrientation, 'aligned') && strcmp(h.LabelHorizontalAlignment, 'center')) || ...
+    (~upright && strcmp(h.LabelVerticalAlignment, 'middle'));
+if onLine, tavotto_rx.refuse(bag, 'constant line label on the line'); return, end   % 来源把线在文字处断开
+across = 'y'; if upright, across = 'x'; end
+edge = sort(view.(across).limits);
+if value < edge(1) || value > edge(2), return, end
+m = newMark([id '-label'], 'text');
+m.size = h.FontSize;
+m.color = tavotto_rx.color(h.LabelColor, 1);
+m.weight = h.FontWeight;
+m.style = h.FontAngle;
+m.family = tavotto_rx.family(bag, h.FontName);
+m = tavotto_rx.withText(m, bag, h.Label, h.Interpreter);
+m.text = {m.text};
+if isfield(m, 'math'), m.math = {m.math}; end
+up = 0.905 * h.FontSize; down = 0.212 * h.FontSize;   % Arial 的上伸与下伸
+gap = 0.8 + h.LineWidth / 4;
+sides = struct('left', -1, 'center', 0, 'right', 1, 'bottom', -1, 'middle', 0, 'top', 1);
+aligns = {'left', 'center', 'right'};
+flat = sides.(h.LabelHorizontalAlignment);
+tall = sides.(h.LabelVerticalAlignment);
+% 贴着线的一侧：-1 基线在线的上 / 左方，1 在另一侧
+rests = [down + gap, -(up - down) / 2, -(up + gap)];
+if ~upright
+    m.x = {along(view.x, flat)}; m.y = {value};
+    m.ha = aligns{flat + 2}; m.rotation = 0;
+    m.dx = -2.5 * flat; m.dy = rests(2 - tall);
+elseif strcmp(h.LabelOrientation, 'aligned')
+    m.x = {value}; m.y = {along(view.y, tall)};
+    m.ha = aligns{tall + 2}; m.rotation = 90;
+    m.dx = -rests(flat + 2); m.dy = -2.5 * tall;
+else
+    m.x = {value}; m.y = {along(view.y, tall)};
+    m.ha = aligns{2 - flat}; m.rotation = 0;
+    m.dx = flat * (2.5 + h.LineWidth / 4);
+    m.dy = [down + 0.85, -(up - down) / 2, -(up + 1)] * [tall == -1; tall == 0; tall == 1];
+end
+m.va = 'baseline';
+made = {m};
+end
+
+function v = along(ruler, side)
+% 轴上的落点：-1 起端，0 正中，1 末端
+v = ruler.limits;
+if ruler.log, v = log10(v); end
+v = v(1) + (side + 1) / 2 * (v(2) - v(1));
+if ruler.log, v = 10 ^ v; end
 end
 
 function made = lineMark(ax, h, view, bag, id)
@@ -718,8 +775,8 @@ end
 
 function [dx, dy] = baselineShift(bag, h, style)
 % R2025a 矢量导出实测：top / bottom / cap / middle 落在字体自身的上伸、下伸与大写高上。
-% 200% 缩放下三种字体全部对齐方式误差 <= 0.41 pt；100% 下 MATLAB 按屏幕像素取整，
-% 只有 baseline 与 Arial / Times 的 middle 在 0.5 pt 内，其余拒绝
+% 200% 缩放下三种字体全部对齐方式误差 <= 0.41 pt；100% 下 MATLAB 按屏幕像素取整，最多偏
+% 0.75 pt，由读图端按导出页校准
 dx = 0; dy = 0;
 align = h.VerticalAlignment;
 if strcmp(align, 'baseline'), return, end
@@ -738,10 +795,6 @@ end
 if strcmp(align, 'cap') && tavotto_rx.scripted(h)
     tavotto_rx.refuse(bag, 'aligned formula text', align); return
 end
-% 100% 缩放下微软雅黑的 middle 偏到 0.75 pt，不收
-if tavotto_rx.unit() > 0.5 && ~(strcmp(align, 'middle') && m(1) > 0.85 && m(1) < 1)
-    tavotto_rx.refuse(bag, 'text VerticalAlignment at 100% scaling', align); return
-end
 switch align
     case 'top', off = -m(1);
     case 'cap', off = -m(3);
@@ -758,11 +811,8 @@ if tavotto_rx.scripted(h)
         case 'bottom', off = off + sub;
     end
 end
-switch mod(h.Rotation, 360)
-    case 0, dy = off;
-    case 90, dx = -off;
-    otherwise, tavotto_rx.refuse(bag, 'aligned text at this angle', sprintf('%g', h.Rotation));
-end
+dx = -off * sind(h.Rotation);
+dy = off * cosd(h.Rotation);
 end
 
 function out = minorTicks(ax, view)

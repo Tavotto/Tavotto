@@ -333,3 +333,32 @@ def test_page_titles_are_found_by_the_kind_the_script_used():
     (made,) = writeback.plan([edit], document, view, dict(sources, texts=dict(all="sgtitle")))
     lines = writeback._statements([dict(locators=[made])])
     assert lines[1] == "h = findall(fig, 'Type', 'subplottext');"
+
+
+def test_words_inside_the_axes_are_written_to_the_object_that_holds_them():
+    document, view, sources = _with([], {}, {}, {})
+    anchor = dict(axes=document["chart"]["model"]["axes"][0]["id"], x=1, y=2)
+    document["chart"]["model"]["texts"] += [
+        dict(id="word", data_anchor=anchor),
+        dict(id="line", data_anchor=anchor),
+    ]
+    sources = dict(
+        sources,
+        texts=dict(
+            word=dict(child=3, type="Text", axes=1),
+            line=dict(child=4, type="ConstantLine", axes=1),
+        ),
+    )
+    edits = [
+        dict(gid="fig.texts_1", prop="text", value="Peak"),
+        dict(gid="fig.texts_2", prop="text", value="Limit"),
+        dict(gid="fig.texts_2", prop="color", value="#ff0000"),
+        dict(gid="fig.texts_2", prop="visible", value=False),
+    ]
+    *made, hidden = writeback.plan(edits, document, view, sources)
+    assert [(m["target"], m["name"]) for m in made] == [
+        ("ax(1)@3", "String"),
+        ("ax(1)@4", "Label"),
+        ("ax(1)@4", "LabelColor"),
+    ]
+    assert hidden["reason"] == "matlab_save_unsupported"
