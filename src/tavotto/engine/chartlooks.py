@@ -41,6 +41,7 @@ ORDER = (
     "image_key_drop",
     "strip_seams",
     "literal_dollars",
+    "bar_key_opacity",
 )
 
 _applied: set[str] = set()

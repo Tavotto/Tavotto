@@ -2400,9 +2400,13 @@ def _scaffold_fragment(
             skip_zero = sr["id"] in stacked or "signed_fill" in sr or variable_pitch
             skip_narrow = sr["id"] in stacked or "width_column" in sr or variable_pitch
             if skip_zero or skip_narrow:
+                # In barh the signed endpoint difference is the rectangle's width.
+                # Its height is the thickness supplied by the worksheet.
+                horizontal_widths = "width_column" in sr and sr.get("orientation") == "horizontal"
                 for bar in artists.patches:
                     if (skip_zero and bar.get_height() == 0) or (
-                        skip_narrow and bar.get_width() <= 0
+                        skip_narrow
+                        and (bar.get_height() if horizontal_widths else bar.get_width()) <= 0
                     ):
                         if native:
                             empty_bars.add(bar)
@@ -2547,7 +2551,7 @@ def _scaffold_fragment(
                 chartconnections.apply_dash_stroke(
                     artists[0], stroke, unit=stroke.get("unit_pt", 0) / render_scale, curve=True
                 )
-            if sr.get("separate_strokes"):
+            if "interval" in sr or sr.get("separate_strokes"):
                 chartconnections.separate_strokes(artists[0])
             data_transform = ax.transData
             if offset := displacements[sr["id"]]:
@@ -3295,7 +3299,13 @@ def _scaffold_fragment(
             ax_x, ax_y, ax_w_px, ax_h_px = configs[sr["axes"]]["rect"]
             ax_disp_left = ax_x - vb_x
             ax_disp_bottom = vb_h - (ax_y + ax_h_px - vb_y)
-        xs, ys = chartmodel.series_coordinates(sr, model["dataset"]["columns"], configs[sr["axes"]])
+        if "interval" in sr:
+            # One anchor per observation. Caps and pen lifts are only drawing instructions.
+            xs, ys = (model["dataset"]["columns"][sr[k]] for k in ("x", "y"))
+        else:
+            xs, ys = chartmodel.series_coordinates(
+                sr, model["dataset"]["columns"], configs[sr["axes"]]
+            )
         if cats:
             xs = list(range(len(cats)))  # 类别位置 = 序号（与绘制同一映射）
         elif sr["axes"] in series_x:
@@ -4156,8 +4166,9 @@ def _keyed_legend(background: str, inset: float, rise: float):
     return HandlerPatch(patch_func=patch, update_func=update), KeyPatch
 
 
-def _line_key(backing, overlay):
-    """Sample a line or scatter artist in a sized key cell, centred on its label."""
+def _line_key(backing, overlay, source_visible):
+    """Centre the lines and points in one cell, above the optional bar swatch."""
+    from matplotlib.container import BarContainer
     from matplotlib.legend_handler import HandlerLine2D
     from matplotlib.patches import Rectangle
 
@@ -4174,7 +4185,17 @@ def _line_key(backing, overlay):
                     )
                 )
             samples = []
-            for source in (orig_handle, *overlay):
+            if isinstance(orig_handle, BarContainer):
+                # The cell has already drawn its background. The returned
+                # sample is the patch that follows the whole series' style.
+                handler, _ = _keyed_legend("none", backing["inset"], backing.get("rise", 0))
+                patch = handler.legend_artist(legend, orig_handle, fontsize, handlebox)
+                patch.set_visible(source_visible(orig_handle))
+                samples.append(patch)
+                sources = overlay
+            else:
+                sources = (orig_handle, *overlay)
+            for source in sources:
                 line = self.create_artists(
                     legend,
                     source,
@@ -4379,7 +4400,7 @@ def _scaffold_legends(
                 handles.append(
                     source[0] if isinstance(source, list) and len(source) == 1 else source
                 )
-                if entry.get("sample") == "series_style":
+                if entry.get("sample") == "series_style" and "overlay" not in entry:
                     series_roles.append({"series_style": role})
                 else:
                     series_roles.append(
@@ -4465,7 +4486,7 @@ def _scaffold_legends(
             # of its bars when one bar is edited, unless that object has its own handler.
             kwargs.setdefault("handler_map", {}).update({BarContainer: handler, key_class: handler})
         for entry, handle in zip(entries, handles):
-            if isinstance(handle, Line2D) and ("key_background" in item or "overlay" in entry):
+            if "overlay" in entry or isinstance(handle, Line2D) and "key_background" in item:
                 backing = item.get("key_background", {"color": "none", "inset": 0})
                 members = [ownership[f"series:{sid}"] for sid in entry.get("overlay", ())]
                 bars = [m for m in members if isinstance(m, ErrorbarContainer)]
@@ -4474,7 +4495,7 @@ def _scaffold_legends(
                 # 只叠误差棒时，记号限大之类已经配好的处理器接着用
                 base = None if overlay or "key_background" in item else handlers.get(handle)
                 handlers[handle] = _with_error_bars(
-                    base or _line_key(backing, overlay),
+                    base or _line_key(backing, overlay, legendmodel.source_visible),
                     bars,
                     entry.get("overlay_height", 0.8),
                     entry.get("overlay_cap_max"),

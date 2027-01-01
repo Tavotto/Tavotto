@@ -18,17 +18,31 @@ layer_reader <- function(layer, unknown = "r_geometry_unrecognised", registry = 
 # The entry point composes the installed families and owns multilayer admission.
 layer_readers <- function(layers) {
   need(length(layers) > 0L, "r_layer_count")
-  registry <- c(geometries, line_readers())
+  # 区间与文字只登记为柱上叠加层。单独出现时保留原来的几何拒绝代码。
+  overlays <- if (inherits(layers[[1L]]$geom, bar_reader$geoms)) list(range_reader, label_reader)
+  registry <- c(geometries, overlays, line_readers())
   readers <- lapply(layers, function(layer) {
     unknown <- if (inherits(layer$geom, "GeomBar")) "r_not_bar" else "r_geometry_unrecognised"
     layer_reader(layer, unknown, registry)
   })
-  if (length(readers) > 1L)
-    need(all(vapply(readers, function(r) r$name != "bars", TRUE)), "r_layer_count")
+  kinds <- vapply(readers, function(r) r$name, "")
+  if ("bars" %in% kinds) {
+    # 图内文字由最后一批文字对象绘制，不能盖住本应画在它上面的图层。
+    need(kinds[1L] == "bars" && all(kinds %in% c("bars", "ranges", "points", "labels")) &&
+         !is.unsorted(kinds == "labels"), "r_layer_count")
+  }
   readers
 }
 
 read_layers <- function(handlers, built, painted) {
+  # CoordFlip 交换面板方向，不交换 ggplot_build() 返回的列。仅在读取时
+  # 转到画面方向，脚本副本仍按原来的轴和行号选中对象。
+  display <- function(data) {
+    if (!inherits(built$layout$coord, "CoordFlip")) return(data)
+    data <- ggplot2::flip_data(data, TRUE)
+    if (!is.null(data$flipped_aes)) data$flipped_aes <- !data$flipped_aes
+    data
+  }
   lapply(seq_along(handlers), function(i) {
     reader <- handlers[[i]]
     item <- built$plot$layers[[i]]
@@ -37,7 +51,8 @@ read_layers <- function(handlers, built, painted) {
     scale <- function(name) {
       if (length(handlers) == 1L || name %in% mapped) built$plot$scales$get_scales(name)
     }
-    layer <- reader$read(built$data[[i]], painted$data[[i]], scale, painted$plot$layers[[i]])
+    layer <- reader$read(display(built$data[[i]]), display(painted$data[[i]]),
+                         scale, painted$plot$layers[[i]])
     if (!is.null(reader$guide)) layer <- reader$guide(layer, item, scale, built$plot$guides$params)
     layer$index <- i
     layer$reader <- reader

@@ -28,6 +28,7 @@ from tavotto.rchart import (
     _need,
     axes,
     drawing,
+    labels,
     layers,
     legend,
     scripts,
@@ -105,14 +106,22 @@ def draft(script: Path, home: str = "", figure: int | None = None) -> tuple[dict
 
 def build(facts: dict, source: str) -> dict:
     cells, panel = facts["cells"], facts["cells"]["panel"]
-    entries = layers.read(facts)
+    indexed = layers.read(facts)
+    entries = [layer for layer in indexed if layer.kind != "labels"]
     if found := _unread(source, **layers.features(entries)):
         raise Refusal(found[0], what=found[1])
     box = cells.get("legend")
     # The cell edge and a legend's own box share a coordinate up to rounding.
     left = box["x0"] - 0.5 if box else float("inf")
     keys = legend.collect(entries, facts["legend_key"])
-    marks = landmarks(source, left, {color for samples in keys for _, color in samples})
+    # An overlaid point shares the bar's cell instead of locating a second key.
+    cells_to_find = {
+        color
+        for samples in keys
+        for _, color in samples
+        if isinstance(color, str) or isinstance(samples[0][1], tuple)
+    }
+    marks = landmarks(source, left, cells_to_find)
     measured = layers.measure(entries, source, left, facts)
     family = theme.font(marks)
     overrides = []
@@ -130,13 +139,15 @@ def build(facts: dict, source: str) -> dict:
         )
 
     axis = axes.build(facts, put)
-    guide = legend.read(facts, marks, keys)
+    panel_labels, page_marks = labels.split(indexed, facts, marks)
+    guide = legend.read(facts, page_marks, keys)
     sections = layers.build(entries, marks, guide.names if guide else {}, put)
     # A layer can produce both a range and its point. Clip by emitted series.
     if facts["clip"] and any(s["kind"] == "scatter" for s in sections["series"]):
         axis["clip_data"] = True
-    texts, titled, own_steps = text.build(facts, marks, put)
-    targets, steps = axes.targets(facts, marks, titled, put)
+    texts, titled, own_steps = text.build(facts, page_marks, put)
+    labels.build(panel_labels, panel, texts, put)
+    targets, steps = axes.targets(facts, page_marks, titled, put)
     boxes = legend.paint(source, left, guide)
     legends = legend.build(facts, guide, boxes, put, targets, steps)
 
@@ -364,7 +375,11 @@ def plan(document: dict, view: dict) -> list[dict]:
         if len(entries) > 1 or entries[0].kind != "bars":
             record["scoped"] = True
         if at := text.TITLE.fullmatch(edit["gid"]):
-            text.plan(record, document["chart"]["model"]["texts"][int(at[1])]["id"])
+            key = document["chart"]["model"]["texts"][int(at[1])]["id"]
+            if label := labels.ID.fullmatch(key):
+                labels.plan(entries, record, label, view["before"].get(edit["gid"], {}))
+            else:
+                text.plan(record, key)
         else:
             layers.plan(entries, record, given)
     return records

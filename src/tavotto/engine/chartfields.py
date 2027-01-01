@@ -21,8 +21,10 @@ MODEL_KEYS = (
     # math_layout：上下标与 \mathit / \mathbf 段按图表自己的规则排，不用 mathtext 的。
     # script_size 是上下标相对字号的倍数，script_shift 是基线上下移多少倍字号。可缺省：
     # script_sizes 是来源实测的 [[正文字号, 上下标字号], …]（磅，至多 16 组），正文字号命中就用
-    # 实测值，否则按 script_size；legend_shift 是带上下标的图例行里示意抬 / 压几倍基线移动量。
-    # 缺省不写。
+    # 实测值，否则按 script_size；legend_shift 是带上下标的图例行里示意抬 / 压几倍基线移动量；
+    # subscript_shift 是下标单独的下移量（缺省同 script_shift），paired_subscript_shift 是同一
+    # 字符旁另有上标时的下移量（缺省同 subscript_shift）；单独下标随字符与字体另有 0.01–0.02 倍
+    # 字号的出入，在核对容差内，不细分。upright_greek 为真时小写希腊字母直立（缺省斜体）。
     "math_layout",
     "long_minus",
     "line_step",
@@ -222,6 +224,9 @@ SERIES_KEYS = (
     "radial_bars",
     "grouped_intervals",
     # line_cap：实线的端头（虚线看 dash_stroke.capstyle），缺省为画图库默认。
+    # 每个区间一行。center 仅指主线所在位置，不代表均值。low、high 为两端，
+    # cap 是数据单位的端帽全宽。竖向 x、y 分别复用 center、high 两列，横向互换。
+    "interval",
     # dash_stroke：替换线型的段长与端帽。chord：弦图设置，x、y 是每条连接两端的类别。y_offset：整
     # 条线上移（数据单位，仅线，不用于 y_stack 轴）。yerr：非负误差列（y 单位，逐行对齐）。grid：
     # 图像系列用的 dataset.grids id（代替 x、y）。
@@ -251,7 +256,8 @@ SERIES_KEYS = (
     "band_gradient",
     # indexed_stack：同组柱堆叠（负值向下）、异组并排，空高度不画。anchored_stack：以 (x,
     # anchor_y) 为中心的小堆叠柱，尺寸按坐标框分数。error_anchor：误差棒挂到同轴同 x、y 的记号系列
-    # 并随其编辑。width_column：逐柱宽（x 单位，<=0 不画）。fill_scale：按数据列给各柱分箱色。
+    # 并随其编辑。width_column：逐柱厚度（竖柱用 x 单位，横柱用 y 单位，<=0 不画）。
+    # fill_scale：按数据列给各柱分箱色。
     "indexed_stack",
     "anchored_stack",
     "bar_anchor",
@@ -341,7 +347,7 @@ LEGEND_ITEM_KEYS = (
     "index",
     "sample",
     "series",
-    "overlay",  # 按绘制顺序叠加的同轴折线、散点或竖直误差棒系列 id。
+    "overlay",  # 按绘制顺序叠加的同轴折线、散点或竖直误差棒系列 id。普通柱色块上只叠散点。
     "label",
     "member",
     "group_label",
@@ -368,6 +374,16 @@ VERTICAL_SIDES_KEYS = ("left", "right")
 HORIZONTAL_SIDES_KEYS = ("bottom", "top")
 SIDES_KEYS = (*VERTICAL_SIDES_KEYS, *HORIZONTAL_SIDES_KEYS)
 BASE_SERIES_KEYS = ("kind", "id", "axes", "node", "x", "y", "style")
+INTERVAL_KEYS = ("center", "low", "high", "cap")
+INTERVAL_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "interval",
+    "orientation",
+    "dash_stroke",
+    "line_cap",
+    "line_join",
+)
+INTERVAL_STYLE_KEYS = ("color", "linewidth", "linestyle", "alpha", "alpha_steps", "label")
 
 # Common fields, scales and labels
 # 从 column 的表头取一段题注：没有列名时用 fallback；include_unit 追加括号单位；prefer_comment 优
@@ -943,7 +959,15 @@ POLAR_LABEL_BOX_KEYS = ("angle_gap", "radial_gap")
 INTERVAL_RIM_KEYS = ("color", "linewidth", "length", "minor_count", "major", "minor")
 
 # Page objects and worksheet references
-MATH_LAYOUT_KEYS = ("script_size", "script_shift", "script_sizes", "legend_shift")
+MATH_LAYOUT_KEYS = (
+    "script_size",
+    "script_shift",
+    "script_sizes",
+    "legend_shift",
+    "subscript_shift",
+    "paired_subscript_shift",
+    "upright_greek",
+)
 LEGEND_SHIFT_KEYS = ("up", "down")
 TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
 PAGE_TEXT_KEYS = (
@@ -1223,6 +1247,7 @@ HORIZONTAL_BAR_SERIES_KEYS = (
     "bar_gradient",
     "fill_scale",
     "baseline_column",
+    "width_column",
     "grouped_intervals",
 )
 # gap_fraction [0,1)：行向组中心收拢。colors / row_label_colors 按组首现顺序循环。group_column：y
@@ -1236,13 +1261,9 @@ GROUPED_INTERVAL_BARS_KEYS = (
     "row_label_colors",
     "row_labels_visible",
 )
-FLOATING_BAR_SERIES_KEYS = (
-    *BASE_SERIES_KEYS,
-    "orientation",
-    "baseline_column",
-    "bar_volume",
-    "grouped_intervals",
-)
+PLAIN_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "baseline_column", "width_column")
+BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry")
+FLOATING_BAR_SERIES_KEYS = (*PLAIN_BAR_SERIES_KEYS, "bar_volume", "grouped_intervals")
 # region：闭合雷达多边形，x 为辐列，y 是各辐上的半径。
 RADAR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "region")
 # shape 须为 radar_polygon。

@@ -350,9 +350,9 @@ def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None,
 
 #: 一段公式里认的写法；出现别的（分式、根号、嵌套、其它命令）就整段交回 matplotlib。
 _FACES = {"mathrm": {}, "mathit": {"style": "italic"}, "mathbf": {"weight": "bold"}}
-_CHARS = r"[A-Za-z0-9+\-.,' ()=/:]"
+_CHARS = r"[A-Za-z0-9+\-−.,' ()=/:]"
 _FACED = re.compile(r"\\(mathrm|mathit|mathbf)\{((?:%s)*)\}" % _CHARS)
-# 希腊字母与符号（来源适配量过的那些）；小写希腊字母排斜体
+# 希腊字母与符号（来源适配量过的那些）；小写希腊字母缺省排斜体，upright_greek 时直立
 _SYMBOLS = dict(
     zip(
         (
@@ -367,7 +367,7 @@ _SYMBOLS = dict(
 _BORROWED = frozenset("∝")
 _SYMBOL = re.compile(r"\\([A-Za-z]+)")
 _SCRIPT = re.compile(
-    r"([\^_])\{(?:([0-9+\-.,]+)|\\(mathrm|mathit|mathbf)\{((?:%s)*)\}|\\(circ))\}" % _CHARS
+    r"([\^_])\{(?:([0-9+\-−.,]+)|\\(mathrm|mathit|mathbf)\{((?:%s)*)\}|\\(circ))\}" % _CHARS
 )
 
 
@@ -387,7 +387,7 @@ def center_legend_keys(leg) -> None:
         for row in column.get_children():
             key_box, label = row.get_children()
             text = label._text  # noqa: SLF001
-            lines = math_runs(text.get_text(), layout["script_size"], layout["script_shift"])
+            lines = _lines(text.get_text(), layout)
             rises = [run.get("rise", 0) for run in lines[0]] if lines else []
             lift = shift["up"] * max([0, *rises]) + shift["down"] * min([0, *rises])
             if lift or hasattr(key_box, "_tavotto_lift"):
@@ -407,7 +407,27 @@ def _raise(box, figure, points: float) -> None:
     box.set_offset = set_offset
 
 
-def math_runs(text: str, scale: float, shift: float) -> list | None:
+def _lines(text: str, layout: dict, scale: float | None = None) -> list | None:
+    """按 ``model.math_layout`` 的整组设置拆一段文字。"""
+    return math_runs(
+        text,
+        layout["script_size"] if scale is None else scale,
+        layout["script_shift"],
+        drop=layout.get("subscript_shift"),
+        paired_drop=layout.get("paired_subscript_shift"),
+        upright_greek=layout.get("upright_greek", False),
+    )
+
+
+def math_runs(
+    text: str,
+    scale: float,
+    shift: float,
+    *,
+    drop: float | None = None,
+    paired_drop: float | None = None,
+    upright_greek: bool = False,
+) -> list | None:
     """一段文字按行拆成逐段画法；没有公式、或公式超出认得的写法时回 None。"""
     rows, found = [], False
     for row in text.split("\n"):
@@ -423,20 +443,31 @@ def math_runs(text: str, scale: float, shift: float) -> list | None:
             body, i, previous = part[1:-1], 0, ""
             while i < len(body):
                 if m := _FACED.match(body, i):
-                    runs += _spaced(m[2], _FACES[m[1]])
+                    pieces = _spaced(m[2], _FACES[m[1]])
+                    for piece in pieces:
+                        if "−" in piece["text"]:
+                            piece["borrow_missing"] = True
+                    runs += pieces
                     previous = ""
                 elif m := _SCRIPT.match(body, i):
                     face = _FACES[m[3]] if m[3] else {}
                     char = _SYMBOLS[m[5]] if m[5] else m[2] or m[4]
                     run = {"text": char, **face, "scale": scale}
-                    run["rise"] = shift if m[1] == "^" else -shift
+                    run["rise"] = shift if m[1] == "^" else -(shift if drop is None else drop)
+                    if "−" in char:
+                        run["borrow_missing"] = True
                     if previous and previous != m[1]:
                         run["over"] = True
+                        if paired_drop is not None:  # 上下标并列：下标另有下移量
+                            (run if m[1] == "_" else runs[-1])["rise"] = -paired_drop
                     runs.append(run)
                     previous = "" if previous else m[1]
                 elif (m := _SYMBOL.match(body, i)) and m[1] in _SYMBOLS:
                     char = _SYMBOLS[m[1]]
-                    runs.append({"text": char, **({"style": "italic"} if char.islower() else {})})
+                    leaning = char.islower() and not upright_greek
+                    run = {"text": char, **({"style": "italic"} if leaning else {})}
+                    # 只给公式里认出的记号借脸，来源自带的逐段文字照旧
+                    runs.append({**run, "borrow": True} if char in _BORROWED else run)
                     previous = ""
                 else:
                     return None
@@ -470,7 +501,7 @@ def set_math_layout(figure, layout: dict, unit: float) -> None:
             ),
             layout["script_size"],
         )
-        return math_runs(artist.get_text(), scale, layout["script_shift"])
+        return _lines(artist.get_text(), layout, scale)
 
     def grow(artist) -> bool:
         # 图例的行距另行标定，行高不随上下标撑开
@@ -508,7 +539,8 @@ def _run_prop(artist, run):
     for key, setter in (("weight", "set_weight"), ("style", "set_style"), ("family", "set_family")):
         if key in run:
             getattr(prop, setter)(run[key])
-    if run.get("text") in _BORROWED and (face := _borrowed_face(prop)):
+    missing = run.get("borrow_missing") and not _has_glyph(prop, "−")
+    if (run.get("borrow") or missing) and (face := _borrowed_face(prop)):
         family, path = face
         # 量宽按文件；写进 SVG 的字体链也点名它排最前，画布预览才和导出同一张脸
         prop.set_family([family, *prop.get_family()])
@@ -516,6 +548,13 @@ def _run_prop(artist, run):
     if "scale" in run:
         prop.set_size(prop.get_size_in_points() * run["scale"])
     return prop
+
+
+def _has_glyph(prop, char: str) -> bool:
+    from matplotlib import font_manager
+
+    font = font_manager.get_font(font_manager.findfont(prop))
+    return ord(char) in font.get_charmap()
 
 
 def _borrowed_face(prop) -> tuple[str, str] | None:

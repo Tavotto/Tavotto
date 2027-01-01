@@ -234,7 +234,7 @@ def test_half_an_outline_cannot_be_written(tmp_path, gid, half):
     ("extra", "reason"),
     [
         (" + facet_wrap(~group)", "r_facet"),
-        (" + coord_flip()", "r_coordinates"),
+        (" + coord_polar()", "r_coordinates"),
         # a fixed aspect would move the plot sideways too when a title grows
         (" + coord_fixed()", "r_fixed_aspect"),
         (" + theme(aspect.ratio = 1)", "r_fixed_aspect"),
@@ -1038,7 +1038,7 @@ def test_texts_that_leave_no_room_for_the_plot_are_refused_by_name(tmp_path):
         # the copy shows another colour than the preview
         (lambda call: call.replace("#22AA44", "#AA2244"), "r_copy_differs"),
         # the copy no longer opens
-        (lambda call: call + " + ggplot2::coord_flip()", "r_copy_not_reopenable"),
+        (lambda call: call + " + ggplot2::coord_polar()", "r_copy_not_reopenable"),
     ],
 )
 def test_a_copy_that_is_not_what_the_preview_shows_is_not_saved(tmp_path, monkeypatch, wrong, code):
@@ -1127,14 +1127,15 @@ def test_a_change_the_fields_do_not_name_is_not_saved(tmp_path, monkeypatch, ext
     real = chartdoc._check_copy
 
     def spoiled(document, adapter, copied, home):
-        lines = copied.read_text("utf-8").rstrip("\\n").split("\\n")
-        lines.insert(-1, f"p <- p + {extra}")
-        copied.write_text("\\n".join(lines) + "\\n", encoding="utf-8")
+        lines = copied.read_text("utf-8").splitlines()
+        at = max(i for i, line in enumerate(lines) if line.startswith("print("))
+        lines.insert(at, f"p <- p + {extra}")
+        copied.write_text("\n".join(lines) + "\n", encoding="utf-8")
         return real(document, adapter, copied, home)
 
     monkeypatch.setattr(chartdoc, "_check_copy", spoiled)
     got = chartdoc.write_copy(tmp_path / "e.json", tmp_path / "copy.R")
-    assert not got["ok"] and got["code"].startswith("r_copy_"), _said(got)
+    assert not got["ok"] and got["code"] in ("r_copy_differs", "r_copy_not_reopenable"), _said(got)
     assert not (tmp_path / "copy.R").exists()
 
 
