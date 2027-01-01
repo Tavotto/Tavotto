@@ -111,6 +111,8 @@ def _claimed(found: dict, page: dict):
             fits = []  # (距离, 子图序号, 名目)
             for index, (axis, panel) in enumerate(zip(found["axes"], panels, strict=True)):
                 below, left = cy > panel["y1"], cx < panel["x0"]
+                if "right_y_of" in axis:  # 纵轴在右边
+                    left = cx > panel["x1"]
                 # 几个子图时刻度文字只能落在自己那一段轴旁：别处同字的（另一图对数刻度的指数）不认
                 reach = item["size"] if several else math.inf
                 beside_x = panel["x0"] - reach <= cx <= panel["x1"] + reach
@@ -180,6 +182,8 @@ def anchored(found: dict, page: dict) -> tuple[dict, list]:
         across = x * -u[1] + y * u[0]
         name = role[1] if role else None
         anchor = 0.5 if role and role[0] == "text" else _ANCHORS.get(name, 0.0)
+        if name == "tick_y" and "right_y_of" in found["axes"][role[0]]:
+            anchor = 0.0
         if name == "scale":
             anchor = _SCALE_ANCHORS[found["scales"][role[0]]["side"]]
         spans.append((item["angle"], across, start, reach, u, anchor if role else None, item))
@@ -386,12 +390,15 @@ def _axis_text(found, index, axis, moved) -> None:
         below["x"] = max(below["x"] + _mean([d[2] for d in x]), 0.0)
         below["dx"] += _mean([d[1] for d in x])
     pad = axis["tick_label_pad"]
-    pad["x"] = max(pad["x"] + _mean([d[2] for d in x]), 0.0)
-    pad["y"] = max(pad["y"] - _mean([d[1] for d in y]), 0.0)
+    right = "right_y_of" in axis
+    if "x" in pad:
+        pad["x"] = max(pad["x"] + _mean([d[2] for d in x]), 0.0)
+    pad["y"] = max(pad["y"] - _mean([d[1] for d in y]) * (-1 if right else 1), 0.0)
     if y:
         size = _value(found, f"axes_{index}.yticks", "fontsize")
         axis["tick_label_shift"]["y"][1] -= _mean([d[2] for d in y]) / size
-    for role, name in (("xlabel", "xlabel_tick_clearance"), ("ylabel", "left_ylabel_layout")):
+    beside = "right_ylabel_layout" if right else "left_ylabel_layout"
+    for role, name in (("xlabel", "xlabel_tick_clearance"), ("ylabel", beside)):
         if rows := moved.get((index, role)):
             offset = axis[name]["offset_pt"]
             offset[0] += _mean([d[1] for d in rows])

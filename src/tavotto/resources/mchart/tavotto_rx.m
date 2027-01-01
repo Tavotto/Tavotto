@@ -100,7 +100,9 @@ classdef tavotto_rx
             yes = false;
             tavotto_rx.internal(bag);
             try
-                at = {ax.XAxis.AxesLayer, ax.YAxis.AxesLayer};
+                at = {ax.XAxis.AxesLayer, ax.YAxis(1).AxesLayer};
+                % yyaxis 的两根纵轴各有各的层次：读右侧时只看右边那根
+                if numel(ax.YAxis) == 2 && strcmp(ax.YAxisLocation, 'right'), at(:) = {ax.YAxis(2).AxesLayer}; end
             catch
                 tavotto_rx.refuse(bag, 'ruler layer unreadable', '');
                 return

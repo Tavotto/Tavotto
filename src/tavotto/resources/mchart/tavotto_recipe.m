@@ -130,7 +130,7 @@ for k = 1:numel(legends)
         return
     end
 end
-several = numel(axesList) > 1;
+several = numel(axesList) > 1 || any(arrayfun(@(a) numel(a.YAxis) == 2, axesList));
 % 读一个子图要临时改它，带总标题的版面会跟着重排：位置先一次读完
 spots = arrayfun(@(a) tavotto_rx.place(a), axesList, 'UniformOutput', false);
 % 坐标区小或多时 MATLAB 自动缩小字号（subplot 四格是 9），坐标区单位一改就弹回 10。
@@ -140,10 +140,15 @@ sizes = arrayfun(@(a) a.FontSize, auto, 'UniformOutput', false);
 restoreFonts = onCleanup(@() set(auto(isvalid(auto)), 'FontSizeMode', 'auto'));
 for k = 1:numel(auto)
     % 设坐标区字号会连带改掉标题与轴标题，单独设过的要放回去
-    heads = [auto(k).Title, auto(k).Subtitle, auto(k).XLabel, auto(k).YLabel];
+    rulers = auto(k).YAxis;   % yyaxis 有两根
+    heads = [auto(k).Title, auto(k).Subtitle, auto(k).XLabel, rulers.Label];
     heads = heads(strcmp({heads.FontSizeMode}, 'manual'));
     own = {heads.FontSize};
+    % 刻度文字单独设过字号的那根轴也一样：改了它，自动刻度的疏密都会变
+    lines = [{auto(k).XAxis}, num2cell(rulers(:)')];
+    fonts = cellfun(@(r) r.FontSize, lines);
     auto(k).FontSize = sizes{k};
+    for j = find(fonts ~= sizes{k}), lines{j}.FontSize = fonts(j); end
     for j = 1:numel(heads), heads(j).FontSize = own{j}; end
 end
 rects = zeros(0, 4);
@@ -154,19 +159,43 @@ for k = 1:numel(axesList)
         tavotto_rx.refuse(bag, '饼图');
         return
     end
-    [panel, view] = tavotto_recipe_axes(fig, ax, bag, stretch, spots{k});
-    if isempty(panel), return, end
-    panel.source = find(findall(fig, 'Type', 'axes') == ax);   % 存回时按同一次查找认它
-    % 叠在一起的坐标区（plotyy、内嵌小图）谁盖谁还没核过
-    r = panel.rect;
-    if any(min(rects(:, 1) + rects(:, 3), r(1) + r(3)) - max(rects(:, 1), r(1)) > 0.5 & ...
-            min(rects(:, 2) + rects(:, 4), r(2) + r(4)) - max(rects(:, 2), r(2)) > 0.5)
-        tavotto_rx.refuse(bag, 'overlapping axes');
-        return
+    % yyaxis 的坐标区按左、右各读一遍，写成共用横轴的两个子图
+    sides = {''};
+    if numel(ax.YAxis) == 2
+        sides = {'left', 'right'};
+        active = ax.YAxisLocation;
+        restoreSide = onCleanup(@() yyaxis(ax, active)); %#ok<NASGU>
     end
-    rects(end + 1, :) = r; %#ok<AGROW>
-    if k == 1, recipe.font.family = view.family; end
-    [marks, texts, series, minorMarks] = tavotto_recipe_marks(ax, view, bag);
+    marks = {}; texts = {}; series = []; minorMarks = {}; owner = []; minorOwner = []; textOwner = [];
+    ids = cell(1, numel(sides));
+    for s = 1:numel(sides)
+        if ~isempty(sides{s}), yyaxis(ax, sides{s}); end
+        [panel, view] = tavotto_recipe_axes(fig, ax, bag, stretch, spots{k});
+        if isempty(panel), return, end
+        panel.source = find(findall(fig, 'Type', 'axes') == ax);   % 存回时按同一次查找认它
+        if s == 1
+            % 叠在一起的坐标区（plotyy、内嵌小图）谁盖谁还没核过
+            r = panel.rect;
+            if any(min(rects(:, 1) + rects(:, 3), r(1) + r(3)) - max(rects(:, 1), r(1)) > 0.5 & ...
+                    min(rects(:, 2) + rects(:, 4), r(2) + r(4)) - max(rects(:, 2), r(2)) > 0.5)
+                tavotto_rx.refuse(bag, 'overlapping axes');
+                return
+            end
+            rects(end + 1, :) = r; %#ok<AGROW>
+        end
+        if k == 1 && s == 1, recipe.font.family = view.family; end
+        [more, words, group, small] = tavotto_recipe_marks(ax, view, bag);
+        for i = 1:numel(group), group(i).marks = group(i).marks + numel(marks); end
+        words = [view.texts, words]; %#ok<AGROW>
+        marks = [marks, more]; texts = [texts, words]; minorMarks = [minorMarks, small]; %#ok<AGROW>
+        series = [series, group]; %#ok<AGROW>
+        owner = [owner, repmat(s, 1, numel(more))]; %#ok<AGROW>
+        textOwner = [textOwner, repmat(s, 1, numel(words))]; %#ok<AGROW>
+        minorOwner = [minorOwner, repmat(s, 1, numel(small))]; %#ok<AGROW>
+        ids{s} = sprintf('p%d', numel(recipe.panels) + 1);
+        if several, panel.id = ids{s}; end
+        recipe.panels{end + 1} = panel;
+    end
     view.page = recipe.size;
     guide = [];
     if ~isempty(ax.Legend) && strcmp(ax.Legend.Visible, 'on')
@@ -180,6 +209,7 @@ for k = 1:numel(axesList)
         end
     end
     marks = [marks, minorMarks];
+    owner = [owner, minorOwner]; %#ok<AGROW>
     mapped = false;
     for i = 1:numel(marks)
         if isfield(marks{i}, 'scale') && strcmp(marks{i}.scale, 'c')
@@ -192,20 +222,17 @@ for k = 1:numel(axesList)
         view.colorbar.scale = sprintf('c%d', k);
         recipe.guides{end + 1} = view.colorbar;
     end
-    texts = [view.texts, texts];
     if several
-        panel.id = sprintf('p%d', k);
         for i = 1:numel(marks)
-            marks{i}.panel = panel.id;
-            marks{i}.id = sprintf('%s@%s', marks{i}.id, panel.id);
+            marks{i}.panel = ids{owner(i)};
+            marks{i}.id = sprintf('%s@%s', marks{i}.id, marks{i}.panel);
         end
-        for i = 1:numel(texts), texts{i}.panel = panel.id; end
+        for i = 1:numel(texts), texts{i}.panel = ids{textOwner(i)}; end
     end
-    recipe.panels{end + 1} = panel;
     recipe.marks = [recipe.marks, marks];
     recipe.texts = [recipe.texts, texts];
     if ~isempty(guide)
-        if several, guide.panel = panel.id; end
+        if several, guide.panel = ids{end}; end   % 图例盖在两侧的数据之上
         recipe.guides{end + 1} = guide;
     end
 end

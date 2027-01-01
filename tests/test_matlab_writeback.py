@@ -376,3 +376,22 @@ def test_a_subtitle_is_written_to_the_subtitle_and_not_the_title():
     sources = dict(sources, texts=dict(below="Subtitle"))
     made = writeback.plan(edits, document, view, sources)
     assert [m["target"] for m in made] == ["ax(1).Title", "ax(1).Subtitle"]
+
+
+def test_each_y_axis_is_written_to_its_own_ruler():
+    document, view, sources = _with([], {}, {}, {})
+    edits = [
+        dict(gid="axes_0", prop="ylim", value=[0, 5]),
+        dict(gid="axes_0.ylabel", prop="text", value="New"),
+        dict(gid="axes_0", prop="xlim", value=[0, 9]),
+    ]
+    for side, number in (("left", 1), ("right", 2)):
+        made = writeback.plan(edits, document, view, dict(sources, sides=[side]))
+        ruler = f"ax(1).YAxis({number})"
+        assert [(m["target"], m["name"]) for m in made] == [
+            (ruler, "Limits"),
+            (f"{ruler}.Label", "String"),
+            ("ax(1)", "XLim"),
+        ]
+    records = [dict(locators=[dict(target="ax(1).YAxis(2)", name="FontSize", value="8")])]
+    assert "ax(1).YAxis(2).Label.FontSize = size;" in writeback._statements(records)

@@ -213,6 +213,28 @@ def _draw_above(ax, line):
     line.draw = at_home
 
 
+def _draw_within(onto, home, artist, zorder) -> None:
+    """``artist`` 仍属于 ``home``，只是轮到 ``onto`` 的 ``zorder`` 这一层时画。"""
+    from matplotlib.artist import Artist
+
+    draw = artist.draw
+
+    class Guest(Artist):
+        def draw(self, renderer):
+            if home.get_visible() and home.axison:
+                draw(renderer)
+
+    guest = Guest()
+    guest.set_zorder(zorder)
+    onto.add_artist(guest)
+
+    def at_home(renderer):
+        if not onto.get_visible():
+            draw(renderer)
+
+    artist.draw = at_home
+
+
 @contextmanager
 def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
     """Keep groups and clip IDs stable across SVG draws on older workers."""
@@ -289,10 +311,28 @@ def _cap_ticks(axis, level, cap):
     axis.draw = draw
 
 
-def _paint_axes(ax, painted):
+def _paint_pair(host, right, configs) -> None:
+    """共用横轴的左右两轴：两侧的框线各自排在两侧全部数据之下或之上，同一层里左侧先画。
+
+    两个坐标轴整个先后画，所以压在数据上的左侧框线挪到右侧去画，垫在数据下的右侧框线挪到左侧去画。
+    """
+    (left_ax, left), (right_ax, other) = ((ax, configs[key]) for key, ax in (host, right))
+    below = [cfg.get("line_frame", {}).get("above_axes", False) for cfg in (left, other)]
+    if below[0]:
+        _paint_axes(left_ax, left["axis_paint"])
+    else:
+        _paint_axes(left_ax, left["axis_paint"], onto=right_ax, base=2.4)
+    if below[1]:
+        _paint_axes(right_ax, other["axis_paint"], onto=left_ax, base=2.6 if below[0] else 1.2)
+    else:
+        _paint_axes(right_ax, other["axis_paint"])
+
+
+def _paint_axes(ax, painted, onto=None, base=2.5):
     """数据之上按给定次序画坐标轴线，每条线画完接着画它自己的刻度线。
 
-    只画一遍：刻度线在原来的层次上暂时隐去，轮到这一层时再画。
+    只画一遍：刻度线在原来的层次上暂时隐去，轮到这一层时再画。``onto``：改在这个坐标轴里画，
+    它被隐藏时仍画在原处。
     """
     from matplotlib.artist import Artist
 
@@ -305,7 +345,9 @@ def _paint_axes(ax, painted):
         line = "tick1line" if side in ("left", "bottom") else "tick2line"
         spine = ax.spines[side]
         spine.set_capstyle(entry["cap"])
-        spine.set_zorder(2.5 + order / 50)
+        spine.set_zorder(base + order / 50)
+        if onto is not None:
+            _draw_within(onto, ax, spine, base + order / 50)
 
         def at_home(renderer, axis=axis, line=line, draw=axis.draw):
             shown = [mark for mark in ticks(axis, line) if mark.get_visible()]
@@ -324,8 +366,10 @@ def _paint_axes(ax, painted):
                         mark.draw(renderer)
 
         above = Ticks()
-        above.set_zorder(2.51 + order / 50)
+        above.set_zorder(base + 0.01 + order / 50)
         ax.add_artist(above)
+        if onto is not None:
+            _draw_within(onto, ax, above, base + 0.01 + order / 50)
 
 
 def _draw_labels_over_data(ax, ticks_lifted):
@@ -1513,11 +1557,11 @@ def _scaffold_fragment(
 
     figure_w, figure_h = (w_pt, h_pt) if native else (vb_w, vb_h)
     fig = matplotlib.figure.Figure(figsize=(figure_w / 72.0, figure_h / 72.0), dpi=72)
-    if layout := model.get("math_layout"):
-        # macOS 自带 Helvetica 的小字号公式会载不进字形：与脚本图同一处兜底，只重试出错的那一次
-        from matplotlib.backends import backend_agg
+    # macOS 自带 Helvetica 的小字号文字会载不进字形：与脚本图同一处兜底，只重试出错的那一次
+    from matplotlib.backends import backend_agg
 
-        figcapture.install_agg_unhinted_glyph_fallback(backend_agg)
+    figcapture.install_agg_unhinted_glyph_fallback(backend_agg)
+    if layout := model.get("math_layout"):
         mixedtext.set_math_layout(fig, layout, render_scale)
     model, legend = chartmodel.reflow_page_bands(model, patches, legend)
     configs = {cfg["id"]: cfg for cfg in model["axes"]}
@@ -2987,15 +3031,24 @@ def _scaffold_fragment(
     if not native:
         for key, panel in panel_groups.items():
             chartbars.panel_ticks(axes[key], category_ticks[key], panel[0])
+    paired = {
+        name
+        for key, cfg in configs.items()
+        if (host := cfg.get("right_y_of")) and "axis_paint" in cfg and "axis_paint" in configs[host]
+        for name in (host, key)
+    }
     for key, cfg in configs.items():
         if cfg.get("data_on_top"):
             _draw_data_on_top(axes[key], clip=cfg.get("clip_data", False))
         if cfg.get("grid_x_over_y"):
             axes[key].yaxis.set_zorder(axes[key].xaxis.get_zorder() - 0.01)
-        if "axis_paint" in cfg:
+        if "axis_paint" in cfg and key not in paired:
             _paint_axes(axes[key], cfg["axis_paint"])
         if cfg.get("labels_over_data"):
             _draw_labels_over_data(axes[key], "axis_paint" in cfg)
+    for key in paired:
+        if host := configs[key].get("right_y_of"):
+            _paint_pair((host, axes[host]), (key, axes[key]), configs)
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()

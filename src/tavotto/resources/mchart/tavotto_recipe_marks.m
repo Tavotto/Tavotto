@@ -7,6 +7,7 @@ series = struct('handle', {}, 'marks', {});
 own = [ax.Title, ax.XLabel, ax.YLabel, ax.ZLabel];
 if isprop(ax, 'Subtitle'), own = [own, ax.Subtitle]; end
 kids = flipud(allchild(ax));   % 子对象新的在前；反过来就是绘制顺序（待实测，含隐藏对象的位置）
+if ~isempty(view.pair), kids = onSide(ax, kids, view.pair, bag); end
 
 bars = gobjects(0);
 for k = 1:numel(kids)
@@ -815,6 +816,24 @@ dx = -off * sind(h.Rotation);
 dy = off * cosd(h.Rotation);
 end
 
+function kids = onSide(ax, kids, side, bag)
+% yyaxis：allchild 列出两侧全部对象，Children 只给当前一侧的（不含藏起句柄的，要临时放开）
+old = get(groot, 'ShowHiddenHandles');
+restore = onCleanup(@() set(groot, 'ShowHiddenHandles', old));
+set(groot, 'ShowHiddenHandles', 'on');
+other = setdiff({'left', 'right'}, side);
+yyaxis(ax, other{1});
+theirs = num2cell(ax.Children);
+yyaxis(ax, side);
+mine = num2cell(ax.Children);
+among = @(list, h) any(cellfun(@(q) isequal(q, h), list));
+keep = arrayfun(@(h) among(mine, h), kids);
+for k = find(~keep(:))'
+    if ~among(theirs, kids(k)), tavotto_rx.refuse(bag, 'yyaxis object without a side', class(kids(k))); end
+end
+kids = kids(keep);
+end
+
 function out = minorTicks(ax, view)
 % 次刻度线：贴边短线（长度向外为负）
 out = {};
@@ -824,7 +843,7 @@ locations = {ax.XAxisLocation, ax.YAxisLocation};
 for d = 1:2
     values = view.minor{d};
     if isempty(values), continue, end
-    if view.box, edges = sides(d, :); else
+    if view.box && ~(d == 2 && ~isempty(view.pair)), edges = sides(d, :); else
         near = strcmp(locations{d}, {'bottom', 'left'});
         edges = sides(d, 2 - near(d));
     end

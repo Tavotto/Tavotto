@@ -13,21 +13,22 @@ if ~isequal(ax.Parent, fig) && ~(isa(ax.Parent, 'matlab.graphics.layout.TiledCha
     tavotto_rx.refuse(bag, 'layout container', class(ax.Parent)); return
 end
 plain = @(r) isa(r, 'matlab.graphics.axis.decorator.NumericRuler') || isa(r, 'matlab.graphics.axis.decorator.CategoricalRuler');
-if numel(ax.YAxis) ~= 1 || ~plain(ax.XAxis) || ~plain(ax.YAxis)
-    if numel(ax.YAxis) == 2
-        tavotto_rx.refuse(bag, 'yyaxis 双纵轴');
-    else
-        for r = {ax.XAxis, ax.YAxis}
-            switch class(r{1})
-                case 'matlab.graphics.axis.decorator.DatetimeRuler', tavotto_rx.refuse(bag, '日期坐标轴');
-                case 'matlab.graphics.axis.decorator.DurationRuler', tavotto_rx.refuse(bag, '时长坐标轴');
-                case {'matlab.graphics.axis.decorator.NumericRuler', 'matlab.graphics.axis.decorator.CategoricalRuler'}
-                otherwise, tavotto_rx.refuse(bag, 'axis type', class(r{1}));
-            end
+% yyaxis：两根纵轴共用一个坐标区，YLim / YTick / YLabel 等都是当前一侧的；调用前已切到要读的一侧
+pair = numel(ax.YAxis) == 2;
+right = pair && strcmp(ax.YAxisLocation, 'right');
+rulers = {ax.XAxis, ax.YAxis(1 + right)};
+if ~plain(rulers{1}) || ~plain(rulers{2})
+    for r = rulers
+        switch class(r{1})
+            case 'matlab.graphics.axis.decorator.DatetimeRuler', tavotto_rx.refuse(bag, '日期坐标轴');
+            case 'matlab.graphics.axis.decorator.DurationRuler', tavotto_rx.refuse(bag, '时长坐标轴');
+            case {'matlab.graphics.axis.decorator.NumericRuler', 'matlab.graphics.axis.decorator.CategoricalRuler'}
+            otherwise, tavotto_rx.refuse(bag, 'axis type', class(r{1}));
         end
     end
     return
 end
+if pair && (hidden || ~isempty(ax.Colorbar)), tavotto_rx.refuse(bag, 'yyaxis layout'); return, end
 
 rect = spot .* [stretch stretch];
 rect = plotBox(ax, rect);
@@ -36,7 +37,7 @@ barRect = [];
 if isprop(ax, 'Colorbar') && ~isempty(ax.Colorbar), barRect = tavotto_rx.place(ax.Colorbar) .* [stretch stretch]; end
 family = tavotto_rx.family(bag, ax.FontName);
 box = strcmp(ax.Box, 'on');
-if box && ~isequal(ax.XColor, ax.YColor)
+if box && ~pair && ~isequal(ax.XColor, ax.YColor)
     tavotto_rx.refuse(bag, 'box with two axis colors');
 end
 if ~any(strcmp(ax.TickDir, {'in', 'out'})), tavotto_rx.refuse(bag, 'TickDir', ax.TickDir); end
@@ -49,13 +50,15 @@ assert(all(isfinite(rect)) && all(rect(3:4) > 0), 'tavotto:rect', '绘图框尺�
 view.rect = rect;
 view.family = family;
 view.box = box;
+view.pair = '';
+if pair, view.pair = ax.YAxisLocation; end
 
 names = {'x', 'y'};
 minor = cell(1, 2);
 axisSpec = cell(1, 2);
 for d = 1:2
     U = upper(names{d});
-    ruler = ax.([U 'Axis']);
+    ruler = rulers{d};
     named = isa(ruler, 'matlab.graphics.axis.decorator.CategoricalRuler');
     if named
         % 分类轴的数值范围（含两端留白）只有未公开属性给得出
@@ -75,7 +78,7 @@ for d = 1:2
     if ~hidden, expect(bag, ruler, 'Visible', 'on'); end
     if d == 1, side = ax.XAxisLocation; defaultSide = 'bottom'; else, side = ax.YAxisLocation; defaultSide = 'left'; end
     if strcmp(side, 'origin'), tavotto_rx.refuse(bag, 'axis at origin', U); return, end
-    if box && ~strcmp(side, defaultSide), tavotto_rx.refuse(bag, 'box with moved axis', U); end
+    if box && ~(pair && d == 2) && ~strcmp(side, defaultSide), tavotto_rx.refuse(bag, 'box with moved axis', U); end
 
     spec = struct();
     spec.scale = 'linear';
@@ -123,10 +126,12 @@ for d = 1:2
     spec.side = side;
     spec.show_labels = show;
     line = tavotto_rx.line(color, ax.LineWidth, '-');
-    if box, spec.line = NaN; else, spec.line = line; end
+    if box && ~pair, spec.line = NaN; else, spec.line = line; end
     spec.tick = struct('length', tickLength, 'width', ax.LineWidth, 'color', line.color, 'direction', ax.TickDir, 'cap', 'square');   % 矢量导出里刻度线是方头
     if show
-        style = struct('size', ruler.FontSize, 'color', line.color, 'weight', ax.FontWeight, ...
+        ink = line.color;
+        if isprop(ruler, 'TickLabelColor') && ~ischar(ruler.TickLabelColor), ink = tavotto_rx.color(ruler.TickLabelColor, 1); end   % 单独设过的
+        style = struct('size', ruler.FontSize, 'color', ink, 'weight', ax.FontWeight, ...
             'style', ax.FontAngle, 'family', family, 'rotation', 0, 'pad', pads(d));
         if d == 1
             style.ha = 'center';
@@ -161,6 +166,15 @@ for d = 1:2
         values = ruler.MinorTickValues;
         spec.minor = num2cell(values(values >= lim(1) & values <= lim(2)));
     end
+    if pair && d == 2   % 横网格只有左轴的一套，没另设颜色时跟左轴的颜色
+        for name = {'grid', 'minor_grid'}
+            if right, spec.(name{1}) = NaN; end
+        end
+        if ~right && isstruct(spec.grid) && strcmp(ax.GridColorMode, 'auto')
+            spec.grid = gridStyle(bag, ax, U, rect, '', ax.GridLineStyle, color, ax.GridAlpha);
+        end
+        if isstruct(spec.minor_grid), tavotto_rx.refuse(bag, 'yyaxis minor grid'); end
+    end
     spec.title = axisTitle(bag, ax.([U 'Label']), rect);
     axisSpec{d} = spec;
 
@@ -178,6 +192,7 @@ if hidden
     box = false;
     view.box = false;
 end
+if right, minor{1} = []; end   % 横轴跟着左侧那一份走
 view.minor = minor;
 view.outward = tickLength;
 view.colorbar = [];
@@ -198,7 +213,10 @@ panel.x = axisSpec{1};
 panel.y = axisSpec{2};
 panel.x2 = NaN;
 panel.y2 = NaN;
-if box
+if pair
+    panel.pair = view.pair;
+    if box, panel.x2 = mirrored(axisSpec{1}, 'top'); end
+elseif box
     panel.border = tavotto_rx.line(ax.XColor, ax.LineWidth, '-');
     % Box on：对边也有刻度线、没有文字（待实测）
     panel.x2 = mirrored(axisSpec{1}, 'top');
@@ -211,6 +229,11 @@ panel.ontop = ~hidden && top && (strcmp(ax.XGrid, 'on') || strcmp(ax.YGrid, 'on'
 % 默认框与刻度线垫在数据之下
 panel.frame_below = ~top && ~tavotto_rx.rulerOnTop(ax, bag);
 
+if pair && isa(rulers{2}, 'matlab.graphics.axis.decorator.NumericRuler') && rulers{2}.Exponent ~= 0
+    tavotto_rx.refuse(bag, 'yyaxis exponent');   % 倍数文字的落点没核过
+    return
+end
+if right, return, end   % 标题与左侧同属一个坐标区，已随左侧记下
 if ~isempty(ax.Title.String)
     title = axisTitle(bag, ax.Title, rect);
     title.role = 'title';
@@ -225,7 +248,7 @@ if ~isempty(ax.Subtitle.String)
 end
 for d = 1:2
     U = upper(names{d});
-    ruler = ax.([U 'Axis']);
+    ruler = rulers{d};
     if isa(ruler, 'matlab.graphics.axis.decorator.NumericRuler') && ruler.Exponent ~= 0
         item = multiplier(bag, ax, U, rect, axisSpec);
         if ~isempty(item), panel.(names{d}).multiplier = item; end
@@ -352,7 +375,8 @@ if formula
     elseif h.Rotation == 90 && strcmp(h.VerticalAlignment, 'bottom')
         out.x = rect(1) + p(1) - sub - m(2) * out.size;
         out.va = 'baseline';
-    elseif ~(h.Rotation == 0 && strcmp(h.VerticalAlignment, 'bottom'))
+    elseif ~strcmp(h.VerticalAlignment, 'bottom') && ~(h.Rotation == 90 && strcmp(h.VerticalAlignment, 'top'))
+        % 右侧 y 轴标题（转 90 度、顶边朝绘图框）的落点由打开时的标定从导出页量
         tavotto_rx.refuse(bag, 'formula in axis title', h.VerticalAlignment);
     end
 end

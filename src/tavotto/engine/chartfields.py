@@ -126,6 +126,8 @@ AXES_KEYS = (
     # tick_label_pad：主刻度文字离轴距离，磅数或按臂长的对象；模型有 tick_label_arms 时在未旋转的
     # 平面轴上替换对象形式（纯数字不受影响）。y_axis_side：right 时独立轴的 Y 刻度与标题放右侧，不
     # 与 right_y_of 并用。
+    # axis_paint：框线连同刻度线的先后。与 right_y_of 的那根轴都写了它时，两侧一起排：line_frame.above_axes
+    # 为 true 的一侧，框线垫在左右两侧全部数据之下，否则压在全部数据之上；同一层里左侧先画。
     "bar_frame",
     "line_frame",
     "clipped_spines",

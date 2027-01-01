@@ -209,6 +209,8 @@ _AXES = {
     "invert_x": ("XDir", _way),
     "invert_y": ("YDir", _way),
 }
+# 双纵轴：纵向的几项写到各自的那根轴上，不必切换当前一侧
+_RULER = {"ylim": ("Limits", _range), "invert_y": ("Direction", _way)}
 _TICKS = {
     "fontsize": ("FontSize", _positive),
     "color": ("TickLabelColor", _color),
@@ -239,7 +241,7 @@ _LEGEND = {
 }
 
 
-def _place(gid: str, document: dict, sources: dict, owners: dict):
+def _place(gid: str, document: dict, sources: dict, owners: dict, prop: str = ""):
     """``gid`` → (认对象的写法, 属性表, 系列 id 或 "")。"""
     model = document["chart"]["model"]
     if at := re.fullmatch(r"fig\.texts_(\d+)", gid):
@@ -280,6 +282,14 @@ def _place(gid: str, document: dict, sources: dict, owners: dict):
             raise Blocked("matlab_save_unsupported")
         return f"{_axes(sources, own)}.Colorbar", props[part], "colorbar"
     ax = _axes(sources, index)
+    if side := (sources.get("sides") or [None] * (index + 1))[index]:
+        ruler = f"{ax}.YAxis({1 + (side == 'right')})"
+        if part is None:
+            return (ruler, _RULER, "") if prop in _RULER else (ax, _AXES, "")
+        if part == "ylabel":
+            return f"{ruler}.Label", _TEXT, ""
+        if part == "yticks":
+            return ruler, _TICKS, ""
     if part is None:
         return ax, _AXES, ""
     if part in ("xlabel", "ylabel"):
@@ -349,7 +359,7 @@ def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
     for edit in edits:
         gid, prop, value = edit["gid"], edit["prop"], edit["value"]
         try:
-            target, props, series = _place(gid, document, sources, owners)
+            target, props, series = _place(gid, document, sources, owners, prop)
             if prop not in props:
                 raise Blocked("matlab_save_unsupported")
             name, write = props[prop]
@@ -414,7 +424,7 @@ def _statements(records: list) -> list[str]:
         if held := record["locators"][0].get("ticks"):
             lines.append(f"set({target}.Colorbar, 'Ticks', {held});")
         line = f"set({target}, " + ", ".join(f"'{n}', {v}" for n, v in pairs) + ");"
-        if target.endswith("Axis") and name == "FontSize":
+        if re.search(r"Axis(\(\d\))?$", target) and name == "FontSize":
             # 轴标题的字号默认跟着刻度走，预览里两者各管各的
             lines += [f"size = {target}.Label.FontSize;", line, f"{target}.Label.FontSize = size;"]
         elif target.endswith(".Colorbar") and name in ("FontSize", "Color"):

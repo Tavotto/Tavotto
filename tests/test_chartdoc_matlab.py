@@ -17,7 +17,7 @@ import pytest
 
 from tavotto import chartbundle, chartdoc, chartdoc_matlab as cm, chartjob, chartrender
 from tavotto.engine import chartmodel, chartprofile
-from tavotto.mchart import Refusal, build, fit, key, layers, paint
+from tavotto.mchart import Refusal, build, edges, fit, key, layers, paint
 from test_chart_fallback_fonts import fonts_in
 
 _FIXTURES = Path(__file__).parent / "fixtures" / "matlab_chart"
@@ -43,6 +43,8 @@ def test_opens_and_claims_every_primitive(name, engine):
     assert opened["chart"]["model"]
     expected = {
         "own_background": [{"code": "matlab_background_white"}],
+        "two_y_axes": [{"code": "matlab_edge_marks_shown"}],
+        "two_y_axes_bar_line": [{"code": "matlab_edge_marks_shown"}],
         "chinese": [{"code": "chart_font_unavailable", "params": {"family": "SimSun"}}],
     }.get(name, [])
     if fonts := page.get("substituted"):  # 希腊字母与符号换了字体，另有用例核每款一次
@@ -366,6 +368,45 @@ def test_a_subtitle_is_a_second_title_with_its_own_size(engine):
     assert (main["text"], below["text"]) == ("Main", "R$^{2}$ = 0.9")
     assert main["fontsize"] > below["fontsize"]
     assert opened["sources"]["texts"] == {below["id"]: "Subtitle"}
+
+
+def test_two_y_axes_open_as_a_right_axis_sharing_x(engine):
+    opened = cm.from_page(*_load("two_y_axes"), engine)
+    model = opened["chart"]["model"]
+    left, right = model["axes"]
+    assert right["right_y_of"] == left["id"] and right["xlim"] == left["xlim"]
+    assert (left["ylabel"], right["ylabel"]) == ("Left (V)", "Right (A)")
+    assert left["ylim"] != right["ylim"] and not right["xlabel"]
+    assert [s["axes"] for s in model["series"]] == [left["id"], right["id"]]
+    assert opened["sources"]["sides"] == ["left", "right"]
+
+
+def test_one_legend_lists_the_series_of_both_y_axes(engine):
+    chart = cm.from_page(*_load("two_y_axes_legend"), engine)["chart"]
+    model, (legend,) = chart["model"], chart["binding"]["legend"]
+    assert legend["axes"] == model["axes"][1]["id"]  # 右侧后画，图例盖在两侧数据上
+    assert [e["series"] for e in legend["entries"]] == [s["id"] for s in model["series"]]
+
+
+def test_only_marks_lying_on_the_border_may_be_missing_from_the_page():
+    box = (0.0, 0.0, 100.0, 50.0)
+    black = (0, 0, 0, 255)
+
+    def ring(x, y):
+        return dict(
+            points=[(x - 2, y), (x, y - 2), (x + 2, y), (x, y + 2), (x - 2, y)],
+            width=1.0, color=black, dash=[], cap="butt", z=1,
+        )  # fmt: skip
+
+    line = dict(ring(0, 0), points=[(0, 0), (40, 0), (60, 30)])
+    page = dict(strokes=[], fills=[])
+    ours = dict(strokes=[ring(50, 0), ring(50, 20), ring(50, 1), line], fills=[])
+    kept, dropped = edges.drop_unprinted(page, ours, [box])
+    assert dropped == 2
+    assert [s["points"][0] for s in kept["strokes"]] == [(48, 20), (48, 1), (40, 0)]
+    kept, dropped = edges.drop_unprinted(dict(page, strokes=[ring(50, 0)]), ours, [box])
+    assert dropped == 1 and ring(50, 0) in kept["strokes"]
+    assert edges.drop_unprinted(page, ours, []) == (ours, 0)
 
 
 def test_words_inside_the_axes_are_held_by_their_data_point(engine):

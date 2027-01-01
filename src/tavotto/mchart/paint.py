@@ -384,7 +384,10 @@ def _phrases(glyphs: list) -> list:
                 if not turned
                 else (item["box"][1] - last["box"][3])
             )
-            joined = gap < 0.9 * item["size"] and last["color"] == item["color"]
+            # 两个完整的数挨着是相邻的刻度，不是一句话里的两个词
+            numbers = all(re.fullmatch(r"[-−]?[\d.]+", i["text"].strip()) for i in (last, item))
+            reach = 0.5 if numbers else 0.9
+            joined = gap < reach * item["size"] and last["color"] == item["color"]
             if joined and not scripted(before, item):
                 last["parts"] += _parts(item)
                 last["text"] += item["text"]
@@ -468,12 +471,17 @@ class _Grid:
 
 
 def _buried(stroke, strokes) -> bool:
-    """同一页上有同色的更粗实线把这一笔整个盖住：画不画它看不出来。"""
+    """同一页上有同色的更粗实线，或后画的不透明实线，把这一笔整个盖住：画不画它看不出来。"""
     points = stroke["points"]
     samples = points + [((p[0] + q[0]) / 2, (p[1] + q[1]) / 2) for p, q in zip(points, points[1:])]
     for wider in strokes:
+        if wider is stroke:
+            continue
         spare = (wider["width"] - stroke["width"]) / 2
-        if spare <= _WIDTH_SLACK or wider["dash"] or not _near(wider["color"], stroke["color"]):
+        alike = spare > _WIDTH_SLACK and _near(wider["color"], stroke["color"])
+        if wider["dash"] or not (
+            alike or (spare >= 0 and wider["color"][3] == 255 and wider["z"] > stroke["z"])
+        ):
             continue
         if all(
             any(

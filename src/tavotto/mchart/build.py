@@ -80,6 +80,17 @@ def _drawn(ref: dict, rect: list) -> list:
     return [round(v, 4) for v in (box[0], box[1], box[2] - box[0], box[3] - box[1])]
 
 
+def _grid_strip(box, panels) -> bool:
+    """横贯或纵贯一个绘图区的细条：导出页上的网格线。"""
+    size = (box[2] - box[0], box[3] - box[1])
+    return any(
+        abs(size[d] - p["rect"][2 + d]) < 1.5 and size[1 - d] < 3 for p in panels for d in (0, 1)
+    )
+
+
+_BESIDE = 60  # pt；轴标题离绘图框不会更远，找不到时再看整页
+
+
 class _Draft:
     def __init__(self, ref):
         self.ref, self.sizes = ref, _sizes(ref)
@@ -188,6 +199,7 @@ def build(facts: dict, ref: dict) -> dict:
         not any(
             f["color"][3] < 255 and "#%02X%02X%02X" % tuple(f["color"][:3]) in pens
             for f in ref["fills"]
+            if not _grid_strip(f["box"], facts["panels"])  # 网格也是半透明的，可能与线同色
         ),
         "matlab_not_supported",
         what="line_transparency",
@@ -195,6 +207,7 @@ def build(facts: dict, ref: dict) -> dict:
     axes, boxes, series, columns, grids, legends, scales = [], [], [], {}, {}, [], []
     notes = []  # 写在坐标区里的文字与它在第几个子图
     sources = {}  # 系列 → 它在来源图里的对象；存回时按这个找
+    labels, bars = [], {}
     for index, panel in enumerate(facts["panels"]):
         draft.at = index
         own = panel.get("id") if several else None  # 归属取提取端按对象父子记的
@@ -206,9 +219,18 @@ def build(facts: dict, ref: dict) -> dict:
         axis = _axis(panel, [x0, top, w, h], draft, marks)
         if index:
             axis["id"] = f"panel{index + 1}"
+        right = panel.get("pair") == "right"  # 与前一个子图共用横轴，自己的纵轴在右边
+        if right:
+            axis["right_y_of"] = axes[-1]["id"]
+        before = (labels, bars) if right else ([], {})
         more, cells, mine, labels, bars = _series(marks, panel, axis, len(series), draft)
+        labels, bars = [*before[0], *labels], {**before[1], **bars}  # 图例把两侧的系列列在一起
         if panel["frame_below"]:  # 数据画在框线与刻度线之上（纯线、点的图）
             axis["data_on_top"] = True
+        if panel.get("pair"):  # 两根纵轴的颜色不同，框线谁压谁看得出：横轴先画
+            axis["axis_paint"] = _painted(panel)
+            for frame in (axis["line_frame"], axis["bar_frame"]):
+                frame["above_axes"] = panel["frame_below"]
         need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
         shades = {m.get("scale") for m in marks if m["kind"] in _SCALED}  # 色条按色阶认子图
         guides = [
@@ -229,6 +251,7 @@ def build(facts: dict, ref: dict) -> dict:
         columns.update(more)
         grids.update(cells)
         boxes.append(dict(x0=x0, y0=top, x1=x0 + w, y1=top + h))
+    sides = [p.get("pair") for p in facts["panels"]]  # 双纵轴：存回时写哪一根
     texts, headings, heads = _titles(facts, height, ref, draft, axes, boxes)
     _notes(notes, facts, draft, axes, boxes, texts, heads)
     fallback = list(facts["font"].get("fallback", []))
@@ -262,12 +285,19 @@ def build(facts: dict, ref: dict) -> dict:
         panels=boxes,
         headings=headings,
         hidden=facts["panels"][0]["hidden"],
-        sources=dict(axes=[p.get("source") for p in facts["panels"]], series=sources, texts=heads),
+        sources=dict(
+            axes=[p.get("source") for p in facts["panels"]],
+            series=sources,
+            texts=heads,
+            **({"sides": sides} if any(sides) else {}),
+        ),
     )
 
 
 def _axis(panel, rect, draft, facts_marks) -> dict:
     x, y = panel["x"], panel["y"]
+    right = panel.get("pair") == "right"
+    dims = "y" if right else "xy"  # 横轴由左侧那一份画
     axis = dict(
         id="panel",
         rect=rect,
@@ -278,24 +308,26 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
         yscale=y["scale"],
         invert_x=False,
         invert_y=False,
-        xlabel=(x["title"] or {}).get("text", ""),
+        xlabel="" if right else (x["title"] or {}).get("text", ""),
         ylabel=(y["title"] or {}).get("text", ""),
         # 导出页上超界的线与柱边是切几何后按全宽描边，没有裁剪区
         line_frame=dict(clip_to_frame=True, above_axes=False, trim_to_limits=True),
         bar_frame=dict(clip_to_frame=True, above_axes=False, trim_to_limits=True),
-        tick_label_pad={"x": 3.0, "y": 3.0},
+        tick_label_pad={d: 3.0 for d in dims},
         tick_label_shift={"y": [0.0, 0.0]},
     )
+    if right:
+        axis["tick_label_spines"] = {"y": "right"}
     named = {
         d: [{"value": t["at"], "label": t["label"]} for t in panel[d]["ticks"]]
-        for d in "xy"
+        for d in dims
         if panel[d]["ticks"]
     }
     if panel["hidden"]:  # 不画刻度与文字：每根轴只留一个无名、无长度的刻度
         named = {d: [{"value": panel[d]["limits"][0], "label": ""}] for d in "xy"}
     # 整组写进 fixed_ticks：对数轴（次刻度不等距，步长定位器表达不了），以及刻度由 MATLAB
     # 自动取的轴（打开后改了范围换自动刻度）
-    for dim in "xy":
+    for dim in dims:
         log, auto = panel[dim]["scale"] == "log", bool(panel[dim].get("auto"))
         if not (log or auto) or panel["hidden"] or (not log and dim not in named):
             continue
@@ -312,20 +344,25 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
         if panel["x"]["tick_text"].get("rotation"):  # 斜排下标题落点照偏移量走
             axis["xlabel_tick_clearance"]["alignment"] = dict(ha="center", va="top")
     if axis["ylabel"]:
-        axis["left_ylabel_layout"] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
+        axis["right_ylabel_layout" if right else "left_ylabel_layout"] = {
+            "outward": 1,
+            "inward": 0,
+            "offset_pt": [0.0, 0.0],
+        }
     marks = {}
-    for dim in "xy":
+    for dim in dims:
         data, tick = panel[dim], panel[dim]["tick"]
         need(
-            panel["hidden"] or data["side"] == ("bottom" if dim == "x" else "left"),
+            panel["hidden"]
+            or data["side"] == ("bottom" if dim == "x" else "right" if right else "left"),
             "matlab_not_supported",
             what="axis_side",
         )
         if tick:
             marks[f"{dim}_major"] = dict(
                 direction=tick["direction"],
-                near=True,
-                far=bool(panel.get(dim + "2")),
+                near=not right,
+                far=right or bool(panel.get(dim + "2")),
                 width=tick["width"],
                 color=_color(tick["color"]),
                 cap={"square": "projecting"}.get(tick.get("cap", "butt"), tick.get("cap", "butt")),
@@ -333,10 +370,15 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
     axis["tick_marks"] = marks
     steps = _minor_ticks(panel, facts_marks, marks)
     _grid(panel, axis, draft)
-    if panel.get("facecolor"):
+    if panel.get("facecolor") and not right:
         draft.put("axes_0", facecolor=_color(panel["facecolor"]))
     border = panel.get("border")
-    for side, dim in (("left", "y"), ("bottom", "x"), ("right", None), ("top", None)):
+    owners = dict(left="y", bottom="x", right=None, top=None)
+    if right:
+        owners = dict(left=None, bottom=None, right="y", top=None)
+    elif panel.get("pair") and panel.get("x2"):
+        owners["top"] = "x"
+    for side, dim in owners.items():
         line = border or (dim and panel[dim]["line"])
         draft.put("axes_0", **{f"spine_{side}": bool(line)})
         if line:
@@ -356,7 +398,7 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
                 major_values=[panel[dim]["limits"][0]],
             )
         return axis
-    for dim in "xy":
+    for dim in dims:
         fixed = dim in axis.get("fixed_ticks", {})
         if dim in steps and not fixed:
             draft.put(f"axes_0.{dim}ticks", minor_mode="step", minor_step=steps[dim])
@@ -369,9 +411,12 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
             axis["tick_label_baseline"] = dict(x=10.0, dx=0.0, align=text["ha"])
         first = data["ticks"][0]["label"] if data["ticks"] else ""
         x0, y0, x1, y1 = rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]
-        beside = (
-            (x0 - 30, y1, x1 + 30, math.inf) if dim == "x" else (-math.inf, y0 - 30, x0, y1 + 30)
-        )
+        # 同一个字在别的子图里可能是另一号：只在这根轴旁边找
+        beside = (x0 - _BESIDE, y0 - 30, x0, y1 + 30)
+        if dim == "x":
+            beside = (x0 - 30, y1, x1 + 30, y1 + _BESIDE)
+        elif right:
+            beside = (x1, y0 - 30, x1 + _BESIDE, y1 + 30)
         draft.put(
             gid,
             fontsize=draft.size(gid, first, text["size"], beside),
@@ -397,7 +442,7 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
             gid = f"axes_0.{dim}label"
             draft.put(
                 gid,
-                fontsize=draft.size(gid, title["text"], title["size"]),
+                fontsize=draft.size(gid, title["text"], title["size"], beside),
                 color=_color(title["color"]),
                 weight=title["weight"],
             )
@@ -407,7 +452,8 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
 def _minor_ticks(panel, facts_marks, marks) -> dict:
     """次刻度：提取结果给的是贴边短线；写进 tick_marks 的次刻度组，返回各轴的步长。"""
     steps = {}
-    for dim, near in (("x", "b"), ("y", "l")):
+    right = panel.get("pair") == "right"
+    for dim, near in (("x", "b"), ("y", "r" if right else "l")):
         number = 1 if dim == "x" else 2
         edges = {m["edge"]: m for m in facts_marks if str(m["id"]).startswith(f"minor-{number}-")}
         if not edges:
@@ -421,8 +467,8 @@ def _minor_ticks(panel, facts_marks, marks) -> dict:
             steps[dim] = step
         marks[f"{dim}_minor"] = dict(
             direction=panel[dim]["tick"]["direction"],
-            near=True,
-            far=len(edges) == 2,
+            near=not right,
+            far=right or len(edges) == 2,
             width=found["line"]["width"],
             length=abs(found["length"]),
             color=_color(found["line"]["color"]),
@@ -489,13 +535,23 @@ def _grid(panel, axis, draft) -> None:
             axis["grid_dash_stroke"]["from_far_end"] = True
     if not panel["frame_below"]:  # 网格在数据下面，框线与刻度线压在所有数据上面
         axis["data_on_top"] = True
-        drawn = [("bottom", "x"), ("left", "y")]
-        drawn += [("top", "x"), ("right", "y")] if panel["border"] else []
-        axis["axis_paint"] = [
-            dict(side=side, cap="projecting")  # 来源框线与刻度线一样，两端各伸出半个线宽
-            for side, dim in drawn
-            if panel["border"] or panel[dim]["line"]
-        ]
+        axis["axis_paint"] = _painted(panel)
+
+
+def _painted(panel) -> list:
+    """框线的先后。来源框线与刻度线一样，两端各伸出半个线宽。"""
+    drawn = [("bottom", "x"), ("left", "y")]
+    if panel["border"]:
+        drawn += [("top", "x"), ("right", "y")]
+    elif panel.get("pair") == "right":
+        drawn = [("right", "y")]
+    elif panel.get("pair") and panel.get("x2"):
+        drawn.insert(1, ("top", "x"))
+    return [
+        dict(side=side, cap="projecting")
+        for side, dim in drawn
+        if panel["border"] or panel[dim]["line"]
+    ]
 
 
 def _series(marks, panel, axis, before, draft):

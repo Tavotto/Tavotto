@@ -75,6 +75,10 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
         "统一图表文档（试验）：还没有界面与接口调用它，接产品时再配文案",
         ["chart_font_unavailable", "matlab_background_white"],
     ),
+    "chartdoc_matlab.py": (
+        "统一图表文档（试验）：还没有界面与接口调用它，接产品时再配文案",
+        ["matlab_edge_marks_shown"],
+    ),
     "mchart/paint.py": (
         "逐图元核对的差异类别，只进拒绝原因的诊断参数",
         ["page_size", "picture"],

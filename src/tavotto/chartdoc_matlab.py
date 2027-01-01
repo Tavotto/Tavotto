@@ -21,7 +21,7 @@ from pathlib import Path
 from . import chartjob, chartrender, svgscene
 from .engine import chartmodel, chartpage, chartprofile
 from .engine.fixtools import trial
-from .mchart import Refusal, build, fit, need, paint, writeback
+from .mchart import Refusal, build, edges, fit, need, paint, writeback
 
 _log = logging.getLogger(__name__)
 _M = Path(__file__).parent / "resources" / "mchart"
@@ -234,6 +234,7 @@ def picture_differs(theirs: dict, preview: bytes) -> bool:
         source = Path(temp) / "source.pdf"  # 位图要再读一次来源页，打开时的文件已经删了
         source.write_bytes(theirs["pdf"])
         a, b = (dict(page, texts=[]) for page in (dict(theirs["page"], path=str(source)), ours))
+        b, _ = edges.drop_unprinted(a, b, theirs["edges"])
         return bool(paint.compare(a, b, None, theirs["bands"]))
 
 
@@ -326,22 +327,24 @@ def from_page(facts: dict, ref: dict, engine: dict) -> dict:
             raise Refusal("matlab_picture_mismatch", differences=crowded)
         try:
             fitted = fit.calibrate(found, ref, draw)
-            wrong = paint.compare(
-                ref, draw(fitted), fit.turned_labels(fitted), fit.colour_bands(fitted)
-            )
+            ours, unprinted = edges.drop_unprinted(ref, draw(fitted), edges.boxes(fitted))
+            wrong = paint.compare(ref, ours, fit.turned_labels(fitted), fit.colour_bands(fitted))
         except chartmodel.ChartModelError as error:  # 共用模型装不下的图
             raise Refusal("matlab_not_supported", what="model", detail=str(error)) from error
     if wrong:
         raise Refusal("matlab_picture_mismatch", differences=wrong)
     return {
         **parts(fitted, engine),
-        "notices": fitted["notices"],
+        # 来源导出页漏画了压在边上的点，画面里补全
+        "notices": fitted["notices"]
+        + ([dict(code="matlab_edge_marks_shown")] if unprinted else []),
         "nominal_sizes": fitted["nominal_sizes"],
         "sources": fitted["sources"],
         "source_marks": dict(
             page=ref,
             size=(width, height),
             bands=fit.colour_bands(fitted),
+            edges=edges.boxes(fitted),
             pdf=Path(ref["path"]).read_bytes() if "path" in ref else b"",
         ),
     }
