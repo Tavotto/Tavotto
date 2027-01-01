@@ -385,7 +385,7 @@ def _build(
         fits=tpl.fit_report(values, recipe),
     )
     try:
-        expected = tpl.expected_fingerprints(values, recipe)
+        expected = tpl.expected_figure(values, recipe)
     except tpl.LargeRuleError as exc:
         raise TaskError("recipe_invalid", exc.code) from None
     root_real = Path(os.path.realpath(root))

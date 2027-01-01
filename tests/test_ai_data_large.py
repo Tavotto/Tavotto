@@ -530,17 +530,24 @@ def test_the_scatter_reduction_keeps_the_four_extremes_and_an_even_thinning(tmp_
         p[0] for p in pts
     )
     assert min(g[1] for g in got) == min(p[1] for p in pts) and max(g[1] for g in got) == 99.5
-    # 独立的暴力实现：留下的等距抽样 = 第 0, K, 2K… 个有效点（K 取自信息）
-    ((_, k),) = info["strides"].items()
-    sample = {i for i in range(n) if i % k == 0}
-    expect = {pts[i] for i in sample} | {
-        min(pts),
-        max(pts),
-        min(pts, key=lambda p: p[1]),
-        max(pts, key=lambda p: p[1]),
-    }
-    assert set(got) == expect
+    at = {p: i for i, p in enumerate(pts)}
+    order = sorted(at[p] for p in got)
+    assert len(got) >= 60 / 2 - 2 and order[0] == 0
+    # 前后铺得匀：相邻两个之间不超过平均间隔的三倍
+    assert max(b - a for a, b in zip(order, [*order[1:], n])) <= 3 * n / (60 / 2)
     assert info["x"] == (n, min(p[0] for p in pts), max(p[0] for p in pts))
+
+
+@pytest.mark.parametrize("period", [2, 3, 7, 8, 12, 16, 24, 96, 384])
+def test_thinning_does_not_lock_onto_rows_written_in_turn(tmp_path, period):
+    """按孔、按通道循环写的表：每个孔留下的点数差不多，不许整个孔消失。"""
+    text = "x,y\n" + "".join(f"{i % 997},{i % period}\n" for i in range(60_000))
+    _h, kept, _info = _reduce(text, _rel_spec(points=4000), tmp_path)
+    per = [0] * period
+    for r in kept:
+        per[int(r[1])] += 1
+    fair = len(kept) / period
+    assert min(per) >= 0.5 * fair and max(per) <= 2 * fair, per
 
 
 def test_scatter_series_are_thinned_separately_and_invalid_points_are_not_counted(tmp_path):

@@ -262,7 +262,7 @@ def sankey_shapes(header, rows, cols):
 
 
 def network_shapes(header, rows, cols):
-    """环形网络：结点等距排在圆上（同组相邻、顺时针），每条连线向圆心弯；线宽与权重的绝对值成正比，正负分色。每个分格各画自己的连线，结点位置相同。"""
+    """环形网络：结点等距排在圆上（同组相邻、顺时针），每条连线向圆心弯，一来一回的两条各弯向一侧；线宽与权重的绝对值成正比，正负分色。每个分格各画自己的连线，结点位置相同。"""
     panel_of, sources, targets, weights, signs, sgroups, tgroups = special_columns(
         header, rows, cols
     )
@@ -284,6 +284,7 @@ def network_shapes(header, rows, cols):
             v.lower().startswith(("neg", "-", "\u2212", "负")) if isinstance(v, str) else v < 0
         )
     out = []
+    drawn = set(zip(panel_of or [""] * len(sources), sources, targets))
     for p in panels:
         lines = []
         for i, (a, b) in enumerate(zip(sources, targets)):
@@ -291,6 +292,10 @@ def network_shapes(header, rows, cols):
                 continue
             (x0, y0), (x1, y1) = at[a], at[b]
             cx, cy = 0.2 * (x0 + x1) / 2, 0.2 * (y0 + y1) / 2
+            if (p, b, a) in drawn:  # 不错开的话两条走同一条弧，后画的盖住先画的
+                far = math.hypot(x1 - x0, y1 - y0)
+                bend = min(0.14, 0.25 * far) / far
+                cx, cy = cx + bend * (y0 - y1), cy + bend * (x1 - x0)
             pts = []
             for k in range(3, 38):
                 t = k / 40
@@ -1003,6 +1008,24 @@ def expected(values, recipe, *, tpl) -> list[dict]:
         if sh.get("c"):
             out.append(tpl._entry(label, "array", list(sh["c"]), (len(sh["c"]),)))
     return out
+
+
+def expected_names(values, recipe) -> list[dict]:
+    """写着名字的那根轴：哪个位置是哪个名字（`ai_data_template._expected_axes`）。图上改写过名字的（瀑布图去掉共同前缀）不列。"""
+    kind = recipe.special
+    d = shapes_of(kind, values.columns, values.rows, recipe.special_cols)
+    axis = "y"
+    if kind == "event_raster":
+        at = [((a + b - 1) / 2, g) for g, a, b in d["blocks"]] if recipe.special_cols[2] else []
+    elif kind in ("beeswarm", "shap_dashboard"):
+        at = list(enumerate(d["names"]))
+    elif kind == "signal_stack":
+        at = [(s["base"], name) for s, name in zip(d["shapes"], d["names"])]
+    elif kind == "radar":
+        axis, at = "x", list(zip(d["angles"], d["metrics"]))
+    else:
+        at = []
+    return [{"axes": 0, "axis": axis, "names": at}] if at else []
 
 
 def _split_sample(name: str) -> str:

@@ -44,7 +44,7 @@ for case in json.load(sys.stdin):
     plt.gcf().canvas.draw()
     hexes = lambda c: sorted({to_hex(v) for v in to_rgba_array(c)})
     leg = ax.get_legend()
-    d = {"legend": [], "colours": [], "points": [], "errors": [], "steps": [l.get_drawstyle() for l in ax.lines], "lines": [[l.get_label(), num(l.get_xydata())] for l in ax.lines], "fills": [], "meshes": [], "bars": []}
+    d = {"xlim": ax.get_xlim(), "ylim": ax.get_ylim(), "scale": [ax.get_xscale(), ax.get_yscale()], "legend": [], "colours": [], "points": [], "errors": [], "steps": [l.get_drawstyle() for l in ax.lines], "lines": [[l.get_label(), num(l.get_xydata())] for l in ax.lines], "fills": [], "meshes": [], "bars": []}
     for c in ax.collections:
         if type(c).__name__ == "QuadMesh":
             d["meshes"].append([num(c.get_coordinates()[0]), num(c.get_coordinates()[:, 0]), num(np.ma.asarray(c.get_array()).reshape(c.get_coordinates().shape[0] - 1, -1))])
@@ -288,6 +288,36 @@ def drawn(tmp_path_factory):
     assert proc.returncode == 0, proc.stderr[-3000:]
     line = next(ln for ln in proc.stdout.splitlines() if ln.startswith("JSON:"))
     return {k: (base / k / "t.csv", v) for k, v in json.loads(line[5:]).items()}
+
+
+def outside(limits, points):
+    """落在坐标轴范围外的点；贴边的算在里面。"""
+    (x0, x1), (y0, y1) = (sorted(v) for v in limits)
+    sx, sy = 1e-9 * (x1 - x0), 1e-9 * (y1 - y0)
+    return [
+        (x, y)
+        for x, y in points
+        if None not in (x, y) and not (x0 - sx <= x <= x1 + sx and y0 - sy <= y <= y1 + sy)
+    ]
+
+
+@needs_worker
+@pytest.mark.parametrize("kind", KINDS)
+def test_nothing_drawn_falls_outside_the_axes(drawn, kind):
+    for seed in SEEDS:
+        _, d = drawn[f"{kind}-{seed}"]
+        pts = [p for part in ("lines", "points") for _, body in d[part] for p in body]
+        pts += [p for part in ("errors", "fills") for _, body in d[part] for s in body for p in s]
+        pts += [
+            (x, y) for _, body in d["bars"] for x0, x1, *ys in body for x in (x0, x1) for y in ys
+        ]
+        for xs, ys, _values in d["meshes"]:
+            ends = [(min(a), max(a)) for a in ([p[0] for p in xs], [p[1] for p in ys])]
+            pts += list(zip(*ends))
+        assert pts and not outside((d["xlim"], d["ylim"]), pts), (kind, seed)
+        want = table(kind, seed)[2].scale if kind == "fit" else "linear"
+        logs = [("linear", "log")[want in (f"log_{a}", "log_xy")] for a in "xy"]
+        assert d["scale"] == logs, (kind, seed)
 
 
 def raw(path):

@@ -584,6 +584,14 @@ def comparison_violins(cells, gi, ng):
     return [(ci, cell_pos(ci, gi, ng), *kde_curve(v)) for ci, v in cells]
 
 
+def start_at_zero(axes):
+    """纵轴从 0 起；误差线伸到 0 以下时下限跟着放下去，不切掉那一截。要等每一格都画完再调：共用纵轴的几格里，
+    先画完的一格一旦定了范围，后面更高的就会被切顶。"""
+    for ax in axes:
+        low = min(a.dataLim.y0 for a in ax.get_shared_y_axes().get_siblings(ax))
+        ax.set_ylim(bottom=1.05 * low if low < 0 else 0)
+
+
 def zero_floor(axes, readings):
     """读数全部非负的面板，纵轴不出现负刻度：下限从 0 起，零值点不被坐标区裁掉。`readings` 按面板给。"""
     for ax in axes:
@@ -1676,8 +1684,9 @@ def reduce_trend(header, body, spec):
 
 def reduce_relationship(header, body, spec):
     """流式缩减一张大表给「两个量的关系」图（散点）用：`(留下的行, 信息)`。系列 = （分面, 分组），与 `relationship_data` 同口径（分组 / 分面为空、
-    x 或 y 不是有限数的行不画）。每个系列留下 **等距抽样 + 四个极值点**：等距抽样 = 该系列第 0, K, 2K… 个有效点（K 是 2 的幂，留下的超过
-    `spec["points"]` 就翻倍并丢掉不再满足的，一遍扫完、不要先知道行数）；极值点 = x 与 y 各自的最小 / 最大所在行（并列取先出现的），
+    x 或 y 不是有限数的行不画）。每个系列留下 **均匀抽样 + 四个极值点**：第 i 个有效点的 `i × 黄金分割` 的小数部分小于 1/K 就留（K 是 2 的幂，留下的
+    超过 `spec["points"]` 就翻倍并丢掉不再满足的，一遍扫完、不要先知道行数）。不用「每 K 个取一个」：按 8 孔、16 通道循环写的表里，
+    那样会只剩其中一个孔（ADR 0178 修订 2026-12-30）；极值点 = x 与 y 各自的最小 / 最大所在行（并列取先出现的），
     所以坐标范围与离群点照实在图上。系列数超过 `spec["series_max"]` → `ValueError("reduce_series_overflow")`。`信息`：读到的行数、x 不是有限数的行数与前
     100 个行号、x 与 y 在**整表**上的（有限数个数, 最小, 最大）（独立累计，父进程对账用）。"""
     xi = header.index(spec["x"])
@@ -1737,11 +1746,12 @@ def reduce_relationship(header, body, spec):
         i = st["n"]
         st["n"] = i + 1
         row = (n_rows, r)
-        if i % st["k"] == 0:
-            st["kept"].append((i, row))
+        turn = i * 2654435769 % 2**32  # i × 黄金分割的小数部分，放大 2³² 倍
+        if turn * st["k"] < 2**32:
+            st["kept"].append((turn, row))
             while len(st["kept"]) > cap:
                 st["k"] *= 2
-                st["kept"] = [t for t in st["kept"] if t[0] % st["k"] == 0]
+                st["kept"] = [t for t in st["kept"] if t[0] * st["k"] < 2**32]
         ext = st["ext"]
         if ext[0] is None or vx < ext[0][0]:
             ext[0] = (vx, row)
@@ -2804,6 +2814,7 @@ RUNTIME_FUNCTIONS = (
     _channel_names,
     check_analytes,
     wrap_name,
+    start_at_zero,
     zero_floor,
     _fit_panel_grid,
     fit_panel_grid,
@@ -4220,7 +4231,7 @@ def _render_comparison(entry, recipe, data_rel, stem, style) -> str:
         if recipe.scale == "log_y":
             L.append('        ax.set_yscale("log")')
     if any(layer.mark == "bar" for layer in recipe.layers):
-        L.append("        ax.set_ylim(bottom=0)")
+        L.append("    start_at_zero(fig.axes)")
     group_label = "GROUP_NAMES.get(name, name)" if group_names else "name"
     L += [
         "    if GROUP:",
@@ -5005,8 +5016,6 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        if all(float(x).is_integer() for xs, _vs in pools for x in xs):",
             "            ax.locator_params(axis='x', integer=True)  # 整数步（第几步、第几次）：不标半步",
         ]
-    if recipe.convention == "survival":  # 生存率从 0 起读
-        L.append("        ax.set_ylim(bottom=0)")
     if recipe.convention == "unit_diagonal":
         L += [
             "        ax.plot(",
@@ -5015,6 +5024,8 @@ def _render_trend(entry, recipe, data_rel, stem, style) -> str:
             "        )",
             "        ax.set(xlim=(-0.02, 1.02), ylim=(-0.02, 1.02), aspect='equal')",
         ]
+    if recipe.convention == "survival":  # 生存率从 0 起读
+        L.append("    start_at_zero(fig.axes)")
     L += [
         "    keys = groups if GROUP else (YLABELS if len(YS) > 1 else [])"
         if recipe.convention != "subjects"
@@ -6350,7 +6361,7 @@ LARGE_BINS_MAX = 2000
 LARGE_BINS_MIN = 20
 #: 折线每个系列每个 y 列最多保留多少段断开（见 `reduce_trend`）；更多的断开就不画折线（散点照常）
 LARGE_GAP_RUNS_MAX = 200
-#: 关系图每个系列留下的点数上限 / 下限（等距抽样的点，另加 4 个极值点）
+#: 关系图每个系列留下的点数上限 / 下限（均匀抽样的点，另加 4 个极值点）
 LARGE_POINTS_MAX = 20_000
 LARGE_POINTS_MIN = 50
 
@@ -6358,7 +6369,7 @@ LARGE_POINTS_MIN = 50
 def large_spec(summary: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> dict:
     """缩减的参数（字面量写进脚本的 `REDUCE`）：只由配方与摘要里的**结构**事实定（系列数上界 = 分组 × 分面的取值个数），不含数据值。
     点数按预算反推：系列数 × 每系列最多留的点 × y 列数 × 层数 × 2 个坐标 ≤ `LARGE_POINT_BUDGET`——所以任何大表画出的数据总量都在
-    manifest 的指纹预算以内，核对不会因超预算变成 unknown。趋势：按 x 分箱留包络（每箱最多 `2 + 3 × y 列数` 行）；关系：每系列等距抽样 + 4 个极值点。"""
+    manifest 的指纹预算以内，核对不会因超预算变成 unknown。趋势：按 x 分箱留包络（每箱最多 `2 + 3 × y 列数` 行）；关系：每系列均匀抽样 + 4 个极值点。"""
     keys = [c for c in (recipe.group, recipe.facet) if c is not None]
     series = 1
     for c in keys:
@@ -6559,6 +6570,69 @@ def expected_fingerprints(values: adf.DataSummary, recipe: recipe_mod.FigureReci
     values = recipe_mod.with_cells_applied(
         values, recipe
     )  # 与脚本读表后套的是同一份规则、同一份源码
+    return _expected_marks(values, recipe)
+
+
+def expected_figure(values: adf.DataSummary, recipe: recipe_mod.FigureRecipe) -> list[dict]:
+    """保存前核对用的全部期望：每个图元一项（`expected_fingerprints`），末尾一项坐标轴与误差文字（`_expected_axes`）。
+    一个图元都核不了时不单给坐标轴：那会让整张图被说成「数据核对过」。"""
+    out = expected_fingerprints(values, recipe)
+    return [*out, _expected_axes(values, recipe)] if out else out
+
+
+#: 汇总方式 → 误差的种类；其余（中位数与四分位距、没有汇总）不核误差文字
+_ERR_OF_SUMMARY = {"mean_sd": "sd", "mean_sem": "sem", "mean_ci95": "ci95"}
+
+
+def _expected_axes(values, recipe) -> dict:
+    """坐标轴与文字该是什么：`names` = 每根类别轴上哪个位置是哪个名字，`scale` = 横轴、纵轴各是不是对数，`errors` = 画的是哪种误差。
+    说不准的一项给空（不核）。`written` 是表头里本来就有的字：列名里写着 `± SD` 不等于图上说自己画的是 SD。"""
+    if values.large is None:  # 大表只画折线与散点，没有类别轴
+        values = recipe_mod.with_cells_applied(values, recipe)
+    columns, rows = values.columns, values.rows
+    names, scale = [], None
+    sideways = recipe.orient == "h"
+    if recipe.family in ("comparison", "distribution"):
+        if recipe.x is not None and not {m.mark for m in recipe.layers} & VALUE_ON_X:
+            d = comparison_data(
+                columns, rows, recipe.x, recipe.y[0], recipe.group, recipe.facet, recipe.order,
+                err=recipe.err, unit=recipe.unit, every_row=recipe.convention == "analytes",
+            )  # fmt: skip
+            names = [
+                {"axes": pi, "axis": "y" if sideways else "x", "names": list(enumerate(d["cats"]))}
+                for pi in range(len(d["panels"]))
+            ]
+    elif recipe.family == "matrix":
+        d = matrix_data(columns, rows, recipe.x, list(recipe.y))
+        for axis, key in (("x", "cols"), ("y", "names")):
+            at = [(i + 0.5, name) for i, name in enumerate(d[key])]
+            names.append({"axes": 0, "axis": axis, "names": at})
+    elif recipe.family == "interval":
+        d = interval_data(columns, rows, recipe.x, list(recipe.y))
+        names = [{"axes": 0, "axis": "y", "names": list(zip(d["pos"], d["names"]))}]
+    elif recipe.family == "paired":
+        d = paired_data(columns, rows, recipe.x, recipe.y[0], recipe.unit)
+        names = [{"axes": 0, "axis": "x", "names": list(enumerate(d["levels"]))}]
+    elif recipe.family == "composition" and not (recipe.whole is not None or recipe.one_whole):
+        d = composition_data(columns, rows, recipe.x, list(recipe.y))
+        names = [{"axes": 0, "axis": "x", "names": list(enumerate(d["cats"]))}]
+    elif recipe.family == "special":
+        names = special_mod.expected_names(values, recipe)
+    if recipe.family != "special" and not recipe.panel_scales:
+        logs = [recipe.scale in (f"log_{a}", "log_xy") for a in "xy"]
+        logs[0] |= recipe.convention == "null_one"  # 比值的森林图自己用对数横轴
+        scale = logs[::-1] if sideways else logs
+    kinds = {_ERR_OF_SUMMARY.get(m.summary) for m in recipe.layers} | {recipe.err_kind}
+    return {
+        "axis_facts": True,
+        "names": names,
+        "scale": scale,
+        "errors": sorted(kinds & {"sd", "sem", "ci95"}),
+        "written": list(columns),
+    }
+
+
+def _expected_marks(values, recipe) -> list[dict]:
     if recipe.convention == "kaplan_meier":
         return _expected_events(values, recipe)
     if recipe.family in ("comparison", "distribution"):

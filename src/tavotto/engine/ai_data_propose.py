@@ -1634,7 +1634,7 @@ def _plan_candidates(
                 style=style,
                 fits=tpl.fit_report(values, recipe),
             )
-            expected = tpl.expected_fingerprints(values, recipe)
+            expected = tpl.expected_figure(values, recipe)
         except tpl.TemplateError:
             plan.append(_Planned(n, stem, recipe, "candidate_template_unsupported", []))
             continue

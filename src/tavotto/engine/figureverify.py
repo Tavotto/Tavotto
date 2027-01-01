@@ -714,7 +714,7 @@ def _legend_checks(man: dict, expected: list[dict], stage: str) -> list[CheckRes
     elements = [e for e in man.get("elements") or [] if isinstance(e, dict)]
     legend = []
     for el in elements:
-        # 没有 `glyph` = 清单说不出示意长什么样（误差线、元组句柄）；文字自己的颜色不是示意的颜色
+        # 没有 `glyph` = 清单说不出示意长什么样（误差线，或元组里放着误差线）；文字自己的颜色不是示意的颜色
         if el.get("role") == "legend_text" and el.get("glyph") and _has_field(el, "text"):
             text = " ".join(str(_field(el, "text")).split())
             if text and (colours := _drawn_colours(el)):
@@ -788,6 +788,66 @@ def _legend_checks(man: dict, expected: list[dict], stage: str) -> list[CheckRes
     return out
 
 
+_COUNT_SUFFIX = re.compile(r"\s*\(\s*n\s*=[^()]*\)\s*$")
+#: 图上写着误差类型的几种写法。只认这样的整句，不认单独的 SEM（也可能是扫描电镜）
+_ERROR_WORDS = {
+    "sd": re.compile(r"±\s*SD\b"),
+    "sem": re.compile(r"±\s*SEM\b"),
+    "ci95": re.compile(r"\b95\s*%\s*CI\b"),
+}
+
+
+def _tick_name(text: str) -> str:
+    """刻度文字 → 名字：去掉末尾那行 `(n = 5)`，折行与标点不计。"""
+    return _letters(_COUNT_SUFFIX.sub("", " ".join(str(text).split())))
+
+
+def _axis_checks(man: dict, facts: dict, stage: str) -> list[CheckResult]:
+    """坐标轴说的与数据对得上吗：类别名标在自己的位置上、对数轴与配方一致、写着的误差类型就是画的那一种。
+
+    名字只判对得上的：缩写、改写过的，去掉标点后撞在一起的，都不判，也不出检查项。只看轴的种类，不看范围：放大看一段是正常用法。"""
+    out = []
+
+    def add(name, failing, **observed):
+        failed = {"reason_code": "data_mismatch", "observed": observed} if failing else {}
+        out.append(
+            CheckResult(
+                id=f"data.{name}", layer="L2", stage=stage, role="preserve",
+                method="data_fingerprint", verdict=FAILED if failing else VERIFIED, **failed,
+            )
+        )  # fmt: skip
+
+    elements = [e for e in man.get("elements") or [] if isinstance(e, dict)]
+    for item in facts["names"]:
+        keys = Counter(_tick_name(name) for _at, name in item["names"])
+        home = {k: at for at, name in item["names"] if keys[k := _tick_name(name)] == 1}
+        prefix = f"axes_{item['axes']}.{item['axis']}ticklabels_"
+        judged = wrong = 0
+        for el in elements:
+            if not str(el.get("gid")).startswith(prefix) or "tick_at" not in el:
+                continue
+            at = home.get(_tick_name(_field(el, "text"))) if _has_field(el, "text") else None
+            if at is not None:
+                judged += 1
+                wrong += not math.isclose(at, el["tick_at"], rel_tol=1e-9, abs_tol=1e-6)
+        if judged:
+            add(f"names.{item['axes']}.{item['axis']}", wrong, part="tick_names", wrong=wrong)
+    if facts["scale"] is not None:
+        for el in elements:
+            if el.get("role") == "axes" and not el.get("is_colorbar") and _has_field(el, "xscale"):
+                seen = [_field(el, f"{a}scale") for a in "xy"]
+                want = ["log" if log else "linear" for log in facts["scale"]]
+                add(f"scale.{el.get('gid')}", seen != want, part="axis_scale", scale=seen)
+    if facts["errors"]:
+        texts = [str(_field(el, "text")) for el in elements if _has_field(el, "text")]
+        said = {k for k, word in _ERROR_WORDS.items() if any(map(word.search, texts))}
+        said -= {k for k, word in _ERROR_WORDS.items() if any(map(word.search, facts["written"]))}
+        if said:
+            stray = sorted(said - set(facts["errors"]))
+            add("error_kind", stray, part="error_kind", said=stray)
+    return out
+
+
 def data_matches_expected(
     man: dict, expected: list[dict], *, stage: str = "postcommit"
 ) -> list[CheckResult]:
@@ -800,9 +860,13 @@ def data_matches_expected(
     用于 label 是展示文案、会撞车或缺失的图表元素。模板的误差棒提供 errorbar_axes 和显式 label，
     由容器的初始身份与坐标区共同认领。容器序号会随着柱组、空组等改变，不能拿它推断系列。
     `box_axes` 是箱线，线都没有名字，见 `_box_checks`。`spans` 是柱的位置与宽，与底和高一起比。
-    图例与颜色是否对应另出检查项，见 `_legend_checks`。"""
+    图例与颜色是否对应另出检查项，见 `_legend_checks`；`axis_facts` 是坐标轴与误差文字，见 `_axis_checks`。"""
+    facts = [e for e in expected if "axis_facts" in e]
+    expected = [e for e in expected if "axis_facts" not in e]
     out = _box_checks(man, [e for e in expected if "box_axes" in e], stage)
     out += _legend_checks(man, expected, stage)
+    for e in facts:
+        out += _axis_checks(man, e, stage)
     expected = [e for e in expected if "box_axes" not in e]
     elements = _elements(man)
     # 误差棒与填充（误差带、分峰）没有可编辑的 label，按坐标区和容器身份找

@@ -123,7 +123,7 @@ def test_bar_err_script_calls_bar_and_errorbar_with_the_tables_numbers(tmp_path)
     rec = candidates(tmp_path / "c", GROUPS).items[1].recipe
     _, values, entry = read(tmp_path / "d", GROUPS)
     script = tpl.render_recipe_script(entry, rec, data_rel="t.csv", stem="s").script
-    assert "ax.bar(" in script and "yerr=errs" in script and "ax.set_ylim(bottom=0)" in script
+    assert "ax.bar(" in script and "yerr=errs" in script and "start_at_zero(fig.axes)" in script
     d = tpl.comparison_data(
         values.columns, values.rows, rec.x, rec.y[0], rec.group, rec.facet, rec.order, rec.err
     )

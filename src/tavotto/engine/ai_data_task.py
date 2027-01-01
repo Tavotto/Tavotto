@@ -678,7 +678,7 @@ def prepare_v2(root: Path, sel: Selection) -> PreparedV2:
         fits=ai_data_template.fit_report(values, sel.recipe),
     )
     try:
-        expected = ai_data_template.expected_fingerprints(values, sel.recipe)
+        expected = ai_data_template.expected_figure(values, sel.recipe)
     except (
         ai_data_template.LargeRuleError
     ) as exc:  # 大表：缩减那一遍判出的资格问题（与小表上同一条规则同一个码）
@@ -759,7 +759,7 @@ def _prepare_merged(root: Path, sel: Selection) -> PreparedV2:
         style=sel.style,
         fits=ai_data_template.fit_report(values, sel.recipe),
     )
-    expected = ai_data_template.expected_fingerprints(values, sel.recipe)
+    expected = ai_data_template.expected_figure(values, sel.recipe)
     return PreparedV2(
         selection=sel,
         values=values,
