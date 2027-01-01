@@ -57,7 +57,8 @@ def _check_native_ink(raw, page, scene, axis, counts):
             if node is None:
                 continue
             actual += 1
-            assert "stroke: #c0c0c0" in node.attrib["style"]
+            # 记录里的浅灰没有启用（跟随网格色），真机导出与网格同色。
+            assert "stroke: #d2d2d2" in node.attrib["style"]
             coords = np.array(list(map(float, re.findall(r"[-+0-9.]+", node.attrib["d"]))))
             a, b = coords.reshape(2, 2) * (width / sw, height / sh)
             v = b - a

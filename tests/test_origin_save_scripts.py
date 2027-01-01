@@ -6,6 +6,7 @@ on the baseline.
 """
 
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 
@@ -246,3 +247,31 @@ def post_origin_copy_pages(client, bodies):
     response = client.post("/api/assets/origin-copy", json={"pages": bodies})
     assert response.status_code == 201, response.get_json()
     return response.get_json()
+
+
+# Tick labels kept in tick-indexed strings, worksheet long names and cells.
+BARE_LABELS = [
+    ("../flights", None, "axes_0.xticklabels_0"),
+    ("BarStick", "Graph1", "axes_0.yticklabels_0"),
+    ("BoxNWidth", "[Book2]GBoxGraph1", "axes_1.xticklabels_0"),
+]
+
+
+@pytest.mark.parametrize("name, page, gid", BARE_LABELS, ids=["indexed", "long-name", "cell"])
+@pytest.mark.parametrize("text, noted", [("m⁻²", True), ("m²", False)])
+def test_a_label_kept_as_characters_is_listed(project, name, page, gid, text, noted):
+    """这几处不写上下标标记：少见的上下标字符照写裸字符并列出，常见字体都有的不列。"""
+    client, _ = project
+    source = (FIXTURES / f"{name}.opju").read_bytes()
+    query = f"&page={quote(page)}" if page else ""
+    asset, opened = import_origin_page(client, f"a.opju{query}", source)
+    chart = opened["chart"]
+    edits = [*opened["overrides"], _patch(gid, "text", text)]
+    hot = _render(client, chart, edits, file=asset)
+    saved = post_origin_copy(client, asset, opened, chart=chart, patches=edits, render=hot)
+    assert saved.status_code == 201, saved.get_json()
+    receipt = saved.get_json()
+    listed = [(e["gid"], e["reason"]) for e in receipt.get("not_saved", [])]
+    assert listed == ([(gid, "mismatch")] if noted else [])
+    copy = read_origin_copy(receipt)
+    assert text.encode() in copy and rb"m\+(" not in copy

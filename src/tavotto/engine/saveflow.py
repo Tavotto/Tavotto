@@ -230,7 +230,7 @@ def _wordings(body) -> dict:
     }
 
 
-def _approximate_wordings(wording, items, dropped, stored, characters) -> dict:
+def _approximate_wordings(wording, items, dropped, stored, characters, bare=()) -> dict:
     """Changed texts that were written with characters Origin may not draw as previewed."""
     from . import origintext
 
@@ -243,8 +243,11 @@ def _approximate_wordings(wording, items, dropped, stored, characters) -> dict:
         before = stored.get(key)
         before = before if isinstance(before, str) else ""
         added = text.translate(str.maketrans("", "", before))
-        if (item[1] in characters and origintext.has_runs(added)) or origintext.unwritable_scripts(
-            text, before
+        if (
+            (item[1] in characters and origintext.has_runs(added))
+            or origintext.unwritable_scripts(text, before)
+            or origintext.printed_formula(text, before)
+            or (item[1] in bare and origintext.rare_scripts(text, before))
         ):
             found[item[1]] = text
     return found
@@ -254,13 +257,13 @@ def _stored_values(embedded) -> dict:
     return {(p["gid"], p["prop"]): p["value"] for p in embedded.overrides}
 
 
-def _unwritable_wordings(body, hot) -> dict:
+def _unwritable_wordings(body, hot, bare) -> dict:
     """``_approximate_wordings`` of a page whose every change was written and read back."""
     from .. import chartbundle
 
     wording, stored = _wordings(body), _stored_values(chartbundle.extract_chart(hot.input_svg))
     items = [("style", *key) for key, text in wording.items() if stored.get(key) != text]
-    return _approximate_wordings(wording, items, (), stored, ())
+    return _approximate_wordings(wording, items, (), stored, (), bare)
 
 
 def _past_the_edge(body, hot) -> list[dict]:
@@ -597,8 +600,14 @@ def save_pages(writer, host, pages, original, left_out):
             )
             dropped = [*dropped, *clamped]
         hot = renumbered(hot, mapping)
+        bare = plan.bare_wordings if plan else ()
         approximate[index] = _approximate_wordings(
-            wording, items, dropped, _stored_values(embedded), characters
+            wording,
+            items,
+            dropped,
+            _stored_values(embedded),
+            characters,
+            {i[1] for i in items if (mapping.get(i[1]) or i[1]) in bare},
         )
         outcomes.append(
             (index, name, body, hot, embedded, plan, dropped, reasons, reading, items, mapping)
@@ -814,7 +823,7 @@ def plan_copy(writer, pages, read_original, host, *, digest, batch) -> Copy | Sa
         for item, plan in zip(pages, plans, strict=True):
             moved += [
                 {"page": plan.name, **_as_characters(gid, text), "reason": "mismatch"}
-                for gid, text in _unwritable_wordings(item, plan.hot).items()
+                for gid, text in _unwritable_wordings(item, plan.hot, plan.bare_wordings).items()
             ]
             moved += [
                 {"page": plan.name, "wanted": None, "actual": None, "reason": "mismatch", **entry}

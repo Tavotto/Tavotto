@@ -39,6 +39,11 @@ BUNDLE_SCHEMA_V2 = "tavotto.chart-bundle/2"
 BUNDLE_SCHEMA_V3 = "tavotto.chart-bundle/3"
 _PRESENTATION_KEYS = {"crop", "rotation", "flip_h", "flip_v", "opacity", "frame_mm", "pad_mm"}
 BUNDLE_ATTRIBUTE = "data-tavotto-chart"
+# 图自带的样式（ADR 0240 同一文件里的可选信息，不属于包载荷）：哪几条 override 是来源文件本来的样子、
+# 不是用户改的。放在惰性 `<metadata>` 里——可见图摘要不含它、旧版读包时看不见它，缺省不写。
+SOURCE_STYLES_ID = "tavotto-source-styles"
+# 实测最大的页约 20 KB；超过上限的不写、读到了也整段忽略
+MAX_SOURCE_STYLES_BYTES = 256 * 1024
 _SVG_BUDGET = SVGBudget()
 # 双层 base64（源字节在 JSON 中、JSON 在 XML 属性中）仍须留在静态 SVG 预算内。
 MAX_SOURCE_BYTES = _SVG_BUDGET.max_bytes // 4
@@ -76,6 +81,8 @@ class ChartBundle:
     # v3：冷重放比对的未合成图摘要（v1/v2 = 可见图摘要）与重新打开时还给面板的呈现
     artwork_digest: str | None = None
     presentation: dict | None = None
+    # 来源自带的样式（`SOURCE_STYLES_ID`）；没写或认不出 = None
+    source_overrides: list[dict] | None = None
     # 包内可见图里嵌的位图（已随 rendered_svg_digest 核过），重放核对用
     images: tuple[tuple[str, str], ...] = ()  # (data URI, id)
 
@@ -292,6 +299,7 @@ def embed_chart(
     overrides: object = (),
     artwork_svg: bytes | None = None,
     presentation: dict | None = None,
+    source_overrides: object = None,
 ) -> bytes:
     """显式将自包含编辑数据嵌入产物；普通外观导出不应调用本函数。
 
@@ -343,6 +351,12 @@ def embed_chart(
     if len(raw) > MAX_PAYLOAD_BYTES:
         raise ChartBundleError("svg_resource_limit", "chart bundle budget exceeded")
     root.set(BUNDLE_ATTRIBUTE, base64.b64encode(raw).decode("ascii"))
+    if source_overrides:
+        _, styles = validate_render_state(chart, profile, source_overrides)
+        text = _json_bytes({"scene_digest": model["scene_digest"], "overrides": styles})
+        if len(text) <= MAX_SOURCE_STYLES_BYTES:
+            note = ET.SubElement(root, f"{{{SVG_NS}}}metadata", {"id": SOURCE_STYLES_ID})
+            note.text = text.decode("utf-8")
     out = ET.tostring(root, encoding="utf-8", xml_declaration=True)
     _svg(out)
     return out
@@ -416,8 +430,50 @@ def extract_chart(svg: bytes) -> ChartBundle | None:
     )
     images = tuple((uri, node.get("id", "")) for node, _, uri in _image_links(root))
     return ChartBundle(
-        source_svg, model, binding, digest, profile, edits, artwork_digest, presentation, images
+        source_svg,
+        model,
+        binding,
+        digest,
+        profile,
+        edits,
+        artwork_digest,
+        presentation,
+        _source_styles(root, model, binding, profile),
+        images,
     )
+
+
+def _source_styles(root: ET.Element, model: dict, binding: dict, profile: str) -> list | None:
+    """读回来源样式。它只影响「哪些算用户改过」与「恢复整张图」退到哪，画面只由包决定；
+    读不懂、有两段、有重复项或对不上原场景时整段当作没有，不拦打开。"""
+    notes = [node for node in root if node.get("id") == SOURCE_STYLES_ID]
+    if len(notes) != 1 or notes[0].text is None or len(notes[0]):
+        return None
+    try:
+        raw = notes[0].text.encode("utf-8")
+        if len(raw) > MAX_SOURCE_STYLES_BYTES:
+            return None
+        value = _loads(raw)
+        if set(value) != {"scene_digest", "overrides"}:
+            return None
+        if value["scene_digest"] != model["scene_digest"]:
+            return None
+        chart = {"model": model, "binding": binding}
+        styles = validate_render_state(chart, profile, value["overrides"])[1]
+    except (ChartBundleError, TypeError, KeyError):
+        return None
+    keys = [(entry["gid"], entry["prop"]) for entry in styles]
+    return styles if len(set(keys)) == len(keys) else None
+
+
+def source_styles_for(bundle: ChartBundle, manifest: dict | None) -> list | None:
+    """只认点名对象在按包画出来的图里的那几项；对不上的单独丢掉。"""
+    if bundle.source_overrides is None or not manifest:
+        return None
+    gids = {element["gid"] for element in manifest["elements"]}
+    # 刻度组按 `<轴>.xticks` 寻址，清单里不一定单列：认它所属的轴
+    gids |= {f"{gid}.{axis}ticks" for gid in tuple(gids) for axis in "xyz"}
+    return [entry for entry in bundle.source_overrides if entry["gid"] in gids] or None
 
 
 def _split_partly_hidden_bars(root: ET.Element) -> None:

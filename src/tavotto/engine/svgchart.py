@@ -93,6 +93,26 @@ def _measured_xheight(model):
         forget()
 
 
+def _literal_captions(model):
+    """来源文字里会被当成公式的那些：按原样画。早先导入的面板照旧。"""
+    if not model.get("title_formulas"):
+        return frozenset()
+    from .origintext import is_math, writable_formula
+
+    found, pending = set(), [model]
+    while pending:
+        item = pending.pop()
+        if isinstance(item, str):
+            # 能写回成上下标的是读工程时写成的公式，其余成对的美元号是字面。
+            if is_math(item) and not writable_formula(item):
+                found.add(item)
+        elif isinstance(item, dict):
+            pending.extend(item.values())
+        elif isinstance(item, list) and not all(type(v) in (int, float) for v in item):
+            pending.extend(item)
+    return frozenset(found)
+
+
 def _apply_source_text_defaults(model):
     """来源工程没写字体的文字按它自己的程序默认排版，否则落到绘图库的字体，字宽和位置都跟着偏。
 
@@ -1611,6 +1631,10 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            if item.get("box_fit") == "line":
+                from . import chartlinebox
+
+                chartlinebox.fit(artist, item.get("box_margins"))
             runs, step = item.get("runs"), item.get("line_step")
             if runs or step:
                 runs = runs or dict(lines=[], color=item["color"], follow=False)
@@ -3017,6 +3041,8 @@ def _scaffold_fragment(
                 for dim, rows in cfg.get("axis_label_sources", {}).items()
             ],
             visibility_legends=[item["id"] for item in legend if item.get("follow_visibility")],
+            page_formulas=model.get("page_formulas", False),
+            literal_captions=_literal_captions(model),
             frames_over_keys=[item["id"] for item in legend if item.get("frame_over_keys")],
             mirrored_axis_pens={
                 axes[key]: cfg["mirrored_axis_pens"]
@@ -3068,6 +3094,9 @@ def _scaffold_fragment(
             ],
             axis_links=(model["axis_links"], axes) if "axis_links" in model else None,
             linked_scales=linked_scales,
+            frame_links=[
+                (axes[link["parent"]], axes[link["child"]]) for link in model.get("frame_links", ())
+            ],
             locked_ranges=[
                 (axes[lock["axes"]], lock["dimension"]) for lock in model.get("locked_ranges", ())
             ],

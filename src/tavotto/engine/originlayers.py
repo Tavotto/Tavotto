@@ -378,6 +378,31 @@ def _axis_links(raw, page, bounds, layers):
     return links, locked
 
 
+def _frame_links(raw, bounds, layers, series, texts):
+    """按父层百分比定位的图层（单位字节为 6）：父层挪动、缩放时它跟着走。
+
+    子层里有按页面位置摆的文字或固定色条时整页不带动：它们跟不过去，图形
+    单独走会和 Origin 对不上。
+    """
+    names = [item["prefix"] + item["axis"]["id"] for item in layers]
+    links = []
+    for index, (start, _) in enumerate(bounds[1:], start=1):
+        record = memoryview(raw)[start : opju.record_end(raw, start)]
+        layer = opju.sparse(record, 0, 173)
+        host = opju.uint16(layer, 171)
+        # 父层自己也跟着别的层时传递次序读不准，不带动。
+        if layer[103] == 6 and host == 1:
+            links.append(dict(parent=names[0], child=names[index]))
+    anchored = {"data_anchor", "bar_value", "series_end"}
+    for link in links:
+        prefix = layer_prefix(names.index(link["child"]) + 1)
+        if any(t["id"].startswith(prefix) and not anchored & set(t) for t in texts) or any(
+            "cbar_node" in s and s["axes"] == link["child"] for s in series
+        ):
+            return []
+    return links
+
+
 def layer_prefix(number):
     return f"layer{number}_"
 
@@ -809,6 +834,7 @@ def read_page(
         shared_x_ranges=[[ax["id"] for ax in axes]] if shared_x else None,
         axis_links=links_of_axes,
         locked_ranges=locked,
+        frame_links=_frame_links(raw, bounds, layers, series, texts) if not view else [],
     )
 
 
@@ -852,12 +878,14 @@ def plan_edits(
     worksheet_changes,
     columns,
     plan,
+    bare,
 ):
     """Resolve every layer against the original offsets before assembling the file once."""
     changes = dict(worksheet_changes or {})
     slots = {}
     remaining = {patch["gid"] for patch in edits}
     as_characters = origintext.AS_CHARACTERS.get()
+    literal = origintext.LITERAL_FORMULAS.get()
     for layer in layers:
         prefix, layout = layer["prefix"], layer["layout"]
         owners = {global_gid: local_gid for local_gid, global_gid in layer["owners"].items()}
@@ -912,7 +940,11 @@ def plan_edits(
         current = local_items(edits)
         remaining.difference_update(p["gid"] for p in edits if belongs(p["gid"]))
         cfg = layer["axis"]
-        with origintext.writing_as_characters(local(g) for g in as_characters if belongs(g)):
+        written = set()
+        with (
+            origintext.writing_as_characters(local(g) for g in as_characters if belongs(g)),
+            origintext.writing_formulas_literally(local(g) for g in literal if belongs(g)),
+        ):
             part, group_slots = plan(
                 raw,
                 layer["fields"],
@@ -925,6 +957,7 @@ def plan_edits(
                 local_items(baseline),
                 current,
                 columns=columns,
+                bare=written,
                 image_palettes={
                     name.removeprefix(prefix): spec
                     for name, spec in (image_palettes or {}).items()
@@ -962,6 +995,7 @@ def plan_edits(
                 source_spine_styles=layout.get("source_spine_styles"),
                 axis_line_edges=layout.get("axis_line_edges"),
             )
+        bare.update(_remap_gid(gid, layer["owners"]) for gid in written)
         for mapping, additions in ((changes, part), (slots, group_slots)):
             if any(key in mapping and mapping[key] != value for key, value in additions.items()):
                 raise opju.OriginFormatError("Conflicting edits to the same native record")

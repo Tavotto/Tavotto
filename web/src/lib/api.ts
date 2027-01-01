@@ -2772,6 +2772,8 @@ export type ExportOriginalSource = ArtifactRequestFields & {
   chart?: PanelChartState
   chart_source?: ChartSourceRef
   chart_render_profile?: 'legacy-scaffold/1' | 'native-manifest/1' | 'native-manifest/2'
+  /** 图自带的样式（不是用户改的），随可编辑 SVG 带走 */
+  source_overrides?: PanelOverride[]
   overrides?: { gid: string; prop: string; value: unknown; identity?: string }[]
   w_mm?: number | null
   h_mm?: number | null
@@ -3268,6 +3270,8 @@ export interface ImportedChart {
   origin_source?: PanelObject['originProject']
   /** `overrides` 是原图自带的样式（Origin 导入），不是用户改的 */
   from_origin?: boolean
+  /** 可编辑 SVG 带回来的图自带样式：`overrides` 里与它相同的不算用户改的 */
+  source_overrides?: PanelOverride[]
   chart: PanelChartState
   overrides: PanelOverride[]
   omissions: string[]
@@ -4667,6 +4671,8 @@ export interface ManifestElement {
    * `inspector/UnsupportedProps.tsx`；没有它这个字段就只到 manifest、没到眼睛。
    */
   unsupported_props?: UnsupportedProp[]
+  /** 当前版本改不了、只显示当前值的字段（不在 `editable` 里，任何写入口都读不到它）。 */
+  locked_fields?: EditableField[]
   /**
    * 这段文字里**当前字体画不出来**的字符（导出后是方框）。产生者只有
    * `engine/manifest._glyph_scan()` 一处——两个预检求值器读的是同一份

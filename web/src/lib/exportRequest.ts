@@ -1,3 +1,4 @@
+import { sourceOverridesOf } from '@/lib/overrideCounts'
 import { chartSourceFields } from './chartSource'
 import { userRerunCount } from './figureExecutionEvents'
 import { currentProjectId } from './session'
@@ -409,9 +410,12 @@ export function buildExportRequest(input: ExportRequestInput): BuiltRequest {
     ): ExportOriginalSource => {
       const chart = panel?.fileId === figureId && panel.chart ? panel.chart : null
       const patches = panel && (chart || figureOriginFor(panel) !== undefined) ? structuredClone(panel.overrides) : panel ? originalArtifactOverrides(panel) : []
+      // 图自带的样式随可编辑 SVG 带走，再导入时不算用户改的
+      const styles = chart && panel ? sourceOverridesOf(panel) : undefined
       return {
         figure_id: figureId,
         ...(chart ? { chart: structuredClone(chart), chart_render_profile: panel?.chartFrame?.renderProfile ?? 'native-manifest/1' } : {}),
+        ...(styles?.length ? { source_overrides: structuredClone(styles) } : {}),
         ...(panel?.fileId === figureId ? chartSourceFields(panel.chartSource) : {}),
         ...(panel?.fileId === figureId ? figureOriginFields(panel) : {}),
         ...(panel && panel.fileId === figureId &&

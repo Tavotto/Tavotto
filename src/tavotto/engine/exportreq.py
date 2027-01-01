@@ -317,6 +317,8 @@ class OriginalSource:
     pad_mm: tuple[float, float, float, float] | tuple[()] = ()
     #: 精确 INPUT SVG 的不可变文档资源引用；存在时必须与图表和来源 ID 同源。
     chart_source: dict | None = None
+    #: 图自带的样式（导入时记下、不是用户改的那几条），随可编辑 SVG 带走
+    source_overrides: list | None = None
     #: 裁这张图的剪切蒙版轮廓（ADR 0191），外 → 内；坐标与 `objects` 同一套（页面 mm）。为空 = 不裁（请求与输出与从前
     #: 逐字节相同）。非空时走带标注的合成路径（没有标注也走），图外面包同样的 `Group(clip=…)`（`plan._clipped`）。
     clip: tuple[dict, ...] = ()
@@ -598,6 +600,11 @@ def render_plan_ref(req: ExportRequest, resources: list[dict]) -> dict:
             **(
                 {"chart_source": req.original.chart_source}
                 if req.original.chart_source is not None
+                else {}
+            ),
+            **(
+                {"source_overrides": req.original.source_overrides}
+                if req.original.source_overrides
                 else {}
             ),
             **({"clip": list(req.original.clip)} if req.original.clip else {}),
@@ -976,6 +983,20 @@ def _chart_canvas_object(source: dict) -> dict:
     }
 
 
+def _source_overrides(source: dict, chart: dict | None, profile: str | None) -> list | None:
+    """图自带的样式（`original.source_overrides`）：与 `overrides` 同一判据，缺席或空 = 没有。"""
+    if not source.get("source_overrides"):
+        return None
+    if chart is None:
+        raise ExportRequestError("chart_model_invalid", "source overrides require chart", {})
+    try:
+        return chartprofile.validate_overrides(
+            source["source_overrides"], render_profile=profile or chartprofile.LEGACY_PROFILE
+        )
+    except chartprofile.ChartProfileError as exc:
+        raise ExportRequestError(exc.code, exc.detail, {}) from exc
+
+
 def _original_clip(source: dict) -> tuple[dict, ...]:
     """`original.clip`（ADR 0191）：裁这张图的蒙版轮廓，一律是路径的几何；缺席 = 不裁。带它必须给出图幅。"""
     raw = source.get("clip")
@@ -1037,6 +1058,7 @@ def _original_source(source: Any) -> OriginalSource:
         chart=chart,
         chart_render_profile=profile,
         chart_source=_chart_source(source, chart, figure_id),
+        source_overrides=_source_overrides(source, chart, profile),
     )
     page = out.page_mm
     if (out.pad_mm or out.has_look) and page is not None and not (page[0] > 0 and page[1] > 0):

@@ -681,3 +681,23 @@ describe('对数轴的范围端点', () => {
     expect((overrideOf('axes_0', 'xlim') as number[])[0]).toBe(-4)
   })
 })
+
+describe('改不了的范围', () => {
+  it('只补出范围两行：显示当前值、不可操作、带悬停说明', async () => {
+    const m = makeManifest()
+    const axes = m.elements.find((e) => e.gid === 'axes_0')!
+    const held = ['xlim', 'ylim', 'xscale', 'yscale', 'invert_x', 'invert_y']
+    axes.locked_fields = axes.editable.filter((x) => held.includes(x.prop))
+    axes.editable = axes.editable.filter((x) => !held.includes(x.prop))
+    seedRender(m)
+    await mount()
+    const range = host.querySelector('[data-locked-prop="xlim"]')!
+    expect(range.getAttribute('title')).toBe('当前版本无法在这里修改')
+    expect(range.querySelector('[inert]')).not.toBeNull()
+    // first-ok: 范围行的两个输入框依次是下限、上限，这里取下限
+    expect(range.querySelectorAll('input')[0].value).toBe('-2.33')
+    expect(host.querySelectorAll('[data-locked-prop]')).toHaveLength(2)
+    expect(host.querySelector('[data-prop="xscale"]')).toBeNull()
+    expect(host.querySelector('[data-prop="invert_x"]')).toBeNull()
+  })
+})

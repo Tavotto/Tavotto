@@ -2885,11 +2885,15 @@ def _bbox_ensure(t: Text):
         t._mm_bbox_created = True  # noqa: SLF001 — 见上
         t.set_bbox(dict(_BBOX_CREATE))
         patch = t.get_bbox_patch()
+        if styles := getattr(t, _LINE_BOX_STYLES, None):
+            patch.set_boxstyle(styles[1](BBOX_DEFAULTS["bbox_pad"], text=t))
     # 按字形居中的框样式要量**这段文字**（`_boxstyle_set`）：patch 自己不知道它属于哪个 Text
     setattr(patch, _BBOX_TEXT, t)
     return patch
 
 
+#: Text 上的记号：框按行高画时用的 `(圆角样式, 方角样式)`（`chartlinebox.fit`，只有图表渲染端给）。
+_LINE_BOX_STYLES = "_tavotto_box_styles"
 #: 框上记它所属的 Text（见 `_bbox_ensure`）。
 _BBOX_TEXT = "_mm_bbox_text"
 
@@ -3037,7 +3041,9 @@ def centering_row(t) -> str | None:
     if p is None:
         fig = pathgeom.root_figure(t.figure)
         return getattr(fig, _FIG_CENTERING, "layout") if fig is not None else "layout"
-    if type(_script_boxstyle_peek(p)) not in _DEFAULT_CENTERED_STYLES:
+    if type(_script_boxstyle_peek(p)) not in _DEFAULT_CENTERED_STYLES and not getattr(
+        t, _LINE_BOX_STYLES, None
+    ):
         return None
     return _boxstyle_centering(p)
 
@@ -3068,6 +3074,8 @@ def _boxstyle_set(p, pad=None, rounded=None, centering=None) -> None:
         p.set_boxstyle(
             glyphbox.GlyphRound(pad, text=text) if rounded else glyphbox.GlyphSquare(pad, text=text)
         )
+    elif styles := getattr(text, _LINE_BOX_STYLES, None):
+        p.set_boxstyle(styles[not rounded](pad, text=text))
     elif rounded == isinstance(base, BoxStyle.Round) and hasattr(base, "pad"):
         kept = copy.copy(base)
         kept.pad = pad

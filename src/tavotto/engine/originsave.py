@@ -163,6 +163,28 @@ def _origin_page_thumbnail(host, project, engine, page, width):
     return host.thumbnail(svg, (size["w_pt"], size["h_pt"]), width)
 
 
+def _literal_objects(manifest, overrides, formulas):
+    """Page texts whose ``$…$`` the preview does not parse (``origintext.drawn_as_formula``)."""
+    from . import origintext
+
+    originals = {
+        element["gid"]: field["value"]
+        for element in manifest["elements"]
+        if element["gid"].startswith("fig.texts_")
+        for field in element["editable"]
+        if field["prop"] == "text"
+    }
+    return {
+        patch["gid"]
+        for patch in overrides
+        if patch["prop"] == "text"
+        and patch["gid"] in originals
+        and isinstance(value := patch["value"], str)
+        and "$" in value
+        and not origintext.drawn_as_formula(value, originals[patch["gid"]], formulas)
+    }
+
+
 def _split_ticks(model):
     """Which tick groups a chart split, and how the labels then keep clear of them."""
     return [
@@ -190,6 +212,8 @@ class _OriginPagePlan:
     dataset: dict
     #: Values ``verify`` accepted as storage rounding but large enough to name.
     rounded: list[dict]
+    #: Objects whose wording went in as bare characters.
+    bare_wordings: frozenset
 
 
 def _plan_origin_page(host, body, project):
@@ -212,6 +236,7 @@ def _plan_origin_page(host, body, project):
         originsoftsave,
         originspatialtitles,
         originternary,
+        origintext,
         origintextbox,
         originworksheet,
         originwrite,
@@ -252,6 +277,14 @@ def _plan_origin_page(host, body, project):
     embedded = chartbundle.extract_chart(hot.input_svg)
     if embedded is None:
         raise ValueError("Missing original worksheet binding")
+    # 属性栏改不了的坐标项，经接口硬写的也不存进副本，逐项列进「未写入」。
+    held = {
+        (element["gid"], field["prop"])
+        for element in hot.manifest["elements"]
+        for field in element.get("locked_fields", ())
+    }
+    if asked := sorted(held & {(p["gid"], p["prop"]) for p in hot.overrides}):
+        raise opju.not_written("This axis is locked by the page layout", *asked)
     # A project stores a legend as a page position and minor ticks as a count.
     # Say a named corner or an automatic interval that way before saving,
     # provided the page stays pixel for pixel what is on screen.
@@ -414,6 +447,11 @@ def _plan_origin_page(host, body, project):
     # Data edits must originate from the chart embedded on import. The
     # editable panel can change its table; the archived page must still
     # reproduce that original table and all of its bindings.
+    # An older panel shows a newly typed page-text formula as characters; write it so.
+    # (``OriginWriter.plan`` restores the variable.)
+    origintext.LITERAL_FORMULAS.set(
+        _literal_objects(original_manifest, hot.overrides, "page_formulas" in embedded.model)
+    )
     new_dataset = originworksheet.native_dataset(
         base["model"]["dataset"], hot.chart["model"]["dataset"]
     )
@@ -1364,6 +1402,8 @@ def _plan_origin_page(host, body, project):
     worksheet_plan = originworksheet.plan(
         record_source, base["model"]["dataset"], new_dataset, layout, depth_cells=depth_cells
     )
+    # 用列名作刻度标签的改动在上面改成了工作表表头的写入，同样是裸字符
+    bare_wordings = {p["gid"] for p in hot.overrides if p not in header_edits}
     edits = originwrite.plan_records(
         record_source,
         fields,
@@ -1409,39 +1449,13 @@ def _plan_origin_page(host, body, project):
         image_palettes=hot.facts.get("image_palettes"),
         text_data_positions=data_positions,
         decimal_axes=hot.chart["model"]["axes"][0].get("decimal_exponents", {}),
+        bare=bare_wordings,
     )
     if sheet_graph := layout.get("worksheet_graph"):
         edits = edits.from_sheet(original, record_source, sheet_graph)
 
     # 旧瀑布图面板保持原样、旧的分类极坐标页没有层缩放：像素比对、缩略图与复核都按当时的读法重读。
-    archived_reading = {
-        k: replay_options[k]
-        for k in (
-            "saved_split_ticks",
-            "saved_tick_pad",
-            "native_waterfall_planes",
-            "native_depth_plane",
-            "native_polar_scale",
-            # A copy of an older panel is compared in the look that panel has.
-            "native_title_share",
-            "native_title_full_steps",
-            "native_half_point_text",
-            "native_tall_column_key",
-            "native_reduced_keys",
-            "native_mean_slots",
-            "native_column_edge_scale",
-            "native_device_faces",
-            "native_key_margins",
-            "native_bare_keys",
-            "native_mixed_rows",
-            "native_unscaled_box",
-            "native_tall_image_key",
-            "native_key_overflow",
-            "native_plain_keys",
-            "native_framed_outset",
-            *drawing,
-        )
-    }
+    archived_reading = {k: replay_options[k] for k in (*originreplay.VERIFIED_SWITCHES, *drawing)}
 
     def refresh_preview(candidate):
         # Showing a previously hidden object can expose an unsupported native
@@ -1476,8 +1490,7 @@ def _plan_origin_page(host, body, project):
             fields=candidate_fields,
             layout=cold_layout,
             like=hot.chart["model"],
-            **originreplay.annotation_options(embedded.model),
-            **archived_reading,
+            **(originreplay.annotation_options(embedded.model) | archived_reading),
         )
         dataset = originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
         first = replay
@@ -1611,8 +1624,17 @@ def _plan_origin_page(host, body, project):
                     for gid, _, props in replay_objects
                     if "position" in props
                 }
+                # 跟着父层走的子层框也要各自对齐，不能从对齐后的父层再推一遍。
+                followed = [
+                    edit
+                    for edit in hot.facts.get("range_view_edits", ())
+                    if edit["prop"] == "position"
+                ]
                 snapped = originwrite.snapped_to_native(
-                    fields, scaffold.get("gid_roles", {}), replayed, hot.overrides
+                    fields,
+                    scaffold.get("gid_roles", {}),
+                    replayed,
+                    [*hot.overrides, *followed],
                 )
                 if snapped and matches_preview(hot.chart, overrides=snapped):
                     failure = None
@@ -1922,6 +1944,7 @@ def _plan_origin_page(host, body, project):
         reopen=reopen,
         dataset=new_dataset,
         rounded=rounded_places,
+        bare_wordings=frozenset(bare_wordings),
     )
 
 
@@ -2006,7 +2029,8 @@ class OriginWriter:
         stored = project.raw.decode("latin-1")
         token = origintext.PROJECT_SYMBOLS.set(origintext.symbol_letters(stored))
         try:
-            return _plan_origin_page(host, body, project)
+            with origintext.writing_formulas_literally(()):
+                return _plan_origin_page(host, body, project)
         finally:
             origintext.PROJECT_SYMBOLS.reset(token)
 

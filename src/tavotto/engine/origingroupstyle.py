@@ -1200,6 +1200,20 @@ def column_body(
     return style, links
 
 
+def plain_hatch(owner, head, record, style, remember):
+    """One column plot's own line pattern, stored where grouped members keep theirs."""
+    style["hatch"] = COLUMN_HATCHES[head[206]]
+    style["hatchcolor"] = "edge" if head[202:206] == opju.AUTO_COLOR else opju.color(head, 202)
+    style["hatch_linewidth"] = opju.uint16(head, 198) / 500
+    style["hatch_spacing_pt"] = dict(_COLUMN_HATCH_SPACINGS)
+    for prop, offset, encoding in (
+        ("hatch", 206, "hatch"),
+        ("hatchcolor", 202, "hatchcolor"),
+        ("hatch_linewidth", 198, "points"),
+    ):
+        remember(owner, prop, record, offset, encoding)
+
+
 def column_brush(sid, owner, head, record, controller, face_slot, pattern, style, owners, remember):
     hatch, hatch_slot = pattern
     style["hatch"] = hatch

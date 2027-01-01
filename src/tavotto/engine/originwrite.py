@@ -315,9 +315,13 @@ def redrawn_legend_spacing(overrides, replayed, defaults):
 def compared_values(gid, values):
     """Values by property, what paints nothing stated as a fresh import does.
 
-    A legend frame with no paint is off. A text box edge with no width or no ink
+    Escaped dollars outside a formula are plain ones. A legend frame with no paint is off. A text box edge with no width or no ink
     has neither colour nor width.
     """
+    text = values.get("text")
+    if isinstance(text, str) and "\\$" in text and not origintext.is_math(text):
+        # 没有公式的行里，转义美元号与字面美元号画得一样。
+        values = {**values, "text": text.replace("\\$", "$")}
     if values.get("bbox_visible") is True and (
         values.get("bbox_edgecolor") == "none" or values.get("bbox_linewidth") == 0
     ):
@@ -470,15 +474,18 @@ def _rewrite_text(
     legend_style=None,
     legend_numbers=None,
     as_characters=(),
+    literal=(),
 ):
     style, style_end, text_size, begin = _text_layout(record)
     text = bytearray(record[begin:-1])
     if caption_styles:
         replacements = replacements.copy()
-        as_characters = set(as_characters)
+        as_characters, literal = set(as_characters), set(literal)
         for (span, inner), edits in caption_styles.items():
             if inner in as_characters:
                 as_characters.add(span)  # The wrapper replaces the wording's own extent.
+            if inner in literal:
+                literal.add(span)
             left, right = span
             a, z = inner
             if not 0 <= left <= a <= z <= right <= len(text):
@@ -487,6 +494,8 @@ def _rewrite_text(
             replacements[span], _ = origintext.edited(caption, 1, edits)
     stored = bytes(text).decode(errors="replace")
     for (left, right), value in sorted(replacements.items(), reverse=True):
+        if (left, right) not in literal:
+            value = origintext.math_runs(value.decode(), stored).encode()
         if (left, right) not in as_characters:
             value = origintext.native_scripts(value.decode(), stored).encode()
         if left == 0 and right == len(text) and text:
@@ -1050,6 +1059,82 @@ def _legend_margin(box, values, gid):
     return box.framed_em if values.get((gid, "frameon")) else 0.0
 
 
+#: A box lower than this per line was saved with SimSun metrics; Arial's is higher.
+_SIMSUN_PER_LINE_EM = 1.06
+
+
+def _place_notes(raw, requested, canonical, fields, scaffold, styles, edit_record, native_frames):
+    """Anchor, and where its size changes the rectangle, of every edited note.
+
+    The preview keeps a note's last baseline where it is, so the box and its
+    margins move around it.  A note nothing here changes keeps its bytes.
+    """
+    for (owner, prop), field in fields.items():
+        if prop != "pos_frac" or field[2] != "note_anchor" or len(field[1]) < 6 or not field[1][5]:
+            continue
+        gid = scaffold.get("roles", {}).get(owner, {}).get("primary_gid", owner)
+        span, (page_w, page_h, (left, top, width, height), _, line_box, note), _ = field
+        unit, face = line_box[3:]
+
+        def now(name, fallback=None):
+            return requested.get((gid, name), canonical.get((gid, name), fallback))
+
+        size = canonical.get((gid, "fontsize"))
+        scale = now("fontsize", size) / size if size else 1
+        text = now("text") if now("text") != canonical.get((gid, "text")) else note["source"]
+        rows = text.count("\n") + 1 if text != note["source"] else note["rows"]
+        rect = round(note["height"] / unit)
+        units, drop = rect, note["drop"]
+        if rows != note["rows"]:
+            one_line = note["height"] / note["rows"] * scale
+            if note["height"] / note["rows"] < _SIMSUN_PER_LINE_EM * note["em"]:
+                # Origin redraws the lines in Arial: give them the box whose
+                # reading is Arial's baselines, not the SimSun line height.
+                one_line = origintextbox.arial_line_height(rows, face) * note["em"] * scale
+            units = max(1, round(origintext.plain_box(rows, one_line, face)[1] / unit))
+            drop = origintext.plain_box(rows, units * unit / rows, face)[0]
+        elif rows == 1 and scale != 1:
+            units = max(1, round(note["height"] * scale / unit))
+        payload = note["payload"]
+        before = originchart._title_style(raw, payload)
+        after = bytearray(before)
+        for at, value in styles.get(payload, {}).items():
+            after[at : at + len(value)] = value
+        old = origintextbox.note_offsets(
+            before,
+            em=note["em"],
+            height=note["height"],
+            rows=note["rows"],
+            drop=note["drop"],
+            text=note["source"],
+            rotated=bool(note["rotation"]),
+        )
+        mx, my, drop = origintextbox.note_offsets(
+            bytes(after),
+            em=note["em"] * scale,
+            height=note["height"] if units == rect else units * unit,
+            rows=rows,
+            drop=drop,
+            text=text,
+            rotated=bool(now("rotation", note["rotation"])),
+        )
+        point = requested.get((gid, "pos_frac"))
+        moved = point is not None and point != canonical.get((gid, "pos_frac"))
+        resized = units != rect or rows != note["rows"]
+        if not moved and not resized and all(map(math.isclose, old, (mx, my, drop))):
+            continue
+        x, y = point if moved else (note["at"][0] / page_w, note["at"][1] / page_h)
+        anchor = (x * page_w - mx - left) / width, (y * page_h - drop - my - top) / height
+        if not all(map(math.isfinite, anchor)):
+            raise OriginFormatError("Invalid Origin object anchor")
+        record, resize = edit_record(span), span in native_frames
+        if resized:
+            box_top = round((y * page_h - drop) / unit)
+            _replace_sparse(record, 5, struct.pack("<h", box_top), allow_resize=resize)
+            _replace_sparse(record, 9, struct.pack("<h", box_top + units), allow_resize=resize)
+        _replace_sparse(record, 19, struct.pack("<2d", *anchor), allow_resize=resize)
+
+
 def _field(gid, prop, fields, scaffold):
     if gid == scaffold.get("facts", {}).get("identity_line_gid"):
         return fields.get(("axes:axis", "identity_" + prop))
@@ -1244,6 +1329,12 @@ def _new_sector_labels(raw, edits, fields, columns, new_ring_labels):
     if not frame or frame[1] != header[1]:
         raise OriginFormatError("Unframed native sector label")
     return existing, (frame, header[0], result)
+
+
+def _refuse_formula(value):
+    """Cells and tick strings hold characters only, so ``$…$`` would be printed as typed."""
+    if origintext.is_math(str(value)):
+        raise OriginFormatError("Formulas cannot be stored in this Origin label")
 
 
 def _sector_text(value):
@@ -1663,10 +1754,16 @@ def plan_records(
     plot_order=None,
     ring_setting_edits=(),
     root_inks=None,
+    bare=None,
     **options,
 ):
     insertions = []
-    plan = partial(_record_changes, label_insertions=insertions, column_metadata=column_metadata)
+    # ``bare`` collects the objects whose wording goes where no run belongs:
+    # worksheet labels and cells, tick-indexed strings and named ticks.
+    bare = set() if bare is None else bare
+    plan = partial(
+        _record_changes, label_insertions=insertions, column_metadata=column_metadata, bare=bare
+    )
     if plot_order is not None:
         edits, moved = plot_order.prepare(edits, scaffold, options.get("hot_manifest"))
     if worksheet_plan is not None:
@@ -1694,6 +1791,7 @@ def plan_records(
             original_manifest=options.get("original_manifest"),
             worksheet_changes=options.get("worksheet_changes"),
             columns=options.get("columns"),
+            bare=bare,
         )
     else:
         changes, slots = plan(
@@ -1825,6 +1923,7 @@ def _record_changes(
     edits,
     *,
     label_insertions,
+    bare,
     new_ring_labels=None,
     root_inks=None,
     legend_box=None,
@@ -2598,7 +2697,7 @@ def _record_changes(
     text_changes = {}
     plain_spans, plain_titles = {}, {}  # Extents whose object is written as characters.
     plain_gids = origintext.AS_CHARACTERS.get()
-    note_boxes = {}
+    literal_spans, literal_gids = {}, origintext.LITERAL_FORMULAS.get()  # Formulas as typed.
     moved_notes = {}
     text_formats = {}
     caption_styles = {}
@@ -2795,6 +2894,8 @@ def _record_changes(
         if encoding in ("signed_bar_fill", "bridge_bar_fill", "category_bar_fill", "point_color"):
             continue
         if encoding == "named_tick_label":
+            _refuse_formula(value)
+            bare.add(gid)
             dim, slot = offset
             style_updates.setdefault((dim, "near"), {}).setdefault("named_labels", {})[slot] = value
             continue
@@ -2952,6 +3053,17 @@ def _record_changes(
                 original,
             )
             mean_edits.setdefault(offset, {})[prop] = int.from_bytes(encoded, "little")
+            if "own" in line.pen:
+                left, right = line.pen["own"]
+                marker, _ = varint(cartesian.body[start + left : start + right], 0)
+                if not marker & 1:
+                    # 跟随网格时 Origin 三样都不认；改成自定后颜色、线宽、线型都读记录。
+                    # 线宽、线型本来就按记录画，颜色要写成画面上看到的那个。
+                    mean_edits[offset]["own"] = marker | 1
+                    left, right = line.pen["color"]
+                    code, _ = varint(cartesian.body, start + left)
+                    shown = _encode("color", line.style["color"], struct.pack("<I", code))
+                    mean_edits[offset].setdefault("color", int.from_bytes(shown, "little"))
             continue
         if encoding.startswith("shared_"):
             value = shared_values[field]
@@ -3237,6 +3349,8 @@ def _record_changes(
         if encoding == "box_category":
             if not isinstance(value, str) or not value or any(c in value for c in "\0\r\n"):
                 raise OriginFormatError("A worksheet category must be a single nonempty line")
+            _refuse_formula(value)
+            bare.add(gid)
             text = value.encode()
             if len(text) > 8192 or (start, end) in changes:
                 raise OriginFormatError("Cannot represent the worksheet category edit")
@@ -3248,6 +3362,8 @@ def _record_changes(
         if encoding in ("column_long_name", "column_caption"):
             if not isinstance(value, str) or not value or any(c in value for c in "\0\r\n"):
                 raise OriginFormatError("A worksheet label must be a single nonempty line")
+            _refuse_formula(value)
+            bare.add(gid)
             prefix, suffix = offset if encoding == "column_caption" else (b"", offset or b"\0")
             payload = prefix + value.encode() + suffix
             packet = _literal_runs(payload)
@@ -3400,10 +3516,6 @@ def _record_changes(
             position = _field(gid, "pos_frac", fields, scaffold)
             note_box = position[1][4] if position and position[2] == "note_anchor" else None
             if note_box:
-                begin = _text_layout(memoryview(raw)[start:end])[3]
-                rows = value.count("\n") + 1
-                if rows != origintext.line_count(raw[start + begin : end - 1].decode()):
-                    note_boxes[position[0]] = position[1], rows
                 value = value.replace("\n", "\r\n")
             elif "\n" in value:
                 if not (encoding == "text" and _field(gid, "floor_title", fields, scaffold)) and (
@@ -3419,11 +3531,15 @@ def _record_changes(
             ):
                 raise OriginFormatError("A native tick-indexed label must be one word")
             if encoding == "indexed_text":
+                _refuse_formula(value)
+                bare.add(gid)
                 offset, header_span = offset
                 indexed_headers[start, end] = header_span
             text_changes.setdefault(((start, end), encoding), {})[offset] = value.encode()
             if gid in plain_gids:
                 plain_spans.setdefault((start, end), set()).add(offset)
+            if gid in literal_gids:
+                literal_spans.setdefault((start, end), set()).add(offset)
         else:
             record = edit_record((start, end))
             if encoding == "axis_title_offset":
@@ -3551,6 +3667,8 @@ def _record_changes(
                 page_w, page_h, (left, top, width, height), baseline_offset = offset[:4]
                 x, y = value
                 moved_notes[start, end] = x, y
+                if len(offset) > 5 and offset[5]:
+                    continue  # Placed with its box below.
                 anchor = (
                     (x * page_w - left) / width,
                     (y * page_h - baseline_offset - top) / height,
@@ -3846,6 +3964,9 @@ def _record_changes(
             hot_manifest,
             resize=fields[anchor][0] in native_frames,
         )
+    _place_notes(
+        raw, requested, canonical, fields, scaffold, legend_styles, edit_record, native_frames
+    )
     if viewport:
         # A named legend with a parent-relative anchor already moves with its
         # axes. Only a free (page-positioned) legend needs its fractions rebased.
@@ -3876,21 +3997,6 @@ def _record_changes(
                 continue  # This note already stores page-relative fractions.
             record = edit_record(span)
             _retain_page_anchor(record, *viewport, resize=span in native_frames)
-    for span, (placement, rows) in note_boxes.items():
-        # A note with another number of lines takes another box. Its last
-        # baseline stays where the preview drew it, so its top left moves.
-        page_w, page_h, (left, top, width, height), _, line_box = placement
-        x_fraction, y_fraction, one_line, unit, face = line_box
-        x, y = moved_notes.get(span, (x_fraction, y_fraction))
-        units = max(1, round(origintext.plain_box(rows, one_line, face)[1] / unit))
-        drop = origintext.plain_box(rows, units * unit / rows, face)[0]
-        box_top = round((y * page_h - drop) / unit)
-        record = edit_record(span)
-        resize = span in native_frames
-        _replace_sparse(record, 5, struct.pack("<h", box_top), allow_resize=resize)
-        _replace_sparse(record, 9, struct.pack("<h", box_top + units), allow_resize=resize)
-        anchor = (x * page_w - left) / width, (y * page_h - drop - top) / height
-        _replace_sparse(record, 19, struct.pack("<2d", *anchor), allow_resize=resize)
     for ((start, end), encoding), replacements in text_changes.items():
         if encoding == "text":
             changes[start, end] = _rewrite_text(
@@ -3905,6 +4011,7 @@ def _record_changes(
                 legend_columns=legend_columns.get((start, end)),
                 legend_heading=headings.get((start, end)),
                 as_characters=plain_spans.get((start, end), ()),
+                literal=literal_spans.get((start, end), ()),
             )
         else:
             packet, capacity = _rewrite_indexed_text(raw[start:end], replacements)

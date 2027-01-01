@@ -1640,7 +1640,7 @@ def _selected_page(
             engine,
             fields=fields,
             layout=layout,
-            read_layer=partial(_read_layer, reader=reader.for_composite()),
+            read_layer=partial(_read_composite_layer, page_reader=reader),
         )
     else:
         result = _read_layer(
@@ -1658,6 +1658,12 @@ def _selected_page(
     # 页面自己存着刻度负号写长减号还是连字符。
     if len(header) > 176:
         result[1]["model"]["long_minus"] = bool(header[176] & 32)
+    # 页面文字里新写的公式按公式画；没有这一项的是早先导入的面板。
+    if reader.native_page_formulas and result[1]["model"].get("texts"):
+        result[1]["model"]["page_formulas"] = True
+    # 标题与图例的上下标按公式画；没有这一项的是早先导入的面板。
+    if reader.native_title_formulas:
+        result[1]["model"]["title_formulas"] = True
     return result
 
 
@@ -1770,6 +1776,21 @@ def _star_code(reader, native):
     if reader.archived_star_rays:
         return None
     return 8 if native == 8 else 18
+
+
+def _read_composite_layer(raw, selected, engine, *, page_reader, caption_layer, **options):
+    """One layer of a composite page; an old panel's note places keep their page ids."""
+    reader = page_reader.for_composite()
+    reader = replace(reader, **(page_reader.layer_standalone or {}).get(caption_layer, {}))
+    if saved := page_reader.saved_note_positions:
+        prefix = originlayers.layer_prefix(caption_layer)
+        reader = replace(
+            reader,
+            saved_note_positions={
+                sid.removeprefix(prefix): at for sid, at in saved.items() if sid.startswith(prefix)
+            },
+        )
+    return _read_layer(raw, selected, engine, reader=reader, caption_layer=caption_layer, **options)
 
 
 @_listing_refusals
@@ -2592,6 +2613,8 @@ def _read_layer(
         cartesian.sample_guides[slot] = guide
         owner = "axes:axis" if series_id is None else "series:" + series_id
         for prop in guide.pen:
+            if prop == "own":
+                continue
             name = slot + "_" + prop if series_id is None else prop
             remember(owner, name, (cartesian.length_at, cartesian.end), slot, "sample_guide_pen")
 
@@ -2642,8 +2665,17 @@ def _read_layer(
         # Preserve the original UTF-8 span and use an ordinary editable text override.
         note = gid.startswith("fig.texts_")
         preview = note and origintext.scripted_caption(native)
+        # A note the reader above refuses (``Na\+(+)``) is a formula too, unless its
+        # runs are styled apart.
+        if reader.native_title_formulas and not preview:
+            if not (note and origintext.has_styles(native)):
+                preview = origintext.formula_caption(native, len(curves))
         preview = preview or origintext.inline_caption(native, len(curves))
         source = native
+        if not note and reader.native_title_formulas and preview:
+            # A script no formula took shows as a character or a bare mark.
+            if origintext.unstated_scripts(native, preview.text):
+                diagnostics.append("text_appearance")
         if not preview:
             diagnostics.append("text_appearance")
             if not (note and reader.native_note_lines and origintext.has_commands(native)):
@@ -4773,6 +4805,7 @@ def _read_layer(
     top_series = {}
     connector_pen = None
     bars = {}
+    claimed_points = set()
     banded = any(origingroupstyle.error_band(curve[0]) for curve in curves)
     xy_parents = {}
     star_codes = {}
@@ -6094,8 +6127,16 @@ def _read_layer(
                     span,
                     LINE_TRANSPARENCY if common_line else FILL_TRANSPARENCY,
                 )
+            # 单个柱图自己存的图案。只认普通的不透明柱，别的组合没有样本。
+            own_hatch = (
+                r[206] in origingroupstyle.COLUMN_HATCHES
+                and r[206] != 0
+                and r[76] == 203
+                and not (stacks or column_top or width_key is not None)
+                and not (r[FILL_TRANSPARENCY] or r[LINE_TRANSPARENCY])
+            )
             if (
-                (r[206] and (i, "hatch") not in column_paints)
+                (r[206] and not own_hatch and (i, "hatch") not in column_paints)
                 or r[207]
                 or (r[LINE_TRANSPARENCY] and not (common_line and pen))
                 or (r[FILL_TRANSPARENCY] and not stacks and width_key is None and not pen)
@@ -6142,6 +6183,18 @@ def _read_layer(
                     indexed_stack=stacks[i - 1],
                     axes=scale_owners[i - 1] if scale_owners else "axis",
                     **({"style_sources": links} if links else {}),
+                )
+                from .originbarcolors import bind_group_points
+
+                claimed_points |= bind_group_points(
+                    raw,
+                    headers,
+                    stop,
+                    range(first, first + len(data[y])),
+                    patch,
+                    remember,
+                    i - 1,
+                    series,
                 )
                 origingroupstyle.bind_column_opacity(series[-1], pen, remember)
                 if i == 1:
@@ -6212,14 +6265,26 @@ def _read_layer(
             for prop, off in (("facecolor", 194), ("edgecolor", 210), ("linewidth", 208)):
                 if prop != "facecolor" or "signed_fill" not in bar_bindings:
                     remember(owner, prop, record, off, "points" if prop == "linewidth" else "color")
+            if own_hatch and (i, "hatch") not in column_paints:
+                origingroupstyle.plain_hatch(owner, r, record, style, remember)
             bind_plot_display(sid, r, record, style)
             add(sid, "bar", x, y, style, **bar_bindings)
-            if len(curves) == 1 and "facecolor" in style and width_key is None:
+            if "facecolor" in style and width_key is None:
                 from . import originbarcolors
 
-                originbarcolors.bind_points(
-                    raw, headers, stop, range(first, first + len(data[y])), patch, remember
-                )
+                rows = range(first, first + len(data[y]))
+                if len(curves) == 1:
+                    claimed_points |= (
+                        originbarcolors.bind_points(raw, headers, stop, rows, patch, remember)
+                        or set()
+                    )
+                else:
+                    claimed_points |= (
+                        originbarcolors.bind_group_points(
+                            raw, headers, stop, rows, patch, remember, i - 1, series
+                        )
+                        or set()
+                    )
             origingroupstyle.bind_column_opacity(series[-1], pen, remember)
             continue
         if typ == 231:
@@ -7038,6 +7103,11 @@ def _read_layer(
         header = next(reversed(xy_parents.values()))[-1][2]
     if hidden_plots - visibility_plots:
         raise OriginFormatError("Unsupported hidden plot")
+    from .originbarcolors import long_point_spans
+
+    if long_point_spans(raw, headers, stop) - claimed_points:
+        # 有逐点样式没有绑到任何一根柱上：放行就是静默丢色。
+        raise OriginFormatError("Unsupported Origin column point annotation")
     if (
         not (exchange_axes or spatial or secondary)
         and ax.get("kind", "numeric") == "numeric"
@@ -7095,6 +7165,8 @@ def _read_layer(
                 opju.note_resaved_layout("mean reference line")
             ax["mean_lines"][dim] = dict(columns=[s[dim] for s in series], **line.style)
             for prop in line.pen:
+                if prop == "own":
+                    continue
                 remember(
                     "axes:axis",
                     "mean_" + dim + "_" + prop,
@@ -7137,6 +7209,10 @@ def _read_layer(
                 ax["power_guides"] = []
                 for i, (key, (relation, line)) in enumerate(guides.items()):
                     item = {**relation, "pen": line.style}
+                    grid = ax.get("gridlines", {}).get(f"{key[2].lower()}_major", {})
+                    if reader.native_guide_grid_color and line.follows_grid and "color" in grid:
+                        # 同一个字典也给写回用：改线宽时要把画面上的颜色一起写进记录。
+                        line.style["color"] = grid["color"]
                     ax["power_guides"].append(item)
                     guide_captions[key] = item
                     remember_guide(f"power_{i}", line)
@@ -8193,7 +8269,8 @@ def _read_layer(
             left, top, width, height = rect(box)
             sid = "axis_title_x_top" if far_title else "note" + str(len(annotations) + 1)
             gid = f"fig.texts_{len(annotations)}"
-            size = point_size(size)
+            size = header_size = point_size(size)
+            native = text
             span = (0, len(text.encode()))
             style, source = {}, text
             if not reader.legacy_text:
@@ -8407,6 +8484,36 @@ def _read_layer(
                 reference = (0, 0, w, h) if attachment == 1 else frame_rect
                 x0, y0, rw, rh = reference
                 px, py = x0 + fx * rw, y0 + fy * rh
+                geometry = None
+                if step is not None:
+                    # A panel read by an older version keeps where it was drawn.
+                    saved = (reader.saved_note_positions or {}).get(sid)
+                    payload = text_locations[key][0]
+                    geometry = dict(
+                        payload=payload,
+                        em=max(
+                            size,
+                            header_size
+                            * max(map(int, re.findall(r"\\p([0-9]+)\(", native)), default=100)
+                            / 100,
+                        ),
+                        height=height,
+                        rows=text.count("\n") + 1,
+                        drop=drop,
+                        source=native,
+                        rotation=rotations[key],
+                    )
+                    if saved not in ((left, y), (px, py + drop)):
+                        mx, my, drop = origintextbox.note_offsets(
+                            _title_style(raw, payload),
+                            em=geometry["em"],
+                            height=height,
+                            rows=geometry["rows"],
+                            drop=drop,
+                            text=native,
+                            rotated=bool(rotations[key]),
+                        )
+                        px, py, y = px + mx, py + my, top + drop
                 # The native anchor is the note's base geometry. An older Tavotto
                 # layout may have rendered the cached rectangle from this same file.
                 if abs(px - left) > 1e-10 or abs(py - top) > 1e-10:
@@ -8425,7 +8532,7 @@ def _read_layer(
                     "text:" + sid,
                     "pos_frac",
                     header_span,
-                    (w, h, reference, drop, line_box),
+                    (w, h, reference, drop, line_box, geometry and {**geometry, "at": (left, y)}),
                     "note_anchor",
                 )
             ET.SubElement(
@@ -8447,6 +8554,13 @@ def _read_layer(
                 item["runs"] = {**runs, "color": color}
             if step is not None:
                 item["line_step"] = step
+                if reader.native_line_box and not rotations[key]:
+                    item["box_fit"] = "line"  # Origin boxes the text's line.
+                    box_style = _title_style(raw, text_locations[key][0])
+                    if not origintextbox.has_scripts(native) and (
+                        margins := origintextbox.unequal_margins(box_style)
+                    ):
+                        item["box_margins"] = margins
             annotations.append({**item, **placement})
             if layout is not None:
                 layout.setdefault("named_texts", {})[key] = sid

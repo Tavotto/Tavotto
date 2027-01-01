@@ -698,6 +698,32 @@ def axis_link_edits(links, axes, edits, *, scales=True):
     return updates
 
 
+def frame_link_edits(links, frames, edits):
+    """子层按原有的相对位置和比例随父层走；自己挪过的子层照它自己的位置。"""
+    placed = {e["gid"]: e["value"] for e in edits if e["prop"] == "position"}
+    updates = []
+    for parent, child in links:
+        moved = placed.get(parent)
+        if moved is None or child in placed:
+            continue
+        left, bottom, width, height = frames[parent]
+        x, y, w, h = frames[child]
+        across, up = moved[2] / width, moved[3] / height
+        updates.append(
+            make_patch(
+                child,
+                "position",
+                [
+                    moved[0] + (x - left) * across,
+                    moved[1] + (y - bottom) * up,
+                    w * across,
+                    h * up,
+                ],
+            )
+        )
+    return updates
+
+
 def follow_range_views(views, state):
     """Propagate a moved rectangle using its actual transform after ordinary shape edits."""
     from .chartcalendar import calendar_day

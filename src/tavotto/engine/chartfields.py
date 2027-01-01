@@ -17,6 +17,8 @@ MODEL_KEYS = (
     "metric_compatible_fonts",
     "default_fontfamily",
     "long_minus",
+    "page_formulas",
+    "title_formulas",
     "tick_label_arms",
     "axes",
     "series",
@@ -31,6 +33,7 @@ MODEL_KEYS = (
     "translated_range",
     "axis_links",
     "locked_ranges",
+    "frame_links",
     "scene_digest",
     "data_digest",
     "engine",
@@ -861,6 +864,10 @@ POLAR_LABEL_BOX_KEYS = ("angle_gap", "radial_gap")
 INTERVAL_RIM_KEYS = ("color", "linewidth", "length", "minor_count", "major", "minor")
 
 # Page objects and worksheet references
+# 文字框按行高画（缺省：随字形）。
+TEXT_BOX_FIT_VALUES = ("line",)
+# 行框的左、上、右、下四边内距（字号的倍数）的下限与上限；四边相同时不写，用 `bbox_pad`。
+TEXT_BOX_MARGIN_BOUNDS = (0, 10)
 TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
 PAGE_TEXT_KEYS = (
     "id",
@@ -872,6 +879,8 @@ PAGE_TEXT_KEYS = (
     "color",
     "runs",
     "line_step",
+    "box_fit",
+    "box_margins",
     "series_end",
     "end_at_right",
     "font_cell_edge",
@@ -915,6 +924,7 @@ TOP_X_TITLE_KEYS = ("text", "fontfamily", "inward", "outward")
 TRANSLATED_RANGE_KEYS = ("parent", "child", "dimension", "offset")
 AXIS_LINK_KEYS = ("parent", "child", "dimension", "offset", "reciprocal", "reverse")
 LOCKED_RANGE_KEYS = ("axes", "dimension")
+FRAME_LINK_KEYS = ("parent", "child")
 RANGE_VIEW_KEYS = ("overview", "span", "detail", "date_caption", "resize_label")
 RANGE_PRESET_LABEL_KEYS = ("id", "text")
 # parameter：列名、单位、注释之外的附加表头值；depth_projection.source 可指它作曲线的深度（须为纯

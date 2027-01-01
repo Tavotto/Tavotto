@@ -27,6 +27,7 @@ class ReferenceLine:
     pen: dict
     style: dict
     upgraded: bool = False  # read from the record version a re-save writes
+    follows_grid: bool = False
 
     def edited_record(self, body, edits):
         first, start, end = self.record
@@ -99,6 +100,7 @@ def _one_formula(body, group, expression, version, linestyles):
             pen[prop] = (at, cursor)
         if row[cursor : cursor + 5] != b"\0\0\0\0\x65":
             return None
+        pen["own"] = (cursor + 5, opju.varint(row, cursor + 5)[1])
         _, cursor = opju.varint(row, cursor + 5)
         # Scope, selection and source expression must all agree. The cached
         # value cannot decide whether a line follows the data after an edit.
@@ -183,6 +185,7 @@ def sample_percentiles(cartesian, dimension, source_dimension, linestyles):
             slots[prop] = (left, at)
         if row[at : at + 5] != b"\0\0\0\0\x65":
             raise opju.OriginFormatError("Unresolved reference-line position")
+        slots["own"] = (at + 5, opju.varint(row, at + 5)[1])
         _, at = opju.varint(row, at + 5)
         if row[at : at + 5] != b"\x01\xff\x12\0\0":
             raise opju.OriginFormatError("Unresolved reference-line source")
@@ -293,6 +296,7 @@ def _bound_pen(row, i, linestyles):
     # The double is cached at the last scale limits. Only the typed
     # Begin/End selector anchors the line after zooming or regrouping.
     _, cursor = opju.decode_number(row, cursor + 5, row[cursor + 4])
+    pen["own"] = (cursor, opju.varint(row, cursor)[1])
     _, cursor = opju.varint(row, cursor)
     if (
         row[cursor:] != b"\x01\xff\x12" + bytes((2 + 2 * i, 1, 0)) + b"\x03All\0"
@@ -400,7 +404,10 @@ def _power_collection(cartesian, dim, linestyles):
             continue
         if row[cursor : cursor + 5] != b"\0\0\0\0\x64":
             return None
-        _, cursor = opju.varint(row, cursor + 5)
+        # 这个数的最低位是“用自己的颜色”；为 0 时 Origin 按主网格颜色画。
+        at = cursor + 5
+        marker, cursor = opju.varint(row, at)
+        pen["own"] = (at, cursor)
         if row[cursor : cursor + 5] != b"\x01\xff\x12\x00\x02":
             return None
         length, cursor = opju.varint(row, cursor + 5)
@@ -417,7 +424,14 @@ def _power_collection(cartesian, dim, linestyles):
         )
         lines[f"RL{dim.upper()}{index}"] = (
             relation,
-            ReferenceLine(group, (start + first, start + begin, start + p), count, pen, style),
+            ReferenceLine(
+                group,
+                (start + first, start + begin, start + p),
+                count,
+                pen,
+                style,
+                follows_grid=not marker & 1,
+            ),
         )
     return count, lines
 

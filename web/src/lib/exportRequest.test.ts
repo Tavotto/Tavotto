@@ -1,3 +1,4 @@
+import { setSourceOverrides } from '@/lib/overrideCounts'
 /**
  * 统一 ExportRequest 的构造（ADR 0031）。
  *
@@ -122,6 +123,15 @@ describe('计算图表导出快照', () => {
     p.chartSource.bytesSha256 = 'b'.repeat(64)
     expect(JSON.stringify(built.request)).toBe(original)
     expect(buildExportRequest(input).revision).not.toBe(built.revision)
+  })
+
+  it('原图导出带上图自带的样式，没有记来源的面板不带', () => {
+    const p = chartPanel()
+    const input = inputOf({ scope: 'original', figureId: p.fileId, panel: p })
+    expect(buildExportRequest(input).request.original).not.toHaveProperty('source_overrides')
+    const own = [{ gid: 'axes_0', prop: 'spine_top_color', value: '#111111' }]
+    setSourceOverrides(p, own)
+    expect(buildExportRequest(input).request.original?.source_overrides).toEqual(own)
   })
 
   it('删原SVG但有附件的chart可以进入真实后端预检；无ref旧行为仍拒绝', () => {
