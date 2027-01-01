@@ -63,7 +63,8 @@ def file_state(path: Path) -> tuple:
         if st.st_size <= _HASH_LIMIT:
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
         return ("f", st.st_size, st.st_mtime_ns, st.st_ctime_ns, digest)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):
+        # `MATPLOTLIBRC` 直接指向文件时，`<文件>/matplotlibrc` 这条路径不存在
         return ("n",)
 
 
@@ -114,7 +115,17 @@ def _walk_fonts(top: Path, limit: int | None) -> list[Path] | None:
 
 
 def environment_stamp(root: str, script_rel: str) -> tuple[dict, int] | None:
-    """审计看不到的那几样（rc 与样式库在开审计前就读了、字体文件不记账）：`(指纹, 最近改动 ns)`。"""
+    """审计看不到的那几样（rc 与样式库在开审计前就读了、字体文件不记账）：`(指纹, 最近改动 ns)`。
+
+    读不全回 None：只是不记，不让排版请求跟着失败。
+    """
+    try:
+        return _environment_stamp(root, script_rel)
+    except (OSError, ValueError):
+        return None
+
+
+def _environment_stamp(root: str, script_rel: str) -> tuple[dict, int] | None:
     base = Path(root)
     project = _walk_fonts(base, _PROJECT_WALK_LIMIT)
     if project is None:

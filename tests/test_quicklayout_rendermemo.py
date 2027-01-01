@@ -218,6 +218,31 @@ def test_changed_rc_or_font_files_drop_the_memory(project, renders, name):
     assert all(a is not b for a, b in zip(before, _workers(), strict=True))
 
 
+def test_matplotlibrc_env_naming_a_file_still_remembers(project, renders, tmp_path, monkeypatch):
+    rc = tmp_path / "lab.rc"
+    rc.write_bytes(b"# one\n")
+    monkeypatch.setenv("MATPLOTLIBRC", str(rc))
+    _layout()
+    renders.clear()
+    _layout()
+    assert renders == []
+    rc.write_bytes(b"# two two\n")
+    _layout()
+    assert renders
+
+
+def test_an_unreadable_fingerprint_only_turns_the_memory_off(project, renders, monkeypatch):
+    def broken(_path):
+        raise PermissionError("no access")
+
+    monkeypatch.setattr(rendermemo, "file_state", broken)
+    texts, _ = _layout()
+    assert "from-script-1" in _words(texts)
+    renders.clear()
+    _layout()
+    assert renders
+
+
 def test_overrides_undo_and_redo_pick_their_own_picture(project, renders):
     def label(text):
         return _body([{"gid": "axes_0.ylabel", "prop": "text", "value": text}])
