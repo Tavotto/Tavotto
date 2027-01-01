@@ -1448,6 +1448,45 @@ def test_packaged_engine_sources_execute_without_checkout_fallback(
         assert facts["owner_thread"] == facts["main_thread"]
 
 
+def test_packaged_chart_page_binds_from_spec_sources(tmp_path, _scientific_interpreter):
+    """只导入 chartpage 看不到读取 SVG 物理尺寸时才会用到的模块。"""
+    from test_chart_native import setup_chart
+
+    internal = tmp_path / "_internal"
+    _stage_engine_sources(internal, include_chart=True)
+    source, model, binding, _ = setup_chart()
+    python, dependencies = _scientific_interpreter
+    bootstrap = dedent(
+        f"""\
+        import hashlib, json, sys
+        from pathlib import Path
+        from xml.etree import ElementTree as ET
+
+        internal = Path({str(internal)!r}).resolve()
+        sys.path.extend([str(internal), *{dependencies!r}])
+        from tavotto.engine import chartpage
+
+        assert Path(chartpage.__file__).resolve() == internal / "tavotto/engine/chartpage.py"
+        source, model, entries = json.load(sys.stdin)
+        svg, chart, _, _ = chartpage.bound_page(
+            ET.fromstring(source), model["engine"], model["axes"], model["series"],
+            model["dataset"], entries, [], [],
+        )
+        assert chart["binding"]["entries"] == entries
+        assert chart["binding"]["scene_digest"] == hashlib.sha256(svg).hexdigest()
+        """
+    )
+    subprocess.run(
+        [python, "-I", "-S", "-B", "-c", bootstrap],
+        cwd=tmp_path,
+        input=json.dumps([source.decode("utf-8"), model, binding["entries"]]),
+        text=True,
+        encoding="utf-8",
+        check=True,
+        timeout=60,
+    )
+
+
 @pytest.mark.parametrize(
     "case, omit_source",
     [
