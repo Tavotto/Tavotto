@@ -3553,13 +3553,16 @@ def _tick_cases(binding, upper_ticks):
     ):
         yield mutated(name, lambda m, spec=axes: m["axes"][0].update(spec), expected, binding)
 
-    for name, fields in (
-        ("default-font-family", dict(default_fontfamily="Arial")),
-        ("long-minus", dict(long_minus=True)),
-        ("page-formulas", dict(page_formulas=True)),
-        ("tick-label-arms", dict(tick_label_arms=dict(outward=1.5, inward=0))),
+    for name, fields, expected in (
+        ("default-font-family", dict(default_fontfamily="Arial"), "ok"),
+        ("long-minus", dict(long_minus=True), "ok"),
+        ("page-formulas", dict(page_formulas=True), "ok"),
+        ("page-formulas-off", dict(page_formulas=False), "chart_model_invalid"),
+        ("title-formulas", dict(title_formulas=True), "ok"),
+        ("title-formulas-off", dict(title_formulas=False), "chart_model_invalid"),
+        ("tick-label-arms", dict(tick_label_arms=dict(outward=1.5, inward=0)), "ok"),
     ):
-        yield mutated(name, lambda m, spec=fields: m.update(spec), "ok", binding)
+        yield mutated(name, lambda m, spec=fields: m.update(spec), expected, binding)
 
     gridline = dict(visible=True, color="#84A0B3", linestyle="--", linewidth=0.5)
     for group, style, expected in (
