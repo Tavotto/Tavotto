@@ -1764,18 +1764,24 @@ def _plan_origin_page(host, body, project):
                         **hot.chart["binding"],
                         "legend": [{**asked[0], "rect": stored[0]["rect"]}],
                     }
-                    preview = render_preview(
-                        {**hot.chart, "binding": binding},
-                        overrides=[p for p in hot.overrides if p is not dragged[0]],
-                    )
                     from . import originsoftsave
 
-                    if not originsoftsave.shifted(
-                        hot.manifest,
-                        preview.manifest,
-                        (hot.scene["w_pt"], hot.scene["h_pt"]),
-                    ) and (mismatch(preview, Path(temp)) is None):
-                        failure = None
+                    asked_for = [p for p in hot.overrides if p is not dragged[0]]
+                    # A new font size also rederives the spacing nobody edited.
+                    spaced = originwrite.redrawn_legend_spacing(asked_for, replay_edits, defaults)
+                    for patches in filter(None, (asked_for, spaced)):
+                        preview = render_preview(
+                            {**hot.chart, "binding": binding}, overrides=patches
+                        )
+                        both = hot.manifest, preview.manifest
+                        size = hot.scene["w_pt"], hot.scene["h_pt"]
+                        if (
+                            not originsoftsave.shifted(*both, size)
+                            and originsoftsave.stays(*both, size, dragged[0]["gid"])
+                            and mismatch(preview, Path(temp)) is None
+                        ):
+                            failure = None
+                            break
             if failure:
                 spaced = originwrite.redrawn_legend_spacing(hot.overrides, replay_edits, defaults)
                 if spaced and matches_preview(hot.chart, overrides=spaced):

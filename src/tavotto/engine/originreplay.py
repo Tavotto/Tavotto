@@ -94,6 +94,7 @@ UNVERIFIED_SWITCHES = {
         "native_axis_lines",
         "native_band_end_labels",
         "native_band_opacity",
+        "native_bubble_opacity",
         "native_base_ticks",
         "native_box_summaries",
         "native_calendar",

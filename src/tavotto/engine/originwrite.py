@@ -3718,9 +3718,10 @@ def _record_changes(
                 target_corner = 8 if legend_box.bottom_left_drag else 0
                 if corner == 2 and target_corner != 8:
                     # Origin keeps a dragged key hung from its upper right, and the
-                    # key's look is read from that. The drawn right edge is the point.
+                    # key's look is read from that. The saved edge is the drawn one
+                    # plus the margin, which a switched frame or a new size changes.
                     target_corner = 2
-                    nx += current["bbox"][2]
+                    ox, nx = ox + was[0], nx + current["bbox"][2] + now[0]
                 else:
                     ox, nx = ox - inset, nx - now[0]
                 if corner != target_corner:
@@ -3743,8 +3744,11 @@ def _record_changes(
                     if corner == 8:
                         before += (legend_box.bottom - legend_box.top) / legend_box.page_height
                     after = value[1]
-                    if target_corner in (0, 2):
+                    if target_corner == 0:
                         after -= legend_box.height_units(current) / legend_box.page_height
+                    elif target_corner == 2:
+                        # The rows hang from this point: a rounded height moves them all.
+                        after -= current.get("legend_full_size", current["bbox"][2:])[1]
                     anchor = (fx + (nx - ox) * sx, fy + (after - before) * sy)
                 if not all(map(math.isfinite, anchor)):
                     raise OriginFormatError("Invalid native legend anchor")

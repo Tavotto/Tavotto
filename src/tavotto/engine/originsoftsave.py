@@ -573,6 +573,18 @@ def shifted(shown, saved, size_pt, limit=0.25) -> list[dict]:
     ]
 
 
+def stays(shown, saved, size_pt, gid, limit=0.25) -> bool:
+    """Whether every edge of ``gid`` is drawn within ``limit`` pt of where the preview has it."""
+    boxes = [
+        next((e.get("bbox") for e in manifest["elements"] if e["gid"] == gid), None)
+        for manifest in (shown, saved)
+    ]
+    if None in boxes:
+        return boxes[0] is boxes[1]
+    edges = [(x, y, x + w, y + h) for x, y, w, h in boxes]
+    return all(abs(a - b) * p <= limit for a, b, p in zip(*edges, (*size_pt, *size_pt)))
+
+
 def appearance() -> dict:
     """The page looks different although no single value does."""
     return {"gid": None, "prop": "appearance", "wanted": None, "actual": None, "kind": "style"}

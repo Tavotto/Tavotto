@@ -234,8 +234,8 @@ def test_random_combinations_never_drop_a_change_silently(project):
 
 
 def test_isolation_keeps_everything_that_can_be_written():
-    items = list("abcdefgh")
-    bad = {"c", "g"}
+    items = [(gid, "color") for gid in "abcdefgh"]
+    bad = {items[2], items[6]}
     probes = []
 
     def attempt(dropped):
@@ -248,7 +248,7 @@ def test_isolation_keeps_everything_that_can_be_written():
     assert set(dropped) == bad and set(result) == set(items) - bad
     assert isolation.reasons == dict.fromkeys(bad, "unsupported")
     probes.clear()
-    _, dropped = originsoftsave.Isolation(items, attempt).run(hinted=["c", "g"])
+    _, dropped = originsoftsave.Isolation(items, attempt).run(hinted=sorted(bad))
     # Everything, the rest, both suspects together, then each of them.
     assert set(dropped) == bad and len(probes) == 5
 
@@ -262,11 +262,11 @@ def test_isolation_budget_lists_what_it_did_not_try():
 
 
 def test_many_changes_get_enough_probes_to_name_every_unwritable_one():
-    items = list(range(64))
+    items = [(i, "color") for i in range(64)]
 
     def attempt(dropped):
         kept = set(items) - set(dropped)
-        return (kept, None) if not any(i % 2 for i in kept) else (None, "unsupported")
+        return (kept, None) if not any(i % 2 for i, _ in kept) else (None, "unsupported")
 
     isolation = originsoftsave.Isolation(items, attempt)
     result, dropped = isolation.run(hinted=items[1:40:2])
@@ -277,7 +277,7 @@ def test_many_changes_get_enough_probes_to_name_every_unwritable_one():
 
 @pytest.mark.parametrize("told_at_first", [True, False])
 def test_changes_the_planner_names_cost_no_probe_each(told_at_first):
-    items = list(range(64))
+    items = [(i, "color") for i in range(64)]
     bad = set(items[1::2])
     hinted, probes = [], []
 
@@ -297,6 +297,21 @@ def test_changes_the_planner_names_cost_no_probe_each(told_at_first):
     assert result == set(items) - bad and dropped == sorted(bad)
     assert isolation.reasons == dict.fromkeys(bad, "unsupported")
     assert len(probes) <= 5
+
+
+def test_two_changes_of_one_object_refused_as_a_pair_each_get_an_attempt():
+    corner, point = ("key", "loc"), ("key", "loc_frac")
+
+    def attempt(dropped):
+        kept = {corner, point} - set(dropped)
+        if len(kept) < 2:
+            return kept, None
+        hinted.extend(kept)
+        return None, "unsupported"
+
+    hinted = []
+    result, dropped = originsoftsave.Isolation([corner, point], attempt).run(hinted)
+    assert result == {corner} and dropped == [point]
 
 
 def test_isolation_finds_a_change_the_page_cannot_be_written_without():
@@ -874,3 +889,15 @@ def test_a_legend_in_a_box_of_an_unapplied_scale_takes_a_new_size(project, size)
 
     assert _values(cold)["axes_0.legend", "fontsize"] == size
     assert box(cold) == pytest.approx(box(hot["manifest"]), abs=1e-6)
+
+
+def test_a_legend_drawn_elsewhere_is_not_where_it_was_dragged():
+    def page(x):
+        return {"elements": [{"gid": "axes_0.legend", "bbox": [x, 0.2, 0.3, 0.1]}]}
+
+    def stays(shown, saved):
+        return originsoftsave.stays(shown, saved, (800, 600), "axes_0.legend")
+
+    assert stays(page(0.5), page(0.5 + 0.2 / 800))
+    assert not stays(page(0.5), page(0.5 + 0.3 / 800))
+    assert not stays(page(0.5), {"elements": []})
