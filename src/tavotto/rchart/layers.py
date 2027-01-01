@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import Refusal, _diff, _need, axes, bars, labels, lines, ranges, svg, text
+from . import Refusal, _diff, _need, axes, bars, distributions, labels, lines, ranges, svg, text
 
 _GEOMETRIES = {
     "bars": bars,
@@ -17,6 +17,7 @@ _GEOMETRIES = {
     "points": lines,
     "ranges": ranges,
     "labels": labels,
+    "distributions": distributions,
 }
 
 
@@ -145,7 +146,13 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
         return [_diff("layer_order")]
     batches = {s.gid: m["row_order"]["group"] for s, m in zip(series, model) if "row_order" in m}
     drawn = _primitives(
-        plan, drawing, left, found["panel"], found["panel_fill"], set(ordered), symbol_gids=batches
+        plan,
+        drawing,
+        left,
+        found["panel"],
+        found["panel_fill"],
+        {s.gid for s in series},
+        symbol_gids=batches,
     )
     if len(drawn) != len(ordered):
         # Per-geometry comparisons would now report changes against the wrong series.
@@ -241,6 +248,8 @@ def write(folder: Path, name: str, records: list[dict]) -> list[str]:
         else:
             if scoped:
                 helpers["r_layer_helpers.R"] = None
+                if record["prop"] == "visible" and record["geometry"] == "distributions":
+                    helpers["r_layer_visibility.R"] = None
                 helpers[_GEOMETRIES[record["geometry"]].helper()] = None
             edits.extend(calls(target, record))
     if not scoped:

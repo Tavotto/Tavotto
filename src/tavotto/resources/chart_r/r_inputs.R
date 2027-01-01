@@ -9,6 +9,8 @@ read_script <- function(script, home, size) {
   index <- Sys.getenv("TAVOTTO_SCRIPT_FIGURE")
   target <- if (nzchar(index)) as.integer(index) else 1L
   selected <- NULL
+  positions <- jitter_recorder()
+  on.exit(positions$close(), add = TRUE)
   coloured <- FALSE
   titles <- sizes <- list()
   capture <- function(i, x, requested) {
@@ -22,6 +24,7 @@ read_script <- function(script, home, size) {
     if (i == target && is.null(selected)) {
       # 层、映射环境和默认样式可能在下一次绘制前原地改变。
       selected <<- unserialize(serialize(list(plot = x, theme = ggplot2::theme_get()), NULL))
+      positions$arm()
     }
   }
   split <- tryCatch(run_script(code, capture = capture, size = size),
@@ -42,7 +45,7 @@ read_script <- function(script, home, size) {
     page <- theme_reader(selected$plot)("plot.background")
     need(!blank(page) && hex(prop(page, "fill")) != "none", "r_page_background")
   }
-  list(plot = selected$plot, size = sizes[[target]])
+  list(plot = positions$freeze(selected$plot), size = sizes[[target]])
 }
 
 # ---- 这次的结果能不能按输入记下来再用 ----------------------------------------

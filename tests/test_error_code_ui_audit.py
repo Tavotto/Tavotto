@@ -51,6 +51,10 @@ TEXT_ELSEWHERE: dict[str, str] = {
 
 #: 模块（相对 src/tavotto）→ (理由, [码])。理由写**为什么到不了界面**，不写「没人用」。
 INTERNAL: dict[str, tuple[str, list[str]]] = {
+    "rchart/distributions.py": (
+        "特殊箱线图与小提琴分位线的检查只用于尚未接入界面的 R 图表文档",
+        ["r_box_notch", "r_violin_quantiles"],
+    ),
     "rchart/ranges.py": (
         "误差棒的读取只由尚未接入界面的 R 图表文档执行",
         ["r_interval_style"],

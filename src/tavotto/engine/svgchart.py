@@ -2931,7 +2931,10 @@ def _scaffold_fragment(
         axes[key]: cfg["hidden_scales"] for key, cfg in configs.items() if cfg.get("hidden_scales")
     }
     scatter_orders = [
-        (ownership["series:" + sr["id"]][0], sr["row_order"])
+        (
+            ownership["series:" + sr["id"]][0],
+            chartmodel.marker_order(sr, model["dataset"]["columns"]),
+        )
         for sr in model["series"]
         if "row_order" in sr
     ]

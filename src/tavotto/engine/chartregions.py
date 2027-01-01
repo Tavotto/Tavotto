@@ -349,6 +349,109 @@ def add(ax, series, columns, render_scale):
                     self._paths = original
 
         cls = ExteriorRegion
+    elif series.get("quartile_box", {}).get("part") == "summary":
+        from matplotlib.lines import Line2D
+        from matplotlib.transforms import Bbox
+
+        spec = series["quartile_box"]
+        (centre,) = columns[series["x"]]
+        low, first, middle, last, high = columns[series["y"]]
+
+        class SummaryBox(Regions):
+            """Draw and hit-test all the supplied measurements as one selectable box."""
+
+            def _pieces(self):
+                width = self.get_linewidths()[0]
+                colors = self.get_edgecolor()
+                ink = colors[0] if len(colors) else "none"
+
+                def line(x, y, weight=1, color=ink, **options):
+                    if spec.get("orientation") == "horizontal":
+                        x, y = y, x
+                    artist = Line2D(
+                        x,
+                        y,
+                        color=color,
+                        linewidth=width * weight,
+                        linestyle=options.pop("linestyle", self._us_linestyles[0]),
+                        solid_capstyle="butt",
+                        dash_capstyle="butt",
+                        **options,
+                    )
+                    artist.set_figure(self.get_figure())
+                    artist.set_transform(self.get_transform())
+                    artist.set_clip_on(self.get_clip_on())
+                    artist.set_clip_box(self.get_clip_box())
+                    artist.set_clip_path(self.get_clip_path())
+                    return artist
+
+                if dots := spec.get("outliers"):
+                    values = columns[dots["column"]]
+                    profile = dots.get("marker")
+                    points = line(
+                        [centre] * len(values),
+                        values,
+                        color=dots.get("color", ink),
+                        alpha=dots.get("alpha"),
+                        marker=profile["shape"] if profile else "o",
+                        linestyle="none",
+                        markersize=dots["markersize"] / render_scale,
+                        markeredgewidth=dots["markeredgewidth"] / render_scale,
+                    )
+                    if profile:
+                        _shape_outliers(points, profile)
+                    yield points
+                if cap := spec.get("cap_width"):
+                    for end in (high, low):
+                        yield line([centre - cap / 2, centre + cap / 2], [end, end])
+                yield line([centre, centre], [last, high])
+                yield line([centre, centre], [first, low])
+                half = spec["width"] / 2
+                yield line(
+                    [centre - half, centre + half],
+                    [middle, middle],
+                    spec.get("median_width_ratio", 2),
+                )
+
+            def get_datalim(self, transData):
+                bounds = super().get_datalim(transData)
+                transform = self.get_transform() - transData
+                for piece in self._pieces():
+                    bounds.update_from_data_xy(
+                        transform.transform(piece.get_xydata()), ignore=False
+                    )
+                return bounds
+
+            def get_window_extent(self, renderer=None):
+                transform = self.get_transform()
+                body = transform.transform_bbox(super().get_datalim(transform))
+                return Bbox.union([body, *(p.get_window_extent(renderer) for p in self._pieces())])
+
+            def contains(self, mouseevent):
+                hit, detail = super().contains(mouseevent)
+                if hit or not self.get_visible():
+                    return hit, detail
+                if any(p.contains(mouseevent)[0] for p in self._pieces()):
+                    return True, {"ind": [0]}
+                return False, detail
+
+            def draw(self, renderer):
+                if not self.get_visible():
+                    return
+                *under, median = self._pieces()
+                gid = self.get_gid()
+                renderer.open_group("box", gid=gid)
+                try:
+                    for piece in under:
+                        piece.draw(renderer)
+                    self.set_gid(None)
+                    super().draw(renderer)
+                    median.draw(renderer)
+                finally:
+                    self.set_gid(gid)
+                    renderer.close_group("box")
+
+        cls = SummaryBox
     else:
         cls = Regions
 
@@ -361,6 +464,8 @@ def add(ax, series, columns, render_scale):
         label=style.get("label"),
         linestyle=style.get("linestyle", "-"),
     )
+    if series.get("quartile_box", {}).get("part") == "summary":
+        collection.set_joinstyle("miter")
     collection.region_shape = shape
     # The split violin closes with the same pen along its straight centre edge.
     segment = Path.CURVE4 if shape == "ellipse" else Path.LINETO
@@ -383,6 +488,42 @@ def edged_key_handler(color):
             key.set_edgecolor(color)
 
     return HandlerPatch(update_func=update)
+
+
+def _shape_outliers(line, profile):
+    """Keep an offset or elongated mark inside the box's click and selection bounds."""
+    from matplotlib.transforms import Bbox
+
+    from .chartconnections import apply_marker_geometry
+
+    apply_marker_geometry(line, [profile], keep_pen=True)
+    symbol = line._marker
+    shape = symbol.get_path().transformed(symbol.get_transform())
+    ink = shape.get_extents().get_points()
+    contains = line.contains
+
+    def centres():
+        return line.get_transform().transform(line.get_xydata())
+
+    def bounds(renderer=None):
+        renderer = renderer or line.get_figure()._get_renderer()
+        extent = Bbox.null()
+        extent.update_from_data_xy(centres())
+        scale = renderer.points_to_pixels(line.get_markersize())
+        stroke = renderer.points_to_pixels(line.get_markeredgewidth())
+        return Bbox(extent.get_points() + ink * scale).padded(stroke / 2)
+
+    def hit(event):
+        found, detail = contains(event)
+        if found:
+            return found, detail
+        renderer = line.get_figure()._get_renderer()
+        scale = renderer.points_to_pixels(line.get_markersize())
+        indices = shape.contains_points(((event.x, event.y) - centres()) / scale).nonzero()[0]
+        return bool(len(indices)), {"ind": indices}
+
+    line.get_window_extent = bounds
+    line.contains = hit
 
 
 def box_legend_handler(part):

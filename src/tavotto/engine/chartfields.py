@@ -279,6 +279,8 @@ SERIES_KEYS = (
     "quartile_box",
     "sample_means",
     "style",
+    # 原始 x、y 每行的实际位移，单位为数据单位（类别轴为一个类别的间距）。
+    "point_offsets",
 )
 DATASET_KEYS = ("columns", "grids")
 BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
@@ -1044,6 +1046,8 @@ MISSING_ROWS_SERIES_KEYS = (
     "line_join",
     "separate_strokes",
     "y2",
+    "point_offsets",
+    "row_order",
 )
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
 # 色。height_colors：沿高度色带（按最高柱缩放，首色换成系列面色）。
@@ -1316,7 +1320,12 @@ ERROR_SYMBOL_SERIES_KEYS = (
     "separate_strokes",
 )
 # Row positions can host measured markers, but an error anchor uses the original X column.
-MARKER_GEOMETRY_SERIES_KEYS = (*ERROR_SYMBOL_SERIES_KEYS, "row_x_start", "row_order")
+MARKER_GEOMETRY_SERIES_KEYS = (
+    *ERROR_SYMBOL_SERIES_KEYS,
+    "row_x_start",
+    "row_order",
+    "point_offsets",
+)
 ROW_ORDER_SERIES_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry", "row_order")
 ROW_ORDER_KEYS = ("group", "rows")
 # symbol：误差棒所跟随的线或散点系列。color：edge 取其记号边色（不给 style.color）。band_fill：误
@@ -1461,3 +1470,9 @@ LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
+
+# summary 的五个数由来源算好，不再根据观察值重新统计。x 仅有一个中心位置，
+# y 依次存下须、下四分位数、中位数、上四分位数、上须。宽度与端帽宽度用位置轴单位。
+SUMMARY_BOX_KEYS = ("part", "width", "orientation", "cap_width", "median_width_ratio", "outliers")
+SUMMARY_OUTLIER_KEYS = ("column", "markersize", "markeredgewidth", "color", "alpha", "marker")
+OFFSET_POINT_KEYS = (*ROW_ORDER_SERIES_KEYS, "point_offsets", "missing_rows")
