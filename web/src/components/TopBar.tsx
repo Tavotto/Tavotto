@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { current } from 'immer'
 import { followedSource, setSourceOverrides, sourceOverridesOf } from '@/lib/overrideCounts'
 import { useTranslation } from 'react-i18next'
@@ -94,12 +94,19 @@ import { RestoreIssueBody, RestoreMetaBody } from './RestoreIssueBody'
 import { useAppName } from '@/hooks/useAppName'
 import { useWindowFullscreen } from '@/hooks/useWindowChrome'
 import { SQUEEZE, TopBarSqueezeContext, useTopBarSqueeze, useTopBarSqueezeLevel } from './topBarSqueeze'
+import { appliedUiScale, onUiScaleApplied } from '@/lib/uiScale'
 import { cn } from '@/lib/utils'
 import { journalCatalogUi } from '@/lib/journalUi'
 import { useOriginSwitch } from '@/lib/originSwitch'
 import { formatMessage, t as translate } from '@/i18n'
 import { formatTime } from '@/i18n/format'
 import { useFormatMessage } from '@/i18n/react'
+
+/**
+ * macOS 的红绿灯由系统画、大小与位置不随界面大小变：让位宽度折回屏幕上的 88，放大档里这一行也保持
+ * 屏幕上的 44 高（125% 时内高 35.2，28px 控件仍放得下），红绿灯才始终居中。
+ */
+const overlayBarStyle = (k: number) => ({ paddingLeft: TRAFFIC_LIGHTS_INSET / k, ...(k === 1 ? {} : { height: 44 / k }) })
 
 export function TopBar() {
   // macOS 全屏：红绿灯收起，左侧让位的那段随之收回（进入方向过渡走 motion token，reduced-motion 下全局硬切；退出方向立即恢复）
@@ -111,6 +118,7 @@ export function TopBar() {
   const rightRef = useRef<HTMLDivElement>(null)
   // 左上角是应用名出现的地方（ADR 0234）：测试版叫「Tavotto Beta」。通道归后端，没拿到状态按产品名
   const appName = useAppName()
+  const uiScale = useSyncExternalStore(onUiScaleApplied, appliedUiScale)
   const squeeze = useTopBarSqueezeLevel(headerRef, leftRef, rightRef, useTopBarSqueezeKey())
   return (
     // `data-topbar`：顶栏的稳定机器标识（e2e 量它里面的按钮，不认 <header> 标签）
@@ -129,7 +137,7 @@ export function TopBar() {
         {...dragRegionProps()}
         style={
           windowChrome() === 'overlay' && !fullscreen
-            ? { paddingLeft: TRAFFIC_LIGHTS_INSET }
+            ? overlayBarStyle(uiScale)
             : windowChrome() === 'menu-button'
               ? { paddingRight: WINDOW_CONTROLS_INSET }
               : undefined

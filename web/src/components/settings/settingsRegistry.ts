@@ -1,5 +1,6 @@
 import { currentLocale, t as translate } from '@/i18n'
 import { PRODUCT_NAME } from '@/lib/brand'
+import { isDesktop } from '@/lib/desktop'
 import { journalCatalogUi } from '@/lib/journalUi'
 
 /**
@@ -57,6 +58,7 @@ const en = (key: string) => translate(`engine.${key}`, { ns: 'errors' })
 export const SETTINGS_REGISTRY: readonly SettingsEntry[] = [
   // ---- 通用 ----
   { id: 'general.theme', section: 'general', label: () => st('general.theme'), keywords: () => st('search.kw.theme') },
+  { id: 'general.uiScale', section: 'general', label: () => st('general.uiScale'), keywords: () => st('search.kw.uiScale'), anchors: ['general.uiScale', 'general.theme'], when: isDesktop },
   { id: 'general.language', section: 'general', label: () => st('general.language'), keywords: () => st('search.kw.language') },
   { id: 'general.layout', section: 'general', label: () => st('general.layout'), keywords: () => st('search.kw.layout') },
   { id: 'general.shortcuts', section: 'general', label: () => st('shortcuts.label'), keywords: () => st('search.kw.shortcuts') },

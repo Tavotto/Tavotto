@@ -10,6 +10,7 @@ import type { Severity } from '@/lib/profile'
 import type { ProblemCursor, ProblemDrill, ProblemScope, ProblemView } from '@/lib/problemList'
 import { drillKey } from '@/lib/drillKey'
 import { applyTheme, isThemePref, type ThemePref } from '@/lib/theme'
+import { appliedUiScale, applyUiScale, isUiScale, onUiScaleApplied, type UiScale } from '@/lib/uiScale'
 
 export type LeftTab = 'workspace' | 'assets' | 'data' | 'outline' | 'elements' | 'style' | 'problems'
 /** 2026-10 审计 A3：画布 + 图层合成一棵「大纲」（图内元素仍是独立的「图内」页签）；旧版本机偏好里的 canvases / layers 落到它上面 */
@@ -115,6 +116,12 @@ export const layoutFor = (w: number): WorkspaceLayout =>
   w >= WIDE ? 'wide' : w >= MEDIUM ? 'medium' : 'narrow'
 
 /**
+ * 窗口本身够宽（按 100% 界面大小算 ≥ WIDE），只是放大界面之后落进了 medium。这时属性栏没表过态也按固定算：
+ * 调大界面字号不该让原来并排的属性栏变成盖住图的浮层（维护者 2026-12-30 定）。
+ */
+const roomyFor = (w: number): boolean => appliedUiScale() > 1 && w * appliedUiScale() >= WIDE
+
+/**
  * 左栏此刻算不算「固定」（选中对象 / 加完图后不自动收起素材抽屉）。只在 wide 成立：
  * 用户没表过态（`null`）时 ≥1280 默认固定，< 1280 的窗口放不下两栏并排。
  */
@@ -122,17 +129,17 @@ export const isLeftPinned = (s: Pick<Persisted, 'leftPinned'> & { layout: Worksp
   s.layout === 'wide' && (s.leftPinned ?? true)
 
 /**
- * 属性栏算不算「固定」：没表过态时 ≥1280 默认固定、更窄默认不固定（见 `isRightOverlay`）；
+ * 属性栏算不算「固定」：没表过态时 ≥1280（或只因放大界面才不足 1280，`roomy`）默认固定、更窄默认不固定（见 `isRightOverlay`）；
  * 用户显式选过的值永远优先。
  */
-export const isRightPinned = (s: Pick<Persisted, 'rightPinned'> & { layout: WorkspaceLayout }): boolean =>
-  s.rightPinned ?? s.layout === 'wide'
+export const isRightPinned = (s: Pick<Persisted, 'rightPinned'> & { layout: WorkspaceLayout; roomy?: boolean }): boolean =>
+  s.rightPinned ?? (s.layout === 'wide' || (s.layout === 'medium' && !!s.roomy))
 
 /**
  * 属性栏是不是盖在画布上的覆盖层（不挤占画布）：< 1024 一律是；1024–1279 只在没固定时是
  * （2026-10 UI 审计 G1：1093×614 下 360px 的右栏把画布挤掉一半）。固定了照旧挤占。
  */
-export const isRightOverlay = (s: Pick<Persisted, 'rightPinned'> & { layout: WorkspaceLayout }): boolean =>
+export const isRightOverlay = (s: Pick<Persisted, 'rightPinned'> & { layout: WorkspaceLayout; roomy?: boolean }): boolean =>
   s.layout === 'narrow' || (s.layout === 'medium' && !isRightPinned(s))
 
 /** 窗口窄于此值，左轨只留图标（标签文字进气泡 / 可达名） */
@@ -267,6 +274,8 @@ interface Persisted {
    * 本机偏好，不进文档；「界面看起来不对？」那颗重置**不**动它——它是用户亲口选的外观，不是排布。
    */
   theme: ThemePref
+  /** 界面大小（设置 › 通用，只有桌面版）：整页缩放的百分比（`lib/uiScale.ts`）。与外观同样不算排布，重置不动它 */
+  uiScale: UiScale
 }
 
 export const PREFS_VERSION = 3
@@ -294,6 +303,7 @@ const DEFAULTS: Persisted = {
   showRulers: true,
   showGrid: true,
   theme: 'system',
+  uiScale: 100,
 }
 
 /**
@@ -354,6 +364,7 @@ function readPersisted(): Persisted {
     ...state,
     // 手改过 / 未来版本写进来的未知外观值当「跟随系统」
     theme: isThemePref(state.theme) ? state.theme : DEFAULTS.theme,
+    uiScale: isUiScale(state.uiScale) ? state.uiScale : DEFAULTS.uiScale,
     // 「数据」抽屉是实验功能、依赖项目里的数据清单：重启后不带着它启动（落回素材）
     leftTab: LEGACY_OUTLINE_TABS.includes(state.leftTab as string) ? 'outline' : state.leftTab === 'data' ? 'assets' : state.leftTab,
     leftPinned: typeof state.leftPinned === 'boolean' ? state.leftPinned : null,
@@ -367,7 +378,7 @@ function readPersisted(): Persisted {
   // 窄屏下右栏是盖在画布上的覆盖层，开机就铺满等于把画布藏了；常驻标记留着，
   // 拉宽窗口自然生效。
   // 1024–1279 里没固定的右栏同样是覆盖层（G1），开机同样不铺。
-  if (typeof window !== 'undefined' && isRightOverlay({ ...state, layout: layoutFor(window.innerWidth) })) {
+  if (typeof window !== 'undefined' && isRightOverlay({ ...state, layout: layoutFor(window.innerWidth), roomy: roomyFor(window.innerWidth) })) {
     state = { ...state, rightOpen: false }
   }
   return state
@@ -592,6 +603,8 @@ interface UiState extends Persisted {
   confirm: ConfirmRequest | null
   /** 当前断点，由 useWorkspaceLayout 上报；侧栏互斥规则依赖它 */
   layout: WorkspaceLayout
+  /** 只因放大了界面才不够宽（见 `roomyFor`）；不持久化 */
+  roomy: boolean
 
   toggleLeft: () => void
   toggleRight: () => void
@@ -619,10 +632,12 @@ interface UiState extends Persisted {
   setShowRulers: (v: boolean) => void
   /** 设置 › 通用 › 外观：写偏好并当场把 `data-theme` 落到 `<html>` 上（`lib/theme.applyTheme`） */
   setTheme: (theme: ThemePref) => void
+  /** 设置 › 通用 › 界面大小：请壳缩放并写偏好；壳没答应就回到原来那一档，控件不说假话 */
+  setUiScale: (uiScale: UiScale) => void
   setShowGrid: (v: boolean) => void
   /**
    * 设置 › 通用「界面看起来不对？」：本机的界面偏好（侧栏开合 / 宽度 / 固定、标尺网格、吸附、
-   * 命令面板最近项……`Persisted` 那一整份，外观 `theme` 除外）**当场**回到默认并写回本机——此前只删掉存储里的那一份，
+   * 命令面板最近项……`Persisted` 那一整份，外观 `theme` 与界面大小 `uiScale` 除外）**当场**回到默认并写回本机——此前只删掉存储里的那一份，
    * 要用户自己刷新才生效，而在刷新之前的任何一次 persist 又会把旧值写回去（2026-10-07 设计审计 §9.1）。
    */
   resetLayoutPrefs: () => void
@@ -729,7 +744,7 @@ function persist(state: UiState) {
     'leftOpen', 'rightOpen', 'leftTab', 'rightTab', 'showRulers', 'showGrid',
     'leftWidth', 'rightWidth', 'leftPinned', 'rightPinned', 'gridSize',
     'snapEnabled', 'snapToGrid', 'snapToGuides', 'snapToObjects',
-    'guidesLocked', 'showSafeArea', 'dragAxesWithCompanions', 'recentCommands', 'theme',
+    'guidesLocked', 'showSafeArea', 'dragAxesWithCompanions', 'recentCommands', 'theme', 'uiScale',
   ]
   try {
     localStorage.setItem(
@@ -822,6 +837,7 @@ export const useUiStore = create<UiState>((set, get) => ({
   layoutName: null,
   confirm: null,
   layout: typeof window === 'undefined' ? 'wide' : layoutFor(window.innerWidth),
+  roomy: typeof window !== 'undefined' && roomyFor(window.innerWidth),
 
   // 下面五个都是**用户自己按出来的**：他动的那一侧写进偏好，被互斥顺手收起的
   // 另一侧不写（那是窗口宽度的结果，不是他说的话）。
@@ -959,18 +975,29 @@ export const useUiStore = create<UiState>((set, get) => ({
     applyTheme(theme)
     persist(get())
   },
+  setUiScale: (uiScale) => {
+    const before = get().uiScale
+    if (uiScale === before) return
+    set({ uiScale })
+    persist(get())
+    void applyUiScale(uiScale).then((ok) => {
+      if (ok || get().uiScale !== uiScale) return
+      set({ uiScale: before })
+      persist(get())
+    })
+  },
   resetLayoutPrefs: () => {
     prefOpen = { left: DEFAULTS.leftOpen, right: DEFAULTS.rightOpen }
     const s = get()
     // 两侧开合按此刻的窗口裁一次（与开机读偏好同一条规矩：偏好是默认值，排布跟着窗口走）
     const layout = s.layout
-    const open = isRightOverlay({ rightPinned: DEFAULTS.rightPinned, layout })
+    const open = isRightOverlay({ rightPinned: DEFAULTS.rightPinned, layout, roomy: s.roomy })
       ? { leftOpen: DEFAULTS.leftOpen, rightOpen: false }
       : layout === 'medium' && DEFAULTS.leftOpen && DEFAULTS.rightOpen
         ? { leftOpen: false, rightOpen: true }
         : { leftOpen: DEFAULTS.leftOpen, rightOpen: DEFAULTS.rightOpen }
     // 外观不算排布：保留用户选的那一套（否则「重置布局」顺手把深色切回跟随系统）
-    set({ ...DEFAULTS, ...open, theme: s.theme })
+    set({ ...DEFAULTS, ...open, theme: s.theme, uiScale: s.uiScale })
     persist(get())
   },
   setShowGrid: (showGrid) => {
@@ -1153,12 +1180,18 @@ export const useUiStore = create<UiState>((set, get) => ({
   // 而窗口宽度不是用户对常驻侧栏的偏好。
   setLayout: (layout) =>
     set((s) => {
-      if (s.layout === layout) return s
+      const roomy = typeof window !== 'undefined' && roomyFor(window.innerWidth)
+      if (s.layout === layout) return s.roomy === roomy ? s : { roomy }
       // 缩进互斥断点时两侧都开着就收左侧：检查器是编辑过程持续要看的
       const squeeze = layout !== 'wide' && s.leftOpen && s.rightOpen
-      return squeeze ? { layout, leftOpen: false } : { layout }
+      return squeeze ? { layout, roomy, leftOpen: false } : { layout, roomy }
     }),
 }))
+
+// 生效倍率与 `resize` 谁先到不一定：两边都重算一次排布
+onUiScaleApplied(() => {
+  if (typeof window !== 'undefined') useUiStore.getState().setLayout(layoutFor(window.innerWidth))
+})
 
 /** 弹出全局确认框，等用户回答；替代 window.confirm。 */
 export function askConfirm(

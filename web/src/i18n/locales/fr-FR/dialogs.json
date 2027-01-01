@@ -1951,7 +1951,8 @@
       "theme": "Apparence",
       "themeSystem": "Système",
       "themeLight": "Clair",
-      "themeDark": "Sombre"
+      "themeDark": "Sombre",
+      "uiScale": "Taille de l’interface"
     },
     "helpAbout": "À propos de {{label}}",
     "navLabel": "Sections des réglages",
@@ -2214,6 +2215,7 @@
       "clear": "Effacer la recherche",
       "noResults": "Aucun réglage correspondant",
       "kw": {
+        "uiScale": "police texte taille zoom échelle agrandir",
         "language": "langue langues français anglais chinois locale",
         "layout": "disposition réinitialiser rétablir largeur des volets volets ouverts préférences du canevas défaut interface",
         "shortcuts": "raccourcis clavier touches aide-mémoire",
