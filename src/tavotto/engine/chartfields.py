@@ -16,6 +16,14 @@ MODEL_KEYS = (
     "rev",
     "metric_compatible_fonts",
     "default_fontfamily",
+    # math_layout：上下标与 \mathit / \mathbf 段按图表自己的规则排，不用 mathtext 的。
+    # script_size 是上下标相对字号的倍数，script_shift 是基线上下移多少倍字号。可缺省：
+    # script_sizes 是来源实测的 [[正文字号, 上下标字号], …]（磅，至多 16 组），正文字号命中就用
+    # 实测值，否则按 script_size；legend_shift 是带上下标的图例行里示意抬 / 压几倍基线移动量；
+    # subscript_shift 是下标单独的下移量（缺省同 script_shift），paired_subscript_shift 是同一
+    # 字符旁另有上标时的下移量（缺省同 subscript_shift）；单独下标随字符与字体另有 0.01–0.02 倍
+    # 字号的出入，在核对容差内，不细分。upright_greek 为真时小写希腊字母直立（缺省斜体）。
+    "math_layout",
     "long_minus",
     "line_step",
     "tick_label_arms",
@@ -900,6 +908,16 @@ POLAR_LABEL_BOX_KEYS = ("angle_gap", "radial_gap")
 INTERVAL_RIM_KEYS = ("color", "linewidth", "length", "minor_count", "major", "minor")
 
 # Page objects and worksheet references
+MATH_LAYOUT_KEYS = (
+    "script_size",
+    "script_shift",
+    "script_sizes",
+    "legend_shift",
+    "subscript_shift",
+    "paired_subscript_shift",
+    "upright_greek",
+)
+LEGEND_SHIFT_KEYS = ("up", "down")
 TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
 PAGE_TEXT_KEYS = (
     "id",

@@ -687,6 +687,11 @@ export interface ChartModel {
   rev: number
   metric_compatible_fonts?: true
   default_fontfamily?: string
+  /** 上下标与 \mathit / \mathbf 段按图表自己的规则排。 */
+  math_layout?: {
+    script_size: number; script_shift: number; script_sizes?: [number, number][]; legend_shift?: { up: number; down: number }
+    subscript_shift?: number; paired_subscript_shift?: number; upright_greek?: boolean
+  }
   long_minus?: boolean
   /** Baseline distance between the lines of any multi-line text, in multiples of its font size. */
   line_step?: number
@@ -993,6 +998,13 @@ function validMarkers(value: unknown, line = false): value is ChartMarker[] {
     && isFiniteNumber(m.offset_y) && Math.abs(m.offset_y) <= 10)
 }
 
+/** 来源实测的上下标字号；与 chartmodel.py `_validate_script_sizes` 同一套判据。 */
+function validScriptSizes(pairs: unknown): boolean {
+  return Array.isArray(pairs) && pairs.length >= 1 && pairs.length <= 16 && pairs.every(pair =>
+    Array.isArray(pair) && pair.length === 2 && pair.every(isFiniteNumber)
+    && pair[1] > 0 && pair[1] <= pair[0] && pair[0] <= 1000)
+}
+
 /** 页面文字逐段样式；与 chartmodel.py `_validate_text_runs` 同一套判据。 */
 function validTextRuns(value: unknown): boolean {
   const runs = value as Record<string, unknown>
@@ -1079,6 +1091,19 @@ export function validateChartModel(model: unknown): ChartVerdict {
   if (typeof m.rev !== 'number' || !Number.isInteger(m.rev) || m.rev < 1) return invalid()
   if ('metric_compatible_fonts' in m && m.metric_compatible_fonts !== true) return invalid()
   if ('default_fontfamily' in m && (typeof m.default_fontfamily !== 'string' || !m.default_fontfamily)) return invalid()
+  if ('math_layout' in m) {
+    const layout = m.math_layout as unknown as Record<string, unknown>
+    const within = (key: string, low: number, high: number) => isFiniteNumber(layout[key]) && (layout[key] as number) >= low && (layout[key] as number) <= high
+    if (!keysAllowed(layout, contract.MATH_LAYOUT_KEYS) || !within('script_size', 0.3, 1) || !within('script_shift', 0, 1)
+      || ('script_sizes' in layout && !validScriptSizes(layout.script_sizes))) return invalid()
+    if ('legend_shift' in layout) {
+      const shift = layout.legend_shift as Record<string, unknown>
+      if (!keysAllowed(shift, contract.LEGEND_SHIFT_KEYS)
+        || !contract.LEGEND_SHIFT_KEYS.every(key => isFiniteNumber(shift[key]) && (shift[key] as number) >= 0 && (shift[key] as number) <= 2)) return invalid()
+    }
+    if (['subscript_shift', 'paired_subscript_shift'].some(key => key in layout && !within(key, 0, 1))
+      || ('upright_greek' in layout && typeof layout.upright_greek !== 'boolean')) return invalid()
+  }
   if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
   if ('line_step' in m && !(isFiniteNumber(m.line_step) && m.line_step > 0 && m.line_step <= 10)) return invalid()
   if ('tick_label_arms' in m) {
