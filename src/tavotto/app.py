@@ -224,6 +224,7 @@ from .engine import (
     referenceimage as engine_referenceimage,
     registry as engine_registry,
     reinstall_marker as engine_reinstall_marker,
+    rendermemo as engine_rendermemo,
     replicaputback as engine_replicaputback,
     reviewinbox as engine_reviewinbox,
     reviewshare as engine_reviewshare,
@@ -17164,10 +17165,22 @@ def _quick_layout_read(item: dict) -> dict | None:
     try:
         if _specfix_profile(rel_id) == engine_enginesession.PROFILE_NATIVE:
             return None
-        worker, stem = _engine_worker(rel_id, safe_only=True)
-        _wk, _st, resp = _engine_attempt(
+        worker, stem = _quick_layout_worker(rel_id, renew=True)
+        hit = engine_rendermemo.get(worker, stem, patches)
+        if hit is not None:
+            _require_route_unchanged(rel_id)
+            return hit.get("manifest")
+        wk, st, resp = _engine_attempt(
             rel_id, worker, stem, lambda w, s: w.override(s, patches, None), safe_only=True
         )
+        if engine_rendermemo.identity(wk) is not None:
+            engine_rendermemo.put(
+                wk,
+                st,
+                patches,
+                {**resp, "svg_path": str(wk.svg_path(st))},
+                lambda: _quick_layout_stamp(wk),
+            )
         return resp.get("manifest")
     except Exception:  # noqa: BLE001 — 见上
         LOG.info("一键排版：读不到不重排的那张图", exc_info=True)
@@ -17183,7 +17196,41 @@ def _quick_layout_redrawable(rel_id: str) -> bool:
     return info is not None and Path(info["script"]).suffix.lower() != ".r"
 
 
-def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = None):
+def _quick_layout_stamp(worker) -> dict | None:
+    """这条热会话这次运行依赖的全部磁盘状态（`rendermemo`）；看不全回 None = 不记。"""
+    root, script = worker.figures_dir, worker.script_name
+    try:
+        if engine_scriptstyle.pending(Path(root), script):
+            return None
+        rel = engine_figcapture.normalize_relative_script(script)
+        seen = _ReplayHolder._dependencies(
+            worker,
+            Path(root),
+            script,
+            rel,
+            _replay_file_state(Path(root) / rel),
+            worker.spawned_ns,
+        )
+    except (OSError, ValueError, AttributeError):
+        return None
+    if seen is None:
+        return None
+    return engine_rendermemo.take_stamp(worker, root, rel, list(seen))
+
+
+def _quick_layout_worker(rel_id: str, renew: bool):
+    """一键排版取会话。记过指纹而磁盘对不上：记忆丢掉；`renew` 时（列候选那一步）连会话一起换新——
+    它装着的是旧脚本 / 旧数据。"""
+    worker, stem = _engine_worker(rel_id, safe_only=True)
+    if engine_rendermemo.stale(worker) and renew:
+        engine_pool.invalidate(worker.script_name, worker.figures_dir)
+        worker, stem = _engine_worker(rel_id, safe_only=True)
+    return worker, stem
+
+
+def _quick_layout_setup(
+    body: dict, raw_panels: list, rasters: list | None = None, *, memo: bool = False
+):
     """一键排版请求里的图 → `(渲染状态, 可排的 Panel, 固定盒子)`；某张图请求不合规或起不来时直接回响应。"""
     states: list[dict] = []
     panels: list = []
@@ -17234,7 +17281,10 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
             )
             continue
         try:
-            worker, stem = _engine_worker(rel_id, safe_only=True)
+            if memo:
+                worker, stem = _quick_layout_worker(rel_id, renew=rasters is not None)
+            else:
+                worker, stem = _engine_worker(rel_id, safe_only=True)
         except NativeWorkerRefused:
             fixed.append({"key": str(raw.get("key") or ""), "box": [float(v) for v in box]})
             continue
@@ -17252,7 +17302,7 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
             "base": list(raw["patches"]),
         }
 
-        def render(patches: list, state=state) -> dict:
+        def real(patches: list, state=state) -> dict:
             _require_route_unchanged(state["id"])
             renewed = False
             for left in (2, 1, 0):
@@ -17279,8 +17329,22 @@ def _quick_layout_setup(body: dict, raw_panels: list, rasters: list | None = Non
             state["worker"], state["stem"] = wk, st
             if resp.get("warnings"):
                 state["clean"] = False
-            return {**resp, "svg_path": str(wk.svg_path(st))}
+            out = {**resp, "svg_path": str(wk.svg_path(st))}
+            if memo:
+                engine_rendermemo.put(wk, st, patches, out, lambda: _quick_layout_stamp(wk))
+            return out
 
+        def render(patches: list, state=state, real=real) -> dict:
+            # 记过的直接回、不碰会话；回滚走 `real`（`state["real"]`）
+            if memo:
+                _require_route_unchanged(state["id"])
+                wk = state["worker"]
+                hit = engine_rendermemo.get(wk, state["stem"], patches)
+                if hit is not None:
+                    return hit
+            return real(patches)
+
+        state["real"] = real
         states.append(state)
         panels.append(
             engine_quicklayout.Panel(
@@ -17325,14 +17389,22 @@ def _quick_layout_one_script_twice(states: list[dict]) -> bool:
     return len(set(scripts)) < len(scripts)
 
 
+def _quick_layout_untouched(st: dict) -> bool:
+    """热会话上一次画的就是发请求时的覆盖：没动过，不用渲回。"""
+    applied = getattr(st["worker"], "last_patch_hash_by_stem", None) or {}
+    return bool(getattr(st["worker"], "built", False)) and applied.get(
+        st.get("stem")
+    ) == engine_patchspec.patch_hash(st["base"])
+
+
 def _quick_layout_rollback(states: list[dict], panels: list, bind=None) -> bool:
     """每张图渲回发请求时的覆盖（B0），回不去的作废热会话。返回有没有作废的。
     给了 `bind` 就按图并行渲回（见 `engine.quicklayout._each`）。"""
 
     def restore(st: dict) -> None:
-        if st["clean"]:
+        if st["clean"] and not _quick_layout_untouched(st):
             try:
-                st_render = next(p.render for p in panels if p.rel_id == st["id"])
+                st_render = st.get("real") or next(p.render for p in panels if p.rel_id == st["id"])
                 st_render(st["base"])
             except BaseException:  # noqa: BLE001 — 回不到 B0 就作废
                 st["clean"] = False
@@ -17525,7 +17597,7 @@ def api_pro_quick_layout_grid():
     if roomy and ql_ctx is not None:
         bind, deliver = _parallel_binder(ql_ctx)
     owner = f"quicklayout:{current_ctx().id}"
-    setup = _quick_layout_setup(body, raw_panels, rasters)
+    setup = _quick_layout_setup(body, raw_panels, rasters, memo=True)
     if not (isinstance(setup, tuple) and len(setup) == 3):
         _quick_layout_give_up(owner)
         return setup
@@ -17628,7 +17700,7 @@ def api_pro_quick_layout_grid_candidate(job_id: str, candidate_id: str):
         if not pre.raster
     ]
     _quick_layout_room([pre.rel_id for pre in job.prepared])  # 续期；内存变紧了就收回
-    setup = _quick_layout_setup({}, raw_panels)
+    setup = _quick_layout_setup({}, raw_panels, memo=True)
     if not (isinstance(setup, tuple) and len(setup) == 3):
         return setup
     states, panels, _fixed = setup
