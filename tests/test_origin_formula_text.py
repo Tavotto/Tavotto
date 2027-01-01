@@ -320,7 +320,7 @@ def test_the_lunate_epsilon_is_listed_not_written_as_the_round_one():
 @pytest.mark.parametrize("gid", ["axes_0.xlabel", "axes_0.legend.texts_0"])
 def test_wavelength_and_both_phi_are_saved_and_read_back(project, gid):
     client, _ = project
-    data = (FIXTURES / "multiBridge.opju").read_bytes()
+    data = (FIXTURES / "ColumnLine.opju").read_bytes()
     text = r"$\lambda$ $\Lambda$ $\phi$ $\varphi$ $\varepsilon$"
     copy, listed = _save(client, data, "a.opju", gid, text)
     assert not listed
