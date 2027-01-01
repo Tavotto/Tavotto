@@ -1200,6 +1200,8 @@ RING_LABELS_KEYS = (
     "fontfamily",
     "radial_offset",
 )
+# 横向误差棒：``yerr`` 列是沿 x 的半长，端帽仍以 pt 计。
+HORIZONTAL_ERROR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "yerr")
 HORIZONTAL_BAR_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "orientation",

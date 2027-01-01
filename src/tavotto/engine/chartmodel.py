@@ -4965,7 +4965,17 @@ class _BarSources:
             raise ChartModelError("chart_data_invalid", "unaligned spatial bar coordinates")
 
     def layout(self, sr, axis, columns):
-        if "orientation" in sr:
+        if sr["kind"] == "errorbar" and "orientation" in sr:
+            _keys(sr, chartfields.HORIZONTAL_ERROR_SERIES_KEYS, "horizontal error bars")
+            if (
+                sr["orientation"] not in chartfields.SERIES_ORIENTATION_VALUES
+                or axis.get("kind", "numeric") != "numeric"
+                or not sr.get("yerr")
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid horizontal error bars")
+            if any(isinstance(v, str) for key in ("x", "y") for v in columns[sr[key]]):
+                raise ChartModelError("chart_data_invalid", "invalid horizontal error coordinates")
+        elif "orientation" in sr:
             _keys(sr, chartfields.HORIZONTAL_BAR_SERIES_KEYS, "horizontal bar")
             if (
                 sr["orientation"] not in chartfields.SERIES_ORIENTATION_VALUES

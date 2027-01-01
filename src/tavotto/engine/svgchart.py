@@ -2488,7 +2488,8 @@ def _scaffold_fragment(
             if style.get("cap_thickness") == "linewidth":
                 kwargs["capthick"] = kwargs["linewidth"]
                 shared_error_pens.add("series:" + sr["id"])
-            artists = ax.errorbar(xs, ys, yerr=yerr, label=label or None, **kwargs)
+            along = "xerr" if sr.get("orientation") == "horizontal" else "yerr"
+            artists = ax.errorbar(xs, ys, label=label or None, **{along: yerr}, **kwargs)
             if band:
                 artists._tavotto_error_band = True  # noqa: SLF001 — manifest names the attached band
         else:

@@ -2129,6 +2129,25 @@ def _worksheet_cases(binding):
         invalid["series"][0].update(fields)
         yield case("horizontal-bar-" + name, invalid, expected, binding)
 
+    sideways = base_model()
+    sideways["dataset"]["columns"]["e1"] = [0.5, 0.25, 1]
+    sideways["data_digest"] = cm.digest_of(sideways["dataset"])
+    sideways["series"][0].update(
+        kind="errorbar", orientation="horizontal", yerr="e1", style=dict(capsize=3)
+    )
+    yield case("horizontal-errorbar", sideways, "ok", binding)
+    for name, where, change, expected in (
+        ("unknown-orientation", "series", dict(orientation="side"), "chart_model_invalid"),
+        ("no-magnitudes", "series", dict(yerr=""), "chart_model_invalid"),
+        ("extra-field", "series", dict(y_offset=1), "chart_model_invalid"),
+        ("text-positions", "columns", dict(y1=["a", "b", "c"]), "chart_data_invalid"),
+    ):
+        invalid = copy.deepcopy(sideways)
+        target = invalid["dataset"]["columns"] if where == "columns" else invalid["series"][0]
+        target.update(change)
+        invalid["data_digest"] = cm.digest_of(invalid["dataset"])
+        yield case("horizontal-errorbar-" + name, invalid, expected, binding)
+
     mapped = copy.deepcopy(horizontal)
     del mapped["series"][0]["bar_gradient"]
     mapped["series"][0]["fill_scale"] = {

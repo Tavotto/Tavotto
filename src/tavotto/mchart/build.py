@@ -506,13 +506,17 @@ def _series(marks, panel, axis, before):
         if mark in references:
             continue
         if kind == "bars":
-            need(mark["orient"] == "v", "matlab_not_supported", what="horizontal_bars")
+            flat = mark["orient"] == "h"
+            need(
+                not flat or (axis["xscale"], axis["yscale"]) == ("linear", "linear"),
+                "matlab_not_supported",
+                what="horizontal_bars",
+            )
             need(not any(mark["base"]), "matlab_not_supported", what="stacked_bars")
             need(all(v is not None for v in mark["top"]), "matlab_not_supported", what="nan_bar")
             add(
                 "bar",
-                mark["pos"],
-                mark["top"],
+                *((mark["top"], mark["pos"]) if flat else (mark["pos"], mark["top"])),
                 dict(
                     facecolor=_color(mark["face"]),
                     edgecolor=_color(mark["edge"]),
@@ -520,6 +524,7 @@ def _series(marks, panel, axis, before):
                     bar_width=mark["width"],
                 ),
                 mark["label"],
+                **(dict(orientation="horizontal") if flat else {}),
             )
         elif kind == "line":
             need(not mark.get("step"), "matlab_not_supported", what="step_line")
@@ -607,26 +612,31 @@ def _marker(spot) -> dict:
 
 
 def _errorbar(mark, axis, columns, add) -> None:
-    """竖向对称误差棒：单独一条不连线的误差棒系列；连线与记号是另一条曲线。"""
-    need(mark["orient"] == "v", "matlab_not_supported", what="horizontal_errorbars")
+    """对称误差棒：单独一条不连线的误差棒系列；连线与记号是另一条曲线。
+
+    ``pos`` 是棒所在的位置，``center`` / ``low`` / ``high`` 沿误差方向。
+    """
+    flat = mark["orient"] == "h"
+    along, across = ("x", "y") if flat else ("y", "x")
     need("cap_end" not in mark, "matlab_not_supported", what="one_sided_errorbars")
-    x, y, low, high = (mark[k] for k in ("pos", "center", "low", "high"))
-    need(None not in [*x, *y, *low, *high], "matlab_not_supported", what="nan_errorbar")
-    half = [round(b - c, 12) for c, b in zip(y, high)]
-    span = max(abs(axis["ylim"][1] - axis["ylim"][0]), 1e-12)
+    pos, center, low, high = (mark[k] for k in ("pos", "center", "low", "high"))
+    need(None not in [*pos, *center, *low, *high], "matlab_not_supported", what="nan_errorbar")
+    half = [round(b - c, 12) for c, b in zip(center, high)]
+    limits, places = axis[f"{along}lim"], axis[f"{across}lim"]
+    span = max(abs(limits[1] - limits[0]), 1e-12)
     need(
-        all(abs((c - a) - d) <= span * 1e-6 for c, a, d in zip(y, low, half)),
+        all(abs((c - a) - d) <= span * 1e-6 for c, a, d in zip(center, low, half)),
         "matlab_not_supported",
         what="asymmetric_errorbars",
     )
     # 超界的棒来源按几何裁掉、帽也不画，这里还照搬不了
-    # 横向对数轴上 x ≤ 0 的点整根不画
-    drawn = [i for i, v in enumerate(x) if not (axis["xscale"] == "log" and v <= 0)]
+    # 位置轴是对数时，位置 ≤ 0 的点整根不画
+    drawn = [i for i, v in enumerate(pos) if not (axis[f"{across}scale"] == "log" and v <= 0)]
     need(
         all(
-            min(axis[lim]) <= v <= max(axis[lim])
+            min(lim) <= v <= max(lim)
             for i in drawn
-            for lim, v in (("xlim", x[i]), ("ylim", low[i]), ("ylim", high[i]))
+            for lim, v in ((places, pos[i]), (limits, low[i]), (limits, high[i]))
         ),
         "matlab_not_supported",
         what="errorbar_beyond_limits",
@@ -641,7 +651,8 @@ def _errorbar(mark, axis, columns, add) -> None:
         capsize=mark["cap"],
         cap_thickness="linewidth",
     )
-    series = add("errorbar", x, y, style)
+    x, y = (center, pos) if flat else (pos, center)
+    series = add("errorbar", x, y, style, **(dict(orientation="horizontal") if flat else {}))
     series["yerr"] = f"e_{series['id']}"  # 按系列起名：多个子图的数据列合在一张表里
     columns[series["yerr"]] = half
 

@@ -190,6 +190,7 @@ export const SECTOR_LABEL_KEYS = ["fontsize", "fontfamily", "rows", "line_box", 
 export const PIE_SERIES_KEYS = ["kind", "id", "axes", "node", "x", "y", "style", "pie", "cbar_node"] as const
 export const SECTOR_PEN_KEYS = ["edgecolor", "linewidth"] as const
 export const RING_LABELS_KEYS = ["content", "decimals", "fontsize", "bold", "rows", "fontfamily", "radial_offset"] as const
+export const HORIZONTAL_ERROR_SERIES_KEYS = ["kind", "id", "axes", "node", "x", "y", "style", "orientation", "yerr"] as const
 export const HORIZONTAL_BAR_SERIES_KEYS = ["kind", "id", "axes", "node", "x", "y", "style", "orientation", "bar_gradient", "fill_scale", "baseline_column", "grouped_intervals"] as const
 export const GROUPED_INTERVAL_BARS_KEYS = ["gap_fraction", "colors", "labels_visible", "group_column", "row_label_colors", "row_labels_visible"] as const
 export const FLOATING_BAR_SERIES_KEYS = ["kind", "id", "axes", "node", "x", "y", "style", "orientation", "baseline_column", "bar_volume", "grouped_intervals"] as const

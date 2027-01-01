@@ -2543,7 +2543,11 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if (sr.kind !== 'image' && !('bar_volume' in sr) && axis.y_category_column
       && ((!('point_scale' in sr) && sr.orientation !== 'horizontal') || sr.y !== axis.y_category_column)) return reject('chart_data_invalid')
-    if ('orientation' in sr) {
+    if (sr.kind === 'errorbar' && 'orientation' in sr) {
+      if (!oneOf(contract.SERIES_ORIENTATION_VALUES, sr.orientation) || (axis.kind ?? 'numeric') !== 'numeric'
+        || !sr.yerr || !keysAllowed(sr, contract.HORIZONTAL_ERROR_SERIES_KEYS)) return invalid()
+      if (!columns[sr.x as string].every(isFiniteNumber) || !columns[sr.y as string].every(isFiniteNumber)) return reject('chart_data_invalid')
+    } else if ('orientation' in sr) {
       if (!oneOf(contract.SERIES_ORIENTATION_VALUES, sr.orientation) || sr.kind !== 'bar' || (axis.kind ?? 'numeric') !== 'numeric'
         || axis.xscale !== 'linear' || axis.yscale !== 'linear'
         || !keysAllowed(sr, contract.HORIZONTAL_BAR_SERIES_KEYS)) return invalid()
