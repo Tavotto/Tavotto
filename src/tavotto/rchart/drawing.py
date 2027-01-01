@@ -72,6 +72,9 @@ def segments(svg: str, legend_left: float) -> list:
                 value = _word(shape, name)
                 while item is not None:
                     value = value or _word(item, name) or item.get(name)
+                    if value == "initial":
+                        # The native SVG wrapper resets these to their CSS initial values.
+                        return "butt" if name == "stroke-linecap" else "none"
                     if value and value != "inherit":
                         return value
                     item, value = parents.get(item), None
