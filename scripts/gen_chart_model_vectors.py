@@ -70,6 +70,8 @@ def typescript_contract() -> str:
         "STORED_BOX_SUMMARY_SIZES": chartfields.STORED_BOX_SUMMARY_SIZES,
         "BOX_CALCULATION": chartfields.BOX_CALCULATION,
         "PAGE_TABLE_FORMAT": chartfields.PAGE_TABLE_FORMAT,
+        "MAX_INTERIOR_PATHS": chartfields.MAX_INTERIOR_PATHS,
+        "MAX_INTERIOR_VERTICES": chartfields.MAX_INTERIOR_VERTICES,
     }
     for name, keys in vars(chartfields).items():
         if not name.endswith(("_KEYS", "_VALUES")):
@@ -330,6 +332,8 @@ def build_vectors() -> list[dict]:
         *_spatial_cases(binding),
         *_histogram_cases(binding),
         *_captured_cases(),
+        *_interior_line_cases(binding),
+        *_segment_head_cases(binding),
     ]
     names = set()
     for vector in vectors:
@@ -6166,6 +6170,98 @@ def _histogram_cases(binding):
         if unit is not None:
             axis["grid_dash_stroke"]["unit_pt"] = unit
         yield _bind_on_success(name, model, verdict, binding)
+
+
+def _interior_line_cases(binding):
+    def polygon(model, pen, shape="polygon"):
+        wafer(model, shape=shape)
+        model["series"][-1]["region"]["interior_lines"] = pen
+
+    bound = {
+        **binding,
+        "entries": [*binding["entries"], {"object": "series:boundary", "node": "outline"}],
+    }
+    base = dict(paths=[[0, 2, 0], [1, 3], [1, 3]])
+    fixed = base | dict(color="#CA4954", linewidth=1.25, alpha=0.4, dashes=[4, 2])
+    for name, pen in (("retraced", base), ("fixed", fixed)):
+        yield mutated(f"polygon-interior-{name}", lambda m, p=pen: polygon(m, p), "ok", bound)
+    yield mutated(
+        "polygon-interior-exterior",
+        lambda m: polygon(m, base, "polygon_exterior"),
+        "chart_model_invalid",
+    )
+    yield mutated(
+        "polygon-interior-missing-rows",
+        lambda m: (polygon(m, base), m["series"][-1].update(missing_rows="break")),
+        "chart_model_invalid",
+    )
+    for name, changes in (
+        ("empty", dict(paths=[])),
+        ("short", dict(paths=[[1]])),
+        ("negative", dict(paths=[[-1, 0]])),
+        ("past-end", dict(paths=[[0, 4]])),
+        ("boolean", dict(paths=[[True, 1]])),
+        ("fractional", dict(paths=[[1.5, 0]])),
+        ("many", dict(paths=[[0, 2]] * (chartfields.MAX_INTERIOR_PATHS + 1))),
+        ("total", dict(paths=[[0, 1], [2] * (chartfields.MAX_INTERIOR_VERTICES - 1)])),
+        ("width", dict(linewidth=0)),
+        ("ink", dict(color="red")),
+        ("opacity", dict(alpha=1.1)),
+        ("odd", dict(dashes=[1, 2, 3])),
+        ("zero", dict(dashes=[1, 0])),
+        ("unexpected", dict(rows=[0])),
+    ):
+        yield mutated(
+            f"polygon-interior-invalid-{name}",
+            lambda m, p=base | changes: polygon(m, p),
+            "chart_model_invalid",
+        )
+
+
+def _segment_head_cases(binding):
+    head = dict(ends="last", type="open", head_pt=[8, 6])
+    closed = dict(head, type="closed")
+    for name, spec, n, verdict in (
+        ("open", head, 2, "ok"),
+        ("dashed", head, 2, "ok"),
+        ("first", dict(closed, ends="first", fill="#AABB00"), 2, "ok"),
+        ("both", dict(closed, ends="both", fill="none"), 2, "ok"),
+        ("zero", closed, 2, "ok"),
+        ("open-fill", dict(head, fill="#009955"), 2, "chart_model_invalid"),
+        ("colour", dict(closed, fill="red"), 2, "chart_model_invalid"),
+        ("number", dict(head, head_pt=[3, False]), 2, "chart_model_invalid"),
+        ("width", dict(head, head_pt=[0, 2]), 2, "chart_model_invalid"),
+        ("length", dict(head, head_pt=[5, -2]), 2, "chart_model_invalid"),
+        ("shape", dict(head, type="diamond"), 2, "chart_model_invalid"),
+        ("ends", dict(head, ends="center"), 2, "chart_model_invalid"),
+        ("unknown", dict(head, angle=40), 2, "chart_model_invalid"),
+        ("scatter", head, 2, "chart_model_invalid"),
+        ("marker", head, 2, "chart_model_invalid"),
+        ("one", head, 1, "chart_data_invalid"),
+        ("three", head, 3, "chart_data_invalid"),
+        ("log-zero", head, 2, "chart_data_invalid"),
+    ):
+        model = base_model()
+        model["dataset"]["columns"] = dict(
+            x=[1] * n, y1=[1] * n if name == "zero" else list(range(n))
+        )
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        series = model["series"][0]
+        series.update(segment_heads=spec)
+        if name == "dashed":
+            series.update(
+                line_cap="butt",
+                line_join="miter",
+                dash_stroke=dict(capstyle="round", patterns={"--": [4, 2]}),
+            )
+            series["style"]["linestyle"] = "--"
+        if name == "log-zero":
+            model["axes"][0].update(yscale="log", ylim=[0.1, 2])
+        if name == "scatter":
+            series["kind"] = "scatter"
+        if name == "marker":
+            series["style"]["marker"] = "o"
+        yield case("segment-heads-" + name, model, verdict, binding)
 
 
 def main() -> int:

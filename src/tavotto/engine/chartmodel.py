@@ -4679,6 +4679,8 @@ def _validate_series(
             _validate_region_series(sr, axis, columns, style, grouped_scatters)
         _validate_band(sr, axis, columns, i)
         _validate_series_style(sr, axis, columns, style, i)
+        if "segment_heads" in sr:
+            _validate_segment_heads(sr, axis, columns, style)
 
     _validate_axis_series(axes_by_id, members_by_axis, sources, columns)
     for sr in series:
@@ -6617,6 +6619,8 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
         if violin
         else chartfields.PREDICTION_ELLIPSES_KEYS
         if prediction
+        else chartfields.INTERIOR_POLYGON_KEYS
+        if polygon and spec["shape"] == "polygon"
         else chartfields.POLYGON_KEYS
         if polygon
         else chartfields.CENTERED_REGION_KEYS,
@@ -6668,6 +6672,10 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
         or any(isinstance(v, str) for k in keys for v in columns[k])
     ):
         raise ChartModelError("chart_data_invalid", "region requires matched numeric columns")
+    if "interior_lines" in spec:
+        if "missing_rows" in sr:
+            raise ChartModelError("chart_model_invalid", "interior lines require one polygon")
+        _validate_interior_lines(spec["interior_lines"], len(columns[sr["x"]]))
 
 
 def _validate_band(sr, axis, columns, i):
@@ -7498,3 +7506,61 @@ def panel_identity(
             "binding": digest_of(binding),
         }
     )
+
+
+def _validate_interior_lines(lines, vertices):
+    _keys(lines, chartfields.INTERIOR_LINES_KEYS, "region.interior_lines")
+    paths = lines.get("paths")
+    if not isinstance(paths, list) or not 1 <= len(paths) <= chartfields.MAX_INTERIOR_PATHS:
+        raise ChartModelError("chart_model_invalid", "invalid interior path count")
+    remaining = chartfields.MAX_INTERIOR_VERTICES
+    for path in paths:
+        if (
+            not isinstance(path, list)
+            or not 2 <= len(path) <= remaining
+            or any(type(i) is not int or not 0 <= i < vertices for i in path)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid interior vertex sequence")
+        remaining -= len(path)
+    if (
+        ("color" in lines and not _is_rgb(lines["color"]))
+        or ("linewidth" in lines and _finite(lines["linewidth"], "interior width") <= 0)
+        or not 0 <= _finite(lines.get("alpha", 1), "interior opacity") <= 1
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid interior stroke")
+    if "dashes" in lines:
+        dashes = lines["dashes"]
+        if (
+            not isinstance(dashes, list)
+            or not 2 <= len(dashes) <= 32
+            or len(dashes) % 2
+            or any(_finite(v, "interior dash length") <= 0 for v in dashes)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid interior dash pattern")
+
+
+def _validate_segment_heads(series, axis, columns, style):
+    _keys(series, chartfields.SEGMENT_SERIES_KEYS, "segment series")
+    _keys(style, chartfields.INTERVAL_STYLE_KEYS, "segment pen")
+    heads = series["segment_heads"]
+    _keys(heads, chartfields.SEGMENT_HEAD_KEYS, "segment heads")
+    size = heads.get("head_pt")
+    if (
+        series["kind"] != "line"
+        or axis.get("kind", "numeric") != "numeric"
+        or "y_stack" in axis
+        or heads.get("type") not in chartfields.SEGMENT_HEAD_VALUES
+        or heads.get("ends") not in chartfields.SEGMENT_END_VALUES
+        or not isinstance(size, list)
+        or len(size) != 2
+        or not all(_finite(v, "head dimension") > 0 for v in size)
+        or "fill" in heads
+        and (heads["type"] != "closed" or heads["fill"] != "none" and not _is_rgb(heads["fill"]))
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid segment heads")
+    for dim in "xy":
+        data = columns[series[dim]]
+        if len(data) != 2 or any(
+            type(v) not in (int, float) or axis[dim + "scale"] == "log" and v <= 0 for v in data
+        ):
+            raise ChartModelError("chart_data_invalid", "expected two segment endpoints")

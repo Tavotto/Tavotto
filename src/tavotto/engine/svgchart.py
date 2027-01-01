@@ -2495,6 +2495,10 @@ def _scaffold_fragment(
                 )
             if "interval" in sr or sr.get("separate_strokes"):
                 chartconnections.separate_strokes(artists[0])
+            if "segment_heads" in sr:
+                from . import chartarrows
+
+                chartarrows.attach(artists[0], sr["segment_heads"], render_scale)
             data_transform = ax.transData
             if offset := displacements[sr["id"]]:
                 from matplotlib.transforms import Affine2D
