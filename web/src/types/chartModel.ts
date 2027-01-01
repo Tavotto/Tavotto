@@ -2076,6 +2076,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!frame?.trim_to_limits) continue
       if (!oneOf(['numeric', 'categorical'], ax.kind ?? 'numeric') || 'depth_projection' in ax
         || (membersByAxis.get(ax.id) ?? []).some(sr => 'boundary_series' in sr
+          || ('connection' in sr && !oneOf(contract.STEP_CONNECTIONS, sr.connection))
           || (oneOf(kinds, sr.kind) && Object.keys(sr).some(key => !contract.TRIMMED_SERIES_KEYS.some(k => k === key))))) return invalid()
     }
   }

@@ -10,11 +10,17 @@ from __future__ import annotations
 import math
 
 import numpy as np
+from matplotlib.cbook import pts_to_midstep, pts_to_poststep, pts_to_prestep
 from matplotlib.lines import Line2D
 from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path
 from matplotlib.transforms import IdentityTransform
 
+_BENDS = {
+    "steps-post": pts_to_poststep,
+    "steps-pre": pts_to_prestep,
+    "steps-mid": pts_to_midstep,
+}
 _EPS = 1e-6  # 显示坐标（像素）里“正好在边上”的余量
 
 
@@ -117,10 +123,15 @@ def _line(ax, line, paint):
             return paint(renderer)
         data = line.get_xdata(orig=True), line.get_ydata(orig=True)
         transform, style, marker = line.get_transform(), line.get_linestyle(), line.get_marker()
+        drawstyle = line.get_drawstyle()
+        corners = points
+        if bend := _BENDS.get(drawstyle):  # 阶梯线先展开拐角再切
+            corners = transform.transform(np.column_stack(bend(*xy.T)))
 
         def parts():
             line.set_transform(IdentityTransform())
-            runs = clip_polyline(points, box)
+            line.set_drawstyle("default")
+            runs = clip_polyline(corners, box)
             if runs and style not in ("None", "none", " ", ""):
                 gap = [(np.nan, np.nan)]
                 joined = [p for run in runs for p in [*run, *gap]][:-1]
@@ -140,6 +151,7 @@ def _line(ax, line, paint):
             line.set_transform(transform)
             line.set_marker(marker)
             line.set_linestyle(style)
+            line.set_drawstyle(drawstyle)
             line.set_data(*data)
 
     return draw

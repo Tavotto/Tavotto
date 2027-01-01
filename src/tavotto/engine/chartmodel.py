@@ -49,7 +49,8 @@ SOURCE_KINDS = (SOURCE_FIGURE, SOURCE_DECLARATIVE)
 
 #: 轴尺度闭集（v1；扩尺度 = 升次版本并同步两侧镜像与 golden vectors）。
 SCALES = ("linear", "log")
-LINE_CONNECTIONS = ("modified_bezier", "bspline", "delaunay", "akima")
+STEP_CONNECTIONS = ("step_after", "step_before", "step_middle")
+LINE_CONNECTIONS = ("modified_bezier", "bspline", "delaunay", "akima", *STEP_CONNECTIONS)
 VOLUME_SHAPES = ("box", "cylinder", "pyramid", "partial_pyramid", "cone", "partial_cone")
 #: 轴维度闭集：numeric = 连续映射（线性/对数）；categorical = 类别位置（0..n-1），
 #: `categories` 列出类目——类别轴绝不套连续数值映射（计划 SG06 禁令）。
@@ -2755,6 +2756,7 @@ def _validate_trimmed(axes, members_by_axis):
                 or any(
                     "boundary_series" in sr
                     or (sr["kind"] in kinds and sr.keys() - chartfields.TRIMMED_SERIES_KEYS)
+                    or sr.get("connection", STEP_CONNECTIONS[0]) not in STEP_CONNECTIONS
                     for sr in members
                 )
             ):

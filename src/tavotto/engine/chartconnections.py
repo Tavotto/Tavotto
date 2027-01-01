@@ -4,6 +4,12 @@ import numpy as np
 from matplotlib.path import Path
 from matplotlib.transforms import IdentityTransform, Transform
 
+STEP_STYLES = {
+    "step_after": "steps-post",
+    "step_before": "steps-pre",
+    "step_middle": "steps-mid",
+}
+
 
 class _StrokeTransform(Transform):
     """Change the stroke while markers, picking and dragging keep the data coordinates."""

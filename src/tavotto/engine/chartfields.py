@@ -236,6 +236,8 @@ SERIES_KEYS = (
     # above_frame（布尔，仅线）：这条线画在框线之上 / 之下，缺省跟随坐标区的 line_frame.above_axes。
     "above_frame",
     "separate_strokes",
+    # connection：点之间怎么连，缺省直线。step_after 先横后竖（拐角在后一点的 x 处），step_before
+    # 先竖后横，step_middle 在两点正中竖起；其余是各种平滑曲线。
     "connection",
     "event_span",
     "region",
@@ -761,7 +763,7 @@ DEPTH_EDGE_KEYS = (
 # 先按坐标范围切几何、再按全线宽描边（记号与散点按中心取舍），要求 clip_to_frame 为 true；只认不带
 # 误差、填充带等附属几何的线、散点与柱。
 PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes", "trim_to_limits")
-# 能按 trim_to_limits 画的系列：只有数据本身的几何。
+# 能按 trim_to_limits 画的系列：只有数据本身的几何；connection 只许阶梯三种。
 TRIMMED_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "above_frame",
@@ -771,6 +773,7 @@ TRIMMED_SERIES_KEYS = (
     "orientation",
     "missing_rows",
     "baseline_column",
+    "connection",
 )
 TITLE_CLEARANCE_KEYS = ("outward", "inward", "offset_pt")
 ALIGNED_TITLE_CLEARANCE_KEYS = (

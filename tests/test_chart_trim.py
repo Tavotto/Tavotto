@@ -104,3 +104,38 @@ def test_path_geometry_loads_by_package_path_alone():
     source = str(Path(charttrim.__file__).parents[2])
     code = f"import sys; sys.path.insert(0, {source!r}); import tavotto.engine.pathgeom"
     subprocess.run([sys.executable, "-I", "-c", code], check=True, capture_output=True)
+
+
+@pytest.mark.parametrize(
+    ("style", "corners"),
+    [
+        ("steps-post", [(0, 5), (1, 5), (1, 10)]),  # 第二点 20 超界：竖段在上限处切断
+        ("steps-pre", [(0, 5), (0, 10)]),
+        ("steps-mid", [(0, 5), (0.5, 5), (0.5, 10)]),
+    ],
+)
+def test_a_step_line_is_cut_along_its_corners_and_keeps_its_points(style, corners):
+    fig = Figure(figsize=(3, 2), dpi=100)
+    FigureCanvasAgg(fig)
+    ax = fig.add_axes([0.2, 0.2, 0.6, 0.6])
+    (line,) = ax.plot([0, 1], [5, 20], drawstyle=style)
+    ax.set_xlim(0, 2)
+    ax.set_ylim(0, 10)
+    charttrim.install(ax, line)
+    drawn = []
+    real = type(fig.canvas.get_renderer()).draw_path
+
+    class Spy(type(fig.canvas.get_renderer())):
+        def draw_path(self, gc, path, transform, rgbFace=None):
+            if gc.get_gid() is None and len(path.vertices) in (len(corners), len(corners) + 1):
+                drawn.append(
+                    ax.transData.inverted().transform(transform.transform_path(path).vertices)
+                )
+            return real(self, gc, path, transform, rgbFace)
+
+    box = fig.canvas.get_renderer()
+    line.draw(Spy(box.width, box.height, box.dpi))
+    assert drawn and drawn[0].tolist()[: len(corners)] == [
+        pytest.approx(c, abs=0.01) for c in corners
+    ]
+    assert line.get_drawstyle() == style and line.get_xydata().tolist() == [[0, 5], [1, 20]]

@@ -2596,6 +2596,8 @@ def _scaffold_fragment(
             elif sr.get("connection") in ("modified_bezier", "bspline"):
                 stroke = chartconnections.smooth(sr["connection"], ax)
                 artists[0].set_transform(artists[0].get_transform() + stroke)
+            elif sr.get("connection") in chartmodel.STEP_CONNECTIONS:
+                artists[0].set_drawstyle(chartconnections.STEP_STYLES[sr["connection"]])
             if "ternary" in sr:
                 # A pure component sits on a vertex; the complete marker is visible there.
                 artists[0].set_clip_on(False)

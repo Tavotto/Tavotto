@@ -245,7 +245,7 @@ def build(facts: dict, ref: dict) -> dict:
         page=dict(width_pt=width, height_pt=height),
         default_fontfamily=facts["font"]["family"],
         fallback_fontfamilies=fallback,
-        math_layout=_math_layout(facts["font"].get("script"), ref),
+        math_layout=_math_layout(facts["font"].get("script"), ref, _nominal(facts)),
         axes=axes,
         series=series,
         dataset=dict(columns=columns, grids=grids) if grids else dict(columns=columns),
@@ -569,7 +569,6 @@ def _series(marks, panel, axis, before):
                 series[-1]["baseline_column"] = f"b_{sid}"
                 columns[f"b_{sid}"] = list(mark["base"])
         elif kind == "line":
-            need(not mark.get("step"), "matlab_not_supported", what="step_line")
             pen, spot = mark["line"], mark.get("marker")
             style, extra = {}, {}
             if pen:
@@ -585,6 +584,8 @@ def _series(marks, panel, axis, before):
                 extra.update(_shape(spot))
                 if not pen:
                     style.update(linestyle="none", color=style["markeredgecolor"])
+            if mark.get("step"):
+                extra["connection"] = _STEPS[mark["step"]]
             x, y = mark["x"], mark["y"]
             if None in x or None in y:  # NaN：线在这里断开，数据行保留
                 extra["missing_rows"] = "break"
@@ -634,6 +635,7 @@ def _series(marks, panel, axis, before):
     return columns, grids, series, labels, bars
 
 
+_STEPS = {"post": "step_after"}  # MATLAB 的 stairs 只有先横后竖这一种
 _SCALED = ("grid", "contours")  # 按坐标区色阶取色的图元
 
 
@@ -947,20 +949,51 @@ def _legends(guides, labels, bars, total, axes, height, ref, draft) -> list:
     return [item]
 
 
-def _math_layout(script, ref: dict) -> dict:
+# 屏幕缩放 100%、125%、150%、200%、250%、300% 下一像素的磅数
+_PIXELS = (0.75, 0.6, 0.5, 0.375, 0.3, 0.25)
+
+
+def _nominal(facts) -> set:
+    """提取结果里出现过的原字号。"""
+    if isinstance(facts, list):
+        return set().union(*map(_nominal, facts))
+    if not isinstance(facts, dict):
+        return set()
+    own = (
+        {facts["size"]}
+        if "family" in facts and isinstance(facts.get("size"), (int, float))
+        else set()
+    )
+    return own.union(*map(_nominal, facts.values()))
+
+
+def _math_layout(script, ref: dict, nominal: set) -> dict:
     """MATLAB 的上下标排法（R2025a 实测）。
 
-    字号是正文字号向上取整到 1 pt 后乘倍数、再向下取到 0.375 pt；只把页上确实量到的成对字号记下。
+    字号是脚本里的原字号乘倍数、再向下取到一个屏幕像素；正文字号同样由原字号取到像素。一像素合多少 pt
+    随屏幕缩放变，由页上的字号反推。只把页上确实量到的成对字号记下。
     带上下标的图例行里示意抬、压的比例也对着导出页量得。
     """
     if not script:
         return {}
     measured = sorted({round(item["size"], 4) for item in ref["texts"]}, reverse=True)
     pairs = []
-    for body in measured:
-        small = math.floor(math.ceil(body - 1e-6) * script["size"] / 0.375 + 1e-6) * 0.375
-        if any(abs(size - small) < 0.01 for size in measured):
-            pairs.append([body, small])
+
+    def snapped(size, pixel):
+        return math.floor(size / pixel + 1e-6) * pixel
+
+    def drawn(size):
+        return next((m for m in measured if abs(m - size) < 0.01), None)
+
+    # 文字里用 \fontsize 另写的字号不在提取结果里，按整磅推
+    guesses = {math.ceil(size - 1e-6) for size in measured} - nominal
+    for pixel in _PIXELS:
+        if any(abs(size - round(size / pixel) * pixel) > 0.01 for size in measured):
+            continue
+        for size in [*sorted(nominal, reverse=True), *sorted(guesses, reverse=True)]:
+            pair = [drawn(snapped(size, pixel)), drawn(snapped(size * script["size"], pixel))]
+            if None not in pair and pair[0] not in [body for body, _ in pairs]:
+                pairs.append(pair)
     layout = dict(
         script_size=script["size"],
         script_shift=script["shift"],

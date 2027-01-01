@@ -56,6 +56,7 @@ def typescript_contract() -> str:
         "SOURCE_KINDS": cm.SOURCE_KINDS,
         "SCALES": cm.SCALES,
         "LINE_CONNECTIONS": cm.LINE_CONNECTIONS,
+        "STEP_CONNECTIONS": cm.STEP_CONNECTIONS,
         "DATE_INTERVALS": cm.DATE_INTERVALS,
         "DATE_LABELS": cm.DATE_LABELS,
         "AXIS_KINDS": cm.AXIS_KINDS,
@@ -1534,6 +1535,10 @@ def _radial_and_xy_cases(binding):
                 yield case("radar-rulers-" + variant, radar, verdict, binding)
     for name, kind, connection, verdict in (
         ("smooth", "line", "modified_bezier", "ok"),
+        ("step-after", "line", "step_after", "ok"),
+        ("step-before", "line", "step_before", "ok"),
+        ("step-middle", "line", "step_middle", "ok"),
+        ("step-scatter", "scatter", "step_after", "chart_model_invalid"),
         ("bspline", "line", "bspline", "ok"),
         ("delaunay", "line", "delaunay", "ok"),
         ("scatter-mesh", "scatter", "delaunay", "chart_model_invalid"),
@@ -6497,6 +6502,18 @@ def _histogram_cases(binding):
             "trim-to-limits-with-errors",
             dict(clip_to_frame=True, trim_to_limits=True),
             dict(yerr="x"),
+            "chart_model_invalid",
+        ),
+        (
+            "trim-to-limits-steps",
+            dict(clip_to_frame=True, trim_to_limits=True),
+            dict(kind="line", connection="step_after"),
+            "ok",
+        ),
+        (
+            "trim-to-limits-smooth",
+            dict(clip_to_frame=True, trim_to_limits=True),
+            dict(kind="line", connection="modified_bezier"),
             "chart_model_invalid",
         ),
     ):

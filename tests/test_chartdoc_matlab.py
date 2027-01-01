@@ -310,6 +310,29 @@ def test_each_stacked_layer_starts_where_the_ones_below_end(name, starts, engine
     assert found == starts
 
 
+@pytest.mark.parametrize(("name", "count"), [("steps_cut", 2), ("steps_log", 1)])
+def test_stairs_keep_their_own_points_and_say_how_they_connect(name, count, engine):
+    facts, page = _load(name)
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert [s.get("connection") for s in model["series"]] == ["step_after"] * count
+    first = model["dataset"]["columns"][model["series"][0]["x"]]
+    assert len(first) == {"steps_cut": 6, "steps_log": 4}[name]  # 拐角不进数据
+
+
+@pytest.mark.parametrize(
+    ("name", "pairs"),
+    [
+        ("scripts_half_point", {16.0: 12.5, 14.0: 11.0, 8.0: 6.0}),  # 一像素 0.5 pt
+        ("log_both", {9.75: 7.875}),  # 一像素 0.375 pt
+    ],
+)
+def test_script_sizes_follow_the_screen_the_page_was_drawn_on(name, pairs, engine):
+    facts, page = _load(name)
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    found = dict(model["math_layout"]["script_sizes"])
+    assert {size: found.get(size) for size in pairs} == pairs
+
+
 @pytest.mark.parametrize("name", ["bars_stacked_line", "bars_line_first"])
 def test_a_swatch_keeps_its_height_beside_a_line_key(name, engine):
     facts, page = _load(name)
@@ -687,8 +710,8 @@ def test_a_different_script_layout_is_caught(wrong, engine, monkeypatch):
     facts, page = _load("scripts")
     rule = build._math_layout
 
-    def changed(script, ref):
-        layout = rule(script, ref)
+    def changed(*given):
+        layout = rule(*given)
         if "script_size" in wrong:  # 实测表优先于比例，换比例要连表一起拿掉
             del layout["script_sizes"]
         return {**layout, **wrong}
