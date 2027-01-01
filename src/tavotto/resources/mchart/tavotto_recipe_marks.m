@@ -81,6 +81,9 @@ for k = 1:numel(kids)
     if isempty(made) && bag.Count == known && ~(isa(h, 'matlab.graphics.primitive.Text') && isempty(h.String))
         tavotto_rx.refuse(bag, 'object produced nothing', class(h));
     end
+    for i = 1:numel(made)   % 存回时按 allchild 里的次序与类型认它
+        made{i}.source = struct('child', find(allchild(ax) == h), 'type', regexprep(class(h), '.*\.', ''));
+    end
     marks = [marks, made]; %#ok<AGROW>
     if ~isempty(made)
         series(end + 1) = struct('handle', h, 'marks', first:numel(marks)); %#ok<AGROW>

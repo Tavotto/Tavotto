@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import marshal
 import os
 import queue
 import subprocess
@@ -308,6 +309,17 @@ class RenderHost:
 
     def inspect(self, pdf: Path, *, page: int = 0, timeout: float | None = None) -> dict:
         return self.request("inspect", timeout=timeout, pdf=str(pdf), page=int(page))
+
+    def objects(self, pdf: Path, *, timeout: float | None = None) -> dict:
+        """第一页的图元与文字（`mchart.paint.read_native` 在 child 里读的）。"""
+        fd, name = tempfile.mkstemp(prefix="objects-", dir=self.scratch_dir)
+        os.close(fd)
+        try:
+            self.request("objects", timeout=timeout, pdf=str(pdf), out=name)
+            with open(name, "rb") as fh:
+                return marshal.load(fh)  # noqa: S302 - 自己的 child 刚写的
+        finally:
+            os.unlink(name)
 
     def _budget(self, width_px: int, height_px: int) -> None:
         if width_px * height_px > self.max_pixels:

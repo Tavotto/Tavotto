@@ -141,10 +141,12 @@ def test_without_matlab_the_script_is_not_run(tmp_path, monkeypatch):
 def test_save_calls_are_shadowed():
     """脚本的存图调用要有同名替身，且只记名字。"""
     shims = Path(cm.__file__).parent / "resources" / "mchart" / "shims"
-    names = {p.stem for p in shims.glob("*.m")} - {"matlab_chart_note"}
+    names = {p.stem for p in shims.glob("*.m")} - {"matlab_chart_note", "close"}
     assert {"saveas", "print", "exportgraphics", "savefig", "imwrite", "exportapp"} <= names
     for name in names:
-        assert f"matlab_chart_note('{name}')" in (shims / f"{name}.m").read_text(encoding="utf-8")
+        assert f"matlab_chart_note('{name}', varargin{{:}})" in (shims / f"{name}.m").read_text(
+            encoding="utf-8"
+        )
 
 
 def _box(x0, y0, x1, y1):
@@ -1332,12 +1334,20 @@ def _staged(tmp_path, monkeypatch, *names):
         (out / f"figure{index}.json").write_text(json.dumps(case["facts"]), encoding="utf-8")
         (out / f"figure{index}.pdf").write_bytes((_FIXTURES / f"{name}.pdf").read_bytes())
         figures.append(
-            dict(index=index, name=f"figure{index}", title=name, custom_background=False, error="")
+            dict(
+                index=index,
+                name=f"figure{index}",
+                title=name,
+                custom_background=False,
+                error="",
+                number=index,
+                looks="x",
+            )
         )
     (out / "result.json").write_text(
         json.dumps({"error": [], "figures": figures}), encoding="utf-8"
     )
-    monkeypatch.setattr(cm, "run", lambda script, work: out)
+    monkeypatch.setattr(cm, "run", lambda script, work, *home: out)
     script = tmp_path / "plot.m"
     script.write_text("plot(1:3)\n", encoding="utf-8")
     return script
@@ -1356,8 +1366,8 @@ def test_a_script_opens_through_the_shared_document(tmp_path, monkeypatch):
     assert chartdoc.validate(doc)["ok"]
 
 
-def test_an_edit_shows_but_says_it_cannot_be_saved(tmp_path, monkeypatch):
-    script = _staged(tmp_path, monkeypatch, "contour_lines")
+def test_objects_without_a_known_place_say_they_cannot_be_written(tmp_path, monkeypatch):
+    script = _staged(tmp_path, monkeypatch, "contour_lines")  # 早先的样本，没记对象次序
     doc, after = tmp_path / "doc.json", tmp_path / "after.json"
     assert chartdoc.open_source(script, doc)["ok"]
     change = dict(object="axes_0.xlabel", prop="fontsize", value=15)
@@ -1366,6 +1376,20 @@ def test_an_edit_shows_but_says_it_cannot_be_saved(tmp_path, monkeypatch):
     assert [(r["writable"], r["reason"]) for r in said["records"]] == [
         (False, "matlab_save_unsupported")
     ]
+
+
+def test_a_copy_that_comes_out_unlike_the_preview_is_not_kept(tmp_path, monkeypatch):
+    """替身 ``run`` 总给出没改过的图：副本写了却没生效，必须拦下，也不留文件。"""
+    script = _staged(tmp_path, monkeypatch, "tiles_located")
+    doc, after, out = tmp_path / "doc.json", tmp_path / "after.json", tmp_path / "copy.m"
+    assert chartdoc.open_source(script, doc)["ok"]
+    change = dict(object="axes_1.ylabel", prop="text", value="N")
+    said = chartdoc.edit(doc, [change], after)
+    assert [(r["writable"], r["reason"]) for r in said["records"]] == [(True, "")]
+    wrote = chartdoc.write_copy(after, out)
+    assert wrote["code"] == "r_copy_differs" and not out.exists()
+    assert wrote["params"]["fields"] == [{"object": "axes_1.ylabel", "prop": "text"}]
+    assert script.read_text(encoding="utf-8") == "plot(1:3)\n"
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="MATLAB 脚本只在 macOS 沙盒里跑")
@@ -1401,3 +1425,41 @@ def test_what_the_script_said_stays_on_this_computer(tmp_path, monkeypatch):
     del answer["local_only"]
     assert answer["code"] == "matlab_script_failed"
     assert "private" not in json.dumps(answer)
+
+
+def test_pages_are_read_outside_this_process_from_any_thread():
+    """PDFium 不能多线程用：后台试写与前台存回同时读页，曾让整个程序崩掉。"""
+    code = """
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from tavotto.mchart import paint
+with ThreadPoolExecutor(4) as pool:
+    pages = list(pool.map(paint.read, [sys.argv[1]] * 12))
+assert all(page == pages[0] for page in pages) and pages[0]["strokes"]
+assert "pypdfium2" not in sys.modules and "pypdfium2_raw" not in sys.modules
+"""
+    done = subprocess.run(
+        [sys.executable, "-c", code, str(_FIXTURES / "contour_lines.pdf")],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+    )
+    assert done.returncode == 0, done.stderr
+
+
+def test_every_series_knows_the_object_it_came_from(engine):
+    """存回按坐标区与子对象的次序认对象；次序取自真实的 MATLAB 提取结果。"""
+    facts, page = _load("tiles_located")
+    sources = cm.from_page(facts, page, engine)["sources"]
+    assert sources["axes"] == [2, 1]  # MATLAB 从新到旧列坐标区
+    assert sources["series"] == {
+        "s1": {"child": 1, "type": "Line", "axes": 2},
+        "s2": {"child": 1, "type": "Bar", "axes": 1},
+    }
+
+
+def test_a_dark_page_is_refused(engine):
+    facts, page = _load("tiles_located")
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, dict(page, backdrop=[0, 0, 0, 255]), engine)
+    assert refused.value.params["what"] == "page_background"

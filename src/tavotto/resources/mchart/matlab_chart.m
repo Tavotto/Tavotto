@@ -5,7 +5,7 @@ function matlab_chart(script, outdir)
 if ~isfolder(outdir), mkdir(outdir); end
 outdir = char(java.io.File(outdir).getCanonicalPath());
 result = struct('release', version('-release'), 'platform', computer('arch'), ...
-    'error', [], 'figures', {{}}, 'saved', {{}});
+    'error', [], 'figures', {{}}, 'saved', {{}}, 'saves', {{}}, 'closed', false);
 close all force
 visible = get(groot, 'DefaultFigureVisible');
 closing = get(groot, 'DefaultFigureCloseRequestFcn');
@@ -13,6 +13,8 @@ restore = onCleanup(@() reset_root(visible, closing));
 set(groot, 'DefaultFigureVisible', 'off');
 set(groot, 'DefaultFigureCloseRequestFcn', '');   % 脚本存完就 close 的图仍要读得到
 setappdata(groot, 'matlab_chart_saved', {});
+setappdata(groot, 'matlab_chart_calls', {});
+setappdata(groot, 'matlab_chart_closed', false);
 shims = fullfile(fileparts(mfilename('fullpath')), 'shims');
 quiet = warning('off', 'MATLAB:dispatcher:nameConflict');
 addpath(shims, '-begin');
@@ -24,6 +26,8 @@ end
 rmpath(shims);
 warning(quiet);
 result.saved = getappdata(groot, 'matlab_chart_saved');
+result.saves = getappdata(groot, 'matlab_chart_calls');
+result.closed = getappdata(groot, 'matlab_chart_closed');
 if isempty(result.error)
     figs = findall(groot, 'Type', 'figure');
     [~, order] = sort([figs.Number]);
@@ -38,8 +42,12 @@ fclose(fid);
 end
 
 function info = one(fig, index, outdir)
+% R2025a 起图窗跟随系统的深浅外观，导出却按浅色：深色外观下读到的颜色会与导出页对不上
+if isprop(fig, 'Theme') && strcmp(fig.ThemeMode, 'auto'), theme(fig, 'light'); end
 name = sprintf('figure%d', index);
-info = struct('index', index, 'name', name, 'title', '', 'custom_background', false, 'error', '');
+info = struct('index', index, 'name', name, 'title', '', 'custom_background', false, 'error', '', ...
+    'number', 0, 'looks', tavotto_rx.looks(fig));
+if ~isempty(fig.Number), info.number = fig.Number; end
 heading = findall(fig, 'Type', 'axes');
 if ~isempty(heading)
     info.title = char(strjoin(string(heading(end).Title.String), ' '));
@@ -66,5 +74,7 @@ function reset_root(visible, closing)
 close all force
 set(groot, 'DefaultFigureVisible', visible);
 set(groot, 'DefaultFigureCloseRequestFcn', closing);
-if isappdata(groot, 'matlab_chart_saved'), rmappdata(groot, 'matlab_chart_saved'); end
+for name = {'matlab_chart_saved', 'matlab_chart_calls', 'matlab_chart_closed'}
+    if isappdata(groot, name{1}), rmappdata(groot, name{1}); end
+end
 end

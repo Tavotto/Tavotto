@@ -9,6 +9,17 @@ classdef tavotto_rx
             end
         end
 
+        function out = looks(fig)
+            % 图里有哪些坐标区、各有哪些对象：存图那一刻与脚本跑完时不同，就不能按次序认对象
+            out = '';
+            if isempty(fig), return, end
+            axesList = findall(fig, 'Type', 'axes');
+            for i = 1:numel(axesList)
+                kinds = arrayfun(@class, allchild(axesList(i)), 'UniformOutput', false);
+                out = [out, strjoin(kinds(:)', ','), sprintf(';%d|', ~isempty(axesList(i).Legend))]; %#ok<AGROW>
+            end
+        end
+
         function out = items(bag)
             out = values(bag);
             if isempty(out), out = {}; end

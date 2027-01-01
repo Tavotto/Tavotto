@@ -8,23 +8,28 @@
 from __future__ import annotations
 
 import functools
+import hashlib
 import json
 import logging
 import os
 import shutil
 import tempfile
+import threading
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from . import chartjob, chartrender, svgscene
 from .engine import chartmodel, chartpage, chartprofile
 from .engine.fixtools import trial
-from .mchart import Refusal, build, fit, need, paint
+from .mchart import Refusal, build, fit, need, paint, writeback
 
 _log = logging.getLogger(__name__)
 _M = Path(__file__).parent / "resources" / "mchart"
 _COPY_LIMIT_BYTES, _COPY_LIMIT_FILES = 200_000_000, 5000
 _TIMEOUT_S = 600  # 冷启动可达数分钟
+# 来源导出的字号落在 0.375 pt 的格子上，14 号实际画成 13.875
+ROUNDED = {"fontsize": 0.19}
+_wrote = threading.local()
 
 
 def find_matlab() -> str:
@@ -67,14 +72,24 @@ def _write_guard(work: Path) -> list[str]:
     return [trial.SANDBOX_EXEC, "-p", trial.macos_profile(str(work), writable=[str(state)])]
 
 
-def run(script: Path, work: Path) -> Path:
-    """在副本里跑一次脚本，返回导出页与提取结果所在目录。"""
+def run(script: Path, work: Path, project: Path | None = None) -> Path:
+    """在 ``project`` 的副本里跑一次脚本，返回导出页与提取结果所在目录。
+
+    ``project`` 缺省是脚本所在目录。
+    """
     chartjob.checkpoint()
     matlab = find_matlab()
     need(matlab, "matlab_not_found")
     guard = _write_guard(work)
     copy, out = work / "project", work / "out"
-    _copy_project(script.parent, copy)
+    if project is None:
+        _copy_project(script.parent, copy)
+    else:
+        if getattr(_wrote, "alone", False):  # 存到别处的副本要能在空目录里跑起来
+            copy.mkdir()
+        else:
+            _copy_project(project, copy)
+        shutil.copyfile(script, copy / script.name)
     statement = (
         f"addpath({_quoted(_M)}); matlab_chart({_quoted(copy / script.name)},{_quoted(out)})"
     )
@@ -122,24 +137,67 @@ def _from_run(out: Path, engine: dict, figure: int | None) -> dict:
     need(1 <= figure <= len(figures), "matlab_no_figure")
     chosen = figures[figure - 1]
     need(not chosen["error"], "matlab_unreadable", local=chosen["error"])
-    return from_export(
+    found = from_export(
         out / f"{chosen['name']}.json",
         out / f"{chosen['name']}.pdf",
         engine,
         custom_background=chosen["custom_background"],
     )
+    return {**found, "run": result, "chosen": chosen}
 
 
-def open_source(path: Path, engine: dict, figure: int | None = None) -> dict:
-    """一份 MATLAB 脚本的图表文档部件；画面与 MATLAB 导出页对不上就拒绝。"""
+def open_source(path: Path, engine: dict, home: str = "", figure: int | None = None) -> dict:
+    """一份 MATLAB 脚本的图表文档部件；画面与 MATLAB 导出页对不上就拒绝。
+
+    ``home``：核对副本时，它将要放进的目录。
+    """
+    path = Path(path).resolve()
     with tempfile.TemporaryDirectory() as temp:
-        found = from_run(run(Path(path).resolve(), Path(temp).resolve()), engine, figure)
+        out = run(path, Path(temp).resolve(), *([Path(home)] if home else []))
+        found = from_run(out, engine, figure)
+    found["run"]["script"] = str(path)
+    if home:
+        writeback.check_saves(_wrote.ran, found["run"], path.name)
+    else:
+        _keep(_key(path, figure), found)
     return {**found, "figure": figure}
 
 
+_KEPT: dict[
+    tuple, tuple
+] = {}  # (脚本路径, 内容, 图号) → 存回要用的定位信息；只省重跑，认错由核对拦
+
+
+def _key(path, figure) -> tuple:
+    path = Path(path).resolve()
+    return str(path), hashlib.sha256(path.read_bytes()).hexdigest(), figure
+
+
+def _keep(key: tuple, found: dict) -> None:
+    _KEPT[key] = (found["run"], found["chosen"], found["sources"])
+    while len(_KEPT) > 16:
+        del _KEPT[next(iter(_KEPT))]
+
+
+def _known(source: dict) -> tuple:
+    key = _key(source["path"], source.get("figure"))
+    if key not in _KEPT:
+        open_source(Path(source["path"]), _engine(), figure=source.get("figure"))
+    return _KEPT[key]
+
+
+def _engine() -> dict:
+    with chartjob.project() as folder:
+        return chartrender.engine_identity(folder)
+
+
 def plan(document: dict, view: dict) -> list[dict]:
-    """每处用户修改一条写回记录；存回尚未做，逐条说明写不了。"""
-    source = document["source"]
+    """每处用户修改一条写回记录。"""
+    source, edits = document["source"], document["overrides"]
+    if not edits:
+        return []
+    _, _, sources = _known(source)
+    planned = writeback.plan(edits, document, dict(view, after=view["after"]()), sources)
     return [
         dict(
             source={"path": source["path"], "sha256": source["sha256"]},
@@ -147,17 +205,36 @@ def plan(document: dict, view: dict) -> list[dict]:
             prop=edit["prop"],
             before=view["before"].get(edit["gid"], {}).get(edit["prop"]),
             after=edit["value"],
-            locators=[],
+            locators=[] if "reason" in how else [how],
             affected=[edit["gid"]],
-            writable=False,
-            reason="matlab_save_unsupported",
+            writable="reason" not in how,
+            reason=how.get("reason", ""),
         )
-        for edit in document["overrides"]
+        for edit, how in zip(edits, planned, strict=True)
     ]
 
 
-def write(document: dict, records: list[dict], out_path: Path) -> None:
-    raise Refusal("matlab_save_unsupported")
+def write(document: dict, records: list[dict], out_path: Path, home: str = "") -> None:
+    need(records, "matlab_nothing_to_write")
+    source = Path(document["source"]["path"])
+    ran, chosen, _ = _known(document["source"])
+    elsewhere = bool(home) and Path(home).resolve() != source.parent.resolve()
+    written = writeback.copy_bytes(
+        source.read_bytes(), ran, chosen, records, source.parent if elsewhere else None
+    )
+    Path(out_path).write_bytes(written)
+    _wrote.alone, _wrote.ran = elsewhere, ran
+
+
+def picture_differs(theirs: dict, preview: bytes) -> bool:
+    """副本导出页与预览的图元是否有别；文字的内容与样式由共用流程逐项比。"""
+    width, height = theirs["size"]
+    with tempfile.TemporaryDirectory() as temp:
+        ours = page_of(preview, width, height, Path(temp) / "ours.pdf")
+        source = Path(temp) / "source.pdf"  # 位图要再读一次来源页，打开时的文件已经删了
+        source.write_bytes(theirs["pdf"])
+        a, b = (dict(page, texts=[]) for page in (dict(theirs["page"], path=str(source)), ours))
+        return bool(paint.compare(a, b, None, theirs["bands"]))
 
 
 def parts(found: dict, engine: dict) -> dict:
@@ -260,4 +337,11 @@ def from_page(facts: dict, ref: dict, engine: dict) -> dict:
         **parts(fitted, engine),
         "notices": fitted["notices"],
         "nominal_sizes": fitted["nominal_sizes"],
+        "sources": fitted["sources"],
+        "source_marks": dict(
+            page=ref,
+            size=(width, height),
+            bands=fit.colour_bands(fitted),
+            pdf=Path(ref["path"]).read_bytes() if "path" in ref else b"",
+        ),
     }

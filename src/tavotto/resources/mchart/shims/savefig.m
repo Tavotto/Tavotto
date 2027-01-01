@@ -1,5 +1,5 @@
 function varargout = savefig(varargin)
 %SAVEFIG  打开脚本时的替身：存图不写到任何地方，只记下调过。
-matlab_chart_note('savefig');
+matlab_chart_note('savefig', varargin{:});
 varargout = cell(1, nargout);
 end

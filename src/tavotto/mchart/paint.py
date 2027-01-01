@@ -10,6 +10,7 @@ import ctypes
 import itertools
 import math
 import re
+from pathlib import Path
 
 from ..rendercore.svgfonts import cjk_substitute
 from . import TOLERANCE_PT, greek, key, layers
@@ -175,6 +176,14 @@ def _clip(raw, obj, height):
 
 
 def read(path) -> dict:
+    """一页的图元与文字。PDFium 不能多线程用，只在渲染子进程里跑（ADR 0066）。"""
+    from ..rendercore import renderhost
+
+    return renderhost.shared().objects(Path(path))
+
+
+def read_native(path) -> dict:
+    """``read`` 的实体，只由渲染子进程调用。"""
     import pypdfium2 as pdfium
     import pypdfium2.raw as raw
 
@@ -184,6 +193,7 @@ def read(path) -> dict:
         width, height = page.get_size()
         textpage = page.get_textpage()
         strokes, fills, glyphs = [], [], []
+        backdrop: list = []
         substituted: set = set()  # 画面要换掉的来源字体
         unknown: set = set()  # 认不出的 cm 编码
         order = itertools.count()  # 绘制次序
@@ -282,7 +292,9 @@ def read(path) -> dict:
                     box = (min(xs), min(ys), max(xs), max(ys))
                     whole = box[2] - box[0] > width - 2 and box[3] - box[1] > height - 2
                     flat = min(box[2] - box[0], box[3] - box[1]) < 0.05  # 没有面积，画不出东西
-                    if not whole and not flat and color and color[3]:  # 页面底色不参与比对
+                    if whole and color and color[3]:  # 页面底色不参与比对，另记下来
+                        backdrop[:] = color
+                    elif not flat and color and color[3]:
                         fills.append(dict(color=color, box=box, points=points, z=z))
             if stroked.value:
                 color = _color(raw, obj, raw.FPDFPageObj_GetStrokeColor)
@@ -313,7 +325,7 @@ def read(path) -> dict:
         strokes, fills = _translucent_as_areas(strokes, fills)
         texts = _phrases(glyphs)
         found = dict(page=(width, height), strokes=strokes, fills=fills, texts=texts)
-        found["path"] = str(path)
+        found.update(path=str(path), backdrop=backdrop)
         return dict(found, substituted=sorted(substituted), unknown_symbols=sorted(unknown))
     finally:
         document.close()
@@ -812,10 +824,11 @@ def _pictures(theirs: dict, ours: dict) -> list[dict]:
 
 
 def _raster(path):
-    import pypdfium2 as pdfium
+    from PIL import Image
 
-    document = pdfium.PdfDocument(str(path))
-    try:
-        return document[0].render(scale=_RASTER).to_pil().convert("RGB")
-    finally:
-        document.close()
+    from ..rendercore import renderhost
+
+    page = renderhost.shared().render(Path(path), dpi=72 * _RASTER)
+    mode = {3: "RGB", 4: "RGBA"}[page.channels]
+    size = (page.width, page.height)
+    return Image.frombuffer(mode, size, page.samples, "raw", mode, page.stride, 1).convert("RGB")

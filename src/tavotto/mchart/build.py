@@ -159,6 +159,12 @@ def build(facts: dict, ref: dict) -> dict:
             need(not panel[dim].get("multiplier"), "matlab_not_supported", what="axis_multiplier")
     unknown = ref.get("unknown_symbols", [])
     need(not unknown, "matlab_not_supported", what="symbol", detail=", ".join(unknown))
+    # 图窗用深色主题时导出页是黑底，画布只有白底
+    need(
+        all(v == 255 for v in ref.get("backdrop", [])),
+        "matlab_not_supported",
+        what="page_background",
+    )
     facts = _written(facts)
     width, height = facts["size"]
     # 页面与图窗大小的差只放到 2 pt（厘米尺寸经整像素取整实测差到 1.3）；图元位置另按 0.5 pt 逐个核对
@@ -187,6 +193,7 @@ def build(facts: dict, ref: dict) -> dict:
         what="line_transparency",
     )
     axes, boxes, series, columns, grids, legends, scales = [], [], [], {}, {}, [], []
+    sources = {}  # 系列 → 它在来源图里的对象；存回时按这个找
     for index, panel in enumerate(facts["panels"]):
         draft.at = index
         own = panel.get("id") if several else None  # 归属取提取端按对象父子记的
@@ -208,6 +215,9 @@ def build(facts: dict, ref: dict) -> dict:
         ]
         axes.append(axis)
         series += mine
+        for made in mine:
+            if source := made.pop("source", None):
+                sources[made["id"]] = dict(source, axes=panel.get("source"))
         bars_of_colour = [g for g in guides if g["kind"] == "colorbar"]
         guides = [g for g in guides if g["kind"] == "legend"]
         behind = len(facts["panels"]) + len(scales)  # 色条的坐标轴排在所有子图之后
@@ -248,6 +258,7 @@ def build(facts: dict, ref: dict) -> dict:
         panels=boxes,
         headings=headings,
         hidden=facts["panels"][0]["hidden"],
+        sources=dict(axes=[p.get("source") for p in facts["panels"]], series=sources),
     )
 
 
@@ -490,6 +501,7 @@ def _series(marks, panel, axis, before):
     """
     columns, grids, series, labels = {}, {}, [], []
     whiskers, bars = {}, {}
+    now = {}  # 正在写的标记
 
     def add(kind, x, y, style, label="", **more):
         sid = f"s{before + len(series) + 1}"
@@ -513,6 +525,7 @@ def _series(marks, panel, axis, before):
                 y=f"y_{sid}",
                 style=dict(style) if kind == "image" else dict(style, label=label or ""),
                 **more,
+                **({"source": now["source"]} if now.get("source") else {}),
             )
         )
         labels.append(label)
@@ -530,6 +543,7 @@ def _series(marks, panel, axis, before):
             continue
         if mark in references:
             continue
+        now = mark
         if kind == "bars":
             flat = mark["orient"] == "h"
             need(
@@ -609,6 +623,7 @@ def _series(marks, panel, axis, before):
         else:
             axis["line_frame"]["above_axes"] = True
     for mark in references:
+        now = mark
         across = "x" if mark["orient"] == "h" else "y"
         for value in mark["at"]:
             _reference(value, across, mark["line"], axis, functools.partial(add, **over))

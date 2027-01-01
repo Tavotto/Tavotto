@@ -147,6 +147,7 @@ for k = 1:numel(axesList)
     end
     [panel, view] = tavotto_recipe_axes(fig, ax, bag, stretch);
     if isempty(panel), return, end
+    panel.source = find(findall(fig, 'Type', 'axes') == ax);   % 存回时按同一次查找认它
     % 叠在一起的坐标区（plotyy、内嵌小图）谁盖谁还没核过
     r = panel.rect;
     if any(min(rects(:, 1) + rects(:, 3), r(1) + r(3)) - max(rects(:, 1), r(1)) > 0.5 & ...
@@ -161,6 +162,13 @@ for k = 1:numel(axesList)
     guide = [];
     if ~isempty(ax.Legend) && strcmp(ax.Legend.Visible, 'on')
         [guide, marks] = tavotto_recipe_legend(ax.Legend, series, marks, view, bag, stretch);
+    else   % 没有图例时系列名不画出来，照样记下；公式写法的留空
+        for i = 1:numel(series)
+            if ~isprop(series(i).handle, 'DisplayName'), continue, end
+            name = char(series(i).handle.DisplayName);
+            if isempty(name) || ~isempty(regexp(name, '[\\^_{}$]', 'once')), continue, end
+            for j = series(i).marks, marks{j}.label = name; end
+        end
     end
     marks = [marks, minorMarks];
     mapped = false;

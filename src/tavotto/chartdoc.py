@@ -13,7 +13,8 @@
 
 - ``open_source(path, engine) -> {"scene": bytes, "chart", "overrides", "page"?, "figure"?}``
 - ``plan(document, view) -> [record]``：每处用户修改一条写回记录；``view`` 给出
-  ``before``（来源原样的属性值 {gid: {prop: value}}）与 ``owners``（gid → 模型对象）
+  ``before``（来源原样的属性值 {gid: {prop: value}}）、``owners``（gid → 模型对象）与
+  ``after()``（改过之后的属性值，要多画一遍，用到才取）
 - ``write(document, records, out_path)``：写原生副本
 
 公开函数收发的都是文件路径，进程之间只靠文档与原文件传状态。
@@ -405,6 +406,7 @@ def values(document: dict, *, user: bool = True) -> dict:
 def _plan(document: dict) -> list[dict]:
     drawn = _draw(document, effective_overrides(document, user=False))[1]
     view = {"before": _fields(drawn["manifest"]), "owners": drawn["gid_roles"]}
+    view["after"] = lambda: values(document)
     return _adapter(document["source"]["kind"]).plan(document, view)
 
 
@@ -612,7 +614,7 @@ def _make_copy(
     adapter = _adapter(source["kind"])
     with _adapting("chart_write_failed"):
         try:
-            if source["kind"] == "r-script":
+            if source["kind"] in _SCRIPTS:
                 home = str(destination or Path(source["path"]).parent)
                 adapter.write(document, records, staged, home=home)
                 digest = _sha256(staged)
@@ -712,11 +714,14 @@ _LAYOUT = {"position", "loc_anchor"}
 def _looks(document: dict) -> dict:
     """{(部件, 字段): (对象, 值)}：画面上除版面以外的一切。
 
-    页面文字按它是什么（标题、副标题、图注）认；清空的与没有是一回事。
+    页面文字按它是什么（标题、副标题、图注）认；清空的、隐藏的与没有是一回事。
     """
     ids = [t["id"] for t in document["chart"]["model"].get("texts", [])]
-    found = {}
-    for gid, fields in values(document).items():
+    found, shown = {}, values(document)
+    hidden = [gid for gid, fields in shown.items() if fields.get("visible") is False]
+    for gid, fields in shown.items():
+        if any(gid == h or gid.startswith(h + ".") for h in hidden):
+            continue
         part = gid
         if at := re.fullmatch(r"fig\.texts_(\d+)", gid):
             if isinstance(fields.get("text"), str) and not fields["text"].strip():
@@ -745,10 +750,18 @@ def _check_copy(document: dict, adapter, copied: Path, home: str) -> None:
         raise
     again = new_document(document["source"]["kind"], copied, parts)
     want, got = _looks(document), _looks(again)
+    rounded = getattr(adapter, "ROUNDED", {})  # 来源软件自己会取整的属性：{属性: 允许差}
+
+    def same(key):
+        a, b = got[key][1], want[key][1]
+        if key[1] in rounded and isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            return abs(a - b) <= rounded[key[1]]
+        return _same(a, b, key[1])
+
     differing = [
         dict(object=(want.get(key) or got[key])[0], prop=key[1])
         for key in sorted(set(want) | set(got))
-        if key not in want or key not in got or not _same(got[key][1], want[key][1], key[1])
+        if key not in want or key not in got or not same(key)
     ]
     if differing:
         raise ChartDocError("副本和预览不一致", "r_copy_differs", fields=differing)
