@@ -3724,7 +3724,9 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
         figure_w, figure_h = figure_size
         bounds = ax.get_position()
         preserve_cells = (
-            values.shape[1] > bounds.width * figure_w or values.shape[0] > bounds.height * figure_h
+            "exact_cells" in spec
+            or values.shape[1] > bounds.width * figure_w
+            or values.shape[0] > bounds.height * figure_h
         )
         image = ax.imshow(
             values,

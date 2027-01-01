@@ -418,6 +418,8 @@ _SCALE_WITH_ENDCAP = (*COLOR_SCALE_KEYS, "horizontal_endcap_pt")
 # colorbar_tick_count：含两端的等分刻度数（不与 colorbar_ticks 并用）。
 # cell_groups：分组单元布局，格子画成独立多边形（受系列描边控制），刻度在格心。cell_gaps：[x, y]
 # 总格缝占网格宽、高的分数。contour_axes [xs, ys]：采样坐标，有它时画填充等高线。
+# exact_cells（可缺省，只取 true）：格子边按 extent 精确落位，不先对齐到整磅的像素；不与
+# cell_groups、cell_gaps、contour_axes 同用。
 IMAGE_SPEC_KEYS = (
     *_SCALE_WITH_ENDCAP,
     "extent",
@@ -427,6 +429,7 @@ IMAGE_SPEC_KEYS = (
     "cell_groups",
     "cell_gaps",
     "contour_axes",
+    "exact_cells",
 )
 # column：给颜色值的数值列（stroke/point 色阶同用；线段取起点行的值）。
 CONTOUR_SCALE_KEYS = (*_SCALE_WITH_ENDCAP, "column")

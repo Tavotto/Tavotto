@@ -345,6 +345,8 @@ interface ChartColorScale extends ChartPalette {
 }
 
 export interface ChartImageSpec extends ChartColorScale {
+  /** 格子边按 extent 精确落位，不先对齐到整磅；不与 cell_groups、cell_gaps、contour_axes 同用。 */
+  exact_cells?: true
   masked_value?: number
   colorbar_tick_count?: number
   /** [x0, x1, y0, y1]，首行在 y0；普通网格为单元外缘，有 contour_axes 时为首末采样点。 */
@@ -2358,6 +2360,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if ('colorbar_tick_count' in spec && (!Number.isInteger(spec.colorbar_tick_count) || spec.colorbar_tick_count! < 2 ||
         spec.colorbar_tick_count! > 1024 || 'colorbar_ticks' in spec || !spec.colorbar_rect)) return invalid()
       if ('masked_value' in spec && !isFiniteNumber(spec.masked_value)) return invalid()
+      if ('exact_cells' in spec && (spec.exact_cells !== true || 'cell_groups' in spec || 'cell_gaps' in spec || 'contour_axes' in spec)) return invalid()
       if ('cell_gaps' in spec && ('cell_groups' in spec || !Array.isArray(spec.cell_gaps) || spec.cell_gaps.length !== 2 ||
         !spec.cell_gaps.every(v => isFiniteNumber(v) && v >= 0 && v < 1))) return invalid()
       if (!validChartPalette(spec)) return invalid()

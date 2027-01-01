@@ -1319,6 +1319,11 @@ def _validate_image_spec(spec):
             or any(not 0 <= _finite(v, "cell gap fraction") < 1 for v in gaps)
         ):
             raise ChartModelError("chart_model_invalid", "invalid matrix cell spacing")
+    if "exact_cells" in spec and (
+        spec["exact_cells"] is not True
+        or {"cell_groups", "cell_gaps", "contour_axes"}.intersection(spec)
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid exact matrix cells")
     extent = spec.get("extent")
     if not isinstance(extent, list) or len(extent) != 4:
         raise ChartModelError("chart_model_invalid", "image extent needs four numbers")

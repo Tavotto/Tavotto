@@ -14,6 +14,9 @@ import re
 from ..rendercore.svgfonts import cjk_substitute
 from . import TOLERANCE_PT, greek, key, layers
 
+_PATTERN = (0, 0, 0, 255)  # 图案填充在 pdfium 里没有颜色，报成黑
+# 位图核对：每磅两个像素；同色处的容差（实测 JPEG 误差至多 14），细格子的容差（实测 99% 在 6 以内）
+_RASTER, _PICTURE_SLACK, _FINE_SLACK = 2, 20, 10
 _COLOR_SLACK, _WIDTH_SLACK, _CELL = 3, 0.1, 4.0
 
 
@@ -245,6 +248,20 @@ def read(path) -> dict:
                         )
                     )
                 return
+            if kind == raw.FPDF_PAGEOBJ_IMAGE:
+                # 位图与来源的图案填充（pdfium 报成黑色）同记一块面；颜色由 ``_pictures`` 另比
+                corners = [(0, 0), (1, 0), (1, 1), (0, 1), (0, 0)]
+                a, b, c, d, e, f = matrix
+                points = [(a * x + c * y + e, height - b * x - d * y - f) for x, y in corners]
+                if clip := _clip(raw, obj, height):
+                    points = layers.clip_area(points, clip)
+                if len(points) >= 3:
+                    xs, ys = [p[0] for p in points], [p[1] for p in points]
+                    box = (min(xs), min(ys), max(xs), max(ys))
+                    fills.append(
+                        dict(color=_PATTERN, box=box, points=points, z=next(order), picture=True)
+                    )
+                return
             if kind != raw.FPDF_PAGEOBJ_PATH:
                 return
             fill_mode, stroked = ctypes.c_int(), ctypes.c_int()
@@ -296,6 +313,7 @@ def read(path) -> dict:
         strokes, fills = _translucent_as_areas(strokes, fills)
         texts = _phrases(glyphs)
         found = dict(page=(width, height), strokes=strokes, fills=fills, texts=texts)
+        found["path"] = str(path)
         return dict(found, substituted=sorted(substituted), unknown_symbols=sorted(unknown))
     finally:
         document.close()
@@ -603,4 +621,83 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None) -> list[dict]:
         missing, extra = _pair(a, b, same)
         found += [dict(code=f"{code}_missing", **spot(i)) for i in missing]
         found += [dict(code=f"{code}_extra", **spot(i)) for i in extra]
-    return found + layers.differences(theirs, ours)
+    return found + _pictures(theirs, ours) + layers.differences(theirs, ours)
+
+
+def _pictures(theirs: dict, ours: dict) -> list[dict]:
+    """位图区域逐像素比颜色；边框与叠放次序已按面核过。
+
+    来源把格子图压成 JPEG：大块同色处误差很小，格子边上会渗色。所以同色处逐点比；格子细到
+    几乎没有同色处时，改看绝大多数像素是否落在对方紧邻像素的取值范围里。压着位图的线与字不比。
+    """
+    boxes = [fill["box"] for fill in ours["fills"] if fill.get("picture")]
+    if not boxes:
+        return []
+    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+
+    def shrink(image):
+        return image.filter(ImageFilter.MinFilter(3))
+
+    def grow(image):
+        return image.filter(ImageFilter.MaxFilter(3))
+
+    def worst(image):  # 三个通道里差得最多的
+        red, green, blue = image.split()
+        return ImageChops.lighter(ImageChops.lighter(red, green), blue)
+
+    def spread(image, rounds):
+        low = high = image
+        for _ in range(rounds):
+            low, high = shrink(low), grow(high)
+        return low, high
+
+    pages = [_raster(page["path"]) for page in (theirs, ours)]
+    clear = Image.new("L", pages[0].size, 255)  # 线与字盖住的地方涂黑
+    pen = ImageDraw.Draw(clear)
+    for page in (theirs, ours):
+        for stroke in page["strokes"]:
+            points = [(x * _RASTER, y * _RASTER) for x, y in stroke["points"]]
+            pen.line(points, fill=0, width=math.ceil((stroke["width"] + 3) * _RASTER))
+        for item in page["texts"]:
+            pen.rectangle([v * _RASTER + d for v, d in zip(item["box"], (-3, -3, 3, 3))], fill=0)
+        first = min((f["z"] for f in page["fills"] if f["color"] == _PATTERN), default=0)
+        for fill in page["fills"]:
+            if fill["color"] != _PATTERN and fill["z"] > first:
+                pen.polygon([(x * _RASTER, y * _RASTER) for x, y in fill["points"]], fill=0)
+    found = []
+    for box in boxes:
+        window = [math.ceil(v * _RASTER) + 2 for v in box[:2]]
+        window += [math.floor(v * _RASTER) - 2 for v in box[2:]]
+        if window[2] - window[0] < 1 or window[3] - window[1] < 1:
+            found.append(dict(code="picture", at=_where(box)))
+            continue
+        want, got, seen = (image.crop(window) for image in (*pages, clear))
+        low, high = spread(got, 4)
+        flat = worst(ImageChops.subtract(high, low)).point(lambda v: 255 if v <= 1 else 0)
+        flat = ImageChops.multiply(flat, seen)
+        # 来源的图案按块平铺，块间会露出细缝：那是栅格器的痕迹，先滤掉（窗口同“同色处”）
+        smooth = want.filter(ImageFilter.MedianFilter(9))
+        # 3×3 整块都超差才算错：单列像素的起伏是 JPEG 渗色
+        off = shrink(worst(ImageChops.difference(smooth, got))).histogram(flat)
+        wrong = sum(off[_PICTURE_SLACK + 1 :])
+        if sum(off) < 0.5 * sum(seen.histogram()[1:]):
+            for a, b in ((want, got), (got, want)):
+                low, high = spread(b, 1)
+                beyond = ImageChops.lighter(
+                    ImageChops.subtract(a, high), ImageChops.subtract(low, a)
+                )
+                counts = worst(beyond).histogram(seen)
+                wrong += sum(counts[_FINE_SLACK + 1 :]) > 0.01 * sum(counts)
+        if wrong or not sum(seen.histogram()[1:]):
+            found.append(dict(code="picture", at=_where(box)))
+    return found
+
+
+def _raster(path):
+    import pypdfium2 as pdfium
+
+    document = pdfium.PdfDocument(str(path))
+    try:
+        return document[0].render(scale=_RASTER).to_pil().convert("RGB")
+    finally:
+        document.close()

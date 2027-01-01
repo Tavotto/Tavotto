@@ -177,7 +177,7 @@ def build(facts: dict, ref: dict) -> dict:
         "matlab_not_supported",
         what="line_transparency",
     )
-    axes, boxes, series, columns, legends = [], [], [], {}, []
+    axes, boxes, series, columns, grids, legends = [], [], [], {}, {}, []
     for index, panel in enumerate(facts["panels"]):
         draft.at = index
         own = panel.get("id") if several else None  # 归属取提取端按对象父子记的
@@ -187,7 +187,7 @@ def build(facts: dict, ref: dict) -> dict:
         axis = _axis(panel, [x0, top, w, h], draft, marks)
         if index:
             axis["id"] = f"panel{index + 1}"
-        more, mine, labels, bars = _series(marks, panel, axis, len(series))
+        more, cells, mine, labels, bars = _series(marks, panel, axis, len(series))
         if panel["frame_below"]:  # 数据画在框线与刻度线之上（纯线、点的图）
             axis["data_on_top"] = True
         need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
@@ -196,6 +196,7 @@ def build(facts: dict, ref: dict) -> dict:
         series += mine
         legends += _legends(guides, labels, bars, len(series), axis["id"], height, ref, draft)
         columns.update(more)
+        grids.update(cells)
         boxes.append(dict(x0=x0, y0=top, x1=x0 + w, y1=top + h))
     texts, headings = _titles(facts, height, ref, draft, axes, boxes)
     fallback = list(facts["font"].get("fallback", []))
@@ -219,7 +220,7 @@ def build(facts: dict, ref: dict) -> dict:
         math_layout=_math_layout(facts["font"].get("script"), ref),
         axes=axes,
         series=series,
-        dataset=dict(columns=columns),
+        dataset=dict(columns=columns, grids=grids) if grids else dict(columns=columns),
         legends=legends,
         texts=texts,
         overrides=draft.overrides,
@@ -464,12 +465,13 @@ def _series(marks, panel, axis, before):
 
     末项是 ``{连线或记号系列: 同一对象的误差棒系列}``，图例要把两者叠成一个示意。
     """
-    columns, series, labels = {}, [], []
+    columns, grids, series, labels = {}, {}, [], []
     whiskers, bars = {}, {}
 
     def add(kind, x, y, style, label="", **more):
         sid = f"s{before + len(series) + 1}"
-        columns[f"x_{sid}"], columns[f"y_{sid}"] = list(x), list(y)
+        if kind != "image":
+            columns[f"x_{sid}"], columns[f"y_{sid}"] = list(x), list(y)
         # MATLAB 在对数轴上丢掉零和负值，连线就此断开
         if any(
             v is not None and v <= 0
@@ -486,7 +488,7 @@ def _series(marks, panel, axis, before):
                 node=sid,
                 x=f"x_{sid}",
                 y=f"y_{sid}",
-                style=dict(style, label=label or ""),
+                style=dict(style) if kind == "image" else dict(style, label=label or ""),
                 **more,
             )
         )
@@ -572,6 +574,8 @@ def _series(marks, panel, axis, before):
             whiskers[_object(mark["id"])] = series[-1]["id"]
         elif kind == "rules":
             _baseline(mark, axis, spine, add)
+        elif kind == "grid":
+            _image(mark, grids, add)
         else:
             raise Refusal("matlab_not_supported", what=kind)
     over = {}
@@ -586,7 +590,27 @@ def _series(marks, panel, axis, before):
         for value in mark["at"]:
             _reference(value, across, mark["line"], axis, functools.partial(add, **over))
     need(series, "matlab_not_supported", what="no_data")
-    return columns, series, labels, bars
+    return columns, grids, series, labels, bars
+
+
+def _image(mark, grids, add) -> None:
+    """按色阶取色的格子图：来源把色阶范围等分给色图的每一色，超出的取两端的色。"""
+    low, high = mark["limits"]
+    colors = [_color(c) for _, c in mark["cmap"]]
+    levels = [low + (high - low) * k / len(colors) for k in range(len(colors))] + [high]
+    x, y = mark["x_edges"], mark["y_edges"]
+    spec = dict(
+        extent=[x[0], x[-1], y[0], y[-1]],
+        levels=levels,
+        colors=colors,
+        under=colors[0],
+        over=colors[-1],
+        exact_cells=True,
+    )
+    series = add("image", (), (), {}, image_spec=spec)
+    series["x"] = series["y"] = "-"
+    series["grid"] = f"g_{series['id']}"
+    grids[series["grid"]] = dict(values=mark["values"])
 
 
 def _object(mark_id) -> str:
