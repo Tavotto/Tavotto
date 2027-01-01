@@ -178,6 +178,35 @@ _BAR = {
     "label": ("DisplayName", _name),
     "visible": ("Visible", _switch),
 }
+# 箱线图各部件同属一个对象；箱框、须与离群点的线宽是同一个属性
+_BOX = {
+    "body": {
+        "facecolor": ("BoxFaceColor", _color),
+        "edgecolor": ("BoxEdgeColor", _color),
+        "linewidth": ("LineWidth", _positive),
+        "label": ("DisplayName", _name),
+    },
+    "median": {
+        "color": ("BoxMedianLineColor", _color),
+        "linewidth": ("LineWidth", _positive),
+    },
+    "outliers": {
+        "marker": ("MarkerStyle", _marker),
+        "markersize": ("MarkerSize", _positive),
+        "markeredgecolor": ("MarkerColor", _color),
+    },
+}
+_BOX_WHISKER = {
+    "color": ("WhiskerLineColor", _color),
+    "linewidth": ("LineWidth", _positive),
+    "linestyle": ("WhiskerLineStyle", _style),
+}
+_BOX |= dict.fromkeys(("upper", "lower", "high_cap", "low_cap"), _BOX_WHISKER)
+# 缺省时后者跟着前者变色；预览里各管各的，改前者时把后者按预览写明
+_BOX_FOLLOWERS = {
+    "BoxFaceColor": ("BoxEdgeColor", "BoxMedianLineColor", "MarkerColor"),
+    "BoxEdgeColor": ("BoxMedianLineColor",),
+}
 _AREA = {name: _BAR[name] for name in ("facecolor", "label", "visible")}
 _AREA_EDGE = {
     "color": ("EdgeColor", _color),
@@ -263,6 +292,15 @@ def _place(gid: str, document: dict, sources: dict, owners: dict, prop: str = ""
         item = next(s for s in model["series"] if s["id"] == series)
         source = sources["series"].get(series)
         props = _SERIES.get((source or {}).get("type"), {}).get(item["kind"])
+        if box := item.get("quartile_box") or item.get("notched_box"):
+            props = _BOX[box["part"]]
+            first = next(
+                s["id"]
+                for s in model["series"]
+                if s["x"] == item["x"] and s["kind"] == item["kind"]
+            )
+            if item["kind"] == "region" and item["id"] != first:  # 再画一遍的箱框没有填色
+                props = {k: v for k, v in props.items() if k != "facecolor"}
         if props is None:
             raise Blocked("matlab_save_unsupported")
         target = f"{_ax(source['axes'])}@{source['child']}"
@@ -352,6 +390,8 @@ def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
                 name = props[prop][0]
                 if name not in ("CLim", "Ticks"):  # 这两项几处合起来才是一个值
                     shared.setdefault((target, name), set()).add(str(value).lower())
+        if props is _BOX["outliers"]:
+            continue  # 离群点的边宽恒为 1，不归 LineWidth 管
         if values.get("marker") not in (None, "", "None", "none"):
             # 记号的边宽也用 LineWidth，预览里却另算
             shared.setdefault((target, "LineWidth"), set()).add("marker")
@@ -384,6 +424,9 @@ def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
         if name == "CLim" and (ticks := _scale_ticks(model, series, after)):
             # MATLAB 换了范围会重选色条刻度，预览里的刻度留在原处
             done[-1]["ticks"] = _steps(ticks)
+        if name in _BOX_FOLLOWERS:
+            held = {n: shared.get((target, n), ()) for n in _BOX_FOLLOWERS[name]}
+            done[-1]["also"] = [(n, _color(*v)) for n, v in held.items() if len(v) == 1]
         seen = after.get(gid, {})
         if name == "Color" and series and seen.get("marker") not in (None, "", "None", "none"):
             # 记号的颜色可能跟着线走：按预览里的样子写明，线改色时记号不受牵连

@@ -62,6 +62,7 @@ STYLE_SOURCE_KEYS = (
 )
 AXES_KEYS = (
     "id",
+    # series_order：系列 id 分组，由下到上；同组一起移动，组内按系列先后画（如一个箱线图的各部件）。
     "series_order",
     # data_visible：false 时隐藏本轴全部数据图元，轴、位置与图例项保留；缺省为 true。
     "data_visible",
@@ -316,7 +317,8 @@ ENTRY_KEYS = ("object", "node")
 # label_metrics：按字体的排版升部/降部留行高。column_layout：tabs 为逐列向下填、按制表位对齐、标题
 # 独占一行；stacked 为名称写在示意下方。
 # sample_ink（0-1]：矩形示意高占示意框的比例。row_offset：[名称相对示意右移, 各行下移]（0-1）。
-# sample_box：[示意水平平移（-1..1）, 水平拉伸（0-3], 矩形高（0-3]]，给出时矩形不再用 sample_ink。
+# sample_box：[示意水平平移（-1..1）, 水平拉伸（0-3], 矩形高（0-3], 矩形上移（-1..1，可缺省）]，给出时
+# 矩形不再用 sample_ink。
 LEGEND_KEYS = (
     "id",
     "axes",
@@ -764,9 +766,9 @@ DEPTH_EDGE_KEYS = (
 )
 # clip_to_frame：裁到数据框；above_axes：画在框线之上。trim_to_limits（可缺省，只取 true）：裁法改为
 # 先按坐标范围切几何、再按全线宽描边（记号与散点按中心取舍），要求 clip_to_frame 为 true；只认不带
-# 误差、填充带等附属几何的线、散点与柱。
+# 误差、填充带等附属几何的线、散点与柱（箱线图的须、帽、中位线与离群点也算）。
 PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes", "trim_to_limits")
-# 能按 trim_to_limits 画的系列：只有数据本身的几何；connection 只许阶梯三种。
+# 能按 trim_to_limits 画的系列：只有自己的几何；connection 只许阶梯三种。
 TRIMMED_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "above_frame",
@@ -777,6 +779,9 @@ TRIMMED_SERIES_KEYS = (
     "missing_rows",
     "baseline_column",
     "connection",
+    "style_sources",
+    "quartile_box",
+    "notched_box",
 )
 TITLE_CLEARANCE_KEYS = ("outward", "inward", "offset_pt")
 ALIGNED_TITLE_CLEARANCE_KEYS = (
@@ -1309,7 +1314,14 @@ BOX_CALCULATION = {"quantiles": "averaged_inverted_cdf", "whiskers": "min_max"}
 SAMPLE_MEANS_SERIES_KEYS = (*BASE_SERIES_KEYS, "sample_means")
 PERCENTILE_GUIDE_SERIES_KEYS = (*BASE_SERIES_KEYS, "percentile_guide")
 STORED_GROUP_COUNTS_KEYS = ("digest", "counts")
+# quantile_method：四分位数算法，缺省 averaged_inverted_cdf；hazen 在 (i-0.5)/n 之间线性插值（MATLAB
+# boxchart 与 prctile 用它），只用于按分位数计算的部件。notch_iqr：缺口半高 = 该系数 × 四分位距 / √n
+# ，缺省 1.58（R 的取法），MATLAB 与 Matplotlib 为 1.57。
+# fill_extent：只取 notch，填色只涂缺口那一段（MATLAB 的画法），边框仍是整个箱子；缺省涂满。
 BOX_COMPONENT_KEYS = (
+    "fill_extent",
+    "quantile_method",
+    "notch_iqr",
     "part",
     "width",
     "neck_fraction",
@@ -1321,6 +1333,8 @@ BOX_COMPONENT_KEYS = (
     "width_samples",
     "whiskers",
 )
+# 须、帽与中位线可以带线端与虚线样式。
+BOX_PEN_KEYS = ("line_cap", "dash_stroke")
 STORED_BOX_COMPONENT_KEYS = ("digest", "values")
 DOT_BINS_KEYS = ("start", "step", "height", "cache", "placement")
 STORED_DOT_BINS_KEYS = ("digest", "peak", "occupied")
@@ -1516,12 +1530,31 @@ BOX_CACHED_PART_VALUES = (
     "lower",
     "upper",
 )
-BOX_MARKER_PART_VALUES = ("mean", "inner_outliers", "extreme_outliers", "binned_points")
+BOX_MARKER_PART_VALUES = (
+    "mean",
+    "outliers",
+    "inner_outliers",
+    "extreme_outliers",
+    "binned_points",
+)
+BOX_QUANTILE_PART_VALUES = (
+    "body",
+    "median",
+    "lower",
+    "upper",
+    "low_cap",
+    "high_cap",
+    "outliers",
+    "inner_outliers",
+    "extreme_outliers",
+    "percentile_interval",
+)
 BOX_WIDTH_PART_VALUES = ("body", "median", "low_cap", "high_cap")
 DOT_BIN_PLACEMENT_VALUES = ("sample",)
+BOX_FILL_EXTENT_VALUES = ("notch",)
 BOX_WHISKERS_VALUES = ("min_max",)
 BOX_ORIENTATION_VALUES = ("horizontal",)
-QUANTILE_METHOD_VALUES = ("averaged_inverted_cdf",)
+QUANTILE_METHOD_VALUES = ("averaged_inverted_cdf", "hazen")
 SPOKE_CENTER_VALUES = ("mean",)
 SCATTER_DENSITY_VALUES = ("simplex_kde",)
 ERROR_DIRECTION_VALUES = ("both", "plus", "minus")

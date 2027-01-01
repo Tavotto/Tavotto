@@ -67,7 +67,7 @@ try
         for j = series(at).marks
             m = marks{j};
             % 只有这几类进图例键；柱图的基线之类不算
-            if ~any(strcmp(m.kind, {'line', 'points', 'errorbars', 'bars', 'band', 'polygons'})), continue, end
+            if ~any(strcmp(m.kind, {'line', 'points', 'errorbars', 'bars', 'band', 'polygons', 'boxes'})), continue, end
             marks{j}.label = item.label;
             if isfield(item, 'math'), marks{j}.math = item.math; end
             marks{j}.keys = keys;
@@ -99,7 +99,7 @@ try
                     else
                         swatch.marker = capped(swatch.marker, node.Object, lg.FontSize);
                     end
-                case 'bars'
+                case {'bars', 'boxes'}
                     edge = NaN;
                     if ischar(m.edge), edge = struct('color', m.edge, 'width', m.edge_width, 'dash', NaN); end
                     h = icon / lg.FontSize;

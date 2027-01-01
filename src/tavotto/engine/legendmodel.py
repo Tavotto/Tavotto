@@ -2121,14 +2121,15 @@ def _fit_row(leg: Legend, row) -> None:
         return
     _, line = _label_line(leg, row)
     face = sum(line) / sum(_MEASURED_LINE) if line else 1
-    shift, stretch, high = spec or (0, 1, 0)
+    shift, stretch, high, *rise = spec or (0, 1, 0)
     shift *= leg._fontsize
+    rise = sum(rise) * leg._fontsize
     for box in row.get_children():
         for artist in getattr(box, "get_children", list)():
-            _fit_sample(leg, box, artist, shift, stretch, high * face, ink and ink * face)
+            _fit_sample(leg, box, artist, shift, stretch, high * face, ink and ink * face, rise)
 
 
-def _fit_sample(leg, box, artist, shift, stretch, high, ink) -> None:
+def _fit_sample(leg, box, artist, shift, stretch, high, ink, rise) -> None:
     """Resize one key artist from its packed geometry, without moving rows or names."""
 
     def across(x):
@@ -2139,7 +2140,7 @@ def _fit_sample(leg, box, artist, shift, stretch, high, ink) -> None:
             artist._tavotto_full = artist.get_bbox().bounds
         left, bottom, width, height = artist._tavotto_full
         new = high * leg._fontsize if high else height * (ink or 1)
-        artist.set_bounds(across(left), bottom + (height - new) / 2, width * stretch, new)
+        artist.set_bounds(across(left), bottom + (height - new) / 2 + rise, width * stretch, new)
     elif stretch != 1 and isinstance(artist, Line2D):
         if not hasattr(artist, "_tavotto_full"):
             artist._tavotto_full = list(artist.get_xdata())

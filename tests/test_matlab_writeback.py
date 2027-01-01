@@ -395,3 +395,33 @@ def test_each_y_axis_is_written_to_its_own_ruler():
         ]
     records = [dict(locators=[dict(target="ax(1).YAxis(2)", name="FontSize", value="8")])]
     assert "ax(1).YAxis(2).Label.FontSize = size;" in writeback._statements(records)
+
+
+def test_a_box_fill_is_saved_without_dragging_the_lines_that_follow_it():
+    box = dict(axes="panel", x="x", y="y")
+    series = [
+        dict(box, id="s1", kind="region", quartile_box=dict(part="body")),
+        dict(box, id="s2", kind="line", quartile_box=dict(part="median")),
+        dict(box, id="s3", kind="region", quartile_box=dict(part="body")),
+    ]
+    document = dict(chart=dict(model=dict(series=series, axes=[dict(id="panel")], texts=[])))
+    owners = {f"axes_0.{g}": f"series:{s}" for g, s in zip("abc", ("s1", "s2", "s3"))}
+    looks = dict(edgecolor="#0000ff", linewidth=1)
+    view = dict(
+        owners=owners,
+        after={
+            "axes_0.a": dict(looks, facecolor="#ff0000"),
+            "axes_0.b": dict(color="#00ff00", linewidth=1),
+            "axes_0.c": dict(looks, facecolor="none"),
+        },
+    )
+    source = dict(axes=1, child=1, type="BoxChart")
+    sources = dict(axes=[1], series={s["id"]: source for s in series})
+    edit = dict(gid="axes_0.a", prop="facecolor", value="#ff0000")
+    (made,) = writeback.plan([edit], document, view, sources)
+    assert made["name"] == "BoxFaceColor"
+    assert [name for name, _ in made["also"]] == ["BoxEdgeColor", "BoxMedianLineColor"]
+    edit = dict(gid="axes_0.c", prop="facecolor", value="#ff0000")  # 再画一遍的箱框没有填色
+    assert writeback.plan([edit], document, view, sources) == [
+        dict(reason="matlab_save_unsupported")
+    ]

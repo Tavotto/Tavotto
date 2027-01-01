@@ -50,6 +50,8 @@ for k = 1:numel(kids)
                 end
             case 'matlab.graphics.chart.primitive.Histogram'
                 made = histogramMark(ax, h, view, bag, id);
+            case 'matlab.graphics.chart.primitive.BoxChart'
+                made = boxMark(h, view, bag, id);
             case 'matlab.graphics.primitive.Text'
                 if isa(ax.XAxis, 'matlab.graphics.axis.decorator.CategoricalRuler') || isa(ax.YAxis, 'matlab.graphics.axis.decorator.CategoricalRuler')
                     tavotto_rx.refuse(bag, 'text on categorical axis'); made = {};
@@ -551,6 +553,60 @@ m.face = tavotto_rx.color(face, h.FaceAlpha);
 m.edge = tavotto_rx.color(edge, h.EdgeAlpha);
 m.edge_width = h.LineWidth;
 m.base = num2cell(zeros(1, numel(top)));
+made = {m};
+end
+
+function made = boxMark(h, view, bag, id)
+% boxchart：只写位置、宽度与每组的原始观测；四分位数、须与离群点由画图一侧算
+tavotto_rx.internal(bag);
+made = {};
+if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'box chart on log axis'); return, end
+horizontal = strcmp(h.Orientation, 'horizontal');
+across = 'X';
+if horizontal, across = 'Y'; end
+at = numbers(bag, onRuler(h, h.XData, across), 'XData');
+y = numbers(bag, h.YData, 'YData');
+if numel(at) ~= numel(y) && ~isvector(h.YData) && numel(at) == size(h.YData, 2)   % 矩阵：一列一个箱子
+    at = repelem(at, size(h.YData, 1));
+end
+if isempty(y) || numel(at) ~= numel(y), tavotto_rx.refuse(bag, 'empty or uneven box chart'); return, end
+keep = ~isnan(at) & ~isnan(y);
+at = at(keep); y = y(keep);
+pos = unique(at);
+groups = arrayfun(@(p) num2cell(y(at == p)), pos, 'UniformOutput', false);
+if isempty(groups) || any(cellfun(@numel, groups) < 2), tavotto_rx.refuse(bag, 'box with one observation'); return, end
+% 分色并排：每色占 ColorGroupWidth / 色数（以位置间距计），箱宽与帽宽同比缩小（R2025a 矢量导出实测）
+share = 1;
+if h.NumColorGroups > 1 && strcmp(h.ColorGroupLayout, 'grouped')
+    share = h.ColorGroupWidth / h.NumColorGroups;
+    pos = pos + (h.PeerID - (h.NumColorGroups + 1) / 2) * share * h.XDataUnitWidth_I;
+elseif h.ColorGroupWidth ~= 1 && strcmp(h.ColorGroupLayout, 'grouped')
+    tavotto_rx.refuse(bag, 'box group width'); return
+end
+inks = {h.BoxFaceColor, h.BoxEdgeColor, h.BoxMedianLineColor, h.WhiskerLineColor};
+if any(cellfun(@(c) ~isequal(size(c), [1 3]) && ~strcmp(c, 'none'), inks))
+    tavotto_rx.refuse(bag, 'box color'); return
+end
+m = newMark(id, 'boxes');
+m.pos = num2cell(pos);
+m.values = groups;
+m.width = h.BoxWidth * share;
+m.cap_width = h.CapWidth * share;
+m.notch = strcmp(h.Notch, 'on');
+if horizontal, m.orient = 'h'; else, m.orient = 'v'; end
+m.face = tavotto_rx.color(h.BoxFaceColor, h.BoxFaceAlpha);
+m.edge = tavotto_rx.color(h.BoxEdgeColor, 1);
+m.edge_width = h.LineWidth;
+m.median = tavotto_rx.color(h.BoxMedianLineColor, 1);
+m.whisker = tavotto_rx.line(h.WhiskerLineColor, h.LineWidth, h.WhiskerLineStyle);
+m.marker = NaN;
+if ~strcmp(h.MarkerStyle, 'none')
+    if strcmp(h.JitterOutliers, 'on'), tavotto_rx.refuse(bag, 'jittered outliers'); end
+    % 离群点的笔宽恒为 1 pt，不随 LineWidth（R2025a 矢量导出实测）
+    look = struct('Marker', h.MarkerStyle, 'MarkerSize', h.MarkerSize, 'LineWidth', 1, ...
+        'MarkerFaceColor', 'none', 'MarkerEdgeColor', h.MarkerColor);
+    m.marker = markerSpec(bag, [], look, h.MarkerColor);
+end
 made = {m};
 end
 

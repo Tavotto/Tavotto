@@ -247,7 +247,10 @@ def build(facts: dict, ref: dict) -> dict:
         guides = [g for g in guides if g["kind"] == "legend"]
         behind = len(facts["panels"]) + len(scales)  # 色条的坐标轴排在所有子图之后
         scales += _colorbars(bars_of_colour, marks, mine, (index, behind), height, ref, draft)
-        legends += _legends(guides, labels, bars, len(series), axis["id"], height, ref, draft)
+        boxed = any(m["kind"] == "boxes" for m in marks)
+        legends += _legends(
+            guides, labels, bars, len(series), axis["id"], height, ref, draft, boxed
+        )
         columns.update(more)
         grids.update(cells)
         boxes.append(dict(x0=x0, y0=top, x1=x0 + w, y1=top + h))
@@ -560,7 +563,7 @@ def _series(marks, panel, axis, before, draft):
     末项是 ``{连线或记号系列: 同一对象的误差棒系列}``，图例要把两者叠成一个示意。
     """
     columns, grids, series, labels = {}, {}, [], []
-    whiskers, bars = {}, {}
+    whiskers, bars, boxes = {}, {}, {}
     now = {}  # 正在写的标记
 
     def add(kind, x, y, style, label="", **more):
@@ -680,6 +683,10 @@ def _series(marks, panel, axis, before, draft):
             whiskers[_object(mark["id"])] = series[-1]["id"]
         elif kind == "band":
             _area(mark, columns, add)
+        elif kind == "boxes":
+            at = len(series)
+            _boxes(mark, columns, add)
+            boxes[mark["id"]] = [item["id"] for item in series[at:]]
         elif kind == "rules":
             _baseline(mark, axis, spine, add)
         elif kind in _SCALED:
@@ -700,10 +707,89 @@ def _series(marks, panel, axis, before, draft):
             _reference(value, across, mark["line"], axis, functools.partial(add, **over))
     need(series, "matlab_not_supported", what="no_data")
     layered = {item["kind"] for item in series}
+    if boxes:  # 一个箱线图的各部件是一层，其余各成一层
+        axis["series_order"] = [*boxes.values()] + [
+            [item["id"]] for item in series if not any(item["id"] in ids for ids in boxes.values())
+        ]
+        axis["series_order"].sort(key=lambda ids: int(ids[0][1:]))
     if len(series) > 1 and "band" in layered <= {"band", "line"}:
         # 后一层面积盖住前一层的顶边：填色与线要按来源的先后交错着画
         axis["series_order"] = [[item["id"]] for item in series]
     return columns, grids, series, labels, bars
+
+
+def _boxes(mark, columns, add) -> None:
+    """``boxchart``：每个箱子按部件写成几条系列，共用同一列观测；同类部件跟着第一个走。
+
+    先后照来源：须与帽在箱体之下，中位线压在箱体上，箱框又压住中位线的两端——箱框因此再画一遍，
+    没有填色，颜色与线宽跟着箱体。
+    """
+    flat = dict(orientation="horizontal") if mark["orient"] == "h" else {}
+    rule = dict(quantile_method="hazen", **flat)
+    seats = list(zip(mark["pos"], mark["values"]))
+    homes, leads = {}, {}
+
+    def part(seat, kind, role, style, spec, label="", own=(), **more):
+        """``role``：同一角色的各件共用样式；线宽不分角色，整个箱线图是一个。"""
+        at, values = seat
+        made = add(kind, [at], values, {}, label)
+        home = homes.setdefault(at, (made["x"], made["y"]))
+        for dim, name in zip("xy", home):
+            if made[dim] != name:
+                del columns[made[dim]]
+                made[dim] = name
+        links = {}
+        for name in style:
+            if name not in own:
+                lead = leads.setdefault((role, name), made["id"])
+                if name == "linewidth":
+                    lead = leads.setdefault(name, made["id"])
+                if lead != made["id"]:
+                    links[name] = lead
+        made["style"] = {k: v for k, v in style.items() if k not in links}
+        if label:
+            made["style"]["label"] = label
+        if links:
+            made["style_sources"] = links
+        made.update(more)
+        made["notched_box" if "neck_fraction" in spec else "quartile_box"] = {**rule, **spec}
+
+    need(mark["edge"], "matlab_not_supported", what="box_without_outline")
+    if pen := mark["whisker"]:
+        style, extra = _pen(pen)
+        cap = dict(width=mark["cap_width"])
+        for name, size in (("lower", {}), ("upper", {}), ("low_cap", cap), ("high_cap", cap)):
+            for seat in seats:
+                part(seat, "line", "whisker", style, dict(part=name, **size), **extra)
+    face = mark["face"]
+    style = dict(
+        facecolor=_color(face)[:7] if face else "none",
+        edgecolor=_color(mark["edge"]),
+        linewidth=mark["edge_width"],
+        fill_opacity=round(int(face[7:], 16) / 255, 4) if face and len(face) == 9 else 1,
+    )
+    shape = dict(part="body", width=mark["width"])
+    if mark["notch"]:
+        # 缺口处箱宽收到四分之三，填色只涂缺口那一段（R2025a 矢量导出实测）
+        shape.update(neck_fraction=0.75, notch_iqr=1.57, fill_extent="notch")
+    for index, seat in enumerate(seats):
+        label = "" if index else mark["label"]
+        part(seat, "region", "body", style, shape, label, own=("fill_opacity",))
+    if mark["median"]:
+        line, extra = _pen(dict(color=mark["median"], width=mark["edge_width"], dash=None))
+        spec = dict(part="median", width=mark["width"] * (0.75 if mark["notch"] else 1))
+        for seat in seats:
+            part(seat, "line", "median", line, spec, **extra)
+        rim = {k: "none" if k == "facecolor" else v for k, v in style.items()}
+        for seat in seats:
+            part(seat, "region", "body", rim, shape, own=("facecolor", "fill_opacity"))
+    if spot := mark.get("marker"):
+        spec = dict(part="outliers")
+        if outline := _shape(spot).get("marker_geometry"):
+            spec["markers"] = outline
+        own = ("markeredgewidth",)
+        for seat in seats:
+            part(seat, "scatter", "outliers", _marker(spot), spec, own=own)
 
 
 def _area(mark, columns, add) -> None:
@@ -862,8 +948,8 @@ def _object(mark_id) -> str:
 def _marker(spot) -> dict:
     name = _MARKERS.get(spot["marker"])
     need(name, "matlab_not_supported", what="marker", detail=spot["marker"])
-    # 提取结果给的是外接直径；方块按边长画
-    size = spot["size"] / 2**0.5 if name == "s" else spot["size"]
+    # 提取结果给的是外接直径；方块按边长、叉号按所在方框的边长画
+    size = spot["size"] / 2**0.5 if name in ("s", "x") else spot["size"]
     need(spot["face"] or spot["edge"], "matlab_not_supported", what="marker", detail="no ink")
     # 没有描边的记号：边色取面色、笔宽 0
     return dict(
@@ -972,7 +1058,7 @@ def _baseline(mark, axis, spine, add) -> None:
     add("line", x, y, dict(color=_color(pen["color"]), linewidth=pen["width"], linestyle="-"))
 
 
-def _legends(guides, labels, bars, total, axes, height, ref, draft) -> list:
+def _legends(guides, labels, bars, total, axes, height, ref, draft, boxed=False) -> list:
     """一个子图的图例；``labels`` 是它自己的系列名，``total`` = 连它在内已有几条系列。"""
     need(len(guides) <= 1, "matlab_not_supported", what="guides")
     if not guides:
@@ -1020,11 +1106,12 @@ def _legends(guides, labels, bars, total, axes, height, ref, draft) -> list:
         entries=entries,
         row_padding={mode: [0.4, 0.4, 0.4, 0.4] for mode in ("clear", "painted")},
     )
-    if patch and any(
-        entry["swatch"].get(k) for entry in guide["entries"] for k in ("line", "marker")
+    if patch and (
+        boxed
+        or any(entry["swatch"].get(k) for entry in guide["entries"] for k in ("line", "marker"))
     ):
         # 标定时键高随线样本的高低走，色块的高另给
-        item["sample_box"] = [0, 1, cell / size]
+        item["sample_box"] = [0, 1, cell / size, 0]
     border = guide["border"]
     reach = first["label_at"][0] - first["key_at"][0]  # 键中心到名称左缘
     swatch = first["swatch"]

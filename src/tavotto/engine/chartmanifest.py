@@ -1447,8 +1447,13 @@ def _show_series_ranks(manifest, ranks, stacks, state):
             if "value_original" in field:
                 field["value_original"] = initial
             seen.add(gid)
-    if seen != ranks.keys():
-        raise ChartManifestError("chart_manifest_ownership_invalid", "missing ordered series")
+    for gid in ranks.keys() - seen:
+        # A whisker of no length draws nothing and is not listed.
+        points = getattr(state.resolve(gid), "get_xdata", lambda: (0,))()
+        if len(points):
+            raise ChartManifestError("chart_manifest_ownership_invalid", "missing ordered series")
+    stacks = [[[gid for gid in layer if gid in seen] for layer in stack] for stack in stacks]
+    stacks = [[layer for layer in stack if layer] for stack in stacks]
     manifest["series_orders"] = stacks
     by_gid = {e["gid"]: e for e in manifest["elements"]}
     for stack in stacks:

@@ -728,6 +728,8 @@ def _layout_cases(good, binding):
         yield case(name, sample, verdict)
     for label, order, verdict in (
         ("back-to-front", [["s2"], ["s1"]], "ok"),
+        ("one-layer", [["s1", "s2"]], "ok"),
+        ("no-layer", [], "chart_model_invalid"),
         ("duplicate", [["s2"], ["s2"]], "chart_model_invalid"),
         ("missing", [["s1"], []], "chart_model_invalid"),
         ("foreign", [["s3"], ["s1"]], "chart_model_invalid"),
@@ -4715,6 +4717,8 @@ def _legend_cases(good, binding):
             dict(sample_ink=0.864, row_offset=[0.08, 0.092], sample_box=[0.045, 1.1, 0.94]),
             "ok",
         ),
+        ("raised-sample-box", dict(sample_box=[0, 1, 0.9, -0.1]), "ok"),
+        ("far-sample-box", dict(sample_box=[0, 1, 0.9, 1.1]), "binding:chart_model_invalid"),
         ("without-sample-box", dict(sample_box=[0, 0, 1]), "binding:chart_model_invalid"),
         ("without-sample-height", dict(sample_ink=0), "binding:chart_model_invalid"),
         ("without-row-offset", dict(row_offset=[0.1]), "binding:chart_model_invalid"),
@@ -5483,6 +5487,98 @@ def _box_and_error_cases(binding):
         body["quartile_box"] = part
         model["data_digest"] = cm.digest_of(model["dataset"])
         yield _bind_on_success("quartile-box-" + suffix, model, verdict, notch_binding)
+
+    for name, field, part, verdict in (
+        ("hazen", "quartile_box", {"part": "body", "width": 0.5, "quantile_method": "hazen"}, "ok"),
+        ("hazen-whisker", "quartile_box", {"part": "lower", "quantile_method": "hazen"}, "ok"),
+        (
+            "unknown-quantile",
+            "quartile_box",
+            {"part": "body", "width": 0.5, "quantile_method": "tukey"},
+            "chart_model_invalid",
+        ),
+        (
+            "mean-quantile",
+            "quartile_box",
+            {"part": "mean", "quantile_method": "hazen"},
+            "chart_model_invalid",
+        ),
+        (
+            "horizontal-notch",
+            "notched_box",
+            dict(
+                part="body",
+                width=0.5,
+                neck_fraction=0.5,
+                notch_iqr=1.57,
+                fill_extent="notch",
+                quantile_method="hazen",
+                orientation="horizontal",
+            ),
+            "ok",
+        ),
+        (
+            "flat-notch",
+            "notched_box",
+            {"part": "body", "width": 0.5, "neck_fraction": 0.5, "notch_iqr": 0},
+            "chart_model_invalid",
+        ),
+        (
+            "height-without-notch",
+            "quartile_box",
+            {"part": "body", "width": 0.5, "notch_iqr": 1.57},
+            "chart_model_invalid",
+        ),
+        (
+            "fill-without-notch",
+            "quartile_box",
+            {"part": "body", "width": 0.5, "fill_extent": "notch"},
+            "chart_model_invalid",
+        ),
+        *(
+            (
+                f"hazen-{part}",
+                "quartile_box",
+                {"part": part, "quantile_method": "hazen"}
+                | ({"width": 0.5} if part in ("median", "low_cap", "high_cap") else {})
+                | (
+                    {"markers": [dict(shape="^", width=1.15, height=1, offset_y=0)]}
+                    if part == "outliers"
+                    else {}
+                ),
+                "ok",
+            )
+            for part in (
+                "median",
+                "upper",
+                "low_cap",
+                "high_cap",
+                "outliers",
+                "inner_outliers",
+                "extreme_outliers",
+                "percentile_interval",
+            )
+        ),
+        ("butt-whisker", "quartile_box", {"part": "lower"}, "ok"),
+        ("butt-body", "quartile_box", {"part": "body", "width": 0.5}, "chart_model_invalid"),
+    ):
+        model = copy.deepcopy(notch)
+        component = model["series"][0]
+        del component["notched_box"]
+        if name.startswith("butt"):
+            component["line_cap"] = "butt"
+        kind = "line"
+        if part["part"] == "body":
+            kind = "region"
+        elif part["part"] == "mean" or part["part"].endswith("outliers"):
+            kind = "scatter"
+        component.update({"kind": kind, field: part})
+        if kind != "region":
+            component["style"] = {}
+            component["id"], model["series"][1]["id"] = "s1", "s2"
+            model["series"][1].pop("style_sources")
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        yield _bind_on_success("box-" + name, model, verdict, notch_binding)
 
     for name, part, values, verdict in (
         ("cached-mean", "mean", [4], "ok"),

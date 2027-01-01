@@ -1346,8 +1346,12 @@ def compose_native_scene(
     # A linked fill and its two curves occupy distinct source slots. Keep
     # the frame in its own slot so a move cannot repaint a spine over the
     # band. Independent lines retain the ordinary shared axes hierarchy.
+    # The parts of one box plot are consecutive and need no slots of their own.
+    boxes = {s["id"] for s in model["series"] if {"quartile_box", "notched_box"} & s.keys()}
     separate_planes = any(
-        len(group) > 1 for ax in model["axes"] for group in ax.get("series_order", ())
+        len(group) > 1 and not boxes.issuperset(group)
+        for ax in model["axes"]
+        for group in ax.get("series_order", ())
     )
     shared = (
         span is not None

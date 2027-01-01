@@ -599,10 +599,10 @@ export interface ChartSeries {
   sample_histogram?: { start: number; step: number; bins: number; baseline: number } & (
     { height: number } | { normalization: 'count'; group_column: string; group_index: number; group_count: number; cache?: { digest: string; counts: number[] } }
   )
-  quartile_box?: { binning?: DotBinning; cache?: { digest: string; values: number[] }; whiskers?: 'min_max'; width_samples?: string[]; orientation?: 'horizontal'; markers?: ChartMarker[]; edge_width_ratio?: number; part: 'body' | 'binned_points' | 'sd_interval' | 'percentile_interval' | 'mean' | 'inner_outliers' | 'extreme_outliers' | 'outliers' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number }
-  notched_box?: { part: 'body' | 'outliers' | 'mean' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number; neck_fraction?: number }
+  quartile_box?: { quantile_method?: 'averaged_inverted_cdf' | 'hazen'; binning?: DotBinning; cache?: { digest: string; values: number[] }; whiskers?: 'min_max'; width_samples?: string[]; orientation?: 'horizontal'; markers?: ChartMarker[]; edge_width_ratio?: number; part: 'body' | 'binned_points' | 'sd_interval' | 'percentile_interval' | 'mean' | 'inner_outliers' | 'extreme_outliers' | 'outliers' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number }
+  notched_box?: { quantile_method?: 'averaged_inverted_cdf' | 'hazen'; notch_iqr?: number; fill_extent?: 'notch'; orientation?: 'horizontal'; part: 'body' | 'outliers' | 'mean' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number; neck_fraction?: number }
   stored_box_summary?: Record<'whiskers' | 'quartiles' | 'mean' | 'extrema' | 'percentiles', string> & { positions: string[]; calculation?: { quantiles: 'averaged_inverted_cdf'; whiskers: 'min_max' } }
-  box_summary?: { quantile_method: 'averaged_inverted_cdf'; whisker_iqr: number; q1: string; q3: string; lower: string; upper: string; median?: string }
+  box_summary?: { quantile_method: 'averaged_inverted_cdf' | 'hazen'; whisker_iqr: number; q1: string; q3: string; lower: string; upper: string; median?: string }
   /** 一条线 / 散点按行组拆成不同样式的成员；profile_columns 时每行一条跨各 x 位置的线。 */
   row_groups?: {
     column?: string; colors: string[]; dashes?: number[][]
@@ -781,10 +781,10 @@ export interface ChartLegendBinding {
   /** Distance the frame extends beyond the anchored content box, in font units. */
   frame_outset?: number
   /** 矩形示意高占示意框比例；row_offset 为 [名称右移, 各行下移]；sample_box 为 [水平平移, 水平拉伸, 矩形
-   *  高]，给出时矩形不用 sample_ink。 */
+   *  高, 矩形上移（可缺省）]，给出时矩形不用 sample_ink。 */
   sample_ink?: number
   row_offset?: [number, number]
-  sample_box?: [number, number, number]
+  sample_box?: [number, number, number, number?]
   /** 系列隐藏时收起其行；frame_over_keys：仅描边的框画在示意之上。 */
   follow_visibility?: boolean
   frame_over_keys?: boolean
@@ -2741,7 +2741,10 @@ export function validateChartModel(model: unknown): ChartVerdict {
           !Array.isArray(cache.values) || cache.values.length !== (part === 'mean' || part === 'median' ? 1 : 2) ||
           !cache.values.every(isFiniteNumber) || cache.values[0] > cache.values[cache.values.length - 1]) return invalid()
       }
-      if ('orientation' in spec && (field !== 'quartile_box' || !oneOf(contract.BOX_ORIENTATION_VALUES, spec.orientation))) return invalid()
+      if ('orientation' in spec && !oneOf(contract.BOX_ORIENTATION_VALUES, spec.orientation)) return invalid()
+      if ('quantile_method' in spec && (!oneOf(contract.BOX_QUANTILE_PART_VALUES, part) || !oneOf(contract.QUANTILE_METHOD_VALUES, spec.quantile_method))) return invalid()
+      if ('fill_extent' in spec && (!('neck_fraction' in spec) || !oneOf(contract.BOX_FILL_EXTENT_VALUES, spec.fill_extent))) return invalid()
+      if ('notch_iqr' in spec && (!('neck_fraction' in spec) || !isFiniteNumber(spec.notch_iqr) || spec.notch_iqr <= 0 || spec.notch_iqr > 100)) return invalid()
       if ('markers' in spec && (field !== 'quartile_box' || !oneOf(contract.BOX_MARKER_PART_VALUES, part) || !validMarkers(spec.markers) ||
         new Set(spec.markers.map(m => m.shape)).size !== spec.markers.length)) return invalid()
       const needsWidth = oneOf(contract.BOX_WIDTH_PART_VALUES, part)
@@ -2753,7 +2756,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const points = field === 'quartile_box' ? ['outliers', 'mean', 'inner_outliers', 'extreme_outliers', 'binned_points'] : ['outliers', 'mean']
       const kind = part === 'body' ? 'region' : points.includes(part) ? 'scatter' : 'line'
       if (!['body', ...points, ...(field === 'quartile_box' ? ['percentile_interval', 'sd_interval'] : []), 'median', 'lower', 'upper', 'low_cap', 'high_cap'].includes(part) || sr.kind !== kind ||
-        (axis.kind ?? 'numeric') !== 'numeric' || !keysAllowed(sr, [...contract.LINKED_SERIES_KEYS, field]) ||
+        (axis.kind ?? 'numeric') !== 'numeric' || !keysAllowed(sr, [...contract.LINKED_SERIES_KEYS, ...(sr.kind === 'line' ? contract.BOX_PEN_KEYS : []), field]) ||
         ('edge_width_ratio' in spec && (part !== 'mean' || !isFiniteNumber(spec.edge_width_ratio) || spec.edge_width_ratio < 0 || spec.edge_width_ratio > 1)) ||
         ('width' in spec) !== needsWidth || (needsWidth && (!isFiniteNumber(spec.width) || spec.width <= 0)) ||
         ('neck_fraction' in spec) !== (part === 'body' && field === 'notched_box') || ('neck_fraction' in spec && (!isFiniteNumber(spec.neck_fraction) || spec.neck_fraction <= 0 || spec.neck_fraction > 1))) return invalid()
@@ -3529,9 +3532,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('series_order' in ax) {
       const order = ax.series_order
       const members = membersByAxis.get(ax.id)!
-      if (!Array.isArray(order) || order.length < 2 || order.length > members.length
+      if (!Array.isArray(order) || members.length < 2 || !order.length || order.length > members.length
         || order.some(group => !Array.isArray(group) || !group.length || group.some(id => typeof id !== 'string'))
-        || members.some(s => !['line', 'scatter', 'band'].includes(s.kind) || 'row_groups' in s)) return invalid()
+        || members.some(s => !['line', 'scatter', 'band', 'region'].includes(s.kind) || 'row_groups' in s)) return invalid()
       const ids = order.flat()
       const names = new Set(ids)
       if (ids.length !== members.length || names.size !== ids.length || members.some(s => !names.has(s.id))) return invalid()
@@ -3655,8 +3658,8 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
       }
       if ('sample_box' in item) {
         const box = item.sample_box
-        if (!Array.isArray(box) || box.length !== 3 || !isFiniteNumber(box[0]) || Math.abs(box[0]) > 1
-          || !box.slice(1).every(v => isFiniteNumber(v) && v > 0 && v <= 3)) return invalid()
+        if (!Array.isArray(box) || ![3, 4].includes(box.length) || ![box[0], ...box.slice(3)].every(v => isFiniteNumber(v) && Math.abs(v) <= 1)
+          || !box.slice(1, 3).every(v => isFiniteNumber(v) && v > 0 && v <= 3)) return invalid()
       }
       if ('frame_outset' in item && (!isFiniteNumber(item.frame_outset) || item.frame_outset < 0 || item.frame_outset > 10)) return invalid()
       if ('column_layout' in item && !oneOf(contract.LEGEND_COLUMN_LAYOUT_VALUES, item.column_layout)) return invalid()

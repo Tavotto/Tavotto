@@ -6015,6 +6015,19 @@ def _validate_box_component(sr, axis, columns):
         field != "quartile_box" or spec["whiskers"] not in chartfields.BOX_WHISKERS_VALUES
     ):
         raise ChartModelError("chart_model_invalid", "unknown whisker rule")
+    if "quantile_method" in spec and (
+        part not in chartfields.BOX_QUANTILE_PART_VALUES
+        or spec["quantile_method"] not in chartfields.QUANTILE_METHOD_VALUES
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid box quantile rule")
+    if "notch_iqr" in spec and (
+        "neck_fraction" not in spec or not 0 < _finite(spec["notch_iqr"], "notch height") <= 100
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid notch height")
+    if "fill_extent" in spec and (
+        "neck_fraction" not in spec or spec["fill_extent"] not in chartfields.BOX_FILL_EXTENT_VALUES
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid box fill")
     width = part in chartfields.BOX_WIDTH_PART_VALUES
     if "width_samples" in spec:
         peers = spec["width_samples"]
@@ -6029,16 +6042,15 @@ def _validate_box_component(sr, axis, columns):
             raise ChartModelError("chart_model_invalid", "invalid box width samples")
     if (
         not isinstance(part, str)
-        or (
-            "orientation" in spec
-            and (
-                field != "quartile_box"
-                or spec["orientation"] not in chartfields.BOX_ORIENTATION_VALUES
-            )
-        )
+        or ("orientation" in spec and spec["orientation"] not in chartfields.BOX_ORIENTATION_VALUES)
         or kinds.get(part) != sr["kind"]
         or axis.get("kind", "numeric") != "numeric"
-        or sr.keys() - (*chartfields.LINKED_SERIES_KEYS, field)
+        or sr.keys()
+        - (
+            *chartfields.LINKED_SERIES_KEYS,
+            *(chartfields.BOX_PEN_KEYS if sr["kind"] == "line" else ()),
+            field,
+        )
         or (
             "edge_width_ratio" in spec
             and (
@@ -7263,8 +7275,8 @@ def _validate_series_order(axes, members_by_axis):
         members = members_by_axis[ax["id"]]
         if (
             not isinstance(order, list)
-            or len(order) < 2
-            or len(order) > len(members)
+            or len(members) < 2
+            or not 1 <= len(order) <= len(members)
             or any(
                 not isinstance(group, list)
                 or not group
@@ -7272,7 +7284,8 @@ def _validate_series_order(axes, members_by_axis):
                 for group in order
             )
             or any(
-                s["kind"] not in ("line", "scatter", "band") or "row_groups" in s for s in members
+                s["kind"] not in ("line", "scatter", "band", "region") or "row_groups" in s
+                for s in members
             )
             or sum(map(len, order)) != len(members)
             or {s for group in order for s in group} != {s["id"] for s in members}
@@ -7372,9 +7385,9 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             box = item["sample_box"]
             if not (
                 isinstance(box, list)
-                and len(box) == 3
-                and abs(_finite(box[0], "legend sample shift")) <= 1
-                and all(0 < _finite(v, "legend sample size") <= 3 for v in box[1:])
+                and len(box) in (3, 4)
+                and all(abs(_finite(v, "legend sample shift")) <= 1 for v in (box[0], *box[3:]))
+                and all(0 < _finite(v, "legend sample size") <= 3 for v in box[1:3])
             ):
                 raise ChartModelError("chart_model_invalid", "invalid legend sample box")
         if (

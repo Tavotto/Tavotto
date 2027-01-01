@@ -320,6 +320,33 @@ def add(ax, series, columns, render_scale):
                 super().draw(renderer)
 
         cls = RadarPolygon
+    elif series.get("notched_box", {}).get("fill_extent") == "notch":
+        # Corners in the order of boxstats: 0-3 and 5-8 hold the shoulders and the neck.
+        corners = shapes[0]
+        waist = Path([corners[i] for i in (2, 3, 4, 7, 8, 9, 2)], closed=True)
+
+        class NotchedBox(Regions):
+            def draw(self, renderer):
+                # One artist, two passes: the tapered part is filled, the whole box is outlined.
+                if not self.get_visible():
+                    return
+                outline, face, edge = self._paths, self._facecolors, self._edgecolors
+                gid = self.get_gid()
+                clear = to_rgba_array([(0, 0, 0, 0)])
+                renderer.open_group("notch", gid)
+                try:
+                    self._gid = None
+                    self._paths, self._edgecolors = [waist], clear
+                    super().draw(renderer)
+                    self._paths, self._edgecolors = outline, edge
+                    self._facecolors = clear
+                    super().draw(renderer)
+                finally:
+                    self._gid = gid
+                    self._paths, self._facecolors, self._edgecolors = outline, face, edge
+                    renderer.close_group("notch")
+
+        cls = NotchedBox
     elif shape == "polygon_exterior":
 
         class ExteriorRegion(Regions):

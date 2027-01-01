@@ -45,6 +45,7 @@ def test_opens_and_claims_every_primitive(name, engine):
         "own_background": [{"code": "matlab_background_white"}],
         "two_y_axes": [{"code": "matlab_edge_marks_shown"}],
         "two_y_axes_bar_line": [{"code": "matlab_edge_marks_shown"}],
+        "two_y_axes_box": [{"code": "matlab_edge_marks_shown"}],
         "chinese": [{"code": "chart_font_unavailable", "params": {"family": "SimSun"}}],
     }.get(name, [])
     if fonts := page.get("substituted"):  # 希腊字母与符号换了字体，另有用例核每款一次
@@ -386,6 +387,77 @@ def test_one_legend_lists_the_series_of_both_y_axes(engine):
     model, (legend,) = chart["model"], chart["binding"]["legend"]
     assert legend["axes"] == model["axes"][1]["id"]  # 右侧后画，图例盖在两侧数据上
     assert [e["series"] for e in legend["entries"]] == [s["id"] for s in model["series"]]
+
+
+def _box_parts(model):
+    found = {}
+    for s in model["series"]:
+        if spec := s.get("quartile_box") or s.get("notched_box"):
+            found.setdefault(spec["part"], []).append(s)
+    return found
+
+
+def test_a_box_chart_keeps_its_observations_and_not_its_quartiles(engine):
+    facts, page = _load("box_groups")
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    parts, columns = _box_parts(model), model["dataset"]["columns"]
+    boxes = [m for m in facts["marks"] if m["kind"] == "boxes"]
+    # 箱框再画一遍，压住中位线的两端
+    assert len(parts["body"]) == 2 * len(parts["median"]) == 2 * sum(len(m["pos"]) for m in boxes)
+    values = [v for m in boxes for v in m["values"]]
+    assert [columns[s["y"]] for s in parts["median"]] == values
+    assert {s["quartile_box"]["quantile_method"] for s in parts["lower"]} == {"hazen"}
+    assert len({s["y"] for s in model["series"]}) == len(values)  # 一个箱子的各部件共用一列
+    (order,) = [a["series_order"] for a in model["axes"]]
+    assert len(order) == len(boxes)
+
+
+def test_every_box_follows_the_first_one_and_all_lines_share_one_width(engine):
+    model = cm.from_page(*_load("box_notch_horizontal"), engine)["chart"]["model"]
+    first, *rest = model["series"]
+    assert all(
+        s["style_sources"]["linewidth"] == first["id"]
+        for s in rest
+        if (s.get("quartile_box") or s["notched_box"])["part"] != "outliers"
+    )
+    (head, *others) = _box_parts(model)["body"]
+    spec = head["notched_box"]
+    assert (spec["notch_iqr"], spec["fill_extent"], spec["orientation"]) == (
+        1.57,
+        "notch",
+        "horizontal",
+    )
+    assert {s["style_sources"]["edgecolor"] for s in others} == {head["id"]}
+
+
+def _move_an_observation(mark):
+    values = mark["values"][2]
+    values[values.index(max(values))] += 1
+
+
+def _shift_a_quartile(mark):
+    values = mark["values"][1]
+    for value in sorted(values)[len(values) * 3 // 4 - 4 : len(values) * 3 // 4]:
+        values[values.index(value)] -= 0.5
+
+
+def _widen_boxes(mark):
+    mark["width"] *= 1.05
+
+
+def _recolour_median(mark):
+    mark["median"] = "#00FF00FF"
+
+
+@pytest.mark.parametrize(
+    "change", [_move_an_observation, _shift_a_quartile, _widen_boxes, _recolour_median]
+)
+def test_a_wrong_box_is_refused(change, engine):
+    facts, page = _load("box_line_rule")
+    change(next(m for m in facts["marks"] if m["kind"] == "boxes"))
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"
 
 
 def test_only_marks_lying_on_the_border_may_be_missing_from_the_page():

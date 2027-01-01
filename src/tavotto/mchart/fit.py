@@ -405,26 +405,44 @@ def _axis_text(found, index, axis, moved) -> None:
             offset[1] += _mean([d[2] for d in rows])
 
 
-def _key_drop(legend, page, items):
-    """最上面一行里，线样本或记号的中心比文字基线高出多少（向下为正）。"""
-    x, y, w, h = legend["rect"]
-    top = min(items, key=lambda i: (i[1][1], i[1][0]))[1]
+def _boxes(page) -> list:
     boxes = [f["box"] for f in page["fills"]]  # 实心记号没有描边
     for stroke in page["strokes"]:
         xs, ys = [p[0] for p in stroke["points"]], [p[1] for p in stroke["points"]]
         boxes.append((min(xs), min(ys), max(xs), max(ys)))
-    found = []  # (优先级, 高出基线)
-    for left, low, right, high in boxes:
-        middle = (low + high) / 2
-        if (
-            x + 0.5 < left <= right < top[0] <= x + w
-            # 横线样本或小记号；色块样本的高度直接来自提取结果，不动
-            and (high - low < 0.05 or max(right - left, high - low) < 9)
-            and top[1] - 9 < middle < top[1] + 2
-        ):
-            found.append(((right - left > 9, high - low >= 0.05), middle - top[1]))
-    # 长线样本优先，其次记号、竖棒：误差示意的帽也是短横线，高低不代表样本中心
-    return max(found, key=lambda f: f[0])[1] if found else None
+    return boxes
+
+
+def _key_drop(legend, page, items):
+    """从上往下第一个有线样本或记号的行里，样本中心比文字基线高出多少（向下为正）。"""
+    x, y, w, h = legend["rect"]
+    boxes = _boxes(page)
+    for _, row in sorted(items, key=lambda i: (i[1][1], i[1][0])):
+        found = []  # (优先级, 高出基线)
+        for left, low, right, high in boxes:
+            middle = (low + high) / 2
+            if (
+                x + 0.5 < left <= right < row[0] <= x + w
+                # 横线样本或小记号；色块样本另由 _key_block 校
+                and (high - low < 0.05 or max(right - left, high - low) < 9)
+                and row[1] - 9 < middle < row[1] + 2
+            ):
+                found.append(((right - left > 9, high - low >= 0.05), middle - row[1]))
+        if found:
+            # 长线样本优先，其次记号、竖棒：误差示意的帽也是短横线，高低不代表样本中心
+            return max(found, key=lambda f: f[0])[1]
+    return None
+
+
+def _key_block(legend, page, items):
+    """从上往下第一个色块样本的 (高, 中心比文字基线高出多少)；没有色块时为 None。"""
+    x, y, w, h = legend["rect"]
+    for _, row in sorted(items, key=lambda i: (i[1][1], i[1][0])):
+        for left, low, right, high in (f["box"] for f in page["fills"]):
+            inside = x + 0.5 < left <= right < row[0] <= x + w and right - left > 9
+            if inside and high - low > 1 and row[1] - 9 < (low + high) / 2 < row[1] + 2:
+                return high - low, (low + high) / 2 - row[1]
+    return None
 
 
 def _legend(found, index, item, ref, page, want, got, moved) -> None:
@@ -442,6 +460,14 @@ def _legend(found, index, item, ref, page, want, got, moved) -> None:
             item["handle_height"] = round(
                 min(max(item["handle_height"] - (theirs - ours) / size / 0.35, 0.05), 10.0), 4
             )
+        theirs, ours = _key_block(item, ref, want), _key_block(item, page, got)
+        if "sample_box" in item and theirs and ours:  # 色块高会按名称字体的行高缩放
+            box = item["sample_box"]
+            # 页面坐标只精确到 0.05 pt 上下，差得更小的不跟
+            if abs(theirs[0] - ours[0]) > 0.1:
+                box[2] = round(min(box[2] * theirs[0] / ours[0], 3.0), 4)
+            if abs(theirs[1] - ours[1]) > 0.1:
+                box[3] = round(min(max(box[3] - (theirs[1] - ours[1]) / size, -1), 1), 4)
     edges = item["row_padding"]["clear"]
     a, b = _frame(item, ref), _frame(item, page)
     if moved and want and got:
