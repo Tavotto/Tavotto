@@ -665,12 +665,15 @@ export interface ChartModel {
   metric_compatible_fonts?: true
   default_fontfamily?: string
   long_minus?: boolean
+  page_formulas?: true
+  title_formulas?: true
   tick_label_arms?: { outward: number; inward: number }
   axes: ChartAxes[]
   range_views?: { overview: string, span: number, detail: string, date_caption?: string, resize_label?: { id: string, text: string } }[]
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
   axis_links?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number; reciprocal: boolean; reverse: boolean }[]
   locked_ranges?: { axes: string; dimension: 'x' | 'y' }[]
+  frame_links?: { parent: string; child: string }[]
   shared_x_ranges?: string[][]
   tables?: { id: string, node: string, axes?: string, number_format?: typeof contract.PAGE_TABLE_FORMAT, rect: number[], columns: string[], widths: number[], facecolor: string, merged_rows?: number[] }[]
   texts?: { id: string, node: string, text: string, x: number, y: number, fontsize: number, color: string, caption_parts?: (string | WorksheetCaptionPart)[], font_cell_edge?: 'top' | 'bottom', font_cell_anchor?: { axes: string; x: number; y: number }, base_tick_clearance?: { axes: string; unit_pt: number }, series_end?: string, end_at_right?: true, cell_value?: { column: string, row: number, number_format: WorksheetNumberFormat }, bar_value?: { series: string, row: number, end_label_column?: string, number_format?: WorksheetNumberFormat & { minus_sign?: '-' | '−' }, page_unit_pt?: number, at_end?: true, x_max_factor?: number }, data_anchor?: { axes: string, x: number, y: number, space?: 'axes' } | { axes: string, sample: string, percentile: number, y: number, axis_fraction?: true, decimal_places?: number } | { axes: string, row: number, x_column: string, y_column: string, text_column: string } }[]
@@ -1015,6 +1018,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
   if ('metric_compatible_fonts' in m && m.metric_compatible_fonts !== true) return invalid()
   if ('default_fontfamily' in m && (typeof m.default_fontfamily !== 'string' || !m.default_fontfamily)) return invalid()
   if ('long_minus' in m && typeof m.long_minus !== 'boolean') return invalid()
+  if ('page_formulas' in m && m.page_formulas !== true) return invalid()
+  if ('title_formulas' in m && m.title_formulas !== true) return invalid()
   if ('tick_label_arms' in m) {
     const arms = m.tick_label_arms
     if (!arms || typeof arms !== 'object' || Object.keys(arms).length !== 2
@@ -1677,6 +1682,13 @@ export function validateChartModel(model: unknown): ChartVerdict {
           || !((('series_end' in item || 'bar_value' in item) && item.color === 'auto') || isRgb(item.color))) return invalid()
       if ('runs' in item && !validTextRuns(item.runs)) return invalid()
       if ('line_step' in item && !(isFiniteNumber(item.line_step) && item.line_step > 0)) return invalid()
+      if ('box_fit' in item && !oneOf(contract.TEXT_BOX_FIT_VALUES, item.box_fit)) return invalid()
+      if ('box_margins' in item) {
+        const margins: unknown = item.box_margins
+        const [low, high] = contract.TEXT_BOX_MARGIN_BOUNDS
+        if (!('box_fit' in item) || !Array.isArray(margins) || margins.length !== 4
+            || !margins.every(m => isFiniteNumber(m) && m >= low && m <= high)) return invalid()
+      }
       if ('base_tick_clearance' in item) {
         const clear = item.base_tick_clearance
         if (!keysAllowed(clear, contract.BASE_TICK_CLEARANCE_KEYS) || item.font_cell_edge !== 'top'
@@ -1755,6 +1767,17 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!keysAllowed(lock, contract.LOCKED_RANGE_KEYS) || !oneOf(contract.TRANSLATED_DIMENSION_VALUES, lock.dimension)
         || typeof lock.axes !== 'string' || !axesById.has(lock.axes)) return invalid()
     }
+  }
+  if ('frame_links' in m) {
+    if (!Array.isArray(m.frame_links) || !m.frame_links.length) return invalid()
+    const parents = new Set<unknown>(), children = new Set<unknown>()
+    for (const link of m.frame_links as Record<string, unknown>[]) {
+      if (!keysAllowed(link, contract.FRAME_LINK_KEYS) || link.parent === link.child || children.has(link.child)) return invalid()
+      for (const key of [link.parent, link.child]) if (typeof key !== 'string' || !axesById.has(key)) return invalid()
+      parents.add(link.parent)
+      children.add(link.child)
+    }
+    if ([...parents].some(key => children.has(key))) return invalid()
   }
   if ('translated_range' in m) {
     const link = m.translated_range as Record<string, unknown> | null

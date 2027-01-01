@@ -108,6 +108,25 @@ def noted_origin_copy(response, *expected):
     return receipt
 
 
+def shared_tick_widths(response, **expected):
+    """The tick widths a save asks to preview after an axis line changed.
+
+    Origin draws automatic ticks with the axis line's pen, so the saved ticks
+    change with the line. ``expected`` maps ``x`` / ``x_minor`` / ``y`` … to points.
+    """
+    assert response.status_code == 409, response.get_json()
+    body = response.get_json()
+    assert body["code"] == "origin_copy_scale_tick_width"
+    patches = body["params"]["patches"]
+    shown = {
+        p["gid"].removeprefix("axes_0.").removesuffix("ticks")
+        + ("_minor" if p["prop"] == "minor_width" else ""): p["value"]
+        for p in patches
+    }
+    assert shown == expected, shown
+    return patches
+
+
 def untouched_origin_copy(response, source):
     """Nothing the user changed, so the copy published is the original, byte for byte."""
     assert response.status_code == 201, response.get_json()

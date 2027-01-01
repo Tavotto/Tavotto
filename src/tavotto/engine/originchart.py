@@ -1181,6 +1181,9 @@ def _axis_format(
             # label also needs the project's calendar epoch and tick schedule.
             diagnostics.append("calendar_ticks_" + axis)
         length_style = near
+        # 本侧不画文字、对侧画时（如纵轴反向的矩阵图，底部那排由 layer.x2 控制），
+        # 这排标签的字号、颜色、字形、旋转都记在对侧那条记录里。
+        far_drawn = label_sides == (False, True)
         if (
             (
                 (cell_axes and axis in cell_axes.get("tick_sources", {}))
@@ -1189,7 +1192,7 @@ def _axis_format(
                 or right_y
                 and axis == "y"
             )
-            and label_sides == (False, True)
+            and far_drawn
             or axis in far_label_axes
             and not label_sides[0]
         ):
@@ -1197,6 +1200,8 @@ def _axis_format(
             # edge. Font, rotation and mark length belong to that edge.
             label, label_record = far_label, far_record
             length_style, length_record = far, group[5][1:]
+        elif far_drawn:
+            label, label_record = far_label, far_record
 
         def label_field(prop, offset, encoding):
             if polar and prop in ("rotation", "length", "visible"):
@@ -1221,29 +1226,17 @@ def _axis_format(
             gid, "length", length_record, *originaxisstyle.point_field(74, scale, "tenth_points")
         )
         if cell_axes is None:
-            if (
-                not far_label[38] & 64
-                or (axis in far_label_axes or right_y and axis == "y")
-                and label_record == far_record
-            ):
+            if not far_label[38] & 64 or label_record == far_record:
                 remember(gid, "visible", label_record, 38, "tick_labels")
         else:
             origingroupmatrix.read_frame_axis(b, group, axis, cell_axes, remember)
         ink = None
         family = origintext.native_family(label, 17)
-        if family is not None and (
-            both
-            or not far_label[38] & 64
-            or (axis in far_label_axes or polar or (right_y and axis == "y"))
-            and label_record == far_record
-        ):
+        # 样式只绑到实际画出这排标签的那条记录；两侧都画又对不上时不绑，列入未写入。
+        drawn = both or not far_label[38] & 64 or label_record == far_record
+        if family is not None and drawn:
             label_field("fontfamily", 17, "tick_family")
-        if len(label) >= 366 and (
-            both
-            or not far_label[38] & 64
-            or (axis in far_label_axes or polar or (right_y and axis == "y"))
-            and label_record == far_record
-        ):
+        if len(label) >= 366 and drawn:
             try:
                 # The renderer uses the full native pen here. The earlier
                 # duplicate colour and legacy palette index can both be stale.
@@ -1640,7 +1633,7 @@ def _selected_page(
             engine,
             fields=fields,
             layout=layout,
-            read_layer=partial(_read_layer, reader=reader.for_composite()),
+            read_layer=partial(_read_composite_layer, page_reader=reader),
         )
     else:
         result = _read_layer(
@@ -1658,6 +1651,12 @@ def _selected_page(
     # 页面自己存着刻度负号写长减号还是连字符。
     if len(header) > 176:
         result[1]["model"]["long_minus"] = bool(header[176] & 32)
+    # 页面文字里新写的公式按公式画；没有这一项的是早先导入的面板。
+    if reader.native_page_formulas and result[1]["model"].get("texts"):
+        result[1]["model"]["page_formulas"] = True
+    # 标题与图例的上下标按公式画；没有这一项的是早先导入的面板。
+    if reader.native_title_formulas:
+        result[1]["model"]["title_formulas"] = True
     return result
 
 
@@ -1770,6 +1769,21 @@ def _star_code(reader, native):
     if reader.archived_star_rays:
         return None
     return 8 if native == 8 else 18
+
+
+def _read_composite_layer(raw, selected, engine, *, page_reader, caption_layer, **options):
+    """One layer of a composite page; an old panel's note places keep their page ids."""
+    reader = page_reader.for_composite()
+    reader = replace(reader, **(page_reader.layer_standalone or {}).get(caption_layer, {}))
+    if saved := page_reader.saved_note_positions:
+        prefix = originlayers.layer_prefix(caption_layer)
+        reader = replace(
+            reader,
+            saved_note_positions={
+                sid.removeprefix(prefix): at for sid, at in saved.items() if sid.startswith(prefix)
+            },
+        )
+    return _read_layer(raw, selected, engine, reader=reader, caption_layer=caption_layer, **options)
 
 
 @_listing_refusals
@@ -2592,6 +2606,8 @@ def _read_layer(
         cartesian.sample_guides[slot] = guide
         owner = "axes:axis" if series_id is None else "series:" + series_id
         for prop in guide.pen:
+            if prop == "own":
+                continue
             name = slot + "_" + prop if series_id is None else prop
             remember(owner, name, (cartesian.length_at, cartesian.end), slot, "sample_guide_pen")
 
@@ -2642,8 +2658,17 @@ def _read_layer(
         # Preserve the original UTF-8 span and use an ordinary editable text override.
         note = gid.startswith("fig.texts_")
         preview = note and origintext.scripted_caption(native)
+        # A note the reader above refuses (``Na\+(+)``) is a formula too, unless its
+        # runs are styled apart.
+        if reader.native_title_formulas and not preview:
+            if not (note and origintext.has_styles(native)):
+                preview = origintext.formula_caption(native, len(curves))
         preview = preview or origintext.inline_caption(native, len(curves))
         source = native
+        if not note and reader.native_title_formulas and preview:
+            # A script no formula took shows as a character or a bare mark.
+            if origintext.unstated_scripts(native, preview.text):
+                diagnostics.append("text_appearance")
         if not preview:
             diagnostics.append("text_appearance")
             if not (note and reader.native_note_lines and origintext.has_commands(native)):
@@ -2755,17 +2780,18 @@ def _read_layer(
         if bare != native and re.fullmatch(r"%\([^()]*\)", bare):
             native = bare
             diagnostics.append("axis_format")
+        # 用户在自动代号前后加字时，存回保留代号；重读照原样认这个代号。
+        token = {"axes_0.xlabel": "%(?X)", "axes_0.ylabel": "%(?Y)"}.get(gid)
+        sole = token if token and token in native and native.count("%(") == 1 else None
         implicit_x = (
-            native == "%(?X)"
+            "%(?X)" in (native, sole)
             and gid in ("axes_0.xlabel", "axes_0.ylabel")
             and bool(curves)
             and curves[0][1] is None
         )
-        if default_titles and (gid, native) in (
-            ("axes_0.xlabel", "%(?X)"),
-            ("axes_0.ylabel", "%(?Y)"),
-        ):
-            displayed = "X Axis Title" if gid == "axes_0.xlabel" else "Y Axis Title"
+        if default_titles and sole:
+            word = "X Axis Title" if gid == "axes_0.xlabel" else "Y Axis Title"
+            displayed = native.replace(sole, word)
         elif (
             sample_group and sample_group.title and (gid, native) == ("axes_0.xlabel", "%(?Y,@LH0)")
         ):
@@ -2773,7 +2799,7 @@ def _read_layer(
         elif implicit_x and curves[0][0][76] in (206, 219):
             # Sample/box and distribution plots use ordinal rows. Even when
             # a later overlay has an X column, Viewer preserves this literal.
-            displayed = "% (?X)"
+            displayed = native.replace("%(?X)", "% (?X)")
             if not sample_titles and any(c[1] is not None for c in curves[1:]):
                 diagnostics.append("caption_defaults")
         else:
@@ -4403,7 +4429,9 @@ def _read_layer(
                     # Show and its pen. Keep its spine link across a cold import.
                     if not label_sides[1]:
                         label_slot = "near", frames[2]
-                    elif label_sides == (False, True) and (far_only or right_y and axis == "y"):
+                    elif label_sides == (False, True) and (
+                        far_only or right_y and axis == "y" or "top" in bound_spines and axis == "x"
+                    ):
                         label_slot = "far", frames[4]
                     bind_tick_inks(ax, axis, gid, label_slot)
                     # Keep the physical bottom anchor even if the user hides
@@ -4773,6 +4801,7 @@ def _read_layer(
     top_series = {}
     connector_pen = None
     bars = {}
+    claimed_points = set()
     banded = any(origingroupstyle.error_band(curve[0]) for curve in curves)
     xy_parents = {}
     star_codes = {}
@@ -6094,8 +6123,16 @@ def _read_layer(
                     span,
                     LINE_TRANSPARENCY if common_line else FILL_TRANSPARENCY,
                 )
+            # 单个柱图自己存的图案。只认普通的不透明柱，别的组合没有样本。
+            own_hatch = (
+                r[206] in origingroupstyle.COLUMN_HATCHES
+                and r[206] != 0
+                and r[76] == 203
+                and not (stacks or column_top or width_key is not None)
+                and not (r[FILL_TRANSPARENCY] or r[LINE_TRANSPARENCY])
+            )
             if (
-                (r[206] and (i, "hatch") not in column_paints)
+                (r[206] and not own_hatch and (i, "hatch") not in column_paints)
                 or r[207]
                 or (r[LINE_TRANSPARENCY] and not (common_line and pen))
                 or (r[FILL_TRANSPARENCY] and not stacks and width_key is None and not pen)
@@ -6142,6 +6179,18 @@ def _read_layer(
                     indexed_stack=stacks[i - 1],
                     axes=scale_owners[i - 1] if scale_owners else "axis",
                     **({"style_sources": links} if links else {}),
+                )
+                from .originbarcolors import bind_group_points
+
+                claimed_points |= bind_group_points(
+                    raw,
+                    headers,
+                    stop,
+                    range(first, first + len(data[y])),
+                    patch,
+                    remember,
+                    i - 1,
+                    series,
                 )
                 origingroupstyle.bind_column_opacity(series[-1], pen, remember)
                 if i == 1:
@@ -6212,14 +6261,26 @@ def _read_layer(
             for prop, off in (("facecolor", 194), ("edgecolor", 210), ("linewidth", 208)):
                 if prop != "facecolor" or "signed_fill" not in bar_bindings:
                     remember(owner, prop, record, off, "points" if prop == "linewidth" else "color")
+            if own_hatch and (i, "hatch") not in column_paints:
+                origingroupstyle.plain_hatch(owner, r, record, style, remember)
             bind_plot_display(sid, r, record, style)
             add(sid, "bar", x, y, style, **bar_bindings)
-            if len(curves) == 1 and "facecolor" in style and width_key is None:
+            if "facecolor" in style and width_key is None:
                 from . import originbarcolors
 
-                originbarcolors.bind_points(
-                    raw, headers, stop, range(first, first + len(data[y])), patch, remember
-                )
+                rows = range(first, first + len(data[y]))
+                if len(curves) == 1:
+                    claimed_points |= (
+                        originbarcolors.bind_points(raw, headers, stop, rows, patch, remember)
+                        or set()
+                    )
+                else:
+                    claimed_points |= (
+                        originbarcolors.bind_group_points(
+                            raw, headers, stop, rows, patch, remember, i - 1, series
+                        )
+                        or set()
+                    )
             origingroupstyle.bind_column_opacity(series[-1], pen, remember)
             continue
         if typ == 231:
@@ -7038,6 +7099,11 @@ def _read_layer(
         header = next(reversed(xy_parents.values()))[-1][2]
     if hidden_plots - visibility_plots:
         raise OriginFormatError("Unsupported hidden plot")
+    from .originbarcolors import long_point_spans
+
+    if long_point_spans(raw, headers, stop) - claimed_points:
+        # 有逐点样式没有绑到任何一根柱上：放行就是静默丢色。
+        raise OriginFormatError("Unsupported Origin column point annotation")
     if (
         not (exchange_axes or spatial or secondary)
         and ax.get("kind", "numeric") == "numeric"
@@ -7095,6 +7161,8 @@ def _read_layer(
                 opju.note_resaved_layout("mean reference line")
             ax["mean_lines"][dim] = dict(columns=[s[dim] for s in series], **line.style)
             for prop in line.pen:
+                if prop == "own":
+                    continue
                 remember(
                     "axes:axis",
                     "mean_" + dim + "_" + prop,
@@ -7137,6 +7205,10 @@ def _read_layer(
                 ax["power_guides"] = []
                 for i, (key, (relation, line)) in enumerate(guides.items()):
                     item = {**relation, "pen": line.style}
+                    grid = ax.get("gridlines", {}).get(f"{key[2].lower()}_major", {})
+                    if reader.native_guide_grid_color and line.follows_grid and "color" in grid:
+                        # 同一个字典也给写回用：改线宽时要把画面上的颜色一起写进记录。
+                        line.style["color"] = grid["color"]
                     ax["power_guides"].append(item)
                     guide_captions[key] = item
                     remember_guide(f"power_{i}", line)
@@ -8193,7 +8265,8 @@ def _read_layer(
             left, top, width, height = rect(box)
             sid = "axis_title_x_top" if far_title else "note" + str(len(annotations) + 1)
             gid = f"fig.texts_{len(annotations)}"
-            size = point_size(size)
+            size = header_size = point_size(size)
+            native = text
             span = (0, len(text.encode()))
             style, source = {}, text
             if not reader.legacy_text:
@@ -8407,6 +8480,36 @@ def _read_layer(
                 reference = (0, 0, w, h) if attachment == 1 else frame_rect
                 x0, y0, rw, rh = reference
                 px, py = x0 + fx * rw, y0 + fy * rh
+                geometry = None
+                if step is not None:
+                    # A panel read by an older version keeps where it was drawn.
+                    saved = (reader.saved_note_positions or {}).get(sid)
+                    payload = text_locations[key][0]
+                    geometry = dict(
+                        payload=payload,
+                        em=max(
+                            size,
+                            header_size
+                            * max(map(int, re.findall(r"\\p([0-9]+)\(", native)), default=100)
+                            / 100,
+                        ),
+                        height=height,
+                        rows=text.count("\n") + 1,
+                        drop=drop,
+                        source=native,
+                        rotation=rotations[key],
+                    )
+                    if saved not in ((left, y), (px, py + drop)):
+                        mx, my, drop = origintextbox.note_offsets(
+                            _title_style(raw, payload),
+                            em=geometry["em"],
+                            height=height,
+                            rows=geometry["rows"],
+                            drop=drop,
+                            text=native,
+                            rotated=bool(rotations[key]),
+                        )
+                        px, py, y = px + mx, py + my, top + drop
                 # The native anchor is the note's base geometry. An older Tavotto
                 # layout may have rendered the cached rectangle from this same file.
                 if abs(px - left) > 1e-10 or abs(py - top) > 1e-10:
@@ -8425,7 +8528,7 @@ def _read_layer(
                     "text:" + sid,
                     "pos_frac",
                     header_span,
-                    (w, h, reference, drop, line_box),
+                    (w, h, reference, drop, line_box, geometry and {**geometry, "at": (left, y)}),
                     "note_anchor",
                 )
             ET.SubElement(
@@ -8447,6 +8550,13 @@ def _read_layer(
                 item["runs"] = {**runs, "color": color}
             if step is not None:
                 item["line_step"] = step
+                if reader.native_line_box and not rotations[key]:
+                    item["box_fit"] = "line"  # Origin boxes the text's line.
+                    box_style = _title_style(raw, text_locations[key][0])
+                    if not origintextbox.has_scripts(native) and (
+                        margins := origintextbox.unequal_margins(box_style)
+                    ):
+                        item["box_margins"] = margins
             annotations.append({**item, **placement})
             if layout is not None:
                 layout.setdefault("named_texts", {})[key] = sid

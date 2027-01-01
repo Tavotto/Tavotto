@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import contextlib
+import itertools
 import math
 import re
 import unicodedata
 from contextvars import ContextVar
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from fractions import Fraction
 
 from .. import richtext
 from . import opju, origincolumns
 from .chartmodel import windows_font_metrics as windows_font_metrics
 from .opju import CLASSIC_COLORS, OriginFormatError
+from .patchspec import with_patch_value
 
 _WRAPPER = re.compile(r"\\(?:f:([^()\\]+)|([bi])|[pP]([1-9][0-9]{0,4})|c([1-9][0-9]{0,7}))\(")
 # Origin's text-tool defaults are application preferences. Viewer renders the
@@ -285,6 +287,7 @@ def inline_caption(text, plots, script=None):
     if len(text) > 8192 or re.search(r"[$%]\(|%[A-Za-z]|[\x00-\x09\x0b\x0c\x0e-\x1f]", text):
         return None
 
+    native, text = text, unmarked_math(text)
     # A literal parenthesis inside a run must close before the enclosing font.
     # Unknown commands, fonts and live legend references keep the entire label.
     scales, inks = set(), set()
@@ -380,7 +383,10 @@ def inline_caption(text, plots, script=None):
                     )
                     if op == "=":
                         lower, upper = inner.split(",")
-                        inner = _script("-", lower, stacked=True) + _script("+", upper)
+                        if script:
+                            inner = script(op, (lower, upper), glyphs[start:])
+                        else:
+                            inner = _script("-", lower, stacked=True) + _script("+", upper)
                     elif op not in "gu":  # An underline is not drawn.
                         inner = script(op, inner, glyphs[start:]) if script else _script(op, inner)
                     out.append(inner)
@@ -396,7 +402,7 @@ def inline_caption(text, plots, script=None):
             return None
     except (ValueError, KeyError):
         return None
-    if result.strip() and result != text:
+    if result.strip() and result != native:
         style = {}
         if "b" in emphasis:
             style["weight"] = "bold"
@@ -409,7 +415,7 @@ def inline_caption(text, plots, script=None):
                 pass  # Still show the text with a partial-formatting notice.
         return Label(
             result.replace("\r\n", "\n"),
-            (0, len(text.encode())),
+            (0, len(native.encode())),
             style,
             scales.pop() if len(scales) == 1 else (),
         )
@@ -479,6 +485,11 @@ def last_baseline(lines, height, family=None, *, scripts=(), size=0):
         raised = _SUPERSCRIPT_EM * scripts[0][0]
     first = _FACE_FIRST_BASELINE_EM if family in _LINE_EMS else _FIRST_BASELINE_EM
     return em * rows[0][0] * (first + raised) + sum(line_pitch(lines, em, family, scripts))
+
+
+def line_height_em(face):
+    """The saved height of one of several plain lines in ``face``, per em."""
+    return _LINE_EMS.get(face, _PAGE_LINE_EMS)[2]
 
 
 def line_count(source):
@@ -704,6 +715,87 @@ def scripted_caption(text, spans=None):
     return None
 
 
+# Titles and legend labels draw every raised or lowered run as a formula, so the
+# export holds the same glyphs the preview does (no face holds ⁻ ⁺ or most letters).
+_OPERAND_CHARS = re.compile(r"([A-Za-zΑ-ω0-9+\-−.,*'()/]+(?: [A-Za-zΑ-ω0-9+\-−.,*'()/]+)*)( *)")
+_WORD_FACE = re.compile(r"\\([bi])\(([A-Za-z0-9]+)\)")
+
+
+def _operand(value):
+    """One script operand as formula text; ``mathtext.default`` keeps letters upright.
+
+    Bare letters take the label's face, as the export does; ``\\mathrm`` would not.
+    """
+    match = _OPERAND_CHARS.fullmatch(value)
+    if not match:
+        raise ValueError
+    body, space = match.groups()
+    body = body.replace(" ", "\\ ")
+    return body, space
+
+
+def _symbol_spans(text):
+    """Where a font run decides which letters are drawn, as (start, stop) pairs."""
+    spans, opened = [], []
+    openers = {m.end() - 1 for m in re.finditer(r"\\(?:g|f:[^()\\]*)\(", text)}
+    for at, char in enumerate(text):
+        if char == "(":
+            opened.append(at)
+        elif char == ")" and opened:
+            start = opened.pop()
+            if start in openers:
+                spans.append((start, at))
+    return spans
+
+
+def formula_caption(text, plots=0):
+    """A title or legend label whose scripts are formulas, or None to read it as before.
+
+    Literal dollars stay with the earlier reading, which draws them as written, and
+    so does a line holding characters the formula faces lack.
+    """
+    if "$" in text or not re.search(r"\\[+\-=]\(", text):
+        return None
+
+    def run(op, value, glyphs):
+        if op == "=":
+            lower, upper = value
+            (low, _), (high, space) = _operand(lower), _operand(upper)
+            return "$_{" + low + "}^{" + high + "}$" + space
+        body, space = _operand(value)
+        return "$" + ("_" if op == "-" else "^") + "{" + body + "}$" + space
+
+    label = inline_caption(text, plots, run)
+    # An italic or bold word beside upright ones is its own formula; a face the
+    # whole label shares is already the label's style.
+    words = {}
+    letters = _symbol_spans(text)
+    for match in reversed(list(_WORD_FACE.finditer(text))):
+        if any(start <= match.start() < stop for start, stop in letters):
+            continue  # ``\g(\i(n))`` is ν: the run around the word names its letters.
+        key = {"b": "weight", "i": "style"}[match[1]]
+        if label and key not in label.style:
+            mark = chr(0xE000 + len(words))
+            words[mark] = f"$\\math{ {'b': 'bf', 'i': 'it'}[match[1]] }{{{match[2]}}}$"
+            text = text[: match.start()] + mark + text[match.end() :]
+    if words:
+        label = inline_caption(text, plots, run)
+        if label:
+            label = replace(label, text=label.text.translate(str.maketrans(words)))
+    if label and len(label.text) <= 8192 and all(ord(c) < 0x2E80 for c in label.text):
+        return label
+    return None
+
+
+def unstated_scripts(native, shown):
+    """Whether ``shown`` writes a native script as a mark or a character faces lack."""
+    if not re.search(r"\\[+\-=]\(", native):
+        return False
+    return any((mark in shown and mark not in native) for mark in "_^") or any(
+        char in _UNSCRIPT and char not in _HELD_SCRIPTS for char in shown
+    )
+
+
 def script_operand_edits(source, text):
     """Return UTF-8 spans only if replacing the operands explains the entire change."""
     spans = []
@@ -774,6 +866,33 @@ def writing_as_characters(gids):
         AS_CHARACTERS.reset(token)
 
 
+# Page texts an older panel shows as the characters they are: saved the same way.
+# By object, not by wording: a title may spell the same text and mean the formula.
+LITERAL_FORMULAS: ContextVar[frozenset] = ContextVar("origin_literal_formulas", default=frozenset())
+
+
+@contextlib.contextmanager
+def writing_formulas_literally(gids):
+    """Writers inside state these objects' wording as characters, formulas included."""
+    token = LITERAL_FORMULAS.set(frozenset(gids))
+    try:
+        yield
+    finally:
+        LITERAL_FORMULAS.reset(token)
+
+
+def drawn_as_formula(value, original, formulas):
+    """Whether the preview parses a page text's ``$…$``; a save writes what it shows.
+
+    ``formulas`` is the model's ``page_formulas``. Without it only the script
+    runs a native caption already had are parsed.
+    """
+    label = scripted_caption(original)
+    if label and (value == label.text or native_script_edit(value)):
+        return True
+    return formulas and writable_formula(value, original)
+
+
 def symbol_letters(text):
     """The letters ``text`` states through Symbol runs."""
     return frozenset(c for run in _SYMBOL_RUN.findall(text) for c in run if c in _GREEK)
@@ -784,16 +903,217 @@ def has_runs(text):
     return any(char in _UNSCRIPT or char in _GREEK_LETTERS for char in text)
 
 
-def unwritable_scripts(text, source=""):
-    """Raised and lowered characters no run can state and ordinary faces may lack."""
+def rare_scripts(text, source=""):
+    """Raised and lowered characters ordinary faces may lack, when written as characters."""
     return {
         char
         for char in text
         if unicodedata.decomposition(char).split(" ")[0] in ("<super>", "<sub>")
-        and char not in _UNSCRIPT
         and char not in _HELD_SCRIPTS
         and char not in source
     }
+
+
+def unwritable_scripts(text, source=""):
+    """Those of ``rare_scripts`` that no run can state either."""
+    return rare_scripts(text, source) - _UNSCRIPT.keys()
+
+
+# 编辑器的“上标 / 下标”按钮写的是 mathtext（``x$^{2}$``）。存回时写成 Origin 的
+# 上下标 run，外面套一层 ``\p100``：它不改字号，只让重读认出这是按钮写的，
+# 仍读成 mathtext（能接着取消），文件里原有的 ``\+(…)`` 照旧读成上标字符。
+_DOLLAR = re.compile(r"(?<!\\)\$")
+_MATH = re.compile(r"(?<!\\)\$((?:\\.|[^$\\])*)\$")
+# 编辑框的写法：``\mathrm`` 直立，``\mathit`` / ``\mathbf`` / ``\mathbfit`` 带样式；裸写的字母
+# 只有手打源码才会出现，多套一层身份记号好读回原写法。正文里只认这几种转义。
+_LITERAL = r"(?:[^{}\\^_$\s]|\\[ {}$%_])+"
+_STYLED = re.compile(rf"\\(mathit|mathbfit|mathbf|mathrm)\{{({_LITERAL})\}}")
+_MATH_SCRIPT = re.compile(
+    rf"([_^])(?:\{{((?:\\[a-z]+\{{{_LITERAL}\}})|{_LITERAL})\}}|([^{{}}\\^_$\s]))"
+)
+_SCRIPT_BODY = rf"(?:\\[a-z]+\{{{_LITERAL}\}}|{_LITERAL})"
+_MATH_STACKED = re.compile(rf"_\{{({_SCRIPT_BODY})\}}\^\{{({_SCRIPT_BODY})\}}")
+_STYLE_RUNS = {"mathit": r"\i({})", "mathbf": r"\b({})", "mathbfit": r"\b(\i({}))", "mathrm": "{}"}
+_OPERAND = r"((?:[^()\\]|\([^()\\]*\)|\\\(4[01]\))+?)"
+_WRAPPED = (
+    rf"(?:\\b\(\\i\({_OPERAND}\)\)|\\i\({_OPERAND}\)|\\b\({_OPERAND}\)"
+    rf"|\\p100\({_OPERAND}\)|{_OPERAND})"
+)
+_MARKED_SCRIPT = re.compile(rf"\\p100\(\\([+-])\({_WRAPPED}\)\)")
+_MARKED_STYLE = re.compile(
+    rf"\\p100\((?:\\b\(\\i\({_OPERAND}\)\)|\\i\({_OPERAND}\)|\\b\({_OPERAND}\))\)"
+)
+# 公式命令 → Symbol 字体里的字母，写和读回共用。命令名以 mathtext 认得的为准；
+# 字形对照真 Origin：f 是直穿的 ϕ，j 是卷曲的 φ，e 是圆弧的 ε。``\epsilon`` 不收。
+_GREEK_COMMANDS = dict(
+    pair.split(":")
+    for pair in (
+        "alpha:a beta:b gamma:g delta:d varepsilon:e zeta:z eta:h theta:q iota:i kappa:k "
+        "lambda:l mu:m nu:n xi:x pi:p rho:r sigma:s tau:t upsilon:u phi:f varphi:j chi:c "
+        "psi:y omega:w Gamma:G Delta:D Theta:Q Lambda:L Xi:X Pi:P Sigma:S Upsilon:U "
+        "Phi:F Psi:Y Omega:W"
+    ).split()
+)
+_MARKED_GREEK = re.compile(r"\\p100\(\\g\(([A-Za-z])\)\)")
+_MARKED_STACKED = re.compile(rf"\\p100\(\\=\({_WRAPPED},{_WRAPPED}\)\)")
+_MARKED_RUNS = (_MARKED_STACKED, _MARKED_SCRIPT, _MARKED_GREEK, _MARKED_STYLE)
+
+
+def is_math(text):
+    """Matplotlib's rule: an even, nonzero number of unescaped dollar signs."""
+    count = len(_DOLLAR.findall(text))
+    return count > 0 and count % 2 == 0
+
+
+def math_runs(text, source=""):
+    """Spell the editor's formulas as Origin runs; refuse what no run can state.
+
+    Dollar signs the replaced text already stored are its own characters.
+    """
+    # An escaped dollar is the editor's spelling of a plain one.
+    plain = "\\$" in source
+    if not is_math(text):
+        return text if plain else text.replace("\\$", "$")
+
+    def run(match):
+        if match[0] in source:
+            return match[0]
+        body = match[1]
+        if stacked := _MATH_STACKED.fullmatch(body):
+            lower, upper = (_formula_operand(part) for part in stacked.groups())
+            return f"\\p100(\\=({lower},{upper}))"
+        if script := _MATH_SCRIPT.fullmatch(body):
+            operand = _formula_operand(script[2] or script[3])
+            return f"\\p100(\\{'+' if script[1] == '^' else '-'}({operand}))"
+        if (styled := _STYLED.fullmatch(body)) and styled[1] != "mathrm":
+            return f"\\p100({_STYLE_RUNS[styled[1]].format(_spelled(styled[2]))})"
+        if body.startswith("\\") and (letter := _GREEK_COMMANDS.get(body[1:])):
+            symbol = f"\\g({letter})"
+            return f"\\p100({symbol})"
+        raise OriginFormatError("Unsupported formula in Origin text")
+
+    written = _MATH.sub(run, text)
+    return written if plain else written.replace("\\$", "$")
+
+
+def _formula_operand(content):
+    """One script's operand as the text of an Origin run."""
+    if styled := _STYLED.fullmatch(content):
+        return _STYLE_RUNS[styled[1]].format(_spelled(styled[2]))
+    if content.startswith("\\"):
+        raise OriginFormatError("Unsupported formula in Origin text")
+    operand = _spelled(content)
+    # Bare letters are hand typed; the second mark reads them back that way.
+    return f"\\p100({operand})" if any(char.isalpha() for char in content) else operand
+
+
+def _spelled(literal):
+    """A formula's literal body as the text of one run."""
+    return _escaped(re.sub(r"\\([ {}$%_])", r"\1", literal))
+
+
+def writable_formula(text, source=""):
+    """Whether saving ``text`` over ``source`` turns a formula into Origin runs."""
+    try:
+        return math_runs(text, source) != text
+    except opju.OriginFormatError:
+        return False
+
+
+def printed_formula(text, source=""):
+    """A new ``$^{…}$`` that other dollar signs keep from being read as a formula."""
+    return not is_math(text) and any(
+        found[0] not in source for found in re.finditer(r"\$[_^]\{[^{}$]*\}\$", text)
+    )
+
+
+def unmarked_math(text):
+    """Read the runs ``math_runs`` wrote back as the formulas they came from."""
+    if "\\p100(" not in text:
+        return text
+    # The file's own dollars must not pair with the formulas read back.
+    if "$" in text and any(run.search(text) for run in _MARKED_RUNS):
+        text = text.replace("$", "\\$")
+
+    def body(operand):
+        operand = operand.replace("\\(40)", "(").replace("\\(41)", ")")
+        return re.sub(r"([ {}$%_])", r"\\\1", operand)
+
+    def operand(groups):
+        styles = ("mathbfit", "mathit", "mathbf", None, "mathrm")
+        style, value = next(
+            (style, value) for style, value in zip(styles, groups, strict=True) if value is not None
+        )
+        content = body(value)
+        if style == "mathrm" and not any(char.isalpha() for char in value):
+            style = None
+        return f"\\{style}{{{content}}}" if style else content
+
+    def script(match):
+        return f"${'^' if match[1] == '+' else '_'}{{{operand(match.groups()[1:])}}}$"
+
+    def stacked(match):
+        return f"$_{{{operand(match.groups()[:5])}}}^{{{operand(match.groups()[5:])}}}$"
+
+    def styled(match):
+        style, operand = next(
+            (style, value)
+            for style, value in zip(("mathbfit", "mathit", "mathbf"), match.groups())
+            if value is not None
+        )
+        return f"$\\{style}{{{body(operand)}}}$"
+
+    def greek(match):
+        for name, letter in _GREEK_COMMANDS.items():
+            if letter == match[1]:
+                return f"$\\{name}$"
+        # mathtext 没有这个字母的命令（如大写 Alpha）：还原成字符，绝不写出解不了的公式。
+        return _GREEK.get(match[1], match[0])
+
+    return _MARKED_STYLE.sub(
+        styled,
+        _MARKED_GREEK.sub(greek, _MARKED_SCRIPT.sub(script, _MARKED_STACKED.sub(stacked, text))),
+    )
+
+
+_CAPTION_GID = re.compile(r"(?:^|\.)(?:[xy]label|legend\.texts_\d+)$")
+
+
+def spelled_scripts(overrides, stored):
+    """Overrides with typed script characters of titles and legend labels as formulas.
+
+    ``formula_caption`` reads the saved runs as formulas, so a save states them that
+    way too. None when nothing changes. ``stored`` is each object's wording before
+    the edit: characters the file holds stay characters.
+    """
+    spelled = [
+        with_patch_value(p, scripts_as_formulas(p["value"], stored.get(p["gid"])))
+        if p["prop"] == "text"
+        and isinstance(p["value"], str)
+        and _CAPTION_GID.search(p["gid"])
+        and p["gid"] not in AS_CHARACTERS.get()
+        else p
+        for p in overrides
+    ]
+    return spelled if spelled != list(overrides) else None
+
+
+def scripts_as_formulas(text, source=None):
+    """``text`` with the raised and lowered characters ``source`` lacks as formulas."""
+    chars = "".join(char for char in _UNSCRIPT if char not in (source or ""))
+    if not any(char in text for char in chars):
+        return text
+    if not is_math(text):
+        text = _DOLLAR.sub(r"\$", text)  # A dollar beside a formula is a character.
+
+    def formula(match):
+        run = [_UNSCRIPT[char] for char in match[0]]
+        return "".join(
+            f"${'^' if mark == '+' else '_'}{{{''.join(char for _, char in group)}}}$"
+            for mark, group in itertools.groupby(run, key=lambda pair: pair[0])
+        )
+
+    return re.sub(f"[{re.escape(chars)}]+", formula, text)
 
 
 def native_scripts(text, source=""):
@@ -827,6 +1147,7 @@ def scientific_text(text, *, lowered=False):
 
     ``lowered`` also reads the lowered runs ``native_scripts`` writes.
     """
+    text = unmarked_math(text)
 
     def substitute(match):
         if match[1] == "f:g":
@@ -842,6 +1163,7 @@ def scientific_text(text, *, lowered=False):
 
 def display_caption(text, diagnostics):
     """Show Origin's missing glyph without putting invalid XML in the chart."""
+    text = unmarked_math(text)
     safe = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]", "▫", text)
     if safe == text:
         return text
@@ -899,20 +1221,26 @@ def parse(text):
     """
     parts = _LINE_BREAK.split(text)
     if len(parts) == 1 or "\\" not in text:
-        return _parse_line(text)
+        return _unmarked(_parse_line(text))
     lines = [_parse_line(line) if line else None for line in parts[::2]]
     shared = {(tuple(sorted(run.style.items())), run.percentages) for run in lines if run}
     if len(shared) != 1:
         raise OriginFormatError("Mixed native text formatting")
     style, percentages = shared.pop()
     parts[::2] = [line.text if line else "" for line in lines]
-    return Label("".join(parts), (0, len(text.encode())), dict(style), percentages)
+    return _unmarked(Label("".join(parts), (0, len(text.encode())), dict(style), percentages))
+
+
+def _unmarked(label):
+    return replace(label, text=unmarked_math(label.text))
 
 
 def _parse_line(text):
     left, right = 0, len(text)
     style, percentages = {}, []
     while left < right and text[left] == "\\":
+        if any(p.match(text, left) for p in _MARKED_RUNS):
+            break
         match = _WRAPPER.match(text, left, right)
         if not match or text[right - 1] != ")":
             raise OriginFormatError("Unsupported inline text formatting")
@@ -927,15 +1255,19 @@ def _parse_line(text):
             percentages.append(int(match[3]))
         else:
             style["color"] = _run_color(int(match[4]))
+    # Runs written from formulas stay inside the wording; readers unmark them.
+    plain = text
+    for pattern in _MARKED_RUNS:
+        plain = pattern.sub("", plain)
     if left:
         depth = 0
-        for char in text[left:right]:
+        for char in plain[left : len(plain) - (len(text) - right)]:
             depth += (char == "(") - (char == ")")
             if depth < 0 or char == "\\":
                 raise OriginFormatError("Mixed native text formatting")
         if depth:
             raise OriginFormatError("Unbalanced native text formatting")
-    elif re.search(r"\\[^()\\\s]*\(", text):
+    elif re.search(r"\\[^()\\\s]*\(", plain):
         raise OriginFormatError("Mixed native text formatting")
     return Label(
         text[left:right],
@@ -1049,7 +1381,8 @@ def edited(text, base, changes):
         return text, base
     if style.get("weight", "bold") != "bold" or style.get("style", "italic") != "italic":
         raise OriginFormatError("Unsupported native font weight or style")
-    return formatted(label.text, style, percentages), base
+    # The wording reads formulas as ``$…$``; spell them as runs again.
+    return formatted(math_runs(label.text, source), style, percentages), base
 
 
 # The one value each property can add over every run, and the command it replaces.

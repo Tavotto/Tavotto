@@ -199,6 +199,35 @@ def _svg_members(state, gid_roles, runtime):
     return members
 
 
+def _draw_literal_captions(fig, state, literal):
+    """来源里带成对美元号的标题、图例、类别名是字面文字，不是公式。
+
+    改过的文字只在带新公式或转义美元号时按公式画。放在全部修改之后：图例会重建。
+    """
+    from matplotlib.text import Text
+
+    from . import origintext
+
+    for gid, artist in list(state.index.items()):
+        if not isinstance(artist, Text):
+            continue
+        value = state.applied.get((gid, "text"))
+        source = state.originals.get((gid, "text")) if isinstance(value, str) else artist.get_text()
+        if source in literal:
+            artist.set_parse_math(
+                isinstance(value, str)
+                and ("\\$" in value or origintext.writable_formula(value, source))
+            )
+    for ax in fig.axes:
+        for axis in (ax.xaxis, ax.yaxis):
+            ticks = axis.get_major_ticks()
+            formatter = axis.get_major_formatter()
+            if any(formatter(t.get_loc(), i) in literal for i, t in enumerate(ticks)):
+                for tick in ticks:
+                    tick.label1.set_parse_math(False)
+                    tick.label2.set_parse_math(False)
+
+
 def _retain_owned_elements(out, gid_roles, state):
     """在本次 draw 新建的 manifest 上移除未拥有条目及指向它们的关系。"""
     out["elements"] = [el for el in out["elements"] if el["gid"] in gid_roles]
@@ -1396,6 +1425,7 @@ def render_scaffold(
     legend_follow: dict | None = None,
     visibility_titles=(),
     visibility_legends=(),
+    page_formulas=False,
     frames_over_keys=(),
     gradient_bars=(),
     stroke_sources: dict | None = None,
@@ -1446,6 +1476,7 @@ def render_scaffold(
     translated_range=None,
     axis_links=None,
     locked_ranges=(),
+    frame_links=(),
     linked_scales: bool = True,
     hidden_data_artists=(),
     empty_bars=(),
@@ -1453,6 +1484,7 @@ def render_scaffold(
     face_edges: list | None = None,
     bar_fills: list | None = None,
     outline_text: bool = False,
+    literal_captions=frozenset(),
 ) -> dict:
     """全新 scaffold Figure + 完整 patch 列表 → 配对 SVG/native manifest。
 
@@ -1652,6 +1684,15 @@ def render_scaffold(
 
         range_edits = shared_x_edits(shared_x_ranges, edits)
         edits.extend(range_edits)
+    if frame_links:
+        from .chartregions import frame_link_edits
+
+        order = ordered_axes(fig)[0]
+        pairs = [(f"axes_{order.index(a)}", f"axes_{order.index(b)}") for a, b in frame_links]
+        frames = {f"axes_{n}": list(ax.get_position().bounds) for n, ax in enumerate(order)}
+        followed = frame_link_edits(pairs, frames, edits)
+        edits.extend(followed)
+        range_edits = [*range_edits, *followed]
     for _, bar, _ in binned_scales:
         if bar is not None and bar.ax in (independent_scale_edges or {}):
             runtime.overrides.colorbarmodel.keep_tick_sides_on_update(bar)
@@ -1965,10 +2006,13 @@ def render_scaffold(
             from . import origintext
 
             original = state.originals.get((gid, prop))
-            if isinstance(original, str) and (label := origintext.scripted_caption(original)):
-                if value == label.text or origintext.native_script_edit(value):
-                    state.resolve(gid).set_parse_math(True)
-                    scripted_notes.add(gid)
+            if not isinstance(original, str):
+                continue
+            if origintext.drawn_as_formula(value, original, page_formulas):
+                state.resolve(gid).set_parse_math(True)
+                scripted_notes.add(gid)
+    if literal_captions:
+        _draw_literal_captions(fig, state, literal_captions)
     complete_legends = {}
     for key in visibility_legends:
         # Use the declared source identities, not the labels or display order.
@@ -2215,6 +2259,8 @@ def render_scaffold(
                 for prop in (dim + "lim", dim + "scale", "invert_" + dim)
             }
             if held:
+                # 改不了的从 editable 拿掉，各处按同一张表判断；另列一份只供属性栏显示当前值。
+                el["locked_fields"] = [f for f in el["editable"] if f["prop"] in held]
                 el["editable"] = [f for f in el["editable"] if f["prop"] not in held]
     if series_fields or width_fields or inactive:
         for el in manifest["elements"]:

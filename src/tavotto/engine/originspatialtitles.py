@@ -45,6 +45,7 @@ class Theme:
             if prop == "text" and isinstance(value, str):
                 # Preserve CDATA, including when the user types its closing delimiter.
                 _check(len(value) <= 8192 and "\0" not in value and "\r" not in value)
+                value = origintext.math_runs(value, self.values.get("text", ""))
                 if not as_characters:
                     value = origintext.native_scripts(value, self.values.get("text", ""))
                 content = b"<![CDATA[" + value.encode().replace(b"]]>", b"]]]]><![CDATA[>") + b"]]>"

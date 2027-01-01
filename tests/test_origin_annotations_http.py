@@ -985,6 +985,7 @@ def test_native_note_scripts_survive_an_archived_colour_edit_and_a_rename(projec
 
     with monkeypatch.context() as old:
         old.setattr(origintext, "scripted_caption", lambda *_: None)
+        old.setattr(origintext, "formula_caption", lambda *_: None)
         file, panel = import_origin_page(client, "archived.opju", raw)
     edits = [*panel["overrides"], dict(gid="axes_0.ylabel", prop="color", value="#187865")]
     before, reply = _save_note(client, file, panel, edits)

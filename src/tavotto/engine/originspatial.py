@@ -880,7 +880,8 @@ def add_plane_bars(
             if group_mode != 3 and head[434] != 1 and head[210:214] == b"\x13\0\0\0":
                 opju.note_resaved_layout("column rim")
             # 只为存回旧面板时照它当初的读法比对；新导入一律按工程的笔描边。
-            if not rims and group_mode == 3 and head[210:214] == b"\x13\0\0\0":
+            # Origin 2027 另存件是模式 5（圆柱以外），旧读法同样不描边。
+            if not rims and (group_mode == 3 or head[434] != 1) and head[210:214] == b"\x13\0\0\0":
                 if key_edges:
                     plane["key_edge"] = opju.color(head, 210)
                 if index == 0:

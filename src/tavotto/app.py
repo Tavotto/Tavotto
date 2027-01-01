@@ -1765,6 +1765,9 @@ def api_assets_import():
                 }
                 if bundle.presentation is not None:
                     imported_chart["presentation"] = bundle.presentation
+                styles = chartbundle.source_styles_for(bundle, scaffold.get("manifest"))
+                if styles is not None:
+                    imported_chart["source_overrides"] = styles
                 if bundle.render_profile == chartprofile.COMPLETE_PROFILE:
                     imported_chart["computed_frame"] = scaffold["manifest"]["render_frame"]
         except (ValueError, engine_exportreq.ExportRequestError, engine_pool.WorkerError):
@@ -2723,6 +2726,9 @@ def _inspect_chart_source(
                 "overrides": snapshot.overrides,
             },
         }
+    styles = chartbundle.source_styles_for(bundle, snapshot.manifest)
+    if styles is not None:
+        inventory = {**inventory, "restored_source_overrides": styles}
     if bundle.presentation is not None:
         # 导出时画布上的呈现（ADR 0240）：绑定确认时还给面板，重新打开后与导出时看起来一样
         inventory = {**inventory, "restored_presentation": bundle.presentation}
@@ -6197,7 +6203,10 @@ def _export_produce_original_annotated(
             **src.look_fields(),
             **({"pad_mm": list(src.pad_mm)} if src.pad_mm else {}),
         }
-        produced = [_embed_chart_bundle(item, snapshot, tmp_dir, presentation) for item in produced]
+        produced = [
+            _embed_chart_bundle(item, snapshot, tmp_dir, presentation, src.source_overrides)
+            for item in produced
+        ]
     if disk_figure is not None:
         source_sha = disk_figure.artifact.bytes_sha256
         for item in produced:
@@ -6210,7 +6219,7 @@ def _export_produce_original_annotated(
     ]
 
 
-def _embed_chart_bundle(item, snapshot, tmp_dir: Path, presentation: dict):
+def _embed_chart_bundle(item, snapshot, tmp_dir: Path, presentation: dict, source_overrides=None):
     """合成出的 SVG 嵌入 v3 ChartBundle（ADR 0240）；不是 SVG 或没有产物的原样返回，嵌不进去的逐项失败。"""
     import dataclasses
 
@@ -6227,6 +6236,7 @@ def _embed_chart_bundle(item, snapshot, tmp_dir: Path, presentation: dict):
             overrides=snapshot.overrides,
             artwork_svg=snapshot.svg,
             presentation=presentation,
+            source_overrides=source_overrides,
         )
     except chartbundle.ChartBundleError as exc:
         return _chart_conversion_failure(exc, engine_exportreq.FORMAT_SVG)
@@ -6614,6 +6624,7 @@ def _export_produce_chart_original(job, src, req, tmp_dir: Path):
                         snapshot.chart,
                         render_profile=snapshot.render_profile,
                         overrides=snapshot.overrides,
+                        source_overrides=src.source_overrides,
                     )
                 )
             elif fmt in (

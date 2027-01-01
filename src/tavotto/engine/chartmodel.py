@@ -2013,6 +2013,9 @@ def _validated_dataset(model: Any) -> dict:
         _str(model["default_fontfamily"], "model.default_fontfamily")
     if "long_minus" in model and not isinstance(model["long_minus"], bool):
         raise ChartModelError("chart_model_invalid", "model.long_minus must be a boolean")
+    for switch in ("page_formulas", "title_formulas"):
+        if switch in model and model[switch] is not True:
+            raise ChartModelError("chart_model_invalid", f"model.{switch} must be true")
     if "tick_label_arms" in model:
         arms = model["tick_label_arms"]
         _keys(arms, ("outward", "inward"), "tick label arms")
@@ -3633,6 +3636,18 @@ def _validate_texts(model, axes_by_id):
             raise ChartModelError("chart_model_invalid", "invalid page text line step")
         if "runs" in item:
             _validate_text_runs(item["runs"])
+        if "box_fit" in item and item["box_fit"] not in chartfields.TEXT_BOX_FIT_VALUES:
+            raise ChartModelError("chart_model_invalid", "unknown page text box fit")
+        if "box_margins" in item:
+            margins = item["box_margins"]
+            low, high = chartfields.TEXT_BOX_MARGIN_BOUNDS
+            if (
+                "box_fit" not in item
+                or not isinstance(margins, list)
+                or len(margins) != 4
+                or not all(low <= _finite(m, "page text box margin") <= high for m in margins)
+            ):
+                raise ChartModelError("chart_model_invalid", "invalid page text box margins")
 
     available_titles = {
         t["id"]
@@ -3690,7 +3705,25 @@ def _validate_axis_links(model, axes_by_id):
         raise ChartModelError("chart_model_invalid", "chained axis links")
 
 
+def _validate_frame_links(model, axes_by_id):
+    links = model["frame_links"]
+    if not isinstance(links, list) or not links:
+        raise ChartModelError("chart_model_invalid", "invalid frame links")
+    parents, children = set(), set()
+    for link in links:
+        _keys(link, chartfields.FRAME_LINK_KEYS, "frame link")
+        parent, child = (_str(link.get(k), k) for k in ("parent", "child"))
+        if parent == child or child in children or not {parent, child} <= set(axes_by_id):
+            raise ChartModelError("chart_model_invalid", "invalid frame link")
+        parents.add(parent)
+        children.add(child)
+    if parents & children:
+        raise ChartModelError("chart_model_invalid", "chained frame links")
+
+
 def _validate_ranges(model, axes_by_id, text_ids):
+    if "frame_links" in model:
+        _validate_frame_links(model, axes_by_id)
     if "axis_links" in model:
         _validate_axis_links(model, axes_by_id)
     if "locked_ranges" in model:

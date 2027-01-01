@@ -342,8 +342,16 @@ def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None,
             return original_draw(renderer)
         _draw_runs(artist, renderer, state[0], base, state[1])
 
+    def line_runs():
+        """逐段画法此刻各行的 `(段, 字体)`；交回 matplotlib 时是 None（文字框量行高用）。"""
+        state = current()
+        if state is None:
+            return None
+        return [[(run, _run_prop(artist, run)) for run in line] for line in state[0]]
+
     artist._get_layout = layout  # noqa: SLF001
     artist.draw = draw
+    artist._tavotto_line_runs = line_runs
 
 
 def _run_prop(artist, run):

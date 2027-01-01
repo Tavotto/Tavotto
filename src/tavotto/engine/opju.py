@@ -1974,12 +1974,21 @@ def legend_custom_format(b, extent):
     return page_legend_template(b, extent).text
 
 
+def _is_point_record(packet):
+    """A column's per-point style can sit in the plot list; it is not a DataPlot."""
+    try:
+        record = sparse_packet(packet, 431)
+    except OriginFormatError:
+        return False
+    return record is not None and len(record) == 431
+
+
 def plot_spans(b, start, end):
     for m in _CURVE.finditer(b, start, end):
         # A DataPlot header is a length-framed sparse record, not a token inside a style.
         at = m.start()
         stop = record_end(b, at)
-        if stop is None or stop > end:
+        if stop is None or stop > end or _is_point_record(memoryview(b)[at:stop]):
             continue
         yield at, stop
 

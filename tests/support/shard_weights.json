@@ -405,6 +405,7 @@
   "tests/test_chart_rotated_replay.py": 12.27,
   "tests/test_chart_series.py": 0.06,
   "tests/test_chart_source_provenance.py": 0.04,
+  "tests/test_chart_source_styles.py": 65.0,
   "tests/test_chartsurface_bbox.py": 3.01,
   "tests/test_check_catalog.py": 0.13,
   "tests/test_check_terminology.py": 0.04,

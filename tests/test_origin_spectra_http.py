@@ -10,7 +10,6 @@ from functools import partial
 from pathlib import Path
 
 import pytest
-from originspheres import base_layer
 
 from support.origin_http import (
     import_origin_page,
@@ -19,6 +18,7 @@ from support.origin_http import (
     read_origin_copy,
     worksheet_tsv,
 )
+from support.originspheres import base_layer
 from tavotto.engine import opju, originchart
 from test_chart_native_api import (
     NS,
