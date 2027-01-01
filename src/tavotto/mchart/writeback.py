@@ -12,7 +12,7 @@ import codecs
 import re
 from pathlib import Path
 
-from . import Refusal, need
+from . import Refusal, need, texmarkup
 
 _MARK = "% ===== Tavotto edits ====="
 _END = "    % tavotto: more edits go above this line"
@@ -96,7 +96,16 @@ def _range(value) -> str:
 
 
 def _plain(value: str) -> str:
-    # 公式写法两边不同，先只写普通文字
+    if "\n" in value:
+        raise Blocked("matlab_formula_text")
+    try:
+        return _text(texmarkup.markup(value)[0])
+    except ValueError:
+        raise Blocked("matlab_formula_text") from None
+
+
+def _name(value: str) -> str:
+    # 图例名的解释方式由图例统一定，单独一条说不清
     if re.search(r"[$\\^_{}\n]", value):
         raise Blocked("matlab_formula_text")
     return _text(value)
@@ -116,6 +125,19 @@ _style = _one_of(**_STYLES)
 _MARKERS = {"o": "o", "+": "+", "x": "x", "s": "s", "D": "d", "None": "none", "none": "none"}
 _marker = _one_of(**(_MARKERS | {m: m for m in "^v<>"}))
 
+
+def _steps(values) -> str:
+    if not values or sorted(values) != list(values) or len(set(values)) != len(values):
+        raise Blocked("matlab_value_unsupported")
+    return "[" + " ".join(f"{v:.12g}" for v in values) + "]"
+
+
+def _area_of(value) -> str:
+    return _number(float(_positive(value)) ** 2)
+
+
+_way = _one_of(**{"False": "normal", "True": "reverse"})
+
 _TEXT = {
     "text": ("String", _plain),
     "fontsize": ("FontSize", _positive),
@@ -132,7 +154,7 @@ _LINE = {
     "markersize": ("MarkerSize", _positive),
     "markerfacecolor": ("MarkerFaceColor", _color),
     "markeredgecolor": ("MarkerEdgeColor", _color),
-    "label": ("DisplayName", _plain),
+    "label": ("DisplayName", _name),
     "visible": ("Visible", _switch),
 }
 _ERRORBAR = {
@@ -147,7 +169,7 @@ _BAR = {
     "facecolor": ("FaceColor", _color),
     "edgecolor": ("EdgeColor", _color),
     "linewidth": ("LineWidth", _positive),
-    "label": ("DisplayName", _plain),
+    "label": ("DisplayName", _name),
     "visible": ("Visible", _switch),
 }
 _AREA = {name: _BAR[name] for name in ("facecolor", "label", "visible")}
@@ -156,6 +178,13 @@ _AREA_EDGE = {
     "linewidth": ("LineWidth", _positive),
     "linestyle": ("LineStyle", _style),
 }
+_SCATTER = {
+    name: _LINE[name]
+    for name in ("marker", "markerfacecolor", "markeredgecolor", "label", "visible")
+} | {"markersize": ("SizeData", _area_of)}
+_IMAGE = {"visible": ("Visible", _switch), "vmin": ("CLim", _range), "vmax": ("CLim", _range)}
+# 单根柱：只有填色能各管各的
+_ONE_BAR = {"facecolor": ("CData", _color)}
 _RULE = {name: _LINE[name] for name in ("color", "linewidth", "linestyle", "visible")}
 # 来源类型 → {模型系列种类: 属性表}
 _SERIES = {
@@ -164,14 +193,39 @@ _SERIES = {
     "Bar": {"bar": _BAR},
     "ConstantLine": {"line": _RULE},
     "Area": {"band": _AREA, "line": _AREA_EDGE},
+    "Scatter": {"line": _SCATTER},
+    "Image": {"image": _IMAGE},
 }
 _AXES = {
     "xlim": ("XLim", _range),
     "ylim": ("YLim", _range),
     "facecolor": ("Color", _color),
+    "invert_x": ("XDir", _way),
+    "invert_y": ("YDir", _way),
 }
-_TICKS = {"fontsize": ("FontSize", _positive), "color": ("TickLabelColor", _color)}
+_TICKS = {
+    "fontsize": ("FontSize", _positive),
+    "color": ("TickLabelColor", _color),
+    # 刻度的几种定法都写成画面上的那几个位置
+    "major_mode": ("TickValues", _steps),
+    "major_step": ("TickValues", _steps),
+    "major_values": ("TickValues", _steps),
+}
+_BARSCALE = {
+    "tick_fontsize": ("FontSize", _positive),
+    "tick_color": ("Color", _color),
+    "outline_color": ("Color", _color),
+    "outline_width": ("LineWidth", _positive),
+}
+_BARSCALE_TICKS = {
+    "fontsize": ("FontSize", _positive),
+    "color": ("Color", _color),
+    "mark_color": ("Color", _color),
+    "width": ("LineWidth", _positive),
+    **{name: ("Ticks", _steps) for name in ("major_mode", "major_step", "major_values")},
+}
 _LEGEND = {
+    "fontsize": ("FontSize", _positive),
     "visible": ("Visible", _switch),
     "frameon": ("Box", _switch),
     "facecolor": ("Color", _color),
@@ -185,7 +239,10 @@ def _place(gid: str, document: dict, sources: dict, owners: dict):
     if at := re.fullmatch(r"fig\.texts_(\d+)", gid):
         anchor = model["texts"][int(at[1])].get("data_anchor")
         if anchor is None:  # 整页总标题
-            raise Blocked("matlab_save_unsupported")
+            source = sources.get("texts", {}).get(model["texts"][int(at[1])]["id"])
+            if not source:
+                raise Blocked("matlab_save_unsupported")
+            return source, _TEXT, ""
         index = next(i for i, a in enumerate(model["axes"]) if a["id"] == anchor["axes"])
         return f"{_axes(sources, index)}.Title", _TEXT, ""
     found = re.fullmatch(r"axes_(\d+)(?:\.(.+))?", gid)
@@ -196,12 +253,24 @@ def _place(gid: str, document: dict, sources: dict, owners: dict):
         item = next(s for s in model["series"] if s["id"] == series)
         source = sources["series"].get(series)
         props = _SERIES.get((source or {}).get("type"), {}).get(item["kind"])
-        whole = not re.search(r"\.bar_\d+$", gid)
-        if props is None or not whole:
+        if props is None:
             raise Blocked("matlab_save_unsupported")
-        return f"{_ax(source['axes'])}@{source['child']}", props, series
-    if index >= len(sources["axes"]):  # 色条的坐标轴
-        raise Blocked("matlab_save_unsupported")
+        target = f"{_ax(source['axes'])}@{source['child']}"
+        if one := re.search(r"\.bar_(\d+)$", gid):
+            return f"{target}#{int(one[1]) + 1}", _ONE_BAR, ""
+        return target, props, series
+    if index >= len(sources["axes"]):  # 色条的坐标轴排在所有子图之后
+        scales = [s for s in model["series"] if "cbar_node" in s]
+        if index - len(sources["axes"]) >= len(scales):
+            raise Blocked("matlab_save_unsupported")
+        owner = scales[index - len(sources["axes"])]["axes"]
+        own = next(i for i, a in enumerate(model["axes"]) if a["id"] == owner)
+        if part == "title":
+            return f"{_axes(sources, own)}.Colorbar.Label", _TEXT, ""
+        props = {"colorbar": _BARSCALE, "yticks": _BARSCALE_TICKS, "xticks": _BARSCALE_TICKS}
+        if part not in props:
+            raise Blocked("matlab_save_unsupported")
+        return f"{_axes(sources, own)}.Colorbar", props[part], "colorbar"
     ax = _axes(sources, index)
     if part is None:
         return ax, _AXES, ""
@@ -224,13 +293,34 @@ def _axes(sources, index) -> str:
     return _ax(sources["axes"][index])
 
 
+def _inside(gid: str, after: dict) -> list:
+    """轴范围内的主刻度；预览里范围外也可能列着一两个，不画。"""
+    axes, _, part = gid.rpartition(".")
+    bar = after.get(f"{axes}.colorbar")
+    low, high = sorted((bar["vmin"], bar["vmax"]) if bar else after[axes][f"{part[0]}lim"])
+    slack = (high - low) * 1e-9
+    return [v for v in after[gid]["major_values"] if low - slack <= v <= high + slack]
+
+
+def _scale_ticks(model: dict, series: str, after: dict) -> list:
+    """``series`` 的色条上画出的刻度；没有色条时为空。"""
+    scales = [s["id"] for s in model["series"] if "cbar_node" in s]
+    bars = sorted((g for g in after if g.endswith(".colorbar")), key=lambda g: int(g[5:-9]))
+    if series not in scales or len(bars) != len(scales):
+        return []
+    gid = bars[scales.index(series)].replace(".colorbar", ".yticks")
+    return _inside(gid, after) if gid in after else []
+
+
 def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
     """每处修改 → ``dict(target, name, value)`` 或 ``dict(reason)``。
 
     MATLAB 一个属性管着预览里几处时（误差棒的颜色同时是连线与棒的颜色），几处改成一样才写。
     """
-    owners, after = view["owners"], view["after"]
+    owners, after, model = view["owners"], view["after"], document["chart"]["model"]
     shared: dict = {}
+    # 来源的记号没有描边：预览里描边宽是零，写了颜色 MATLAB 反而会多画一圈
+    unrimmed = {s["id"] for s in model["series"] if s.get("style", {}).get("markeredgewidth") == 0}
     for gid, values in after.items():
         try:
             target, props, series = _place(gid, document, sources, owners)
@@ -240,7 +330,9 @@ def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
             continue
         for prop, value in values.items():
             if prop in props:
-                shared.setdefault((target, props[prop][0]), set()).add(str(value).lower())
+                name = props[prop][0]
+                if name not in ("CLim", "Ticks"):  # 这两项几处合起来才是一个值
+                    shared.setdefault((target, name), set()).add(str(value).lower())
         if values.get("marker") not in (None, "", "None", "none"):
             # 记号的边宽也用 LineWidth，预览里却另算
             shared.setdefault((target, "LineWidth"), set()).add("marker")
@@ -254,34 +346,71 @@ def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
             name, write = props[prop]
             if series and len(shared.get((target, name), ())) > 1:
                 raise Blocked("matlab_shared_property")
+            if name in ("TickValues", "Ticks"):
+                if prop == "major_mode" and value == "auto":
+                    raise Blocked("matlab_save_unsupported")
+                value = _inside(gid, after)
+            elif name == "CLim":  # MATLAB 两端一起写
+                value = [after[gid]["vmin"], after[gid]["vmax"]]
+                target = target.partition("@")[0]  # 色阶范围是坐标区的
+            if name == "MarkerEdgeColor" and series in unrimmed:
+                value = "none"
             done.append(dict(target=target, name=name, value=write(value)))
+            if name == "String":
+                tex = "'tex'" if texmarkup.markup(value)[1] else "'none'"
+                done[-1]["also"] = [("Interpreter", tex)]
         except Blocked as no:
             done.append(dict(reason=no.reason))
             continue
+        if name == "CLim" and (ticks := _scale_ticks(model, series, after)):
+            # MATLAB 换了范围会重选色条刻度，预览里的刻度留在原处
+            done[-1]["ticks"] = _steps(ticks)
         seen = after.get(gid, {})
         if name == "Color" and series and seen.get("marker") not in (None, "", "None", "none"):
             # 记号的颜色可能跟着线走：按预览里的样子写明，线改色时记号不受牵连
             done[-1]["also"] = [
-                (_LINE[p][0], _color(seen[p])) for p in ("markerfacecolor", "markeredgecolor")
+                (_LINE[p][0], _color("none" if p[6] == "e" and series in unrimmed else seen[p]))
+                for p in ("markerfacecolor", "markeredgecolor")
             ]
     return done
+
+
+_HEADINGS = {"sgtitle": "h = findall(fig, 'Type', 'subplottext');"} | {
+    f"tiledlayout.{name}": f"h = findall(fig, 'Type', 'tiledlayout'); h = h.{name};"
+    for name in ("Title", "XLabel", "YLabel")
+}
 
 
 def _statements(records: list) -> list[str]:
     lines = ["ax = findall(fig, 'Type', 'axes');"]
     for record in records:
         target, name, value = (record["locators"][0][k] for k in ("target", "name", "value"))
-        if "@" in target:
+        if target in _HEADINGS:
+            lines.append(_HEADINGS[target])
+            target = "h"
+        elif "@" in target:
             ax, _, child = target.partition("@")
+            child, _, row = child.partition("#")
             lines.append(f"h = allchild({ax}); h = h({child});")
             target = "h"
+            if row:  # 单根柱的颜色在 CData 里，先让每根都照原来的颜色
+                lines += [
+                    "if ~strcmp(h.FaceColor, 'flat')",
+                    "    h.CData = repmat(h.FaceColor, numel(h.YData), 1); h.FaceColor = 'flat';",
+                    "end",
+                    f"h.CData({row}, :) = {value};",
+                ]
+                continue
         pairs = [(name, value), *record["locators"][0].get("also", [])]
-        if name == "String":
-            pairs.append(("Interpreter", "'none'"))
+        if held := record["locators"][0].get("ticks"):
+            lines.append(f"set({target}.Colorbar, 'Ticks', {held});")
         line = f"set({target}, " + ", ".join(f"'{n}', {v}" for n, v in pairs) + ");"
         if target.endswith("Axis") and name == "FontSize":
             # 轴标题的字号默认跟着刻度走，预览里两者各管各的
             lines += [f"size = {target}.Label.FontSize;", line, f"{target}.Label.FontSize = size;"]
+        elif target.endswith(".Colorbar") and name in ("FontSize", "Color"):
+            held = f"{target}.Label.{name}"  # 色条标题默认也跟着走
+            lines += [f"kept = {held};", line, f"{held} = kept;"]
         else:
             lines.append(line)
     return lines

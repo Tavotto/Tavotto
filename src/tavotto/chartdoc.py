@@ -437,10 +437,15 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
 
 
 def _shown(text: str) -> str:
-    r"""A name as a reader sees it: a dollar sign written ``\$`` shows alone."""
+    r"""A name as a reader sees it: a dollar sign written ``\$`` shows alone.
+
+    Two formulas that touch read as one: ``$a$$b$`` and ``$ab$`` draw the same.
+    """
     from .engine import chartmodel
 
-    return text.replace(r"\$", "$") if chartmodel.literal_dollars(text) else text
+    if chartmodel.literal_dollars(text):
+        return text.replace(r"\$", "$")
+    return re.sub(r"(?<!\\)\$\$", "", text)
 
 
 def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
@@ -707,6 +712,30 @@ def set_bins(doc_path, series_id, step, doc_out) -> dict:
     return _answer(action)
 
 
+# 同一组刻度可以记成步长，也可以记成逐个位置：画面上相同就是相同
+_TICK_WAYS = {"major_mode", "major_step", "minor_mode", "minor_step", "minor_visible"}
+
+
+def _on_axis(shown: dict) -> None:
+    """刻度只留轴范围内的，刻度字按留下的次序认；范围外的不画。"""
+    for gid in [g for g in shown if g.endswith((".xticks", ".yticks"))]:
+        axes, dim = gid[:-7], gid[-6]
+        fields, limits = shown[gid], shown.get(axes, {}).get(f"{dim}lim")
+        for name in _TICK_WAYS:
+            fields.pop(name, None)
+        places = fields.get("major_values")
+        if not limits or not isinstance(places, list):
+            continue
+        low, high = sorted(limits)
+        slack = (high - low) * 1e-9
+        kept = [i for i, v in enumerate(places) if low - slack <= v <= high + slack]
+        fields["major_values"] = [places[i] for i in kept]
+        labels = [shown.pop(f"{axes}.{dim}ticklabels_{i}", None) for i in range(len(places))]
+        for new, old in enumerate(kept):
+            if labels[old] is not None:
+                shown[f"{axes}.{dim}ticklabels_{new}"] = labels[old]
+
+
 # 只说来源版面把部件放在哪里、不说部件长什么样的字段
 _LAYOUT = {"position", "loc_anchor"}
 
@@ -717,7 +746,20 @@ def _looks(document: dict) -> dict:
     页面文字按它是什么（标题、副标题、图注）认；清空的、隐藏的与没有是一回事。
     """
     ids = [t["id"] for t in document["chart"]["model"].get("texts", [])]
-    found, shown = {}, values(document)
+    manifest = _draw(document, effective_overrides(document))[1]["manifest"]
+    found, shown = {}, _fields(manifest)
+    _on_axis(shown)
+    # 只有记号、没有线的系列：记号的填色与描边各自写明，“线色”画不出来
+    bare = {
+        gid
+        for gid, fields in shown.items()
+        if str(fields.get("linestyle")).lower() == "none" and "markeredgecolor" in fields
+    }
+    for gid in bare:
+        shown[gid].pop("color", None)
+    for element in manifest["elements"]:
+        if element.get("legend_entry", {}).get("source_gid") in bare:
+            shown.get(element["gid"], {}).pop("handle_color", None)
     hidden = [gid for gid, fields in shown.items() if fields.get("visible") is False]
     for gid, fields in shown.items():
         if any(gid == h or gid.startswith(h + ".") for h in hidden):

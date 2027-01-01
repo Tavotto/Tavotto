@@ -203,7 +203,7 @@ def build(facts: dict, ref: dict) -> dict:
         axis = _axis(panel, [x0, top, w, h], draft, marks)
         if index:
             axis["id"] = f"panel{index + 1}"
-        more, cells, mine, labels, bars = _series(marks, panel, axis, len(series))
+        more, cells, mine, labels, bars = _series(marks, panel, axis, len(series), draft)
         if panel["frame_below"]:  # 数据画在框线与刻度线之上（纯线、点的图）
             axis["data_on_top"] = True
         need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
@@ -226,7 +226,7 @@ def build(facts: dict, ref: dict) -> dict:
         columns.update(more)
         grids.update(cells)
         boxes.append(dict(x0=x0, y0=top, x1=x0 + w, y1=top + h))
-    texts, headings = _titles(facts, height, ref, draft, axes, boxes)
+    texts, headings, heads = _titles(facts, height, ref, draft, axes, boxes)
     fallback = list(facts["font"].get("fallback", []))
     notices = [
         dict(code="chart_font_unavailable", params={"family": name})
@@ -258,7 +258,7 @@ def build(facts: dict, ref: dict) -> dict:
         panels=boxes,
         headings=headings,
         hidden=facts["panels"][0]["hidden"],
-        sources=dict(axes=[p.get("source") for p in facts["panels"]], series=sources),
+        sources=dict(axes=[p.get("source") for p in facts["panels"]], series=sources, texts=heads),
     )
 
 
@@ -494,7 +494,7 @@ def _grid(panel, axis, draft) -> None:
         ]
 
 
-def _series(marks, panel, axis, before):
+def _series(marks, panel, axis, before, draft):
     """一个子图的系列；``before`` = 前面子图已有几条。
 
     末项是 ``{连线或记号系列: 同一对象的误差棒系列}``，图例要把两者叠成一个示意。
@@ -552,11 +552,12 @@ def _series(marks, panel, axis, before):
                 what="horizontal_bars",
             )
             need(all(v is not None for v in mark["top"]), "matlab_not_supported", what="nan_bar")
+            faces = mark["face"] if isinstance(mark["face"], list) else [mark["face"]]
             add(
                 "bar",
                 *((mark["top"], mark["pos"]) if flat else (mark["pos"], mark["top"])),
                 dict(
-                    facecolor=_color(mark["face"]),
+                    facecolor=_color(faces[0]),
                     edgecolor=_color(mark["edge"]),
                     linewidth=mark["edge_width"] if mark["edge"] else 0,
                     bar_width=mark["width"],
@@ -564,6 +565,10 @@ def _series(marks, panel, axis, before):
                 mark["label"],
                 **(dict(orientation="horizontal") if flat else {}),
             )
+            at = sum(s["kind"] == "bar" for s in series) - 1
+            for row, face in enumerate(faces):  # 逐柱上色：与第一根不同的各记一条
+                if face != faces[0]:
+                    draft.put(f"axes_0.barseries_{at}.bar_{row}", facecolor=_color(face))
             if any(mark["base"]):  # 堆叠：这一层从前几层的末端画起
                 sid = series[-1]["id"]
                 series[-1]["baseline_column"] = f"b_{sid}"
@@ -1046,7 +1051,7 @@ def _titles(facts, height, ref, draft, axes, boxes) -> tuple[list, list]:
     子图标题挂在所属坐标区上（``data_anchor``，锚在上沿中点）：归属由此记下，挪、缩子图时跟着走；
     ``x`` / ``y`` 是离锚点的偏移（pt，向右、向上）。
     """
-    found, headings = [], []
+    found, headings, sources = [], [], {}
     ids = [p.get("id") for p in facts["panels"]]
     several = len(ids) > 1
     for item in facts["texts"]:
@@ -1065,6 +1070,8 @@ def _titles(facts, height, ref, draft, axes, boxes) -> tuple[list, list]:
             need(item["rotation"] in (0, 90), "matlab_not_supported", what="figure_text")
             x, y = _spot(item, ref, (facts["size"][0], height))
             headings.append(gid)
+            if "source" in item:
+                sources[gid] = item["source"]
             if item["rotation"]:
                 draft.put(artist, rotation=item["rotation"])
         if item["weight"] == "bold":
@@ -1081,7 +1088,7 @@ def _titles(facts, height, ref, draft, axes, boxes) -> tuple[list, list]:
                 **anchor,
             )
         )
-    return found, headings
+    return found, headings, sources
 
 
 def _reference(at, across, pen, axis, add) -> None:

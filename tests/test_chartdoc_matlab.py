@@ -310,6 +310,22 @@ def test_each_stacked_layer_starts_where_the_ones_below_end(name, starts, engine
     assert found == starts
 
 
+def test_a_bar_with_its_own_colour_keeps_it(engine):
+    facts, page = _load("bars_one_recoloured")
+    made = cm.from_page(facts, page, engine)
+    own = [o for o in made["overrides"] if ".bar_" in o["gid"]]
+    assert [(o["gid"], o["prop"]) for o in own] == [("axes_0.barseries_1.bar_1", "facecolor")]
+    assert own[0]["value"].lower() == "#b33333"
+
+
+def test_layout_titles_remember_which_title_they_are(engine):
+    facts, page = _load("layout_titles")
+    assert sorted(cm.from_page(facts, page, engine)["sources"]["texts"].values()) == [
+        "tiledlayout.Title",
+        "tiledlayout.XLabel",
+    ]
+
+
 def test_each_area_layer_is_a_band_with_its_top_edge_in_source_order(engine):
     facts, page = _load("area_translucent_layers")
     model = cm.from_page(facts, page, engine)["chart"]["model"]

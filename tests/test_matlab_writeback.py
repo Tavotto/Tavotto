@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from tavotto.mchart import Refusal, writeback
+from tavotto.mchart import Refusal, texmarkup, writeback
 
 _LOOKS = "matlab.graphics.chart.primitive.Line;0|"
 
@@ -177,7 +177,7 @@ def _document():
 def _plan(after_changes, *edits):
     document, owners, sources, after = _document()
     for gid, values in after_changes.items():
-        after[gid].update(values)
+        after.setdefault(gid, {}).update(values)
     edits = [dict(gid=g, prop=p, value=v) for g, p, v in edits]
     return writeback.plan(edits, document, dict(owners=owners, after=after), sources)
 
@@ -202,13 +202,14 @@ def test_a_line_that_changes_colour_leaves_its_markers_as_shown():
 @pytest.mark.parametrize(
     ("edit", "reason"),
     [
-        (("fig.texts_0", "text", "x^2"), "matlab_formula_text"),
+        (("fig.texts_0", "text", "$x^2$"), "matlab_formula_text"),
+        (("axes_0.m", "label", "x^2"), "matlab_formula_text"),
         (("fig.texts_0", "text", "a\nb"), "matlab_formula_text"),
         (("fig.texts_0", "fontsize", 0), "matlab_value_unsupported"),
         (("fig.texts_0", "weight", "light"), "matlab_value_unsupported"),
         (("axes_0", "xlim", [3, 1]), "matlab_value_unsupported"),
-        (("axes_0.legend", "fontsize", 12), "matlab_save_unsupported"),
-        (("axes_0.xticks", "major_step", 2), "matlab_save_unsupported"),
+        (("axes_0.legend", "labelspacing", 1), "matlab_save_unsupported"),
+        (("axes_0.xticks", "major_mode", "auto"), "matlab_save_unsupported"),
         (("axes_3.yticks", "fontsize", 9), "matlab_save_unsupported"),
     ],
 )
@@ -220,3 +221,115 @@ def test_text_cannot_break_out_of_its_quotes():
     (made,) = _plan({}, ("fig.texts_0", "text", "it's'); delete(gcf); ('"))
     assert made["value"] == "'it''s''); delete(gcf); ('''"
     assert json.dumps(made)
+
+
+@pytest.mark.parametrize(
+    ("shown", "tex"),
+    [
+        (r"E$_{\mathrm{k}}$ = m$^{2}$", "E_{k} = m^{2}"),
+        (r"$\mu$m", r"{\mu}m"),
+        (r"rate $\alpha_{\mathrm{i}}$", r"rate {\alpha}_{i}"),
+        (r"$\mathit{v}$ (s$^{-1}$)", r"{\it{v}} (s^{-1})"),
+        (r"$x$", None),
+        (r"$\mathit{x}^{n}$", r"{\it{x}}{\it^{n}}"),
+        (r"20$^{\circ}$C", r"20^{\circ}C"),
+        (r"\$5 and $10^{3}$", "$5 and 10^{3}"),
+        (r"a_b $^{2}$", None),
+        (r"$\frac{1}{2}$", None),
+    ],
+)
+def test_formulas_become_the_markup_the_reader_knows(shown, tex):
+    if tex is None:
+        with pytest.raises(ValueError):
+            texmarkup.markup(shown)
+    else:
+        assert texmarkup.markup(shown) == (tex, True)
+
+
+def test_text_without_a_formula_is_written_letter_for_letter():
+    (made,) = _plan({}, ("fig.texts_0", "text", r"a_b^c \d"))
+    assert made["value"] == r"'a_b^c \d'"
+    assert made["also"] == [("Interpreter", "'none'")]
+
+
+def test_ticks_are_written_as_the_places_drawn_inside_the_axis():
+    after = {
+        "axes_0": dict(xlim=[5, 0]),
+        "axes_0.xticks": dict(
+            major_mode="step", major_step=2.5, major_values=[-2.5, 0, 2.5, 5, 7.5]
+        ),
+    }
+    (made,) = _plan(after, ("axes_0.xticks", "major_step", 2.5))
+    assert made == dict(target="ax(1).XAxis", name="TickValues", value="[0 2.5 5]")
+
+
+def _with(extra_series, extra_sources, extra_owners, after):
+    document, owners, sources, _ = _document()
+    document["chart"]["model"]["series"] += extra_series
+    sources["series"].update(extra_sources)
+    return document, dict(owners=owners | extra_owners, after=after), sources
+
+
+def test_one_bar_changes_colour_while_the_others_keep_theirs():
+    document, view, sources = _with(
+        [dict(id="b", kind="bar")],
+        dict(b=dict(type="Bar", child=3, axes=1)),
+        {"axes_0.barseries_0.bar_1": "series:b"},
+        {"axes_0.barseries_0.bar_1": dict(facecolor="#ff0000")},
+    )
+    edits = [dict(gid="axes_0.barseries_0.bar_1", prop="facecolor", value="#ff0000")]
+    (made,) = writeback.plan(edits, document, view, sources)
+    lines = writeback._statements([dict(locators=[made])])
+    assert lines[1] == "h = allchild(ax(1)); h = h(3);"
+    assert lines[-1] == "h.CData(2, :) = [1 0 0];"
+    assert any("repmat(h.FaceColor" in line for line in lines)
+
+
+def test_a_marker_without_an_edge_does_not_gain_one():
+    document, view, sources = _with(
+        [dict(id="p", kind="line", style=dict(markeredgewidth=0))],
+        dict(p=dict(type="Scatter", child=4, axes=1)),
+        {"axes_0.p": "series:p"},
+        {"axes_0.p": dict(marker="o", markeredgecolor="#ff0000", markersize=3)},
+    )
+    edits = [
+        dict(gid="axes_0.p", prop="markeredgecolor", value="#ff0000"),
+        dict(gid="axes_0.p", prop="markersize", value=3),
+    ]
+    edge, size = writeback.plan(edits, document, view, sources)
+    assert edge["value"] == "'none'"
+    assert (size["name"], size["value"]) == ("SizeData", "9")
+
+
+def test_a_new_colour_range_keeps_the_ticks_of_its_colour_bar():
+    document, view, sources = _with(
+        [dict(id="h", kind="image", axes="panel", cbar_node="scale")],
+        dict(h=dict(type="Image", child=1, axes=1)),
+        {"axes_0.images_0": "series:h"},
+        {
+            "axes_0.images_0": dict(vmin=1, vmax=20),
+            "axes_1.colorbar": dict(vmin=1, vmax=20),
+            "axes_1.yticks": dict(major_values=[5, 10, 15, 20, 25]),
+        },
+    )
+    edits = [
+        dict(gid="axes_0.images_0", prop="vmax", value=20),
+        dict(gid="axes_1.yticks", prop="fontsize", value=12),
+        dict(gid="axes_1.title", prop="text", value="Depth"),
+    ]
+    limits, size, title = writeback.plan(edits, document, view, sources)
+    assert limits == dict(target="ax(1)", name="CLim", value="[1 20]", ticks="[5 10 15 20]")
+    assert (size["target"], size["name"]) == ("ax(1).Colorbar", "FontSize")
+    assert title["target"] == "ax(1).Colorbar.Label"
+
+
+def test_page_titles_are_found_by_the_kind_the_script_used():
+    document, view, sources = _with([], {}, {}, {})
+    document["chart"]["model"]["texts"].append(dict(id="all"))
+    edit = dict(gid="fig.texts_1", prop="text", value="All")
+    assert writeback.plan([edit], document, view, sources) == [
+        {"reason": "matlab_save_unsupported"}
+    ]
+    (made,) = writeback.plan([edit], document, view, dict(sources, texts=dict(all="sgtitle")))
+    lines = writeback._statements([dict(locators=[made])])
+    assert lines[1] == "h = findall(fig, 'Type', 'subplottext');"

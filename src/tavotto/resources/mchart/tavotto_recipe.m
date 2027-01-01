@@ -88,7 +88,7 @@ for k = 1:numel(kids)
         case 'matlab.graphics.layout.TiledChartLayout'
             if ~isempty(h.Subtitle.String), tavotto_rx.refuse(bag, 'layout title', 'Subtitle'); end
             for name = {'Title', 'XLabel', 'YLabel'}
-                headings = heading(bag, h.(name{1}), headings);
+                headings = heading(bag, h.(name{1}), headings, ['tiledlayout.' name{1}]);
             end
             inner = allchild(h);
             for i = 1:numel(inner)
@@ -107,7 +107,7 @@ for k = 1:numel(kids)
                 end
             end
         case 'matlab.graphics.illustration.subplot.Text'   % sgtitle
-            headings = heading(bag, h, headings);
+            headings = heading(bag, h, headings, 'sgtitle');
         case 'matlab.graphics.shape.internal.AnnotationPane'
             if ~isempty(allchild(h)), tavotto_rx.refuse(bag, 'annotation'); end
         case {'matlab.ui.container.Menu', 'matlab.ui.container.Toolbar', 'matlab.ui.container.ContextMenu'}
@@ -203,7 +203,7 @@ end
 recipe.texts = [recipe.texts, headings];
 end
 
-function list = heading(bag, h, list)
+function list = heading(bag, h, list, source)
 % 版面级文字只记内容与样式，落点由建文档那一侧从导出页上读
 if isempty(h.String) || strcmp(h.Visible, 'off'), return, end
 if isprop(h, 'BackgroundColor') && ~strcmp(h.BackgroundColor, 'none') || ...
@@ -213,6 +213,7 @@ end
 item = tavotto_rx.textStyle(h, tavotto_rx.family(bag, h.FontName));
 item = tavotto_rx.withText(item, bag, h.String, h.Interpreter);
 item.role = 'title';
+item.source = source;
 item.rotation = 0;
 if isprop(h, 'Rotation'), item.rotation = h.Rotation; end
 list{end + 1} = item;
