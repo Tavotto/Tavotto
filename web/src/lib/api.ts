@@ -4498,6 +4498,8 @@ export interface ElementGeometry {
    * 缺席 = 次序未知（老引擎、3D 子轴），前端不据此判遮挡。
    */
   paint_order?: number
+  /** 散点与其他组交错时，依次给出各条 paths 在最终画面中的绘制次序。仅用于命中。 */
+  path_paint_order?: number[]
   /**
    * 填充此刻画出来的有效不透明度（0..1）；只有 `fill` 的 geometry 才有。matplotlib 的 artist alpha
    * 是**替换**颜色里的 alpha 而非相乘，所以这就是 `get_facecolor()` 的 alpha；逐元素色取最小
