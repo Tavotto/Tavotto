@@ -407,6 +407,49 @@ stopifnot(identical(after("figure.R"),after(a[1])))
     _again(tmp_path)
 
 
+def test_reediting_dodged_jitter_preserves_slot_edges_and_the_next_sample(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+set.seed(684L)
+d <- data.frame(k=rep(c("a","b"),each=5), group=rep(c("A","B"),5),
+                v=c(0,0,2,NA,1,-2,-2,3,1,4))
+p <- ggplot(d,aes(k,v,group=group,colour=group)) +
+  geom_point(na.rm=TRUE,position=position_jitterdodge(
+    jitter.width=.24, jitter.height=0, dodge.width=.7, seed=NULL)) +
+  scale_colour_discrete(guide="none")
+""",
+    )
+    _round_trip(source, [_edit(0, "color", "#783A59")])
+    _continue(tmp_path / "c.json", "twice", [_edit(1, "color", "#326E58")])
+    _run_copy(
+        tmp_path,
+        tmp_path / "twice.R",
+        """
+snapshot <- function(file) {
+  pdf(NULL)
+  source(file, local=new.env(parent=globalenv()), encoding="UTF-8")
+  invisible(dev.off())
+  # Observe the next sample before rebuilding the printed object for its slot edges.
+  state <- .Random.seed
+  following <- rnorm(13)
+  set.seed(684L)
+  points <- ggplot_build(printed[[length(printed)]])$data[[1L]]
+  stopifnot(all(c("xmin", "xmax") %in% names(points)))
+  edges <- lapply(points[c("xmin","xmax")], as.numeric)
+  list(state=state, following=following, edges=edges)
+}
+original <- snapshot("figure.R")
+for (file in c("copy.R", "twice.R")) {
+  actual <- snapshot(file)
+  stopifnot(identical(original$state, actual$state),
+            identical(original$following, actual$following),
+            isTRUE(all.equal(original$edges, actual$edges, tolerance=1e-12)))
+}
+""",
+    )
+
+
 def test_first_jitter_edit_preserves_a_later_plots_random_stream_and_refuses_new_rows(tmp_path):
     from tests.test_chartdoc_r import _ok
 

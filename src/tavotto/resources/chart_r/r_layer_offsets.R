@@ -3,16 +3,19 @@
 tavotto_positions <- function(plot, layer, x, y, advance = TRUE) {
   force(x); force(y); force(advance)
   original <- plot$layers[[layer]]
-  dodged <- inherits(original$position, "PositionJitterdodge")
   position <- ggplot2::ggproto(NULL, ggplot2::position_identity(),
     # A default jitter chooses one integer seed here. A fixed seed leaves
     # the script's stream unchanged. A NULL seed uses the stream directly.
     setup_params = function(data) {
-      if (advance || dodged) original$position$setup_params(data) else list()
+      if (advance || inherits(original$position, "PositionJitterdodge"))
+        original$position$setup_params(data) else list()
     },
     compute_layer = function(data, params, layout) {
       if (nrow(data) != length(x) || nrow(data) != length(y))
         stop(errorCondition("散点数据行数已改变，请重新打开原脚本。", class = "tavotto_jitter_rows"))
+      # Reopening a copy puts an identity position around the original one.
+      # Its setup still forwards the original slot width and jitter settings.
+      dodged <- "dodge.width" %in% names(params)
       if (advance && is.null(params$seed)) {
         # Preserve the next plot's random numbers, without recomputing a
         # single position. Enabled axes consume one uniform draw per row.
