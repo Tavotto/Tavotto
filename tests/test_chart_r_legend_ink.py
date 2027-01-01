@@ -7,8 +7,105 @@ import matplotlib
 import pytest
 from matplotlib import font_manager
 
-from tavotto import chartdoc_r
+from tavotto import chartdoc, chartdoc_r
 from tavotto.rchart import Refusal, legend, svg
+
+
+@pytest.mark.parametrize(
+    "positions",
+    [
+        [(20, 28), (60, 28), (20, 66), (60, 66)],
+        [(20, 28), (20, 66), (60, 28), (60, 66)],
+        [(20, 28), (60, 28), (100, 28), (140, 28)],
+    ],
+    ids=["by-row", "by-column", "single-row"],
+)
+def test_grid_slots_follow_paint_order_and_keep_their_own_symbols_and_words(positions):
+    def draw(cells=positions, shapes=range(4), words="ABCD", rounding=0):
+        ink = []
+        for (x, y), shape, label in zip(cells, shapes, words, strict=True):
+            y -= rounding if x > 20 else 0
+            r = shape + 2
+            if shape % 2:
+                ink.append(f'<rect x="{x - r}" y="{y - r}" width="{2 * r}" height="{2 * r}"/>')
+            else:
+                ink.append(f'<circle cx="{x}" cy="{y}" r="{r}"/>')
+            ink.append(f'<text x="{x}" y="{y - 12}" style="font-size: 9px">{label}</text>')
+        return '<svg xmlns="http://www.w3.org/2000/svg">' + "".join(ink) + "</svg>"
+
+    source = draw()
+    slots = {(k, 16, 16) for k in range(4)}
+    keys = svg.landmarks(source, -float("inf"), slots)["keys"]
+    for i, (x, y) in enumerate(positions):
+        assert keys[i, 16, 16] == (x - 8, y - 8, x + 8, y + 8)
+    guide = dict(source_keys=[keys], source_paint=[legend.paint(source)])
+    assert not legend.verify(guide, [draw(rounding=0.003)])
+    for count in (3, 5):
+        expected = {(k, 16, 16) for k in range(count)}
+        assert not svg.landmarks(source, -float("inf"), expected)["keys"]
+
+    marks = chartdoc_r.display(source)
+    # Exchange only symbols or only words across the top row.
+    sibling = positions.index((60, 28))
+    for name in ("shapes", "words"):
+        values = list(range(4) if name == "shapes" else "ABCD")
+        values[0], values[sibling] = values[sibling], values[0]
+        assert chartdoc_r.picture_differs(marks, draw(**{name: values}).encode())
+    # Moving all symbols and words together still leaves the same set of
+    # centres. The comparison must catch a whole swapped row or column.
+    columns = {20: 60, 60: 20}
+    exchanges = [[(columns.get(x, x), y) for x, y in positions]]
+    if (20, 66) in positions:
+        exchanges.append([(x, 66 if y == 28 else 28) for x, y in positions])
+    for cells in exchanges:
+        changed = draw(cells)
+        assert chartdoc_r.picture_differs(marks, changed.encode())
+        assert "legend_key" in {d["code"] for d in legend.verify(guide, [changed])}
+
+
+@pytest.mark.parametrize("owner", ["axes_0.legend", "fig.legend_0"])
+@pytest.mark.parametrize(
+    "prop,field,value", [("title", "text", "Dose"), ("title_fontsize", "fontsize", 14)]
+)
+@pytest.mark.parametrize("last", ["title", "legend"])
+def test_a_grid_heading_has_one_value_at_both_edit_addresses(owner, prop, field, value, last):
+    original = "Group" if prop == "title" else 11
+    change = dict(gid=owner, prop=prop, value=value)
+    edits = [change, dict(gid=owner + ".title", prop=field, value=value)]
+    if last == "legend":
+        edits.reverse()
+    edits[0] = dict(edits[0], value=original)
+    saved = [edit.copy() for edit in edits]
+    doc = dict(
+        chart=dict(binding=dict(legend=[dict(grid_layout={})])),
+        source_overrides=[dict(change, value=original)],
+        overrides=edits,
+    )
+    assert chartdoc.effective_overrides(doc) == [change]
+    assert chartdoc.effective_overrides(doc, user=False) == doc["source_overrides"]
+    assert doc["overrides"] == saved
+    # The superseded value no longer competes with the new one, but rendering
+    # the old title or size still has to fail the actual readback.
+    rendered = dict(gid=owner, editable=[dict(prop=prop, value=original)])
+    manifest = dict(elements=[rendered])
+    assert chartdoc._unapplied(chartdoc.effective_overrides(doc), dict(manifest=manifest)) == [
+        f"{owner}.{prop}"
+    ]
+
+
+def test_a_cleared_grid_title_keeps_its_face_in_the_document_for_undo():
+    original = dict(gid="axes_0.legend", prop="title", value="Dose")
+    weight = dict(gid="axes_0.legend.title", prop="weight", value="bold")
+    clear = dict(gid="axes_0.legend.title", prop="text", value="")
+    doc = dict(
+        chart=dict(binding=dict(legend=[dict(grid_layout={})])),
+        source_overrides=[original, weight],
+        overrides=[clear],
+    )
+    assert chartdoc.effective_overrides(doc) == [dict(original, value="")]
+    assert doc["source_overrides"] == [original, weight]
+    doc["overrides"] = []
+    assert chartdoc.effective_overrides(doc) == [original, weight]
 
 
 @pytest.mark.parametrize("source", [True, False], ids=["svglite", "preview"])
@@ -101,7 +198,7 @@ def test_the_font_notice_checks_the_selected_file_including_italic_and_weight(mo
         ]
 
 
-def test_an_unsupported_guide_combination_has_an_r_refusal():
+def test_an_unsupported_guide_combination_has_an_r_refusal(caplog):
     # The model's validation remains authoritative, including after a geometry
     # has supplied additional samples for an existing key.
     entry = dict(index=0, series="s1", label="group", overlay=["s2"])
@@ -110,6 +207,20 @@ def test_an_unsupported_guide_combination_has_an_r_refusal():
     guides = [legend.Guide(guide, {}, [])]
     assert legend.bindings(guides, dict(id="panel"), dict(series=series)) == [guide]
     series[1]["kind"] = "bar"
-    with pytest.raises(Refusal) as exc:
+    with caplog.at_level("DEBUG", logger=legend.__name__), pytest.raises(Refusal) as exc:
         legend.bindings(guides, dict(id="panel"), dict(series=series))
     assert exc.value.reason_code == "r_legend_unrecognised"
+    assert exc.value.params == {}
+    assert "chart_model_invalid: invalid legend overlay source" in caplog.text
+
+
+def test_a_legend_diagnostic_names_fields_without_copying_unknown_values(caplog):
+    entry = dict(index=0, series="s1", label="Private heading", marker_geometry=[], secret=True)
+    binding = dict(id="main", node="legend", entries=[entry], rect=[0, 0, 30, 20])
+    guides = [legend.Guide(binding, {}, [])]
+    series = [dict(id="s1", axes="panel", kind="line")]
+    with caplog.at_level("DEBUG", logger=legend.__name__), pytest.raises(Refusal) as exc:
+        legend.bindings(guides, dict(id="panel"), dict(series=series))
+    assert exc.value.params == {} and "secret" in exc.value.__cause__.detail
+    assert "unknown keys ['marker_geometry']" in caplog.text
+    assert "secret" not in caplog.text and "Private heading" not in caplog.text

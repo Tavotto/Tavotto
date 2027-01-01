@@ -3,8 +3,11 @@
 import re
 
 import pytest
+from matplotlib.offsetbox import PackerBase
 
+from tavotto import chartdoc
 from tavotto.engine import chartmodel, chartprofile, svgchart
+from tavotto.engine.chartlegend import GridLegend
 from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
 from tests.test_chart_model import legend_item, minimal_model
 from tests.test_chart_series import BAR_FRAME
@@ -32,18 +35,61 @@ def _legend(entries):
     )
 
 
-def _key(model, legend, *patches):
+def _view(model, legend, *patches):
     model["axes"][0].update(rect=[31, 21, 232, 160], xlim=[-0.5, 2.5], ylim=[-0.5, 4.5])
     chartmodel.validate_legend_spec([legend], model)
-    view = svgchart.scaffold_fragment(
+    return svgchart.scaffold_fragment(
         model,
         BAR_FRAME,
         render_profile=chartprofile.NATIVE_PROFILE,
         patches=list(patches),
         legend=[legend],
     )
-    svg = parse_svg(strip_matplotlib_doctype(view["fragment"]))
+
+
+def _key(model, legend, *patches):
+    svg = parse_svg(strip_matplotlib_doctype(_view(model, legend, *patches)["fragment"]))
     return svg.find(".//*[@id='axes_0.legend']")
+
+
+def test_a_plain_legend_keeps_its_svg_bytes_and_adjacent_key_ids(monkeypatch):
+    model = minimal_model()
+    model["series"].append(dict(model["series"][0], id="s2", node="line2d_14"))
+    legend = _legend([dict(index=i, series=f"s{i + 1}", label="abc") for i in range(2)])
+    del legend["grid_layout"]
+    view = _view(model, legend)
+    samples = chartdoc._legend_samples(view["fragment"], view["manifest"])
+    assert list(samples) == ["axes_0.lines_0", "axes_0.lines_1"]
+    assert all(samples.values()) and b'.key"' not in view["fragment"]
+    entries = [e["legend_entry"] for e in view["manifest"]["elements"] if e.get("legend_entry")]
+    del entries[0]["source_gid"]
+    assert chartdoc._legend_samples(view["fragment"], view["manifest"]) == {
+        "axes_0.lines_1": samples["axes_0.lines_1"]
+    }
+    monkeypatch.setattr(GridLegend, "draw", PackerBase.draw)
+    assert _view(model, legend)["fragment"] == view["fragment"]
+
+
+def test_equal_and_empty_labels_keep_the_key_with_the_bound_artist():
+    model = minimal_model()
+    for i in (2, 3):
+        model["series"].append(dict(model["series"][0], id=f"s{i}", node=f"line2d_{i + 12}"))
+    legend = _legend(
+        [
+            dict(index=0, series="s2", label="same"),
+            dict(index=1, series="s3", label=""),
+            dict(index=2, series="s1", label="same"),
+        ]
+    )
+    view = _view(model, legend)
+    samples = chartdoc._legend_samples(view["fragment"], view["manifest"])
+    group = parse_svg(strip_matplotlib_doctype(view["fragment"])).find(".//*[@id='axes_0.legend']")
+    cells = [node for node in group if node.get("id", "").endswith(".key")]
+    assert len(cells) == len(samples) == 3
+    for cell, series in zip(cells, (1, 2, 0), strict=True):
+        assert samples[f"axes_0.lines_{series}"] == [part.get("id") for part in cell]
+        assert len(cell) == 2
+    assert len({part for ids in samples.values() for part in ids}) == 6
 
 
 @pytest.mark.parametrize("inset", [0, 0.1])

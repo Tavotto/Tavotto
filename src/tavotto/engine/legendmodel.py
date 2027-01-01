@@ -1182,7 +1182,9 @@ def frame_key_ids(leg, fill_below_keys=lambda: True):
         return None
     frame.set_gid(f"{gid}-frame")
     keys = set()
-    for index, (area, _) in enumerate(_entry_boxes(leg)):
+    for index, (area, caption) in enumerate(_entry_boxes(leg)):
+        if hasattr(leg, "_tavotto_grid") and (label := caption._text.get_gid()):
+            keys.add(f"{label}.key")
         for part, artist in enumerate(area.get_children()):
             if artist.get_visible():
                 if not artist.get_gid():

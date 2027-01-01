@@ -1,15 +1,66 @@
 """Discrete guides follow their original series, even when some keys are hidden."""
 
 import json
+from xml.etree import ElementTree as ET
 
 import pytest
 
-from tavotto import chartdoc
+from tavotto import chartdoc, chartdoc_r
 from tavotto.rchart.svg import landmarks
 from tests.test_chartdoc_r import _renderer as _renderer, _script, _title, pytestmark as pytestmark
 from tests.test_chartdoc_r_bars import _paint
 from tests.test_chartdoc_r_lines import _edit, _plot
 from tests.test_chartdoc_r_multilayer import _round_trip
+
+
+def _assert_key_owners(folder):
+    """Every visible key, including its backing and overlays, has one owner."""
+    for name in ("a", "b", "undo-0", "c"):
+        path = folder / f"{name}.json"
+        doc = json.loads(path.read_bytes())
+        (legend,) = doc["chart"]["binding"]["legend"]
+        objects = {
+            item["series_id"]: item["legend_svg_ids"]
+            for item in chartdoc.objects(path)
+            if item["type"] == "series"
+        }
+        painted = ET.fromstring(path.with_suffix(".svg").read_bytes())
+        group = painted.find(".//*[@id='axes_0.legend']")
+        cells = {n.get("id"): n for n in group if n.get("id", "").endswith(".key")}
+        assert len(cells) == len(legend["entries"])
+        for row in legend["entries"]:
+            cell = cells[f"axes_0.legend.texts_{row['index']}.key"]
+            parts = [part.get("id") for part in cell if part.get("id")]
+            assert parts and parts == objects[row["series"]]
+        claimed = [part for ids in objects.values() for part in ids]
+        assert len(set(claimed)) == len(claimed)
+        assert set(claimed) == {
+            part.get("id") for cell in cells.values() for part in cell if part.get("id")
+        }
+
+
+@pytest.mark.parametrize("layout", ["ncol=2,byrow=FALSE", "ncol=2,byrow=TRUE", "nrow=1"])
+def test_bottom_shape_keys_keep_device_order_even_when_centres_round_differently(tmp_path, layout):
+    source = _plot(
+        tmp_path,
+        f"""
+d <- data.frame(u=rep(3:5,4), score=c(8,5,2,9,1,3,0,1,5,3,4,3),
+                grade=rep(c("Control","New","Local","Other"),each=3))
+p <- ggplot(d,aes(u,score,shape=grade)) + geom_point(size=2.8) +
+     guides(shape=guide_legend({layout})) +
+     theme(legend.position="bottom",legend.text.position="top",legend.title.position="right")
+pdf.options(width=5.7,height=3.4)
+""",
+    )
+    opened, _ = _round_trip(
+        source,
+        [_edit(1, "marker", "s")],
+        "stopifnot(isTRUE(all.equal(unname(size), c(5.7,3.4))))",
+    )
+    (key,) = opened["chart"]["binding"]["legend"]
+    assert [entry["label"] for entry in key["entries"]] == ["Control", "Local", "New", "Other"]
+    assert key["grid_layout"]["by_row"] == (layout != "ncol=2,byrow=FALSE")
+    _assert_key_owners(tmp_path)
 
 
 @pytest.mark.parametrize(
@@ -36,6 +87,7 @@ p <- ggplot(d,aes(x,y,colour=g)) + geom_point(size=5) + {theme}
     assert records[0]["writable"]
     for doc in (opened, json.loads((tmp_path / "c.json").read_bytes())):
         assert doc["chart"]["binding"]["legend"][0]["key_background"]["color"] == background
+    _assert_key_owners(tmp_path)
 
 
 def _entries(document):
@@ -44,6 +96,29 @@ def _entries(document):
         for legend in document["chart"]["binding"].get("legend", [])
         for row in legend["entries"]
     ]
+
+
+def test_an_off_page_center_belongs_to_the_group_not_the_right_legend(tmp_path):
+    # Check the reader before any renderer gets to clip or omit the points.
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(-3,-3,0,0,5,5,6,8,8,19,21,NA),
+                v=c(2,2,-3,-3,6,6,4,5,5,4,3,-1),
+                g=factor(rep(c("B","A"),6), levels=c("A","B")))
+p <- ggplot(d,aes(x,v,colour=g)) + geom_point(na.rm=TRUE,size=3.8) +
+     coord_cartesian(xlim=c(0,10),ylim=c(0,10),expand=FALSE) + theme_bw()
+""",
+    )
+    before = source.read_bytes()
+    _, draft = chartdoc_r.draft(source)
+    (guide,) = draft["legends"]
+    assert [e["label"] for e in guide["entries"]] == ["A", "B"]
+    assert len(draft["source_keys"][0]) == 2
+    dots = draft["source_primitives"]
+    assert len(dots) == 11 and all(d.kind == "circle" for d in dots)
+    assert sum(d.points[0] > draft["page"]["width_pt"] for d in dots) == 2
+    assert source.read_bytes() == before
 
 
 @pytest.mark.parametrize(
@@ -77,8 +152,9 @@ stopifnot(all(bars$fill[1:3] == "#34785B"), all(bars$fill[4:6] != "#34785B"))"""
         ('scale_colour_discrete(guide="none")', []),
         ('theme(legend.position="none")', []),
         ('scale_colour_discrete(breaks=c("C","A"))', ["C", "A"]),
+        ("scale_colour_discrete()", ["A", "B", "C"]),
     ],
-    ids=["scale", "theme", "subset"],
+    ids=["scale", "theme", "subset", "all"],
 )
 def test_points_keep_group_edits_at_categorical_positions(tmp_path, extra, shown):
     source = _plot(
@@ -96,6 +172,8 @@ stopifnot(identical(which(points$colour == "#558822"), 3:4))""",
     )
     assert records[0]["writable"]
     assert [e["label"] for e in _entries(opened)] == shown
+    if shown:
+        _assert_key_owners(tmp_path)
 
 
 def test_key_dimensions_in_centimetres_preserve_the_row_spacing(tmp_path):

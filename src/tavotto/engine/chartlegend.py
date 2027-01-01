@@ -89,6 +89,23 @@ class GridLegend(PackerBase):
         leg.get_frame().set_joinstyle("round")
         self.set_offset(leg._findoffset)
 
+    def draw(self, renderer):
+        """Preserve the slot of each sample when all keys precede all labels."""
+        labels = {key: box._text.get_gid() for key, box in self.rows}
+        bounds, offsets = self._get_bbox_and_child_offsets(renderer)
+        px, py = self.get_offset(bounds, renderer)
+        for child, (dx, dy) in zip(self.get_visible_children(), offsets, strict=True):
+            child.set_offset((px + dx, py + dy))
+            if not (label := labels.get(child)):
+                child.draw(renderer)
+                continue
+            renderer.open_group("legend_key", gid=f"{label}.key")
+            try:
+                child.draw(renderer)
+            finally:
+                renderer.close_group("legend_key")
+        self.stale = False
+
     def _get_bbox_and_child_offsets(self, renderer):
         leg = self.leg
         grid, _, _ = leg._tavotto_grid

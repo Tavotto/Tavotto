@@ -1200,7 +1200,7 @@ GROUPED_INTERVAL_BARS_KEYS = (
     "row_labels_visible",
 )
 PLAIN_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "baseline_column", "width_column")
-BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry")
+BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry", "row_order")
 FLOATING_BAR_SERIES_KEYS = (*PLAIN_BAR_SERIES_KEYS, "bar_volume", "grouped_intervals")
 # region：闭合雷达多边形，x 为辐列，y 是各辐上的半径。
 RADAR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "region")

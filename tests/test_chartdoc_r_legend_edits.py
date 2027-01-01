@@ -35,6 +35,12 @@ def _preview(source, edits, reference=None):
     result = _ok(chartdoc.edit(old, edits, new))
     assert len(result["records"]) == len(edits)
     assert not any(r["writable"] for r in result["records"])
+    assert [r["reason"] for r in result["records"]] == [
+        "r_label_write_unsupported"
+        if e["prop"] in {"text", "title"}
+        else "r_legend_write_unsupported"
+        for e in edits
+    ]
     check = chartdoc.copy_status(result["copy"]["seq"], wait=120)
     assert check["state"] == "refused" and check["code"] == result["records"][0]["reason"]
     preview = _previewed(folder, new)
@@ -91,6 +97,42 @@ def test_a_partial_legend_keeps_explicitly_reserved_rows_and_columns(tmp_path):
 )
 def test_editing_the_right_legend_cannot_write_an_unreflowed_panel(tmp_path, edit):
     _preview(_script(tmp_path), [edit])
+
+
+def test_editing_the_title_artist_reads_back_the_new_title_and_size(tmp_path):
+    extra = _INSIDE + ' + theme(legend.title=element_text(face="bold"))'
+    source = _script(tmp_path, extra)
+    reference = _script(
+        tmp_path,
+        extra + ' + labs(fill="Dose") + theme(legend.title=element_text(size=14))',
+        "ref.R",
+    )
+    heading = _LEG + ".title"
+    _preview(source, [_style("text", "Dose", heading), _style("fontsize", 14, heading)], reference)
+
+
+def test_the_legend_and_its_entry_do_not_change_the_bar_write_record(tmp_path):
+    source = _script(tmp_path)
+    before = source.read_bytes()
+    old, new = tmp_path / "a.json", tmp_path / "b.json"
+    _ok(chartdoc.open_source(source, old))
+    changed = [
+        _style("title", "Dose"),
+        _style("loc", "center"),
+        _style("color", "#2A4762", _LEG + ".texts_0"),
+        _paint(),
+    ]
+    result = _ok(chartdoc.edit(old, changed, new))
+    assert [(r["object"], r["prop"]) for r in result["records"]] == [
+        (e["object"], e["prop"]) for e in changed
+    ]
+    assert [r["reason"] for r in result["records"][:-1]] == [
+        "r_label_write_unsupported",
+        "r_legend_write_unsupported",
+        "r_legend_write_unsupported",
+    ]
+    assert [r["writable"] for r in result["records"]] == [False, False, False, True]
+    assert source.read_bytes() == before
 
 
 @pytest.mark.parametrize("side", ["top", "bottom", "left", "right"])

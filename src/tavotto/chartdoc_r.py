@@ -395,7 +395,13 @@ def plan(document: dict, view: dict) -> list[dict]:
         records.append(record)
         if scoped:
             record["scoped"] = True
-        if at := text.TITLE.fullmatch(edit["gid"]):
+        if legend.owns(facts["guides"], edit["gid"]):
+            record["reason"] = (
+                "r_label_write_unsupported"
+                if edit["prop"] in ("text", "title")
+                else "r_legend_write_unsupported"
+            )
+        elif at := text.TITLE.fullmatch(edit["gid"]):
             key = document["chart"]["model"]["texts"][int(at[1])]["id"]
             if label := labels.ID.fullmatch(key):
                 labels.plan(entries, record, label, view["before"].get(edit["gid"], {}))

@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass
 from xml.etree import ElementTree as ET
 
-from tavotto.engine import chartmodel
+from tavotto.engine import chartfields, chartmodel
 
 from . import TOLERANCE_PT, Refusal, _diff, _need
 from .svg import (
@@ -38,6 +39,12 @@ def collect(layers) -> list:
 
 def _gid(i):
     return f"fig.legend_{i - 1}" if i else "axes_0.legend"
+
+
+def owns(guides, gid):
+    return any(
+        gid == parent or gid.startswith(parent + ".") for parent in map(_gid, range(len(guides)))
+    )
 
 
 def split(svg: str, guides: list, *, source=False):
@@ -268,8 +275,22 @@ def bindings(guides, axis, sections):
         return chartmodel.validate_legend_spec(
             [g.binding for g in guides], dict(axes=[axis], **sections)
         )
-    except chartmodel.ChartModelError:
-        raise Refusal("r_legend_unrecognised") from None
+    except chartmodel.ChartModelError as error:
+        # Keep the full cause in-process. Log only checker text and known
+        # model fields, never quoted object names or unknown input strings.
+        reason, sep, names = error.detail.partition(": unknown keys ")
+        reason = reason.partition("'")[0].partition('"')[0].rstrip()
+        if sep:
+            fields = {
+                field
+                for name, keys in vars(chartfields).items()
+                if name.endswith("_KEYS")
+                for field in keys
+                if repr(field) in names
+            }
+            reason += sep + str(sorted(fields))
+        logging.getLogger(__name__).debug("Legend validation failed: %s: %s", error.code, reason)
+        raise Refusal("r_legend_unrecognised") from error
 
 
 def verify(found, pieces):
