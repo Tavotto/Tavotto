@@ -6617,6 +6617,8 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
         if violin
         else chartfields.PREDICTION_ELLIPSES_KEYS
         if prediction
+        else chartfields.INTERIOR_POLYGON_KEYS
+        if polygon and spec["shape"] == "polygon"
         else chartfields.POLYGON_KEYS
         if polygon
         else chartfields.CENTERED_REGION_KEYS,
@@ -6668,6 +6670,10 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
         or any(isinstance(v, str) for k in keys for v in columns[k])
     ):
         raise ChartModelError("chart_data_invalid", "region requires matched numeric columns")
+    if "interior_lines" in spec:
+        if "missing_rows" in sr:
+            raise ChartModelError("chart_model_invalid", "interior lines require one polygon")
+        _validate_interior_lines(spec["interior_lines"], len(columns[sr["x"]]))
 
 
 def _validate_band(sr, axis, columns, i):
@@ -7498,3 +7504,34 @@ def panel_identity(
             "binding": digest_of(binding),
         }
     )
+
+
+def _validate_interior_lines(lines, vertices):
+    _keys(lines, chartfields.INTERIOR_LINES_KEYS, "region.interior_lines")
+    paths = lines.get("paths")
+    if not isinstance(paths, list) or not 1 <= len(paths) <= chartfields.MAX_INTERIOR_PATHS:
+        raise ChartModelError("chart_model_invalid", "invalid interior path count")
+    remaining = chartfields.MAX_INTERIOR_VERTICES
+    for path in paths:
+        if (
+            not isinstance(path, list)
+            or not 2 <= len(path) <= remaining
+            or any(type(i) is not int or not 0 <= i < vertices for i in path)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid interior vertex sequence")
+        remaining -= len(path)
+    if (
+        ("color" in lines and not _is_rgb(lines["color"]))
+        or ("linewidth" in lines and _finite(lines["linewidth"], "interior width") <= 0)
+        or not 0 <= _finite(lines.get("alpha", 1), "interior opacity") <= 1
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid interior stroke")
+    if "dashes" in lines:
+        dashes = lines["dashes"]
+        if (
+            not isinstance(dashes, list)
+            or not 2 <= len(dashes) <= 32
+            or len(dashes) % 2
+            or any(_finite(v, "interior dash length") <= 0 for v in dashes)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid interior dash pattern")

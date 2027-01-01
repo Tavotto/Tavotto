@@ -70,6 +70,8 @@ def typescript_contract() -> str:
         "STORED_BOX_SUMMARY_SIZES": chartfields.STORED_BOX_SUMMARY_SIZES,
         "BOX_CALCULATION": chartfields.BOX_CALCULATION,
         "PAGE_TABLE_FORMAT": chartfields.PAGE_TABLE_FORMAT,
+        "MAX_INTERIOR_PATHS": chartfields.MAX_INTERIOR_PATHS,
+        "MAX_INTERIOR_VERTICES": chartfields.MAX_INTERIOR_VERTICES,
     }
     for name, keys in vars(chartfields).items():
         if not name.endswith(("_KEYS", "_VALUES")):
@@ -330,6 +332,7 @@ def build_vectors() -> list[dict]:
         *_spatial_cases(binding),
         *_histogram_cases(binding),
         *_captured_cases(),
+        *_interior_line_cases(binding),
     ]
     names = set()
     for vector in vectors:
@@ -6166,6 +6169,52 @@ def _histogram_cases(binding):
         if unit is not None:
             axis["grid_dash_stroke"]["unit_pt"] = unit
         yield _bind_on_success(name, model, verdict, binding)
+
+
+def _interior_line_cases(binding):
+    def polygon(model, pen, shape="polygon"):
+        wafer(model, shape=shape)
+        model["series"][-1]["region"]["interior_lines"] = pen
+
+    bound = {
+        **binding,
+        "entries": [*binding["entries"], {"object": "series:boundary", "node": "outline"}],
+    }
+    base = dict(paths=[[0, 2, 0], [1, 3], [1, 3]])
+    fixed = base | dict(color="#CA4954", linewidth=1.25, alpha=0.4, dashes=[4, 2])
+    for name, pen in (("retraced", base), ("fixed", fixed)):
+        yield mutated(f"polygon-interior-{name}", lambda m, p=pen: polygon(m, p), "ok", bound)
+    yield mutated(
+        "polygon-interior-exterior",
+        lambda m: polygon(m, base, "polygon_exterior"),
+        "chart_model_invalid",
+    )
+    yield mutated(
+        "polygon-interior-missing-rows",
+        lambda m: (polygon(m, base), m["series"][-1].update(missing_rows="break")),
+        "chart_model_invalid",
+    )
+    for name, changes in (
+        ("empty", dict(paths=[])),
+        ("short", dict(paths=[[1]])),
+        ("negative", dict(paths=[[-1, 0]])),
+        ("past-end", dict(paths=[[0, 4]])),
+        ("boolean", dict(paths=[[True, 1]])),
+        ("fractional", dict(paths=[[1.5, 0]])),
+        ("many", dict(paths=[[0, 2]] * (chartfields.MAX_INTERIOR_PATHS + 1))),
+        ("total", dict(paths=[[0, 1], [2] * (chartfields.MAX_INTERIOR_VERTICES - 1)])),
+        ("width", dict(linewidth=0)),
+        ("ink", dict(color="red")),
+        ("opacity", dict(alpha=1.1)),
+        ("odd", dict(dashes=[1, 2, 3])),
+        ("zero", dict(dashes=[1, 0])),
+        ("unexpected", dict(rows=[0])),
+    ):
+        yield mutated(
+            f"polygon-interior-invalid-{name}",
+            lambda m, p=base | changes: polygon(m, p),
+            "chart_model_invalid",
+        )
 
 
 def main() -> int:

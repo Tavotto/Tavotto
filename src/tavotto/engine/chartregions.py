@@ -320,6 +320,55 @@ def add(ax, series, columns, render_scale):
                 super().draw(renderer)
 
         cls = RadarPolygon
+    elif interior := series.get("region", {}).get("interior_lines"):
+
+        class RuledPolygon(Regions):
+            """Keep the outline and ordered interior strokes under the same object id."""
+
+            def draw(self, renderer):
+                if not self.get_visible():
+                    return
+                gid = self.get_gid()
+                renderer.open_group("region", gid=gid)
+                try:
+                    self.set_gid(None)
+                    super().draw(renderer)
+                    self._draw_lines(renderer)
+                finally:
+                    self.set_gid(gid)
+                    renderer.close_group("region")
+
+            def _draw_lines(self, renderer):
+                edges = self.get_edgecolor()
+                color = interior.get("color", edges[0] if len(edges) else "none")
+                width = (
+                    interior["linewidth"] / render_scale
+                    if "linewidth" in interior
+                    else self.get_linewidths()[0]
+                )
+                if not width or not to_rgba(color)[3]:
+                    return
+                vertices = self.get_paths()[0].vertices
+                transform = self.get_transform()
+                gc = renderer.new_gc()
+                try:
+                    self._set_gc_clip(gc)
+                    gc.set_linewidth(width)
+                    opacity = interior.get("alpha", self.get_alpha())
+                    gc.set_foreground(to_rgba(color, opacity), isRGBA=True)
+                    gc.set_capstyle("butt")
+                    gc.set_joinstyle("round")
+                    if pattern := interior.get("dashes"):
+                        gc.set_dashes(0, [length * width for length in pattern])
+                    for indices in interior["paths"]:
+                        # Closing or simplifying an open retraced line changes its dashes.
+                        path = Path(transform.transform_non_affine(vertices[indices]))
+                        path.should_simplify = False
+                        renderer.draw_path(gc, path, transform.get_affine())
+                finally:
+                    gc.restore()
+
+        cls = RuledPolygon
     elif shape == "polygon_exterior":
 
         class ExteriorRegion(Regions):

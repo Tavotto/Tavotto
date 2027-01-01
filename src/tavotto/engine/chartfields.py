@@ -1461,3 +1461,9 @@ LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
+
+# Each interior path references vertices of one editable polygon, in paint order.
+INTERIOR_POLYGON_KEYS = (*POLYGON_KEYS, "interior_lines")
+INTERIOR_LINES_KEYS = ("paths", "color", "linewidth", "alpha", "dashes")
+MAX_INTERIOR_PATHS = 256
+MAX_INTERIOR_VERTICES = 4096
