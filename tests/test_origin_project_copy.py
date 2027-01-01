@@ -12,6 +12,7 @@ from support.origin_http import (
     noted_origin_copy,
     post_origin_binding,
     read_origin_copy,
+    shared_tick_widths,
 )
 from tavotto.engine import opju, originaxisstyle, originchart, originpack, originspatialtitles
 from test_chart_native_api import _element, _render, _values, project as _native_project
@@ -102,10 +103,15 @@ def test_linked_frame_control_saves_the_four_effective_side_pens(project):
         ("spine_bottom_linewidth", 1.2),
     ]:
         panel["patches"].append(dict(gid="axes_0", prop=prop, value=value))
-    hot = _render(client, panel["chart"], panel["patches"], file=panel["id"])
-    saved = client.post(
-        "/api/assets/origin-copy", json={**panel, "chart_revision": hot["chart_revision"]}
-    )
+
+    def save():
+        hot = _render(client, panel["chart"], panel["patches"], file=panel["id"])
+        return hot, client.post(
+            "/api/assets/origin-copy", json={**panel, "chart_revision": hot["chart_revision"]}
+        )
+
+    panel["patches"] += shared_tick_widths(save()[1], x=1.2, x_minor=1.2, y=2.4, y_minor=2.4)
+    hot, saved = save()
     assert saved.status_code == 201, saved.json
     data = read_origin_copy(saved.json)
     cold = _page(client, data, "After.opju", "Graph3")
@@ -407,6 +413,7 @@ def test_scaled_native_pens_preview_together_and_survive_a_second_save(
         (member, "markersize"): 10.01264,
     }
     panel["patches"].extend(points)
+    panel["patches"] += shared_tick_widths(save()[1], x=1.76, x_minor=1.76)
     panel = reopen()
     style = panel["chart"]["model"]["series"][0]["style"]
     assert (style["linewidth"], style["markersize"]) == (2.25104, 10.01264)

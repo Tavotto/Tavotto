@@ -18,6 +18,7 @@ from support.origin_http import (
     post_origin_binding,
     post_origin_copy,
     read_origin_copy,
+    shared_tick_widths,
 )
 from support.originbins import manual_bins
 from tavotto import app as m
@@ -708,6 +709,11 @@ def test_origin_fmri_tick_spacing_and_spine_edits_survive_native_reopen(project)
         )
     ]
     patches = panel["overrides"] + edits
+    hot = _render(client, panel["chart"], patches, file=asset["id"])
+    saved = post_origin_copy(
+        client, asset["id"], panel, chart=panel["chart"], patches=patches, render=hot
+    )
+    patches += shared_tick_widths(saved, x_minor=3.2)
     hot = _render(client, panel["chart"], patches, file=asset["id"])
     saved = post_origin_copy(
         client, asset["id"], panel, chart=panel["chart"], patches=patches, render=hot

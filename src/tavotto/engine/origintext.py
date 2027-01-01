@@ -732,6 +732,20 @@ def _operand(value):
     return body, space
 
 
+def _symbol_spans(text):
+    """Where a font run decides which letters are drawn, as (start, stop) pairs."""
+    spans, opened = [], []
+    openers = {m.end() - 1 for m in re.finditer(r"\\(?:g|f:[^()\\]*)\(", text)}
+    for at, char in enumerate(text):
+        if char == "(":
+            opened.append(at)
+        elif char == ")" and opened:
+            start = opened.pop()
+            if start in openers:
+                spans.append((start, at))
+    return spans
+
+
 def formula_caption(text, plots=0):
     """A title or legend label whose scripts are formulas, or None to read it as before.
 
@@ -753,7 +767,10 @@ def formula_caption(text, plots=0):
     # An italic or bold word beside upright ones is its own formula; a face the
     # whole label shares is already the label's style.
     words = {}
+    letters = _symbol_spans(text)
     for match in reversed(list(_WORD_FACE.finditer(text))):
+        if any(start <= match.start() < stop for start, stop in letters):
+            continue  # ``\g(\i(n))`` is ν: the run around the word names its letters.
         key = {"b": "weight", "i": "style"}[match[1]]
         if label and key not in label.style:
             mark = chr(0xE000 + len(words))

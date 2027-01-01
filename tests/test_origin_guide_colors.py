@@ -6,7 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from support.origin_http import import_origin_page, post_origin_copy, read_origin_copy
+from support.origin_http import (
+    import_origin_page,
+    post_origin_copy,
+    read_origin_copy,
+    shared_tick_widths,
+)
 from tavotto.engine import opju, originchart, originreplay
 from test_chart_native_api import _render, project  # noqa: F401
 
@@ -75,29 +80,29 @@ def test_a_panel_saved_earlier_still_saves_everything(project, monkeypatch):  # 
     def former(*args, **kwargs):
         return read(*args, **{**kwargs, "native_guide_grid_color": False})
 
-    def left_out(name):
-        asset, page = import_origin_page(client, name, RAW.read_bytes())
+    def left_out(asset, page):
         edit = {"gid": "axes_0", "prop": "spine_left_linewidth", "value": 2.0}
         edits = [*page["overrides"], edit]
-        hot = _render(client, page["chart"], edits, file=asset)
-        saved = post_origin_copy(
-            client, asset, page, chart=page["chart"], patches=edits, render=hot
-        )
+
+        def save():
+            hot = _render(client, page["chart"], edits, file=asset)
+            return post_origin_copy(
+                client, asset, page, chart=page["chart"], patches=edits, render=hot
+            )
+
+        edits += shared_tick_widths(save(), y=2.0, y_minor=2.0)
+        saved = save()
         assert saved.status_code == 201, saved.get_json()
         return _pens(page["chart"]), len(saved.get_json().get("not_saved") or ())
 
-    today = left_out("today.opju&page=Graph1")
+    raw = RAW.read_bytes()
+    today = left_out(*import_origin_page(client, "today.opju&page=Graph1", raw))
     # 早先导入的面板：素材里嵌着记录颜色。
     monkeypatch.setattr(originchart, "import_selected_page", former)
-    asset, page = import_origin_page(client, "earlier.opju&page=Graph1", RAW.read_bytes())
+    asset, page = import_origin_page(client, "earlier.opju&page=Graph1", raw)
     monkeypatch.undo()
-    assert _pens(page["chart"]) == {"#C0C0C0"} and today[0] == {"#D2D2D2"}
-    edit = {"gid": "axes_0", "prop": "spine_left_linewidth", "value": 2.0}
-    edits = [*page["overrides"], edit]
-    hot = _render(client, page["chart"], edits, file=asset)
-    saved = post_origin_copy(client, asset, page, chart=page["chart"], patches=edits, render=hot)
-    assert saved.status_code == 201, saved.get_json()
-    assert len(saved.get_json().get("not_saved") or ()) == today[1]
+    assert today[0] == {"#D2D2D2"}
+    assert left_out(asset, page) == ({"#C0C0C0"}, today[1])
 
 
 # 均值线等其它参考线存的是同一个“用自己的颜色”位；默认灰线改色时一样要置位。
