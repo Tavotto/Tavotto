@@ -249,7 +249,8 @@ def test_isolation_keeps_everything_that_can_be_written():
     assert isolation.reasons == dict.fromkeys(bad, "unsupported")
     probes.clear()
     _, dropped = originsoftsave.Isolation(items, attempt).run(hinted=["c", "g"])
-    assert set(dropped) == bad and len(probes) == 4
+    # Everything, the rest, both suspects together, then each of them.
+    assert set(dropped) == bad and len(probes) == 5
 
 
 def test_isolation_budget_lists_what_it_did_not_try():
@@ -258,6 +259,44 @@ def test_isolation_budget_lists_what_it_did_not_try():
 
     result, dropped = originsoftsave.Isolation(list("abcdefgh"), attempt, limit=3).run()
     assert result == "base" and dropped == list("abcdefgh")
+
+
+def test_many_changes_get_enough_probes_to_name_every_unwritable_one():
+    items = list(range(64))
+
+    def attempt(dropped):
+        kept = set(items) - set(dropped)
+        return (kept, None) if not any(i % 2 for i in kept) else (None, "unsupported")
+
+    isolation = originsoftsave.Isolation(items, attempt)
+    result, dropped = isolation.run(hinted=items[1:40:2])
+    assert not isolation.exhausted
+    assert dropped == items[1::2]
+    assert result == set(items[::2])
+
+
+@pytest.mark.parametrize("told_at_first", [True, False])
+def test_changes_the_planner_names_cost_no_probe_each(told_at_first):
+    items = list(range(64))
+    bad = set(items[1::2])
+    hinted, probes = [], []
+
+    def attempt(dropped):
+        kept = set(items) - set(dropped)
+        probes.append(kept)
+        if not kept & bad:
+            return kept, None
+        hinted.extend(sorted(kept & bad))
+        return None, "unsupported"
+
+    if told_at_first:
+        attempt([])
+        probes.clear()
+    isolation = originsoftsave.Isolation(items, attempt)
+    result, dropped = isolation.run(hinted)
+    assert result == set(items) - bad and dropped == sorted(bad)
+    assert isolation.reasons == dict.fromkeys(bad, "unsupported")
+    assert len(probes) <= 5
 
 
 def test_isolation_finds_a_change_the_page_cannot_be_written_without():

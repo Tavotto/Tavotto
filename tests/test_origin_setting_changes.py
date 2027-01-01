@@ -190,6 +190,7 @@ def test_settings_are_restored_one_at_a_time():
 
 def test_the_time_limit_is_read_when_isolation_starts(monkeypatch):
     monkeypatch.setattr(originsoftsave, "TIME_LIMIT_S", -1.0)
+    monkeypatch.setattr(originsoftsave, "SECONDS_PER_CHANGE", 0.0)
     isolation = originsoftsave.Isolation(["a"], lambda dropped: None)
     assert isolation.deadline < time.monotonic()
 

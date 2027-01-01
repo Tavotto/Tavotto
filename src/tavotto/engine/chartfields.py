@@ -454,6 +454,7 @@ SQUARE_CELLS_KEYS = ("width_x", "unit_pt", "edgecolor", "edgewidth", "fill", "sc
 # 被本色阶替换的旧色条节点，需 scale.colorbar_rect。
 SQUARE_CELL_SERIES_KEYS = (*BASE_SERIES_KEYS, "cbar_node", "square_cells")
 ALPHA_STYLE_KEYS = ("alpha",)
+POINT_STYLE_KEYS = ("alpha", "alpha_steps", "visible")
 # column：按行的文字（可短于 X，空串不画）。anchor：center 居中于点，right 从方格右边缘起。
 # offset_pt [dx, dy]：基线偏移（磅，上正）。color 可为 contrast（按该行色阶色取黑白）。
 SQUARE_LABEL_KEYS = (

@@ -153,7 +153,7 @@ def test_identity_changes_when_data_changes():
 
 def test_rejects_newer_schema_major():
     with pytest.raises(cm.ChartModelError) as ei:
-        cm.validate_model(minimal_model(schema="tavotto.chart-model/2"))
+        cm.validate_model(minimal_model(schema="tavotto.chart-model/3"))
     assert ei.value.code == "chart_model_unsupported"
 
 

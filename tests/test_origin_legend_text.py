@@ -395,3 +395,36 @@ def test_a_moved_bubble_colour_key_is_written(project):
     reopened = _element(_view(client, restored), LEGEND)
     assert reopened["bbox"] == pytest.approx(_element(view, LEGEND)["bbox"], abs=2e-3)
     assert _values(reopened)["fontsize"] == pytest.approx(values["fontsize"] + 3, abs=0.06)
+
+
+def test_a_hidden_bubble_plot_is_written_and_reads_back_hidden(project):
+    client, _ = project
+    raw = (IRIS.parent / "originlab" / "MatrixBubble.opju").read_bytes()
+    panel = _open(client, raw, "MatrixBubble", "Graph2")
+    hidden = dict(gid="axes_0.scatter_0", prop="visible", value=False)
+    patched = {**panel, "patches": [*panel["patches"], hidden]}
+    view = _view(client, patched)
+    restored = _open(client, _save_everything(client, patched, view), "copy", "Graph2")
+    reopened = _element(_view(client, restored), "axes_0.scatter_0")
+    assert _values(reopened)["visible"] is False
+
+
+# A key hung from the upper right keeps hanging from it, so its samples and
+# gaps read back as before.
+@pytest.mark.parametrize(
+    "name", ["2Ys_StackedCol", "gradbars", "arrow", "StackedColMultiP", "DistributionArea"]
+)
+def test_a_dragged_legend_is_written_where_it_was_left(project, name):
+    client, _ = project
+    folder = "resaved" if name in ("gradbars", "arrow") else "originlab"
+    raw = (IRIS.parent / folder / f"{name}.opju").read_bytes()
+    page = {"arrow": "Graph1", "DistributionArea": "Graph2", "StackedColMultiP": "Graph1"}.get(name)
+    panel = _open(client, raw, name, page)
+    # loc_frac is the key's lower left corner, measured from the top of the page.
+    left, top, _, height = _element(_view(client, panel), LEGEND)["bbox"]
+    move = dict(gid=LEGEND, prop="loc_frac", value=[left - 0.05, top + height + 0.08])
+    patched = {**panel, "patches": [*panel["patches"], move]}
+    view = _view(client, patched)
+    restored = _open(client, _save_everything(client, patched, view), "copy", page)
+    reopened = _element(_view(client, restored), LEGEND)
+    assert reopened["bbox"] == pytest.approx(_element(view, LEGEND)["bbox"], abs=2e-3)

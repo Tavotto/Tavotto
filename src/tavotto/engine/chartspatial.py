@@ -549,6 +549,7 @@ def add_band_labels(ax, group, ownership, scale):
         band = ownership["series:" + item["series_end"]][0]
         line = ownership["series:" + item["ink_series"]][0] if "ink_series" in item else None
         label = _BandEndLabel(band, frames[band], group, item, scale, line)
+        label.band_series = item["series_end"]
         label.set_transform(IdentityTransform())
         # Clip the anchor to the data volume, never the lettering to the
         # rectangular host axes. Far-plane names can run into the page margin.

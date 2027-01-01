@@ -36,9 +36,12 @@ from .patchspec import make_patch, with_patch_value
 
 #: 模型 schema 版本。次版本号向后兼容（新增可选字段），主版本号变化才拒读。
 MODEL_SCHEMA = "tavotto.chart-model/1"
+# Written only for a chart that hides a series the first schema could not hide, so
+# that an older build asks for an update instead of calling the chart invalid.
+_HIDDEN_SERIES_SCHEMA = "tavotto.chart-model/2"
 _MODEL_SCHEMA_RE = re.compile(r"^tavotto\.chart-model/([0-9]+)$")
 #: 本构建能读的最高主版本。
-_SUPPORTED_MAJOR = 1
+_SUPPORTED_MAJOR = 2
 _RGB = re.compile(r"#[0-9a-fA-F]{6}")
 
 #: 来源种类闭集：figure = 可信 Figure 来源（有执行回执/配对身份，编辑走既有管线）；
@@ -1374,7 +1377,9 @@ def _validate_markers(markers, *, line=False):
 def _validate_chord(sr, columns, axis, *, projected, sole_series):
     from . import chartchords
 
-    _keys(sr, chartfields.CHORD_SERIES_KEYS, "chord series")
+    _keys(sr, (*chartfields.CHORD_SERIES_KEYS, "style"), "chord series")
+    # A chord has no series style of its own: only the switch of its plot.
+    _keys(sr.get("style", {}), ("visible",), "chord style")
     spec = sr.get("chord")
     _keys(spec, chartfields.CHORD_KEYS, "chord")
     if (
@@ -1435,7 +1440,7 @@ def _validate_square_cells(series, columns, axes):
         or axes["yscale"] != "linear"
         or series.keys() - chartfields.SQUARE_CELL_SERIES_KEYS
         or not isinstance(series.get("style", {}), dict)
-        or series.get("style", {}).keys() - chartfields.ALPHA_STYLE_KEYS
+        or series.get("style", {}).keys() - chartfields.ALPHA_STYLE_KEYS - {"visible"}
         or _finite(cells.get("width_x"), "square width") < 0
         or not 0.001 <= _finite(cells.get("unit_pt"), "page unit") <= 72
         or _finite(cells.get("edgewidth"), "square outline width") < 0
@@ -1939,6 +1944,16 @@ def _validate_matrix_columns(sr, spec, columns):
             raise ChartModelError("chart_data_invalid", "Unpaired binning observations")
 
 
+def _hidden_needs_schema_2(series) -> bool:
+    return series.get("style", {}).get("visible") is False and (
+        series.get("kind") not in ("bar", "line", "scatter", "band", "errorbar")
+        or bool(
+            series.keys()
+            & {"color_scale", "point_scale", "row_groups", "square_cells", "stroke_scale"}
+        )
+    )
+
+
 def create_model(*, axes, series, dataset, scene_digest, engine, **sections) -> dict:
     """Validate a newly decoded scene and compute its first data digest once.
 
@@ -1947,7 +1962,7 @@ def create_model(*, axes, series, dataset, scene_digest, engine, **sections) -> 
     if sections.keys() & {"schema", "rev", "data_digest"}:
         raise ChartModelError("chart_model_invalid", "a new model cannot supply stored identity")
     model = dict(
-        schema=MODEL_SCHEMA,
+        schema=_HIDDEN_SERIES_SCHEMA if any(map(_hidden_needs_schema_2, series)) else MODEL_SCHEMA,
         rev=1,
         axes=axes,
         series=series,
@@ -4972,7 +4987,7 @@ def _validate_interval_scale(sr, axis, sources, style):
             or sr["kind"] not in ("line", "band")
             or (sr["kind"] == "band" and not sr.get("to_axis_floor"))
             or sr.keys() - keys
-            or style.keys() - chartfields.LINE_ALPHA_STYLE_KEYS
+            or style.keys() - chartfields.LINE_ALPHA_STYLE_KEYS - {"visible"}
         ):
             raise ChartModelError("chart_model_invalid", "unresolved interval colour scale")
     if "stroke_scale" in sr and "depth_projection" in axis:
@@ -5111,7 +5126,7 @@ def _validate_pie(sr, axis, columns, style, sole_series):
     spec = sr.get("pie")
     _keys(spec, chartfields.PIE_SECTORS_KEYS, "pie sectors")
     _keys(sr, chartfields.PIE_SERIES_KEYS, "pie series")
-    _keys(style, chartfields.SECTOR_PEN_KEYS, "sector pen")
+    _keys(style, (*chartfields.SECTOR_PEN_KEYS, "visible"), "sector pen")
     scale = spec.get("scale")
     if "scale" in spec:
         _keys(scale, chartfields.COLOR_SCALE_KEYS, "sector scale")
@@ -5816,7 +5831,7 @@ def _validate_row_groups(sr, axis, axes_by_id, columns, style, grouped_scatters)
                 or ("marker" in sr["style_sources"] and "fixed_shape" in group["symbols"])
             )
         )
-        or style.keys() - group_style
+        or style.keys() - group_style - {"visible"}
         or (
             ("symbols" in group or "marker_gap" in group)
             and "markersize" not in sr.get("style_sources", {})
@@ -6006,13 +6021,17 @@ def _validate_mapped_scale(sr, axis, columns, style, sources, contour):
         raise ChartModelError("chart_model_invalid", "invalid derived point scale")
     series_keys = chartfields.DENSITY_SERIES_KEYS if density else chartfields.MAPPED_SERIES_KEYS
     style_keys = (
-        chartfields.ALPHA_STYLE_KEYS if points or contour else chartfields.LINE_ALPHA_STYLE_KEYS
+        chartfields.POINT_STYLE_KEYS
+        if points
+        else chartfields.ALPHA_STYLE_KEYS
+        if contour
+        else chartfields.LINE_ALPHA_STYLE_KEYS
     )
     if (
         sr["kind"] != ("contour" if contour else "scatter" if points else "line")
         or not points
         and axis.get("kind", "numeric") not in ("numeric", "polar")
-        or style.keys() - style_keys
+        or style.keys() - style_keys - {"visible"}
         or sr.keys() - (*series_keys, field)
         or ("cbar_node" in sr and "colorbar_rect" not in spec)
     ):
@@ -6423,7 +6442,7 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
             or not 0 < _finite(spec.get("level"), "prediction level") < 1
             or type(spec.get("tint")) is not int
             or not 0 <= spec["tint"] <= 100
-            or set(style) != set(chartfields.PREDICTION_STYLE_KEYS)
+            or set(style) - {"visible"} != set(chartfields.PREDICTION_STYLE_KEYS)
         ):
             raise ChartModelError(
                 "chart_model_invalid", "invalid prediction ellipse source or style"
@@ -6515,13 +6534,8 @@ def _validate_band(sr, axis, columns, i):
 def _validate_series_style(sr, axis, columns, style, i):
     for k, v in style.items():
         if k == "visible":
-            if type(v) is not bool or sr["kind"] not in (
-                "bar",
-                "line",
-                "scatter",
-                "band",
-                "errorbar",
-            ):
+            # Whether this one series is drawn, whatever its kind.
+            if type(v) is not bool:
                 raise ChartModelError("chart_model_invalid", "invalid series visibility")
         elif k == "hatch":
             if (

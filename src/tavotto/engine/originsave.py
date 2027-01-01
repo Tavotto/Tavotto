@@ -1675,6 +1675,36 @@ def _plan_origin_page(host, body, project):
                 if rounded and matches_preview(hot.chart, overrides=rounded):
                     failure = None
             if failure:
+                # A dragged legend is stored by its rectangle and reads back
+                # hung from that corner. Draw the preview with the stored
+                # rectangle, if that puts the key where the drag did.
+                dragged = [
+                    p
+                    for p in hot.overrides
+                    if p["prop"] == "loc_frac"
+                    and p["gid"].endswith(".legend")
+                    and p not in defaults
+                ]
+                stored = cold["binding"].get("legend", [])
+                asked = hot.chart["binding"].get("legend", [])
+                if len(dragged) == len(stored) == len(asked) == 1:
+                    binding = {
+                        **hot.chart["binding"],
+                        "legend": [{**asked[0], "rect": stored[0]["rect"]}],
+                    }
+                    preview = render_preview(
+                        {**hot.chart, "binding": binding},
+                        overrides=[p for p in hot.overrides if p is not dragged[0]],
+                    )
+                    from . import originsoftsave
+
+                    if not originsoftsave.shifted(
+                        hot.manifest,
+                        preview.manifest,
+                        (hot.scene["w_pt"], hot.scene["h_pt"]),
+                    ) and (mismatch(preview, Path(temp)) is None):
+                        failure = None
+            if failure:
                 spaced = originwrite.redrawn_legend_spacing(hot.overrides, replay_edits, defaults)
                 if spaced and matches_preview(hot.chart, overrides=spaced):
                     failure = None

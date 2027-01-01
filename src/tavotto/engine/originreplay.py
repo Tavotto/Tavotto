@@ -277,6 +277,8 @@ class ReadOptions(_Standalone):
     """Settings that follow the source into each layer of a composite page."""
 
     native_plot_opacity: bool = True
+    # Older reads drew a matrix bubble page opaque whatever its DataPlot said.
+    native_bubble_opacity: bool = True
     native_numeric_scales: bool = True
     native_axis_breaks: bool = True
     native_cartesian_scale: bool = True
@@ -333,6 +335,7 @@ class ReadOptions(_Standalone):
     native_box_labels: bool = True
     native_report_outliers: bool = True
     native_shaded_symbols: bool = True
+    native_hidden_heads: bool = True
     # None for a fresh import. A replay names the axes its archived chart split
     # into two tick groups, and adds no refusal: that chart opened already.
     saved_split_ticks: frozenset[str] | None = None
@@ -423,6 +426,8 @@ def _archived_features(model):
             for s in series
         ),
         native_shaded_symbols=any("marker_shading" in s.get("style", {}) for s in series),
+        # Older reads drew a hidden plot that heads a group.
+        native_hidden_heads=any(s.get("style", {}).get("visible") is False for s in series),
     )
 
 
@@ -940,6 +945,10 @@ def archive_options(embedded, displayed):
         ),
         native_plot_opacity=any(
             s["kind"] in ("line", "scatter") and "alpha_steps" in s.get("style", {}) for s in series
+        ),
+        native_bubble_opacity=any(
+            "size_column" in s.get("point_scale", {}) and "alpha" in s.get("style", {})
+            for s in series
         ),
         native_band_opacity=any(
             s["kind"] == "band" and "alpha_steps" in s.get("style", {}) for s in series
