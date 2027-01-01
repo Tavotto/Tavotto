@@ -69,7 +69,7 @@ INTERNAL: dict[str, tuple[str, list[str]]] = {
     ),
     "mchart/paint.py": (
         "逐图元核对的差异类别，只进拒绝原因的诊断参数",
-        ["page_size"],
+        ["page_size", "picture"],
     ),
     "mchart/fit.py": (
         "逐图元核对的差异类别，只进拒绝原因的诊断参数",

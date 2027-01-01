@@ -1,8 +1,8 @@
 """MATLAB 脚本的图表文档适配：拼模型、标定、与来源导出页逐图元核对。
 
-脚本在项目副本里运行，但这不是写入隔离：存图类调用只记名不落盘、相对路径的写出落在副本里；
-用绝对路径写数据（writematrix、writetable、save、fopen/fprintf 等）仍会真的写到那个位置，
-可能改到用户原文件。接进产品前必须先有系统级的写入隔离。
+脚本在项目副本里运行，外面再套系统沙盒：只有临时目录可写。存图类调用只记名不落盘，
+相对路径的写出落在副本里；用绝对路径写到别处（writematrix、save、fopen 等）由系统拒绝，
+脚本就此报错，用户原文件不动。没有可用沙盒的系统不运行脚本。读取与联网不限（许可证要用）。
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ from pathlib import Path
 
 from . import chartjob, chartrender, svgscene
 from .engine import chartmodel, chartpage, chartprofile
+from .engine.fixtools import trial
 from .mchart import Refusal, build, fit, need, paint
 
 _log = logging.getLogger(__name__)
@@ -54,23 +55,37 @@ def _quoted(path) -> str:
     return "'" + str(path).replace("'", "''") + "'"
 
 
+def _write_guard(work: Path) -> list[str]:
+    """只许写 ``work`` 的命令前缀，与试跑用同一套系统沙盒。
+
+    MATLAB 启动时必须能写自己的端口登记目录（R2025a 实测只此一处），其它状态目录照旧只读。
+    Linux 与 Windows 没有实测过，不冒险运行。
+    """
+    kind, _ = trial._os_sandbox_prefix(work)  # noqa: SLF001
+    need(kind == "macos-sandbox-exec", "matlab_isolation_unavailable")
+    state = Path.home() / "Library/Application Support/MathWorks/mwEndpointRegistry"
+    return [trial.SANDBOX_EXEC, "-p", trial.macos_profile(str(work), writable=[str(state)])]
+
+
 def run(script: Path, work: Path) -> Path:
     """在副本里跑一次脚本，返回导出页与提取结果所在目录。"""
     chartjob.checkpoint()
     matlab = find_matlab()
     need(matlab, "matlab_not_found")
+    guard = _write_guard(work)
     copy, out = work / "project", work / "out"
     _copy_project(script.parent, copy)
     statement = (
         f"addpath({_quoted(_M)}); matlab_chart({_quoted(copy / script.name)},{_quoted(out)})"
     )
-    done = chartjob.run_owned(
-        [matlab, "-batch", statement], timeout=_TIMEOUT_S, env=dict(os.environ)
-    )
+    for name in ("tmp", "prefs"):
+        (work / name).mkdir()
+    env = dict(os.environ, TMPDIR=str(work / "tmp"), MATLAB_PREFDIR=str(work / "prefs"))
+    done = chartjob.run_owned([*guard, matlab, "-batch", statement], timeout=_TIMEOUT_S, env=env)
     need(
         done.returncode == 0 and (out / "result.json").is_file(),
         "matlab_script_failed",
-        detail=(done.stderr or done.stdout)[-600:],
+        local=(done.stderr or done.stdout)[-600:],
     )
     return out
 
@@ -87,15 +102,13 @@ def from_run(out: Path, engine: dict, figure: int | None = None) -> dict:
         raise
     except Exception as error:  # 兜底：任何图都不许让用户看到程序报错
         _log.exception("打开 MATLAB 图时出错")
-        raise Refusal(
-            "matlab_internal_error", detail=f"{type(error).__name__}: {error}"[:600]
-        ) from error
+        raise Refusal("matlab_internal_error", local=f"{type(error).__name__}: {error}") from error
 
 
 def _from_run(out: Path, engine: dict, figure: int | None) -> dict:
     result = json.loads((out / "result.json").read_text(encoding="utf-8-sig"))
     if error := result.get("error"):
-        raise Refusal("matlab_script_failed", detail=str(error.get("message", ""))[:600])
+        raise Refusal("matlab_script_failed", local=str(error.get("message", "")))
     figures = result.get("figures") or []
     figures = figures if isinstance(figures, list) else [figures]
     need(figures, "matlab_no_figure")
@@ -108,7 +121,7 @@ def _from_run(out: Path, engine: dict, figure: int | None) -> dict:
         figure = 1
     need(1 <= figure <= len(figures), "matlab_no_figure")
     chosen = figures[figure - 1]
-    need(not chosen["error"], "matlab_unreadable", detail=chosen["error"][:600])
+    need(not chosen["error"], "matlab_unreadable", local=chosen["error"])
     return from_export(
         out / f"{chosen['name']}.json",
         out / f"{chosen['name']}.pdf",
@@ -120,7 +133,31 @@ def _from_run(out: Path, engine: dict, figure: int | None) -> dict:
 def open_source(path: Path, engine: dict, figure: int | None = None) -> dict:
     """一份 MATLAB 脚本的图表文档部件；画面与 MATLAB 导出页对不上就拒绝。"""
     with tempfile.TemporaryDirectory() as temp:
-        return from_run(run(Path(path).resolve(), Path(temp)), engine, figure)
+        found = from_run(run(Path(path).resolve(), Path(temp).resolve()), engine, figure)
+    return {**found, "figure": figure}
+
+
+def plan(document: dict, view: dict) -> list[dict]:
+    """每处用户修改一条写回记录；存回尚未做，逐条说明写不了。"""
+    source = document["source"]
+    return [
+        dict(
+            source={"path": source["path"], "sha256": source["sha256"]},
+            object=edit["gid"],
+            prop=edit["prop"],
+            before=view["before"].get(edit["gid"], {}).get(edit["prop"]),
+            after=edit["value"],
+            locators=[],
+            affected=[edit["gid"]],
+            writable=False,
+            reason="matlab_save_unsupported",
+        )
+        for edit in document["overrides"]
+    ]
+
+
+def write(document: dict, records: list[dict], out_path: Path) -> None:
+    raise Refusal("matlab_save_unsupported")
 
 
 def parts(found: dict, engine: dict) -> dict:

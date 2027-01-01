@@ -8,12 +8,14 @@ import copy
 import json
 import math
 import re
+import subprocess
+import sys
 from pathlib import Path
 
 import numpy as np
 import pytest
 
-from tavotto import chartbundle, chartdoc_matlab as cm, chartjob, chartrender
+from tavotto import chartbundle, chartdoc, chartdoc_matlab as cm, chartjob, chartrender
 from tavotto.engine import chartmodel, chartprofile
 from tavotto.mchart import Refusal, build, fit, key, layers, paint
 from test_chart_fallback_fonts import fonts_in
@@ -1318,3 +1320,84 @@ def test_contours_keep_their_heights_apart_from_the_colour_scale(engine):
     assert spec["contours"]["levels"] == mark["levels"]
     assert [spec["levels"][0], spec["levels"][-1]] == mark["limits"]
     assert spec["contours"]["line"] == dict(width=0.5, color="#212121")
+
+
+def _staged(tmp_path, monkeypatch, *names):
+    """不装 MATLAB 也走统一流程：``run`` 换成摆好的导出目录。"""
+    out = tmp_path / "out"
+    out.mkdir()
+    figures = []
+    for index, name in enumerate(names, 1):
+        case = json.loads((_FIXTURES / f"{name}.json").read_text(encoding="utf-8"))
+        (out / f"figure{index}.json").write_text(json.dumps(case["facts"]), encoding="utf-8")
+        (out / f"figure{index}.pdf").write_bytes((_FIXTURES / f"{name}.pdf").read_bytes())
+        figures.append(
+            dict(index=index, name=f"figure{index}", title=name, custom_background=False, error="")
+        )
+    (out / "result.json").write_text(
+        json.dumps({"error": [], "figures": figures}), encoding="utf-8"
+    )
+    monkeypatch.setattr(cm, "run", lambda script, work: out)
+    script = tmp_path / "plot.m"
+    script.write_text("plot(1:3)\n", encoding="utf-8")
+    return script
+
+
+def test_a_script_opens_through_the_shared_document(tmp_path, monkeypatch):
+    script = _staged(tmp_path, monkeypatch, "image_cells", "contour_lines")
+    doc = tmp_path / "doc.json"
+    asked = chartdoc.open_source(script, doc)
+    assert asked["code"] == "matlab_figure_choice"
+    assert [f["index"] for f in asked["params"]["figures"]] == [1, 2]
+    opened = chartdoc.open_source(script, doc, figure=2)
+    assert opened["ok"], opened
+    source = json.loads(doc.read_text(encoding="utf-8"))["source"]
+    assert (source["kind"], source["figure"]) == ("matlab-script", 2)
+    assert chartdoc.validate(doc)["ok"]
+
+
+def test_an_edit_shows_but_says_it_cannot_be_saved(tmp_path, monkeypatch):
+    script = _staged(tmp_path, monkeypatch, "contour_lines")
+    doc, after = tmp_path / "doc.json", tmp_path / "after.json"
+    assert chartdoc.open_source(script, doc)["ok"]
+    change = dict(object="axes_0.xlabel", prop="fontsize", value=15)
+    said = chartdoc.edit(doc, [change], after)
+    assert said["ok"], said
+    assert [(r["writable"], r["reason"]) for r in said["records"]] == [
+        (False, "matlab_save_unsupported")
+    ]
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="MATLAB 脚本只在 macOS 沙盒里跑")
+def test_a_script_can_only_write_inside_its_own_folder(tmp_path):
+    work, outside = tmp_path / "work", tmp_path / "keep.txt"
+    work.mkdir()
+    outside.write_text("original", encoding="utf-8")
+    guard = cm._write_guard(work)
+    for target, allowed in ((work / "side.txt", True), (outside, False)):
+        done = subprocess.run([*guard, "/bin/sh", "-c", 'echo changed > "$0"', str(target)])
+        assert (done.returncode == 0) is allowed
+    assert outside.read_text(encoding="utf-8") == "original"
+
+
+@pytest.mark.parametrize("kind", ["none", "bwrap"])
+def test_no_tested_sandbox_means_the_script_never_runs(kind, tmp_path, monkeypatch):
+    monkeypatch.setenv("TAVOTTO_MATLAB", "/bin/false")
+    monkeypatch.setattr(cm.trial, "_os_sandbox_prefix", lambda work: (kind, []))
+    monkeypatch.setattr(cm.chartjob, "run_owned", lambda *a, **k: pytest.fail("ran"))
+    script = tmp_path / "plot.m"
+    script.write_text("plot(1:3)", encoding="utf-8")
+    with pytest.raises(Refusal) as refused:
+        cm.run(script, tmp_path)
+    assert refused.value.reason_code == "matlab_isolation_unavailable"
+
+
+def test_what_the_script_said_stays_on_this_computer(tmp_path, monkeypatch):
+    script = _staged(tmp_path, monkeypatch, "contour_lines")
+    said = {"error": {"identifier": "a:b", "message": "private /Users/me/data.csv"}}
+    (tmp_path / "out" / "result.json").write_text(json.dumps(said), encoding="utf-8")
+    answer = chartdoc.open_source(script, tmp_path / "doc.json")
+    assert answer["local_only"] == {"message": "private /Users/me/data.csv"}
+    del answer["local_only"]
+    assert answer["code"] == "matlab_script_failed"
+    assert "private" not in json.dumps(answer)

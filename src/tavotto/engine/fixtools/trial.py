@@ -492,14 +492,16 @@ def _sbpl_quote(path: str) -> str:
     return '"' + path.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
-def macos_profile(trial_dir: str, deny: list[str] | None = None) -> str:
+def macos_profile(trial_dir: str, deny: list[str] | None = None, writable=()) -> str:
     """只许写本次试跑目录（含专用 TMPDIR / mpl 配置 / 副本，均在其下）与 /dev/null、/dev/tty；其余写一律拒绝。
-    `deny` 为 None（试跑 / 探 import）时读、网络不动；给了清单（实验，ADR 0197）再断网并拒读清单里的位置。"""
+    `deny` 为 None（试跑 / 探 import）时读、网络不动；给了清单（实验，ADR 0197）再断网并拒读清单里的位置。
+    `writable`：另外放行的目录，只给被起的软件自己的状态目录用，不给用户文件。"""
     real = os.path.realpath(trial_dir)  # /var → /private/var
+    more = "".join(f" (subpath {_sbpl_quote(os.path.realpath(p))})" for p in writable)
     profile = (
         "(version 1)(allow default)(deny file-write*)"
         f"(allow file-write* (subpath {_sbpl_quote(real)}) "
-        '(literal "/dev/null") (literal "/dev/tty"))'
+        f'(literal "/dev/null") (literal "/dev/tty"){more})'
     )
     if deny is not None:
         profile += "(deny network*)"

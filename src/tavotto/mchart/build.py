@@ -130,7 +130,7 @@ def build(facts: dict, ref: dict) -> dict:
         need(
             first.get("what") != "extractor error",
             "matlab_unreadable",
-            detail=str(first.get("detail", ""))[:600],
+            local=str(first.get("detail", "")),
         )
         raise Refusal(
             "matlab_not_supported", what=first.get("what"), detail=str(first.get("detail", ""))

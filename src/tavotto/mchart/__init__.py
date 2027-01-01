@@ -14,9 +14,12 @@ TOLERANCE_PT = 0.5
 
 
 class Refusal(ValueError):
-    def __init__(self, reason_code: str, **params):
+    """``local``：脚本或程序的报错原文，只供本机界面显示，不进参数、日志、诊断与文档。"""
+
+    def __init__(self, reason_code: str, *, local: str = "", **params):
         super().__init__(reason_code, params)
         self.reason_code, self.params = reason_code, params
+        self.local_only = {"message": local[:600]} if local else None
 
 
 def key(text: str) -> str:

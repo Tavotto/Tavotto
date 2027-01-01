@@ -51,7 +51,8 @@ _DOCUMENT_KEYS = {
     "overrides",
 }
 _SOURCE_KEYS = {"kind", "path", "sha256", "page", "figure"}
-_SUFFIX_KINDS = {".r": "r-script", ".opju": "opju", ".opj": "opju"}
+_SUFFIX_KINDS = {".r": "r-script", ".m": "matlab-script", ".opju": "opju", ".opj": "opju"}
+_SCRIPTS = ("r-script", "matlab-script")  # 一份源文件可画出几张图，按图号打开
 # 数据单位的属性清单里保留六位小数，按原值核；其余长度类只保留两位，按同样的舍入核。
 _OFF_PAGE = 0.002  # 页面宽高的比例，约半磅
 _DATA_UNITS = {"minor_step", "major_step", "major_values", "xlim", "ylim", "pos_data"}
@@ -80,6 +81,10 @@ def _adapter(kind: str):
         from . import chartdoc_origin
 
         return chartdoc_origin
+    if kind == "matlab-script":
+        from . import chartdoc_matlab
+
+        return chartdoc_matlab
     raise ChartDocError(f"不认识的来源类型：{kind!r}")
 
 
@@ -370,7 +375,7 @@ def open_source(source_path, doc_out, figure=None) -> dict:
         with _adapting("chart_open_failed"):
             if figure is None:
                 parts = adapter.open_source(Path(source_path), engine)
-            elif kind == "r-script":
+            elif kind in _SCRIPTS:
                 parts = adapter.open_source(Path(source_path), engine, figure=figure)
             else:
                 raise ChartDocError("来源不支持按图号打开", "chart_open_failed")
