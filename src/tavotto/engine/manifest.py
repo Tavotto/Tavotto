@@ -1375,7 +1375,10 @@ def _register_legend(state: FigState, gid: str, leg) -> None:
     # override 之前采，与 `spine_cfg(ax)` 同一个理由
     legend_pos_cfg(leg)
     title = leg.get_title()
-    if title is not None and title.get_text():
+    # A grid can declare an editable heading whose text and font are applied
+    # together by the first override batch, after this registration pass.
+    grid = getattr(leg, "_tavotto_grid", None)
+    if title is not None and (title.get_text() or grid and "title" in grid[0]):
         _register(
             state, f"{gid}.title", title, "legend_text", f"图例标题 “{_snippet(title.get_text())}”"
         )

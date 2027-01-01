@@ -297,7 +297,9 @@ _RUN_KEYS = frozenset({"text", "weight", "style", "family", "color", "scale", "u
 _UNDERLINE_DROP, _UNDERLINE_WIDTH = 0.14, 0.06
 
 
-def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None, step=None) -> None:
+def set_runs(
+    artist, lines, *, plain: str, color: str, follow: bool, pitch=None, step=None, line_align=None
+) -> None:
     """让这一个 Text 按段换样式来画；`get_text()` 仍是整段可编辑的原文。
 
     `lines` 逐行给出 `[{text, weight?, style?, family?, color?, scale?, underline?}, …]`。
@@ -305,7 +307,7 @@ def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None,
     的样式（写回也这样），其余情况退回整段一种样式。`color` 是建图时的整段颜色：用户改过
     整体颜色后，各段不再保留自己的颜色。`pitch` 给出相邻两行基线的距离（按整段字号的倍数），
     缺省按 matplotlib 的行距；`step` 是改出来的新行（行数变了、没有逐段样式可沿用）用的行距。
-    只挂在这一个实例上，不改 matplotlib。
+    若给出对齐比例 line_align，按每行自己的宽度计算起点。只挂在这一个实例上，不改 matplotlib。
     """
     from matplotlib.colors import to_rgba
 
@@ -334,13 +336,13 @@ def set_runs(artist, lines, *, plain: str, color: str, follow: bool, pitch=None,
         state = current()
         if state is None:
             return original_layout(renderer)
-        return _run_layout(artist, renderer, *state)[:3]
+        return _run_layout(artist, renderer, *state, line_align=line_align)[:3]
 
     def draw(renderer):
         state = current()
         if state is None or not artist.get_visible() or not artist.get_text():
             return original_draw(renderer)
-        _draw_runs(artist, renderer, state[0], base, state[1])
+        _draw_runs(artist, renderer, state[0], base, state[1], line_align=line_align)
 
     artist._get_layout = layout  # noqa: SLF001
     artist.draw = draw
@@ -379,7 +381,7 @@ def _line_metrics(artist, renderer, prop):
     return bbox.ymax - first, first - second - below, below
 
 
-def _run_layout(artist, renderer, lines, pitch=None):
+def _run_layout(artist, renderer, lines, pitch=None, *, line_align=None):
     """与 `Text._get_layout` 同一套对齐规则，只是每一行由若干段接成。"""
     from matplotlib.transforms import Bbox
 
@@ -406,9 +408,10 @@ def _run_layout(artist, renderer, lines, pitch=None):
     width = max(row[1][0] for row in rows)
     descent = rows[-1][1][2]
     ymin, ymax = rows[-1][2] - descent, 0.0
-    align = artist._get_multialignment()  # noqa: SLF001
-    share = {"left": 0.0, "center": 0.5, "right": 1.0}[align]
-    offsets = [((width - row[1][0]) * share, row[2]) for row in rows]
+    if line_align is None:
+        align = artist._get_multialignment()  # noqa: SLF001
+        line_align = {"left": 0.0, "center": 0.5, "right": 1.0}[align]
+    offsets = [((width - row[1][0]) * line_align, row[2]) for row in rows]
     angle = artist.get_rotation()
     cos, sin = math.cos(math.radians(angle)), math.sin(math.radians(angle))
 
@@ -472,14 +475,14 @@ def _run_layout(artist, renderer, lines, pitch=None):
     return bbox, info, tail, segments
 
 
-def _draw_runs(artist, renderer, lines, base, pitch) -> None:
+def _draw_runs(artist, renderer, lines, base, pitch, *, line_align=None) -> None:
     from matplotlib.colors import to_rgba
     from matplotlib.path import Path
     from matplotlib.transforms import IdentityTransform
 
     artist._renderer = renderer  # noqa: SLF001
     renderer.open_group("text", artist.get_gid())
-    segments = _run_layout(artist, renderer, lines, pitch)[3]
+    segments = _run_layout(artist, renderer, lines, pitch, line_align=line_align)[3]
     anchor = artist.get_transform().transform(artist.get_unitless_position())
     if artist.get_bbox_patch():
         artist.update_bbox_position_size(renderer)

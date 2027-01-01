@@ -1182,7 +1182,9 @@ def frame_key_ids(leg, fill_below_keys=lambda: True):
         return None
     frame.set_gid(f"{gid}-frame")
     keys = set()
-    for index, (area, _) in enumerate(_entry_boxes(leg)):
+    for index, (area, caption) in enumerate(_entry_boxes(leg)):
+        if hasattr(leg, "_tavotto_grid") and (label := caption._text.get_gid()):
+            keys.add(f"{label}.key")
         for part, artist in enumerate(area.get_children()):
             if artist.get_visible():
                 if not artist.get_gid():
@@ -2148,6 +2150,9 @@ def _fit_sample(leg, box, artist, shift, stretch, high, ink) -> None:
 
 def build_row_layout(leg: Legend) -> None:
     """Apply the declared line boxes and outer insets to a freshly constructed legend."""
+    if hasattr(leg, "_tavotto_grid"):
+        leg._legend_box = leg._tavotto_grid_box(leg, _entry_boxes(leg))
+        return
     if hasattr(leg, "_tavotto_title_gap"):
         leg._legend_box.sep = leg._tavotto_title_gap * leg._fontsize
     tabbed = hasattr(leg, "_tavotto_tab_rows")

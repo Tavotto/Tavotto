@@ -8,13 +8,15 @@
      "source_overrides": [...],   # 来源自带的样式；「还原」回到这里，不写回
      "overrides": [...]}          # 用户的修改；写回只取它
 
-只有 ``open_source`` 与写回（``write_copy``、记录里的定位）按 ``source.kind`` 分派到适配器；
-校验、渲染、编辑不看来源。适配器只被这里调用、不反向导入这里，提供三个函数：
+打开、写回和可选的脚手架检查按 ``source.kind`` 分派到适配器；
+校验、组合、编辑共用一条路径。适配器只被这里调用、不反向导入这里，提供三个函数：
 
 - ``open_source(path, engine) -> {"scene": bytes, "chart", "overrides", "page"?, "figure"?}``
 - ``plan(document, view) -> [record]``：每处用户修改一条写回记录；``view`` 给出
   ``before``（来源原样的属性值 {gid: {prop: value}}）与 ``owners``（gid → 模型对象）
 - ``write(document, records, out_path)``：写原生副本
+
+需要核对实际绘制结果时，适配器还可用 ``scaffold`` 包装 ``chartrender.scaffold``。
 
 公开函数收发的都是文件路径，进程之间只靠文档与原文件传状态。
 """
@@ -122,6 +124,29 @@ def engine_identity() -> dict:
         return chartrender.engine_identity(root)
 
 
+def _grid_title_edits(edits: list[dict]) -> list[dict]:
+    """图例标题和标题文字指向同一对象。重画用最后一次设置，保留文档里的编辑地址。"""
+    props = {"text": "title", "fontsize": "title_fontsize"}
+    latest = {}
+    for edit in edits:
+        owner, _, part = edit["gid"].rpartition(".")
+        if (
+            part == "title"
+            and edit["prop"] in props
+            and re.fullmatch(r"axes_\d+\.legend|fig\.legend_\d+", owner)
+        ):
+            # 通过图例设置标题，清空和重新填入时标题框也一起收起和展开。
+            edit = dict(edit, gid=owner, prop=props[edit["prop"]])
+        key = edit["gid"], edit["prop"]
+        latest.pop(key, None)
+        latest[key] = edit
+    # 清空标题后清单里没有这段文字。字重、颜色等留在文档，恢复标题时再生效。
+    cleared = {
+        gid + ".title" for (gid, prop), e in latest.items() if prop == "title" and e["value"] == ""
+    }
+    return [e for e in latest.values() if e["gid"] not in cleared]
+
+
 def effective_overrides(document: dict, *, user: bool = True) -> list[dict]:
     """来源样式在前、用户修改在后。
 
@@ -137,7 +162,10 @@ def effective_overrides(document: dict, *, user: bool = True) -> list[dict]:
             for own in mine
         )
 
-    return [e for e in document["source_overrides"] if not replaced(e)] + mine
+    edits = [e for e in document["source_overrides"] if not replaced(e)] + mine
+    if mine and any("grid_layout" in g for g in document["chart"]["binding"].get("legend", ())):
+        return _grid_title_edits(edits)
+    return edits
 
 
 def _draw(document: dict, edits: list[dict]):
@@ -150,6 +178,7 @@ def _draw(document: dict, edits: list[dict]):
     chartmodel.verify_scene(
         binding, inventory["scene_digest"], {node["id"] for node in inventory["nodes"]}
     )
+    adapter = _adapter(document["source"]["kind"])
     with _drawing_project() as root:
         return chartrender.compose_declared(
             scene,
@@ -158,7 +187,7 @@ def _draw(document: dict, edits: list[dict]):
             chartrender.source_frame(scene, inventory),
             chartprofile.NATIVE_PROFILE,
             edits,
-            scaffold=functools.partial(chartrender.scaffold, root),
+            scaffold=functools.partial(getattr(adapter, "scaffold", chartrender.scaffold), root),
         )
 
 
@@ -404,9 +433,9 @@ def _plan(document: dict) -> list[dict]:
 
 
 def _legend_samples(svg: bytes, manifest: dict) -> dict:
-    """{系列 gid: [它在图例里的样本元素 id]}：图例组里紧挨着该项文字之前的图形。"""
+    """按图例文字的绑定，把每格样本的 SVG 元素 id 分给所属系列。"""
     owners = {
-        element["gid"]: entry["source_gid"]
+        element["gid"]: entry.get("source_gid")
         for element in manifest["elements"]
         if (entry := element.get("legend_entry"))
     }
@@ -415,6 +444,20 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
     for legend in (e["gid"] for e in manifest["elements"] if e.get("role") == "legend"):
         pending: list[str] = []
         nodes = root.findall(f".//*[@id='{legend}']/*")
+        # 格子图例先画所有键再画文字。每格有自己的文字槽，隐藏、空白或
+        # 重排的文字都不能把样本移到相邻系列。
+        slots = [
+            n
+            for n in nodes
+            if n.get("id", "").startswith(legend + ".texts_") and n.get("id").endswith(".key")
+        ]
+        if slots:
+            for slot in slots:
+                if owner := owners.get(slot.get("id").removesuffix(".key")):
+                    samples.setdefault(owner, []).extend(
+                        part.get("id") for part in slot if part.get("id")
+                    )
+            continue
         if fields[legend].get("frameon"):
             nodes = nodes[1:]  # 第一个子节点是图例的底框，不是样本
         for node in nodes:
@@ -422,7 +465,8 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
             if not ident:  # 底色之类不带 id 的图形不是样本
                 continue
             if ident in owners:
-                samples.setdefault(owners[ident], []).extend(pending)
+                if owner := owners[ident]:
+                    samples.setdefault(owner, []).extend(pending)
                 pending = []
             elif not ident.startswith(("text_", legend + ".")):  # 标题不是样本
                 pending.append(ident)

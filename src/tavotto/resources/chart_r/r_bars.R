@@ -5,8 +5,8 @@ check_bar <- function(layer) {
 }
 
 check_bar_data <- function(data) {
-  need(nrow(data) > 0L && any(complete.cases(data[c("xmin", "xmax", "ymin", "ymax")])) &&
-       !anyNA(data$fill), "r_missing_values")
+  need(nrow(data) > 0L && any(complete.cases(data[c("xmin", "xmax", "ymin", "ymax")])),
+       "r_missing_values")
 }
 
 read_bars <- function(data, painted, scale, layer) {
@@ -26,19 +26,21 @@ read_bars <- function(data, painted, scale, layer) {
     need(fill_scale$is_discrete(), "r_continuous_fill")
     fills <- fill_scale$map(fill_scale$get_limits())
     need(!anyDuplicated(fills), "r_shared_group_colour")
+    need(!anyDuplicated(vapply(fills, hex, "")), "r_legend_colours_repeated")
     level_of <- match(data$fill, fills)
     need(!anyNA(level_of), "r_bar_colour_not_in_legend")
-    need(identical(as.character(fill_scale$get_breaks()), levels_shown),
-         "r_legend_subset")
   } else {
-    need(length(unique(data$fill)) == 1L, "r_fill_without_legend")
-    fills <- data$fill[1L]
+    # A fixed vector may leave individual bins hollow. Keep the one common
+    # solid ink on the series and let bar_fields record each missing fill.
+    solid <- unique(data$fill[!is.na(data$fill)])
+    need(length(solid) <= 1L, "r_fill_without_legend")
+    fills <- if (length(solid)) solid else data$fill[1L]
+    data$fill <- rep(fills, nrow(data))
     level_of <- rep(1L, nrow(data))
   }
   changed <- attr(painted, "tavotto_fills")
   if (length(changed)) {
     fills[changed$level] <- changed$fill
-    need(!anyDuplicated(fills), "r_shared_group_colour")
     data$fill <- fills[level_of]
   }
   edge <- attr(painted, "tavotto_edge")
@@ -47,6 +49,9 @@ read_bars <- function(data, painted, scale, layer) {
        stack = inherits(layer$position, "PositionStack"),
        flipped_back = !horizontal && isTRUE(layer$computed_geom_params$flipped_aes),
        guide = list(aesthetic = "fill", scale = fill_scale, levels = levels_shown, fills = fills,
+                    layer_fills = length(changed) > 0L,
+                    shown = if (length(levels_shown) && !isFALSE(layer$show.legend))
+                      as.character(fill_scale$get_breaks()),
                     horizontal = horizontal, edge = sample, opacity = round(255 * opacity) / 255))
 }
 
@@ -79,7 +84,7 @@ bar_fields <- function(layer) {
       x = (data$xmin[i] + data$xmax[i]) / 2, width = data$xmax[i] - data$xmin[i],
       baseline = if (down[i]) data$ymax[i] else data$ymin[i],
       value = if (down[i]) data$ymin[i] else data$ymax[i],
-      fill = if (painted$fill[i] != data$fill[i]) hex(painted$fill[i]),
+      fill = if (!identical(painted$fill[i], data$fill[i])) hex(painted$fill[i]),
       edge = if (!is.na(painted$colour[i])) hex(painted$colour[i]),
       edge_width = if (!is.na(painted$colour[i])) stroke(painted$linewidth[i])))
 }
@@ -88,6 +93,8 @@ bar_reader <- list(
   name = "bars", geoms = c("GeomCol", "GeomBar"), wrapper = "tavotto_bar",
   x = c("category", "linear"), y = c("category", "linear"), flip = TRUE,
   scale = function(guide) list(fills = as.list(vapply(guide$fills, hex, "", USE.NAMES = FALSE)),
+                               layer_fills = guide$layer_fills,
+                               shown = as.list(if (is.numeric(guide$mapping)) guide$shown),
                                horizontal = guide$horizontal, edge = guide$edge, opacity = guide$opacity),
   check = check_bar, check_data = check_bar_data, read = read_bars,
   locate = locate_bars, fields = bar_fields

@@ -57,6 +57,32 @@ def segments(svg: str, legend_left: float) -> list:
         color = _edge(shape, default)
         if color in (None, "NONE") or min(x0, x1) >= legend_left:
             return
+        if (x0, y0) == (x1, y1) and (
+            shape.tag in (_SVG + "line", _SVG + "polyline")
+            or (
+                shape.tag == _SVG + "path"
+                and (node.tag == _SVG + "use" or node.get("d", "").count("M") == 1)
+                and polyline(shape, None, default) is not None
+            )
+        ):
+            # A solid, open, single segment with coincident endpoints draws
+            # nothing with a butt cap. Round and square caps still leave ink.
+            def inherited(name, fallback):
+                item = node
+                value = _word(shape, name)
+                while item is not None:
+                    value = value or _word(item, name) or item.get(name)
+                    if value == "initial":
+                        # The native SVG wrapper resets these to their CSS initial values.
+                        return "butt" if name == "stroke-linecap" else "none"
+                    if value and value != "inherit":
+                        return value
+                    item, value = parents.get(item), None
+                return fallback
+
+            cap = inherited("stroke-linecap", "round" if default else "butt")
+            if cap == "butt" and inherited("stroke-dasharray", "none") == "none":
+                return
         width = float(_style(shape, "stroke-width") or (0.75 if default else 1.0))
         if abs(y0 - y1) < 1e-3:
             direction, at, ends, across = "y", y0, sorted((x0, x1)), 1

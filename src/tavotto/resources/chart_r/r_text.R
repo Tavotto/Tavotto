@@ -5,6 +5,40 @@ check_labels <- function(labels) {
   for (name in c("x", "y")) need(is.null(labels[[name]]) || is.character(labels[[name]]), "r_formula_text")
 }
 
+# Bind a face only to the titleGrob that actually drew the words. In
+# particular, a bold tick grants no permission to a nearby panel label.
+watch_faces <- function(gt, svg) {
+  drawn <- list()
+  draw <- function(g, owner, face) {
+    start <- svg_position(svg)
+    grid.draw(g)
+    drawn[[owner]] <<- list(face = face, span = c(start, svg_position(svg)))
+  }
+  wrap <- function(g, owner) {
+    if (!inherits(g, "titleGrob") || length(g$children) != 1L) return(g)
+    words <- g$children[[1L]]
+    if (!inherits(words, "text")) return(g)
+    face <- unique(as.integer(words$gp$font %||% 1L))
+    need(length(face) == 1L && face %in% 1:4, "r_styled_text")
+    if (face == 1L) return(g)
+    force(owner)
+    recordGrob(draw(g, owner, face), list(draw = draw, g = g, owner = owner, face = face), name = g$name)
+  }
+  for (i in seq_along(gt$grobs)) {
+    owner <- gt$layout$name[i]
+    if (owner %in% c("title", "subtitle", "caption", "xlab-t", "xlab-b", "ylab-l", "ylab-r")) {
+      gt$grobs[[i]] <- wrap(gt$grobs[[i]], owner)
+    } else if (owner %in% c("axis-l", "axis-r", "axis-b", "axis-t")) {
+      strips <- gt$grobs[[i]]$children$axis$grobs
+      for (j in seq_along(strips)) {
+        if (inherits(strips[[j]], "titleGrob"))
+          gt$grobs[[i]]$children$axis$grobs[[j]] <- wrap(strips[[j]], owner)
+      }
+    }
+  }
+  list(table = gt, faces = function() drawn)
+}
+
 # 字号翻倍后标题、副标题、图注那一格多高：条带高里随字号走的部分。要在出图的设备上量
 measure_titles <- function(p, el) {
   doubled <- list()

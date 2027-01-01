@@ -184,6 +184,13 @@ AXES_KEYS = (
     "y_stack",
     # depth_projection：增加第三根轴；无 camera 时是沿 offset 的斜投影，有 camera 时是三维相机视图。
     "depth_projection",
+    # 按实际边定位刻度文字。offset_pt 从外臂端起向右、向下为正，align 从字块左下角量。
+    # cap_em 和 line_step 分别是大写字面高度与相邻基线距，单位为当前字号。
+    "tick_anchors",
+    # 主轴对侧的固定刻度。值沿用主轴数据单位，文字可来自另一种单位。主轴在上（右）
+    # 时，副轴在下（左）。网格和数值偏移文字都随主轴。
+    "opposite_ticks",
+    "x_axis_side",
 )
 SERIES_KEYS = (
     "bar_plane",
@@ -319,11 +326,12 @@ LEGEND_KEYS = (
     "sample_ink",
     "row_offset",
     "sample_box",
+    "grid_layout",
 )
 # plot_align [0, 1]：页面文字让位、绘图区变高变矮时图例按什么比例跟着走——0 贴绘图区上端，
 # 0.5 居中（缺省），1 贴下端。
 # title_align / title_gap：图例标题的对齐与到首行的间距；key_background：示意框底色。
-LEGEND_KEY_BACKGROUND_KEYS = ("color", "inset", "rise")
+LEGEND_KEY_BACKGROUND_KEYS = ("color", "inset", "rise", "edge")
 # label：条目文字，也是 worksheet_label 取不到列名时的兜底（带 comment_separator 时不兜底）；仅当
 # 有 series 或 sample 时可为空。sample：none 只占位（不许带 series），colormap 画图像系列的色标条；
 # 缺省用系列自身的画法。
@@ -332,12 +340,13 @@ LEGEND_ITEM_KEYS = (
     "index",
     "sample",
     "series",
-    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。普通柱色块上只叠散点。
+    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。网格柱色块还可叠区间示意。
     "label",
     "member",
     "group_label",
     "when_hidden",
     "worksheet_label",
+    "sample_style",
 )
 # levels：分箱边界（严格递增，比 colors 多一个，末界归末箱）。under/over：越界色或 none，缺省不画。
 # palette：色图名，仅当它能原样复现 colors/under/over 时使用。
@@ -1191,7 +1200,7 @@ GROUPED_INTERVAL_BARS_KEYS = (
     "row_labels_visible",
 )
 PLAIN_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "baseline_column", "width_column")
-BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry")
+BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry", "row_order")
 FLOATING_BAR_SERIES_KEYS = (*PLAIN_BAR_SERIES_KEYS, "bar_volume", "grouped_intervals")
 # region：闭合雷达多边形，x 为辐列，y 是各辐上的半径。
 RADAR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "region")
@@ -1461,3 +1470,40 @@ LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
+
+# Reflowable grids. Minimum widths and heights give the column and row counts.
+# Lengths in points, padding left/top/right/bottom, alignments from bottom left.
+LEGEND_GRID_KEYS = (
+    "widths",
+    "heights",
+    "by_row",
+    "gap",
+    "padding",
+    "label",
+    "title",
+    "direction",
+    "spacing",
+    "align",
+    "box_padding",
+    "position",
+    "justify",
+    "sample_fraction",  # relative to the cell width or height, default 0.8
+)
+LEGEND_GRID_TEXT_KEYS = ("side", "align", "padding", "metrics")
+LEGEND_GRID_DIRECTION_VALUES = ("vertical", "horizontal")
+LEGEND_SAMPLE_STYLE_KEYS = (
+    "color",
+    "markerfacecolor",
+    "marker",
+    "markersize",
+    "linestyle",
+    "linewidth",
+    "alpha",
+)
+LEGEND_SAMPLE_MARKER_VALUES = (*INTERIOR_MARKER_SHAPE_VALUES, "+", "x", "_", "|", "none")
+LEGEND_SAMPLE_LINE_VALUES = (*GRID_LINESTYLE_VALUES, "none")
+LEGEND_KEY_EDGE_KEYS = ("color", "width")
+
+# title_gap_pt：从最外侧刻度文字到轴标题的距离，无文字时从外臂端（无外臂则从轴线）起算。
+TICK_ANCHOR_KEYS = ("offset_pt", "align", "cap_em", "line_step", "title_gap_pt")
+X_AXIS_SIDE_VALUES = ("top",)

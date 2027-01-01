@@ -112,10 +112,16 @@ def test_opens_slanted_category_names(tmp_path, extra):
     _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
 
 
-def test_slanted_value_labels_are_still_refused(tmp_path):
+def test_slanted_value_labels_rotate_at_their_ticks(tmp_path):
     extra = " + theme(axis.text.y = element_text(angle = 45))"
-    got = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
-    assert (got["ok"], got["code"]) == (False, "r_rotated_ticks")
+    document = tmp_path / "d.json"
+    _ok(chartdoc.open_source(_script(tmp_path, extra), document))
+    opened = json.loads(document.read_bytes())
+    assert "left" in opened["chart"]["model"]["axes"][0]["tick_anchors"]
+    rotations = {
+        o["gid"]: o["value"] for o in opened["source_overrides"] if o["prop"] == "rotation"
+    }
+    assert rotations["axes_0.yticks"] == 45
 
 
 @pytest.mark.parametrize(
@@ -125,6 +131,7 @@ def test_slanted_value_labels_are_still_refused(tmp_path):
         ' + labs(x = "Treatment\\n(dose per day)", y = "Signal\\n(a.u.)")',
         ' + labs(x = "one\\ntwo\\nthree")',
         ' + labs(x = "one\\ntwo") + theme(axis.title = element_text(lineheight = 1.5))',
+        ' + labs(x = "a\\nb", y = "c\\nd") + theme(axis.title.x = element_text(lineheight = 2))',
         ' + labs(fill = "Study\\narm")',
     ],
 )
@@ -135,13 +142,11 @@ def test_opens_several_line_names_and_titles(tmp_path, extra):
 @pytest.mark.parametrize(
     ("extra", "reason"),
     [
+        (" + scale_x_discrete(guide = guide_axis(n.dodge = 2))", "r_tick_text_rearranged"),
         (
-            ' + labs(x = "a\\nb", y = "c\\nd") + theme(axis.title.x = element_text(lineheight = 2))',
+            ' + scale_fill_discrete(labels = c("Control\\nsample", "treat"))'
+            ' + labs(x = "one\\ntwo") + theme(axis.title.x = element_text(lineheight = 2))',
             "r_line_spacing_mixed",
-        ),
-        (
-            ' + scale_fill_discrete(labels = c("Control\\nsample", "treat"))',
-            "r_legend_text_multiline",
         ),
     ],
 )
@@ -238,28 +243,13 @@ def test_half_an_outline_cannot_be_written(tmp_path, gid, half):
         # a fixed aspect would move the plot sideways too when a title grows
         (" + coord_fixed()", "r_fixed_aspect"),
         (" + theme(aspect.ratio = 1)", "r_fixed_aspect"),
-        (' + theme(legend.key.size = unit(3, "cm"))', "r_legend_key_size"),
-        (' + guides(fill = "none")', "r_legend_hidden"),
-        (' + scale_fill_discrete(guide = "none")', "r_legend_hidden"),
-        (' + theme(legend.position = "none")', "r_legend_hidden"),
         (' + scale_fill_manual(values = c("red", "red"))', "r_shared_group_colour"),
-        (' + scale_fill_discrete(breaks = c("treat", "ctrl"))', "r_legend_subset"),
-        (" + theme_void()", "r_hidden_ticks"),
     ],
 )
 def test_refuses_what_it_cannot_express(tmp_path, extra, reason):
     result = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
     assert not result["ok"] and reason in _said(result)
     assert not (tmp_path / "d.json").exists()
-
-
-def test_refuses_to_give_two_groups_the_same_colour(tmp_path):
-    source, document = _script(tmp_path), tmp_path / "d.json"
-    _ok(chartdoc.open_source(source, document))
-    change = dict(object=_SERIES, prop="facecolor", value="#00BFC4")
-    _ok(chartdoc.edit(document, [change], document))
-    assert not chartdoc.write_copy(document, tmp_path / "copy.R")["ok"]
-    assert not (tmp_path / "copy.R").exists()
 
 
 def _drop_minor_step(found):
@@ -276,6 +266,12 @@ def _extra_frame(found):
     found["overrides"].append(dict(gid="axes_0", prop="spine_top", value=True))
 
 
+def _wrong_legend_paper(found):
+    for edit in found["overrides"]:
+        if edit["gid"] == "axes_0.legend" and edit["prop"] == "facecolor":
+            edit["value"] = "#FFEEAA"
+
+
 def _wrong_paper(found):
     found["axes"][0]["background"] = {"color": "#FFEEEE", "alpha": 1}
 
@@ -286,6 +282,7 @@ def _wrong_paper(found):
         (_drop_minor_step, "strokes_"),
         (_taller_bar, '"bars"'),
         (_extra_frame, "strokes_extra"),
+        (_wrong_legend_paper, "legend_paint"),
         (_wrong_paper, '"background"'),
     ],
 )
@@ -353,17 +350,23 @@ def test_legend_is_drawn_where_r_draws_it(tmp_path, extra, labels, title):
 @pytest.mark.parametrize(
     ("extra", "reason"),
     [
-        (' + scale_fill_discrete(labels = c("a\\nb", "c"))', "r_legend_text_multiline"),
         (" + scale_fill_discrete(labels = expression(alpha, beta))", "r_legend_formula_text"),
-        (" + guides(fill = guide_legend(ncol = 2))", "r_legend_columns"),
-        (" + theme(legend.title = element_text(hjust = 0.5))", "r_legend_title_align"),
-        (' + theme(legend.title.position = "bottom")', "r_legend_title_position"),
-        (' + theme(legend.background = element_rect(fill = "#FFEEAA"))', "legend_paint"),
+        (" + theme(legend.title = element_text(hjust = 1.5))", "r_legend_title_align"),
+        (" + theme(legend.text = element_text(hjust = 1.4))", "r_legend_position"),
+        (' + theme(legend.key.spacing.y = unit(-1, "pt"))', "r_legend_spacing"),
+        (
+            ' + theme(legend.position = "inside", legend.position.inside = c(1.4,.5))',
+            "r_legend_position",
+        ),
     ],
 )
 def test_names_the_legend_feature_it_does_not_support(tmp_path, extra, reason):
-    result = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
+    source = _script(tmp_path, extra)
+    original = source.read_bytes()
+    target = tmp_path / "d.json"
+    result = chartdoc.open_source(source, target)
     assert not result["ok"] and reason in _said(result), result
+    assert source.read_bytes() == original and not target.exists()
 
 
 def test_says_when_the_scripts_font_cannot_be_drawn_here(tmp_path):
@@ -607,10 +610,6 @@ _DROPPED = [
         "panel.background = element_rect(fill = grid::pattern(grid::circleGrob(r = 0.2),"
         ' width = 0.1, height = 0.1, extend = "repeat"))',
     ),
-    ("r_styled_text", 'axis.title = element_text(face = "bold")'),
-    ("r_styled_text", 'axis.title.x = element_text(face = "italic")'),
-    ("r_styled_text", 'legend.text = element_text(face = "italic")'),
-    ("r_styled_text", 'legend.title = element_text(face = "bold.italic")'),
 ]
 
 
@@ -651,7 +650,7 @@ def test_a_bold_text_that_is_not_drawn_does_not_stop_opening(tmp_path):
 )
 def test_the_picture_check_alone_sees_broken_lines_and_opacity(tmp_path, monkeypatch, theme):
     # The list of what may stand in the drawing is switched off: the comparison must still refuse.
-    monkeypatch.setattr(chartdoc_r, "_unread", lambda svg: None)
+    monkeypatch.setattr(chartdoc_r, "_unread", lambda svg, **features: None)
     got = chartdoc.open_source(_script(tmp_path, f" + theme({theme})"), tmp_path / "d.json")
     assert (got["ok"], got["code"]) == (False, "r_picture_mismatch"), _said(got)
 
@@ -700,7 +699,6 @@ def test_opens_titles_subtitles_and_captions(tmp_path, extra):
     [
         ("r_formula_text", " + ggtitle(expression(alpha^2))"),
         ("r_title_align", ' + ggtitle("T") + theme(plot.title = element_text(hjust = 0.3))'),
-        ("r_styled_text", ' + ggtitle("T") + theme(plot.title = element_text(face = "bold"))'),
         ("r_figure_titles", ' + labs(tag = "A")'),
     ],
 )

@@ -52,14 +52,14 @@ local({
     el <- theme_reader(p)
     labels <- built$layout$coord$labels(built$plot$labels)
     check_labels(labels)
-    check_ticks(scales$x, el)
+    check_ticks(scales)
     for (layer in layers) check_legend(p, labels, el, layer$guide)
 
     # ---- 版面：gtable 每个格子在页面上的位置（bigpts，左上角为原点） ---------------
     W <- size[1L] * 72
     H <- size[2L] * 72
     svg_file <- file.path(out, "source.svg")
-    svglite(svg_file, width = size[1L], height = size[2L])
+    svg <- svgstring(width = size[1L], height = size[2L])
     gt <- ggplotGrob(p)
     need(!isTRUE(gt$respect), "r_fixed_aspect")
     spans <- function(units, total, convert) {
@@ -72,9 +72,14 @@ local({
     xs <- spans(gt$widths, W, convertWidth)
     ys <- spans(gt$heights, H, convertHeight)
     doubled <- measure_titles(p, el)
-    grid.newpage()
-    grid.draw(gt)
-    invisible(dev.off())
+    params <- built$layout$panel_params[[1L]]
+    axes <- axis_fields(params, scales, gt)
+    # 分类刻度确定后先检查各层归属，重复柱等几何问题优先于页面主题。
+    layers <- lapply(layers, function(layer) layer$reader$locate(layer, axes))
+    background <- panel_background(el)
+    paint <- theme_fields(el, background, !identical(bare$coordinates$clip, "off"))
+    watched <- watch_faces(gt, svg)
+    guides <- draw_guides(watched$table, built$plot$guides$params, el, xs, ys, svg)
     cell <- function(pattern) {
       i <- which(grepl(pattern, gt$layout$name) & !vapply(gt$grobs, inherits, TRUE, "zeroGrob"))
       if (length(i) != 1L) return(NULL)
@@ -83,21 +88,47 @@ local({
     }
     cells <- list(title = cell("^title$"), subtitle = cell("^subtitle$"), caption = cell("^caption$"),
                   panel = cell("^panel"), xlab = cell("^xlab-b"), ylab = cell("^ylab-l"), axis_x = cell("^axis-b"),
-                  axis_y = cell("^axis-l"), legend = cell("^guide-box-right|^guide-box$"))
-    need(!is.null(cells$panel) && !is.null(cells$axis_x) && !is.null(cells$axis_y), "r_layout_unrecognised")
+                  axis_y = cell("^axis-l"), legend = cell("^guide-box-right|^guide-box$"),
+                  opposite_axis_x = cell("^axis-t"), opposite_axis_y = cell("^axis-r"),
+                  opposite_xlab = cell("^xlab-t"), opposite_ylab = cell("^ylab-r"))
+    need(!is.null(cells$panel), "r_layout_unrecognised")
 
-    params <- built$layout$panel_params[[1L]]
-    axes <- axis_fields(params, scales, labels)
-    layers <- lapply(layers, function(layer) layer$reader$locate(layer, axes))
+    # Theme elements are named by side. Keep the scale values and grids on
+    # their own axes and transfer only the corresponding styles and cells.
+    swap_side <- function(x, key) {
+      other <- paste0("opposite_", key)
+      x[c(key, other)] <- x[c(other, key)]
+      x
+    }
+    for (dim in c("x", "y")) {
+      if (isTRUE(axes[[dim]]$far)) {
+        cells <- swap_side(swap_side(cells, paste0("axis_", dim)), paste0(dim, "lab"))
+        for (name in c("ticks", "axis_line")) {
+          opposite <- paste0("opposite_", name)
+          primary <- paint[[name]][dim]
+          paint[[name]][dim] <- paint[[opposite]][dim]
+          paint[[opposite]][dim] <- primary
+        }
+        paint$text <- swap_side(swap_side(paint$text, paste0("tick_", dim)), paste0("title_", dim))
+      }
+      other <- axes[[dim]]$opposite
+      if (is.null(other) || isTRUE(other$no_guide)) paint$opposite_axis_line[dim] <- list(NULL)
+      if (isTRUE(axes[[dim]]$no_guide)) {
+        paint$ticks[dim] <- list(NULL)
+        paint$axis_line[dim] <- list(NULL)
+      } else {
+        need(!is.null(cells[[paste0("axis_", dim)]]), "r_layout_unrecognised")
+      }
+    }
     titles <- read_titles(labels, el, doubled)
-    background <- panel_background(el)
-    legend <- legend_layout(gt, cells)
+    invisible(dev.off())
+    writeLines(tail(svg(), 1L), svg_file, useBytes = TRUE)
 
     finish(c(
-      list(page = list(width_pt = W, height_pt = H), legend_align = legend$align, cells = legend$cells),
-      list(axes = axes, titles = titles, legend_key = legend_key(layers, el),
+      list(page = list(width_pt = W, height_pt = H), cells = cells, guides = guides),
+      list(axes = axes, titles = titles, faces = watched$faces(),
            layers = lapply(layers, layer_fields)),
-      theme_fields(el, background, !identical(bare$coordinates$clip, "off")),
+      paint,
       list(versions = list(r = as.character(getRversion()), ggplot2 = as.character(packageVersion("ggplot2"))),
            inputs = tryCatch(inputs(script, home), error = function(e) NULL))
     ))

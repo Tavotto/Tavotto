@@ -20,6 +20,7 @@ def scaffold(
     legend: list | None = None,
     outline_text: bool = False,
     include_series_points: bool = True,
+    check_font_faces: bool = False,
     archive_order=None,
     simplify_paths: bool = False,
     former_looks=(),
@@ -46,6 +47,8 @@ def scaffold(
         req.update(render_profile=render_profile, patches=patches or [])
     if not include_series_points:
         req["include_series_points"] = False
+    if check_font_faces:
+        req["check_font_faces"] = True
     if legend:
         req["legend"] = legend
     if outline_text:
