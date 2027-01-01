@@ -2757,7 +2757,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         !validChartPalette(scale) || !validColorScaleLayout(scale, 'cbar_node' in sr) ||
         sr.kind !== (contour ? 'contour' : points ? 'scatter' : 'line') || (!points && !['numeric', 'polar'].includes(axis.kind ?? 'numeric')) ||
         !keysAllowed(sr, [...(density ? contract.DENSITY_SERIES_KEYS : contract.MAPPED_SERIES_KEYS), field]) ||
-        (sr.style !== undefined && !keysAllowed(shownStyle(sr.style), points || contour ? contract.ALPHA_STYLE_KEYS : contract.LINE_ALPHA_STYLE_KEYS))) return invalid()
+        (sr.style !== undefined && !keysAllowed(shownStyle(sr.style), points ? contract.POINT_STYLE_KEYS : contour ? contract.ALPHA_STYLE_KEYS : contract.LINE_ALPHA_STYLE_KEYS))) return invalid()
       if ('diameter_step' in scale && (!density || !isFiniteNumber(scale.diameter_step) || scale.diameter_step < 1e-9 || scale.diameter_step > 1)) return invalid()
       if (density && (!oneOf(contract.SCATTER_DENSITY_VALUES, scale.density) || !('ternary' in sr)
         || ['column', 'size_column', 'size_key', 'float32_diameter_unit', 'category_color'].some(k => k in scale)

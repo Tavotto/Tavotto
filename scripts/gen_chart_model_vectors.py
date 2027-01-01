@@ -2994,6 +2994,14 @@ def _colour_scales_cases(binding):
         rect=[10, 10, 20, 50], values=[5, 10], fontsize=12, visible=True
     )
     yield case("point-size-and-colour-independent-columns", bubbles, "ok", binding)
+    for name, style, expected in (
+        ("point-scale-byte-opacity", {"alpha": 0.4, "alpha_steps": 255}, "ok"),
+        ("point-scale-opacity-steps-only", {"alpha_steps": 255}, "ok"),
+        ("point-scale-fractional-steps", {"alpha_steps": 1.5}, "chart_model_invalid"),
+    ):
+        faded = copy.deepcopy(bubbles)
+        faded["series"][0]["style"] = style
+        yield case(name, faded, expected, binding)
     radial = copy.deepcopy(bubbles)
     ax = radial["axes"][0]
     del ax["category_column"], ax["y_category_column"]
