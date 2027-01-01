@@ -358,7 +358,7 @@ export interface ChartImageSpec extends ChartColorScale {
   cell_gaps?: [number, number]
   contour_axes?: [number[], number[]]
   /** 等高线切在 levels 这些高度上（需 contour_axes）；填色取下界的颜色，line.color 缺省取各线自己高度的颜色。 */
-  contours?: { levels: number[]; filled: boolean; line?: { width: number; color?: string } }
+  contours?: { levels: number[]; filled: boolean; line?: { width: number; color?: string; linestyle?: string; dash_stroke?: ChartDashStroke } }
   /** 分组单元布局与标注；gap_fraction 为组间总缝占网格宽的分数。 */
   cell_groups?: { x: (number | string)[] | string; y: (number | string)[] | string; gap_fraction: number; label_columns?: Partial<Record<'x' | 'y', string>>; triangle?: 'lower' | 'upper'; value_label_decimals?: number; value_label_size?: number; edge_segments?: true }
 }
@@ -2408,7 +2408,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
           !c.levels.length || c.levels.length > 1024 || !c.levels.every((v, j) => isFiniteNumber(v) && (!j || v > c.levels[j - 1])) ||
           typeof c.filled !== 'boolean' || (!c.filled && !('line' in c))) return invalid()
         if ('line' in c && (!keysAllowed(c.line, contract.CONTOUR_LINE_KEYS) || !isFiniteNumber(c.line.width) ||
-          c.line.width <= 0 || c.line.width > 100 || ('color' in c.line && !isRgb(c.line.color)))) return invalid()
+          c.line.width <= 0 || c.line.width > 100 || ('color' in c.line && !isRgb(c.line.color)) ||
+          ('linestyle' in c.line && !oneOf(contract.DASH_STYLES_KEYS, c.line.linestyle)) ||
+          ('dash_stroke' in c.line && (!validDashStroke(c.line.dash_stroke) || !((c.line.linestyle ?? '') in (c.line.dash_stroke as ChartDashStroke).patterns))))) return invalid()
       }
       if (spec && 'contour_axes' in spec) {
         const grid = (ds.grids as ChartDataset['grids'])![sr.grid]

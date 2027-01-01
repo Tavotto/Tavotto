@@ -1997,6 +1997,13 @@ def _validate_contours(spec):
             "color" in line and not _is_rgb(line["color"])
         ):
             raise ChartModelError("chart_model_invalid", "invalid contour line")
+        styles = chartfields.DASH_STYLES_KEYS
+        if "linestyle" in line and line["linestyle"] not in styles:
+            raise ChartModelError("chart_model_invalid", "invalid contour line style")
+        if "dash_stroke" in line:
+            _validate_dash_stroke(line["dash_stroke"])
+            if line.get("linestyle") not in line["dash_stroke"]["patterns"]:
+                raise ChartModelError("chart_model_invalid", "contour dashes need their line style")
 
 
 def _validate_cell_groups(spec, grid, columns, width):

@@ -308,8 +308,9 @@ def _scale_ticks(model: dict, series: str, after: dict) -> list:
     bars = sorted((g for g in after if g.endswith(".colorbar")), key=lambda g: int(g[5:-9]))
     if series not in scales or len(bars) != len(scales):
         return []
-    gid = bars[scales.index(series)].replace(".colorbar", ".yticks")
-    return _inside(gid, after) if gid in after else []
+    axes = bars[scales.index(series)].removesuffix(".colorbar")
+    gid = next((g for g in (f"{axes}.yticks", f"{axes}.xticks") if g in after), None)
+    return _inside(gid, after) if gid else []
 
 
 def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:

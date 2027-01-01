@@ -435,12 +435,13 @@ ax.(mode) = value;
 end
 
 function out = colorbarGuide(bag, ax, cb, rect)
-% 色条：右侧竖排与下方横排，R2025a 实测。刻度文字的落点是量出来的：
-% 竖排左端 = 色条右边 + 1 像素 + 0.2×字号 + 常数；横排基线在色条底边（上移 1 像素）下方，只认量过的字体与字号。
+% 色条：绘图区外四边。刻度文字与标题的落点由建文档那一侧从导出页上量。
 out = [];
 switch cb.Location
-    case 'eastoutside', vertical = true;
-    case 'southoutside', vertical = false;
+    case 'eastoutside', vertical = true; side = 'right';
+    case 'westoutside', vertical = true; side = 'left';
+    case 'southoutside', vertical = false; side = 'bottom';
+    case 'northoutside', vertical = false; side = 'top';
     otherwise, tavotto_rx.refuse(bag, 'colorbar location', cb.Location); return
 end
 if ~strcmp(cb.TickDirection, 'in'), tavotto_rx.refuse(bag, 'colorbar TickDirection', cb.TickDirection); return, end
@@ -461,6 +462,7 @@ out = struct();
 out.kind = 'colorbar';
 out.rect = rect;
 out.orient = ternary(vertical, 'vertical', 'horizontal');
+out.side = side;   % 刻度文字在色条的哪一侧
 stops = cell(1, 256);
 for k = 1:256, stops{k} = {(k - 1) / 255, tavotto_rx.color(map(k, :), 1)}; end
 out.cmap = stops;
@@ -481,39 +483,12 @@ for k = 1:numel(at)
 end
 out.ticks = ticks;
 style = struct('size', size_, 'color', color, 'weight', 'normal', 'style', 'normal', 'family', family);
-pixel = 72 / get(groot, 'ScreenPixelsPerInch');
-if vertical
-    style.anchor = rect(1) + rect(3) + pixel + 0.2 * size_ + ternary(tavotto_rx.unit() < 0.5, 1.25, 0.875);
-    if any(isnan(tavotto_rx.metrics(family))), tavotto_rx.refuse(bag, 'colorbar labels in unmeasured font', family); end
-else
-    style.anchor = rect(2) + pixel - colorbarBaseline(bag, family, size_);
-end
 out.tick_text = style;
 out.tick = struct('length', cb.TickLength * max(rect(3:4)), 'width', cb.LineWidth, 'color', color, 'direction', 'in');
 out.title = NaN;
 if ~isempty(cb.Label.String), out.title = axisTitle(bag, cb.Label, rect); end
 out.border = NaN;
 if strcmp(cb.Box, 'on'), out.border = tavotto_rx.line(cb.Color, cb.LineWidth, '-'); end
-end
-
-function d = colorbarBaseline(bag, family, size)
-% 横排色条：色条底边到刻度文字基线（pt），R2025a 矢量导出实测
-d = 0;
-sizes = [6 7 7.2 8 8.1 9 9.9 10 10.8 11 12 12.6 14 14.4 16 16.2 18];
-fine = tavotto_rx.unit() < 0.5;
-switch lower(family)
-    case {'arial', 'helvetica'}
-        if fine, v = [9.59 10.54 10.96 11.87 11.89 12.82 13.75 13.77 14.68 15.09 16.04 16.54 18.32 18.77 20.59 20.63 22.87];
-        else, v = [8.91 9.86 9.90 10.81 10.83 11.76 12.69 12.71 13.62 13.66 15.36 15.48 17.26 18.09 19.91 19.95 21.81]; end
-    case {'times new roman', 'times'}
-        if fine, v = [9.59 10.54 10.58 11.49 11.51 12.82 13.75 13.77 14.30 14.72 16.04 16.54 17.94 18.40 20.22 20.63 22.49];
-        else, v = [8.91 9.86 9.90 10.06 10.08 11.76 12.69 12.71 13.62 13.66 15.36 15.48 17.26 17.34 19.16 19.20 21.81]; end
-    otherwise
-        tavotto_rx.refuse(bag, 'colorbar labels in unmeasured font', family); return
-end
-k = find(abs(sizes - size) < 1e-6, 1);
-if isempty(k), tavotto_rx.refuse(bag, 'colorbar labels in unmeasured size', sprintf('%g', size)); return, end
-d = v(k);
 end
 
 function out = ternary(test, a, b)

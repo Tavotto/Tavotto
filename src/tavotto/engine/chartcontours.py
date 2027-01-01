@@ -131,6 +131,12 @@ class CutContours(FilledContours):
         bands = self._band_heights if filled else []
         self.set_array(np.asarray([*bands, *self._heights], dtype=float))
         self.set_linewidth([0] * len(bands) + [line["width"] if line else 0] * len(self._heights))
+        if line and "linestyle" in line:
+            dash = line.get("dash_stroke")
+            style = (0, dash["patterns"][line["linestyle"]]) if dash else line["linestyle"]
+            if dash:
+                self.set_capstyle(dash["capstyle"])
+            self.set_linestyle(["-"] * len(bands) + [style] * len(self._heights))
         self.set_antialiased([False] * len(bands) + [True] * len(self._heights))
 
     def _tavotto_set_levels(self, levels):

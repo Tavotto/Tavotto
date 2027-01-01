@@ -684,6 +684,9 @@ def _image(mark, grids, add) -> None:
         spec["contours"] = dict(levels=mark["levels"], filled=mark["filled"])
         if line := mark["line"]:
             spec["contours"]["line"] = dict(width=line["width"])
+            if dash := line.get("dash"):
+                style, stroke = _dashes(dash, line["width"])
+                spec["contours"]["line"].update(linestyle=style, dash_stroke=stroke)
             if line["color"] != "flat":
                 spec["contours"]["line"]["color"] = _color(line["color"])
     else:
@@ -702,8 +705,7 @@ def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
     need(len(guides) == len(cells) == 1, "matlab_not_supported", what="colorbar")
     guide, mark, (index, own) = guides[0], cells[0], places
     need(
-        guide["orient"] == "vertical"
-        and guide["scale_type"] == "linear"
+        guide["scale_type"] == "linear"
         and guide["ticks"]
         and guide["tick"]["direction"] == "in"
         and guide["border"]
@@ -711,6 +713,8 @@ def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
         "matlab_not_supported",
         what="colorbar",
     )
+    flat = guide["orient"] == "horizontal"
+    side = guide.get("side") or ("bottom" if flat else "right")  # 刻度文字在哪一侧
     (image,) = [s for s in series if s["kind"] == "image"]
     spec, (low, high) = image["image_spec"], mark["limits"]
     x, y, w, h = guide["rect"]
@@ -739,12 +743,17 @@ def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
             label_shift_em=[0.0, 0.0],
             outline_color=pen["color"],
             outline_width=pen["width"],
-            edges=dict(left=plain, right=dict(mark, cap="projecting")),
+            edges={
+                **dict.fromkeys(("bottom", "top") if flat else ("left", "right"), plain),
+                side: dict(mark, cap="projecting"),
+            },
         ),
     )
     if title := guide["title"]:
         need(
-            (title["weight"], title["style"], title["rotation"]) == ("normal", "normal", 90),
+            (title["weight"], title["style"], title["rotation"])
+            == ("normal", "normal", 0 if flat else 90)
+            and side != "left",
             "matlab_not_supported",
             what="colorbar",
         )
@@ -754,27 +763,34 @@ def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
             fontsize=draft.size(f"axes_{own}.title", title["text"], title["size"]),
             color=_color(title["color"]),
             gap=20.0,
-            side="right",
+            **({} if side == "top" else {"side": side}),
         )
     need(
         (text["weight"], text["style"]) == ("normal", "normal"),
         "matlab_not_supported",
         what="colorbar",
     )
-    gid = f"axes_{own}.yticks"
+    gid = f"axes_{own}.{'x' if flat else 'y'}ticks"
+    left, top, right, bottom = rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]
+    beside = dict(
+        right=(right, top - 30, right + 60, bottom + 30),
+        left=(left - 60, top - 30, left, bottom + 30),
+        bottom=(left - 30, bottom, right + 30, bottom + 40),
+        top=(left - 30, top - 40, right + 30, top),
+    )[side]
     draft.put(
         gid,
         fontsize=draft.size(
             gid,
             guide["ticks"][0]["label"],
             text["size"],
-            (rect[0] + rect[2], rect[1] - 30, rect[0] + rect[2] + 60, rect[1] + rect[3] + 30),
+            beside,
         ),
         color=_color(text["color"]),
     )
     names = [t["label"] for t in guide["ticks"]]
     image["cbar_node"] = f"scale{index + 1}" if index else "scale"
-    return [dict(at=index, spec=spec, rect=rect, names=names, gid=gid)]
+    return [dict(at=index, spec=spec, rect=rect, names=names, gid=gid, side=side)]
 
 
 def _object(mark_id) -> str:
@@ -861,17 +877,20 @@ def _shape(spot) -> dict:
     )
 
 
+def _dashes(dash, width) -> tuple[str, dict]:
+    """段长（磅）→ 线型名与按线宽倍数记的段长。"""
+    need(len(dash) in (2, 4), "matlab_not_supported", what="dash")
+    name = "-." if len(dash) == 4 else _LINE_STYLES[(dash[0] < dash[1], False)]
+    return name, dict(capstyle="butt", patterns={name: [v / width for v in dash]})
+
+
 def _pen(pen) -> tuple[dict, dict]:
     style = dict(color=pen["color"][:7], linewidth=pen["width"], linestyle="-")
     extra = dict(line_cap="butt")  # MATLAB 的线端齐平；改成虚线时另看 dash_stroke
     if len(pen["color"]) == 9 and not pen["color"].upper().endswith("FF"):
         style["alpha"] = round(int(pen["color"][7:], 16) / 255, 4)
     if dash := pen["dash"]:
-        need(len(dash) in (2, 4), "matlab_not_supported", what="dash")
-        style["linestyle"] = "-." if len(dash) == 4 else _LINE_STYLES[(dash[0] < dash[1], False)]
-        extra["dash_stroke"] = dict(
-            capstyle="butt", patterns={style["linestyle"]: [v / pen["width"] for v in dash]}
-        )
+        style["linestyle"], extra["dash_stroke"] = _dashes(dash, pen["width"])
     return style, extra
 
 

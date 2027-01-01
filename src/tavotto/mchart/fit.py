@@ -75,9 +75,22 @@ def _claimed(found: dict, page: dict):
         if role is None:
             for at, scale in enumerate(found.get("scales", ())):
                 x, y, w, h = scale["rect"]
-                beside = x + w < cx < x + w + 6 * item["size"]
-                if beside and y - item["size"] <= cy <= y + h + item["size"]:
-                    if item["angle"] and claims(scale["spec"]["colorbar_title"], text):
+                em, side = item["size"], scale["side"]
+                if side in ("left", "right"):
+                    gap, along = (
+                        (cx - x - w if side == "right" else x - cx),
+                        y - em <= cy <= y + h + em,
+                    )
+                else:
+                    gap, along = (
+                        (cy - y - h if side == "bottom" else y - cy),
+                        x - em <= cx <= x + w + em,
+                    )
+                if 0 < gap < 6 * em and along:
+                    upright = side in ("left", "right")
+                    if (item["angle"] or not upright) and claims(
+                        scale["spec"]["colorbar_title"], text
+                    ):
                         role = (at, "scale_title")
                     elif text in {key(name) for name in scale["names"]}:
                         role = (at, "scale")
@@ -133,7 +146,8 @@ def _roles(found: dict, page: dict) -> dict:
 
 
 # 锚在中间、末端的角色：替换字比原字宽多少，起点按这个比例往回挪
-_ANCHORS = {"tick_x": 0.5, "tick_y": 1.0, "xlabel": 0.5, "ylabel": 0.5}
+_ANCHORS = {"tick_x": 0.5, "tick_y": 1.0, "xlabel": 0.5, "ylabel": 0.5, "scale_title": 0.5}
+_SCALE_ANCHORS = {"right": 0.0, "left": 1.0, "top": 0.5, "bottom": 0.5}
 
 
 def anchored(found: dict, page: dict) -> tuple[dict, list]:
@@ -155,6 +169,8 @@ def anchored(found: dict, page: dict) -> tuple[dict, list]:
         across = x * -u[1] + y * u[0]
         name = role[1] if role else None
         anchor = 0.5 if role and role[0] == "text" else _ANCHORS.get(name, 0.0)
+        if name == "scale":
+            anchor = _SCALE_ANCHORS[found["scales"][role[0]]["side"]]
         spans.append((item["angle"], across, start, reach, u, anchor if role else None, item))
     lines: list = []
     for span in sorted(spans, key=lambda s: (s[0], s[2])):  # 同向的按走向
@@ -324,11 +340,18 @@ def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
             if rows := moved.get((at, "scale")):
                 style = scale["spec"]["colorbar_style"]
                 size = _value(result, scale["gid"], "fontsize")
-                style["label_pad"] = max(style["label_pad"] + _mean([d[1] for d in rows]), 0.0)
-                style["label_shift_em"][1] -= _mean([d[2] for d in rows]) / size
+                dx, dy = (_mean([d[i] for d in rows]) for i in (1, 2))
+                away = dict(right=dx, left=-dx, bottom=dy, top=-dy)[scale["side"]]
+                style["label_pad"] = max(style["label_pad"] + away, 0.0)
+                if scale["side"] in ("left", "right"):
+                    style["label_shift_em"][1] -= dy / size
+                else:
+                    style["label_shift_em"][0] += dx / size
             if rows := moved.get((at, "scale_title")):
                 title = scale["spec"]["colorbar_style"]["title"]
-                title["gap"] = max(title["gap"] + _mean([d[1] for d in rows]), 0.0)
+                dx, dy = (_mean([d[i] for d in rows]) for i in (1, 2))
+                away = dict(right=dx, bottom=dy, top=-dy)[scale["side"]]
+                title["gap"] = max(title["gap"] + away, 0.0)
         for legend in result["legends"]:
             index = next(i for i, a in enumerate(result["axes"]) if a["id"] == legend["axes"])
             role = (index, "legend")

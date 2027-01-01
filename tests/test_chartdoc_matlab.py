@@ -310,6 +310,39 @@ def test_each_stacked_layer_starts_where_the_ones_below_end(name, starts, engine
     assert found == starts
 
 
+@pytest.mark.parametrize(
+    ("name", "side"),
+    [("image_scale_below", "bottom"), ("image_scale_above", "top"), ("image_scale_left", "left")],
+)
+def test_a_colour_bar_on_any_outer_side_labels_that_side(engine, name, side):
+    facts, page = _load(name)
+    (image,) = cm.from_page(facts, page, engine)["chart"]["model"]["series"]
+    edges = image["image_spec"]["colorbar_style"]["edges"]
+    assert set(edges) == ({"left", "right"} if side == "left" else {"top", "bottom"})
+    assert [name for name, edge in edges.items() if edge["labels"]] == [side]
+
+
+def test_a_horizontal_colour_strip_with_a_gap_is_not_taken_for_a_whole_one():
+    def band(left, right, z):
+        return dict(box=(left, 0, right, 10), color=[z, 0, 0, 255], z=z)
+
+    whole = (0, 0, 30, 10)
+    bands = [band(0, 10, 1), band(10, 20, 2), band(20, 30, 3)]
+    assert paint._tiled(bands, whole, 0) == bands
+    assert paint._tiled(bands, whole, 1) is None
+    assert paint._tiled([bands[0], bands[2]], whole, 0) is None
+
+
+@pytest.mark.parametrize("name", ["contour_dashed", "contour_filled_dashed"])
+def test_dashed_contours_keep_the_measured_dashes(engine, name):
+    facts, page = _load(name)
+    (image,) = cm.from_page(facts, page, engine)["chart"]["model"]["series"]
+    line = image["image_spec"]["contours"]["line"]
+    dash = facts["marks"][0]["line"]["dash"]
+    assert line["linestyle"] == "--"
+    assert line["dash_stroke"]["patterns"]["--"] == [v / line["width"] for v in dash]
+
+
 def test_a_bar_with_its_own_colour_keeps_it(engine):
     facts, page = _load("bars_one_recoloured")
     made = cm.from_page(facts, page, engine)

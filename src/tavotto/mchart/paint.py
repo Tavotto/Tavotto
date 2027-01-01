@@ -693,6 +693,32 @@ def _middle(box) -> tuple:
     return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
 
 
+def _tiled(fills: list, whole, d: int) -> list | None:
+    """沿 ``d``（0 横 1 竖）一条接一条、严丝合缝铺满 ``whole`` 的不透明色带；铺不满时为 ``None``。"""
+    low, high, side, far = whole[d], whole[d + 2], whole[1 - d], whole[3 - d]
+    bands = sorted(
+        (
+            f
+            for f in fills
+            if f["color"][3] == 255
+            and not _box_close(f["box"], whole)
+            and abs(f["box"][1 - d] - side) <= TOLERANCE_PT
+            and abs(f["box"][3 - d] - far) <= TOLERANCE_PT
+            and low - TOLERANCE_PT <= f["box"][d] < f["box"][d + 2] <= high + TOLERANCE_PT
+        ),
+        key=lambda f: f["box"][d],
+    )
+    edges = [low, *(f["box"][d + 2] for f in bands)]
+    if len(bands) < 2 or any(
+        abs(f["box"][d] - edge) > 0.01 + (k == 0) * TOLERANCE_PT
+        for k, (edge, f) in enumerate(zip(edges, bands))
+    ):
+        return None
+    if abs(edges[-1] - high) > TOLERANCE_PT or len({f["z"] for f in bands}) != len(bands):
+        return None
+    return bands
+
+
 def _mosaic(theirs: dict, ours: dict) -> dict:
     """来源的色条是一整块位图，共用画法是一条条不透明色带：严丝合缝铺满同一块地方的并成一块位图。
 
@@ -703,32 +729,14 @@ def _mosaic(theirs: dict, ours: dict) -> dict:
     for want in (f for f in theirs["fills"] if f["color"] == _PATTERN):
         if any(f.get("picture") and _box_close(f["box"], want["box"]) for f in fills):
             continue
-        x0, y0, x1, y1 = want["box"]
-        bands = sorted(
-            (
-                f
-                for f in fills
-                if f["color"][3] == 255
-                and not _box_close(f["box"], want["box"])
-                and abs(f["box"][0] - x0) <= TOLERANCE_PT
-                and abs(f["box"][2] - x1) <= TOLERANCE_PT
-                and y0 - TOLERANCE_PT <= f["box"][1] < f["box"][3] <= y1 + TOLERANCE_PT
-            ),
-            key=lambda f: f["box"][1],
-        )
-        edges = [y0, *(f["box"][3] for f in bands)]
-        if len(bands) < 2 or any(
-            abs(f["box"][1] - edge) > 0.01 + (k == 0) * TOLERANCE_PT
-            for k, (edge, f) in enumerate(zip(edges, bands))
-        ):
-            continue
-        if abs(edges[-1] - y1) > TOLERANCE_PT or len({f["z"] for f in bands}) != len(bands):
+        bands = next((found for d in (1, 0) if (found := _tiled(fills, want["box"], d))), None)
+        if bands is None:
             continue
         first = min(f["z"] for f in bands)
         # 色带底下的坐标框底色整块被盖住，看不见
         under = [f for f in fills if f["z"] < first and _box_close(f["box"], want["box"])]
         taken = {id(f) for f in (*bands, *under)}
-        box = (bands[0]["box"][0], bands[0]["box"][1], bands[0]["box"][2], bands[-1]["box"][3])
+        box = (*bands[0]["box"][:2], *bands[-1]["box"][2:])
         corners = [(box[0], box[1]), (box[2], box[1]), (box[2], box[3]), (box[0], box[3])]
         whole = dict(color=_PATTERN, box=box, points=corners, z=first, picture=True)
         fills = [f for f in fills if id(f) not in taken] + [whole]

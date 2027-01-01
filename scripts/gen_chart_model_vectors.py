@@ -4166,6 +4166,32 @@ def _grids_and_styles_cases(binding):
             mutated("contour-cuts-" + name, _cut_at(contour_grid, fields), expect, binding)
             for name, fields, expect in (
                 ("bands-and-lines", dict(line=dict(width=0.5, color="#212121")), "ok"),
+                ("dashed-lines", dict(line=dict(width=1, linestyle="--")), "ok"),
+                (
+                    "measured-dashes",
+                    dict(
+                        line=dict(
+                            width=1,
+                            linestyle=":",
+                            dash_stroke=dict(capstyle="butt", patterns={":": [1, 3]}),
+                        )
+                    ),
+                    "ok",
+                ),
+                (
+                    "unknown-line-style",
+                    dict(line=dict(width=1, linestyle="wavy")),
+                    "chart_model_invalid",
+                ),
+                (
+                    "dashes-without-style",
+                    dict(
+                        line=dict(
+                            width=1, dash_stroke=dict(capstyle="butt", patterns={":": [1, 3]})
+                        )
+                    ),
+                    "chart_model_invalid",
+                ),
                 ("lines-on-scale", dict(filled=False, line=dict(width=0.5)), "ok"),
                 ("bands-only", {}, "ok"),
                 ("nothing-drawn", dict(filled=False), "chart_model_invalid"),

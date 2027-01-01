@@ -218,7 +218,6 @@ if isempty(x) || isempty(y), return, end
 filled = ~strcmp(h.FaceColor, 'none');
 if filled && ~strcmp(h.FaceColor, 'flat'), tavotto_rx.refuse(bag, 'contour FaceColor'); return, end
 lined = ~strcmp(h.LineStyle, 'none') && ~strcmp(h.EdgeColor, 'none');
-if lined && ~strcmp(h.LineStyle, '-'), tavotto_rx.refuse(bag, 'contour LineStyle', h.LineStyle); return, end
 m = newMark(id, 'contours');
 m.x = num2cell(x); m.y = num2cell(y);
 m.values = arrayfun(@(j) num2cell(double(data(j, :))), 1:size(data, 1), 'UniformOutput', false);
@@ -226,7 +225,8 @@ m.levels = num2cell(double(h.LevelList(:)'));
 m.filled = filled;
 m.line = NaN;
 if lined
-    m.line = struct('width', h.LineWidth, 'color', 'flat');
+    m.line = struct('width', h.LineWidth, 'color', 'flat', 'dash', NaN);
+    if ~strcmp(h.LineStyle, '-'), m.line.dash = tavotto_rx.dash(h.LineStyle, h.LineWidth); end
     if ~strcmp(h.EdgeColor, 'flat'), m.line.color = tavotto_rx.color(h.EdgeColor, 1); end
 end
 made = {onScale(m, ax)};
