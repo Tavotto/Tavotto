@@ -1332,6 +1332,18 @@ def compose_native_scene(
         and not separate_planes
         and (native_interleaved or source_sequence == native_sequence)
     )
+    # 上面按当前画着的东西判定；藏掉对象能让结果换边时，导入端把当时的方式记进绑定。
+    order = list(dict.fromkeys(native_sequence))
+    hidden_stacking = None
+    if span is not None and not separate_planes:
+        if not shared:
+            hidden_stacking = "source_slots"
+        elif native_interleaved and source_sequence != order:
+            hidden_stacking = "shared"
+    recorded = binding.get("stacking")
+    # 成员交错时按源槽位摆不出来，照当前判定走。
+    if recorded and not (recorded == "source_slots" and native_interleaved):
+        shared = span is not None and recorded == "shared"
     if native_interleaved and not shared:
         limitations.append("native_member_slots_underdetermined")
     # Roles the user restacked. A separately placed role can move among the
@@ -1542,6 +1554,7 @@ def compose_native_scene(
             "limitations": limitations,
             "paint_order_scope": "owned-native-elements",
             "native_dom_shared": shared,
+            **({"hidden_stacking": hidden_stacking} if hidden_stacking else {}),
             "placement_mode": "shared-native" if shared and native_interleaved else "source-slots",
             "native_series_draw_order": [
                 role for role in native_sequence if role.startswith("series:")

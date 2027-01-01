@@ -312,6 +312,16 @@ def build_vectors() -> list[dict]:
     upper_ticks = {"x": {"major": "in", "minor": None}}
     vectors = [
         case("valid-minimal", good, "ok", binding),
+        *(
+            case(f"binding-stacking-{value}", good, "ok", {**binding, "stacking": value})
+            for value in chartfields.STACKING_VALUES
+        ),
+        case(
+            "binding-bad-stacking",
+            good,
+            "binding:chart_model_invalid",
+            {**binding, "stacking": "native"},
+        ),
         *_layout_cases(good, binding),
         *_sector_cases(binding),
         *_radial_and_xy_cases(binding),

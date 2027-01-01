@@ -268,7 +268,9 @@ SERIES_KEYS = (
     "style",
 )
 DATASET_KEYS = ("columns", "grids")
-BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
+BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend", "stacking")
+#: 可选 ``stacking``：导入时定下的合成方式。只在藏掉对象会让两种方式换边的页上写。
+STACKING_VALUES = ("shared", "source_slots")
 ENTRY_KEYS = ("object", "node")
 #: 绑定可选 ``legend`` 合同的闭式字段集（N4）：图例区域 ↔ 模型系列的显式关系。
 #: 放 binding 不放 model——它是「场景区域 ↔ 模型对象」关系，与 binding 本职同构；

@@ -7137,6 +7137,8 @@ def validate_binding(binding: Any, model: dict) -> dict:
         seen_nodes.add(node)
     if bound_page_objects != set(known_page_objects):
         raise ChartModelError("chart_model_invalid", "missing page object binding")
+    if "stacking" in binding and binding["stacking"] not in chartfields.STACKING_VALUES:
+        raise ChartModelError("chart_model_invalid", "binding.stacking is not a known value")
     if "legend" in binding:
         legend = validate_legend_spec(binding["legend"], model)
         # 图例区域节点与绑定条目节点互斥：一个旧节点要么被系列/轴区域接管，

@@ -743,6 +743,7 @@ export interface ChartBinding {
   scene_digest: string
   entries: { object: string, node: string }[]
   legend?: ChartLegendBinding[]
+  stacking?: typeof contract.STACKING_VALUES[number]
 }
 
 export interface ChartVerdict {
@@ -3417,6 +3418,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
   if (typeof b.model_rev !== 'number' || !Number.isInteger(b.model_rev) || b.model_rev < 1) return invalid()
   if (b.model_rev !== model.rev) return reject('chart_binding_stale')
   if (b.scene_digest !== model.scene_digest) return reject('chart_source_mismatch')
+  if ('stacking' in b && !(contract.STACKING_VALUES as readonly unknown[]).includes(b.stacking)) return invalid()
   const entries = b.entries
   if (!Array.isArray(entries) || entries.length === 0) return invalid()
   const pageNodes = new Map<string, string>()
