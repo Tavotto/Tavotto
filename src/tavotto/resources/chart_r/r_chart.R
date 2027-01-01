@@ -74,6 +74,8 @@ local({
     doubled <- measure_titles(p, el)
     params <- built$layout$panel_params[[1L]]
     axes <- axis_fields(params, scales, gt)
+    # 分类刻度确定后先检查各层归属，重复柱等几何问题优先于页面主题。
+    layers <- lapply(layers, function(layer) layer$reader$locate(layer, axes))
     background <- panel_background(el)
     paint <- theme_fields(el, background, !identical(bare$coordinates$clip, "off"))
     watched <- watch_faces(gt, svg)
@@ -118,7 +120,6 @@ local({
         need(!is.null(cells[[paste0("axis_", dim)]]), "r_layout_unrecognised")
       }
     }
-    layers <- lapply(layers, function(layer) layer$reader$locate(layer, axes))
     titles <- read_titles(labels, el, doubled)
     invisible(dev.off())
     writeLines(tail(svg(), 1L), svg_file, useBytes = TRUE)
