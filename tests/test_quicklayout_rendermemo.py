@@ -341,3 +341,19 @@ def test_two_requests_hitting_the_same_memory_never_read_half_a_picture(project,
     assert second is not None and seen == [True]
     assert rendermemo.Path(second["svg_path"]).read_bytes() == whole
     assert not list(rendermemo.Path(worker.base).glob("*.part"))
+
+
+def test_an_override_naming_a_font_file_is_not_remembered(project, tmp_path, monkeypatch):
+    """请求里给的字体文件路径：不记，也不去读它。"""
+    _layout()
+    worker = _workers()[0]
+    resp = rendermemo.get(worker, "One", [])
+    font = tmp_path / "Outside.TTF"
+    font.write_bytes(b"x")
+    patches = [{"gid": "axes_0.title", "prop": "fontfamily", "value": str(font)}]
+    read = []
+    real = rendermemo.file_state
+    monkeypatch.setattr(rendermemo, "file_state", lambda p: read.append(str(p)) or real(p))
+    rendermemo.put(worker, "One", patches, resp, lambda: None)
+    assert rendermemo.get(worker, "One", patches) is None
+    assert str(font) not in read

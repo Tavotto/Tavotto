@@ -2,8 +2,8 @@
 
 记忆挂在**会话对象**上：会话被淘汰、作废、项目关闭时随会话一起没了（`pool._detach_for_retirement` 当场丢）；
 同一对象重新 build（执行代次变了）整份作废。除会话身份外还记一份**磁盘指纹**——这次运行读过 / 列过的文件
-（脚本、模块、数据、样式模块）、`matplotlibrc` / 样式库、系统与项目里的字体、覆盖里点名的字体文件。
-任何一项对不上、或看不全（脚本起子进程、联网、用 C 层读文件……），一律当作没有记忆。
+（脚本、模块、数据、样式模块）、`matplotlibrc` / 样式库、系统与项目里的字体。
+任何一项对不上、或看不全（脚本起子进程、联网、用 C 层读文件、覆盖直接点了字体文件……），一律当作没有记忆。
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ class _Memo:
     def __init__(self, identity: tuple, stamp: dict) -> None:
         self.identity = identity
         self.stamp = stamp
-        self.entries: dict[tuple[str, str], tuple[dict, bytes | None, dict]] = {}
+        self.entries: dict[tuple[str, str], tuple[dict, bytes | None]] = {}
 
 
 def identity(worker) -> tuple | None:
@@ -189,14 +189,14 @@ def _key(stem: str, patches: list) -> tuple[str, str]:
     return (stem, patchspec.patch_hash(patches))
 
 
-def _fonts_named(patches: list) -> dict:
-    """覆盖里点名的字体文件此刻的样子（放在项目与系统字体目录之外的也认得出换了内容）。"""
-    named = (p.get("value") for p in patches if isinstance(p, dict))
-    return {
-        v: file_state(Path(v))
-        for v in named
-        if isinstance(v, str) and v.lower().endswith(_FONT_SUFFIXES)
-    }
+def _names_font_file(patches: list) -> bool:
+    """覆盖里直接点了字体文件：不记。请求给的路径这一层不去读，也就认不出它换没换内容。"""
+    return any(
+        isinstance(p, dict)
+        and isinstance(p.get("value"), str)
+        and p["value"].lower().endswith(_FONT_SUFFIXES)
+        for p in patches
+    )
 
 
 def get(worker, stem: str, patches: list) -> dict | None:
@@ -209,11 +209,9 @@ def get(worker, stem: str, patches: list) -> dict | None:
         hit = memo.entries.get(key)
         if hit is None:
             return None
-        resp, svg, fonts = hit
+        resp, svg = hit
         if (id(memo), *key) in _ORDER:
             _ORDER.move_to_end((id(memo), *key))
-    if fonts != _fonts_named(patches):
-        return None
     out = copy.deepcopy(resp)
     if svg is not None:
         path = Path(worker.base) / f"memo-{key[1].rsplit(':', 1)[-1][:20]}-{stem[:40]}.svg"
@@ -232,7 +230,7 @@ def get(worker, stem: str, patches: list) -> dict | None:
 def put(worker, stem: str, patches: list, resp: dict, new_stamp: Callable[[], dict | None]) -> None:
     """记下一次**没有警告**的真渲染。这条会话第一次记时调 `new_stamp()`；拍不出指纹就不记。"""
     now = identity(worker)
-    if now is None or resp.get("warnings"):
+    if now is None or resp.get("warnings") or _names_font_file(patches):
         return
     memo = getattr(worker, "render_memo", None)
     if memo is None or memo.identity != now:
@@ -247,14 +245,13 @@ def put(worker, stem: str, patches: list, resp: dict, new_stamp: Callable[[], di
             svg = Path(resp["svg_path"]).read_bytes()
         stored = {k: copy.deepcopy(v) for k, v in resp.items() if k != "svg_path"}
         size = len(svg or b"") + len(json.dumps(stored, default=str))
-        fonts = _fonts_named(patches)
     except (OSError, ValueError, TypeError):
         return
     if size > MAX_BYTES:
         return
     key = _key(stem, patches)
     with _LOCK:
-        memo.entries[key] = (stored, svg, fonts)
+        memo.entries[key] = (stored, svg)
         _ORDER[(id(memo), *key)] = (weakref.ref(memo), size)
         _ORDER.move_to_end((id(memo), *key))
         _trim()
