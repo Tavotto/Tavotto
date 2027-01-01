@@ -72,10 +72,37 @@ p <- ggplot(d,aes(x,y,colour=g)) + geom_point(na.rm=TRUE) +
     )
 
 
+def _missing_chinese_bold(source):
+    from matplotlib.font_manager import FontProperties
+
+    from tavotto.engine import chartmanifest
+    from tavotto.engine.bridgeboot import load_render_modules
+
+    _, draft = chartdoc_r.draft(source)
+    runtime = load_render_modules()
+    families = runtime.overrides._family_chain(draft["default_fontfamily"])
+    prop = FontProperties(family=families, weight="bold")
+    # The first face with the glyph wins, even if a later family has a bold file.
+    # Older Matplotlib versions can see only the first face of a collection.
+    for path, index, font in runtime.manifest._readable_faces(families, props=prop):
+        if font.get_char_index(ord("甲")):
+            bold, _ = chartmanifest.font_styles(path, index, font)
+            return None if bold else font.family_name
+    return families[0]
+
+
 def test_western_and_chinese_glyphs_in_one_title_can_both_be_bold(tmp_path):
     source = _script(
         tmp_path, ' + labs(title="Dose 甲") + theme(plot.title=element_text(face="bold"))'
     )
+    before = source.read_bytes()
+    if family := _missing_chinese_bold(source):
+        destination = tmp_path / "preview.json"
+        result = chartdoc.open_source(source, destination)
+        assert not result["ok"] and result["code"] == "r_font_face_unavailable"
+        assert result["params"] == {"family": family, "face": "bold"}
+        assert source.read_bytes() == before and not destination.exists()
+        return
     _round_trip(source, [_paint()])
     _check_faces(tmp_path, {"Dose 甲": "bold"})
 
