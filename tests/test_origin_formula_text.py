@@ -292,3 +292,38 @@ def test_dollars_of_a_category_or_title_are_drawn_as_written(project):
     asset, opened = import_origin_page(client, "again.opju", copy_)
     cold = _render(client, opened["chart"], opened["overrides"], file=asset)
     assert _values(cold["manifest"])["axes_0.xlabel", "text"] == "$5 vs $10"
+
+
+@pytest.mark.parametrize("name", origintext._GREEK_COMMANDS)
+def test_every_writable_greek_command_reads_back_as_something_mathtext_draws(name):
+    mathtext = pytest.importorskip("matplotlib.mathtext")
+    text = f"$\\{name}$"
+    written = origintext.math_runs(text)
+    assert written != text
+    assert origintext.unmarked_math(written) == text
+    mathtext.MathTextParser("path").parse(text)
+
+
+@pytest.mark.parametrize("letter", "ABEZHIKMNOTCaobV")
+def test_a_marked_symbol_letter_never_reads_back_as_an_unknown_command(letter):
+    mathtext = pytest.importorskip("matplotlib.mathtext")
+    text = origintext.unmarked_math(rf"\p100(\g({letter}))")
+    if origintext.is_math(text):
+        mathtext.MathTextParser("path").parse(text)
+
+
+def test_the_lunate_epsilon_is_listed_not_written_as_the_round_one():
+    with pytest.raises(OriginFormatError):
+        origintext.math_runs(r"$\epsilon$")
+
+
+@pytest.mark.parametrize("gid", ["axes_0.xlabel", "axes_0.legend.texts_0"])
+def test_wavelength_and_both_phi_are_saved_and_read_back(project, gid):
+    client, _ = project
+    data = (FIXTURES / "multiBridge.opju").read_bytes()
+    text = r"$\lambda$ $\Lambda$ $\phi$ $\varphi$ $\varepsilon$"
+    copy, listed = _save(client, data, "a.opju", gid, text)
+    assert not listed
+    for letter in "lLfje":
+        assert rb"\g(" + letter.encode() + b")" in copy
+    assert _reread(client, copy, gid) == text

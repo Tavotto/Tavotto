@@ -1267,6 +1267,18 @@ def _plan_origin_page(host, body, project):
         return preview_required("origin_copy_axis_points", {"patches": points})
     if tick_widths:
         return preview_required("origin_copy_scale_tick_width", {"patches": tick_widths})
+    if shared := originaxisstyle.shared_pen_preview(
+        base["model"]["axes"],
+        layout,
+        hot.facts,
+        original_manifest,
+        hot.manifest,
+        {(p["gid"], p["prop"]) for p in (*embedded.overrides, *native_edits)},
+    ):
+        return preview_required(
+            "origin_copy_scale_tick_width",
+            {"patches": [make_patch(p["gid"], p["prop"], p["value"]) for p in shared]},
+        )
     if tick_lengths:
         return preview_required("origin_copy_scale_tick_length", {"patches": tick_lengths})
     if positions:

@@ -924,11 +924,17 @@ _MARKED_SCRIPT = re.compile(rf"\\p100\(\\([+-])\({_WRAPPED}\)\)")
 _MARKED_STYLE = re.compile(
     rf"\\p100\((?:\\b\(\\i\({_OPERAND}\)\)|\\i\({_OPERAND}\)|\\b\({_OPERAND}\))\)"
 )
-_GREEK_COMMANDS = {
-    name if char.islower() else name.capitalize(): char
-    for char in _GREEK.values()
-    if (name := unicodedata.name(char).split()[-1].lower())
-}
+# 公式命令 → Symbol 字体里的字母，写和读回共用。命令名以 mathtext 认得的为准；
+# 字形对照真 Origin：f 是直穿的 ϕ，j 是卷曲的 φ，e 是圆弧的 ε。``\epsilon`` 不收。
+_GREEK_COMMANDS = dict(
+    pair.split(":")
+    for pair in (
+        "alpha:a beta:b gamma:g delta:d varepsilon:e zeta:z eta:h theta:q iota:i kappa:k "
+        "lambda:l mu:m nu:n xi:x pi:p rho:r sigma:s tau:t upsilon:u phi:f varphi:j chi:c "
+        "psi:y omega:w Gamma:G Delta:D Theta:Q Lambda:L Xi:X Pi:P Sigma:S Upsilon:U "
+        "Phi:F Psi:Y Omega:W"
+    ).split()
+)
 _MARKED_GREEK = re.compile(r"\\p100\(\\g\(([A-Za-z])\)\)")
 _MARKED_STACKED = re.compile(rf"\\p100\(\\=\({_WRAPPED},{_WRAPPED}\)\)")
 _MARKED_RUNS = (_MARKED_STACKED, _MARKED_SCRIPT, _MARKED_GREEK, _MARKED_STYLE)
@@ -962,8 +968,7 @@ def math_runs(text, source=""):
             return f"\\p100(\\{'+' if script[1] == '^' else '-'}({operand}))"
         if (styled := _STYLED.fullmatch(body)) and styled[1] != "mathrm":
             return f"\\p100({_STYLE_RUNS[styled[1]].format(_spelled(styled[2]))})"
-        if body.startswith("\\") and (char := _GREEK_COMMANDS.get(body[1:])):
-            letter = next(key for key, value in _GREEK.items() if value == char)
+        if body.startswith("\\") and (letter := _GREEK_COMMANDS.get(body[1:])):
             symbol = f"\\g({letter})"
             return f"\\p100({symbol})"
         raise OriginFormatError("Unsupported formula in Origin text")
@@ -1040,9 +1045,11 @@ def unmarked_math(text):
         return f"$\\{style}{{{body(operand)}}}$"
 
     def greek(match):
-        char = _GREEK[match[1]]
-        name = next(key for key, value in _GREEK_COMMANDS.items() if value == char)
-        return f"$\\{name}$"
+        for name, letter in _GREEK_COMMANDS.items():
+            if letter == match[1]:
+                return f"$\\{name}$"
+        # mathtext 没有这个字母的命令（如大写 Alpha）：还原成字符，绝不写出解不了的公式。
+        return _GREEK.get(match[1], match[0])
 
     return _MARKED_STYLE.sub(
         styled,

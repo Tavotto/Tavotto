@@ -287,6 +287,48 @@ def _tick_records(axis, layout):
     return cartesian.edges if cartesian else {}
 
 
+def shared_pen_preview(axes, layout, facts, before, after, recorded):
+    """Tick widths the saved file will draw after an axis line was made thicker or thinner.
+
+    A native tick pen set to automatic is the axis line's pen. Panels imported
+    before that link was read keep their tick width when the line changes, while
+    Origin changes both. ``before`` and ``after`` are the manifests of the panel
+    as imported and as edited; ``recorded`` holds the settings the panel already
+    carries, which the save writes on their own.
+    """
+
+    def shown(manifest):
+        return {
+            (element["gid"], field["prop"]): field.get("value")
+            for element in manifest["elements"]
+            for field in element["editable"]
+        }
+
+    old, new = shown(before), shown(after)
+    patches = []
+    for index, axis in enumerate(axes):
+        owner = f"axes_{index}"
+        edges = _tick_records(axis, layout)
+        source = facts if index == 0 else facts.get("axes", {}).get(axis["id"], {})
+        marks = source.get("tick_marks", {})
+        for dim, near, far in (("x", "bottom", "top"), ("y", "left", "right")):
+            for level, prop in (("major", "width"), ("minor", "minor_width")):
+                key = (f"{owner}.{dim}ticks", prop)
+                drawn = marks.get(f"{dim}_{level}")
+                if not drawn or key in recorded or key not in new:
+                    continue
+                side = "near" if drawn["near"] or not drawn["far"] else "far"
+                edge = edges.get((dim, side))
+                if edge is None or edge.value(level) != AUTO:
+                    continue
+                line = (owner, f"spine_{near if side == 'near' else far}_linewidth")
+                width = new.get(line)
+                if width is None or width == old.get(line) or new[key] == width:
+                    continue
+                patches.append({"gid": key[0], "prop": prop, "value": width})
+    return patches
+
+
 def missing_axis_styles(native, *saved):
     return {
         key
