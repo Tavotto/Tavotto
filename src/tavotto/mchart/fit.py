@@ -289,6 +289,19 @@ def turned_labels(found: dict) -> dict | None:
     )
 
 
+def colour_bands(found: dict) -> list:
+    """填色等高线：所在绘图区的外框与各段颜色。"""
+    boxes = {axis["id"]: axis["rect"] for axis in found["axes"]}
+    bands = []
+    for series in found["series"]:
+        spec = series.get("image_spec", {})
+        if spec.get("contours", {}).get("filled"):
+            x, y, w, h = boxes[series["axes"]]
+            colors = [[int(c[k : k + 2], 16) for k in (1, 3, 5)] + [255] for c in spec["colors"]]
+            bands.append(((x, y, x + w, y + h), colors))
+    return bands
+
+
 def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
     """``draw(草稿) -> 页面图元``。"""
     result = copy.deepcopy(found)

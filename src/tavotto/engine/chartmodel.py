@@ -1946,6 +1946,32 @@ def _validate_contour_axes(series, axis, grid, width):
             raise ChartModelError("chart_model_invalid", "inconsistent contour coordinates")
 
 
+def _validate_contours(spec):
+    contours = spec["contours"]
+    _keys(contours, chartfields.CONTOURS_KEYS, "contours")
+    levels, filled = contours.get("levels"), contours.get("filled")
+    if (
+        "contour_axes" not in spec
+        or not isinstance(levels, list)
+        or not 1 <= len(levels) <= 1024
+        or any(
+            _finite(a, "contour level") >= _finite(b, "contour level")
+            for a, b in zip(levels, levels[1:])
+        )
+        or type(filled) is not bool
+        or not (filled or "line" in contours)
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid contour levels")
+    _finite(levels[0], "contour level")
+    if "line" in contours:
+        line = contours["line"]
+        _keys(line, chartfields.CONTOUR_LINE_KEYS, "contour line")
+        if not 0 < _finite(line.get("width"), "contour line width") <= 100 or (
+            "color" in line and not _is_rgb(line["color"])
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid contour line")
+
+
 def _validate_cell_groups(spec, grid, columns, width):
     height = len(grid["values"])
     groups = spec["cell_groups"]
@@ -4653,12 +4679,13 @@ def _validate_series(
             _finite(sr["y_offset"], f"series[{i}].y_offset")
         if "raster_extent" in sr or "image_spec" in sr:
             _validate_raster_style(sr, axis, style, projection, sole_series)
+            if "contours" in sr.get("image_spec", {}):
+                _validate_contours(sr["image_spec"])
             if "contour_axes" in sr.get("image_spec", {}):
                 grid = grids[sr["grid"]]
                 width = grid_widths[sr["grid"]]
-                contour_budget -= (
-                    width * len(grid["values"]) * (len(sr["image_spec"]["levels"]) + 1)
-                )
+                cuts = sr["image_spec"].get("contours", sr["image_spec"])["levels"]
+                contour_budget -= width * len(grid["values"]) * (len(cuts) + 1)
                 if contour_budget < 0:
                     raise ChartModelError("chart_data_invalid", "contour grid budget exceeded")
                 _validate_contour_axes(sr, axis, grid, width)

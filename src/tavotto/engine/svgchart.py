@@ -3673,8 +3673,22 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
     palette, norm = mapping
     spec = series.get("image_spec", {})
     if "contour_axes" in spec:
-        from .chartcontours import FilledContours
+        from .chartcontours import CutContours, FilledContours
 
+        if contours := spec.get("contours"):
+            line = contours.get("line")
+            image = CutContours(
+                *spec["contour_axes"],
+                rows,
+                contours["levels"],
+                palette,
+                norm,
+                style.get("alpha", 1),
+                filled=contours["filled"],
+                line=line and dict(line, width=line["width"] / render_scale),
+            )
+            ax.add_collection(image)
+            return image
         image = FilledContours(
             *spec["contour_axes"], rows, spec["levels"], palette, norm, style.get("alpha", 1)
         )

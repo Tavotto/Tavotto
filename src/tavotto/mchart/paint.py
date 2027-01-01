@@ -573,12 +573,15 @@ def _same_steps(want, got) -> bool:
     return True
 
 
-def compare(theirs: dict, ours: dict, turned: dict | None = None) -> list[dict]:
+def compare(theirs: dict, ours: dict, turned: dict | None = None, bands=()) -> list[dict]:
     """``theirs`` 是来源导出页。每个认不上的图元记一条；空列表才算一致。
 
+    ``bands``：填色等高线的 ``(绘图区外框, 各段颜色)``，两页切块方式不同，按最终颜色逐点比。
     ``turned``：横轴斜排刻度标签（``keys`` 字串、``align`` 钉住的一端、``below`` 绘图区底边）。
     """
     found: list[dict] = []
+    for box, colors in bands:
+        theirs, ours = (_one_picture(page, box, colors) for page in (theirs, ours))
     ours = _mosaic(theirs, ours)
     theirs = dict(theirs, fills=[f for f in theirs["fills"] if not _corner(f, ours["strokes"])])
     if not _box_close(theirs["page"], ours["page"]):
@@ -651,6 +654,27 @@ def _corner(fill, strokes) -> bool:
             if abs(turn) < 0.01 and math.dist(at, _middle(fill["box"])) <= 0.05:
                 return True
     return False
+
+
+def _one_picture(page: dict, box, colors) -> dict:
+    """绘图区里填色等高线的那些面并成一块，颜色留给 ``_pictures`` 逐点比；别的面照旧逐个核。"""
+    x0, y0, x1, y1 = box
+    taken = [
+        f
+        for f in page["fills"]
+        if any(_near(f["color"], c) for c in colors)
+        and f["box"][0] >= x0 - TOLERANCE_PT
+        and f["box"][1] >= y0 - TOLERANCE_PT
+        and f["box"][2] <= x1 + TOLERANCE_PT
+        and f["box"][3] <= y1 + TOLERANCE_PT
+    ]
+    if not taken:
+        return page
+    corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    first = min(f["z"] for f in taken)
+    whole = dict(color=_PATTERN, box=tuple(box), points=corners, z=first, picture=True)
+    gone = {id(f) for f in taken}
+    return dict(page, fills=[f for f in page["fills"] if id(f) not in gone] + [whole])
 
 
 def _middle(box) -> tuple:

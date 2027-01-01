@@ -57,6 +57,8 @@ for k = 1:numel(kids)
                 end
             case 'matlab.graphics.primitive.Image'
                 made = imageMark(ax, h, view, bag, id);
+            case 'matlab.graphics.chart.primitive.Contour'
+                made = contourMark(ax, h, view, bag, id);
             case 'matlab.graphics.primitive.Patch'
                 made = patchMarks(h, bag, id);
             case 'matlab.graphics.chart.primitive.Area'
@@ -186,11 +188,58 @@ if isempty(x) || isempty(y), return, end
 m = newMark(id, 'grid');
 m.x_edges = num2cell(x); m.y_edges = num2cell(y);
 m.values = arrayfun(@(j) num2cell(data(j, :)), 1:size(data, 1), 'UniformOutput', false);
+made = {onScale(m, ax)};
+end
+
+function m = onScale(m, ax)
 map = ax.Colormap;
 m.cmap = arrayfun(@(k) {(k - 1) / 255, tavotto_rx.color(map(k, :), 1)}, 1:256, 'UniformOutput', false);
 m.limits = ax.CLim;
 m.scale = 'c';
-made = {m};
+end
+
+function made = contourMark(ax, h, view, bag, id)
+% contour / contourf：采样网格与切的高度；颜色按坐标区的色阶取
+made = {};
+data = h.ZData;
+if ~isnumeric(data) || any(~isfinite(data(:))), tavotto_rx.refuse(bag, 'contour data'); return, end
+if ~strcmp(h.ShowText, 'off'), tavotto_rx.refuse(bag, 'contour labels'); return, end
+if h.FaceAlpha ~= 1 || h.EdgeAlpha ~= 1, tavotto_rx.refuse(bag, 'contour transparency'); return, end
+if ~isequal(h.ZLocation, 0), tavotto_rx.refuse(bag, 'contour ZLocation'); return, end
+if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'contour on log axis'); return, end
+if size(ax.Colormap, 1) ~= 256, tavotto_rx.refuse(bag, 'colormap size', sprintf('%d', size(ax.Colormap, 1))); return, end
+if ~strcmp(ax.ColorScale, 'linear'), tavotto_rx.refuse(bag, 'log color scale'); return, end
+x = samples(bag, h.XData, size(data, 2), 2);
+y = samples(bag, h.YData, size(data, 1), 1);
+if isempty(x) || isempty(y), return, end
+filled = ~strcmp(h.FaceColor, 'none');
+if filled && ~strcmp(h.FaceColor, 'flat'), tavotto_rx.refuse(bag, 'contour FaceColor'); return, end
+lined = ~strcmp(h.LineStyle, 'none') && ~strcmp(h.EdgeColor, 'none');
+if lined && ~strcmp(h.LineStyle, '-'), tavotto_rx.refuse(bag, 'contour LineStyle', h.LineStyle); return, end
+m = newMark(id, 'contours');
+m.x = num2cell(x); m.y = num2cell(y);
+m.values = arrayfun(@(j) num2cell(double(data(j, :))), 1:size(data, 1), 'UniformOutput', false);
+m.levels = num2cell(double(h.LevelList(:)'));
+m.filled = filled;
+m.line = NaN;
+if lined
+    m.line = struct('width', h.LineWidth, 'color', 'flat');
+    if ~strcmp(h.EdgeColor, 'flat'), m.line.color = tavotto_rx.color(h.EdgeColor, 1); end
+end
+made = {onScale(m, ax)};
+end
+
+function at = samples(bag, at, count, dim)
+% XData / YData 可以是向量，也可以是 meshgrid 出来的矩阵
+at = double(at);
+if ~isvector(at)
+    if dim == 2, line = at(1, :); else, line = at(:, 1)'; end
+    if dim == 2, same = isequal(at, repmat(line, size(at, 1), 1)); else, same = isequal(at, repmat(line', 1, size(at, 2))); end
+    if ~same, tavotto_rx.refuse(bag, 'contour on a curved grid'); at = []; return, end
+    at = line;
+end
+at = at(:)';
+if numel(at) ~= count || any(~isfinite(at)) || any(diff(at) <= 0), tavotto_rx.refuse(bag, 'contour samples'); at = []; end
 end
 
 function edges = cellEdges(bag, at, count)

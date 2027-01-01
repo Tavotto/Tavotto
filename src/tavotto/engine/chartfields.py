@@ -431,8 +431,14 @@ IMAGE_SPEC_KEYS = (
     "cell_groups",
     "cell_gaps",
     "contour_axes",
+    "contours",
     "exact_cells",
 )
+# contours（可缺省，需 contour_axes）：等高线切在 levels 这些高度上，与色阶 levels（连续色阶、色条）分开。
+# filled：高度间填色，取该段下界在色阶里的颜色，最低一条以下不填。line：等高线描边，width 磅；color
+# 缺省 = 各线取自己高度在色阶里的颜色。filled 与 line 至少有一个。缺 contours 时按色阶 levels 切、只填色。
+CONTOURS_KEYS = ("levels", "filled", "line")
+CONTOUR_LINE_KEYS = ("width", "color")
 # column：给颜色值的数值列（stroke/point 色阶同用；线段取起点行的值）。
 CONTOUR_SCALE_KEYS = (*_SCALE_WITH_ENDCAP, "column")
 # vectors：每行在 (x, y) 画一支箭头而非着色线。links：按节点、起点、终点列在伴随圆点系列间画加权边。

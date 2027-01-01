@@ -127,6 +127,19 @@ def _bind_on_success(name, model, expect, binding):
     return case(name, model, expect, binding if expect == "ok" else None)
 
 
+def _cut_at(grid, fields):
+    def change(model):
+        grid(model)
+        spec = model["series"][0]["image_spec"]
+        spec["contours"] = dict(dict(levels=[0.5, 3], filled=True), **fields)
+
+    return change
+
+
+def _cuts_without_samples(model):
+    binned_image(model, [0, 2, 7], contours=dict(levels=[1], filled=True))
+
+
 def _written_scale_cases(vectors):
     """每一类色阶（线、点、等高线、扇区、方格……）都能把刻度写成任意数值处的文字。"""
     done = set()
@@ -4104,6 +4117,25 @@ def _grids_and_styles_cases(binding):
             "reject-exterior-with-two-vertices", lambda m: wafer(m, points=2), "chart_data_invalid"
         ),
         mutated("contour-grid-log-y", contour_grid, "ok", binding),
+        *(
+            mutated("contour-cuts-" + name, _cut_at(contour_grid, fields), expect, binding)
+            for name, fields, expect in (
+                ("bands-and-lines", dict(line=dict(width=0.5, color="#212121")), "ok"),
+                ("lines-on-scale", dict(filled=False, line=dict(width=0.5)), "ok"),
+                ("bands-only", {}, "ok"),
+                ("nothing-drawn", dict(filled=False), "chart_model_invalid"),
+                ("empty", dict(levels=[]), "chart_model_invalid"),
+                ("unordered", dict(levels=[2, 1]), "chart_model_invalid"),
+                ("repeated", dict(levels=[1, 1]), "chart_model_invalid"),
+                ("text-level", dict(levels=["1"]), "chart_model_invalid"),
+                ("filled-number", dict(filled=1), "chart_model_invalid"),
+                ("line-without-width", dict(line={}), "chart_model_invalid"),
+                ("line-width-zero", dict(line=dict(width=0)), "chart_model_invalid"),
+                ("line-colour", dict(line=dict(width=1, color="red")), "chart_model_invalid"),
+                ("extra-key", dict(smooth=True), "chart_model_invalid"),
+            )
+        ),
+        mutated("contour-cuts-without-samples", _cuts_without_samples, "chart_model_invalid"),
         mutated("contour-grid-packed", lambda m: contour_grid(m, packed=True), "ok", binding),
         mutated(
             "contour-grid-blank",

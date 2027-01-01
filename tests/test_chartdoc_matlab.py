@@ -1264,3 +1264,57 @@ def test_a_wrong_second_picture_is_not_hidden_by_its_own_panel(engine):
     with pytest.raises(Refusal) as refused:
         cm.from_page(facts, page, engine)
     assert "picture" in {d["code"] for d in refused.value.params["differences"]}
+
+
+def _contours(facts):
+    return _marks(facts, "contours")[0]
+
+
+def _move_a_level(facts):
+    levels = _contours(facts)["levels"]
+    levels[len(levels) // 2] += 0.25
+
+
+def _drop_a_level(facts):
+    levels = _contours(facts)["levels"]
+    del levels[len(levels) // 2]
+
+
+def _turn_the_samples_over(facts):
+    _contours(facts)["values"].reverse()
+
+
+def _toggle_the_fill(facts):
+    _contours(facts)["filled"] = not _contours(facts)["filled"]
+
+
+def _stretch_the_colours(facts):
+    for item in (_contours(facts), *facts["guides"]):
+        item["limits"] = [item["limits"][0], item["limits"][1] * 1.2]
+
+
+@pytest.mark.parametrize("name", ["contour_lines", "contour_filled", "contour_no_lines"])
+@pytest.mark.parametrize(
+    "change",
+    [
+        _move_a_level,
+        _drop_a_level,
+        _turn_the_samples_over,
+        _toggle_the_fill,
+        _stretch_the_colours,
+    ],
+)
+def test_wrong_contours_are_refused(name, change, engine):
+    facts, page = _load(name)
+    change(facts)
+    with pytest.raises(Refusal):
+        cm.from_page(facts, page, engine)
+
+
+def test_contours_keep_their_heights_apart_from_the_colour_scale(engine):
+    facts, page = _load("contour_filled")
+    (series,) = cm.from_page(facts, page, engine)["chart"]["model"]["series"]
+    spec, mark = series["image_spec"], _contours(facts)
+    assert spec["contours"]["levels"] == mark["levels"]
+    assert [spec["levels"][0], spec["levels"][-1]] == mark["limits"]
+    assert spec["contours"]["line"] == dict(width=0.5, color="#212121")

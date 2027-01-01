@@ -8,7 +8,7 @@ import pytest
 from matplotlib.path import Path as MplPath
 
 from tavotto.engine import originchart
-from tavotto.engine.chartcontours import FilledContours
+from tavotto.engine.chartcontours import CutContours, FilledContours
 from tavotto.engine.svgchart import _binned_palette
 
 FIXTURES = Path(__file__).parent / "fixtures/origin"
@@ -151,3 +151,37 @@ def test_title_and_guide_follow_the_native_scale_object(case):
         assert y - style["gap"] - style["fontsize"] * 434 / 2048 == pytest.approx(
             reference["title_baseline_pt"], abs=0.12
         )
+
+
+def _cuts(rows, cuts, **options):
+    spec = dict(levels=[0, 1, 2, 3], colors=["#ff0000", "#00ff00", "#0000ff"])
+    spec.update(under="#ff0000", over="#0000ff")
+    return CutContours(
+        list(range(len(rows[0]))), [0, 1], rows, cuts, *_binned_palette(spec), 1, **options
+    )
+
+
+def test_cut_heights_are_separate_from_the_colour_scale():
+    art = _cuts([[0, 1, 2, 3]] * 2, [0.5, 2.5], filled=True, line=dict(width=1))
+    art.update_scalarmappable()
+    low, high, *lines = art.get_paths()
+    # Nothing is painted under the lowest cut; each band takes its lower height's colour.
+    assert low.vertices[:, 0].min() == pytest.approx(0.5)
+    assert high.vertices[:, 0].min() == pytest.approx(2.5)
+    faces, edges = art.get_facecolor(), art.get_edgecolor()
+    np.testing.assert_array_equal(faces, [[1, 0, 0, 1], [0, 0, 1, 1], [0] * 4, [0] * 4])
+    np.testing.assert_array_equal(edges, [[0] * 4, [0] * 4, [1, 0, 0, 1], [0, 0, 1, 1]])
+    assert [float(path.vertices[0, 0]) for path in lines] == pytest.approx([0.5, 2.5])
+
+
+def test_moving_the_colour_limits_does_not_move_the_cuts():
+    art = _cuts([[0, 1, 2, 3]] * 2, [0.5, 2.5], filled=True, line=None)
+    before = [path.vertices.copy() for path in art.get_paths()]
+    art._tavotto_set_levels([0, 10, 20, 30])
+    for old, path in zip(before, art.get_paths(), strict=True):
+        np.testing.assert_array_equal(old, path.vertices)
+
+
+def test_a_cut_that_only_touches_a_peak_draws_nothing():
+    art = _cuts([[0, 0, 0], [0, 3, 0]], [3], filled=False, line=dict(width=1, color="#212121"))
+    assert art.get_paths() == []

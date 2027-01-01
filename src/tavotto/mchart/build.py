@@ -200,7 +200,7 @@ def build(facts: dict, ref: dict) -> dict:
         if panel["frame_below"]:  # 数据画在框线与刻度线之上（纯线、点的图）
             axis["data_on_top"] = True
         need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
-        shades = {m.get("scale") for m in marks if m["kind"] == "grid"}  # 色条按色阶认子图
+        shades = {m.get("scale") for m in marks if m["kind"] in _SCALED}  # 色条按色阶认子图
         guides = [
             g
             for g in facts["guides"]
@@ -597,7 +597,7 @@ def _series(marks, panel, axis, before):
             whiskers[_object(mark["id"])] = series[-1]["id"]
         elif kind == "rules":
             _baseline(mark, axis, spine, add)
-        elif kind == "grid":
+        elif kind in _SCALED:
             _image(mark, grids, add)
         else:
             raise Refusal("matlab_not_supported", what=kind)
@@ -616,20 +616,32 @@ def _series(marks, panel, axis, before):
     return columns, grids, series, labels, bars
 
 
+_SCALED = ("grid", "contours")  # 按坐标区色阶取色的图元
+
+
 def _image(mark, grids, add) -> None:
-    """按色阶取色的格子图：来源把色阶范围等分给色图的每一色，超出的取两端的色。"""
+    """按色阶取色的格子图与等高线：来源把色阶范围等分给色图的每一色，超出的取两端的色。"""
     low, high = mark["limits"]
     colors = [_color(c) for _, c in mark["cmap"]]
     levels = [low + (high - low) * k / len(colors) for k in range(len(colors))] + [high]
-    x, y = mark["x_edges"], mark["y_edges"]
+    cut = mark["kind"] == "contours"
+    x, y = (mark["x"], mark["y"]) if cut else (mark["x_edges"], mark["y_edges"])
     spec = dict(
         extent=[x[0], x[-1], y[0], y[-1]],
         levels=levels,
         colors=colors,
         under=colors[0],
         over=colors[-1],
-        exact_cells=True,
     )
+    if cut:
+        spec["contour_axes"] = [x, y]
+        spec["contours"] = dict(levels=mark["levels"], filled=mark["filled"])
+        if line := mark["line"]:
+            spec["contours"]["line"] = dict(width=line["width"])
+            if line["color"] != "flat":
+                spec["contours"]["line"]["color"] = _color(line["color"])
+    else:
+        spec["exact_cells"] = True
     series = add("image", (), (), {}, image_spec=spec)
     series["x"] = series["y"] = "-"
     series["grid"] = f"g_{series['id']}"
@@ -640,7 +652,7 @@ def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
     """一个子图的色条：与它的格子图同一份色阶，刻度在数值处、文字照写。"""
     if not guides:
         return []
-    cells = [m for m in marks if m["kind"] == "grid"]
+    cells = [m for m in marks if m["kind"] in _SCALED]
     need(len(guides) == len(cells) == 1, "matlab_not_supported", what="colorbar")
     guide, mark, (index, own) = guides[0], cells[0], places
     need(

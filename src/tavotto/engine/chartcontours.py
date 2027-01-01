@@ -3,6 +3,7 @@
 import numpy as np
 from matplotlib import _tri
 from matplotlib.collections import PolyCollection
+from matplotlib.colors import to_rgba
 from matplotlib.path import Path
 from matplotlib.tri import Triangulation
 
@@ -105,3 +106,60 @@ class FilledContours(PolyCollection):
                 _interval_path(self._generator, low, high) for low, high in self._intervals
             ]
         return self._overlapping_paths
+
+
+class CutContours(FilledContours):
+    """Contours cut at their own heights, coloured by a separate (usually continuous) scale.
+
+    Bands come first, then the isolines, as one collection: one artist, one identity.
+    """
+
+    def __init__(self, x, y, z, cuts, palette, norm, alpha, *, filled, line):
+        self._cuts, self._filled, self._line = list(cuts), filled, line
+        super().__init__(x, y, z, cuts, palette, norm, alpha)
+        from contourpy import contour_generator
+
+        self._isolines, self._heights = [], []
+        if line:
+            generator = contour_generator(x, y, self._tavotto_contour_grid, line_type="Separate")
+            for height in self._cuts:
+                for points in generator.lines(height):
+                    if np.ptp(points, axis=0).max() == 0:
+                        continue  # the cut only touches a single peak or pit
+                    self._isolines.append(Path(points))
+                    self._heights.append(height)
+        bands = self._band_heights if filled else []
+        self.set_array(np.asarray([*bands, *self._heights], dtype=float))
+        self.set_linewidth([0] * len(bands) + [line["width"] if line else 0] * len(self._heights))
+        self.set_antialiased([False] * len(bands) + [True] * len(self._heights))
+
+    def _tavotto_set_levels(self, levels):
+        """The cuts stay where they are; moving the colour limits only recolours them."""
+        if self._cuts is not levels and hasattr(self, "_band_heights"):
+            return
+        # A value exactly on a cut belongs to the band above it.
+        bounds = [*np.nextafter(np.asarray(self._cuts, dtype=float), -np.inf), np.inf, np.inf]
+        self._paths, self._intervals, self._band_heights = [], [], []
+        self._overlapping_paths = None
+        for k, height in enumerate(self._cuts if self._filled else ()):
+            path = _interval_path(self._generator, bounds[k], bounds[k + 1])
+            if len(path.vertices):
+                self._paths.append(path)
+                self._intervals.append((bounds[k], bounds[k + 2]))
+                self._band_heights.append(height)
+
+    def get_paths(self):
+        bands = super().get_paths() if self._paths else []
+        return [*bands, *getattr(self, "_isolines", ())]
+
+    def update_scalarmappable(self):
+        if self.get_array() is None:
+            return
+        colors = self.to_rgba(self.get_array(), self.get_alpha())
+        bands = len(self._paths)
+        clear = np.zeros_like(colors)
+        lines = colors[bands:]
+        if self._line and "color" in self._line:
+            lines = np.tile(to_rgba(self._line["color"], self.get_alpha()), (len(lines), 1))
+        self._facecolors = np.concatenate((colors[:bands], clear[bands:]))
+        self._edgecolors = np.concatenate((clear[:bands], lines))
