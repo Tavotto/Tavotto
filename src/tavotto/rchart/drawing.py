@@ -225,13 +225,13 @@ def _dashes(shape):
 
 def _measure_text(label: dict, measurements) -> None:
     entry = next(measurements, None)
-    _need(isinstance(entry, tuple) and len(entry) == 2 and entry[0] == label, "r_label_layout")
+    _need(isinstance(entry, tuple) and len(entry) == 2 and entry[0] == label, code="r_label_layout")
     if (ink := entry[1]) is not None:
         _need(
             isinstance(ink, tuple)
             and len(ink) == 2
             and all(type(v) in (int, float) and math.isfinite(v) for v in ink),
-            "r_label_layout",
+            code="r_label_layout",
         )
         label["ink"] = ink
 
@@ -269,7 +269,7 @@ def display(svg: str, *, text_metrics=None, text_clips=False) -> list:
     measurements = iter(text_metrics) if text_metrics is not None else None
     if measurements is not None or text_clips:
         frame = _numbers(root.get("viewBox", ""))
-        _need(len(frame) == 4, "r_label_layout")
+        _need(len(frame) == 4, code="r_label_layout")
         x, y, w, h = frame
         page = x, y, x + w, y + h
     else:
@@ -399,7 +399,7 @@ def display(svg: str, *, text_metrics=None, text_clips=False) -> list:
                 stroke(node, side, color, width, corner, True, _dashes(shape))
     if measurements is not None:
         end = object()
-        _need(next(measurements, end) is end, "r_label_layout")
+        _need(next(measurements, end) is end, code="r_label_layout")
     return _showing(found)
 
 

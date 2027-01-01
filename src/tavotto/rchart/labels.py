@@ -34,7 +34,7 @@ def split(layers, marks):
     # A clipped glyph can be visible even when its anchor lies above the
     # panel. In a ggplot gtable the panel precedes axes, titles and guides.
     drawn, remaining = marks["texts"][: len(rows)], marks["texts"][len(rows) :]
-    _need(len(drawn) == len(rows), "r_label_layout")
+    _need(len(drawn) == len(rows), code="r_label_layout")
     claimed = []
     for (layer, row), mark in zip(rows, drawn):
         _need(
@@ -42,7 +42,7 @@ def split(layers, marks):
             and mark["color"] == row["color"]
             and abs(mark["size"] - row["size"]) <= 0.05
             and mark["width"] is not None,
-            "r_label_layout",
+            code="r_label_layout",
         )
         claimed.append((layer, row, mark))
     metrics = [(mark, (row["ascent"], row["descent"])) for _, row, mark in claimed]
