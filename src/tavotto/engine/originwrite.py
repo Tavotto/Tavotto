@@ -3200,7 +3200,7 @@ def _record_changes(
             continue
         if encoding == "bar_point":
             if prop != "visible":
-                point_colors[start, end] = gid
+                point_colors[start, end] = gid, offset
                 continue
             encoding = "object_visible"
         if encoding == "solid_symbol_color":
@@ -3820,6 +3820,22 @@ def _record_changes(
                 # Its next zero run can extend directly into the first X limit.
                 prefix_size=3 if encoding in ("limits", "descending_limits") else 7,
             )
+    for span, (gid, group) in point_colors.items():
+        record = changes.get(span, memoryview(raw)[span[0] : span[1]])
+        offset, inks = originbarcolors.point_colors(record, gid, requested)
+        plain = opju.AUTO_COLOR
+        # 两支墨色都回到自动、又没有隐藏，这条记录就什么也不改了；Origin 清除单点设色时
+        # 连同它后面的样式对象整条删掉，照做。
+        if (
+            group
+            and inks[:4] == plain == inks[-4:]
+            and requested.get((gid, "visible"), True) is not False
+        ):
+            start, _, following = group
+            changes[start - 2, following - 2] = b""
+            continue
+        record = edit_record(span)
+        _replace_sparse(record, offset, inks, allow_resize=span in native_frames)
     for template, points in new_points.items():
         # 插在模板对象头的长度前缀之前：那一个字节不属于任何会被改写的记录。
         mark = template[0] - 3
@@ -3829,10 +3845,6 @@ def _record_changes(
             taken_names.add(name)
             block.append(_new_point_record(raw, template, plot, row, gid, colours, name))
         changes[mark, mark + 1] = b"".join(block)
-    for span, gid in point_colors.items():
-        record = edit_record(span)
-        offset, inks = originbarcolors.point_colors(record, gid, requested)
-        _replace_sparse(record, offset, inks, allow_resize=span in native_frames)
     # The inspector edits the range and the direction independently. Preserve its
     # displayed direction even if a range edit changes the ordering of stored endpoints.
     for axis in ("x", "y"):

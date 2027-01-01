@@ -243,3 +243,65 @@ def test_the_embedded_template_carries_no_names_from_its_source():
     words = re.findall(rb"[ -~]{4,}", originbarcolors.PLAIN_SOURCE)
     assert words == [b"Style", b"WaZz", b"SYSTEM"]
     assert not re.search(rb"(?:[ -~]\0){3,}", originbarcolors.PLAIN_SOURCE)
+
+
+def _reopen(client, page, data):
+    # 同一份字节再次导入答 200。
+    reply = client.post(f"/api/assets/import?name={page}-saved.opju&page={page}", data=data)
+    assert reply.status_code in (200, 201), reply.get_json()
+    asset = reply.get_json()
+    return asset["id"], asset["imported_chart"]
+
+
+def _point_rows(data, page):
+    """The rows the page's point records name, and those records' own names."""
+    (_, _, [layer], stop), *_ = originchart.select_page(data, page)
+    headers = partial(opju.layer_prefixes(data, layer, stop), data, layer, stop)
+    rows = [
+        int.from_bytes(point[4:8], "little")
+        for *_, point in originbarcolors.point_records(data, headers, stop)
+    ]
+    return sorted(rows), originbarcolors.point_names(headers)
+
+
+# Origin 清掉单点设色时整条记录一起删；还原也照做，不留下读不回的空记录。
+@pytest.mark.parametrize(("page", "kept"), [("Point", [2]), ("Plain", [])])
+def test_restoring_recoloured_bars_removes_their_records(project, page, kept):
+    client, _ = project
+    file, panel = _upload(client, page)
+    gids = [f"axes_0.barseries_0.bar_{n}" for n in (4, 6, 7)]
+    edits = [
+        *panel["overrides"],
+        *({"gid": gid, "prop": "facecolor", "value": "#0000FF"} for gid in gids),
+    ]
+    data = _save(client, file, panel, edits)
+    again, reopened = _reopen(client, page, data)
+    # 依次还原：中间一根、第一条新增的（紧挨着模板）、其余全部。
+    for restore in ([gids[1]], [gids[0]], [gids[2]]):
+        rows, _names = _point_rows(data, page)
+        edits = [e for e in reopened["overrides"] if e["gid"] not in restore]
+        data = _save(client, again, reopened, edits)
+        after, names = _point_rows(data, page)
+        assert len(after) == len(rows) - 1 and len(names) == len(set(names))
+        again, reopened = _reopen(client, page, data)
+    assert _point_rows(data, page)[0] == kept
+    # 删干净以后还能再改色。
+    edits = [*reopened["overrides"], {"gid": gids[1], "prop": "facecolor", "value": "#00AA00"}]
+    data = _save(client, again, reopened, edits)
+    assert _point_rows(data, page)[0] == sorted([*kept, 6])
+
+
+# 一次里还原一根、又给另一根新增记录：两处改动挨在一起也要都写对。
+def test_restoring_one_bar_while_recolouring_another(project):
+    client, _ = project
+    file, panel = _upload(client, "Point")
+    before = _bar_inks(panel)
+    first = next(iter(before))
+    other = "axes_0.barseries_0.bar_6"
+    edits = [
+        *(e for e in panel["overrides"] if (e["gid"], e["prop"]) != first),
+        {"gid": other, "prop": "facecolor", "value": "#00AA00"},
+    ]
+    data = _save(client, file, panel, edits)
+    _, reopened = _reopen(client, "Point", data)
+    assert _bar_inks(reopened) == {(other, "facecolor"): "#00AA00"}

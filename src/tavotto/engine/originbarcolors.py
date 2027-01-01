@@ -157,6 +157,8 @@ def bind_points(raw, headers, stop, rows, patch, remember, *, plot=0, series=0, 
     any that no column claimed instead of dropping that ink.
     """
     seen, taken = set(), set()
+    # 整条记录可以删掉的那些：改回自动色后不留空记录。
+    groups = {group[0]: group for group in record_templates(raw, headers, stop)}
     for header, frame, span, point in point_records(raw, headers, stop):
         owner, row = struct.unpack_from("<II", point)
         if grouped and (len(point) != LONG_POINT_SIZE or owner != plot):
@@ -187,7 +189,7 @@ def bind_points(raw, headers, stop, rows, patch, remember, *, plot=0, series=0, 
             if ink != opju.AUTO_COLOR:
                 linked = prop == "edgecolor" and ink == LINKED
                 patch(gid, prop, opju.color(point, FILL if linked else offset))
-            remember(gid, prop, span, offset, "bar_point")
+            remember(gid, prop, span, groups.get(frame[0]), "bar_point")
     template = next(record_templates(raw, headers, stop), None)
     spot = template[:2] if template else None if seen else plain_anchor(raw, headers, stop)
     if spot is not None:
