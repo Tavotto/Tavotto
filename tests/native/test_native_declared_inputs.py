@@ -399,6 +399,7 @@ def test_controller_or_runner_end_hides_fact_without_historical_rewrite(connecte
             _event(session, peer, {"bridge_event": "exit", "code": 0})
         peer.shutdown(socket.SHUT_WR)
         session.transport.join_reader(3)
+        assert not session.transport._reader.is_alive(), f"{close}: reader alive after 3 seconds"
     assert _current(session) is None
     assert saved == fact
 
