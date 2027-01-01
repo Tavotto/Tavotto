@@ -162,7 +162,8 @@ p <- ggplot(d,aes(x,y,colour=g,shape=h)) + geom_point(size=2.6) +
     source = _plot(tmp_path, data.rstrip() + _INSIDE + "\n")
     reference = tmp_path / "reference.R"
     reference.write_text(
-        source.read_text().replace("print(p)", 'print(p + guides(shape="none"))'), encoding="utf-8"
+        source.read_text(encoding="utf-8").replace("print(p)", 'print(p + guides(shape="none"))'),
+        encoding="utf-8",
     )
     _preview(source, [_style("visible", False, "fig.legend_0")], reference)
 
