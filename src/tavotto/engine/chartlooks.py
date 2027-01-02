@@ -42,6 +42,7 @@ ORDER = (
     "strip_seams",
     "literal_dollars",
     "bar_key_opacity",
+    "offpage_paths",
 )
 
 _applied: set[str] = set()
