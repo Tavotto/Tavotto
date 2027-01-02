@@ -574,6 +574,12 @@ def _placed(want, got, turned) -> bool:
     return _box_close(want["origin"], got["origin"])
 
 
+def _same_weight(want, got) -> bool:
+    """两边都认得出字体时，粗体要对粗体；整段公式或中文没有单一的西文字体，不比。"""
+    faces = want.get("face"), got.get("face")
+    return None in faces or faces[0][1] == faces[1][1]
+
+
 def _same_steps(want, got) -> bool:
     """换了字体的字到下一字的步距再核一遍，只核整段起点看不出后面挪没挪。
 
@@ -634,6 +640,7 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None, bands=()) -> l
                 w["key"] == g["key"]
                 and w["angle"] == g["angle"]
                 and abs(w["size"] - g["size"]) <= 0.05
+                and _same_weight(w, g)
                 and _near(w["color"], g["color"])
                 and _placed(g, w, turned)
                 and _same_steps(w, g)

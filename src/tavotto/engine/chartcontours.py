@@ -308,6 +308,7 @@ class CutContours(FilledContours):
                 y,
                 labels["texts"][level],
                 fontsize=labels["fontsize"] / self._render_scale,
+                fontweight="bold" if labels.get("bold") else "normal",
                 rotation=angle,
                 rotation_mode="anchor",
                 horizontalalignment="center",

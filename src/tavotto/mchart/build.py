@@ -870,6 +870,8 @@ def _contour_labels(mark, box, axis) -> dict:
         at.append([level, item["x"], item["y"], item["angle"], *gaps])
     named = [texts.get(k, f"{v:.5g}") for k, v in enumerate(levels)]
     labels = dict(texts=named, at=at, fontsize=source["size"])
+    if source.get("bold"):
+        labels["bold"] = True
     if source["color"] != "flat":
         labels["color"] = _color(source["color"])
     return labels

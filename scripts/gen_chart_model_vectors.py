@@ -4267,6 +4267,7 @@ def _grids_and_styles_cases(binding):
                         ("plain", dict(labels=_contour_labels()), "ok"),
                         ("coloured", dict(labels=_contour_labels(color="#ff0000")), "ok"),
                         ("no-gap", dict(labels=_contour_labels(gaps=(0, 0))), "ok"),
+                        ("bold", dict(labels=_contour_labels(bold=True)), "ok"),
                         *(
                             (bad, dict(labels=_contour_labels(**change)), "chart_model_invalid")
                             for bad, change in (
@@ -4280,7 +4281,8 @@ def _grids_and_styles_cases(binding):
                                 ("one-gap", dict(gaps=(1,))),
                                 ("no-size", dict(fontsize=0)),
                                 ("colour-name", dict(color="red")),
-                                ("unknown-key", dict(bold=True)),
+                                ("bold-type", dict(bold=1)),
+                                ("unknown-key", dict(italic=True)),
                             )
                         ),
                     )

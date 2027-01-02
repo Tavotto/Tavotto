@@ -1704,6 +1704,24 @@ def test_a_log_colour_scale_has_no_place_for_zero(engine):
     assert refused.value.params["what"] == "log color scale"
 
 
+def test_bold_contour_labels_stay_bold(engine):
+    facts, page = _load("contour_labels_bold")
+    (series,) = cm.from_page(facts, page, engine)["chart"]["model"]["series"]
+    assert series["image_spec"]["contours"]["labels"]["bold"] is True
+    _labels(facts)["bold"] = False
+    with pytest.raises(Refusal):
+        cm.from_page(facts, page, engine)
+
+
+def test_panel_letters_outside_the_plot_stay_with_their_panel(engine):
+    facts, page = _load("panel_letters")
+    chart = cm.from_page(facts, page, engine)["chart"]["model"]
+    letters = [t for t in chart["texts"] if t["text"] in ("a", "b")]
+    assert [t["data_anchor"]["axes"] for t in letters] == [a["id"] for a in chart["axes"]]
+    for letter, axis in zip(letters, chart["axes"], strict=True):
+        assert letter["data_anchor"]["x"] < min(axis["xlim"])
+
+
 def test_a_closed_line_opens_only_under_its_label():
     square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
     # 断口跨过起笔的那个角：剩下的仍是一整段

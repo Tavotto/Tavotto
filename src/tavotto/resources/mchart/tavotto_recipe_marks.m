@@ -257,7 +257,7 @@ for k = 1:numel(prims)
     if numel(at) ~= 3 || ~t.centred || t.boxed
         tavotto_rx.refuse(bag, 'contour label layout'); return
     end
-    if ~strcmp(font.Name, ax.FontName) || ~strcmp(font.Weight, 'normal') || ~strcmp(font.Angle, 'normal') || font.Size ~= prims{1}.font.Size
+    if ~strcmp(font.Name, ax.FontName) || ~strcmp(font.Weight, prims{1}.font.Weight) || ~strcmp(font.Angle, 'normal') || font.Size ~= prims{1}.font.Size
         tavotto_rx.refuse(bag, 'contour label font'); return
     end
     str = t.text;
@@ -271,7 +271,7 @@ for k = 1:numel(prims)
     if ~isfinite(least), tavotto_rx.refuse(bag, 'contour label text', str); return, end
     items{k} = struct('level', level - 1, 'x', at(1), 'y', at(2), 'angle', mod(t.rotation + 180, 360) - 180, 'text', str);
 end
-m.labels = struct('size', prims{1}.font.Size, 'color', 'flat', 'items', {items}, 'ends', {laid.ends});
+m.labels = struct('bold', strcmp(prims{1}.font.Weight, 'bold'), 'size', prims{1}.font.Size, 'color', 'flat', 'items', {items}, 'ends', {laid.ends});
 if ~strcmp(h.LabelColor, 'flat'), m.labels.color = tavotto_rx.color(h.LabelColor, 1); end
 end
 
@@ -858,13 +858,13 @@ m = tavotto_rx.withText(m, bag, h.String, h.Interpreter);
 m.text = {m.text};
 if isfield(m, 'math'), m.math = {m.math}; end
 m.box = NaN;
-% 整个文字外框须在绘图框内（本端按面板裁剪）
+% 缺省不裁剪，可以伸到绘图框外；脚本要求裁剪而又真的伸出去的不支持
 old = h.Units;
 restore = onCleanup(@() set(h, 'Units', old));
 h.Units = 'points';
 e = h.Extent;
-if e(1) < 0 || e(2) < 0 || e(1) + e(3) > view.rect(3) || e(2) + e(4) > view.rect(4)
-    tavotto_rx.refuse(bag, 'text outside the plot box');
+if strcmp(h.Clipping, 'on') && (e(1) < 0 || e(2) < 0 || e(1) + e(3) > view.rect(3) || e(2) + e(4) > view.rect(4))
+    tavotto_rx.refuse(bag, 'clipped text');
 end
 made = {m};
 end

@@ -2048,6 +2048,7 @@ def _validate_contour_labels(labels, levels, lined):
         or not 1 <= len(at) <= 4096
         or not 0 < _finite(labels.get("fontsize"), "contour label size") <= 512
         or ("color" in labels and not _is_rgb(labels["color"]))
+        or type(labels.get("bold", False)) is not bool
     ):
         raise ChartModelError("chart_model_invalid", "invalid contour labels")
     for spot in at:
