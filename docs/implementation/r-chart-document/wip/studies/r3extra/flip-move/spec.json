@@ -1,0 +1,33 @@
+{
+  "name": "flip-move",
+  "descr": "inward anchors cross the centre on flipped axes",
+  "task": "r3extra",
+  "sha": "6f321e4636a1dbec08c8ab391323f88432379057f352a1e1233cddc7e9d484a0",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "Balance\nby site"
+    },
+    {
+      "object": "fig.texts_1",
+      "prop": "pos_data",
+      "value": [
+        9.1,
+        3.38
+      ]
+    },
+    {
+      "object": "fig.texts_1",
+      "prop": "fontsize",
+      "value": 20
+    },
+    {
+      "object": "fig.texts_1",
+      "prop": "color",
+      "value": "#2E457F"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

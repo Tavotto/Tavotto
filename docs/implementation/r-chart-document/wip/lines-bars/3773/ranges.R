@@ -1,0 +1,16 @@
+library(ggplot2)
+library(svglite)
+d <- data.frame(x = c("A","B"), y = c(1,3), a=c(.7,2.5), b=c(1.5,3.7))
+for (shape in c("errorbar","linerange","pointrange","crossbar","point","text")) {
+ p <- ggplot(d,aes(x,y,ymin=a,ymax=b,label=x)) + geom_col() + get(paste0("geom_",shape))(colour="blue")
+ built <- ggplot_build(p)
+ print(shape)
+ print(built$data[[2]])
+ print(built$plot$layers[[2]]$computed_geom_params)
+ svglite(paste0(shape,".svg"),5,4)
+ print(p)
+ dev.off()
+}
+print(GeomErrorbar$draw_panel)
+print(GeomCrossbar$draw_panel)
+print(GeomPointrange$draw_panel)

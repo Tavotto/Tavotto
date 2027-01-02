@@ -1,0 +1,1 @@
+{"task": "r3", "name": "nudged-1", "descr": "连续横轴上横移标签，重复文本和缺失", "size": null, "head": "Net gain", "expected": "ok", "edits": [{"object": "fig.texts_3", "prop": "color", "value": "#087E77"}, {"object": "fig.texts_0", "prop": "text", "value": "Net gain\nSeries 2"}], "evidence": false, "sha": "3450663772cdfe4514055f2d72dba6d1d1cc763a0d7e26c6085951929dc00a17"}

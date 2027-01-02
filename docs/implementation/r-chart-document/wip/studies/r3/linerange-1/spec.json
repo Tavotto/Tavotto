@@ -1,0 +1,1 @@
+{"task": "r3", "name": "linerange-1", "descr": "类别柱上叠区间，单独改区间线颜色", "size": null, "head": "Mean response", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#1E63A3"}, {"object": "axes_0.lines_0", "prop": "color", "value": "#BE493D"}], "evidence": true, "sha": "774d062770c5473393a9b484f5e8c688a12420d4d8bb42fe962d0087595f5f4f"}

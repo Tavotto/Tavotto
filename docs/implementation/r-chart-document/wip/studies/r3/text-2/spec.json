@@ -1,0 +1,1 @@
+{"task": "r3", "name": "text-2", "descr": "堆叠位置居中文字，整组改色", "size": null, "head": "Samples by zone", "expected": "ok", "edits": [{"object": "axes_0.barseries_1", "prop": "facecolor", "value": "#D88D27"}], "evidence": true, "sha": "6758b694489c9c10586ebc374b45fdccc6696d8e2798c9832044f75d4600d83b"}

@@ -1,0 +1,1 @@
+{"task": "r3", "name": "cut-2", "descr": "关闭面板裁切，最高标签进入标题行，改标题和最高标签颜色", "size": null, "head": "Clipped", "expected": "ok", "edits": [{"object": "fig.texts_0", "prop": "text", "value": "Visible"}, {"object": "fig.texts_4", "prop": "color", "value": "#BE493D"}], "evidence": false, "sha": "ba26b953df07098a3a444a2b424bc8da0c52bb2427630bbe78ed8375bd76be88"}

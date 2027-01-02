@@ -1,0 +1,15 @@
+{
+ "name": "stack",
+ "task": "r3more",
+ "descr": "outline order and group-specific targets",
+ "sha": "441ac1a1401d1fc2f39867c431790e09791007fe685209ad0096e8b26171c60c",
+ "edits": [
+  {
+   "object": "axes_0.barseries_1.bar_0",
+   "prop": "facecolor",
+   "value": "#934564"
+  }
+ ],
+ "expected": "ok",
+ "size": null
+}

@@ -1,0 +1,1 @@
+{"task": "r3", "name": "hist-2", "descr": "负值直方图，指定箱数", "size": null, "head": "Residual spread", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#087E77"}], "evidence": true, "sha": "741560b1aecf05b810219a6d61a161acd90ee0c760caaf1224d084dee117e313"}

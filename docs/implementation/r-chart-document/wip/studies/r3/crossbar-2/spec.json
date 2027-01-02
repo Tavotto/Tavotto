@@ -1,0 +1,1 @@
+{"task": "r3", "name": "crossbar-2", "descr": "连续柱上叠区间，改线宽与单根填充", "size": null, "head": "Signal recovery", "expected": "ok", "edits": [{"object": "axes_0.barseries_0.bar_1", "prop": "facecolor", "value": "#D88D27"}, {"object": "axes_0.lines_0", "prop": "linewidth", "value": 2.3}], "evidence": true, "sha": "7e2e6bec50a11df03b961e59a4fa992298c5f91483b624aeaa444129125c8b87"}

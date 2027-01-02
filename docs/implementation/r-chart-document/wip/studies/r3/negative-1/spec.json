@@ -1,0 +1,1 @@
+{"task": "r3", "name": "negative-1", "descr": "负值及零值，整组固定填充改色", "size": null, "head": "Net snowmelt", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#087E77"}], "evidence": true, "sha": "1d80886751a7dc802fb45e9f2a45fc0729f683fdd7801de3830576a99004aa65"}

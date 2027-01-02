@@ -1,0 +1,1 @@
+{"task": "r3", "name": "continuous-2", "descr": "负横坐标与负柱，单根改色", "size": null, "head": "Lag response", "expected": "ok", "edits": [{"object": "axes_0.barseries_0.bar_4", "prop": "facecolor", "value": "#BE493D"}, {"object": "fig.texts_0", "prop": "fontsize", "value": 22}], "evidence": true, "sha": "c10002c93c55a0dc7c1549acc692850cbcea62acbe9ed000eedca910ca384c6a"}

@@ -1,0 +1,1 @@
+{"task": "r3", "name": "flip-2", "descr": "coord_flip，并列多组与图例", "size": null, "head": "Wave events", "expected": "ok", "edits": [{"object": "axes_0.barseries_1", "prop": "facecolor", "value": "#D88D27"}, {"object": "axes_0.barseries_0.bar_1", "prop": "facecolor", "value": "#774785"}], "evidence": true, "sha": "021c2d07e3ab0ce912b02f3ad1272d69f520a3f157cf8895da41e8ddf329a88b"}

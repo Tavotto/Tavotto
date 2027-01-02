@@ -1,0 +1,20 @@
+{
+  "name": "cut-2",
+  "descr": "archived high baseline, clip off",
+  "task": "r3extra",
+  "sha": "ba26b953df07098a3a444a2b424bc8da0c52bb2427630bbe78ed8375bd76be88",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "Visible"
+    },
+    {
+      "object": "fig.texts_4",
+      "prop": "color",
+      "value": "#BE493D"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

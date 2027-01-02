@@ -1,0 +1,1 @@
+{"task": "r3", "name": "groups-2", "descr": "按组并列的直方图", "size": null, "head": "Shell mass by site", "expected": "ok", "edits": [{"object": "axes_0.barseries_1", "prop": "facecolor", "value": "#D88D27"}], "evidence": true, "sha": "6e7cd2ce8c9ffa36571f35efc67eeb88a50b1e4494ca5b0cd4dfb10fc51a1a73"}

@@ -1,0 +1,1 @@
+{"task": "r3", "name": "fixed-2", "descr": "未映射填充，计数柱组换色", "size": null, "head": "Visit counts", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#087E77"}, {"object": "fig.texts_0", "prop": "fontsize", "value": 22}], "evidence": true, "sha": "d4828709b67c94abc04e0c27db877c18fe05e807f6617cadf78b4a574b75e6a9"}

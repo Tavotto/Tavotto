@@ -1,0 +1,1 @@
+{"task": "r3", "name": "polar-1", "descr": "极坐标拒绝且不留输出", "size": null, "head": "Sector", "expected": "r_coordinates", "edits": [], "evidence": false, "sha": "30239037ead1453dee676325bb55838938d4815e2b874921b58305cdfd007c2a"}

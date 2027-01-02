@@ -1,0 +1,1 @@
+{"task": "r3", "name": "hist-1", "descr": "指定组距，带描边的直方图", "size": null, "head": "Larval length", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#774785"}], "evidence": true, "sha": "e3d2e6382dab5142c45dfcfc219da191b7d28dfff79439f38f6267166cddfdbb"}

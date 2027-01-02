@@ -1,0 +1,7 @@
+source("src/tavotto/resources/chart_r/r_layer_ranges.R")
+tavotto_layer <- function(plot, layer, paint, prepare) paint(plot,NULL,NULL)
+d <- data.frame(fill=c(NA,"#4F6262","#4F626260","#4F626200"),colour=rep("#384579",4))
+out <- tavotto_range(d, 1L, "face", "fill", "#BA476A")
+print(out)
+stopifnot(identical(d$colour, out$colour), identical(out$fill, c("#BA476A00","#BA476A","#BA476A60","#BA476A00")))
+print(scales::alpha(c(NA, "#BA476A00"), .5))

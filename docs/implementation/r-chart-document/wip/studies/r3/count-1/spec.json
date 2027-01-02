@@ -1,0 +1,1 @@
+{"task": "r3", "name": "count-1", "descr": "stat_count 的构建后数字标签与组填充", "size": null, "head": "Site allocation", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#1E63A3"}, {"object": "fig.texts_2", "prop": "text", "value": "7%"}], "evidence": false, "sha": "88cf45d65c3d6ce2519e98eae2e750eb2d10289ead40de80cfd21a487c7d8a64"}

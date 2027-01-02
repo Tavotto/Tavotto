@@ -1,0 +1,28 @@
+{
+  "name": "neg-edge",
+  "descr": "move anchor, enlarge and rotate at top edge",
+  "task": "r3extra",
+  "sha": "50fad3bf35507672bcf1b7a4762c35c1c7cb81f36b062af97f51fbba420b9802",
+  "edits": [
+    {
+      "object": "fig.texts_2",
+      "prop": "rotation",
+      "value": 90
+    },
+    {
+      "object": "fig.texts_2",
+      "prop": "pos_data",
+      "value": [
+        1.9,
+        5.92
+      ]
+    },
+    {
+      "object": "fig.texts_2",
+      "prop": "fontsize",
+      "value": 18
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

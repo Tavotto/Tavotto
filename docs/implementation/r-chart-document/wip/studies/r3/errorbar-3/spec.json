@@ -1,0 +1,1 @@
+{"task": "r3", "name": "errorbar-3", "descr": "中文标签，区间与标题留白", "size": null, "head": "温室增重", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#774785"}, {"object": "fig.texts_0", "prop": "fontsize", "value": 22}], "evidence": true, "sha": "1e24076dd4bb52fc9eec216e461b900eb7e42671dc250ca8e854099fefa7e93a"}

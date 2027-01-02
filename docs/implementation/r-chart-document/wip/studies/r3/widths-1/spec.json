@@ -1,0 +1,1 @@
+{"task": "r3", "name": "widths-1", "descr": "分箱宽度不一并堆叠", "size": null, "head": "Adaptive bins", "expected": "ok", "edits": [{"object": "axes_0.barseries_1", "prop": "facecolor", "value": "#087E77"}], "evidence": false, "sha": "16681734994e291741120e48c5aa39055c04f77aad82812dc70813240ec3d537"}

@@ -1,0 +1,20 @@
+{
+  "name": "lower-edge",
+  "descr": "partially visible descenders at lower edge, enlarge and recolour",
+  "task": "r3extra",
+  "sha": "9af889e648dfa5211dd780c20417dd20b13d3813da317bab669283d72bb566f0",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "fontsize",
+      "value": 18
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "color",
+      "value": "#803B77"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,18 @@
+{
+ "name": "calendar",
+ "task": "r3more",
+ "descr": "drag a date annotation by a fractional number of days",
+ "sha": "6c18d21b1e49cd4332ce37614cb0d2bd5a2ed49704b8e0567bc1e7b103350210",
+ "edits": [
+  {
+   "object": "fig.texts_1",
+   "prop": "pos_data",
+   "value": [
+    20794.375,
+    6.5
+   ]
+  }
+ ],
+ "expected": "ok",
+ "size": null
+}

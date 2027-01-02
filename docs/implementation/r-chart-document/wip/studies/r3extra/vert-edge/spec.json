@@ -1,0 +1,28 @@
+{
+  "name": "vert-edge",
+  "descr": "move anchor, enlarge and rotate at top edge",
+  "task": "r3extra",
+  "sha": "c6daaec67e25e3e3afa5c0800a3727ae83c50066e07961d902f7dfa47cfa2a63",
+  "edits": [
+    {
+      "object": "fig.texts_2",
+      "prop": "rotation",
+      "value": -26
+    },
+    {
+      "object": "fig.texts_2",
+      "prop": "pos_data",
+      "value": [
+        2.1,
+        5.96
+      ]
+    },
+    {
+      "object": "fig.texts_2",
+      "prop": "fontsize",
+      "value": 18
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,1 @@
+{"task": "r3", "name": "multi-1", "descr": "相同文字多次出现，独立锚点", "size": null, "head": "Block letters", "expected": "ok", "edits": [{"object": "fig.texts_3", "prop": "color", "value": "#D88D27"}, {"object": "fig.texts_4", "prop": "text", "value": "c"}], "evidence": false, "sha": "3d8deccc97829aba59f6b94f6fdc9c46e3a884cd956ce829600cea5f4b2b47f9"}

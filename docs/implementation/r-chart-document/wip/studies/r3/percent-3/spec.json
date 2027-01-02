@@ -1,0 +1,1 @@
+{"task": "r3", "name": "percent-3", "descr": "三组计数柱的百分比，改图例组色", "size": null, "head": "Canopy index", "expected": "ok", "edits": [{"object": "axes_0.barseries_2", "prop": "facecolor", "value": "#774785"}], "evidence": true, "sha": "8dcae1e2c1abadc4c0dab016812dfe8551dbebefeb3b67967739fec8e50cfabd"}

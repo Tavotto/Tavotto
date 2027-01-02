@@ -1,0 +1,1 @@
+{"task": "r3", "name": "wide-1", "descr": "宽幅堆叠图 8.25 × 3.75 英寸", "size": [8.25, 3.75], "head": "Depth counts", "expected": "ok", "edits": [], "evidence": false, "sha": "cb4ec56197fff4766bc4cfce9c1f2037fa86c046fa6bb87b00c300ab7b317f5e"}

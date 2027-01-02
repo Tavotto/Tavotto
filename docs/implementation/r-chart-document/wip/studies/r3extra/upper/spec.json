@@ -1,0 +1,25 @@
+{
+  "name": "upper",
+  "descr": "slight clipping at positive maximum, reflow plus larger label",
+  "task": "r3extra",
+  "sha": "939bd12baa96a47512a1706ff69cbf4383cf9b7eb642bff965efecade5de8ae3",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "Net count\nby site"
+    },
+    {
+      "object": "fig.texts_2",
+      "prop": "fontsize",
+      "value": 21
+    },
+    {
+      "object": "fig.texts_2",
+      "prop": "color",
+      "value": "#A03670"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

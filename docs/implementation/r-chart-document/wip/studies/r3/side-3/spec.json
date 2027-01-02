@@ -1,0 +1,1 @@
+{"task": "r3", "name": "side-3", "descr": "orientation=\"y\"，多组横向堆叠", "size": null, "head": "Samples recovered", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#087E77"}], "evidence": true, "sha": "f00e75f497e632055bebb1807bf0f45b60a6fb6d7cee39fe0d8a0e41f8f2f9b2"}

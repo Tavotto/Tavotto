@@ -1,0 +1,1 @@
+{"task": "r3", "name": "continuous-1", "descr": "数值横轴间距不等，改整组", "size": null, "head": "Recovery curve", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#087E77"}], "evidence": true, "sha": "4881544fe0357e538a0a9a345c8004bd48455e0d82890478082b71e1de3df8d9"}

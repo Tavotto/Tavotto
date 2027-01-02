@@ -1,0 +1,1 @@
+{"task": "r3", "name": "mixed-2", "descr": "点区间叠加另一组观测点，单改观测点颜色", "size": null, "head": "New survey", "expected": "ok", "edits": [{"object": "axes_0.lines_2", "prop": "color", "value": "#087E77"}], "evidence": false, "sha": "eef25668944da97b510e94866baa16be5d5156542849ba7938ecca0effc7a48c"}

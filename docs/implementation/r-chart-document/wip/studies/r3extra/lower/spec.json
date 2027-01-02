@@ -1,0 +1,20 @@
+{
+  "name": "lower",
+  "descr": "descending ink and low baseline at negative minimum",
+  "task": "r3extra",
+  "sha": "adcaaddd25d182a822beb45b506e82d29eee4ce9b9b105964b639b41bbce9488",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "fontsize",
+      "value": 19
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "color",
+      "value": "#803B77"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

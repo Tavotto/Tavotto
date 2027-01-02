@@ -1,0 +1,1 @@
+{"task": "r3", "name": "percent-2", "descr": "中文类别，百分比堆叠，改单柱", "size": null, "head": "养分分配", "expected": "ok", "edits": [{"object": "axes_0.barseries_0.bar_2", "prop": "facecolor", "value": "#BE493D"}, {"object": "fig.texts_0", "prop": "text", "value": "季节分配比例"}], "evidence": true, "sha": "dc4a0778220270bfadeb37d3cd17dd2ebdef97446fd32ff0319518f47ae560a9"}

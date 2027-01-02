@@ -1,0 +1,7 @@
+library(ggplot2)
+d <- data.frame(a=rep(letters[1:3],each=2), value=c(3,2,5,-1,-3,4), arm=rep(c("g1","g2"),3))
+base <- ggplot(d,aes(a,value,fill=arm))+geom_col(position="dodge")
+dodge <- position_dodge(.9)
+ends <- aes(ymin=value-.35, ymax=value+.35)
+p <- base+geom_errorbar(ends,width=.25,position=dodge)
+print(p)

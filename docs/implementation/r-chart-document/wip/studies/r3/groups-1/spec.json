@@ -1,0 +1,1 @@
+{"task": "r3", "name": "groups-1", "descr": "按组堆叠的直方图", "size": null, "head": "Shell mass", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#774785"}], "evidence": true, "sha": "6000167432a1ec01d06747504ac06cf3246601f1a6bf672e403af31246a2f864"}

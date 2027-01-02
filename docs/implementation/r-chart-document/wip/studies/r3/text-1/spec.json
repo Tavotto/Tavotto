@@ -1,0 +1,1 @@
+{"task": "r3", "name": "text-1", "descr": "柱上数值标签，标题变两行，改首条标签颜色", "size": null, "head": "Habitat counts", "expected": "ok", "edits": [{"object": "fig.texts_0", "prop": "text", "value": "Habitat counts\nSecond pass"}, {"object": "fig.texts_1", "prop": "color", "value": "#BE493D"}], "evidence": true, "sha": "c087e8005b275a065bb99e010cabd5024c4537adeebcd5eda51479c2bfda00a0"}

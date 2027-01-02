@@ -1,0 +1,1 @@
+{"task": "r3", "name": "flip-3", "descr": "coord_flip，正负横向柱", "size": null, "head": "Isotope shift", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#BE493D"}, {"object": "fig.texts_0", "prop": "fontsize", "value": 22}], "evidence": true, "sha": "335709f401b2997e6074145aa4676effde131889a7fc748300ebe07c2f2dae6c"}

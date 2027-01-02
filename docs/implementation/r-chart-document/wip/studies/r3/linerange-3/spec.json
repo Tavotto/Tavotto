@@ -1,0 +1,1 @@
+{"task": "r3", "name": "linerange-3", "descr": "中文标签，区间与标题留白", "size": null, "head": "温室增重", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#774785"}, {"object": "fig.texts_0", "prop": "fontsize", "value": 22}], "evidence": true, "sha": "018055e699d3696fa5ee35685073c8c733682b4170504f1e1b26ecf251ce6499"}

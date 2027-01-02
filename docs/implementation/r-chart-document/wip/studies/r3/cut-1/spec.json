@@ -1,0 +1,1 @@
+{"task": "r3", "name": "cut-1", "descr": "顶部文字被面板裁掉时明确拒绝", "size": null, "head": "Clipped", "expected": "r_label_clipped", "edits": [], "evidence": false, "sha": "cb0e7a9e2917957d6058433000ed83174b3cae1adba631128129a38aca1998db"}

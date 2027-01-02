@@ -1,0 +1,1 @@
+{"task": "r3", "name": "hist-3", "descr": "明确分箱边界，含零", "size": null, "head": "Rainfall intensity", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#1E63A3"}], "evidence": true, "sha": "ba6d1fa5a6f6488097a4e807c6a71ed371f0ae8f997302f2a7457dff49298446"}

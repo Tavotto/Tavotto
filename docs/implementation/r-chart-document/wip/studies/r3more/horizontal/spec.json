@@ -1,0 +1,18 @@
+{
+ "name": "horizontal",
+ "task": "r3more",
+ "descr": "drag a date annotation by a fractional number of days",
+ "sha": "b109e87fb53c1eb5bba9e07177d581312262dab357668c25470e1319c11a4ecb",
+ "edits": [
+  {
+   "object": "fig.texts_1",
+   "prop": "pos_data",
+   "value": [
+    6.5,
+    20794.375
+   ]
+  }
+ ],
+ "expected": "ok",
+ "size": null
+}

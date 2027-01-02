@@ -1,0 +1,1 @@
+{"task": "r3", "name": "fixed-3", "descr": "相对路径读取中文目录下的 CSV，整组改色、单柱保留差异", "size": null, "head": "复测记录", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#087E77"}, {"object": "axes_0.barseries_0.bar_2", "prop": "facecolor", "value": "#D88D27"}], "evidence": true, "sha": "90f1a705b4c63f094037469aeb8b63840b161b988775c54223f62185d19d7ca4"}

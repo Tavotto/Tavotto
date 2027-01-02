@@ -1,0 +1,1 @@
+{"task": "r3", "name": "pointrange-2", "descr": "连续横轴，点区间改大小与单根柱填充", "size": null, "head": "Signal recovery", "expected": "ok", "edits": [{"object": "axes_0.barseries_0.bar_1", "prop": "facecolor", "value": "#D88D27"}, {"object": "axes_0.lines_1", "prop": "markersize", "value": 10}], "evidence": true, "sha": "195ceb7153baa960dff20c81fed05b81faccf14317e4694dff7b90203fef3225"}

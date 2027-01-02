@@ -1,0 +1,1 @@
+{"task": "r3", "name": "offset-1", "descr": "标签横向翻转，负值数据和方向偏移", "size": null, "head": "Net change", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#774785"}], "evidence": false, "sha": "bd3bf43c0528ce8020588e7aa42cdb0cb53272a2410d1e661300154e1c8ae380"}

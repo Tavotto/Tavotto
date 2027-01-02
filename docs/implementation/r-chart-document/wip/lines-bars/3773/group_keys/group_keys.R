@@ -1,0 +1,22 @@
+suppressPackageStartupMessages(library(ggplot2))
+d <- data.frame(a=rep(letters[1:3],each=2), value=c(3,2,5,-1,-3,4), arm=rep(c("g1","g2"),3))
+base <- ggplot(d,aes(a,value,fill=arm))+geom_col(position="dodge")
+draw <- function(name, p) {
+  svglite::svglite(paste0(name,".svg"), width=5, height=4)
+  print(p)
+  invisible(dev.off())
+  e <- ggplot_build(p)$data[[2]]
+  attrs <- intersect(names(e), c("colour","shape","linewidth","fill","size"))
+  cat(name,"    ",paste(vapply(attrs,function(attr) paste(attr,paste(unique(e[[attr]]),collapse="/")), ""),collapse=", "),"\n")
+}
+dodge <- position_dodge(.9)
+ends <- aes(ymin=value-.35, ymax=value+.35)
+draw("caps",base+geom_errorbar(ends,width=.25,position=dodge))
+draw("caps_colour",base+geom_errorbar(aes(ymin=value-.35,ymax=value+.35,colour=arm),width=.25,position=dodge))
+draw("simple",base+geom_linerange(ends,position=dodge))
+draw("points",base+geom_pointrange(ends,position=dodge))
+draw("points21",base+geom_pointrange(ends,position=dodge,shape=21))
+draw("cross",base+geom_crossbar(ends,width=.25,position=dodge))
+draw("cross_fixed",base+geom_crossbar(ends,width=.25,fill="#D98221",position=dodge))
+draw("points_fixed",base+geom_pointrange(ends,position=dodge,fill="black"))
+draw("points_no_key",base+geom_pointrange(ends,position=dodge,show.legend=FALSE))

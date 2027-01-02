@@ -1,0 +1,1 @@
+{"task": "r3", "name": "groups-3", "descr": "组距改变且有描边", "size": null, "head": "Size distribution", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#BE493D"}], "evidence": true, "sha": "51ea9c9ee970deb2e5c0ba4d050ab23520cac8bf1398618666db87c2ab2627bd"}

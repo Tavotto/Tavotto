@@ -1,0 +1,15 @@
+{
+ "name": "bands",
+ "task": "r3more",
+ "descr": "outline order and group-specific targets",
+ "sha": "9eb037e3f4d1dd5e09596f8b0bec784e5e49c69a1df601eb88b8a472c1d9eb4d",
+ "edits": [
+  {
+   "object": "axes_0.barseries_1.bar_0",
+   "prop": "facecolor",
+   "value": "#934564"
+  }
+ ],
+ "expected": "ok",
+ "size": null
+}

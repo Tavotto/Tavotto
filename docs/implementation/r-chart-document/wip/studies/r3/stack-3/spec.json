@@ -1,0 +1,1 @@
+{"task": "r3", "name": "stack-3", "descr": "计数柱按组堆叠，特殊组名与图例", "size": null, "head": "Tags by site", "expected": "ok", "edits": [{"object": "axes_0.barseries_1", "prop": "facecolor", "value": "#774785"}, {"object": "fig.texts_0", "prop": "fontsize", "value": 22}], "evidence": true, "sha": "f198c1ef8a9d6fc6aeae0abb4869368bb4bc7a72edc95d20c9df9c8fbaca4f17"}

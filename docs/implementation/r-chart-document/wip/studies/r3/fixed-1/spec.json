@@ -1,0 +1,1 @@
+{"task": "r3", "name": "fixed-1", "descr": "未映射的统一填充，整组换色", "size": null, "head": "Habitat checks", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#774785"}], "evidence": true, "sha": "986096d0fa0f19959655467c745ec841fb0d32e446712fad679b54920d0986f7"}

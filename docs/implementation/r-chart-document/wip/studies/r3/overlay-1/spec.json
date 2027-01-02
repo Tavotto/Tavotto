@@ -1,0 +1,1 @@
+{"task": "r3", "name": "overlay-1", "descr": "均值柱叠观测点，改单柱和点形", "size": null, "head": "Leaf gas exchange", "expected": "ok", "edits": [{"object": "axes_0.barseries_0.bar_1", "prop": "facecolor", "value": "#D88D27"}, {"object": "axes_0.lines_0", "prop": "marker", "value": "s"}], "evidence": true, "sha": "dc97fb4a7ec282fd077174e311e92f34345d1f87a1dd383c01a9c4e644303bb8"}

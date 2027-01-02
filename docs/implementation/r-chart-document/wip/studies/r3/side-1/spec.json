@@ -1,0 +1,1 @@
+{"task": "r3", "name": "side-1", "descr": "orientation=\"y\"，整组换色", "size": null, "head": "Juveniles by habitat", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#774785"}], "evidence": true, "sha": "a68dfef6b8967e7e7419ad779cd5ff0d788c853bd8fd15d7c8225bb153326c4b"}

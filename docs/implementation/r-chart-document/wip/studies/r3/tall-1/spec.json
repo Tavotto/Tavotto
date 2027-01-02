@@ -1,0 +1,1 @@
+{"task": "r3", "name": "tall-1", "descr": "竖幅柱上区间 3.5 × 5.75 英寸", "size": [3.5, 5.75], "head": "Linear response", "expected": "ok", "edits": [], "evidence": false, "sha": "b46e1430d4ed2a4e8238aab08c21d930f2de95783f8b8851bf605a8a1774083f"}

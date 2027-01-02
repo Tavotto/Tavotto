@@ -1,0 +1,1 @@
+{"task": "r3", "name": "continuous-3", "descr": "连续横轴的并列柱", "size": null, "head": "Nitrogen uptake", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#1E63A3"}], "evidence": true, "sha": "b088b55d541dccea46880b5bcde6810a2d154271e1e21e32dbf6b59514595892"}

@@ -1,0 +1,1 @@
+{"task": "r3", "name": "stack-1", "descr": "两组堆叠，整组改色", "size": null, "head": "Sensor returns", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#774785"}], "evidence": true, "sha": "f286773efb557507ff8fe4204ed9fcd30de222cca06ac6360e6159f5bba15652"}

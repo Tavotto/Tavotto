@@ -1,0 +1,1 @@
+{"task": "r3", "name": "negative-3", "descr": "正负混合并列组，换一组颜色", "size": null, "head": "Soil residuals", "expected": "ok", "edits": [{"object": "axes_0.barseries_1", "prop": "facecolor", "value": "#BE493D"}, {"object": "fig.texts_0", "prop": "text", "value": "Moisture residuals"}], "evidence": true, "sha": "cc150a52f8cdec6dfaafc8bf3a27e9c505368296931da0497e597f6623fc7a77"}

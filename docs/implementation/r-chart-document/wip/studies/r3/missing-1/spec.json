@@ -1,0 +1,1 @@
+{"task": "r3", "name": "missing-1", "descr": "含缺失的负值柱", "size": null, "head": "Partial records", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#BE493D"}], "evidence": false, "sha": "432dbaa309e4737f1afdfa881f6b1dfdc2eacc64f6d55e5ffeebd0cc2f113f16"}

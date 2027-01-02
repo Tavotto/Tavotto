@@ -1,0 +1,1 @@
+{"task": "r3", "name": "mixed-1", "descr": "区间主线与点联动改色，独立叠点保留原色", "size": null, "head": "Repeated surveys", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "color", "value": "#087E77"}], "evidence": false, "sha": "b61cebce23913da9fa95a3dadb3f4fb5bfb10fc2959ead72f33234c8a7ec80e1"}

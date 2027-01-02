@@ -1,0 +1,20 @@
+{
+  "name": "tilted",
+  "descr": "angled baseline crosses the upper panel edge",
+  "task": "r3extra",
+  "sha": "02b26764f006babb9303a03db0119e9c87151525585d5da85d3f6de6a3eb2923",
+  "edits": [
+    {
+      "object": "fig.texts_2",
+      "prop": "fontsize",
+      "value": 18
+    },
+    {
+      "object": "fig.texts_2",
+      "prop": "color",
+      "value": "#675A92"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

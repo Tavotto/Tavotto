@@ -1,0 +1,1 @@
+{"task": "r3", "name": "transparent-1", "descr": "两组透明直方图按相同区间叠放", "size": null, "head": "River stations", "expected": "ok", "edits": [{"object": "axes_0.barseries_1", "prop": "facecolor", "value": "#D88D27"}], "evidence": false, "sha": "cfff54e6c6a8c0a79a42ac4276cdfecb3a8441d26fd44fa95c8c197d9ecdaf8f"}

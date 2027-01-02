@@ -1,0 +1,15 @@
+{
+ "name": "fraction",
+ "task": "r3more",
+ "descr": "outline order and group-specific targets",
+ "sha": "20383d795f7e24b0f1181285ae9f9e0c13a8c046d844df3f7283f9d847060355",
+ "edits": [
+  {
+   "object": "axes_0.barseries_1.bar_0",
+   "prop": "facecolor",
+   "value": "#934564"
+  }
+ ],
+ "expected": "ok",
+ "size": null
+}

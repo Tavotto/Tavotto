@@ -1,0 +1,1 @@
+{"task": "r3", "name": "percent-1", "descr": "百分比堆叠，图例联动", "size": null, "head": "Depth fraction", "expected": "ok", "edits": [{"object": "axes_0.barseries_1", "prop": "facecolor", "value": "#D88D27"}], "evidence": true, "sha": "0c673d0788cf0bc32b74457a830d20daa9efa564fa6b003587a2f4cdc2513770"}

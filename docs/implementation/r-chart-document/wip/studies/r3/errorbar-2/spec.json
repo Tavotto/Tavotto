@@ -1,0 +1,1 @@
+{"task": "r3", "name": "errorbar-2", "descr": "连续柱上叠区间，改线宽与单根填充", "size": null, "head": "Signal recovery", "expected": "ok", "edits": [{"object": "axes_0.barseries_0.bar_1", "prop": "facecolor", "value": "#D88D27"}, {"object": "axes_0.lines_0", "prop": "linewidth", "value": 2.3}], "evidence": true, "sha": "b82069cbf25b53f0198348f1b4bfd2d703265f874348a5733680eeca9cf12031"}

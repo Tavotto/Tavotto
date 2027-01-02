@@ -1,0 +1,25 @@
+{
+  "name": "subtitle",
+  "descr": "identical header and label in the subtitle area",
+  "task": "r3extra",
+  "sha": "785f29497b1c30f7221ca7114facef9d07112c04444b0911e8a6e64db0974b61",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "Monthly\nvisits"
+    },
+    {
+      "object": "fig.texts_1",
+      "prop": "text",
+      "value": "First month"
+    },
+    {
+      "object": "fig.texts_2",
+      "prop": "color",
+      "value": "#A0387B"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

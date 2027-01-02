@@ -1,0 +1,1 @@
+{"task": "r3", "name": "pointrange-1", "descr": "类别柱上点区间，联动改线和点的颜色", "size": null, "head": "Mean response", "expected": "ok", "edits": [{"object": "axes_0.barseries_0", "prop": "facecolor", "value": "#1E63A3"}, {"object": "axes_0.lines_0", "prop": "color", "value": "#A23759"}], "evidence": true, "sha": "bfa82c957469bcc1103e0895b6dcdc062ea494aff8d35695195bb521724d7f10"}
