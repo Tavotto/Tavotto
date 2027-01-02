@@ -1079,6 +1079,8 @@ def series_coordinates(series, columns, axes=None):
         # A non-finite vertex is Matplotlib's pen lift. Keep it inside the
         # artist so one logical curve keeps its GID and its worksheet rows.
         return [math.nan if x == "" else x for x in xs], [math.nan if y == "" else y for y in ys]
+    if "missing_rows" in series and series["kind"] == "bar":  # 缺的那根留着编号，高度为零
+        return tuple([0.0 if v == "" else v for v in values] for values in (xs, ys))
     if series.get("skip_missing") or "missing_rows" in series:
         points = [(x, y) for x, y in zip(xs, ys, strict=True) if x != "" and y != ""]
         return [x for x, _ in points], [y for _, y in points]
@@ -4295,7 +4297,7 @@ def _validate_columns(columns, series, tables):
         if item.get("kind") == "bar" and "indexed_stack" in item and isinstance(item.get("y"), str):
             nullable_columns.add(item["y"])
         if item.get("skip_missing") is True or "missing_rows" in item:
-            for key in ("x", "y", "y2"):
+            for key in ("x", "y", "y2", "baseline_column"):
                 if isinstance(item.get(key), str):
                     nullable_columns.add(item[key])
         if "yerr_minus" in item:
@@ -4970,7 +4972,30 @@ def _validate_series(
     bars.verify_clearances()
 
 
+def _validate_missing_bars(sr, axis, columns, projection):
+    """普通柱图里缺高度的行；位置必须齐全。"""
+    across, along = ("y", "x") if sr.get("orientation") == "horizontal" else ("x", "y")
+    if (
+        sr["missing_rows"] != "break"
+        or axis.get("kind", "numeric") != "numeric"
+        or projection
+        or sr.keys() - chartfields.MISSING_BAR_SERIES_KEYS
+        or "yerr" in sr
+    ):
+        raise ChartModelError("chart_model_invalid", "missing rows require ordinary bars")
+    places, heights = columns[sr[across]], columns[sr[along]]
+    if (
+        not places
+        or len(places) != len(heights)
+        or any(isinstance(v, str) for v in places)
+        or any(isinstance(v, str) and v != "" for v in heights)
+    ):
+        raise ChartModelError("chart_data_invalid", "invalid nullable bar columns")
+
+
 def _validate_missing_rows(sr, axis, columns, projection):
+    if "missing_rows" in sr and sr["kind"] == "bar":
+        return _validate_missing_bars(sr, axis, columns, projection)
     if "missing_rows" in sr:
         if (
             sr["missing_rows"] not in chartfields.MISSING_ROWS_VALUES
@@ -5193,7 +5218,7 @@ class _BarSources:
                 raise ChartModelError("chart_model_invalid", "horizontal bars require linear axes")
             if (
                 len(xs) != len(ys)
-                or any(isinstance(v, str) for v in xs)
+                or any(isinstance(v, str) and not (v == "" and "missing_rows" in sr) for v in xs)
                 or not axis.get("y_category_column")
                 and any(isinstance(v, str) for v in ys)
             ):
@@ -5232,7 +5257,8 @@ class _BarSources:
                     raise ChartModelError("chart_model_invalid", "invalid grouped row labels")
         if "baseline_column" in sr:
             _keys(sr, chartfields.FLOATING_BAR_SERIES_KEYS, "floating bar")
-            if sr["kind"] != "bar" or axis["yscale"] != "linear":
+            log = axis["yscale"] == "log"  # 对数轴上柱从正的基线画起
+            if sr["kind"] != "bar" or (log and axis.get("kind", "numeric") != "numeric"):
                 raise ChartModelError("chart_model_invalid", "invalid floating bar")
             start = columns.get(_str(sr["baseline_column"], "bar baseline column"))
             end = columns[sr["x"] if "orientation" in sr else sr["y"]]
@@ -5243,8 +5269,12 @@ class _BarSources:
                 or len(start) != len(end)
                 or len(columns[sr["x"]]) != len(columns[sr["y"]])
                 or any(
-                    isinstance(a, str) or isinstance(b, str) or not math.isfinite(b - a)
+                    isinstance(a, str)
+                    or isinstance(b, str)
+                    or not math.isfinite(b - a)
+                    or (log and min(a, b) <= 0)
                     for a, b in zip(start, end)
+                    if not (a == b == "" and "missing_rows" in sr)
                 )
             ):
                 raise ChartModelError("chart_data_invalid", "invalid floating bar endpoints")

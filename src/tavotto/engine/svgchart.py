@@ -2304,6 +2304,9 @@ def _scaffold_fragment(
                 if missing_rows:
                     ys = [0.0 if value == "" else value for value in ys]
                 xs, kwargs["bottom"], kwargs["width"] = stacked[sr["id"]]
+            elif "missing_rows" in sr:
+                heights = columns[sr["x" if sr.get("orientation") == "horizontal" else "y"]]
+                missing_rows = [i for i, value in enumerate(heights) if value == ""]
             if anchor_stack := sr.get("anchored_stack"):
                 members = tuple(anchor_stack["members"])
                 key = (members, anchor_stack["height_fraction"], anchor_stack["normalize"])
@@ -2356,7 +2359,7 @@ def _scaffold_fragment(
             if spec := sr.get("sample_histogram"):
                 kwargs.update(bottom=spec["baseline"], width=spec["step"])
             if key := sr.get("baseline_column"):
-                starts = model["dataset"]["columns"][key]
+                starts = [0.0 if v == "" else v for v in model["dataset"]["columns"][key]]
                 if sr.get("orientation") == "horizontal":
                     kwargs["left"] = starts
                     xs = [end - start for start, end in zip(starts, xs, strict=True)]
@@ -2477,6 +2480,11 @@ def _scaffold_fragment(
                         rect.set_zorder(order + row * math.ulp(order))
             for row in missing_rows:
                 artists.patches[row]._tavotto_missing_height = True
+                if "missing_rows" in sr:
+                    if native:
+                        empty_bars.add(artists.patches[row])
+                    else:
+                        artists.patches[row].set_visible(False)
             if "fill_opacity" in style or "face_tint" in style:
                 for bar in artists.patches:
                     chartbars.apply_fill(bar, style)

@@ -784,7 +784,6 @@ made = {};
 peers = bars(arrayfun(@(b) b.BarPeerID == h.BarPeerID, bars));
 if any(arrayfun(@(b) ~strcmp(b.Visible, 'on'), peers)), tavotto_rx.refuse(bag, 'hidden bar in a group'); return, end
 if ~strcmp(h.LineStyle, '-') && ~strcmp(h.LineStyle, 'none'), tavotto_rx.refuse(bag, 'dashed bar edge'); end
-if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'bars on log axis'); return, end
 across = 'X'; if strcmp(h.Horizontal, 'on'), across = 'Y'; end
 pos = numbers(bag, onRuler(h, h.XEndPoints, across), 'XEndPoints');
 top = numbers(bag, h.YEndPoints, 'YEndPoints');
@@ -803,7 +802,7 @@ base = repmat(h.BaseValue, 1, n);
 if ~strcmp(h.BarLayout, 'grouped')
     y = numbers(bag, h.YData, 'YData');
     if h.BaseValue ~= 0, tavotto_rx.refuse(bag, 'stacked bars with base value'); return, end
-    if numel(y) ~= n || any(isnan(y)), tavotto_rx.refuse(bag, 'stacked bars with gaps'); return, end
+    if numel(y) ~= n, tavotto_rx.refuse(bag, 'bar lengths'); return, end
     base = top - y;
 end
 horizontal = strcmp(h.Horizontal, 'on');

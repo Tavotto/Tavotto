@@ -625,9 +625,9 @@ def _series(marks, panel, axis, before, draft):
             columns[f"x_{sid}"], columns[f"y_{sid}"] = list(x), list(y)
         if "reference_line" in more:  # 只存那一个值，两个方向共用
             del columns[f"y_{sid}"]
-        # MATLAB 在对数轴上丢掉零和负值，连线就此断开
-        if any(
-            v is not None and v <= 0
+        # MATLAB 在对数轴上丢掉零和负值，连线就此断开；柱本来就从轴底画起，不用标
+        if kind != "bar" and any(
+            v is not None and v != "" and v <= 0
             for scale, data in ((axis["xscale"], x), (axis["yscale"], y))
             if scale == "log" and "reference_line" not in more
             for v in data
@@ -671,11 +671,12 @@ def _series(marks, panel, axis, before, draft):
                 "matlab_not_supported",
                 what="horizontal_bars",
             )
-            need(all(v is not None for v in mark["top"]), "matlab_not_supported", what="nan_bar")
+            gaps = None in mark["top"]
+            tops = ["" if v is None else v for v in mark["top"]]
             faces = mark["face"] if isinstance(mark["face"], list) else [mark["face"]]
             add(
                 "bar",
-                *((mark["top"], mark["pos"]) if flat else (mark["pos"], mark["top"])),
+                *((tops, mark["pos"]) if flat else (mark["pos"], tops)),
                 dict(
                     facecolor=_color(faces[0]),
                     edgecolor=_color(mark["edge"]),
@@ -684,15 +685,18 @@ def _series(marks, panel, axis, before, draft):
                 ),
                 mark["label"],
                 **(dict(orientation="horizontal") if flat else {}),
+                **(dict(missing_rows="break") if gaps else {}),
             )
             at = sum(s["kind"] == "bar" for s in series) - 1
             for row, face in enumerate(faces):  # 逐柱上色：与第一根不同的各记一条
                 if face != faces[0]:
                     draft.put(f"axes_0.barseries_{at}.bar_{row}", facecolor=_color(face))
-            if any(mark["base"]):  # 堆叠：这一层从前几层的末端画起
+            floor = axis["yscale"] == "log" and set(mark["base"]) == {axis["ylim"][0]}
+            # 堆叠：这一层从前几层的末端画起。对数轴上柱底就在轴下限时，柱一直画到轴底，改范围时跟着走
+            if any(mark["base"]) and not floor:
                 sid = series[-1]["id"]
                 series[-1]["baseline_column"] = f"b_{sid}"
-                columns[f"b_{sid}"] = list(mark["base"])
+                columns[f"b_{sid}"] = ["" if v is None else v for v in mark["base"]]
         elif kind == "line":
             pen, spot = mark["line"], mark.get("marker")
             style, extra = {}, {}

@@ -2547,6 +2547,41 @@ def _worksheet_cases(binding):
     invalid["texts"][0]["bar_value"]["number_format"]["minus_sign"] = "?"
     yield case("invalid-worksheet-minus-sign", invalid, "chart_model_invalid", labeled)
 
+    gapped = base_model()
+    gapped["dataset"]["columns"].update(
+        height=[3.0, "", 5.0], place=[1.0, 2.0, 3.0], start=[1.0, 1.0, 1.0], zero=[0.0, 1.0, 1.0]
+    )
+    gapped["data_digest"] = cm.digest_of(gapped["dataset"])
+    bar = gapped["series"][0]
+    bar.update(kind="bar", x="place", y="height", style={}, missing_rows="break")
+    yield case("bar-missing-height", gapped, "ok", binding)
+    sideways = copy.deepcopy(gapped)
+    sideways["series"][0].update(x="height", y="place", orientation="horizontal")
+    yield case("bar-missing-height-horizontal", sideways, "ok", binding)
+    for name, changes, verdict in (
+        ("connected", {"missing_rows": "connect"}, "chart_model_invalid"),
+        ("place", {"x": "height", "y": "place"}, "chart_data_invalid"),
+        ("unpaired-start", {"baseline_column": "start"}, "chart_data_invalid"),
+    ):
+        invalid = copy.deepcopy(gapped)
+        invalid["series"][0].update(changes)
+        yield case("bar-missing-height-" + name, invalid, verdict)
+    stacked = copy.deepcopy(gapped)
+    stacked["dataset"]["columns"]["start"][1] = ""
+    stacked["data_digest"] = cm.digest_of(stacked["dataset"])
+    stacked["series"][0]["baseline_column"] = "start"
+    yield case("bar-missing-height-stacked", stacked, "ok", binding)
+    logged = copy.deepcopy(gapped)
+    logged["axes"][0].update(yscale="log", ylim=[0.5, 10])
+    logged["series"][0].update(x="place", y="place", baseline_column="start")
+    del logged["series"][0]["missing_rows"]
+    del logged["dataset"]["columns"]["height"]
+    logged["data_digest"] = cm.digest_of(logged["dataset"])
+    yield case("bar-from-a-positive-log-base", logged, "ok", binding)
+    invalid = copy.deepcopy(logged)
+    invalid["series"][0]["baseline_column"] = "zero"
+    yield case("bar-from-a-zero-log-base", invalid, "chart_data_invalid")
+
     floating = base_model()
     floating["dataset"]["columns"].update(bottom=[2.0, 1.0, 0.0], names=["down", "level", "up"])
     floating["data_digest"] = cm.digest_of(floating["dataset"])

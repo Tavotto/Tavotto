@@ -2041,6 +2041,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (typeof s.x === 'string') nullableColumns.add(s.x)
       if (typeof s.y === 'string') nullableColumns.add(s.y)
       if (typeof s.y2 === 'string') nullableColumns.add(s.y2)
+      if (typeof s.baseline_column === 'string') nullableColumns.add(s.baseline_column)
     }
   }
   // Worksheet names such as "constructor" are ordinary keys. No inherited value is a column.
@@ -2643,7 +2644,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || axis.xscale !== 'linear' || axis.yscale !== 'linear'
         || !keysAllowed(sr, contract.HORIZONTAL_BAR_SERIES_KEYS)) return invalid()
       const xs = columns[sr.x as string], ys = columns[sr.y as string]
-      if (xs.length !== ys.length || !xs.every(isFiniteNumber) || (!axis.y_category_column && !ys.every(isFiniteNumber))) return reject('chart_data_invalid')
+      if (xs.length !== ys.length || !xs.every(v => isFiniteNumber(v) || (v === '' && 'missing_rows' in sr)) || (!axis.y_category_column && !ys.every(isFiniteNumber))) return reject('chart_data_invalid')
     }
     if ('grouped_intervals' in sr) {
       const spec = sr.grouped_intervals as Partial<NonNullable<ChartSeries['grouped_intervals']>> | null
@@ -2664,11 +2665,12 @@ export function validateChartModel(model: unknown): ChartVerdict {
       }
     }
     if ('baseline_column' in sr) {
-      if (sr.kind !== 'bar' || axis.yscale !== 'linear' || typeof sr.baseline_column !== 'string' || !sr.baseline_column ||
+      const log = axis.yscale === 'log'
+      if (sr.kind !== 'bar' || (log && (axis.kind ?? 'numeric') !== 'numeric') || typeof sr.baseline_column !== 'string' || !sr.baseline_column ||
         !keysAllowed(sr, contract.FLOATING_BAR_SERIES_KEYS)) return invalid()
       const start = columns[sr.baseline_column], end = columns[sr.orientation ? sr.x as string : sr.y as string]
       if (!Array.isArray(start) || start.length !== end.length || (!sr.orientation && !columns[sr.x as string].every(isFiniteNumber)) || columns[sr.x as string].length !== columns[sr.y as string].length ||
-        start.some((v, i) => !isFiniteNumber(v) || !isFiniteNumber(end[i]) || !Number.isFinite((end[i] as number) - v))) return reject('chart_data_invalid')
+        start.some((v, i) => !(v === '' && end[i] === '' && 'missing_rows' in sr) && (!isFiniteNumber(v) || !isFiniteNumber(end[i]) || !Number.isFinite((end[i] as number) - v) || (log && Math.min(v, end[i] as number) <= 0)))) return reject('chart_data_invalid')
       if (!sr.orientation) indexedBars.set(sr.id as string, {axes: sr.axes, x: sr.x, y: sr.y})
     }
     if ('bar_gradient' in sr && (sr.orientation !== 'horizontal' || 'fill_scale' in sr || !Array.isArray(sr.bar_gradient)
@@ -3396,7 +3398,12 @@ export function validateChartModel(model: unknown): ChartVerdict {
         && columns[k].length === columns[sr.x as string].length && columns[k].every(isFiniteNumber))) return reject('chart_data_invalid')
     }
     const observation = (v: unknown) => isFiniteNumber(v) || ((sr.skip_missing === true || 'missing_rows' in sr) && v === '')
-    if ('missing_rows' in sr) {
+    if ('missing_rows' in sr && sr.kind === 'bar') {
+      if (sr.missing_rows !== 'break' || (axis.kind ?? 'numeric') !== 'numeric' || projection || 'yerr' in sr ||
+        !keysAllowed(sr, contract.MISSING_BAR_SERIES_KEYS)) return invalid()
+      const places = columns[(sr.orientation === 'horizontal' ? sr.y : sr.x) as string]
+      if (!places?.every(isFiniteNumber)) return reject('chart_data_invalid')
+    } else if ('missing_rows' in sr) {
       if (!oneOf(contract.MISSING_ROWS_VALUES, sr.missing_rows as string) || (sr.missing_rows === 'close' && sr.kind !== 'line') || !['line', 'scatter', 'band'].includes(sr.kind as string) ||
         (axis.kind ?? 'numeric') !== 'numeric' || projection ||
         ('connection' in sr && (sr.connection !== 'bspline' || sr.missing_rows === 'close')) ||

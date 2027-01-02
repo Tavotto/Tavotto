@@ -1155,6 +1155,9 @@ MISSING_ROWS_SERIES_KEYS = (
     "separate_strokes",
     "y2",
 )
+# 柱的缺行（missing_rows: break）：缺的是柱高，那一行仍占一根柱的位置与编号，只是不画；有
+# baseline_column 时起点在同一行也空着。
+MISSING_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "missing_rows", "baseline_column")
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
 # 色。height_colors：沿高度色带（按最高柱缩放，首色换成系列面色）。
 # width_fraction（相对最小位置间距，并排组共分）与 width_source（沿用更早系列的底面宽与并排分组）
@@ -1290,6 +1293,7 @@ HORIZONTAL_BAR_SERIES_KEYS = (
     "baseline_column",
     "width_column",
     "grouped_intervals",
+    "missing_rows",
 )
 # gap_fraction [0,1)：行向组中心收拢。colors / row_label_colors 按组首现顺序循环。group_column：y
 # 为行类别时的组列；缺省时 y 即组名（与 baseline_column 互斥）。labels_visible /
@@ -1304,7 +1308,12 @@ GROUPED_INTERVAL_BARS_KEYS = (
 )
 PLAIN_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "baseline_column", "width_column")
 BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry")
-FLOATING_BAR_SERIES_KEYS = (*PLAIN_BAR_SERIES_KEYS, "bar_volume", "grouped_intervals")
+FLOATING_BAR_SERIES_KEYS = (
+    *PLAIN_BAR_SERIES_KEYS,
+    "bar_volume",
+    "grouped_intervals",
+    "missing_rows",
+)
 # region：闭合雷达多边形，x 为辐列，y 是各辐上的半径。
 RADAR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "region")
 # shape 须为 radar_polygon。

@@ -2052,3 +2052,33 @@ def test_a_dark_page_is_refused(engine):
     with pytest.raises(Refusal) as refused:
         cm.from_page(facts, dict(page, backdrop=[0, 0, 0, 255]), engine)
     assert refused.value.params["what"] == "page_background"
+
+
+@pytest.mark.parametrize(
+    ("name", "series", "along"), [("bars_grouped_gap", 0, "y"), ("bars_horizontal_gap", 0, "x")]
+)
+def test_a_bar_without_a_height_keeps_its_row(engine, name, series, along):
+    model = cm.from_page(*_load(name), engine)["chart"]["model"]
+    bar = model["series"][series]
+    assert bar["missing_rows"] == "break"
+    assert model["dataset"]["columns"][bar[along]][1] == ""
+    # 没有缺值的那一组不带这个键
+    assert all("missing_rows" not in other for other in model["series"][1:])
+
+
+def test_bars_on_a_log_axis_reach_the_axis_floor_or_their_own_base(engine):
+    bars = {}
+    for name in ("bars_log", "bars_log_base"):
+        model = cm.from_page(*_load(name), engine)["chart"]["model"]
+        bar = bars[name] = model["series"][0]
+        assert model["axes"][0]["yscale"] == "log"
+    # 柱底就是轴底：不另记基线，改范围时跟着轴底走
+    assert "baseline_column" not in bars["bars_log"]
+    assert model["dataset"]["columns"][bar["baseline_column"]] == [1, 1, 1]
+
+
+def test_a_gap_in_a_stack_leaves_the_layers_above_in_place(engine):
+    model = cm.from_page(*_load("bars_stacked_gap"), engine)["chart"]["model"]
+    columns = model["dataset"]["columns"]
+    spans = [(columns.get(s.get("baseline_column")), columns[s["y"]]) for s in model["series"]]
+    assert spans == [(None, [3, "", 5]), ([3, 0, 5], [5, 4, 6]), ([5, 4, ""], [6, 6, ""])]
