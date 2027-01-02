@@ -139,8 +139,8 @@ draw_guides <- function(gt, guides, el, xs, ys, svg) {
     blocks[[i]]$start <<- NULL
   }
   swatch <- function(g, i, j) {
-    if (is.null(blocks[[i]]$swatches[[j]]))
-      blocks[[i]]$swatches[[j]] <<- snapshot() - blocks[[i]]$start
+    offsets <- blocks[[i]]$swatches[[j]]
+    blocks[[i]]$swatches[[j]] <<- c(offsets, snapshot() - blocks[[i]]$start)
     grid.draw(g)
   }
   wrap_swatch <- function(g, i, j) {
@@ -185,15 +185,15 @@ draw_guides <- function(gt, guides, el, xs, ys, svg) {
                      justify = box$vp$justification))
       blocks[[length(blocks) + 1L]] <- c(info, list(rect = rect, side = pos, mapping = index,
                                                   levels = as.list(as.character(params$key$.value))))
-      # The first child is the key background. Mark the actual swatch,
-      # even when several edited series now have exactly the same ink.
+      # Skip the cell paper. A point can precede a fitted band; a histogram
+      # and its density can each paint a different rectangle in one key.
       cells <- which(grepl("^key-", guide$layout$name))
       blocks[[length(blocks)]]$swatches <- vector("list", length(cells))
       for (k in seq_along(cells)) {
         cell <- cells[k]
         children <- guide$grobs[[cell]]$children
-        if (length(children) > 1L)
-          guide$grobs[[cell]]$children[[2L]] <- wrap_swatch(children[[2L]], length(blocks), k)
+        for (at in seq_along(children)[-1L])
+          guide$grobs[[cell]]$children[[at]] <- wrap_swatch(children[[at]], length(blocks), k)
       }
       box$grobs[[n]] <- wrap(guide, length(blocks))
     }

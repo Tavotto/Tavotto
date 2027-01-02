@@ -554,6 +554,7 @@ export interface ChartSeries {
     } & ({ distance: number; decimals: number } | { content: 'category'; radial_offset: number; bold: boolean })
   }
   region?: { shape: 'ellipse' | 'rectangle'; radius_x: string; radius_y: string; center_series?: string } | { shape: 'half_violin'; side: 'left' | 'right' | 'top' | 'bottom'; position: number; width: number; sample_bandwidth_sd?: number } | { shape: 'polygon' | 'polygon_exterior' | 'radar_polygon' } | { shape: 'prediction_ellipses'; source: string; level: number; tint: number }
+    | { shape: 'panel_span'; panel_edges: (typeof contract.PANEL_EDGE_VALUES)[number][] }
   /** 带填到当前 y 下限；row_x_start 把各行放在连续整数位置。 */
   to_axis_floor?: true
   row_x_start?: number
@@ -3210,8 +3211,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const polygon = spec?.shape === 'polygon' || spec?.shape === 'polygon_exterior'
       const violin = spec?.shape === 'half_violin'
       const prediction = spec?.shape === 'prediction_ellipses'
+      const span = spec?.shape === 'panel_span'
       const regionKeys = violin ? contract.VIOLIN_KEYS : prediction ? contract.PREDICTION_ELLIPSES_KEYS
-        : polygon ? contract.POLYGON_KEYS : contract.CENTERED_REGION_KEYS
+        : polygon ? contract.POLYGON_KEYS : span ? contract.PANEL_SPAN_KEYS : contract.CENTERED_REGION_KEYS
       if (sr.kind !== 'region' || !keysAllowed(spec, regionKeys)
         || !oneOf(contract.REGION_SHAPE_VALUES, spec.shape)
         || (axis.kind ?? 'numeric') !== 'numeric') return invalid()
@@ -3228,7 +3230,18 @@ export function validateChartModel(model: unknown): ChartVerdict {
         !isFiniteNumber(spec.position) || !isFiniteNumber(spec.width) || spec.width <= 0 ||
         !Number.isFinite(spec.position + (spec.side === 'left' || spec.side === 'bottom' ? -spec.width : spec.width)))) return invalid()
       if (violin && (columns[sr.y as string]?.length ?? 0) < 2) return reject('chart_data_invalid')
-      const keys = violin || prediction || polygon ? [sr.x, sr.y] : [sr.x, sr.y, spec.radius_x, spec.radius_y]
+      if (span) {
+        const edges = spec.panel_edges
+        if (!Array.isArray(edges) || edges.length < 1 || edges.length > 4 || new Set(edges).size !== edges.length ||
+          edges.some(e => !oneOf(contract.PANEL_EDGE_VALUES, e))) return invalid()
+        for (const dim of ['x', 'y'] as const) {
+          const values = columns[sr[dim] as string]
+          if (values.length + edges.filter(e => e[0] === dim).length !== 2 || !values.every(isFiniteNumber) ||
+            (values.length === 2 && values[0] >= values[1]) ||
+            (axis[dim === 'x' ? 'xscale' : 'yscale'] === 'log' && values.some(v => v <= 0))) return reject('chart_data_invalid')
+        }
+      }
+      const keys = span ? [] : violin || prediction || polygon ? [sr.x, sr.y] : [sr.x, sr.y, spec.radius_x, spec.radius_y]
       if (polygon && (columns[sr.x as string]?.length ?? 0) < 3) return reject('chart_data_invalid')
       if (!keys.every(k => hasColumn(k)
         && columns[k].length === columns[sr.x as string].length && columns[k].every(v => isFiniteNumber(v) || (polygonRuns && v === '')))) return reject('chart_data_invalid')
@@ -3646,9 +3659,11 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
             || !Array.isArray(others) || !others.length || others.length > 255 || !others.every(id => typeof id === 'string')
             || new Set([le.series, ...others]).size !== others.length + 1
             || items.filter(entry => entry?.series === le.series).length !== 1) return invalid()
-          if (swatch && (sourceSeries.kind !== 'bar' || !keysAllowed(sourceSeries, contract.PLAIN_BAR_SERIES_KEYS))) return invalid()
+          const composite = 'grid_layout' in item && bandOverlay(sourceSeries, others.map(id => seriesById.get(id)), swatch)
+          if (swatch && !composite && (sourceSeries.kind !== 'bar' || !keysAllowed(sourceSeries, contract.PLAIN_BAR_SERIES_KEYS))) return invalid()
           const ribbon = 'grid_layout' in item && sourceSeries.kind === 'band'
-          for (const id of swatch || ribbon ? others : [sourceSeries.id, ...others]) {
+          const names = swatch || ribbon ? others : [sourceSeries.id, ...others]
+          for (const id of composite ? [] : names) {
             const member = seriesById.get(id)
             if (!member || member.axes !== sourceSeries.axes || !['line', 'scatter'].includes(member.kind)
               || 'row_groups' in member || 'point_scale' in member || 'stroke_scale' in member) return invalid()
@@ -3754,4 +3769,19 @@ function validLegendSample(raw: unknown): boolean {
     && (!('markersize' in style) || (isFiniteNumber(style.markersize) && style.markersize >= 0))
     && (!('linewidth' in style) || (isFiniteNumber(style.linewidth) && style.linewidth >= 0))
     && (!('alpha' in style) || (isFiniteNumber(style.alpha) && style.alpha >= 0 && style.alpha <= 1))
+}
+
+function bandOverlay(source: ChartSeries, others: (ChartSeries | undefined)[], outline: boolean): boolean {
+  if (others.length > 2) return false
+  const parts: string[] = []
+  for (const member of [source, ...others]) {
+    if (!member || member.axes !== source.axes || 'row_groups' in member || 'point_scale' in member ||
+      'stroke_scale' in member || 'interval' in member) return false
+    if (member.kind === 'bar' && !keysAllowed(member, contract.PLAIN_BAR_SERIES_KEYS)) return false
+    parts.push(member.kind === 'region' && member.region?.shape === 'polygon' ? 'band' : member.kind)
+  }
+  return (outline
+    ? ['band line', 'band line line', 'bar band line']
+    : ['band line', 'band line scatter', 'scatter band line']
+  ).includes(parts.join(' '))
 }

@@ -95,10 +95,19 @@ def keys(layer):
         group = layer.scale["groups"][part.group]
         if key := group["key"]:
             level = layer.scale["levels"][key - 1]
-            if part.kind == "line" and not layer.scale["smooth"]:
-                continue
-            ink = key if part.kind == "line" else part.style["colour"]
+            ink = key
+            if part.kind != "line":
+                visible = part.style["visible"] and part.style["alpha"] > 0
+                ink = part.style["colour"] if visible else "none"
             yield (layer.scale["mapping"], level), (series.id, ink)
+
+
+def key_edges(layer):
+    """A ribbon's pen outlines the key. A fit's pen crosses the key."""
+    if not layer.scale["smooth"]:
+        for series, part in zip(layer.series, layer.data):
+            if part.kind == "line":
+                yield series.id
 
 
 def readers():
@@ -213,6 +222,9 @@ def plan(layer, level, record, at, given):
         record["reason"] = "r_trace_style_unsupported"
         return
     if prop == "linestyle":
+        if not layer.scale["smooth"] and group["key"] and value != "-":
+            record["reason"] = "r_dashed_line"
+            return
         value = {"-": "solid", **lines.dash_style(part.style["linetype"])[1]}.get(value)
         if value is None:
             record["reason"] = "r_line_style"
@@ -236,10 +248,11 @@ def calls(name, record, at):
     loc = record["locators"][0]
     prop = "color" if record["prop"] == "edgecolor" else record["prop"]
     groups = ", ".join(str(int(i)) for i in loc["groups"])
+    row = f", row = {loc['row']}L" if "row" in loc else ""
     value = loc["value"]
     value = str(value).upper() if type(value) is bool else _literal(value)
     return [
         f"{name} <- tavotto_band({name}, {record['layer']}L, c({groups}), {_literal(loc['key'])}, "
-        f"{str(target['pen']).upper()}, {_literal(prop)}, {value})"
+        f"{str(target['pen']).upper()}, {_literal(prop)}, {value}{row})"
         for target in record["locators"]
     ]

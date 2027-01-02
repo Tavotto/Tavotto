@@ -22,7 +22,7 @@ local({
   if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
   here <- dirname(normalizePath(file, mustWork = TRUE))
   for (part in c("inputs", "devices", "scripts", "theme", "axes", "text", "legend", "bars", "ranges",
-                 "labels", "layers", "lines", "segments", "bands", "chart_helpers")) {
+                 "labels", "layers", "lines", "segments", "bands", "rectangles", "chart_helpers")) {
     sys.source(file.path(here, paste0("r_", part, ".R")), envir = environment())
   }
   delayedAssign("result", {
@@ -45,7 +45,11 @@ local({
     class(bare) <- setdiff(class(bare), wrappers)
     built <- ggplot_build(bare)
     painted <- if (any(wrappers %in% class(p))) ggplot_build(p) else built
-    for (i in seq_along(handlers)) handlers[[i]]$check_data(built$data[[i]])
+    for (i in seq_along(handlers)) {
+      reader <- handlers[[i]]
+      reader$check_data(built$data[[i]])
+      if (!is.null(reader$trained)) handlers[[i]] <- reader$trained(reader, built$data[[i]])
+    }
     scales <- axis_scales(built, handlers)
     layers <- read_layers(handlers, built, painted)
     check_guides(built, layers)

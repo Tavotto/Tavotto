@@ -1,9 +1,13 @@
 # GeomSmooth deliberately clears alpha on the fitted path. The pen therefore
 # carries its own alpha byte, while the ribbon uses the alpha aesthetic.
-tavotto_band <- function(plot, layer, groups, key, pen, property, value) {
+tavotto_band <- function(plot, layer, groups, key, pen, property, value, row = NULL) {
   force(groups); force(key); force(pen); force(property); force(value)
+  force(row)
   key_style <- list()
-  if (!is.null(key)) draw_key <- plot$layers[[layer]]$geom$draw_key
+  if (!is.null(key)) {
+    draw_key <- plot$layers[[layer]]$geom$draw_key
+    fitted <- inherits(plot$layers[[layer]]$geom, "GeomSmooth")
+  }
   prepare <- function(item) {
     if (is.null(key)) return(item)
     previous <- item$geom$draw_key
@@ -11,11 +15,19 @@ tavotto_band <- function(plot, layer, groups, key, pen, property, value) {
       draw_key = function(data, params, size) {
         if (!isTRUE(data$.id == key)) return(previous(data, params, size))
         for (name in names(key_style)) data[[name]] <- key_style[[name]]
-        draw_key(data, params, size)
+        glyph <- draw_key(data, params, size)
+        if (fitted && !is.null(key_style$colour)) {
+          # draw_key_smooth resets alpha to one on its path. The fitted
+          # line itself keeps the RGBA pen, independent of the ribbon.
+          at <- length(glyph$children)
+          if (at && inherits(glyph$children[[at]], "segments"))
+            glyph$children[[at]]$gp$col <- key_style$colour
+        }
+        glyph
       }))
   }
   paint <- function(data, original, built) {
-    hit <- original$group %in% groups
+    hit <- if (is.null(row)) original$group %in% groups else seq_len(nrow(original)) == row
     stopifnot(any(hit))
     state <- attr(data, "tavotto_band")
     if (is.null(state)) {

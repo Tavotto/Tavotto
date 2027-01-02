@@ -31,11 +31,7 @@ layer_readers <- function(layers) {
       rectangle <- bar_reader
       rectangle$name <- "rectangles"
       rectangle$geoms <- "GeomRect"
-      rectangle$check_data <- function(data) {
-        bounds <- data[c("xmin", "xmax", "ymin", "ymax")]
-        need(!any(vapply(bounds, function(v) any(is.infinite(v)), TRUE)), "r_unbounded_rect")
-        check_bar_data(data)
-      }
+      rectangle$trained <- rectangle_reader
       return(layer_reader(layer, unknown, list(rectangle)))
     }
     layer_reader(layer, unknown, registry)
@@ -45,6 +41,9 @@ layer_readers <- function(layers) {
   need(!is.unsorted(kinds == "labels"), "r_layer_count")
   base <- kinds[!kinds %in% c("segments", "rectangles")]
   if ("bars" %in% base) {
+    histogram <- all(vapply(layers[kinds == "bars"], function(x) inherits(x$stat, "StatBin"), TRUE))
+    if (histogram && all(vapply(layers[kinds == "bands"], function(x) inherits(x$geom, "GeomDensity"), TRUE)))
+      base <- base[base != "bands"]
     need(base[1L] == "bars" && all(base %in% c("bars", "ranges", "points", "labels")), "r_layer_count")
   }
   readers

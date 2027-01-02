@@ -325,6 +325,7 @@ def chart_fingerprints(model: dict, roles: dict) -> list[dict]:
                 for path in chartregions.paths(
                     sr,
                     columns,
+                    axes=axes,
                     source=series_by_id.get(sr.get("region", {}).get("source")),
                 )
                 for point in path

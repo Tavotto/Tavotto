@@ -1460,6 +1460,7 @@ REGION_SHAPE_VALUES = (
     "polygon_exterior",
     "prediction_ellipses",
     "half_violin",
+    "panel_span",
 )
 VIOLIN_SIDE_VALUES = ("left", "right", "bottom", "top")
 LEGEND_ANCHOR_VALUES = ("upper left", "upper right", "lower left", "lower right")
@@ -1509,3 +1510,8 @@ LEGEND_SAMPLE_STYLE_KEYS = (
 LEGEND_SAMPLE_MARKER_VALUES = (*INTERIOR_MARKER_SHAPE_VALUES, "+", "x", "_", "|", "none")
 LEGEND_SAMPLE_LINE_VALUES = (*GRID_LINESTYLE_VALUES, "none")
 LEGEND_KEY_EDGE_KEYS = ("color", "width")
+
+# A panel span takes its named ends from the current data limits. The x and
+# y columns contain only finite ends, in min/max order, omitting named ends.
+PANEL_SPAN_KEYS = ("shape", "panel_edges")
+PANEL_EDGE_VALUES = ("xmin", "xmax", "ymin", "ymax")

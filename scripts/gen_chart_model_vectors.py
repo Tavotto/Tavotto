@@ -1400,6 +1400,30 @@ def _radial_and_xy_cases(binding):
         if name == "log-origin":
             model["axes"][0].update(xscale="log", xlim=[1, 10])
         yield case("reference-line-" + name, model, verdict, binding)
+    for name, edges, xs, ys, verdict in (
+        ("vertical", ["ymin", "ymax"], [1, 3], [], "ok"),
+        ("corner", ["xmax", "ymin"], [1], [3], "ok"),
+        ("panel", ["xmin", "ymin", "xmax", "ymax"], [], [], "ok"),
+        ("empty", [], [1, 3], [2, 4], "chart_model_invalid"),
+        ("repeated", ["xmin", "xmin"], [], [2, 4], "chart_model_invalid"),
+        ("unknown", ["xmax", "top"], [1], [2], "chart_model_invalid"),
+        ("not-array", "xmin", [1], [2, 4], "chart_model_invalid"),
+        ("extra", ["xmin"], [1, 3], [2, 4], "chart_data_invalid"),
+        ("reversed", ["xmin"], [1], [4, 2], "chart_data_invalid"),
+        ("missing", ["xmin"], [1], [2], "chart_data_invalid"),
+        ("nonpositive", ["xmax"], [0], [2, 4], "chart_data_invalid"),
+    ):
+        model = base_model()
+        model["dataset"]["columns"] = {"x": xs, "y1": ys}
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        model["series"][0].update(
+            kind="region",
+            region=dict(shape="panel_span", panel_edges=edges),
+            style=dict(facecolor="#336699", fill_opacity=0.5),
+        )
+        if name == "nonpositive":
+            model["axes"][0].update(xscale="log", xlim=[1, 10])
+        yield case("panel-span-" + name, model, verdict, binding)
     for name, xs, ys, verdict in (
         ("pieces", [1, 2, 1, "", 4, 3, 4], [1, 1, 2, "", 1, 1, 2], "ok"),
         ("start", ["", 1, 2, 1], ["", 1, 1, 2], "chart_data_invalid"),
@@ -4504,6 +4528,35 @@ def _legend_cases(good, binding):
             [legend_item([entry], grid_layout=layout, key_background=backing)],
             verdict,
         )
+    # A grid can combine a band with its separate outline, or put one
+    # fitted band and line in front of or behind a scatter sample.
+    fits = copy.deepcopy(ribbon)
+    fits["series"].append(dict(paired["series"][1], id="s3", node="line2d_15"))
+    histogram = copy.deepcopy(fits)
+    histogram["series"][2].update(kind="bar", style=dict(facecolor="#326296"))
+    polygon = copy.deepcopy(fits)
+    polygon["series"][0].pop("y2")
+    polygon["series"][0].update(kind="region", region=dict(shape="polygon"))
+    for name, model, source, above, edge, grid, verdict in (
+        ("outline", fits, "s1", ["s2"], True, True, "ok"),
+        ("points-first", fits, "s3", ["s1", "s2"], False, True, "ok"),
+        ("fit-first", fits, "s1", ["s2", "s3"], False, True, "ok"),
+        ("polygon", polygon, "s1", ["s2"], True, True, "ok"),
+        ("histogram", histogram, "s3", ["s1", "s2"], True, True, "ok"),
+        ("not-grid", fits, "s1", ["s2"], True, False, invalid),
+        ("no-line", fits, "s3", ["s1"], False, True, invalid),
+        ("point-edge", fits, "s1", ["s3"], True, True, invalid),
+        ("bar-edge", histogram, "s1", ["s3"], True, True, invalid),
+        ("missing", fits, "s1", ["absent"], True, True, invalid),
+        ("repeated", fits, "s1", ["s2", "s2"], True, True, invalid),
+    ):
+        sample = dict(index=0, series=source, overlay=above, label="composite")
+        if edge:
+            sample["sample"] = "series_style"
+        item = legend_item([sample], key_background=backing)
+        if grid:
+            item["grid_layout"] = layout
+        yield legend_case("legend-band-overlay-" + name, model, [item], verdict)
     other_axis = copy.deepcopy(bars)
     other_axis["axes"].append(dict(bars["axes"][0], id="ax2", rect=[51.5, 220.1, 297.6, 182.1]))
     other_axis["series"][1]["axes"] = "ax2"

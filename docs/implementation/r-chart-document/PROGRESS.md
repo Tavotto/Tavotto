@@ -9,7 +9,7 @@
 | R3 柱形图补齐 | 待复核 | [#3773](https://github.com/Tavotto/Tavotto/pull/3773) | 正负、堆叠、百分比、横向与连续坐标的柱、分组直方图，叠加误差棒、散点和文字。 |
 | R4 图例与坐标轴 | 图例验证中 | [#3787](https://github.com/Tavotto/Tavotto/pull/3787) | 四边、图内与隐藏，多行、多图例、部分条目及柱与区间共用的键。坐标轴、主题与公式另开 PR。 |
 | R5 分面 | 未开始 | | |
-| R6 统计图 | 进行中（1/3） | [#3788](https://github.com/Tavotto/Tavotto/pull/3788) | 已接入参考线、线段、注释、色带、面积、拟合线与密度。首批[原图、打开和副本重画对照](evidence/r6-statistics-1.png)包括五份独立脚本。箱线、小提琴与抖动及其组合分两步跟进。 |
+| R6 统计图 | 进行中（1/3） | [#3788](https://github.com/Tavotto/Tavotto/pull/3788) | 已接入参考线、线段、注释、色带、面积、拟合线与密度。[第一组](evidence/r6-statistics-1.png)、[第二组](evidence/r6-statistics-2.png)、[第三组](evidence/r6-statistics-3.png)分别对照 R 原图、打开画面和 R 重画的副本，共十五份独立脚本。箱线、小提琴与抖动及其组合分两步跟进。 |
 | R7 热图与连续颜色 | 未开始 | | |
 | R8 写回补齐 | 未开始 | | |
 
@@ -63,8 +63,10 @@
 - 类别轴通过内部 `category_breaks` 记录可见刻度的位置，标签跟随对应类别。即使顺序打乱、另设 `labels=` 或保留空类别，也不改变原有的类别中心和柱形定位。类别轴与连续轴的缺失刻度标签按原图显示为 NA。缺失类别与名为 `"NA"` 的类别各自保留原值和位置。
 - R6 的 `geom_hline()`、`geom_vline()` 和 `geom_abline()` 用 `series.reference_line` 保存位置或斜率、截距。画图时按当前范围求端点。斜线保留面板外完整的起笔段，按面板裁切虚线。每条参考线独立选中，重合后被 ggplot2 去重的行一起改。
 - `geom_segment()` 与 `annotate("segment", …)` 保留绘制次序、笔画断点及各自的透明度。`annotate()` 的点和四边均有限的矩形沿用散点与柱形的画法，独立的文字沿用 R3 的数据锚点及文字修改。
+- `annotate("rect", …)` 中的无穷边界用 `region.shape="panel_span"` 和 `panel_edges` 记录。每条轴的列仅存有限端点，贴边的端点随当前坐标范围变化，不参与自动定范围。反向轴取数据方向的最小值与最大值，翻转坐标后按显示轴保存。比如 `ymin=-Inf, ymax=Inf` 只用两个横坐标，缩放后仍占满面板高度。
 - `geom_smooth()` 与 `geom_density()` 的坐标取自 ggplot2 计算好的结果。拟合线和置信带分别保存画笔与填色，支持各自改色、改透明度或隐藏。`geom_area()` 使用位置调整后的上下界，保留 ggplot2 对齐组间采样点时产生的补点。`geom_ribbon()` 的缺失值断开色带和两边的轮廓，空边框照样核对坐标和无墨状态。后续叠加分组散点时，按实际画出的图元数分配归属，保留散点跨组行序。
 - `outline.type="full"` 的色带与整圈实线轮廓共用一个对象。填色、边色和线宽可以分别修改，透明度和显隐同时影响两者。给原本无填充的密度图加颜色时沿用脚本指定的透明度。
+- 分组面积、密度、色带叠线和散点叠拟合的图例按 R 绘制顺序保存。图例底纸的边框与系列色块的描边分开。后者用 `sample="series_style"` 和 `overlay` 中紧跟色块的线系列表示。拟合线横穿拟合带，不作为边框。直方图 `after_stat(density)` 可叠密度曲线，两层继续由 ggplot2 各自计算。统计图的复合键另核对全部笔画，重叠的不透明笔画也计数。
 - 横向或需要保留上下界不同采样点的色带按多边形保存。若一组中途断开，`region.shape = "polygon"` 搭配 `missing_rows = "break"`，两列都空的一行分隔两块。每块至少三点，各自闭合，重叠部分只填一次色，同一组共用一个可选对象。首尾、连续或单列留空均拒绝。
 
 ## 拒绝代码与建议措辞
@@ -105,7 +107,7 @@ R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的�
 - `r_label_clipped` 建议提示“有文字超出绘图区并被裁切。”
 - `r_formula_text` 建议提示“目前不能打开含公式的文字。”
 - `r_label_write_unsupported` 是逐项不可写原因，建议提示“这项文字修改无法写入脚本。”
-- `r_unbounded_rect`（无参数）建议提示“目前无法还原贴到绘图区边缘的矩形注释。”指一条或多条边为正无穷或负无穷的矩形，空值仍由 `r_missing_values` 提示。
+- `r_unbounded_rect`（无参数）建议提示“贴边矩形的宽度和高度必须大于零。”指含无穷边界的矩形中，同一方向的两个端点重合。空值仍用 `r_missing_values` 提示。
 
 - 图例标题、项文字的改动同样用 `r_label_write_unsupported`。图例位置、显隐、项颜色等用 `r_legend_write_unsupported`（无参数），建议提示“这项图例修改无法写入 R 脚本。”
 - `r_missing_values` 建议提示“图层缺少绘图所需的位置、数值或颜色，或没有可绘制的数据。”
@@ -132,9 +134,9 @@ R 生成的 SVG 指定 `Noto Sans`，本机 fontconfig 为汉字选用 `Noto San
 
 ## 遗留
 
-- R6 的 `annotate("rect", …)` 先支持所有边界有限的矩形。含一条或多条无穷边界仍报 `r_unbounded_rect`。按 [#3788 的约定](https://github.com/Tavotto/Tavotto/pull/3788#issuecomment-8211663476)，第三个 PR 在小提琴分位线之后补随坐标范围伸缩的矩形。拟合线端点在纸外时，可能因 SVG 提前裁剪而报 `r_picture_mismatch`，后续与 R1 的普通路径一并解决。
+- R6 的矩形注释如果经对数变换产生缺失值，沿用 `r_missing_values`。拟合线端点在纸外时，可能因 SVG 提前裁剪而报 `r_picture_mismatch`，与 [R1 的普通路径](https://github.com/Tavotto/Tavotto/pull/3794) 一并解决。
 - R6 先拒绝带箭头的线段（`r_line_style`）、未放在最后的图内文字（`r_layer_count`）和斜参考线配合对数轴、横向翻转或关闭裁切（`r_coordinates`）。坐标范围改动后可预览参考线，保存范围仍由原有规则拦截，按 [#3788 的约定](https://github.com/Tavotto/Tavotto/pull/3788#issuecomment-8210816347) 留到 R8 单独处理。
-- R6 先拒绝组内渐变填色（`r_gradient_fill`）及同一条轮廓上变化的笔画（`r_line_style`）。带图例的组合还需要 R4 的图例键。
+- R6 先拒绝组内渐变填色（`r_gradient_fill`）及同一条轮廓上变化的笔画（`r_line_style`）。图例键中散点、带置信区间的拟合及额外折线三层同时出现时，按 `r_legend_unrecognised` 拒绝。依照 [#3788 的复核安排](https://github.com/Tavotto/Tavotto/pull/3788#issuecomment-8214677929)，箭头、斜体文字、参考线和文字注释的显隐写回留到第三批。
 
 - R3 仅在首层为柱时登记文字和区间读取器。单层文字或区间沿用 `r_geometry_unrecognised`。柱上的文字层必须位于各几何层之后，否则返回 `r_layer_count`。每层误差棒的同一部位需要统一样式。区间边界倒置、端帽或外框宽度非正、同层的框线或点样式随行变化时先拒绝。随机抖动的区间层和散点层留到 R6。
 - 柱加分组区间支持水平线、竖线及竖线叠点。分组 `geom_crossbar()` 的键还含内框和横线，暂以 `r_legend_unrecognised` 或 `r_interval_style` 拒绝。

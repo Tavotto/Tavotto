@@ -223,7 +223,7 @@ def _dashes(shape):
     return tuple(values)
 
 
-def display(svg: str) -> list:
+def display(svg: str, *, keep_covered=False) -> list:
     """What a drawing paints, in paint order, including the vertices of data marks.
 
     An outline is its four strokes, so a border drawn as one rectangle and one
@@ -232,6 +232,9 @@ def display(svg: str) -> list:
     """
     root = ET.fromstring(svg.encode("utf-8"))
     stroke_default, fill_default = _default_stroke(root), _default_fill(root)
+    if keep_covered and root.get("class") == "svglite":
+        # A separately extracted guide keeps the device class on its root.
+        stroke_default, fill_default = "#000000", "NONE"
     cap_default = "ROUND" if stroke_default else "BUTT"
     parents = {child: node for node in root.iter() for child in node}
     areas = {
@@ -364,7 +367,7 @@ def display(svg: str) -> list:
             corner = "SQUARE" if join.startswith("MIT") else "ROUND"
             for side in ((x0, y0, x1, y0), (x0, y1, x1, y1), (x0, y0, x0, y1), (x1, y0, x1, y1)):
                 stroke(node, side, color, width, corner, True, _dashes(shape))
-    return _showing(found)
+    return found if keep_covered else _showing(found)
 
 
 def _showing(found: list) -> list:

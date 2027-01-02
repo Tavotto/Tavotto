@@ -139,15 +139,22 @@ def _swatches(svg, names, index, positions=None):
     root = ET.fromstring(svg.encode())
     default, unsaid = _defaults(root)
     keys, edges = {}, {}
-    for i, (sid, color) in enumerate(names):
+    for index_in_grid, identity in enumerate(names):
+        sid, color, *position = identity
+        i, n = position or (index_in_grid, 0)
         if positions is None:
-            node = root.find(f".//*[@id='grid_legend_{index}.sample_{i}']//{_SVG}path")
+            name = f"grid_legend_{index}.sample_{i}" + (f"_{n}" if n else "")
+            node = root.find(f".//*[@id='{name}']//{_SVG}path")
         else:
             at = positions[i]
+            if isinstance(at, list):
+                at = at[n] if n < len(at) else None
+            elif n:
+                at = None
             node = root[at] if at is not None and 0 <= at < len(root) else None
         if node is None or _fill(node, unsaid) != color.upper() or not (box := _box(node)):
             continue
-        keys[sid, color] = box
+        keys[identity] = box
         stroke = _edge(node, default)
         width = float(_style(node, "stroke-width") or 0.75)
         edges[sid] = (stroke, width) if stroke not in (None, "NONE") else None
@@ -168,6 +175,13 @@ def _ink(style):
 def read(facts, layers, pieces, marks, put, steps):
     groups, names, guides = _groups(layers), {}, []
     bars = {s.id for layer in layers if layer.kind == "bars" for s in layer.series}
+    bands = {s.id for layer in layers if layer.kind == "bands" for s in layer.series}
+    edges = {
+        sid
+        for layer in layers
+        if hasattr(layer.geometry, "key_edges")
+        for sid in layer.geometry.key_edges(layer)
+    }
     samples_by_guide = {
         key: style
         for layer in layers
@@ -181,14 +195,34 @@ def read(facts, layers, pieces, marks, put, steps):
         _need(rows and all(rows), "r_legend_subset")
         _need(len(info["labels"]) in (0, len(rows)), "r_legend_unrecognised")
         width, height = max(grid["widths"]), max(grid["heights"])
-        rectangles = isinstance(rows[0][0][1], str)
+        swatches = [[(sid, c) for sid, c in row if isinstance(c, str)] for row in rows]
+        rectangles = any(swatches)
+        mixed = any(sid in bands for row in swatches for sid, _ in row)
+        extra = []
         if rectangles:
-            slots = [s[0] for s in rows]
-            keys = _swatches(svg, slots, index, info["swatches"])
+            _need(all(swatches), "r_legend_unrecognised")
+            _need(len(info["swatches"]) == len(rows), "r_legend_unrecognised")
+            slots = [s[0] for s in swatches]
+            if mixed:
+                for positions, claimed in zip(info["swatches"], swatches, strict=True):
+                    count = (
+                        len(positions)
+                        if isinstance(positions, list)
+                        else int(positions is not None)
+                    )
+                    _need(count == len(claimed), "r_legend_unrecognised")
+                extra = [
+                    (sid, color, i, n)
+                    for i, row in enumerate(swatches)
+                    for n, (sid, color) in enumerate(row)
+                    if n
+                ]
+            keys = _swatches(svg, slots + extra, index, info["swatches"])
+            keys["composite"] = mixed
         else:
             slots = [(i, width, height) for i in range(len(rows))]
             keys = landmarks(svg, -float("inf"), set(slots))
-        _need(len(keys["keys"]) == len(rows), "r_legend_unrecognised")
+        _need(len(keys["keys"]) == len(rows) + len(extra), "r_legend_unrecognised")
         marks["key_edges"].update(keys["key_edges"])
         entries, shared = [], {}
         labels = info["labels"] or [""] * len(rows)
@@ -200,15 +234,16 @@ def read(facts, layers, pieces, marks, put, steps):
             if style := samples_by_guide.get((entry["series"], info["mapping"])):
                 entry["sample_style"] = style
             if rectangles:
-                if entry["series"] in bars:
+                if entry["series"] in bars or any(sid in edges for sid, _ in samples):
                     entry["sample"] = "series_style"
-                swatches = [c.upper() for _, c in samples if isinstance(c, str)]
-                if len(swatches) > 1:
-                    shared[slot[1].upper(), keys["keys"][slot]] = swatches
+                if not mixed and len(swatches[i]) > 1:
+                    shared[slot[1].upper(), keys["keys"][slot]] = [
+                        c.upper() for _, c in swatches[i]
+                    ]
                     for sid, color in samples[1:]:
                         if isinstance(color, str):
                             marks["key_edges"][sid] = keys["key_edges"][slot[0]]
-            overlay = [sid for sid, key in samples[1:] if isinstance(key, int)]
+            overlay = [sid for sid, key in samples[1:] if mixed or isinstance(key, int)]
             if overlay:
                 entry["overlay"] = overlay
             entries.append(entry)

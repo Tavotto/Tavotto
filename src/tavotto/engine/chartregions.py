@@ -149,7 +149,29 @@ def density_path(sample, spec):
     return [*contour, contour[0]]
 
 
-def paths(series, columns, *, source=None):
+def panel_corners(series, columns, xlim, ylim):
+    """Fill in the viewport ends after every change of scale or limits."""
+    edges = series["region"]["panel_edges"]
+
+    def pair(dim, limits):
+        values = iter(columns[series[dim]])
+        return [
+            bound if dim + end in edges else next(values)
+            for end, bound in zip(("min", "max"), sorted(limits))
+        ]
+
+    return pair("x", xlim), pair("y", ylim)
+
+
+def _span_ring(series, columns, xlim, ylim):
+    (x0, x1), (y0, y1) = panel_corners(series, columns, xlim, ylim)
+    return [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
+
+
+def paths(series, columns, *, source=None, axes=None):
+    if series.get("region", {}).get("shape") == "panel_span":
+        yield _span_ring(series, columns, axes["xlim"], axes["ylim"])
+        return
     if series.get("region", {}).get("shape") == "prediction_ellipses":
         for _, ring in prediction_paths(series, columns, source):
             yield ring
@@ -312,7 +334,23 @@ def add(ax, series, columns, render_scale):
             super().set_facecolor(color)
 
     style = series.get("style", {})
-    shapes = list(paths(series, columns))
+    if shape == "panel_span":
+        # A finite end in one direction may have no finite partner in the
+        # other. Update the data limits independently, before following them.
+        for dim in "xy":
+            if values := columns[series[dim]]:
+                ax.update_datalim([(v, v) for v in values], updatex=dim == "x", updatey=dim == "y")
+
+        class PanelSpan(Regions):
+            def draw(self, renderer):
+                self.set_verts([_span_ring(series, columns, ax.get_xlim(), ax.get_ylim())[:-1]])
+                super().draw(renderer)
+
+        cls = PanelSpan
+        shapes = [_span_ring(series, columns, ax.get_xlim(), ax.get_ylim())]
+    else:
+        shapes = list(paths(series, columns))
+        cls = Regions
     if shape == "radar_polygon":
 
         class RadarPolygon(Regions):
@@ -354,9 +392,6 @@ def add(ax, series, columns, render_scale):
                     self._paths = original
 
         cls = ExteriorRegion
-    else:
-        cls = Regions
-
     collection = cls(
         [],
         facecolor=None if "face_tint" in style else style.get("facecolor", "#FFFFFF"),
@@ -367,6 +402,8 @@ def add(ax, series, columns, render_scale):
         linestyle=style.get("linestyle", "-"),
     )
     collection.region_shape = shape
+    if shape == "panel_span":
+        collection.set_joinstyle("miter")
     # The split violin closes with the same pen along its straight centre edge.
     segment = Path.CURVE4 if shape == "ellipse" else Path.LINETO
     codes = [[Path.MOVETO, *([segment] * (len(ring) - 2)), Path.CLOSEPOLY] for ring in shapes]
@@ -380,7 +417,7 @@ def add(ax, series, columns, render_scale):
         shapes = [[point for ring in shapes for point in ring]]
         codes = [[code for ring in codes for code in ring]]
     collection.set_verts_and_codes(shapes, codes)
-    ax.add_collection(collection, autolim=shape != "polygon_exterior")
+    ax.add_collection(collection, autolim=shape not in ("polygon_exterior", "panel_span"))
     return collection
 
 

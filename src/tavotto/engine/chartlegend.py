@@ -161,9 +161,12 @@ class GridLegend(PackerBase):
         for index, (r, c, key, box, offset) in enumerate(cells):
             x0, y1 = x + xs[c], y + h - ys[r]
             _key(key, kw[c] / unit, kh[r] / unit, grid.get("sample_fraction", 0.8))
+            slot = 0
             for sample in key.get_children():
                 if getattr(sample, "_tavotto_swatch", False):
-                    sample.set_gid(f"{leg._tavotto_grid_id}.sample_{index}")
+                    suffix = f"_{slot}" if slot else ""
+                    sample.set_gid(f"{leg._tavotto_grid_id}.sample_{index}{suffix}")
+                    slot += 1
             offsets[key] = (
                 x0 + (lw[c] + pad if side == "left" else 0),
                 y1 - kh[r] - (lh[r] + pad if side == "top" else 0),
