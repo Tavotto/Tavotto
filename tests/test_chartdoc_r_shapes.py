@@ -278,3 +278,110 @@ def test_an_indexed_match_preserves_half_point_edges_ties_and_both_overlap_check
     points = [mark(i * 5) for i in range(300)]
     assert drawing._compare(points, points[::-1]) == []
     assert calls == len(points)
+
+
+@pytest.mark.parametrize(
+    "minor,stepped",
+    [([0.1, 0.2, 0.3], False), ([0, 0.1, 0.2], False), ([0, 0.1, 0.2, 0.3], True)],
+    ids=["first-gap", "last-gap", "edge-to-edge"],
+)
+def test_minor_grid_does_not_extrapolate_an_extra_boundary(minor, stepped):
+    scale = dict(
+        kind="linear", title="", limits=[0, 0.3], major=[0.1, 0.2], labels=["A", "B"], minor=minor
+    )
+    style = dict(size=9, color="#111111")
+    facts = dict(
+        cells=dict(panel=_PANEL),
+        axes=dict(x=scale, y=scale),
+        background=None,
+        border=None,
+        axis_line=dict(x=None, y=None),
+        clip=True,
+        ticks=dict(x=None, y=None),
+        text=dict(tick_x=style, tick_y=style),
+        grid=dict(x_minor=style, y_minor=style),
+    )
+    edits = []
+    axis = axes.build(facts, lambda gid, **values: edits.append(values))
+    assert ("fixed_ticks" not in axis) is stepped
+    assert any(edit.get("minor_mode") == "step" for edit in edits) is stepped
+    if not stepped:
+        assert axis["fixed_ticks"]["x"]["minor"] == sorted(set(minor) - {0.1, 0.2})
+
+
+def test_ribbon_without_a_border_requires_every_empty_stroke_at_its_own_vertices():
+    from tavotto.rchart import layers
+
+    ink = 'style="fill: #996633; stroke: none;"'
+    shape = f'<polygon points="10,2 20,5 30,2 30,5 20,8 10,6" {ink}/>'
+    top = '<polyline points="10,2 20,5 30,2" style="stroke: none;"/>'
+    bottom = '<polyline points="30,5 20,8 10,6" style="stroke: none;"/>'
+    series = layers.Series("sample", "axes_0.fill_0")
+    target = _source(f'<g id="{series.gid}">{shape}</g>')
+    paths = [(10, 2), (20, 5), (30, 2), (30, 5), (20, 8), (10, 6)]
+    expected = [
+        svg.Primitive("polygon", svg.polygon_points(paths), ("#996633", None), series.gid),
+        svg.Primitive("line", (10, 2, 20, 5, 30, 2), ("NONE",)),
+        svg.Primitive("line", (30, 5, 20, 8, 10, 6), ("NONE",)),
+    ]
+    plan = [("bands", [series], expected)]
+
+    def compare(source):
+        found = dict(
+            panel=_PANEL,
+            panel_fill=None,
+            series=[dict(id=series.id)],
+            layer_plan=plan,
+            source_primitives=layers._primitives(plan, _source(source), 80, _PANEL, None),
+        )
+        return layers.verify(found, target, 80)
+
+    assert compare(shape + top + bottom) == []
+    assert compare(shape + top)
+    assert compare(shape + top.replace("none", "#111111") + bottom)
+    assert compare(shape + top + bottom.replace("20,8", "20,12"))
+    assert compare(shape + top + bottom + bottom)
+
+
+def test_polygon_paths_keep_vertices_that_are_not_fill_between_repeats():
+    from xml.etree import ElementTree as ET
+
+    # The middle corner in this polygon is intentionally visited twice.
+    # Equal first/last points alone cannot identify paired boundaries.
+    polygon = ET.Element(svg._SVG + "path", d="M 3 1 L 1 3 L 2 5 L 3 6 L 3 6 L 5 3 L 3 1 Z")
+    assert svg._vertices(polygon) == [(3, 1), (1, 3), (2, 5), (3, 6), (3, 6), (5, 3)]
+    ordinary = ET.Element(svg._SVG + "polygon", points="2,1 1,2 2,3 3,2 2,1")
+    assert svg._vertices(ordinary) == [(2, 1), (1, 2), (2, 3), (3, 2)]
+
+
+def test_disconnected_polygon_closes_both_outlines_and_paints_translucent_overlap_once():
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+    from matplotlib.path import Path
+
+    from tavotto.engine import chartregions
+
+    fig = Figure(figsize=(4, 3), dpi=100)
+    canvas = FigureCanvasAgg(fig)
+    ax = fig.add_axes((0, 0, 1, 1), xlim=(0, 4), ylim=(0, 3))
+    ax.set_axis_off()
+    item = dict(
+        x="x",
+        y="y",
+        kind="region",
+        region=dict(shape="polygon"),
+        missing_rows="break",
+        style=dict(facecolor="#FF0000", edgecolor="#000000", linewidth=2, alpha=0.5),
+    )
+    columns = dict(
+        x=[0.5, 2.5, 2.5, 0.5, "", 1.5, 1.5, 3.5, 3.5],
+        y=[0.5, 0.5, 2.5, 2.5, "", 0.5, 2.5, 2.5, 0.5],
+    )
+    artist = chartregions.add(ax, item, columns, 1)
+    (path,) = artist.get_paths()
+    assert list(path.codes).count(Path.MOVETO) == list(path.codes).count(Path.CLOSEPOLY) == 2
+    canvas.draw()
+    pixels = canvas.buffer_rgba()
+    assert pixels[150, 75, 1] == pixels[150, 200, 1] == pixels[150, 300, 1]
+    assert 125 <= pixels[150, 200, 1] <= 130 and pixels[150, 20, 1] == 255
+    assert pixels[150, 50, 0] < 170 and pixels[150, 150, 0] < 170

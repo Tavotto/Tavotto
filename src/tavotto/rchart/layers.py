@@ -13,11 +13,13 @@ from . import (
     _interleaved,
     _need,
     axes,
+    bands,
     bars,
     labels,
     lines,
     rangegroups,
     ranges,
+    spans,
     svg,
     text,
 )
@@ -26,6 +28,10 @@ _GEOMETRIES = {
     "bars": bars,
     "lines": lines,
     "paths": lines,
+    "segments": lines,
+    "bands": bands,
+    "rectangles": bars,
+    "panel_spans": spans,
     "steps": lines,
     "points": lines,
     "ranges": ranges,
@@ -115,7 +121,7 @@ def build(layers: list[Layer], marks: dict, names: dict, put) -> dict:
     sections = dict(series=[], dataset={"columns": columns}, column_metadata={})
     for layer in layers:
         layer.geometry.build(layer, sections, marks, names, put)
-        if len(layers) > 1:
+        if len(layers) > 1 or layer.kind == "bands":
             # Equal zorder makes the renderer follow insertion order even when
             # two geometries have different defaults (a line, then a bar).
             for series in layer.series:
@@ -183,15 +189,17 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
         left,
         found["panel"],
         found["panel_fill"],
-        set(ordered) | bar_rows.keys(),
+        {s.gid for s in series} | bar_rows.keys(),
         symbol_gids=symbols,
     )
     if len(drawn) != len(ordered):
         # Per-geometry comparisons would now report changes against the wrong series.
         return [_diff("layer_order")]
-    wrong, start = [], 0
+    wrong, start, offset = [], 0, 0
     for kind, group, expected in plan:
         end = start + len(expected)
+        shown = sum(p.owner is not None for p in expected)
+        stop = offset + shown
         # A complete layer may follow its series order or R's row order.
         # Count measured marks, including both strokes of a cross.
         interleaved = any(s.gid in batches for s in group)
@@ -199,7 +207,7 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
             kind not in ("points", "bars") or any(batches.get(s.gid) != group[0].id for s in group)
         ):
             return [_diff("layer_order")]
-        observed = drawn[start:end]
+        observed = drawn[offset:stop]
         if interleaved and kind == "bars":
             if any(p.owner not in bar_rows for p in observed):
                 return [_diff("layer_order")]
@@ -211,23 +219,31 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
                 return [_diff("bars")]
             observed = [replace(p, owner=owner) for p, (owner, _) in zip(observed, rows)]
         owners = [p.owner for p in observed]
-        if owners != ordered[start:end] and not (
+        if owners != ordered[offset:stop] and not (
             interleaved and owners == [p.owner for p in expected]
         ):
             return [_diff("layer_order")]
         actual = source[start:end]
+        # svglite emits the empty outlines of an unedged ribbon. Require the
+        # exact number, vertices and absence of ink before consuming them.
         if (
             len(actual) != len(expected)
-            or len(drawn) < end
+            or len(drawn) < stop
+            or any(
+                p.owner is None and (kind != "bands" or p.style not in (("NONE",), ("NONE", None)))
+                for p in expected
+            )
             or not all(a.matches(b) for a, b in zip(expected, actual))
         ):
             wrong.append(_diff(kind))
         else:
             # Bind each R mark to its series before the geometry reorders it for comparison.
-            claimed = [replace(a, owner=e.owner) for a, e in zip(actual, expected)]
+            claimed = [
+                replace(a, owner=e.owner) for a, e in zip(actual, expected) if e.owner is not None
+            ]
             wrong.extend(_GEOMETRIES[kind].verify(claimed, observed))
-        start = end
-    if len(source) > start or len(drawn) > start:
+        start, offset = end, stop
+    if len(source) > start or len(drawn) > offset:
         wrong.append(_diff("unclaimed_marks"))
     return wrong
 

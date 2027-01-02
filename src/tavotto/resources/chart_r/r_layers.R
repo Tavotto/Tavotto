@@ -18,18 +18,33 @@ layer_reader <- function(layer, unknown = "r_geometry_unrecognised", registry = 
 # The entry point composes the installed families and owns multilayer admission.
 layer_readers <- function(layers) {
   need(length(layers) > 0L, "r_layer_count")
-  # 区间与文字只登记为柱上叠加层。单独出现时保留原来的几何拒绝代码。
+  # 映射文字与区间只登记为柱上叠加层。独立注释有自己的坐标与文字。
   overlays <- if (inherits(layers[[1L]]$geom, bar_reader$geoms)) list(range_reader, label_reader)
   registry <- c(geometries, overlays, line_readers())
   readers <- lapply(layers, function(layer) {
     unknown <- if (inherits(layer$geom, "GeomBar")) "r_not_bar" else "r_geometry_unrecognised"
+    if (inherits(layer$geom, "GeomText") && isFALSE(layer$inherit.aes))
+      return(layer_reader(layer, unknown, list(label_reader)))
+    if (identical(class(layer$geom)[1L], "GeomRect") && isFALSE(layer$inherit.aes)) {
+      # A fixed annotation has the same data bounds and row edits as a
+      # column, but may appear on either side of a point or a path.
+      rectangle <- bar_reader
+      rectangle$name <- "rectangles"
+      rectangle$geoms <- "GeomRect"
+      rectangle$trained <- rectangle_reader
+      return(layer_reader(layer, unknown, list(rectangle)))
+    }
     layer_reader(layer, unknown, registry)
   })
   kinds <- vapply(readers, function(r) r$name, "")
-  if ("bars" %in% kinds) {
-    # 图内文字由最后一批文字对象绘制，不能盖住本应画在它上面的图层。
-    need(kinds[1L] == "bars" && all(kinds %in% c("bars", "ranges", "points", "labels")) &&
-         !is.unsorted(kinds == "labels"), "r_layer_count")
+  # 图内文字由最后一批文字对象绘制，不能盖住本应画在它上面的图层。
+  need(!is.unsorted(kinds == "labels"), "r_layer_count")
+  base <- kinds[!kinds %in% c("segments", "rectangles")]
+  if ("bars" %in% base) {
+    histogram <- all(vapply(layers[kinds == "bars"], function(x) inherits(x$stat, "StatBin"), TRUE))
+    if (histogram && all(vapply(layers[kinds == "bands"], function(x) inherits(x$geom, "GeomDensity"), TRUE)))
+      base <- base[base != "bands"]
+    need(base[1L] == "bars" && all(base %in% c("bars", "ranges", "points", "labels")), "r_layer_count")
   }
   readers
 }
@@ -51,8 +66,11 @@ read_layers <- function(handlers, built, painted) {
     scale <- function(name) {
       if (length(handlers) == 1L || name %in% mapped) built$plot$scales$get_scales(name)
     }
-    layer <- reader$read(display(built$data[[i]]), display(painted$data[[i]]),
-                         scale, painted$plot$layers[[i]])
+    layer <- if (is.null(reader$project)) {
+      reader$read(display(built$data[[i]]), display(painted$data[[i]]), scale, painted$plot$layers[[i]])
+    } else {
+      reader$project(built$data[[i]], painted$data[[i]], painted$plot$layers[[i]], built$layout)
+    }
     if (!is.null(reader$guide)) layer <- reader$guide(layer, item, scale, built$plot$guides$params)
     layer$index <- i
     layer$reader <- reader

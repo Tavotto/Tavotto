@@ -1046,6 +1046,10 @@ def series_coordinates(series, columns, axes=None):
             ys.extend((b, d))
         return xs, ys
     xs, ys = columns[series["x"]], columns[series["y"]]
+    if axes and series.get("region", {}).get("shape") == "panel_span":
+        from .chartregions import panel_corners
+
+        return panel_corners(series, columns, axes["xlim"], axes["ylim"])
     if "row_x_start" in series:
         first = series["row_x_start"]
         return list(range(first, first + len(xs))), ys
@@ -4687,6 +4691,8 @@ def _validate_series(
             _validate_region_series(sr, axis, columns, style, grouped_scatters)
         _validate_band(sr, axis, columns, i)
         _validate_series_style(sr, axis, columns, style, i)
+        if "reference_line" in sr:
+            _validate_reference_line(sr, axis, columns, style)
 
     _validate_axis_series(axes_by_id, members_by_axis, sources, columns)
     for sr in series:
@@ -4713,11 +4719,17 @@ def _validate_series(
 
 def _validate_missing_rows(sr, axis, columns, projection):
     if "missing_rows" in sr:
+        rings = (
+            sr["kind"] == "region"
+            and isinstance(sr.get("region"), dict)
+            and sr["region"].get("shape") == "polygon"
+            and sr["missing_rows"] == "break"
+        )
         if (
             sr["missing_rows"] not in chartfields.MISSING_ROWS_VALUES
             or sr["missing_rows"] == "close"
             and sr["kind"] != "line"
-            or sr["kind"] not in ("line", "scatter", "band")
+            or (sr["kind"] not in ("line", "scatter", "band") and not rings)
             or axis.get("kind", "numeric") != "numeric"
             or projection
             or "connection" in sr
@@ -4746,7 +4758,7 @@ def _validate_missing_rows(sr, axis, columns, projection):
         or any(isinstance(v, str) and v != "" for col in xy for v in col)
     ):
         raise ChartModelError("chart_data_invalid", "invalid nullable curve columns")
-    if sr.get("missing_rows") == "close":
+    if sr.get("missing_rows") == "close" or sr["kind"] == "region":
         closed_paths(*xy)
 
 
@@ -6619,6 +6631,7 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
     )
     violin = isinstance(spec, dict) and spec.get("shape") == "half_violin"
     prediction = isinstance(spec, dict) and spec.get("shape") == "prediction_ellipses"
+    span = isinstance(spec, dict) and spec.get("shape") == "panel_span"
     _keys(
         spec,
         chartfields.VIOLIN_KEYS
@@ -6627,6 +6640,8 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
         if prediction
         else chartfields.POLYGON_KEYS
         if polygon
+        else chartfields.PANEL_SPAN_KEYS
+        if span
         else chartfields.CENTERED_REGION_KEYS,
         "series.region",
     )
@@ -6637,6 +6652,27 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
     ):
         raise ChartModelError("chart_model_invalid", "invalid region definition")
     keys = [sr["x"], sr["y"]]
+    if span:
+        edges = spec.get("panel_edges")
+        if (
+            not isinstance(edges, list)
+            or not 1 <= len(edges) <= 4
+            or any(e not in chartfields.PANEL_EDGE_VALUES for e in edges)
+            or len(set(edges)) != len(edges)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid panel span edges")
+        for dim in "xy":
+            values = columns[sr[dim]]
+            if (
+                len(values) + sum(e[0] == dim for e in edges) != 2
+                or any(isinstance(v, str) for v in values)
+                or len(values) == 2
+                and values[0] >= values[1]
+                or axis[dim + "scale"] == "log"
+                and any(v <= 0 for v in values)
+            ):
+                raise ChartModelError("chart_data_invalid", "invalid panel span bounds")
+        return
     if prediction:
         source = grouped_scatters.get(_str(spec.get("source"), "prediction source"))
         if (
@@ -6673,7 +6709,7 @@ def _validate_region_series(sr, axis, columns, style, grouped_scatters):
     if any(not isinstance(k, str) or k not in columns for k in keys) or (
         len({len(columns[k]) for k in keys}) != 1
         or (polygon and len(columns[sr["x"]]) < 3)
-        or any(isinstance(v, str) for k in keys for v in columns[k])
+        or ("missing_rows" not in sr and any(isinstance(v, str) for k in keys for v in columns[k]))
     ):
         raise ChartModelError("chart_data_invalid", "region requires matched numeric columns")
 
@@ -7322,8 +7358,7 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                         "chart_model_invalid",
                         f"{where}: an image series cannot be followed by a legend entry",
                     )
-            if "sample_style" in entry:
-                _validate_sample_style(entry, source)
+            key_fill = False
             grouped = source is not None and (
                 "row_groups" in source
                 or "radial_bars" in source
@@ -7343,12 +7378,21 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                     or sum(isinstance(e, dict) and e.get("series") == sid for e in entries) != 1
                 ):
                     raise ChartModelError("chart_model_invalid", "invalid overlaid legend key")
-                if swatch:
+                composite = "grid_layout" in item and _band_overlay(
+                    source, [series_by_id.get(name) for name in others], swatch
+                )
+                if composite and source["kind"] == "bar":
+                    band = series_by_id[others[0]]
+                    key_fill = (
+                        band["kind"] == "band" and band.get("style", {}).get("facecolor") == "none"
+                    )
+                if swatch and not composite:
                     if source["kind"] != "bar":
                         raise ChartModelError("chart_model_invalid", "overlay needs a bar swatch")
                     _keys(source, chartfields.PLAIN_BAR_SERIES_KEYS, "bar swatch")
                 ribbon = "grid_layout" in item and source["kind"] == "band"
-                for name in others if swatch or ribbon else [sid, *others]:
+                names = others if swatch or ribbon else [sid, *others]
+                for name in () if composite else names:
                     member = series_by_id.get(name)
                     if (
                         not member
@@ -7366,6 +7410,8 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                             _keys(member, chartfields.BAR_OVERLAY_POINT_KEYS, "bar overlay")
                         elif "grid_layout" not in item or "interval" not in member:
                             raise ChartModelError("chart_model_invalid", "invalid bar overlay")
+            if "sample_style" in entry:
+                _validate_sample_style(entry, source, key_fill)
             if grouped or "member" in entry or "group_label" in entry:
                 if (
                     (not grouped and (source is None or source["kind"] != "pie"))
@@ -7535,6 +7581,27 @@ def panel_identity(
     )
 
 
+def _validate_reference_line(series, axis, columns, style):
+    _keys(series, chartfields.REFERENCE_LINE_SERIES_KEYS, "reference line series")
+    _keys(style, chartfields.INTERVAL_STYLE_KEYS, "reference line pen")
+    rule = series["reference_line"]
+    _keys(rule, chartfields.REFERENCE_LINE_KEYS, "reference line")
+    if series["kind"] != "line" or axis.get("kind", "numeric") != "numeric" or "y_stack" in axis:
+        raise ChartModelError("chart_model_invalid", "reference lines require Cartesian axes")
+    if set(rule) in ({"x"}, {"y"}):
+        dim = next(iter(rule))
+        value = _finite(rule[dim], "reference position")
+        if series["x"] != series["y"] or axis[dim + "scale"] == "log" and value <= 0:
+            raise ChartModelError("chart_model_invalid", "invalid reference position")
+        values = value, value
+    elif set(rule) == {"slope", "intercept"} and axis["xscale"] == axis["yscale"] == "linear":
+        values = _finite(rule["slope"], "slope"), _finite(rule["intercept"], "intercept")
+    else:
+        raise ChartModelError("chart_model_invalid", "invalid reference equation")
+    if any(columns[series[dim]] != [v] for dim, v in zip("xy", values)):
+        raise ChartModelError("chart_data_invalid", "reference columns disagree")
+
+
 def _validate_legend_grid(item, entries):
     grid = item["grid_layout"]
     _keys(grid, chartfields.LEGEND_GRID_KEYS, "legend grid")
@@ -7587,8 +7654,13 @@ def _validate_legend_grid(item, entries):
         raise ChartModelError("chart_model_invalid", "invalid legend grid")
 
 
-def _validate_sample_style(entry, source):
+def _validate_sample_style(entry, source, key_fill):
     style = entry["sample_style"]
+    if key_fill:
+        _keys(style, chartfields.LEGEND_SAMPLE_FILL_KEYS, "legend sample")
+        if not _is_rgb(style.get("facecolor")):
+            raise ChartModelError("chart_model_invalid", "invalid legend sample fill")
+        return
     _keys(style, chartfields.LEGEND_SAMPLE_STYLE_KEYS, "legend sample")
     if not (
         source
@@ -7607,3 +7679,34 @@ def _validate_sample_style(entry, source):
         and 0 <= _finite(style.get("alpha", 1), "legend opacity") <= 1
     ):
         raise ChartModelError("chart_model_invalid", "invalid legend sample style")
+
+
+def _band_overlay(source, others, outline):
+    """One grid swatch, its pen and optionally one adjacent plot sample."""
+    if len(others) > 2:
+        return False
+    parts = []
+    for member in [source, *others]:
+        if (
+            not member
+            or member["axes"] != source["axes"]
+            or {"row_groups", "point_scale", "stroke_scale", "interval"}.intersection(member)
+        ):
+            return False
+        kind = member["kind"]
+        if kind == "bar" and member.keys() - chartfields.PLAIN_BAR_SERIES_KEYS:
+            return False
+        if kind == "region" and member.get("region", {}).get("shape") == "polygon":
+            kind = "band"
+        parts.append(kind)
+    if outline:
+        return parts in (
+            ["band", "line"],
+            ["band", "line", "line"],
+            ["bar", "band", "line"],
+        )
+    return parts in (
+        ["band", "line"],
+        ["band", "line", "scatter"],
+        ["scatter", "band", "line"],
+    )

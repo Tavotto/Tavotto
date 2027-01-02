@@ -1373,6 +1373,77 @@ def _radial_and_xy_cases(binding):
         model = copy.deepcopy(curve) if "missing_rows" in change else base_model()
         model["series"][0].update({"separate_strokes": True, **change})
         yield case("separate-strokes-" + name, model, verdict, binding)
+    for name, ref, verdict in (
+        ("vertical", {"x": 2}, "ok"),
+        ("horizontal", {"y": 2}, "ok"),
+        ("slope", {"slope": 2, "intercept": -3}, "ok"),
+        ("mixed", {"x": 2, "y": 2}, "chart_model_invalid"),
+        ("incomplete", {"slope": 2}, "chart_model_invalid"),
+        ("boolean", {"y": True}, "chart_model_invalid"),
+        ("unsupported", {"equation": "x"}, "chart_model_invalid"),
+        ("scatter", {"y": 2}, "chart_model_invalid"),
+        ("log-origin", {"x": 0}, "chart_model_invalid"),
+        ("data", {"y": 3}, "chart_data_invalid"),
+    ):
+        model = base_model()
+        model["dataset"]["columns"] = {"x": [2], "y1": [-3]}
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        model["series"][0].update(reference_line=ref, y="y1" if "slope" in ref else "x")
+        if name == "scatter":
+            model["series"][0]["kind"] = "scatter"
+        if name == "slope":
+            model["series"][0].update(
+                line_cap="butt",
+                line_join="round",
+                dash_stroke=dict(capstyle="butt", patterns={"--": [4, 4]}),
+            )
+        if name == "log-origin":
+            model["axes"][0].update(xscale="log", xlim=[1, 10])
+        yield case("reference-line-" + name, model, verdict, binding)
+    for name, edges, xs, ys, verdict in (
+        ("vertical", ["ymin", "ymax"], [1, 3], [], "ok"),
+        ("corner", ["xmax", "ymin"], [1], [3], "ok"),
+        ("panel", ["xmin", "ymin", "xmax", "ymax"], [], [], "ok"),
+        ("empty", [], [1, 3], [2, 4], "chart_model_invalid"),
+        ("repeated", ["xmin", "xmin"], [], [2, 4], "chart_model_invalid"),
+        ("unknown", ["xmax", "top"], [1], [2], "chart_model_invalid"),
+        ("not-array", "xmin", [1], [2, 4], "chart_model_invalid"),
+        ("extra", ["xmin"], [1, 3], [2, 4], "chart_data_invalid"),
+        ("reversed", ["xmin"], [1], [4, 2], "chart_data_invalid"),
+        ("missing", ["xmin"], [1], [2], "chart_data_invalid"),
+        ("nonpositive", ["xmax"], [0], [2, 4], "chart_data_invalid"),
+    ):
+        model = base_model()
+        model["dataset"]["columns"] = {"x": xs, "y1": ys}
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        model["series"][0].update(
+            kind="region",
+            region=dict(shape="panel_span", panel_edges=edges),
+            style=dict(facecolor="#336699", fill_opacity=0.5),
+        )
+        if name == "nonpositive":
+            model["axes"][0].update(xscale="log", xlim=[1, 10])
+        yield case("panel-span-" + name, model, verdict, binding)
+    for name, xs, ys, verdict in (
+        ("pieces", [1, 2, 1, "", 4, 3, 4], [1, 1, 2, "", 1, 1, 2], "ok"),
+        ("start", ["", 1, 2, 1], ["", 1, 1, 2], "chart_data_invalid"),
+        ("end", [1, 2, 1, ""], [1, 1, 2, ""], "chart_data_invalid"),
+        ("one-axis", [1, 2, 1, "", 4, 3, 4], [1, 1, 2, 1, 1, 1, 2], "chart_data_invalid"),
+        ("short", [1, 2, 1, "", 4, 3], [1, 1, 2, "", 1, 1], "chart_data_invalid"),
+        ("empty", [1, 2, 1, "", "", 4, 3, 4], [1, 1, 2, "", "", 1, 1, 2], "chart_data_invalid"),
+        ("exterior", [1, 2, 1], [1, 1, 2], "chart_model_invalid"),
+        ("close", [1, 2, 1], [1, 1, 2], "chart_model_invalid"),
+    ):
+        model = base_model()
+        model["dataset"]["columns"] = {"x": xs, "y1": ys}
+        model["data_digest"] = cm.digest_of(model["dataset"])
+        model["series"][0].update(
+            kind="region",
+            region=dict(shape="polygon_exterior" if name == "exterior" else "polygon"),
+            missing_rows="close" if name == "close" else "break",
+            style=dict(facecolor="#336699", alpha=0.5),
+        )
+        yield case("polygon-break-" + name, model, verdict, binding)
     for name, changes, verdict in (
         ("full-circle", {}, "ok"),
         ("zero-step", {"angular_step_deg": 0}, "chart_model_invalid"),
@@ -4499,6 +4570,60 @@ def _legend_cases(good, binding):
             [legend_item([entry], grid_layout=layout, key_background=backing)],
             verdict,
         )
+    # A grid can combine a band with its separate outline, or put one
+    # fitted band and line in front of or behind a scatter sample.
+    fits = copy.deepcopy(ribbon)
+    fits["series"].append(dict(paired["series"][1], id="s3", node="line2d_15"))
+    histogram = copy.deepcopy(fits)
+    histogram["series"][2].update(kind="bar", style=dict(facecolor="#326296"))
+    polygon = copy.deepcopy(fits)
+    polygon["series"][0].pop("y2")
+    polygon["series"][0].update(kind="region", region=dict(shape="polygon"))
+    for name, model, source, above, edge, grid, verdict in (
+        ("outline", fits, "s1", ["s2"], True, True, "ok"),
+        ("points-first", fits, "s3", ["s1", "s2"], False, True, "ok"),
+        ("fit-first", fits, "s1", ["s2", "s3"], False, True, "ok"),
+        ("polygon", polygon, "s1", ["s2"], True, True, "ok"),
+        ("histogram", histogram, "s3", ["s1", "s2"], True, True, "ok"),
+        ("not-grid", fits, "s1", ["s2"], True, False, invalid),
+        ("no-line", fits, "s3", ["s1"], False, True, invalid),
+        ("point-edge", fits, "s1", ["s3"], True, True, invalid),
+        ("bar-edge", histogram, "s1", ["s3"], True, True, invalid),
+        ("missing", fits, "s1", ["absent"], True, True, invalid),
+        ("repeated", fits, "s1", ["s2", "s2"], True, True, invalid),
+    ):
+        sample = dict(index=0, series=source, overlay=above, label="composite")
+        if edge:
+            sample["sample"] = "series_style"
+        item = legend_item([sample], key_background=backing)
+        if grid:
+            item["grid_layout"] = layout
+        yield legend_case("legend-band-overlay-" + name, model, [item], verdict)
+    hollow = copy.deepcopy(histogram)
+    hollow["series"][0]["style"]["facecolor"] = "none"
+    sample = dict(index=0, series="s3", overlay=["s1", "s2"], label="distribution")
+    brush = dict(sample, sample="series_style", sample_style=dict(facecolor="#5A8F37"))
+    for name, model, entry, verdict in (
+        ("separate", hollow, brush, "ok"),
+        ("painted", histogram, brush, invalid),
+        ("not-bar", fits, brush, invalid),
+        ("bar-only", hollow, {k: v for k, v in brush.items() if k != "overlay"}, invalid),
+        ("no-pen", hollow, dict(brush, overlay=["s1"]), invalid),
+        ("no-swatch", hollow, dict(sample, sample_style=brush["sample_style"]), invalid),
+        ("unbound", hollow, dict(brush, overlay=["missing", "s2"]), invalid),
+        ("named", hollow, dict(brush, sample_style=dict(facecolor="red")), invalid),
+        ("empty", hollow, dict(brush, sample_style={}), invalid),
+        ("list", hollow, dict(brush, sample_style=[]), invalid),
+        ("extra", hollow, dict(brush, sample_style=dict(facecolor="#432254", alpha=1)), invalid),
+        (
+            "line",
+            hollow,
+            dict(index=0, label="pen", series="s2", sample_style=brush["sample_style"]),
+            invalid,
+        ),
+    ):
+        item = legend_item([entry], grid_layout=layout, key_background=backing)
+        yield legend_case("legend-sample-fill-" + name, model, [item], verdict)
     other_axis = copy.deepcopy(bars)
     other_axis["axes"].append(dict(bars["axes"][0], id="ax2", rect=[51.5, 220.1, 297.6, 182.1]))
     other_axis["series"][1]["axes"] = "ax2"

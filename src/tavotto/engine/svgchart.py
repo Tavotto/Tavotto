@@ -658,13 +658,20 @@ def _reference_dashes(line, ax_cfg, render_scale):
         apply_dash_stroke(line, stroke, unit=stroke.get("unit_pt", 0) / render_scale)
 
 
-def _reference_line(ax, style, render_scale, *, power=None):
+def _reference_line(ax, style, render_scale, *, power=None, reference=None):
     """Keep a stable editable artist even outside the visible data ranges."""
     import numpy as np
     from matplotlib.lines import Line2D
 
+    from . import chartconnections
+
     class ReferenceLine(Line2D):
         def refresh(self):
+            if reference is not None:
+                self.set_data(
+                    *chartconnections.reference_segment(reference, ax.get_xlim(), ax.get_ylim())
+                )
+                return
             if power is not None:
                 self.set_data(*_power_segment(ax, power))
                 return
@@ -686,16 +693,19 @@ def _reference_line(ax, style, render_scale, *, power=None):
             self.refresh()
             super().draw(renderer)
 
-    line = ReferenceLine(
-        [],
-        [],
-        visible=style.get("visible", True),
-        color=style["color"],
-        linewidth=style["linewidth"] / render_scale,
-        linestyle=style["linestyle"],
-        label="_nolegend_",
-        zorder=1.9,
+    options = (
+        style
+        if reference is not None
+        else dict(
+            visible=style.get("visible", True),
+            color=style["color"],
+            linewidth=style["linewidth"] / render_scale,
+            linestyle=style["linestyle"],
+            label="_nolegend_",
+            zorder=1.9,
+        )
     )
+    line = ReferenceLine([], [], **options)
     ax.add_line(line)
     line.refresh()
     return line
@@ -2491,18 +2501,16 @@ def _scaffold_fragment(
                 plot_style.update(transform=ax.get_xaxis_transform(), zorder=0.9)
             if sr.get("notched_box", {}).get("part") == "mean":
                 plot_style["zorder"] = 1.5  # Over the box body, under its median line.
-            ax.plot(
-                xs,
-                ys,
-                linewidth=(
-                    float(plot_style.pop("linewidth", 2.0))
-                    if native
-                    else float(plot_style.pop("linewidth", 2.0) or 2.0)
-                )
-                / render_scale,
-                label=label or None,
-                **plot_style,
+            width = (
+                float(plot_style.pop("linewidth", 2.0))
+                if native
+                else float(plot_style.pop("linewidth", 2.0) or 2.0)
             )
+            if ref := sr.get("reference_line"):
+                pen = dict(plot_style, linewidth=width / render_scale, label=label or None)
+                _reference_line(ax, pen, render_scale, reference=ref)
+            else:
+                ax.plot(xs, ys, linewidth=width / render_scale, label=label or None, **plot_style)
             artists = [ax.lines[-1]]
             if native and (
                 "line_join" in sr or any("stroke_cap" in m for m in sr.get("marker_geometry", ()))
@@ -2515,9 +2523,14 @@ def _scaffold_fragment(
             if "line_join" in sr:
                 artists[0].set_solid_joinstyle(sr["line_join"])
                 artists[0].set_dash_joinstyle(sr["line_join"])
-            if stroke := sr.get("dash_stroke"):
+            if ref or "dash_stroke" in sr:
+                stroke = sr.get("dash_stroke", {"patterns": {}})
                 chartconnections.apply_dash_stroke(
-                    artists[0], stroke, unit=stroke.get("unit_pt", 0) / render_scale, curve=True
+                    artists[0],
+                    stroke,
+                    unit=stroke.get("unit_pt", 0) / render_scale,
+                    curve=True,
+                    reference=bool(ref),
                 )
             if "interval" in sr or sr.get("separate_strokes"):
                 chartconnections.separate_strokes(artists[0])
@@ -3265,7 +3278,13 @@ def _scaffold_fragment(
             ax_x, ax_y, ax_w_px, ax_h_px = configs[sr["axes"]]["rect"]
             ax_disp_left = ax_x - vb_x
             ax_disp_bottom = vb_h - (ax_y + ax_h_px - vb_y)
-        if "interval" in sr:
+        if "reference_line" in sr:
+            xs, ys = ownership[f"series:{sr['id']}"][0].get_data()
+        elif sr.get("region", {}).get("shape") == "panel_span":
+            xs, ys = chartregions.panel_corners(
+                sr, model["dataset"]["columns"], ax.get_xlim(), ax.get_ylim()
+            )
+        elif "interval" in sr:
             # One anchor per observation. Caps and pen lifts are only drawing instructions.
             xs, ys = (model["dataset"]["columns"][sr[k]] for k in ("x", "y"))
         else:
@@ -4118,9 +4137,10 @@ def _keyed_legend(background: str, inset: float, rise: float, edge=None):
     return HandlerPatch(patch_func=patch, update_func=update), KeyPatch
 
 
-def _line_key(backing, overlay, source_visible, sample_style=None):
-    """Centre the lines and points in one cell, above the optional bar swatch."""
+def _line_key(backing, overlay, source_visible, sample_style=None, *, outline=False):
+    """Paint a key in layer order. A band pen may follow its own brush."""
     from matplotlib.collections import PolyCollection
+    from matplotlib.colors import to_rgba
     from matplotlib.container import BarContainer
     from matplotlib.legend_handler import HandlerLine2D, HandlerPolyCollection
     from matplotlib.patches import Rectangle
@@ -4142,19 +4162,7 @@ def _line_key(backing, overlay, source_visible, sample_style=None):
                     Rectangle((left, bottom), width, height, facecolor=backing["color"], **border)
                 )
             samples = []
-            if isinstance(orig_handle, PolyCollection):
-                # A band uses the same inset as a bar, but the collection's
-                # separate face and edge alphas must survive the transfer.
-                _, key = _keyed_legend("none", backing["inset"], 0)
-                patch = key((left, bottom), width, height)
-                patch.inset_pt = inset
-                HandlerPolyCollection().update_prop(patch, orig_handle, legend)
-                patch.set_transform(handlebox.get_transform())
-                handlebox.add_artist(patch)
-                patch.set_visible(source_visible(orig_handle))
-                samples.append(patch)
-                sources = overlay
-            elif isinstance(orig_handle, BarContainer):
+            if isinstance(orig_handle, BarContainer):
                 # The cell has already drawn its background. The returned
                 # sample is the patch that follows the whole series' style.
                 handler, _ = _keyed_legend("none", backing["inset"], backing.get("rise", 0))
@@ -4164,7 +4172,49 @@ def _line_key(backing, overlay, source_visible, sample_style=None):
                 sources = overlay
             else:
                 sources = (orig_handle, *overlay)
-            for source in sources:
+            members = iter(sources)
+            for source in members:
+                if isinstance(source, PolyCollection):
+                    _, key = _keyed_legend("none", backing["inset"], 0)
+                    patch = key((left, bottom), width, height)
+                    patch.inset_pt = inset
+                    HandlerPolyCollection().update_prop(patch, source, legend)
+                    patch.set_transform(handlebox.get_transform())
+                    if outline:
+                        # Two artists own this rectangle. Never transfer the
+                        # collection's global alpha to its independent pen.
+                        pen = next(members)
+                        faces = source.get_facecolor()
+                        patch.set_alpha(None)
+                        face = faces[0] if len(faces) else "none"
+                        if not len(faces) and sample_style and "facecolor" in sample_style:
+                            # HandlerPolyCollection also copied the empty
+                            # band's fill=False. Only its key should paint.
+                            patch.set_fill(True)
+                            face = to_rgba(sample_style["facecolor"], source.get_alpha())
+                        patch.set_facecolor(face if source_visible(source) else "none")
+                        patch.set_edgecolor(
+                            to_rgba(pen.get_color(), pen.get_alpha())
+                            if source_visible(pen)
+                            else "none"
+                        )
+                        patch.set_linewidth(pen.get_linewidth())
+                        patch.set_joinstyle(pen.get_solid_joinstyle())
+                        patch.set_linestyle(pen.get_linestyle())
+                        # The key shrinks by one physical pen size in mm.
+                        # A point of stroke width represents 4/3 printer's pt.
+                        patch.inset_pt = pen.get_linewidth() * 48 / 72.27
+                        patch.set_visible(True)
+                    elif not source_visible(source):
+                        # Preserve the empty slot for the swatch check even if
+                        # its last coat of ink was hidden. Other layers remain.
+                        patch.set_alpha(None)
+                        patch.set_facecolor("none")
+                        patch.set_edgecolor("none")
+                        patch.set_visible(True)
+                    handlebox.add_artist(patch)
+                    samples.append(patch)
+                    continue
                 line = self.create_artists(
                     legend,
                     source,
@@ -4327,7 +4377,15 @@ def _scaffold_legends(
                 handles.append(
                     source[0] if isinstance(source, list) and len(source) == 1 else source
                 )
-                if entry.get("sample") == "series_style" and "overlay" not in entry:
+                if (
+                    entry.get("sample") == "series_style"
+                    and "overlay" in entry
+                    and isinstance(handles[-1], PolyCollection)
+                ):
+                    # The key's pen is the next series. Only bar handles need
+                    # a later restoration of group style over individual bars.
+                    series_roles.append(dict(series=sid, overlay=entry["overlay"]))
+                elif entry.get("sample") == "series_style" and "overlay" not in entry:
                     series_roles.append({"series_style": role})
                 else:
                     series_roles.append(
@@ -4411,7 +4469,11 @@ def _scaffold_legends(
                 backing = item.get("key_background", {"color": "none", "inset": 0})
                 overlay = [ownership[f"series:{sid}"][0] for sid in entry.get("overlay", ())]
                 kwargs.setdefault("handler_map", {})[handle] = _line_key(
-                    backing, overlay, legendmodel.source_visible, entry.get("sample_style")
+                    backing,
+                    overlay,
+                    legendmodel.source_visible,
+                    entry.get("sample_style"),
+                    outline=entry.get("sample") == "series_style" and bool(overlay),
                 )
         if "title_align" in item:
             kwargs["alignment"] = item["title_align"]

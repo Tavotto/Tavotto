@@ -131,8 +131,22 @@ def stroke(linetype, cap="butt", join="round"):
     )
 
 
+def _reference_columns(key, ref):
+    if "slope" in ref:
+        return f"slope_{key}", f"intercept_{key}"
+    return (f"reference_{key}",) * 2
+
+
 def data_records(layer):
-    for series, rows in zip(layer.series, layer.data):
+    for series, rows, group in zip(layer.series, layer.data, layer.scale["groups"]):
+        if ref := group.get("reference"):
+            x, y = _reference_columns(series.id, ref)
+            if "slope" in ref:
+                yield series, x, [ref["slope"]]
+                yield series, y, [ref["intercept"]]
+            else:
+                yield series, x, [next(iter(ref.values()))]
+            continue
         for dim, key in (("x", "x"), ("y", "value")):
             yield series, f"{key}_{series.id}", [r[dim] if r[dim] is not None else "" for r in rows]
 
@@ -143,6 +157,8 @@ def build(layer, sections, marks, names, put):
     for series, rows, group in zip(layer.series, layer.data, layer.scale["groups"]):
         key = series.id
         x, y = f"x_{key}", f"value_{key}"
+        if ref := group.get("reference"):
+            x, y = _reference_columns(key, ref)
         styles = [markers.style(row) if point else _line(row) for row in rows]
         _need(all(s == styles[0] for s in styles), "r_line_style")
         label = names.get(key, "")
@@ -170,6 +186,8 @@ def build(layer, sections, marks, names, put):
                         del item["style"][prop]
         else:
             item.update(stroke(rows[0]["linetype"], layer.scale["cap"], layer.scale["join"]))
+            if ref := group.get("reference"):
+                item["reference_line"] = ref
             if any(row["x"] is None or row["y"] is None for row in rows):
                 item.update(missing_rows="break", separate_strokes=True)
         for prop, head in group.get("heads", {}).items():

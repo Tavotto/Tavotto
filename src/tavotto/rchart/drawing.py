@@ -236,7 +236,7 @@ def _measure_text(label: dict, measurements) -> None:
         label["ink"] = ink
 
 
-def display(svg: str, *, text_metrics=None, text_clips=False) -> list:
+def display(svg: str, *, text_metrics=None, text_clips=False, keep_covered=False) -> list:
     """What a drawing paints, in paint order, including the vertices of data marks.
 
     An outline is its four strokes, so a border drawn as one rectangle and one
@@ -249,6 +249,9 @@ def display(svg: str, *, text_metrics=None, text_clips=False) -> list:
     """
     root = ET.fromstring(svg.encode("utf-8"))
     stroke_default, fill_default = _default_stroke(root), _default_fill(root)
+    if keep_covered and root.get("class") == "svglite":
+        # A separately extracted guide keeps the device class on its root.
+        stroke_default, fill_default = "#000000", "NONE"
     cap_default = "ROUND" if stroke_default else "BUTT"
     parents = {child: node for node in root.iter() for child in node}
     areas = {
@@ -400,7 +403,7 @@ def display(svg: str, *, text_metrics=None, text_clips=False) -> list:
     if measurements is not None:
         end = object()
         _need(next(measurements, end) is end, code="r_label_layout")
-    return _showing(found)
+    return found if keep_covered else _showing(found)
 
 
 def _showing(found: list) -> list:

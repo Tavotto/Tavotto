@@ -279,6 +279,9 @@ SERIES_KEYS = (
     "quartile_box",
     "sample_means",
     "style",
+    # The reference value or equation replaces fixed endpoints. The columns
+    # store the constant (same column for both axes) or the two coefficients.
+    "reference_line",
 )
 DATASET_KEYS = ("columns", "grids")
 BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
@@ -1048,6 +1051,7 @@ MISSING_ROWS_SERIES_KEYS = (
     "line_join",
     "separate_strokes",
     "y2",
+    "region",
 )
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
 # 色。height_colors：沿高度色带（按最高柱缩放，首色换成系列面色）。
@@ -1465,6 +1469,7 @@ REGION_SHAPE_VALUES = (
     "polygon_exterior",
     "prediction_ellipses",
     "half_violin",
+    "panel_span",
 )
 VIOLIN_SIDE_VALUES = ("left", "right", "bottom", "top")
 LEGEND_ANCHOR_VALUES = ("upper left", "upper right", "lower left", "lower right")
@@ -1472,6 +1477,15 @@ LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
+
+REFERENCE_LINE_KEYS = ("x", "y", "slope", "intercept")
+REFERENCE_LINE_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "reference_line",
+    "dash_stroke",
+    "line_cap",
+    "line_join",
+)
 
 # Reflowable grids. Minimum widths and heights give the column and row counts.
 # Lengths in points, padding left/top/right/bottom, alignments from bottom left.
@@ -1505,3 +1519,11 @@ LEGEND_SAMPLE_STYLE_KEYS = (
 LEGEND_SAMPLE_MARKER_VALUES = (*INTERIOR_MARKER_SHAPE_VALUES, "+", "x", "_", "|", "none")
 LEGEND_SAMPLE_LINE_VALUES = (*GRID_LINESTYLE_VALUES, "none")
 LEGEND_KEY_EDGE_KEYS = ("color", "width")
+
+# A panel span takes its named ends from the current data limits. The x and
+# y columns contain only finite ends, in min/max order, omitting named ends.
+PANEL_SPAN_KEYS = ("shape", "panel_edges")
+PANEL_EDGE_VALUES = ("xmin", "xmax", "ymin", "ymax")
+
+# 图例样本自己的填色，面板里对应图形没有填色时使用。
+LEGEND_SAMPLE_FILL_KEYS = ("facecolor",)

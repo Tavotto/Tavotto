@@ -257,5 +257,6 @@ line_readers <- function() {
     }
   )
   list(reader("steps", "GeomStep"), reader("lines", "GeomLine"),
-       reader("paths", "GeomPath"), reader("points", "GeomPoint"))
+       reader("paths", "GeomPath"), reader("points", "GeomPoint"),
+       segment_reader(reader), band_reader(reader))
 }

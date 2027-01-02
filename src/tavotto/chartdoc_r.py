@@ -163,6 +163,12 @@ def build(facts: dict, source: str) -> dict:
         targets=targets,
         source_texts=all_marks["texts"],
         source_keys=[g.marks["keys"] for g in guides],
+        # Count every pen in a statistical key, including a stroke hidden
+        # exactly under a second opaque stroke. Keep the full-page check too.
+        source_glyphs=[
+            display(piece, keep_covered=True) if g.marks.get("composite") else None
+            for g, piece in zip(guides, pieces, strict=True)
+        ],
         panel=panel,
         **measured,
         source_paint=[g.paint for g in guides],
@@ -194,6 +200,9 @@ def verify(found: dict, svg: str) -> list[dict]:
     marks = landmarks(svg, float("inf"), set())
     wrong = text.verify(found["source_texts"], marks["texts"])
     wrong += legend.verify(found, pieces)
+    for glyphs, piece in zip(found["source_glyphs"], pieces, strict=True):
+        if glyphs is not None:
+            wrong.extend(_compare(glyphs, display(piece, keep_covered=True)))
     wrong += layers.verify(found, panel, float("inf"))
     wrong += drawing.verify(found, svg, float("inf"))
     return wrong
