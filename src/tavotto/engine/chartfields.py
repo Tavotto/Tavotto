@@ -279,6 +279,8 @@ SERIES_KEYS = (
     "quartile_box",
     "sample_means",
     "style",
+    # 原始 x、y 每行的实际位移，单位为数据单位（类别轴为一个类别的间距）。
+    "point_offsets",
     # The reference value or equation replaces fixed endpoints. The columns
     # store the constant (same column for both axes) or the two coefficients.
     "reference_line",
@@ -343,6 +345,8 @@ LEGEND_ITEM_KEYS = (
     "when_hidden",
     "worksheet_label",
     "sample_style",
+    "members",  # 同一示意对应的全部箱体或琴体，按图层绘制顺序排列。
+    "box_orientation",  # 仅当示意箱的方向与面板里的箱子不同时记录。
 )
 # levels：分箱边界（严格递增，比 colors 多一个，末界归末箱）。under/over：越界色或 none，缺省不画。
 # palette：色图名，仅当它能原样复现 colors/under/over 时使用。
@@ -1051,6 +1055,8 @@ MISSING_ROWS_SERIES_KEYS = (
     "line_join",
     "separate_strokes",
     "y2",
+    "point_offsets",
+    "row_order",
     "region",
 )
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
@@ -1331,7 +1337,12 @@ ERROR_SYMBOL_SERIES_KEYS = (
     "separate_strokes",
 )
 # Row positions can host measured markers, but an error anchor uses the original X column.
-MARKER_GEOMETRY_SERIES_KEYS = (*ERROR_SYMBOL_SERIES_KEYS, "row_x_start", "row_order")
+MARKER_GEOMETRY_SERIES_KEYS = (
+    *ERROR_SYMBOL_SERIES_KEYS,
+    "row_x_start",
+    "row_order",
+    "point_offsets",
+)
 ROW_ORDER_SERIES_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry", "row_order")
 ROW_ORDER_KEYS = ("group", "rows")
 # symbol：误差棒所跟随的线或散点系列。color：edge 取其记号边色（不给 style.color）。band_fill：误
@@ -1478,6 +1489,13 @@ LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
 
+# summary 的五个数由来源算好，不再根据观察值重新统计。x 仅有一个中心位置，
+# y 依次存下须、下四分位数、中位数、上四分位数、上须。宽度与端帽宽度用位置轴单位。
+SUMMARY_BOX_KEYS = ("part", "width", "orientation", "cap_width", "median_width_ratio", "outliers")
+SUMMARY_OUTLIER_KEYS = ("column", "markersize", "markeredgewidth", "color", "alpha", "marker")
+OFFSET_POINT_KEYS = (*ROW_ORDER_SERIES_KEYS, "point_offsets", "missing_rows")
+
+
 REFERENCE_LINE_KEYS = ("x", "y", "slope", "intercept")
 REFERENCE_LINE_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
@@ -1520,6 +1538,9 @@ LEGEND_SAMPLE_MARKER_VALUES = (*INTERIOR_MARKER_SHAPE_VALUES, "+", "x", "_", "|"
 LEGEND_SAMPLE_LINE_VALUES = (*GRID_LINESTYLE_VALUES, "none")
 LEGEND_KEY_EDGE_KEYS = ("color", "width")
 
+LEGEND_BOX_ORIENTATION_VALUES = ("horizontal", "vertical")
+
+
 # A panel span takes its named ends from the current data limits. The x and
 # y columns contain only finite ends, in min/max order, omitting named ends.
 PANEL_SPAN_KEYS = ("shape", "panel_edges")
@@ -1527,3 +1548,12 @@ PANEL_EDGE_VALUES = ("xmin", "xmax", "ymin", "ymax")
 
 # 图例样本自己的填色，面板里对应图形没有填色时使用。
 LEGEND_SAMPLE_FILL_KEYS = ("facecolor",)
+
+# 按项采用成员一致的样式。与其他成员不同的属性仍按这份原键样式画。
+LEGEND_REGION_STYLE_KEYS = (
+    *LEGEND_SAMPLE_FILL_KEYS,
+    "edgecolor",
+    "fill_opacity",
+    "linewidth",
+    "linestyle",
+)

@@ -578,7 +578,7 @@ export interface ChartSeries {
   sample_histogram?: { start: number; step: number; bins: number; baseline: number } & (
     { height: number } | { normalization: 'count'; group_column: string; group_index: number; group_count: number; cache?: { digest: string; counts: number[] } }
   )
-  quartile_box?: { binning?: DotBinning; cache?: { digest: string; values: number[] }; whiskers?: 'min_max'; width_samples?: string[]; orientation?: 'horizontal'; markers?: ChartMarker[]; edge_width_ratio?: number; part: 'body' | 'binned_points' | 'sd_interval' | 'percentile_interval' | 'mean' | 'inner_outliers' | 'extreme_outliers' | 'outliers' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number }
+  quartile_box?: { binning?: DotBinning; cache?: { digest: string; values: number[] }; whiskers?: 'min_max'; width_samples?: string[]; orientation?: 'horizontal'; markers?: ChartMarker[]; edge_width_ratio?: number; part: 'body' | 'binned_points' | 'sd_interval' | 'percentile_interval' | 'mean' | 'inner_outliers' | 'extreme_outliers' | 'outliers' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number } | SummaryBox
   notched_box?: { part: 'body' | 'outliers' | 'mean' | 'median' | 'lower' | 'upper' | 'low_cap' | 'high_cap'; width?: number; neck_fraction?: number }
   stored_box_summary?: Record<'whiskers' | 'quartiles' | 'mean' | 'extrema' | 'percentiles', string> & { positions: string[]; calculation?: { quantiles: 'averaged_inverted_cdf'; whiskers: 'min_max' } }
   box_summary?: { quantile_method: 'averaged_inverted_cdf'; whisker_iqr: number; q1: string; q3: string; lower: string; upper: string; median?: string }
@@ -651,8 +651,20 @@ export interface ChartSeries {
    *  作填色。fill_opacity：只改填充透明度。cap_thickness='linewidth'：帽线与误差棒同宽。error_direction：
    *  误差画哪一侧。label：图元名，分组图例条目读它。 */
   style?: Partial<Record<Exclude<ChartSeriesStyleKey, 'visible' | 'hatch_spacing_pt'>, number | string>> & { visible?: boolean; hatch_spacing_pt?: number | Record<string, number> }
+  /** 每行原始坐标的实际位移，单位为数据单位（类别轴为一个类别的间距）。 */
+  point_offsets?: [number, number][]
   /** 按当前范围求端点。单个位置共用同一列，斜线按 x、y 顺序存斜率与截距。 */
   reference_line?: { x: number } | { y: number } | { slope: number; intercept: number }
+}
+
+/** 由来源算好、不重新统计的整体箱线图。y 依次存下须、下四分位数、中位数、上四分位数、上须。 */
+interface SummaryBox {
+  part: 'summary'
+  width: number
+  orientation?: 'horizontal'
+  cap_width?: number
+  median_width_ratio?: number
+  outliers?: { column: string; markersize: number; markeredgewidth: number; color?: string; alpha?: number; marker?: ChartMarker }
 }
 
 export type GridEncoding = keyof typeof contract.GRID_CELL_BYTES
@@ -728,6 +740,8 @@ export interface ChartLegendEntry {
   /** 这些柱全部隐藏时改用该锚定折线作示意。 */
   when_hidden?: string
   sample_style?: LegendSampleStyle
+  members?: string[]
+  box_orientation?: (typeof contract.LEGEND_BOX_ORIENTATION_VALUES)[number]
 }
 
 export interface ChartLegendBinding {
@@ -1049,11 +1063,12 @@ function validRowOrder(series: ChartSeries[], columns: Record<string, unknown[]>
   for (const [i, sr] of series.entries()) {
     if (!('row_order' in sr)) continue
     const spec = sr.row_order
+    const fields = 'point_offsets' in sr ? contract.OFFSET_POINT_KEYS : contract.ROW_ORDER_SERIES_KEYS
     if (sr.kind === 'bar') {
       const axis = axes.get(sr.axes)!
       if (!keysAllowed(sr, contract.PLAIN_BAR_SERIES_KEYS) || 'depth_projection' in axis
         || !['numeric', 'categorical'].includes(axis.kind ?? 'numeric')) return false
-    } else if (sr.kind !== 'scatter' || !keysAllowed(sr, contract.ROW_ORDER_SERIES_KEYS)) return false
+    } else if (sr.kind !== 'scatter' || !keysAllowed(sr, fields)) return false
     if (!keysAllowed(spec, contract.ROW_ORDER_KEYS)
       || typeof spec.group !== 'string'
       || 'marker_stride' in (sr.style ?? {}) || 'marker_shading' in (sr.style ?? {})
@@ -2639,7 +2654,37 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (normal && !cells.some(v => v !== cells[0])) return reject('chart_data_invalid')
       if (!validHistogramExtent(cells, spec.start, spec.step, normal ? undefined : spec.bins as number, grouped ? spec.group_count as number : 1)) return reject('chart_data_invalid')
     }
-    if ('notched_box' in sr || 'quartile_box' in sr) {
+    if ('point_offsets' in sr) {
+      const pairs = sr.point_offsets
+      if (sr.kind !== 'scatter' || (axis.kind ?? 'numeric') !== 'numeric' || projection ||
+        ('missing_rows' in sr && sr.missing_rows !== 'break') || !keysAllowed(sr, contract.OFFSET_POINT_KEYS) || !Array.isArray(pairs) ||
+        !pairs.every(p => Array.isArray(p) && p.length === 2 && p.every(isFiniteNumber))) return invalid()
+      const xs = columns[sr.x as string], ys = columns[sr.y as string]
+      if (!pairs.length || xs?.length !== pairs.length || ys?.length !== pairs.length ||
+        !xs.every((v, i) => isFiniteNumber(v) ? Number.isFinite(v + pairs[i][0]) : sr.missing_rows === 'break' && v === '' && pairs[i][0] === 0) ||
+        !ys.every((v, i) => isFiniteNumber(v) ? Number.isFinite(v + pairs[i][1]) : sr.missing_rows === 'break' && v === '' && pairs[i][1] === 0)) return reject('chart_data_invalid')
+    }
+    const box = sr.quartile_box as SummaryBox | undefined
+    if (!('notched_box' in sr) && box?.part === 'summary') {
+      if (sr.kind !== 'region' || (axis.kind ?? 'numeric') !== 'numeric' ||
+        !keysAllowed(sr, [...contract.BASE_SERIES_KEYS, 'quartile_box']) ||
+        !keysAllowed(box, contract.SUMMARY_BOX_KEYS) || !isFiniteNumber(box.width) || box.width <= 0 ||
+        ('orientation' in box && box.orientation !== 'horizontal') ||
+        ('cap_width' in box && (!isFiniteNumber(box.cap_width) || box.cap_width < 0)) ||
+        ('median_width_ratio' in box && (!isFiniteNumber(box.median_width_ratio) || box.median_width_ratio <= 0))) return invalid()
+      const x = columns[sr.x as string], y = columns[sr.y as string]
+      if (x?.length !== 1 || y?.length !== 5 || !x.every(isFiniteNumber) || !y.every(isFiniteNumber) ||
+        y.some((v, i) => i > 0 && v < y[i-1])) return reject('chart_data_invalid')
+      if ('outliers' in box) {
+        const dots = box.outliers
+        if (!keysAllowed(dots, contract.SUMMARY_OUTLIER_KEYS) || !isFiniteNumber(dots.markersize) || dots.markersize <= 0 ||
+          ('marker' in dots && !validMarkers([dots.marker], true)) ||
+          !isFiniteNumber(dots.markeredgewidth) || dots.markeredgewidth < 0 || ('color' in dots && !isRgb(dots.color)) ||
+          ('alpha' in dots && (!isFiniteNumber(dots.alpha) || dots.alpha < 0 || dots.alpha > 1))) return invalid()
+        if (typeof dots.column !== 'string' || !Object.prototype.hasOwnProperty.call(columns, dots.column) ||
+          !columns[dots.column].length || !columns[dots.column].every(isFiniteNumber)) return reject('chart_data_invalid')
+      }
+    } else if ('notched_box' in sr || 'quartile_box' in sr) {
       const field = 'notched_box' in sr ? 'notched_box' : 'quartile_box'
       const spec = sr[field] as Record<string, unknown> | undefined
       if (!keysAllowed(spec, contract.BOX_COMPONENT_KEYS) || ('whiskers' in spec && (field !== 'quartile_box' || !oneOf(contract.BOX_WHISKERS_VALUES, spec.whiskers))) || typeof spec.part !== 'string') return invalid()
@@ -3586,6 +3631,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
     const legend = b.legend
     if (!Array.isArray(legend) || legend.length === 0) return invalid()
     const seriesById = new Map(model.series.map(sr => [sr.id, sr]))
+    const seriesOrder = new Map(model.series.map((sr, i) => [sr.id, i]))
     const legendIds = new Set<string>()
     const legendNodes = new Set<string>()
     for (const rawItem of legend) {
@@ -3657,6 +3703,9 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         if (typeof le.label !== 'string' || (!le.label && le.series === undefined && le.sample === undefined)) return invalid()
         const sourceSeries = typeof le.series === 'string' ? seriesById.get(le.series) : undefined
         if ('series' in le && (!sourceSeries || (sourceSeries.kind === 'image') !== ramp)) return invalid()
+        if ('members' in le) {
+          if (!('grid_layout' in item) || !validRegionSample(le, sourceSeries, seriesById, seriesOrder)) return invalid()
+        } else if ('box_orientation' in le) return invalid()
         let keyFill = false
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         if ('overlay' in le) {
@@ -3666,7 +3715,12 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
             || !Array.isArray(others) || !others.length || others.length > 255 || !others.every(id => typeof id === 'string')
             || new Set([le.series, ...others]).size !== others.length + 1
             || items.filter(entry => entry?.series === le.series).length !== 1) return invalid()
-          const composite = 'grid_layout' in item && bandOverlay(sourceSeries, others.map(id => seriesById.get(id)), swatch)
+          let composite = 'grid_layout' in item && bandOverlay(sourceSeries, others.map(id => seriesById.get(id)), swatch)
+          if ('members' in le) {
+            const point = seriesById.get(others[0])
+            if (others.length !== 1 || point?.kind !== 'scatter' || point.axes !== sourceSeries.axes || 'point_scale' in point || 'row_groups' in point) return invalid()
+            composite = true
+          }
           if (composite && sourceSeries.kind === 'bar') {
             const band = seriesById.get(others[0])
             keyFill = band?.kind === 'band' && band.style?.facecolor === 'none'
@@ -3683,10 +3737,10 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
               : !('grid_layout' in item && 'interval' in member))) return invalid()
           }
         }
-        if ('sample_style' in le) {
+        if ('sample_style' in le && !('members' in le)) {
           if (keyFill) {
             const style = le.sample_style as Record<string, unknown>
-            if (!keysAllowed(style, contract.LEGEND_SAMPLE_FILL_KEYS) || !isRgb(style.facecolor)) return invalid()
+            if (!validLegendFill(style)) return invalid()
           } else if ('sample' in le || !sourceSeries || !['line', 'scatter'].includes(sourceSeries.kind) || !validLegendSample(le.sample_style)) return invalid()
         }
         if ('worksheet_label' in le) {
@@ -3746,6 +3800,8 @@ interface LegendGridLayout {
 }
 
 interface LegendSampleStyle {
+  edgecolor?: string
+  fill_opacity?: number
   color?: string
   markerfacecolor?: string
   marker?: (typeof contract.LEGEND_SAMPLE_MARKER_VALUES)[number]
@@ -3777,6 +3833,32 @@ function validLegendGrid(raw: unknown, count: number): boolean {
     && numbers(grid.box_padding, 4, -Infinity) && numbers(grid.position, 2, 0, 1)
     && numbers(grid.justify, 2, 0, 1)
     && (!('sample_fraction' in grid) || (isFiniteNumber(grid.sample_fraction) && grid.sample_fraction >= 0 && grid.sample_fraction <= 1))
+}
+
+function validLegendFill(style: Record<string, unknown>, members = false): boolean {
+  const keys = members ? contract.LEGEND_REGION_STYLE_KEYS : contract.LEGEND_SAMPLE_FILL_KEYS
+  return keysAllowed(style, keys) && (isRgb(style.facecolor) || (members && style.facecolor === 'none'))
+}
+
+function validRegionSample(entry: Record<string, unknown>, source: ChartSeries | undefined,
+  byId: Map<string, ChartSeries>, order: Map<string, number>): boolean {
+  const kind = (series?: ChartSeries) => {
+    if (series?.kind !== 'region') return undefined
+    if (series.quartile_box?.part === 'summary') return 'box'
+    return series.region?.shape === 'polygon' ? 'polygon' : undefined
+  }
+  const ids = entry.members
+  const style = entry.sample_style as Record<string, unknown>
+  const shape = kind(source)
+  return !!shape && !!source && !('sample' in entry) && Array.isArray(ids) && ids.length > 0 && ids[0] === source.id
+    && ids.every((id, i) => typeof id === 'string' && kind(byId.get(id)) === shape && byId.get(id)?.axes === source.axes
+      && (!i || (order.get(ids[i - 1]) ?? Infinity) < (order.get(id) ?? -1)))
+    && (!('box_orientation' in entry) || (shape === 'box' && oneOf(contract.LEGEND_BOX_ORIENTATION_VALUES, entry.box_orientation)))
+    && validLegendFill(style, true)
+    && (style.edgecolor === 'none' || isRgb(style.edgecolor))
+    && oneOf(contract.GRID_LINESTYLE_VALUES, style.linestyle)
+    && isFiniteNumber(style.linewidth) && style.linewidth >= 0
+    && isFiniteNumber(style.fill_opacity) && style.fill_opacity >= 0 && style.fill_opacity <= 1
 }
 
 function validLegendSample(raw: unknown): boolean {

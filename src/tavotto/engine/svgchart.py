@@ -2974,7 +2974,10 @@ def _scaffold_fragment(
         axes[key]: cfg["hidden_scales"] for key, cfg in configs.items() if cfg.get("hidden_scales")
     }
     scatter_orders = [
-        (ownership["series:" + sr["id"]][0], sr["row_order"])
+        (
+            ownership["series:" + sr["id"]][0],
+            chartmodel.marker_order(sr, model["dataset"]["columns"]),
+        )
         for sr in model["series"]
         if "row_order" in sr and sr["kind"] == "scatter"
     ]
@@ -4137,7 +4140,9 @@ def _keyed_legend(background: str, inset: float, rise: float, edge=None):
     return HandlerPatch(patch_func=patch, update_func=update), KeyPatch
 
 
-def _line_key(backing, overlay, source_visible, sample_style=None, *, outline=False):
+def _line_key(
+    backing, overlay, source_visible, sample_style=None, *, outline=False, distribution=None
+):
     """Paint a key in layer order. A band pen may follow its own brush."""
     from matplotlib.collections import PolyCollection
     from matplotlib.colors import to_rgba
@@ -4162,7 +4167,23 @@ def _line_key(backing, overlay, source_visible, sample_style=None, *, outline=Fa
                     Rectangle((left, bottom), width, height, facecolor=backing["color"], **border)
                 )
             samples = []
-            if isinstance(orig_handle, BarContainer):
+            if distribution:
+                from .chartregions import distribution_key
+
+                group, direction, scale = distribution
+                patch = distribution_key(
+                    group,
+                    sample_style,
+                    direction,
+                    scale,
+                    source_visible,
+                    (left, bottom, width, height),
+                )
+                patch.set_transform(handlebox.get_transform())
+                handlebox.add_artist(patch)
+                samples.append(patch)
+                sources = overlay
+            elif isinstance(orig_handle, BarContainer):
                 # The cell has already drawn its background. The returned
                 # sample is the patch that follows the whole series' style.
                 handler, _ = _keyed_legend("none", backing["inset"], backing.get("rise", 0))
@@ -4468,11 +4489,19 @@ def _scaffold_legends(
             ):
                 backing = item.get("key_background", {"color": "none", "inset": 0})
                 overlay = [ownership[f"series:{sid}"][0] for sid in entry.get("overlay", ())]
+                distribution = None
+                if "members" in entry:
+                    distribution = (
+                        [ownership[f"series:{sid}"][0] for sid in entry["members"]],
+                        entry.get("box_orientation"),
+                        render_scale,
+                    )
                 kwargs.setdefault("handler_map", {})[handle] = _line_key(
                     backing,
                     overlay,
                     legendmodel.source_visible,
                     entry.get("sample_style"),
+                    distribution=distribution,
                     outline=entry.get("sample") == "series_style" and bool(overlay),
                 )
         if "title_align" in item:

@@ -29,6 +29,7 @@ from tavotto.rchart import (
     axes,
     bars,
     drawing,
+    jitter,
     labels,
     layers,
     legend,
@@ -412,6 +413,7 @@ def plan(document: dict, view: dict) -> list[dict]:
                 text.plan(record, key)
         else:
             layers.plan(entries, record, given)
+    jitter.locate(records, entries)
     return records
 
 
@@ -424,7 +426,7 @@ def write(document: dict, records: list[dict], out_path: Path, home: str = "") -
     """Apply the edits at draw time, leaving the user's statements and objects intact."""
     script = Path(document["source"]["path"])
     _need(records, "r_nothing_to_write")
-    block = layers.write(_R, ".plot", records)
+    block = jitter.write(_R, document, records) + layers.write(_R, ".plot", records)
     home = home or str(script.parent)
     figure = document["source"].get("figure")
     # The scene already records the original physical canvas, including the

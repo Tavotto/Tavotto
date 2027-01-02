@@ -13,6 +13,11 @@ read_trace <- function(data, painted, scale, layer) {
   painted$.source_row <- seq_len(nrow(painted))
   rows <- suppressWarnings(layer$geom$handle_na(painted, params))
   if (point) {
+    if (!is.null(painted$.observed_x)) {
+      # A row lacking one coordinate can still train the opposite scale.
+      need(identical(rows$.source_row, which(complete.cases(painted[c("x","y")]))), "r_missing_values")
+      rows <- painted
+    }
     rows$shape <- point_shapes(rows$shape)
   } else {
     if (inherits(layer$geom, "GeomStep")) {
@@ -103,6 +108,13 @@ trace_guide <- function(layer, item, scale, guides, reserve) {
     independent <- length(visible) > 1L || anyDuplicated(na.omit(keys)) > 0L ||
       length(setdiff(discrete, paints)) > 0L
     fixed <- intersect(names(spec$override.aes), c(names(fields), "stroke"))
+    if (!is.null(layer$boxes)) {
+      # Each distribution uses its own whole-region key. Several positions
+      # can share a level and a separate point layer can share its guide.
+      need(length(visible) == 1L && !length(fixed), "r_legend_unrecognised")
+      for (j in which(!is.na(keys))) guide$groups[[j]]$key <- keys[j]
+      next
+    }
     if (length(fixed) || independent) {
       need(length(spec$decor) == 1L, "r_legend_unrecognised")
       d <- spec$decor[[1L]]$data
@@ -211,6 +223,11 @@ trace_marks <- function(layer) {
                    x = if (is.finite(rows$x[i])) rows$x[i],
                    y = if (is.finite(rows$y[i])) rows$y[i],
                    colour = edge$rgb[i], alpha = edge$alpha[i])
+    if (!is.null(layer$observed)) {
+      common$observed <- list(x = if (is.finite(layer$observed$x[i])) layer$observed$x[i],
+                              y = if (is.finite(layer$observed$y[i])) layer$observed$y[i],
+                              swapped = layer$swapped)
+    }
     style <- if (layer$point) {
       symbol <- list(shape = as.integer(rows$shape[i]), size = as.numeric(rows$size[i]),
                      stroke = as.numeric(rows$stroke[i]), fill = fill$rgb[i], fill_alpha = fill$alpha[i])
@@ -244,6 +261,11 @@ line_readers <- function() {
     read = read_trace, guide = function(...) trace_guide(..., reserve = reserve), fields = trace_marks,
     scale = function(g) list(groups = g$groups, cap = g$cap, join = g$join),
     locate = function(layer, axes) {
+      if (!is.null(layer$data$.observed_x)) {
+        raw <- layer$data[c(".observed_x",".observed_y")]
+        if (layer$swapped) raw <- rev(raw)
+        layer$observed <- list(x = axis_values(raw[[1L]], axes$x$kind), y = axis_values(raw[[2L]], axes$y$kind))
+      }
       for (d in c("x", "y")) {
         kind <- axes[[d]]$kind
         values <- axis_values(layer$data[[d]], kind)

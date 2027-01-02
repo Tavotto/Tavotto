@@ -15,6 +15,7 @@ from . import (
     axes,
     bands,
     bars,
+    distributions,
     labels,
     lines,
     rangegroups,
@@ -36,6 +37,7 @@ _GEOMETRIES = {
     "points": lines,
     "ranges": ranges,
     "labels": labels,
+    "distributions": distributions,
     "grouped_ranges": rangegroups,
 }
 
@@ -307,6 +309,8 @@ def write(folder: Path, name: str, records: list[dict]) -> list[str]:
         else:
             if scoped:
                 helpers["r_layer_helpers.R"] = None
+                if record["prop"] == "visible" and record["geometry"] == "distributions":
+                    helpers["r_layer_visibility.R"] = None
                 helpers[_GEOMETRIES[record["geometry"]].helper()] = None
             edits.extend(calls(target, record))
     if not scoped:

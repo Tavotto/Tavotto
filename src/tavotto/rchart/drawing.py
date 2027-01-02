@@ -25,6 +25,7 @@ from .svg import (
     _word,
     background,
     circle,
+    point_distance,
     polygon,
     polyline,
 )
@@ -552,10 +553,10 @@ def _apart(want: dict, got: dict):
             want["cap"] != got["cap"]
             or want["join"] != got["join"]
             or abs(want["width"] - got["width"]) > 0.1
-            or len(want["points"]) != len(got["points"])
         ):
             return None
-        off = max(off, *(abs(a - b) for a, b in zip(want["points"], got["points"])))
+        ring = want["kind"] == "polygon" and not before
+        off = max(off, point_distance(want["points"], got["points"], ring=ring))
     if want["kind"] == "stroke":  # a width shows however thin the line is
         across = [min(m["box"][2] - m["box"][0], m["box"][3] - m["box"][1]) for m in (want, got)]
         # a side of a rectangle turns a corner; only the ends of a line can be told apart

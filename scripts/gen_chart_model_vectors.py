@@ -2683,6 +2683,18 @@ def _grouped_series_cases(binding):
     for sr, rows in zip(ordered["series"], ([0, 3, 5], [1, 2, 4]), strict=True):
         sr["row_order"] = dict(group=marks["id"], rows=rows)
     yield case("scatter-row-order", ordered, "ok", grouped_binding)
+    shifted = copy.deepcopy(ordered)
+    for sr in shifted["series"]:
+        sr.update(point_offsets=[[0.1, 0], [0, 0.2], [0, 0.3]], missing_rows="break")
+    shifted["dataset"]["columns"][shifted["series"][0]["y"]][0] = ""
+    shifted["data_digest"] = cm.digest_of(shifted["dataset"])
+    yield case("ordered-offset-points-with-blanks", shifted, "ok", grouped_binding)
+    omitted = copy.deepcopy(shifted)
+    omitted["series"][0]["row_order"]["rows"].pop(0)
+    yield case("ordered-offset-points-omitted-rank", omitted, "chart_model_invalid")
+    moved = copy.deepcopy(shifted)
+    moved["series"][0]["point_offsets"][0][1] = 1
+    yield case("ordered-offset-points-moved-blank", moved, "chart_data_invalid")
     plain = copy.deepcopy(ordered)
     for sr in plain["series"]:
         del sr["marker_geometry"]
@@ -4314,6 +4326,70 @@ def _grids_and_styles_cases(binding):
     ]
 
 
+def _distribution_legend_cases(layout, backing):
+    invalid = "binding:chart_model_invalid"
+    boxes = two_series_model()
+    boxes["dataset"]["columns"].update(centre=[2], five=[1, 3, 4, 4, 8])
+    fallback = dict(
+        facecolor="#AABBCC", edgecolor="#334455", fill_opacity=0.5, linewidth=1, linestyle="--"
+    )
+    for series in boxes["series"]:
+        series.update(
+            kind="region",
+            x="centre",
+            y="five",
+            quartile_box=dict(part="summary", width=0.7),
+            # Keep the panel and legend styles independent during mutation tests.
+            style=dict(fallback),
+        )
+    point = dict(base_model()["series"][0], id="s3", node="dots", kind="scatter", style={})
+    boxes["series"].append(point)
+    boxes["data_digest"] = cm.digest_of(boxes["dataset"])
+    horizontal = copy.deepcopy(boxes)
+    for series in horizontal["series"][:2]:
+        series["quartile_box"]["orientation"] = "horizontal"
+    split = copy.deepcopy(boxes)
+    split["axes"].append(dict(split["axes"][0], id="ax2", rect=[51.5, 220.1, 297.6, 182.1]))
+    split["series"][1]["axes"] = "ax2"
+    violins = copy.deepcopy(boxes)
+    for series in violins["series"][:2]:
+        del series["quartile_box"]
+        series.update(x="x", y="y1", region=dict(shape="polygon"))
+    mixed = copy.deepcopy(violins)
+    mixed["series"][0] = boxes["series"][0]
+    group = dict(index=0, series="s1", label="A", members=["s1", "s2"], sample_style=fallback)
+    single = {k: v for k, v in group.items() if k != "members"}
+    for name, model, entry, verdict in (
+        ("simple", boxes, group, "ok"),
+        ("box-horizontal", boxes, dict(group, box_orientation="horizontal"), "ok"),
+        ("box-vertical", horizontal, dict(group, box_orientation="vertical"), "ok"),
+        ("points", horizontal, dict(group, overlay=["s3"]), "ok"),
+        ("violin", violins, group, "ok"),
+        ("single", violins, dict(group, members=["s1"]), "ok"),
+        ("axes", split, group, invalid),
+        ("kind", mixed, group, invalid),
+        ("point-member", boxes, dict(group, members=["s1", "s3"]), invalid),
+        ("point-layer", boxes, dict(group, overlay=["s2"]), invalid),
+        ("empty", boxes, dict(group, members=[]), invalid),
+        ("missing", boxes, dict(group, members=["s1", "absent"]), invalid),
+        ("repeated", boxes, dict(group, members=["s1", "s1"]), invalid),
+        ("order", boxes, dict(group, series="s2", members=["s2", "s1"]), invalid),
+        ("head", boxes, dict(group, series="s2"), invalid),
+        ("solo", boxes, single, invalid),
+        ("line", two_series_model(), single, invalid),
+        ("no-box", violins, dict(group, box_orientation="horizontal"), invalid),
+        ("direction", boxes, dict(group, box_orientation="diagonal"), invalid),
+        ("style", boxes, dict(group, sample_style={}), invalid),
+        ("paint", boxes, dict(group, sample_style=dict(fallback, facecolor="blue")), invalid),
+        ("opacity", boxes, dict(group, sample_style=dict(fallback, fill_opacity=2)), invalid),
+        ("width", boxes, dict(group, sample_style=dict(fallback, linewidth=-1)), invalid),
+        ("dash", boxes, dict(group, sample_style=dict(fallback, linestyle="none")), invalid),
+        ("marker", boxes, dict(group, sample_style=dict(fallback, marker="o")), invalid),
+    ):
+        item = legend_item([entry], grid_layout=layout, key_background=backing)
+        yield legend_case("legend-members-" + name, model, [item], verdict)
+
+
 def _legend_cases(good, binding):
     cluster = _column_with_markers()
     profiled = copy.deepcopy(cluster)
@@ -4570,6 +4646,7 @@ def _legend_cases(good, binding):
             [legend_item([entry], grid_layout=layout, key_background=backing)],
             verdict,
         )
+    yield from _distribution_legend_cases(layout, backing)
     # A grid can combine a band with its separate outline, or put one
     # fitted band and line in front of or behind a scatter sample.
     fits = copy.deepcopy(ribbon)
@@ -5346,6 +5423,90 @@ def _interval_cases(binding):
 
 
 def _box_and_error_cases(binding):
+    for suffix, kind, pairs, verdict in (
+        ("exact", "scatter", [[0, 0.1], [-0.2, 0], [0, 0]], "ok"),
+        ("short", "scatter", [[0, 0]], "chart_data_invalid"),
+        ("bad-kind", "line", [[0, 0]] * 3, "chart_model_invalid"),
+        ("missing", "scatter", [[0]] * 3, "chart_model_invalid"),
+        ("boolean", "scatter", [[False, 0]] * 3, "chart_model_invalid"),
+        ("string", "scatter", [[0, ""]] * 3, "chart_model_invalid"),
+    ):
+        m = base_model()
+        m["series"][0].update(kind=kind, point_offsets=pairs, style={})
+        yield _bind_on_success("point-offsets-" + suffix, m, verdict, binding)
+    for suffix, missing, dy, verdict in (
+        ("gaps", "break", 0, "ok"),
+        ("moved-gap", "break", 1, "chart_data_invalid"),
+        ("connected", "connect", 0, "chart_model_invalid"),
+    ):
+        m = base_model()
+        m["dataset"]["columns"]["y1"] = ["", 2, ""]
+        m["series"][0].update(
+            kind="scatter",
+            style={},
+            missing_rows=missing,
+            point_offsets=[[0.1, dy], [0.2, 0.2], [-0.2, 0]],
+        )
+        m["data_digest"] = cm.digest_of(m["dataset"])
+        yield _bind_on_success("point-offsets-" + suffix, m, verdict, binding)
+    five = [1, 2, 3, 4, 4]
+    dot = dict(column="tail", markersize=3.5, markeredgewidth=0.5)
+    triangle = dict(shape="^", width=1.34, height=1.16, offset_y=0.19)
+    for suffix, values, spec, verdict in (
+        (
+            "complete",
+            five,
+            dict(
+                cap_width=0.5, median_width_ratio=2, outliers=dict(dot, color="#626363", alpha=0.7)
+            ),
+            "ok",
+        ),
+        ("single", [3] * 5, dict(orientation="horizontal"), "ok"),
+        ("wrong-length", five[:4], {}, "chart_data_invalid"),
+        ("reversed", five[::-1], {}, "chart_data_invalid"),
+        ("text", [1, 2, "3", 4, 5], {}, "chart_data_invalid"),
+        ("wrong-part", five, dict(part="body", cap_width=0.5), "chart_model_invalid"),
+        ("width", five, dict(width=0), "chart_model_invalid"),
+        ("median", five, dict(median_width_ratio=-2), "chart_model_invalid"),
+        ("cap", five, dict(cap_width=-0.1), "chart_model_invalid"),
+        ("outlier-column", five, dict(outliers=dict(dot, column="absent")), "chart_data_invalid"),
+        ("outlier-size", five, dict(outliers=dict(dot, markersize=0)), "chart_model_invalid"),
+        ("outlier-alpha", five, dict(outliers=dict(dot, alpha=1.1)), "chart_model_invalid"),
+        ("outlier-color", five, dict(outliers=dict(dot, color="red")), "chart_model_invalid"),
+        ("outlier-triangle", five, dict(outliers=dict(dot, marker=triangle)), "ok"),
+        *(
+            (
+                "outlier-marker-" + name,
+                five,
+                dict(outliers=dict(dot, marker=bad)),
+                "chart_model_invalid",
+            )
+            for name, bad in (
+                ("null", None),
+                ("array", [triangle]),
+                ("symbol", "^"),
+                ("shape", dict(triangle, shape="bad")),
+                ("offset", dict(triangle, offset_y=13)),
+                ("width", dict(triangle, width=0)),
+                ("height", dict(triangle, height=False)),
+                ("unknown", dict(triangle, color="#225533")),
+            )
+        ),
+        (
+            "outlier-width",
+            five,
+            dict(outliers=dict(dot, markeredgewidth=-1)),
+            "chart_model_invalid",
+        ),
+    ):
+        m = base_model()
+        m["dataset"]["columns"].update(x=[1], y1=values, tail=[10, 11])
+        m["series"][0].update(
+            kind="region", style={}, quartile_box={"part": "summary", "width": 0.75, **spec}
+        )
+        m["data_digest"] = cm.digest_of(m["dataset"])
+        yield _bind_on_success("summary-box-" + suffix, m, verdict, binding)
+
     attached = base_model()
     points = attached["series"][0]
     points.update(kind="scatter", style={"marker": "o", "alpha": 0.6, "alpha_steps": 255})

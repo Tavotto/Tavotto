@@ -1033,6 +1033,21 @@ def interval_segments(center, low, high, cap=None, *, horizontal=False):
             yield segment(left, start, right, start)
 
 
+def _offset_points(series, columns):
+    coords = zip(columns[series["x"]], columns[series["y"]], series["point_offsets"], strict=True)
+    for i, (x, y, (dx, dy)) in enumerate(coords):
+        if x != "" and y != "":
+            yield i, x + dx, y + dy
+
+
+def marker_order(series, columns):
+    """Keep ranks for blank worksheet rows, but send only painted ranks to the renderer."""
+    spec = series["row_order"]
+    if "point_offsets" not in series or "missing_rows" not in series:
+        return spec
+    return dict(spec, rows=[spec["rows"][i] for i, _, _ in _offset_points(series, columns)])
+
+
 def series_coordinates(series, columns, axes=None):
     """Draw and measure the same projected centres while retaining all worksheet components."""
     if interval := series.get("interval"):
@@ -1046,6 +1061,9 @@ def series_coordinates(series, columns, axes=None):
             ys.extend((b, d))
         return xs, ys
     xs, ys = columns[series["x"]], columns[series["y"]]
+    if "point_offsets" in series:
+        rows = list(_offset_points(series, columns))
+        return [x for _, x, _ in rows], [y for _, _, y in rows]
     if axes and series.get("region", {}).get("shape") == "panel_span":
         from .chartregions import panel_corners
 
@@ -1143,7 +1161,11 @@ def series_coordinates(series, columns, axes=None):
                     spec, width=spec["width"] * len(ys) / max(len(columns[k]) for k in peers)
                 )
             cache = spec.get("cache")
-            if cache and digest_of(ys) == cache["digest"]:
+            if spec["part"] == "summary":
+                half = spec["width"] / 2
+                left, right = xs[0] - half, xs[0] + half
+                slots, values = [left, left, right, right], [ys[3], ys[1], ys[1], ys[3]]
+            elif cache and digest_of(ys) == cache["digest"]:
                 values = cache["values"]
                 part = spec["part"]
                 if part in ("body", "median"):
@@ -4469,6 +4491,8 @@ def _validate_series(
                         f"series[{i}].{key} {sr.get(key)!r} is not a dataset column",
                     )
         projection = series_projection(axes_by_id, sr["axes"])
+        if "point_offsets" in sr:
+            _validate_point_offsets(sr, axis, columns, projection)
         if "row_x_start" in sr:
             if (
                 type(sr["row_x_start"]) is not int
@@ -5781,6 +5805,8 @@ def _validate_histogram(sr, axis, columns):
 def _validate_box_component(sr, axis, columns):
     field = "notched_box" if "notched_box" in sr else "quartile_box"
     spec = sr[field]
+    if field == "quartile_box" and isinstance(spec, dict) and spec.get("part") == "summary":
+        return _validate_summary_box(sr, spec, axis, columns)
     _keys(spec, chartfields.BOX_COMPONENT_KEYS, "box component")
     part = spec.get("part")
     kinds = {
@@ -7090,7 +7116,12 @@ def _validate_row_order(series, columns, axes):
                 raise ChartModelError("chart_model_invalid", "row order requires planar bars")
             _keys(sr, chartfields.PLAIN_BAR_SERIES_KEYS, "ordered bar")
         else:
-            _keys(sr, chartfields.ROW_ORDER_SERIES_KEYS, "ordered scatter")
+            keys = (
+                chartfields.OFFSET_POINT_KEYS
+                if "point_offsets" in sr
+                else chartfields.ROW_ORDER_SERIES_KEYS
+            )
+            _keys(sr, keys, "ordered scatter")
         spec = sr["row_order"]
         _keys(spec, chartfields.ROW_ORDER_KEYS, "row order")
         group = _str(spec.get("group"), "row group")
@@ -7191,6 +7222,7 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
     if not isinstance(legend, list) or not legend:
         raise ChartModelError("chart_model_invalid", "binding.legend must be a non-empty list")
     series_by_id = {sr["id"]: sr for sr in model["series"]}
+    series_order = {key: i for i, key in enumerate(series_by_id)}
     axis_ids = {ax["id"] for ax in model["axes"]}
     ids: set[str] = set()
     nodes: set[str] = set()
@@ -7358,6 +7390,10 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                         "chart_model_invalid",
                         f"{where}: an image series cannot be followed by a legend entry",
                     )
+            if "members" in entry:
+                _validate_region_sample(item, entry, source, series_by_id, series_order)
+            elif "box_orientation" in entry:
+                raise ChartModelError("chart_model_invalid", "missing legend box members")
             key_fill = False
             grouped = source is not None and (
                 "row_groups" in source
@@ -7386,6 +7422,17 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                     key_fill = (
                         band["kind"] == "band" and band.get("style", {}).get("facecolor") == "none"
                     )
+                if "members" in entry:
+                    point = series_by_id.get(others[0])
+                    composite = (
+                        len(others) == 1
+                        and point is not None
+                        and point["kind"] == "scatter"
+                        and point["axes"] == source["axes"]
+                        and not any(key in point for key in ("point_scale", "row_groups"))
+                    )
+                    if not composite:
+                        raise ChartModelError("chart_model_invalid", "invalid region overlay")
                 if swatch and not composite:
                     if source["kind"] != "bar":
                         raise ChartModelError("chart_model_invalid", "overlay needs a bar swatch")
@@ -7410,7 +7457,7 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                             _keys(member, chartfields.BAR_OVERLAY_POINT_KEYS, "bar overlay")
                         elif "grid_layout" not in item or "interval" not in member:
                             raise ChartModelError("chart_model_invalid", "invalid bar overlay")
-            if "sample_style" in entry:
+            if "sample_style" in entry and "members" not in entry:
                 _validate_sample_style(entry, source, key_fill)
             if grouped or "member" in entry or "group_label" in entry:
                 if (
@@ -7581,6 +7628,75 @@ def panel_identity(
     )
 
 
+def _validate_point_offsets(sr, axis, columns, projection):
+    _keys(sr, chartfields.OFFSET_POINT_KEYS, "offset points")
+    pairs = sr["point_offsets"]
+    if (
+        sr["kind"] != "scatter"
+        or axis.get("kind", "numeric") != "numeric"
+        or projection
+        or not isinstance(pairs, list)
+        or sr.get("missing_rows", "break") != "break"
+    ):
+        raise ChartModelError("chart_model_invalid", "offsets require a Cartesian scatter")
+    for pair in pairs:
+        if not isinstance(pair, list) or len(pair) != 2:
+            raise ChartModelError("chart_model_invalid", "expected two point offsets")
+        for d in pair:
+            _finite(d, "point offset")
+    for i, key in enumerate(("x", "y")):
+        values = columns[sr[key]]
+        if (
+            not pairs
+            or len(values) != len(pairs)
+            or any(
+                ("missing_rows" not in sr or v != "" or p[i] != 0)
+                if isinstance(v, str)
+                else not math.isfinite(v + p[i])
+                for v, p in zip(values, pairs)
+            )
+        ):
+            raise ChartModelError("chart_data_invalid", "offsets must match observations")
+
+
+def _validate_summary_box(sr, spec, axis, columns):
+    _keys(sr, (*chartfields.BASE_SERIES_KEYS, "quartile_box"), "summary box")
+    _keys(spec, chartfields.SUMMARY_BOX_KEYS, "summary box")
+    if (
+        sr["kind"] != "region"
+        or axis.get("kind", "numeric") != "numeric"
+        or "orientation" in spec
+        and spec["orientation"] != "horizontal"
+        or _finite(spec.get("width"), "box width") <= 0
+        or _finite(spec.get("cap_width", 0), "box cap") < 0
+        or _finite(spec.get("median_width_ratio", 2), "median width") <= 0
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid summary box")
+    x, y = columns[sr["x"]], columns[sr["y"]]
+    if len(x) != 1 or len(y) != 5 or any(isinstance(v, str) for v in x + y) or y != sorted(y):
+        raise ChartModelError("chart_data_invalid", "expected one position and five ordered values")
+    if "outliers" in spec:
+        dots = spec["outliers"]
+        _keys(dots, chartfields.SUMMARY_OUTLIER_KEYS, "outlier points")
+        if "marker" in dots:
+            _validate_markers([dots["marker"]], line=True)
+        if (
+            _finite(dots.get("markersize"), "outlier size") <= 0
+            or _finite(dots.get("markeredgewidth"), "outlier pen") < 0
+            or "color" in dots
+            and not _is_rgb(dots["color"])
+            or not 0 <= _finite(dots.get("alpha", 1), "outlier opacity") <= 1
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid outlier style")
+        key = dots.get("column")
+        if (
+            not isinstance(key, str)
+            or not columns.get(key)
+            or any(isinstance(v, str) for v in columns[key])
+        ):
+            raise ChartModelError("chart_data_invalid", "expected numeric outlier values")
+
+
 def _validate_reference_line(series, axis, columns, style):
     _keys(series, chartfields.REFERENCE_LINE_SERIES_KEYS, "reference line series")
     _keys(style, chartfields.INTERVAL_STYLE_KEYS, "reference line pen")
@@ -7654,12 +7770,18 @@ def _validate_legend_grid(item, entries):
         raise ChartModelError("chart_model_invalid", "invalid legend grid")
 
 
+def _validate_sample_fill(style, *, members=False):
+    keys = chartfields.LEGEND_REGION_STYLE_KEYS if members else chartfields.LEGEND_SAMPLE_FILL_KEYS
+    _keys(style, keys, "legend sample")
+    color = style.get("facecolor")
+    if not _is_rgb(color) and not (members and color == "none"):
+        raise ChartModelError("chart_model_invalid", "invalid legend sample fill")
+
+
 def _validate_sample_style(entry, source, key_fill):
     style = entry["sample_style"]
     if key_fill:
-        _keys(style, chartfields.LEGEND_SAMPLE_FILL_KEYS, "legend sample")
-        if not _is_rgb(style.get("facecolor")):
-            raise ChartModelError("chart_model_invalid", "invalid legend sample fill")
+        _validate_sample_fill(style)
         return
     _keys(style, chartfields.LEGEND_SAMPLE_STYLE_KEYS, "legend sample")
     if not (
@@ -7679,6 +7801,43 @@ def _validate_sample_style(entry, source, key_fill):
         and 0 <= _finite(style.get("alpha", 1), "legend opacity") <= 1
     ):
         raise ChartModelError("chart_model_invalid", "invalid legend sample style")
+
+
+def _validate_region_sample(item, entry, source, by_id, order):
+    def kind(series):
+        if not series or series["kind"] != "region":
+            return None
+        if series.get("quartile_box", {}).get("part") == "summary":
+            return "box"
+        if series.get("region", {}).get("shape") == "polygon":
+            return "polygon"
+
+    ids, style = entry["members"], entry.get("sample_style")
+    _validate_sample_fill(style, members=True)
+    shape = kind(source)
+    if (
+        not shape
+        or "grid_layout" not in item
+        or "sample" in entry
+        or not isinstance(ids, list)
+        or not ids
+        or ids[0] != source["id"]
+        or not all(isinstance(k, str) and k in by_id for k in ids)
+        or any(order[a] >= order[b] for a, b in zip(ids, ids[1:]))
+        or any(kind(by_id[k]) != shape or by_id[k]["axes"] != source["axes"] for k in ids)
+        or "box_orientation" in entry
+        and (
+            shape != "box"
+            or entry["box_orientation"] not in chartfields.LEGEND_BOX_ORIENTATION_VALUES
+        )
+        or any(k not in style for k in chartfields.LEGEND_REGION_STYLE_KEYS)
+        or style["edgecolor"] != "none"
+        and not _is_rgb(style["edgecolor"])
+        or style["linestyle"] not in chartfields.GRID_LINESTYLE_VALUES
+        or _finite(style["linewidth"], "sample width") < 0
+        or not 0 <= _finite(style["fill_opacity"], "sample opacity") <= 1
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid region sample")
 
 
 def _band_overlay(source, others, outline):

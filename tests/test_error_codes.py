@@ -951,6 +951,10 @@ SCANNED = [n for n in _SOURCE_FILES if (SRC_DIR / n).is_file()]
 NON_UI_CODES = {
     # 尚无产品入口的 R 图表文档在 r_layers.R 区分无穷边界和缺失值。
     "r_unbounded_rect",
+    # 尚未接入界面的 R 图表文档内部使用的分布图拒绝。
+    "r_box_notch",
+    "r_jitter_rows_changed",
+    "r_violin_quantiles",
     # 误差棒的读取只由尚未接入界面的 R 图表文档执行。
     "r_interval_style",
     # 面板文字的排版检查只用于尚未接入界面的 R 图表文档。

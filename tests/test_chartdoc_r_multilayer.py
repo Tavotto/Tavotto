@@ -496,30 +496,28 @@ def test_group_change_does_not_replace_a_user_function(tmp_path):
     )
 
 
-def test_layer_reader_matches_specific_classes_first(tmp_path):
-    code = """
-library(ggplot2)
-folder <- commandArgs(TRUE)[1]
-need <- function(ok, code, ...) stopifnot(ok)
-refuse <- function(code, ...) stop(code)
-sys.source(file.path(folder, "r_bars.R"), envir=globalenv())
-sys.source(file.path(folder, "r_layers.R"), envir=globalenv())
+def test_layer_reader_matches_specific_classes_first(tmp_path, monkeypatch):
+    # Let r_chart.R load its own modules before the first registry lookup.
+    installed = shutil.copytree(chartdoc_r._R, tmp_path / "adapter")
+    monkeypatch.setattr(chartdoc_r, "_R", installed)
+    with (installed / "r_layers.R").open("a", encoding="utf-8") as module:
+        module.write("""
 reader <- function(name) list(name=name, geoms=name, check=function(layer) NULL)
 geometries <- c(geometries, list(reader("GeomStep"), reader("GeomPath"), reader("GeomRect")))
-stopifnot(inherits(GeomStep, "GeomPath"), inherits(GeomCol, "GeomRect"))
-stopifnot(identical(layer_reader(geom_step())$name, "GeomStep"),
-          identical(layer_reader(geom_path())$name, "GeomPath"),
-          identical(layer_reader(geom_col())$name, "bars"),
-          identical(layer_reader(geom_bar())$name, "bars"),
-          identical(layer_reader(geom_rect())$name, "GeomRect"))
-"""
-    result = subprocess.run(
-        [rlocate.find_rscript(), "--vanilla", "-e", code, str(chartdoc_r._R)],
-        cwd=tmp_path,
-        capture_output=True,
-        timeout=120,
-    )
-    assert result.returncode == 0
+read_registered <- layer_readers
+layer_readers <- function(layers) {
+  stopifnot(inherits(GeomStep, "GeomPath"), inherits(GeomCol, "GeomRect"))
+  stopifnot(identical(layer_reader(geom_step())$name, "GeomStep"),
+            identical(layer_reader(geom_path())$name, "GeomPath"),
+            identical(layer_reader(geom_col())$name, "bars"),
+            identical(layer_reader(geom_bar())$name, "bars"),
+            identical(layer_reader(geom_rect())$name, "GeomRect"),
+            identical(layer_reader(geom_boxplot())$name, "distributions"))
+  read_registered(layers)
+}
+""")
+    facts = chartdoc_r._run(_script(tmp_path), tmp_path)
+    assert facts["layers"][0]["geometry"] == "bars"
 
 
 def test_layer_indices_and_primitive_claims(tmp_path, multiple, monkeypatch):

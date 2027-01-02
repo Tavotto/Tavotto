@@ -294,6 +294,18 @@ def add_predictions(ax, series, columns, source, lines, render_scale):
     return artist
 
 
+def collection_linestyle(artist):
+    """Recover the edit name from the unscaled Matplotlib pen, including after undo."""
+    from matplotlib.lines import _get_dash_pattern
+
+    offset, dashes = artist._us_linestyles[0]
+    for name in ("--", "-.", ":"):
+        start, sequence = _get_dash_pattern(name)
+        if offset == start and tuple(dashes or ()) == tuple(sequence):
+            return name
+    return "-"
+
+
 def add(ax, series, columns, render_scale):
     from matplotlib.collections import PolyCollection
     from matplotlib.colors import to_rgba, to_rgba_array
@@ -392,6 +404,110 @@ def add(ax, series, columns, render_scale):
                     self._paths = original
 
         cls = ExteriorRegion
+    elif series.get("quartile_box", {}).get("part") == "summary":
+        from matplotlib.lines import Line2D
+        from matplotlib.transforms import Bbox
+
+        spec = series["quartile_box"]
+        (centre,) = columns[series["x"]]
+        low, first, middle, last, high = columns[series["y"]]
+
+        class SummaryBox(Regions):
+            """Draw and hit-test all the supplied measurements as one selectable box."""
+
+            def _pieces(self):
+                width = self.get_linewidths()[0]
+                colors = self.get_edgecolor()
+                ink = colors[0] if len(colors) else "none"
+
+                def line(x, y, weight=1, color=ink, **options):
+                    if spec.get("orientation") == "horizontal":
+                        x, y = y, x
+                    artist = Line2D(
+                        x,
+                        y,
+                        color=color,
+                        linewidth=width * weight,
+                        linestyle=options.pop("linestyle", self._us_linestyles[0]),
+                        solid_capstyle="butt",
+                        dash_capstyle="butt",
+                        **options,
+                    )
+                    artist.set_figure(self.get_figure())
+                    artist.set_transform(self.get_transform())
+                    artist.set_clip_on(self.get_clip_on())
+                    artist.set_clip_box(self.get_clip_box())
+                    artist.set_clip_path(self.get_clip_path())
+                    return artist
+
+                if dots := spec.get("outliers"):
+                    values = columns[dots["column"]]
+                    profile = dots.get("marker")
+                    points = line(
+                        [centre] * len(values),
+                        values,
+                        color=dots.get("color", ink),
+                        alpha=dots.get("alpha"),
+                        marker=profile["shape"] if profile else "o",
+                        linestyle="none",
+                        markersize=dots["markersize"] / render_scale,
+                        markeredgewidth=dots["markeredgewidth"] / render_scale,
+                    )
+                    if profile:
+                        _shape_outliers(points, profile)
+                    yield points
+                if cap := spec.get("cap_width"):
+                    for end in (high, low):
+                        yield line([centre - cap / 2, centre + cap / 2], [end, end])
+                yield line([centre, centre], [last, high])
+                yield line([centre, centre], [first, low])
+                half = spec["width"] / 2
+                yield line(
+                    [centre - half, centre + half],
+                    [middle, middle],
+                    spec.get("median_width_ratio", 2),
+                )
+
+            def get_datalim(self, transData):
+                bounds = super().get_datalim(transData)
+                transform = self.get_transform() - transData
+                for piece in self._pieces():
+                    bounds.update_from_data_xy(
+                        transform.transform(piece.get_xydata()), ignore=False
+                    )
+                return bounds
+
+            def get_window_extent(self, renderer=None):
+                transform = self.get_transform()
+                body = transform.transform_bbox(super().get_datalim(transform))
+                return Bbox.union([body, *(p.get_window_extent(renderer) for p in self._pieces())])
+
+            def contains(self, mouseevent):
+                hit, detail = super().contains(mouseevent)
+                if hit or not self.get_visible():
+                    return hit, detail
+                if any(p.contains(mouseevent)[0] for p in self._pieces()):
+                    return True, {"ind": [0]}
+                return False, detail
+
+            def draw(self, renderer):
+                if not self.get_visible():
+                    return
+                *under, median = self._pieces()
+                gid = self.get_gid()
+                renderer.open_group("box", gid=gid)
+                try:
+                    for piece in under:
+                        piece.draw(renderer)
+                    self.set_gid(None)
+                    super().draw(renderer)
+                    median.draw(renderer)
+                finally:
+                    self.set_gid(gid)
+                    renderer.close_group("box")
+
+        cls = SummaryBox
+
     collection = cls(
         [],
         facecolor=None if "face_tint" in style else style.get("facecolor", "#FFFFFF"),
@@ -401,6 +517,9 @@ def add(ax, series, columns, render_scale):
         label=style.get("label"),
         linestyle=style.get("linestyle", "-"),
     )
+    if series.get("quartile_box", {}).get("part") == "summary":
+        collection.set_joinstyle("miter")
+        collection.summary_box = series["quartile_box"]
     collection.region_shape = shape
     if shape == "panel_span":
         collection.set_joinstyle("miter")
@@ -421,6 +540,106 @@ def add(ax, series, columns, render_scale):
     return collection
 
 
+def region_sample(sources, fallback, render_scale):
+    """Each channel follows its sources independently, or returns to the original key."""
+    from matplotlib.colors import to_rgba
+
+    def shared(name, values):
+        first, *rest = values
+        return first if all(other == first for other in rest) else fallback[name]
+
+    def colors(artist):
+        faces, edges = artist.get_facecolor(), artist.get_edgecolor()
+        return (
+            tuple(faces[0][:3]) if len(faces) else "none",
+            float(faces[0][3]) if len(faces) else 0,
+            tuple(edges[0]) if len(edges) else "none",
+        )
+
+    fills, opacities, edges = zip(*(colors(s) for s in sources))
+    color = shared("facecolor", fills)
+    opacity = shared("fill_opacity", opacities)
+    return dict(
+        facecolor=to_rgba(color, opacity),
+        edgecolor=shared("edgecolor", edges),
+        linewidth=shared("linewidth", (s.get_linewidths()[0] * render_scale for s in sources))
+        / render_scale,
+        linestyle=shared("linestyle", (collection_linestyle(s) for s in sources)),
+    )
+
+
+def distribution_key(sources, fallback, direction, render_scale, visible, bounds):
+    """Draw the measured box key or polygon key inside one resizable legend cell."""
+    from matplotlib.patches import Rectangle
+    from matplotlib.path import Path
+
+    box = getattr(sources[0], "summary_box", None)
+    horizontal = box and (direction or box.get("orientation")) == "horizontal"
+
+    class DistributionKey(Rectangle):
+        _tavotto_swatch = True
+
+        def draw(self, renderer):
+            if not self.get_visible():
+                return
+            style = region_sample(sources, fallback, render_scale)
+            if not any(visible(s) for s in sources):
+                style.update(facecolor="none", edgecolor="none")
+            self.set(**style)
+            width = self.get_linewidth()
+            face = self.get_facecolor()
+            edge = self.get_edgecolor()
+            transform = self.get_transform()
+            renderer.open_group("sample", gid=self.get_gid())
+            gc = renderer.new_gc()
+            try:
+                self._set_gc_clip(gc)
+                gc.set_foreground(edge, isRGBA=True)
+                gc.set_linewidth(width if edge[3] else 0)
+                gc.set_joinstyle("miter")
+                gc.set_capstyle("butt")
+                if width and self._dash_pattern[1]:
+                    gc.set_dashes(*self._dash_pattern)
+
+                def line(a, b):
+                    if width and edge[3]:
+                        path = Path([a[::-1], b[::-1]] if horizontal else [a, b])
+                        renderer.draw_path(gc, path, transform)
+
+                if box:
+                    line((0.5, 0.1), (0.5, 0.25))
+                    line((0.5, 0.75), (0.5, 0.9))
+                    x, y = (0.25, 0.125) if horizontal else (0.125, 0.25)
+                else:
+                    inset = width * 48 / 72.27
+                    x = inset / self.get_width()
+                    y = inset / self.get_height()
+                # The SVG rectangle's first dash runs right from its upper left.
+                path = Path(
+                    [(x, 1 - y), (1 - x, 1 - y), (1 - x, y), (x, y), (x, 1 - y)], closed=True
+                )
+                # Mark the rectangle within this cell. The whiskers precede it.
+                gid = self.get_gid()
+                renderer.open_group("body", gid=gid + ".body" if gid else None)
+                try:
+                    renderer.draw_path(gc, path, transform, face if face[3] else None)
+                finally:
+                    renderer.close_group("body")
+                if box:
+                    line((0.125, 0.5), (0.875, 0.5))
+                    cap = 0.375 * box.get("cap_width", 0) / box["width"]
+                    for level in (0.1, 0.9):
+                        line((0.5 + cap, level), (0.5 - cap, level))
+            finally:
+                gc.restore()
+                renderer.close_group("sample")
+
+    left, bottom, width, height = bounds
+    return DistributionKey(
+        (left, bottom), width, height, **region_sample(sources, fallback, render_scale)
+    )
+
+
 def edged_key_handler(color):
     """色块照系列画；系列本身不描边时补上工程给图例的框色。"""
     from matplotlib.legend_handler import HandlerPatch, update_from_first_child
@@ -434,6 +653,42 @@ def edged_key_handler(color):
             key.set_edgecolor(color)
 
     return HandlerPatch(update_func=update)
+
+
+def _shape_outliers(line, profile):
+    """Keep an offset or elongated mark inside the box's click and selection bounds."""
+    from matplotlib.transforms import Bbox
+
+    from .chartconnections import apply_marker_geometry
+
+    apply_marker_geometry(line, [profile], keep_pen=True)
+    symbol = line._marker
+    shape = symbol.get_path().transformed(symbol.get_transform())
+    ink = shape.get_extents().get_points()
+    contains = line.contains
+
+    def centres():
+        return line.get_transform().transform(line.get_xydata())
+
+    def bounds(renderer=None):
+        renderer = renderer or line.get_figure()._get_renderer()
+        extent = Bbox.null()
+        extent.update_from_data_xy(centres())
+        scale = renderer.points_to_pixels(line.get_markersize())
+        stroke = renderer.points_to_pixels(line.get_markeredgewidth())
+        return Bbox(extent.get_points() + ink * scale).padded(stroke / 2)
+
+    def hit(event):
+        found, detail = contains(event)
+        if found:
+            return found, detail
+        renderer = line.get_figure()._get_renderer()
+        scale = renderer.points_to_pixels(line.get_markersize())
+        indices = shape.contains_points(((event.x, event.y) - centres()) / scale).nonzero()[0]
+        return bool(len(indices)), {"ind": indices}
+
+    line.get_window_extent = bounds
+    line.contains = hit
 
 
 def box_legend_handler(part):

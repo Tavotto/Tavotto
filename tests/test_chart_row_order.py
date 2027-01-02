@@ -279,3 +279,20 @@ def test_a_stack_is_a_permutation_of_its_rows(change):
         }[change]
     with pytest.raises(chartmodel.ChartModelError, match="chart_model_invalid"):
         chartmodel.validate_model(model)
+
+
+def test_offset_groups_keep_their_ranks_when_one_group_and_one_observation_are_missing():
+    model, frame = _chart()
+    middle = dict(model["series"][0], id="s3", node="curve3", y="y3")
+    middle["row_order"] = dict(group="s1", rows=[4, 5])
+    model["series"].insert(1, middle)
+    for sr in model["series"]:
+        sr.update(missing_rows="break", point_offsets=[[0.1, 0], [0, 0]])
+    model["dataset"]["columns"].update(y1=["", 0.5], y3=["", ""])
+    model["data_digest"] = chartmodel.digest_of(model["dataset"])
+    chartmodel.validate_model(model)
+    a, b, c = (f"axes_0.lines_{i}" for i in range(3))
+    result = native(model, frame)
+    assert result["svg_members"][b] == [b]
+    assert _markers(result["fragment"], {a, b, c}) == [(c, 34), (c, 74), (a, 74)]
+    assert [s["row_order"]["rows"] for s in model["series"]] == [[0, 3], [4, 5], [1, 2]]

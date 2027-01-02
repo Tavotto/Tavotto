@@ -144,7 +144,11 @@ def _swatches(svg, names, index, positions=None):
         i, n = position or (index_in_grid, 0)
         if positions is None:
             name = f"grid_legend_{index}.sample_{i}" + (f"_{n}" if n else "")
-            node = root.find(f".//*[@id='{name}']//{_SVG}path")
+            body = root.find(f".//*[@id='{name}']//*[@id='{name}.body']")
+            if body is None:
+                node = root.find(f".//*[@id='{name}']//{_SVG}path")
+            else:
+                node = body.find(_SVG + "path")
         else:
             at = positions[i]
             if isinstance(at, list):
@@ -174,6 +178,12 @@ def _ink(style):
 
 def read(facts, layers, pieces, marks, put, steps):
     groups, names, guides = _groups(layers), {}, []
+    regions = {
+        sid: spec
+        for layer in layers
+        if hasattr(layer.geometry, "region_samples")
+        for sid, spec in layer.geometry.region_samples(layer)
+    }
     bars = {s.id for layer in layers if layer.kind == "bars" for s in layer.series}
     bands = {s.id for layer in layers if layer.kind == "bands" for s in layer.series}
     edges = {
@@ -231,6 +241,10 @@ def read(facts, layers, pieces, marks, put, steps):
             for sid, _ in samples:
                 names.setdefault(sid, label)
             entry = dict(index=i, series=samples[0][0], label=label)
+            if region := regions.get(entry["series"]):
+                entry.update(region)
+                for sid in region["members"]:
+                    names.setdefault(sid, label)
             # A merged bar + band + pen key can supply its own band colour.
             owner = entry["series"]
             if owner in bars and len(samples) == 3 and samples[1][0] in bands:
