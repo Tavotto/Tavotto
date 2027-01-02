@@ -29,6 +29,8 @@ def install(ax, artist) -> None:
         wrap = _line
     elif isinstance(artist, Rectangle):
         wrap = _bar
+    elif hasattr(artist, "painting"):
+        wrap = _contours
     else:
         wrap = _points
     artist.set_clip_on(False)
@@ -45,6 +47,8 @@ def ink_box(ax, artist):
             reach = max(reach, artist.get_markersize() + artist.get_markeredgewidth())
     elif isinstance(artist, Rectangle):
         reach = artist.get_linewidth() if artist.get_edgecolor()[-1] else 0
+    elif hasattr(artist, "painting"):
+        reach = max(artist.get_linewidths(), default=0)
     else:
         sizes, widths = artist.get_sizes(), artist.get_linewidths()
         reach = math.sqrt(max(sizes, default=0)) + max(widths, default=0)
@@ -155,6 +159,26 @@ def _line(ax, line, paint):
             line.set_linestyle(style)
             line.set_drawstyle(drawstyle)
             line.set_data(*data)
+
+    return draw
+
+
+def _contours(ax, contours, paint):
+    """填色裁到坐标框；等高线先切几何，再不带裁剪区描。"""
+
+    def draw(renderer):
+        if not contours.get_visible():
+            return paint(renderer)
+
+        def parts():
+            contours.set_clip_on(True)
+            with contours.painting("bands"):
+                paint(renderer)
+            contours.set_clip_on(False)
+            with contours.painting("lines", _box(ax)):
+                paint(renderer)
+
+        _grouped(renderer, contours, type(contours).__name__, parts)
 
     return draw
 

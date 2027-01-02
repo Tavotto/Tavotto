@@ -1663,6 +1663,15 @@ def test_contour_labels_name_their_line_and_measure_both_sides_of_the_gap(engine
         assert 5 < before < 9 and 5 < after < 9
 
 
+def test_contour_lines_leaving_the_plot_keep_their_full_width_at_the_frame(engine):
+    facts, page = _load("contour_labels_clipped")
+    chart = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert chart["axes"][0]["line_frame"]["trim_to_limits"] is True
+    facts["marks"][0]["line"]["width"] = 1.0
+    with pytest.raises(Refusal):
+        cm.from_page(facts, page, engine)
+
+
 def test_a_closed_line_opens_only_under_its_label():
     square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
     # 断口跨过起笔的那个角：剩下的仍是一整段

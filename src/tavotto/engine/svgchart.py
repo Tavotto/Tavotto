@@ -2035,6 +2035,10 @@ def _scaffold_fragment(
                     (palette, norm),
                     (figure_w, figure_h),
                 )
+                if spec.get("contours", {}).get("line") and configs[sr["axes"]].get(
+                    "line_frame", {}
+                ).get("trim_to_limits"):
+                    charttrim.install(ax, mappable)
             if spec:
                 cbar = _binned_colorbar(
                     ax, mappable, spec, u2pt if native else None, view_box, figure_w, figure_h

@@ -771,7 +771,8 @@ DEPTH_EDGE_KEYS = (
 )
 # clip_to_frame：裁到数据框；above_axes：画在框线之上。trim_to_limits（可缺省，只取 true）：裁法改为
 # 先按坐标范围切几何、再按全线宽描边（记号与散点按中心取舍），要求 clip_to_frame 为 true；只认不带
-# 误差、填充带等附属几何的线、散点与柱（箱线图的须、帽、中位线与离群点也算）。
+# 误差、填充带等附属几何的线、散点与柱（箱线图的须、帽、中位线与离群点也算）。等高线 contours.line
+# 随 line_frame 一样切，填色照旧裁到数据框。
 PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes", "trim_to_limits")
 # 能按 trim_to_limits 画的系列：只有自己的几何；connection 只许阶梯三种。
 TRIMMED_SERIES_KEYS = (

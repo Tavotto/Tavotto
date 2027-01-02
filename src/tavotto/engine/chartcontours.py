@@ -1,5 +1,7 @@
 """Filled linear contours on editable worksheet XYZ observations."""
 
+from contextlib import contextmanager
+
 import numpy as np
 from matplotlib import _tri
 from matplotlib.collections import PolyCollection
@@ -191,6 +193,7 @@ class CutContours(FilledContours):
     ):
         self._cuts, self._filled, self._line = list(cuts), filled, line
         self._labels, self._render_scale = labels, render_scale
+        self._painting = None
         super().__init__(x, y, z, cuts, palette, norm, alpha)
         from contourpy import contour_generator
 
@@ -234,7 +237,35 @@ class CutContours(FilledContours):
         lines = getattr(self, "_isolines", ())
         if getattr(self, "_labels", None) and self.axes is not None:
             lines = self._opened(lines)
+        nothing = Path(np.empty((0, 2)))
+        part, box = self._painting or (None, None)
+        if part == "bands":
+            lines = [nothing] * len(lines)
+        elif part == "lines":
+            bands = [nothing] * len(bands)
+            lines = [self._cut_to(box, line) or nothing for line in lines]
         return [*bands, *lines]
+
+    @contextmanager
+    def painting(self, part, box=None):
+        """Draw only the bands, or only the lines cut to ``box`` (display coordinates)."""
+        self._painting = part, box
+        try:
+            yield
+        finally:
+            self._painting = None
+
+    def _cut_to(self, box, line):
+        from .charttrim import clip_polyline
+
+        transform = self.axes.transData
+        runs = [
+            run
+            for piece in line.to_polygons(closed_only=False)
+            for run in clip_polyline(transform.transform(piece), box)
+        ]
+        back = [Path(transform.inverted().transform(run)) for run in runs]
+        return Path.make_compound_path(*back) if back else None
 
     def _opened(self, lines):
         """Break each line under its labels, measured on the page as it stands now."""
