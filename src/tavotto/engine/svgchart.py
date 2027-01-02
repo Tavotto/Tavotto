@@ -2586,7 +2586,9 @@ def _scaffold_fragment(
                 ax.plot(xs, ys, linewidth=width / render_scale, label=label or None, **plot_style)
             artists = [ax.lines[-1]]
             if native and (
-                "line_join" in sr or any("stroke_cap" in m for m in sr.get("marker_geometry", ()))
+                "line_join" in sr
+                or "segment_heads" in sr
+                or any("stroke_cap" in m for m in sr.get("marker_geometry", ()))
             ):
                 from .chartpathclip import preserve_rows
 

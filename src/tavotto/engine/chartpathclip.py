@@ -97,7 +97,7 @@ class _PageRenderer:
 
     def draw_path(self, gc, path, transform, rgbFace=None):
         if isinstance(self.renderer, RendererAgg):
-            if gc.get_dashes()[1]:
+            if rgbFace is None and gc.get_dashes()[1]:
                 return _raster_dashes(self.renderer, gc, path, transform)
         elif rgbFace is None:
             # Vector backends pre-clip unfilled strokes. A transparent brush
@@ -110,6 +110,10 @@ def _off_page(line):
     if not line.get_visible():
         return False
     bounds = line.get_figure().bbox
+    if get_heads := getattr(line, "_tavotto_segment_heads", None):
+        heads, _ = get_heads()
+        if any(np.any((v < bounds.min) | (v > bounds.max)) for v, _ in heads):
+            return True
     if line.get_linestyle() == "None":
         from .pathgeom import _line_marker_points
 
