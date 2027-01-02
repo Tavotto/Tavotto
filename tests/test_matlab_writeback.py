@@ -411,6 +411,17 @@ def test_a_new_range_keeps_the_ticks_and_the_other_axis_of_the_preview():
     assert other["also"] == [("TickValues", "[0]")]
 
 
+def test_the_colour_range_goes_to_the_side_that_owns_the_points():
+    """双纵轴两侧各有一份色阶范围：先切到那一侧，写完切回来。"""
+    made = dict(target="ax(1)", name="CLim", value="[0 12]", side="left")
+    assert writeback._statements([dict(locators=[made])])[1:] == [
+        "side = ax(1).YAxisLocation;",
+        "yyaxis(ax(1), 'left');",
+        "set(ax(1), 'CLim', [0 12]);",
+        "yyaxis(ax(1), side);",
+    ]
+
+
 def test_a_new_range_keeps_the_common_power_of_ten():
     document, view, sources = _with([], {}, {}, {"axes_0": dict(ylim=[0, 900])})
     axis = document["chart"]["model"]["axes"][0]

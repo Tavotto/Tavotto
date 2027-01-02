@@ -73,7 +73,13 @@ try
     end
     fid = fopen(pdf, 'r'); head = fread(fid, inf, '*char')'; fclose(fid);
     box = regexp(head, '/MediaBox\s*\[\s*0 0 ([\d.]+) ([\d.]+)', 'tokens', 'once');
-    tavotto_recipe(fig, fullfile(outdir, [name '.json']), 'Draft', true, 'Page', str2double(box));
+    % 图窗偶尔在导出之后才被系统改矮一条标题栏（macOS，机器忙时）：读到的就不是导出的那一版，恢复后重读
+    for pass = 1:3
+        tavotto_recipe(fig, fullfile(outdir, [name '.json']), 'Draft', true, 'Page', str2double(box));
+        if all(abs(fig.Position(3:4) - place(3:4)) < 1), break, end
+        fig.Position = place;
+        drawnow;
+    end
 catch err
     info.error = [err.identifier ': ' err.message];
 end

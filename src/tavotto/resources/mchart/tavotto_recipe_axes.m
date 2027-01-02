@@ -23,7 +23,7 @@ if ~plain(rulers{1}) || ~plain(rulers{2})
     end
     return
 end
-if pair && (hidden || ~isempty(ax.Colorbar)), tavotto_rx.refuse(bag, 'yyaxis layout'); return, end
+if pair && hidden, tavotto_rx.refuse(bag, 'yyaxis layout'); return, end
 
 rect = spot .* [stretch stretch];
 rect = plotBox(ax, rect);
@@ -75,7 +75,6 @@ for d = 1:2
     if ~hidden, expect(bag, ruler, 'Visible', 'on'); end
     if d == 1, side = ax.XAxisLocation; defaultSide = 'bottom'; else, side = ax.YAxisLocation; defaultSide = 'left'; end
     if strcmp(side, 'origin'), tavotto_rx.refuse(bag, 'axis at origin', U); return, end
-    if pair && d == 1 && ~strcmp(side, defaultSide), tavotto_rx.refuse(bag, 'yyaxis with moved axis', U); end
 
     spec = struct();
     spec.scale = 'linear';
@@ -164,10 +163,13 @@ for d = 1:2
         for name = {'grid', 'minor_grid'}
             if right, spec.(name{1}) = NaN; end
         end
+        if right, spec.minor = {}; end
         if ~right && isstruct(spec.grid) && strcmp(ax.GridColorMode, 'auto')
             spec.grid = gridStyle(bag, ax, U, rect, '', ax.GridLineStyle, color, ax.GridAlpha);
         end
-        if isstruct(spec.minor_grid), tavotto_rx.refuse(bag, 'yyaxis minor grid'); end
+        if ~right && isstruct(spec.minor_grid) && strcmp(ax.MinorGridColorMode, 'auto')
+            spec.minor_grid = gridStyle(bag, ax, U, rect, 'Minor', ax.MinorGridLineStyle, color, ax.MinorGridAlpha);
+        end
     end
     spec.title = axisTitle(bag, ax.([U 'Label']), rect);
     axisSpec{d} = spec;
@@ -207,13 +209,13 @@ panel.x = axisSpec{1};
 panel.y = axisSpec{2};
 panel.x2 = NaN;
 panel.y2 = NaN;
+opposite = struct('bottom', 'top', 'top', 'bottom', 'left', 'right', 'right', 'left');
 if pair
     panel.pair = view.pair;
-    if box, panel.x2 = mirrored(axisSpec{1}, 'top'); end
+    if box, panel.x2 = mirrored(axisSpec{1}, opposite.(axisSpec{1}.side)); end
 elseif box
     panel.border = tavotto_rx.line(ax.XColor, ax.LineWidth, '-');
     % Box on：对边也有刻度线、没有文字（待实测）
-    opposite = struct('bottom', 'top', 'top', 'bottom', 'left', 'right', 'right', 'left');
     panel.x2 = mirrored(axisSpec{1}, opposite.(axisSpec{1}.side));
     panel.y2 = mirrored(axisSpec{2}, opposite.(axisSpec{2}.side));
 end

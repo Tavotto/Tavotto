@@ -118,6 +118,12 @@ def distance(x, y, p, q) -> float:
     return math.hypot(x - p[0] - t * dx, y - p[1] - t * dy)
 
 
+def _speck(fill) -> bool:
+    """点线的一个点：比容差还小，取中心一处就够。"""
+    spans = (max(v) - min(v) for v in zip(*fill["points"]))
+    return max(spans) <= TOLERANCE_PT + 0.01
+
+
 def _samples(page):
     for stroke in page["strokes"]:
         half = stroke["width"] / 2 - _RIM
@@ -134,6 +140,10 @@ def _samples(page):
                     yield x - nx, y - ny
     yield from _crossings(page)
     for fill in page["fills"]:
+        if _speck(fill):
+            xs, ys = zip(*fill["points"])
+            yield (min(xs) + max(xs)) / 2, (min(ys) + max(ys)) / 2
+            continue
         xs, ys = [p[0] for p in fill["points"]], [p[1] for p in fill["points"]]
         for i in range(1, 6):
             for j in range(1, 6):
@@ -145,7 +155,7 @@ def _samples(page):
 
 def _crossings(page):
     """半透明块与每个不透明图元相交处各取一点：细线穿过网格时，等距取样会跨过去。"""
-    veils = [f for f in page["fills"] if f["color"][3] < 255]
+    veils = [f for f in page["fills"] if f["color"][3] < 255 and not _speck(f)]
     for veil in veils:
         x0, y0, x1, y1 = veil["box"]
         for stroke in page["strokes"]:

@@ -165,7 +165,12 @@ def build(facts: dict, ref: dict) -> dict:
                 "matlab_not_supported",
                 what="second_axis",
             )
-            need(log or panel[dim]["minor_grid"] is None, "matlab_not_supported", what="minor_grid")
+            # 线性轴的次网格位置写在 fixed_ticks 里：只有自动刻度的轴有这一份
+            need(
+                log or panel[dim]["minor_grid"] is None or panel[dim].get("auto"),
+                "matlab_not_supported",
+                what="minor_grid",
+            )
     unknown = ref.get("unknown_symbols", [])
     need(not unknown, "matlab_not_supported", what="symbol", detail=", ".join(unknown))
     # 图窗用深色主题时导出页是黑底，画布只有白底
@@ -192,12 +197,19 @@ def build(facts: dict, ref: dict) -> dict:
         what="guides",
     )
     # 透明的线来源导出成填充轮廓，提取结果里也没有透明度；照不透明的线画会画错
+    grids_ink = {
+        tuple(bytes.fromhex(pen["color"][1:]))
+        for panel in facts["panels"]
+        for dim in "xy"
+        if (pen := panel[dim]["minor_grid"]) and pen["dash"]
+    }
     pens = {m["line"]["color"][:7] for m in facts["marks"] if m["kind"] == "line" and m.get("line")}
     need(
         not any(
             f["color"][3] < 255 and "#%02X%02X%02X" % tuple(f["color"][:3]) in pens
             for f in ref["fills"]
-            if not _grid_strip(f["box"], facts["panels"])  # 网格也是半透明的，可能与线同色
+            # 网格也是半透明的，可能与线同色；点线的次网格是一个个小块。真有半透明的线，后面逐块核得出
+            if not _grid_strip(f["box"], facts["panels"]) and tuple(f["color"]) not in grids_ink
         ),
         "matlab_not_supported",
         what="line_transparency",
@@ -225,7 +237,8 @@ def build(facts: dict, ref: dict) -> dict:
         labels, bars = [*before[0], *labels], {**before[1], **bars}  # 图例把两侧的系列列在一起
         if panel["frame_below"]:  # 数据画在框线与刻度线之上（纯线、点的图）
             axis["data_on_top"] = True
-        if panel.get("pair"):  # 两根纵轴的颜色不同，框线谁压谁看得出：横轴先画
+        inks = {panel[d]["line"]["color"] for d in "xy" if panel[d]["line"]}
+        if panel.get("pair") or len(inks) > 1:  # 两根轴的颜色不同，框线谁压谁看得出：横轴先画
             axis["axis_paint"] = _painted(panel)
             for frame in (axis["line_frame"], axis["bar_frame"]):
                 frame["above_axes"] = panel["frame_below"]
@@ -398,6 +411,9 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
             )
     axis["tick_marks"] = marks
     steps = _minor_ticks(panel, facts_marks, marks, far)
+    for dim in dims:  # 只开次网格：次刻度的位置要有，短线不画
+        if panel[dim]["minor_grid"] and marks.get(f"{dim}_major"):
+            marks.setdefault(f"{dim}_minor", dict(marks[f"{dim}_major"], near=False, far=False))
     _grid(panel, axis, draft)
     if panel.get("facecolor") and not right:
         draft.put("axes_0", facecolor=_color(panel["facecolor"]))
@@ -408,7 +424,7 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
     elif panel.get("pair") and panel.get("x2"):
         owners["top"] = "x"
     for d in moved:
-        owners |= {_NEAR[d]: None, _FAR[d]: d}
+        owners |= {_NEAR[d]: d if panel.get("pair") and panel.get(d + "2") else None, _FAR[d]: d}
     for side, dim in owners.items():
         line = border or (dim and panel[dim]["line"])
         draft.put("axes_0", **{f"spine_{side}": bool(line)})
@@ -562,6 +578,9 @@ def _grid(panel, axis, draft) -> None:
             )
             if len(color) == 9:
                 draft.put("axes_0", grid_alpha=round(int(color[7:], 16) / 255, 4))
+    for dim in "xy":  # 只开次网格时，主刻度处也照次网格画一条
+        if pen := pens.get(f"{dim}_minor"):
+            pens.setdefault(f"{dim}_major", dict(pen))
     if pens:
         axis["gridlines"] = pens
         # MATLAB 任一轴是对数时，网格虚线改从下端与右端起笔
@@ -574,13 +593,16 @@ def _grid(panel, axis, draft) -> None:
 
 def _painted(panel) -> list:
     """框线的先后。来源框线与刻度线一样，两端各伸出半个线宽。"""
-    drawn = [("bottom", "x"), ("left", "y")]
+    ends = {d: (_NEAR[d], _FAR[d]) for d in "xy"}
+    if not panel["hidden"]:
+        ends = {d: v if panel[d]["side"] == v[0] else v[::-1] for d, v in ends.items()}
+    drawn = [(ends[d][0], d) for d in "xy"]
     if panel["border"]:
-        drawn += [("top", "x"), ("right", "y")]
+        drawn += [(ends[d][1], d) for d in "xy"]
     elif panel.get("pair") == "right":
         drawn = [("right", "y")]
     elif panel.get("pair") and panel.get("x2"):
-        drawn.insert(1, ("top", "x"))
+        drawn.insert(1, (ends["x"][1], "x"))
     return [
         dict(side=side, cap="projecting")
         for side, dim in drawn

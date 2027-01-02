@@ -1480,6 +1480,24 @@ def test_each_axis_reads_its_own_tick_size_where_the_corner_labels_agree(engine)
     assert sizes["axes_0.yticks"] == pytest.approx(11, abs=0.1)
 
 
+def test_a_minor_grid_alone_adds_lines_but_no_tick_marks(engine):
+    (axis,) = cm.from_page(*_load("minor_grid_alone"), engine)["chart"]["model"]["axes"]
+    assert {"x_major", "x_minor"} == set(axis["gridlines"])
+    minor = axis["tick_marks"]["x_minor"]
+    assert (minor["near"], minor["far"]) == (False, False)
+
+
+def test_a_missing_grid_dot_is_still_noticed(engine):
+    """点线网格上万个小块按位置找、每块只取一处样：少一个、挪一个仍要看得出。"""
+    facts, page = _load("minor_grid_alone")
+    dots = [i for i, f in enumerate(page["fills"]) if f["box"][3] - f["box"][1] < 0.6]
+    assert len(dots) > 5000
+    gone = dict(page, fills=[f for i, f in enumerate(page["fills"]) if i != dots[4000]])
+    assert {d["code"] for d in paint.compare(gone, page)} >= {"fill_extra"}
+    assert {d["code"] for d in paint.compare(page, gone)} >= {"fill_missing"}
+    assert paint.compare(page, page) == []
+
+
 def test_each_side_of_a_double_axis_has_its_own_power(engine):
     model = cm.from_page(*_load("exponent_pair"), engine)["chart"]["model"]
     assert [a["tick_divisors"] for a in model["axes"]] == [{"x": 1e6}, {"y": 1e5}]

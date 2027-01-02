@@ -364,6 +364,14 @@ def _inside(gid: str, after: dict) -> list:
     return [v for v in after[gid]["major_values"] if low - slack <= v <= high + slack]
 
 
+def _side(model: dict, series: str, sources: dict) -> str | None:
+    """系列画在双纵轴的哪一侧；不是双纵轴时为空。"""
+    own = next((s["axes"] for s in model["series"] if s["id"] == series), None)
+    at = next((i for i, a in enumerate(model["axes"]) if a["id"] == own), None)
+    sides = sources.get("sides") or []
+    return sides[at] if at is not None and at < len(sides) else None
+
+
 def _scale_ticks(model: dict, series: str, after: dict) -> list:
     """``series`` 的色条上画出的刻度；没有色条时为空。"""
     scales = [s["id"] for s in model["series"] if "cbar_node" in s]
@@ -503,6 +511,8 @@ def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
         if prop in ("xlim", "ylim"):
             done[-1]["also"] = _held(gid, prop, name, after, sources, edits, model)
         _in_units(gid, prop, done[-1], sources)
+        if name == "CLim" and (side := _side(model, series, sources)):
+            done[-1]["side"] = side  # 双纵轴两侧各有一份色阶范围，写的是当前一侧的
         if name == "CLim" and (ticks := _scale_ticks(model, series, after)):
             # MATLAB 换了范围会重选色条刻度，预览里的刻度留在原处
             done[-1]["ticks"] = _steps(ticks)
@@ -552,6 +562,8 @@ def _statements(records: list) -> list[str]:
             lines.append(f"set({target}.Colorbar, 'Ticks', {held});")
         if held := record["locators"][0].get("small_ticks"):
             lines.append(f"{target}.Colorbar.Ruler.MinorTickValues = {held};")
+        if side := record["locators"][0].get("side"):
+            lines += [f"side = {target}.YAxisLocation;", f"yyaxis({target}, '{side}');"]
         line = f"set({target}, " + ", ".join(f"'{n}', {v}" for n, v in pairs if "." not in n) + ");"
         if re.search(r"Axis(\(\d\))?$", target) and name == "FontSize":
             # 轴标题的字号默认跟着刻度走，预览里两者各管各的
@@ -562,6 +574,8 @@ def _statements(records: list) -> list[str]:
         else:
             lines.append(line)
         lines += [f"{target}.{n} = {v};" for n, v in pairs if "." in n]
+        if side:
+            lines.append(f"yyaxis({target}, side);")
     return lines
 
 

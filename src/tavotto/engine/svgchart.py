@@ -2051,6 +2051,8 @@ def _scaffold_fragment(
                     mappable.set_clip_on(False)
                 elif cfg.get("line_frame", {}).get("trim_to_limits"):
                     charttrim.install(ax, mappable)
+                    if cfg["line_frame"]["above_axes"]:
+                        mappable.set_zorder(_frame_options(ax, cfg["line_frame"])["zorder"])
             else:
                 grid = model["dataset"].get("grids", {}).get(sr.get("grid", ""))
                 if grid is None:

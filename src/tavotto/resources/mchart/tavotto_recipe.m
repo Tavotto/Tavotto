@@ -217,7 +217,7 @@ for k = 1:numel(axesList)
             mapped = true;
         end
     end
-    if ~isempty(view.colorbar)
+    if ~isempty(view.colorbar)   % 双纵轴的两侧共用一份色阶与色条
         if ~mapped, tavotto_rx.refuse(bag, 'colorbar without an image'); end
         view.colorbar.scale = sprintf('c%d', k);
         recipe.guides{end + 1} = view.colorbar;

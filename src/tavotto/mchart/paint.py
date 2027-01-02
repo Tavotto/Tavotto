@@ -518,16 +518,39 @@ def _uncovered(strokes, others) -> list:
     return missing
 
 
-def _pair(mine, theirs, same) -> tuple[list, list]:
-    left = list(mine)
+def _pair(mine, theirs, same, near=None) -> tuple[list, list]:
+    """逐个认领，每个只用一次。``near(want)``：只在这些序号里找（从小到大），缺省全找。"""
+    free = dict.fromkeys(range(len(mine)))
     missing = []
     for want in theirs:
-        match = next((i for i, got in enumerate(left) if same(want, got)), None)
+        found = (i for i in (near(want) if near else free) if i in free)
+        match = next((i for i in found if same(want, mine[i])), None)
         if match is None:
             missing.append(want)
         else:
-            left.pop(match)
-    return missing, left
+            del free[match]
+    return missing, [mine[i] for i in free]
+
+
+def _nearby(items):
+    """``near(item)``：外框可能与它相合的那些的序号。点线网格有上万个小块，不能两两都比。"""
+    cells: dict = {}
+
+    def cell(item):
+        return [int(v // _NEARBY) for v in item["box"][:2]]
+
+    for index, item in enumerate(items):
+        cells.setdefault(tuple(cell(item)), []).append(index)
+
+    def near(item):
+        x, y = cell(item)
+        around = (cells.get((x + i, y + j), ()) for i in (-1, 0, 1) for j in (-1, 0, 1))
+        return sorted(index for group in around for index in group)
+
+    return near
+
+
+_NEARBY = 2.0  # pt；须大于 TOLERANCE_PT
 
 
 def _box_close(a, b) -> bool:
@@ -658,7 +681,7 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None, bands=()) -> l
             lambda i: dict(at=_where(i["box"]), text=i["text"], size=round(i["size"], 3)),
         ),
     ):
-        missing, extra = _pair(a, b, same)
+        missing, extra = _pair(a, b, same, _nearby(a) if code == "fill" else None)
         found += [dict(code=f"{code}_missing", **spot(i)) for i in missing]
         found += [dict(code=f"{code}_extra", **spot(i)) for i in extra]
     return found + _pictures(theirs, ours) + layers.differences(theirs, ours)
@@ -728,9 +751,9 @@ def _lobes(points: list) -> list:
 
 def _untwisted(ours: dict, theirs: dict) -> dict:
     """正负交叉的面积：来源在交叉处切成几块，我们画成一整块，按同样的切法再比。"""
-    fills = []
+    fills, near = [], _nearby(theirs["fills"])
     for fill in ours["fills"]:
-        alike = [f for f in theirs["fills"] if _near(f["color"], fill["color"])]
+        alike = [f for i in near(fill) if _near((f := theirs["fills"][i])["color"], fill["color"])]
         lobes = [] if any(_box_close(f["box"], fill["box"]) for f in alike) else None
         for points in _lobes(fill["points"]) if lobes is None else ():
             fills.append(dict(fill, points=points, box=_extent(points)))
