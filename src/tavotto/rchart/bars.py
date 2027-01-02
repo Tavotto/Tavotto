@@ -193,14 +193,17 @@ def plan(layer: Layer, level: int, record: dict, at: re.Match, given: set) -> No
     axis = layer.axes["y" if horizontal else "x"]
     levels = layer.scale["levels"]
     group = levels[level - 1] if levels else None
-    if horizontal or not levels or None in levels or bars[0]["row"] is not None:
+    # Every bar in a layer uses the same locator, including group and individual
+    # edits made together. A dropped peer needs its rank only for the copy.
+    row_key = "copy_row" if "copy_row" in bars[0] else "row"
+    if horizontal or not levels or None in levels or bars[0][row_key] is not None:
         record.update(layer=layer.index, geometry=layer.kind)
     record["locators"] = [
         dict(
             category=axis["categories"][bar["category"] - 1] if bar["category"] else None,
             group=group,
             **({"missing_group": True} if levels and group is None else {}),
-            **({"row": bar["row"]} if bar["row"] is not None else {}),
+            **({"row": bar[row_key]} if bar[row_key] is not None else {}),
         )
         for bar in bars
     ]

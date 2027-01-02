@@ -95,3 +95,69 @@ stopifnot(is.na(bars$y[2]), identical(which(bars$fill=="#34785B"), 5L))""",
     )
     assert records[0]["locators"] == [dict(category=None, group="B", row=5)]
     _unchanged_order(tmp_path, ([1, 2], [0, 3]), [3, 2])
+
+
+def test_missing_value_in_the_same_category_does_not_claim_the_visible_bar(tmp_path):
+    source = _plot(
+        tmp_path,
+        'x=c("A","B","B"),y=c(1,NA,4)',
+        'aes(x,y)) + geom_col(position="identity",fill="black",na.rm=TRUE)',
+    )
+    opened, records = _round_trip(
+        source,
+        [_paint(_A + ".bar_1")],
+        """b <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(is.na(b$y[2]), b$fill[2]=="black", identical(which(b$fill=="#34785B"), 3L))""",
+    )
+    assert "x_g1" not in opened["chart"]["model"]["column_metadata"]
+    assert records[0]["locators"] == [dict(category="B", group=None, row=3)]
+
+
+@pytest.mark.parametrize(
+    "layer",
+    [
+        'aes(x,y,fill=g)) + geom_col(position="identity",na.rm=TRUE)',
+        'aes(y,x,fill=g)) + geom_col(position="identity",na.rm=TRUE,orientation="y")',
+    ],
+)
+def test_grouped_bar_ignores_a_missing_row_with_the_same_category_and_fill(tmp_path, layer):
+    source = _plot(
+        tmp_path,
+        'x=c("C","B","C","B","B"),y=c(3,NA,7,5,4),g=c("B","B","A","A","B")',
+        layer,
+    )
+    opened, records = _round_trip(
+        source,
+        [_paint(_B + ".bar_1")],
+        """b <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(nrow(b)==5L, b$fill[2]==b$fill[1], identical(which(b$fill=="#34785B"), 5L))""",
+    )
+    assert {"x_g1", "x_g2"}.isdisjoint(opened["chart"]["model"]["column_metadata"])
+    assert records[0]["locators"] == [dict(category="B", group="B", row=5)]
+
+
+def test_missing_category_peer_in_another_group_keeps_the_category_locator(tmp_path):
+    source = _plot(
+        tmp_path,
+        'x=c("A","B","B","C"),y=c(3,NA,5,7),g=c("A","A","B","B")',
+        'aes(x,y,fill=g)) + geom_col(position="identity",na.rm=TRUE)',
+    )
+    _, records = _round_trip(
+        source,
+        [_paint(_B + ".bar_0")],
+        """b <- ggplot_build(printed[[1]])$data[[1]]
+stopifnot(is.na(b$y[2]), identical(which(b$fill=="#34785B"), 3L))""",
+    )
+    assert records[0]["locators"] == [dict(category="B", group="B")]
+
+
+def test_two_visible_duplicate_bars_are_still_ambiguous_after_removing_a_missing_row(tmp_path):
+    source = _plot(
+        tmp_path,
+        'x=c("A","B","B","B"),y=c(3,NA,5,7),g=c("A","B","B","B")',
+        'aes(x,y,fill=g)) + geom_col(position="identity",na.rm=TRUE)',
+    )
+    original = source.read_bytes()
+    result = chartdoc.open_source(source, tmp_path / "document.json")
+    assert not result["ok"] and result["code"] == "r_duplicate_bar" and not result["params"]
+    assert source.read_bytes() == original and not (tmp_path / "document.json").exists()
