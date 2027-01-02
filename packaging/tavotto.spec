@@ -132,7 +132,7 @@ for name in ("worker.py", "executionfact.py", "longpath.py", "inputdeclaration.p
              # 漏一个的表现是 chart worker 一起来就死、`POST /api/svg/chart/bind` 回 503，而源码模式完全正常。
              "chartwire.py", "svgchart.py", "chartmanifest.py", "chartmodel.py",
              "chartfields.py", "chartprofile.py", "chartframe.py",
-             "boxstats.py", "chartbars.py", "chartbubbles.py", "chartcalendar.py",
+             "boxstats.py", "chartarrows.py", "chartbars.py", "chartbubbles.py", "chartcalendar.py",
              "chartcells.py", "chartchords.py", "chartconnections.py", "chartcontours.py",
              "chartdensity.py", "chartdepth.py", "chartgradient.py", "chartlegend.py", "chartlinks.py",
              "chartlogticks.py", "chartlooks.py", "chartmarkerorder.py", "chartmeanmarkers.py",

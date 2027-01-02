@@ -25,6 +25,7 @@ from .svg import (
     _word,
     background,
     circle,
+    dashed_rectangle,
     point_distance,
     polygon,
     polyline,
@@ -387,6 +388,7 @@ def display(svg: str, *, text_metrics=None, text_clips=False, keep_covered=False
             trace
             or circle(shape, fill_default, stroke_default)
             or polygon(shape, fill_default, stroke_default)
+            or (stroked and dashed_rectangle(shape, fill_default, stroke_default))
         )
         if mark:
             points = mark.points
@@ -406,7 +408,7 @@ def display(svg: str, *, text_metrics=None, text_clips=False, keep_covered=False
                         points=points,
                         box=inside,
                         paint=f"{fill}/{color if stroked else 'NONE'}",
-                        cap=cap if trace and stroked else "",
+                        cap=cap if stroked and (trace or mark.dashed) else "",
                         join=join if stroked and len(points) > 4 else "",
                         width=width if stroked else 0,
                         dashes=_dashes(shape) if stroked else (),

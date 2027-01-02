@@ -375,6 +375,55 @@ def add(ax, series, columns, render_scale):
                 super().draw(renderer)
 
         cls = RadarPolygon
+    elif interior := series.get("region", {}).get("interior_lines"):
+
+        class RuledPolygon(Regions):
+            """Keep the outline and ordered interior strokes under the same object id."""
+
+            def draw(self, renderer):
+                if not self.get_visible():
+                    return
+                gid = self.get_gid()
+                renderer.open_group("region", gid=gid)
+                try:
+                    self.set_gid(None)
+                    super().draw(renderer)
+                    self._draw_lines(renderer)
+                finally:
+                    self.set_gid(gid)
+                    renderer.close_group("region")
+
+            def _draw_lines(self, renderer):
+                edges = self.get_edgecolor()
+                color = interior.get("color", edges[0] if len(edges) else "none")
+                width = (
+                    interior["linewidth"] / render_scale
+                    if "linewidth" in interior
+                    else self.get_linewidths()[0]
+                )
+                if not width or not to_rgba(color)[3]:
+                    return
+                vertices = self.get_paths()[0].vertices
+                transform = self.get_transform()
+                gc = renderer.new_gc()
+                try:
+                    self._set_gc_clip(gc)
+                    gc.set_linewidth(width)
+                    opacity = interior.get("alpha", self.get_alpha())
+                    gc.set_foreground(to_rgba(color, opacity), isRGBA=True)
+                    gc.set_capstyle("butt")
+                    gc.set_joinstyle("round")
+                    if pattern := interior.get("dashes"):
+                        gc.set_dashes(0, [length * width for length in pattern])
+                    for indices in interior["paths"]:
+                        # Closing or simplifying an open retraced line changes its dashes.
+                        path = Path(transform.transform_non_affine(vertices[indices]))
+                        path.should_simplify = False
+                        renderer.draw_path(gc, path, transform.get_affine())
+                finally:
+                    gc.restore()
+
+        cls = RuledPolygon
     elif shape == "polygon_exterior":
 
         class ExteriorRegion(Regions):
@@ -408,9 +457,29 @@ def add(ax, series, columns, render_scale):
         from matplotlib.lines import Line2D
         from matplotlib.transforms import Bbox
 
+        from .chartconnections import apply_dash_stroke
+
         spec = series["quartile_box"]
         (centre,) = columns[series["x"]]
-        low, first, middle, last, high = columns[series["y"]]
+        values = columns[series["y"]]
+        horizontal = spec.get("orientation") == "horizontal"
+        # A pen with specified dash lengths also needs its source traversal:
+        # the leading wing is the same physical end after scale reversal.
+        reverse_slots = reverse_values = False
+        if "dash_stroke" in series:
+            reverse_slots, reverse_values = ax.xaxis_inverted(), ax.yaxis_inverted()
+            if horizontal:
+                reverse_slots, reverse_values = reverse_values, reverse_slots
+        sign = -1 if reverse_slots else 1
+        low, first, middle, last, high = values[::-1] if reverse_values else values
+        if reverse_slots or reverse_values:
+            # Preserve all original vertices, even when several hinges coincide.
+            a, b, c, d = shapes[0][:-1]
+            if reverse_slots:
+                a, b, c, d = d, c, b, a
+            if reverse_values:
+                a, b, c, d = b, a, d, c
+            shapes = [[a, b, c, d, a]]
 
         class SummaryBox(Regions):
             """Draw and hit-test all the supplied measurements as one selectable box."""
@@ -423,6 +492,7 @@ def add(ax, series, columns, render_scale):
                 def line(x, y, weight=1, color=ink, **options):
                     if spec.get("orientation") == "horizontal":
                         x, y = y, x
+                    stroke = series.get("dash_stroke") if "linestyle" not in options else None
                     artist = Line2D(
                         x,
                         y,
@@ -438,6 +508,8 @@ def add(ax, series, columns, render_scale):
                     artist.set_clip_on(self.get_clip_on())
                     artist.set_clip_box(self.get_clip_box())
                     artist.set_clip_path(self.get_clip_path())
+                    if stroke:
+                        apply_dash_stroke(artist, stroke, style_name=self._style_name)
                     return artist
 
                 if dots := spec.get("outliers"):
@@ -457,16 +529,21 @@ def add(ax, series, columns, render_scale):
                         _shape_outliers(points, profile)
                     yield points
                 if cap := spec.get("cap_width"):
+                    cap *= sign
                     for end in (high, low):
                         yield line([centre - cap / 2, centre + cap / 2], [end, end])
                 yield line([centre, centre], [last, high])
                 yield line([centre, centre], [first, low])
-                half = spec["width"] / 2
+                half = sign * spec["width"] / 2
                 yield line(
                     [centre - half, centre + half],
                     [middle, middle],
                     spec.get("median_width_ratio", 2),
                 )
+
+            def _style_name(self):
+                # Preserve the named, editable pen. The median's width scales its own dashes.
+                return collection_linestyle(self)
 
             def get_datalim(self, transData):
                 bounds = super().get_datalim(transData)
@@ -520,6 +597,9 @@ def add(ax, series, columns, render_scale):
     if series.get("quartile_box", {}).get("part") == "summary":
         collection.set_joinstyle("miter")
         collection.summary_box = series["quartile_box"]
+        collection.summary_pen = series.get("dash_stroke")
+        if stroke := series.get("dash_stroke"):
+            apply_dash_stroke(collection, stroke, style_name=collection._style_name)
     collection.region_shape = shape
     if shape == "panel_span":
         collection.set_joinstyle("miter")
@@ -574,6 +654,7 @@ def distribution_key(sources, fallback, direction, render_scale, visible, bounds
     from matplotlib.path import Path
 
     box = getattr(sources[0], "summary_box", None)
+    pen = getattr(sources[0], "summary_pen", None)
     horizontal = box and (direction or box.get("orientation")) == "horizontal"
 
     class DistributionKey(Rectangle):
@@ -598,7 +679,11 @@ def distribution_key(sources, fallback, direction, render_scale, visible, bounds
                 gc.set_linewidth(width if edge[3] else 0)
                 gc.set_joinstyle("miter")
                 gc.set_capstyle("butt")
-                if width and self._dash_pattern[1]:
+                pattern = pen and pen["patterns"].get(style["linestyle"])
+                if width and pattern:
+                    gc.set_capstyle(pen["capstyle"])
+                    gc.set_dashes(0, [d * width for d in pattern])
+                elif width and self._dash_pattern[1]:
                     gc.set_dashes(*self._dash_pattern)
 
                 def line(a, b):

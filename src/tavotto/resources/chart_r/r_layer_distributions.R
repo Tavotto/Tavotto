@@ -36,7 +36,11 @@ tavotto_distribution <- function(plot, layer, groups, key, property, value, key_
     if (property == "visible") {
       if (is.null(data$.tavotto_visible)) data$.tavotto_visible <- TRUE
       data$.tavotto_visible[hit] <- value
-    } else data[[property]][hit] <- repaint(data[[property]][hit])
+    } else {
+      if (property == "linetype" && is.numeric(data$linetype))
+        data$linetype <- c("blank", "solid", "44", "13", "1343", "73", "2262")[data$linetype + 1L]
+      data[[property]][hit] <- repaint(data[[property]][hit])
+    }
     if (!is.null(key)) {
       # The newest callback draws the key once, directly from the original
       # guide. A channel no longer shared by every member falls back to it.

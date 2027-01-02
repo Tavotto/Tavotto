@@ -21,7 +21,7 @@ def _brush(i, prop, value):
     return dict(object=f"axes_0.fill_{i}", prop=prop, value=value)
 
 
-def _continue(source, stem, changes):
+def _continue(source, stem, changes, *, measure_labels=False):
     """Edit the standalone copy once again and compare with a fresh R process."""
     folder = source.parent
     original = source.read_bytes()
@@ -29,7 +29,7 @@ def _continue(source, stem, changes):
     result = _ok(chartdoc.edit(source, changes, edited))
     assert chartdoc.copy_status(result["copy"]["seq"], wait=120)["state"] == "ok"
     _ok(chartdoc.write_copy(edited, script))
-    independent = _run_copy(folder, script)
+    independent = _run_copy(folder, script, measure_labels=measure_labels)
     _ok(chartdoc.open_source(script, reopened))
     for name in edited, reopened:
         path = name.with_suffix(".svg")
@@ -194,11 +194,58 @@ stopifnot(all(d$fill[d$group==1]=="#499EA5"), all(d$alpha==.4))""",
         )
 
 
+def test_explicit_violin_quantiles_follow_the_outline_and_rebuild(tmp_path):
+    source = _plot(tmp_path, _ROWS + 'geom_violin(quantile.linetype="dashed")')
+    opened, _ = _round_trip(source, [_brush(0, "edgecolor", "#684DAF"), _brush(1, "linewidth", 2)])
+    series = opened["chart"]["model"]["series"]
+    for item in series:
+        strokes = item["region"]["interior_lines"]
+        assert "color" not in strokes and "linewidth" not in strokes
+        assert strokes["dashes"] == pytest.approx([16 / 3] * 2)
+        assert len(strokes["paths"]) == 3
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_quantiles_keep_turns_overprints_and_an_independent_pen(tmp_path, flip):
+    groups = """
+d <- data.frame(k=rep(c("A","B"), c(8,14)),
+    y=c(-2,-2,-2,-2,1,2,3,4,-3,-3,1:5,1,1,1,2,2,2,2))
+"""
+    if flip:
+        formula = "aes(k,y)"
+        extra = " + coord_flip()"
+    else:
+        formula = "aes(y,k)"
+        extra = ""
+    source = _plot(
+        tmp_path,
+        groups
+        + f"p <- ggplot(d,{formula}) + "
+        + 'geom_violin(quantile.colour="#345598",quantile.linewidth=1.2,'
+        + 'quantile.linetype="dotted",alpha=.45)'
+        + extra,
+    )
+    opened, _ = _round_trip(source, [_brush(0, "linewidth", 3), _brush(1, "edgecolor", "#AD3321")])
+    model = opened["chart"]["model"]
+    first, second = [s["region"]["interior_lines"] for s in model["series"]]
+    assert first["paths"][0][0] == first["paths"][0][-1] == 0
+    assert len(first["paths"][0]) == 3
+    columns = model["dataset"]["columns"]
+    for dim in "xy":
+        values = columns[model["series"][1][dim]]
+        assert [values[i] for i in second["paths"][1]] == [values[i] for i in second["paths"][2]]
+    assert first["color"] == second["color"] == "#345598"
+    assert first["linewidth"] == pytest.approx(1.2 * 72.27 / 25.4 * 0.75)
+
+
 @pytest.mark.parametrize(
     "layer,code",
     [
         ("geom_boxplot(notch=TRUE)", "r_box_notch"),
-        ('geom_violin(quantile.linetype="dashed")', "r_violin_quantiles"),
+        (
+            'geom_violin(quantile.linetype="solid",quantiles=seq(.01,.99,length.out=257))',
+            "r_violin_quantiles",
+        ),
     ],
 )
 def test_unknown_distribution_components_leave_no_output(tmp_path, layer, code):

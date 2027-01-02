@@ -3,6 +3,11 @@
 tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill, rows = NULL, guide = NULL) {
   force(groups); force(key); force(property); force(value); force(solid_fill); force(rows); force(guide)
   apply_style <- function(data, hit) {
+    if (property == "visible") {
+      if (is.null(data$.tavotto_visible)) data$.tavotto_visible <- TRUE
+      data$.tavotto_visible[hit] <- value
+      return(data)
+    }
     # alpha(NA, .5) is still missing, but alpha("#FFFFFF00", .5) is visible.
     # With no outline, keep the face's effective alpha until it is edited.
     if (property %in% c("fill", "alpha") && !is.null(data$shape)) {
@@ -68,13 +73,16 @@ tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill,
     data
   }
   key_style <- list()
+  key_visible <- TRUE
   if (!is.null(key)) draw_key <- plot$layers[[layer]]$geom$draw_key
   prepare <- function(item) {
+    if (property == "visible") item <- tavotto_visibility(item)
     if (is.null(key) || !is.null(guide)) return(item)
     previous <- item$geom$draw_key
     ggplot2::ggproto(NULL, item, geom = ggplot2::ggproto(NULL, item$geom,
       draw_key = function(data, params, size) {
         if (!isTRUE(data$.id == key)) return(previous(data, params, size))
+        if (!key_visible) return(grid::nullGrob())
         for (name in names(key_style)) data[[name]] <- key_style[[name]]
         draw_key(data, params, size)
       }))
@@ -98,6 +106,7 @@ tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill,
       fields <- intersect(names(data), c("colour", "fill", "alpha", "size", "shape", "linewidth", "linetype"))
       changed <- fields[!vapply(fields, function(n) identical(data[[n]][hit], original[[n]][hit]), TRUE)]
       first <- which(hit)[1L]
+      key_visible <<- !isFALSE(data$.tavotto_visible[first])
       key_style <<- lapply(data[changed], function(x) x[first])
     }
     data

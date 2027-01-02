@@ -68,6 +68,7 @@ def _runs(rows):
 
 def measure(layer, panel):
     expected = []
+    hidden = False
     if layer.kind == "points":
         for row in layer.rows:
             if "observed" in row and (row["x"] is None or row["y"] is None):
@@ -75,12 +76,30 @@ def measure(layer, panel):
             owner = layer.series[row["level"] - 1].gid
             expected.extend(markers.measure(row, *_location(layer, panel, row), owner))
     else:
-        for series, rows in zip(layer.series, layer.data):
+        for series, rows, group in zip(layer.series, layer.data, layer.scale["groups"]):
+            if group.get("reference") and group.get("visible") is False:
+                hidden = True
+                continue
             for run in _runs(rows):
                 points = tuple(v for row in run for v in _location(layer, panel, row))
                 color = run[0]["colour"] if run[0]["alpha"] else "NONE"
                 expected.append(svg.Primitive("line", points, (color,), series.gid))
-    _need(expected, "r_missing_values")
+                if heads := group.get("heads_on_segment"):
+                    from ..engine.chartarrows import vertices
+
+                    _need(len(points) == 4, "r_line_style")
+                    closed = heads["type"] == "closed"
+                    fill = heads.get("fill", color).upper() if run[0]["alpha"] else "NONE"
+                    for path in vertices(points[:2], points[2:], heads, y_down=True):
+                        expected.append(
+                            svg.Primitive(
+                                "polygon" if closed else "line",
+                                svg.polygon_points(path),
+                                (fill, color) if closed else (color,),
+                                series.gid,
+                            )
+                        )
+    _need(expected or hidden, "r_missing_values")
     return expected
 
 
@@ -192,6 +211,10 @@ def build(layer, sections, marks, names, put):
             item.update(stroke(rows[0]["linetype"], layer.scale["cap"], layer.scale["join"]))
             if ref := group.get("reference"):
                 item["reference_line"] = ref
+                if group.get("visible") is False:
+                    put(series.gid, visible=False)
+            if heads := group.get("heads_on_segment"):
+                item["segment_heads"] = heads
             if any(row["x"] is None or row["y"] is None for row in rows):
                 item.update(missing_rows="break", separate_strokes=True)
         for prop, head in group.get("heads", {}).items():
@@ -223,6 +246,10 @@ def plan(layer, level, record, at, given):
     row = rows[0]
     prop, value = record["prop"], record["after"]
     style = {"color": "colour", "alpha": "alpha"}
+    groups = layer.scale["groups"]
+    target = groups[level - 1]
+    if target.get("reference") and isinstance(value, bool):
+        style["visible"] = "visible"
     if point:
         style.update(marker="shape", markersize="size")
         if row["shape"] >= 21:
@@ -248,11 +275,15 @@ def plan(layer, level, record, at, given):
             record["reason"] = "r_shape_unrecognised"
             return
     elif column == "linetype":
+        segment = layer.scale["groups"][level - 1].get("heads_on_segment", {})
+        if segment.get("type") == "closed" and value != "-":
+            record["reason"] = "r_line_style"
+            return
         value = {"-": "solid", **dash_style(row["linetype"])[1]}.get(value)
         if value is None:
             record["reason"] = "r_line_style"
             return
-    elif not (
+    elif column != "visible" and not (
         type(value) in (int, float)
         and math.isfinite(value)
         and (0 <= value <= 1 if column == "alpha" else value > 0)
@@ -260,8 +291,6 @@ def plan(layer, level, record, at, given):
     ):
         record["reason"] = "r_width_unrecognised"
         return
-    groups = layer.scale["groups"]
-    target = groups[level - 1]
     location = dict(groups=target["groups"], key=target["key"])
     if samples := target.get("samples"):
         sample = next((s for s in samples if prop in s["fields"]), None)
@@ -292,6 +321,9 @@ def helper():
 
 def calls(name, record, at):
     target = record["locators"][0]
+    value = _literal(target["value"])
+    if target["property"] == "visible":
+        value = "TRUE" if target["value"] else "FALSE"
     groups = ", ".join(str(int(group)) for group in target["groups"])
     rows = ""
     if "rows" in target:
@@ -301,6 +333,6 @@ def calls(name, record, at):
     return [
         f"{name} <- tavotto_trace({name}, layer = {record['layer']}L, "
         f"groups = c({groups}), key = {_literal(target['key'])}, "
-        f"property = {_literal(target['property'])}, value = {_literal(target['value'])}, "
+        f"property = {_literal(target['property'])}, value = {value}, "
         f"solid_fill = {'TRUE' if target['solid_fill'] else 'FALSE'}{rows})"
     ]

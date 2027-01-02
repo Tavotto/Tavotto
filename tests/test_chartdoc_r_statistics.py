@@ -134,7 +134,14 @@ stopifnot(d[[2]]$colour=="red", d[[2]]$xend==3)
 @pytest.mark.parametrize(
     "layer,code",
     [
-        ("geom_segment(aes(xend=x+1,yend=y),arrow=grid::arrow())", "r_line_style"),
+        (
+            'geom_segment(aes(xend=x+1,yend=y),arrow=grid::arrow(length=grid::unit(.1,"npc")))',
+            "r_line_style",
+        ),
+        (
+            'geom_segment(aes(xend=x+1,yend=y),linetype=2,arrow=grid::arrow(type="closed"))',
+            "r_line_style",
+        ),
         ('annotate("text", x=2,y=3,label="A") + geom_point()', "r_layer_count"),
         ('annotate("rect", xmin=-Inf,xmax=-Inf,ymin=-2,ymax=3)', "r_unbounded_rect"),
         ('annotate("rect", xmin=NA_real_,xmax=4,ymin=-2,ymax=3)', "r_missing_values"),

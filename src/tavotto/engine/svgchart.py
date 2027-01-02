@@ -2607,6 +2607,10 @@ def _scaffold_fragment(
                 )
             if "interval" in sr or sr.get("separate_strokes"):
                 chartconnections.separate_strokes(artists[0])
+            if "segment_heads" in sr:
+                from . import chartarrows
+
+                chartarrows.attach(artists[0], sr["segment_heads"], render_scale)
             if "interval" in sr and "cap" not in sr["interval"]:
                 artists[0]._tavotto_vertical_sample = True
             if "marker_geometry" in sr:

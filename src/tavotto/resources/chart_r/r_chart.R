@@ -83,7 +83,8 @@ local({
     layers <- lapply(layers, function(layer) layer$reader$locate(layer, axes))
     background <- panel_background(el)
     paint <- theme_fields(el, background, !identical(bare$coordinates$clip, "off"))
-    watched <- watch_faces(gt, svg)
+    annotations <- watch_annotation_faces(gt, layers, svg)
+    watched <- watch_faces(annotations$table, svg)
     guides <- draw_guides(watched$table, built$plot$guides$params, el, xs, ys, svg)
     cell <- function(pattern) {
       i <- which(grepl(pattern, gt$layout$name) & !vapply(gt$grobs, inherits, TRUE, "zeroGrob"))
@@ -131,7 +132,7 @@ local({
 
     finish(c(
       list(page = list(width_pt = W, height_pt = H), cells = cells, guides = guides),
-      list(axes = axes, titles = titles, faces = watched$faces(),
+      list(axes = axes, titles = titles, faces = c(watched$faces(), annotations$faces()),
            layers = lapply(layers, layer_fields)),
       paint,
       list(versions = list(r = as.character(getRversion()), ggplot2 = as.character(packageVersion("ggplot2"))),

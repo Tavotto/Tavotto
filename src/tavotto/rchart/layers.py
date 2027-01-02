@@ -37,8 +37,8 @@ _GEOMETRIES = {
     "points": lines,
     "ranges": ranges,
     "labels": labels,
-    "distributions": distributions,
     "grouped_ranges": rangegroups,
+    "distributions": distributions,
 }
 
 
@@ -131,7 +131,7 @@ def build(layers: list[Layer], marks: dict, names: dict, put) -> dict:
     return sections
 
 
-def features(layers):
+def features(layers, facts=None):
     """Only admit data paint declared by one of this figure's geometries."""
     readers = {r for layer in layers for r in layer.geometry.readers()}
     tags = set()
@@ -144,6 +144,15 @@ def features(layers):
     options = {"data_shapes": tags} if tags else {}
     if any(getattr(layer.geometry, "translucent", lambda _: False)(layer) for layer in layers):
         options["translucent"] = True
+    if facts:
+        boxes, slots = [], set()
+        for layer in layers:
+            if layer.kind == "distributions":
+                bodies, keys = distributions.dashed_boxes(layer, facts)
+                boxes.extend(bodies)
+                slots.update(keys)
+        if boxes or slots:
+            options.update(dashed_boxes=boxes, dashed_slots=slots)
     return options
 
 
@@ -309,7 +318,11 @@ def write(folder: Path, name: str, records: list[dict]) -> list[str]:
         else:
             if scoped:
                 helpers["r_layer_helpers.R"] = None
-                if record["prop"] == "visible" and record["geometry"] == "distributions":
+                if record["prop"] == "visible" and record["geometry"] in (
+                    "segments",
+                    "labels",
+                    "distributions",
+                ):
                     helpers["r_layer_visibility.R"] = None
                 helpers[_GEOMETRIES[record["geometry"]].helper()] = None
             edits.extend(calls(target, record))

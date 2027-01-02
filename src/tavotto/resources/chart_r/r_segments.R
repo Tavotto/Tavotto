@@ -1,10 +1,36 @@
 # Ask the actual geom for its ends, before coord transforms them into panel
 # fractions. These coordinates only verify the opening drawing. Reference
 # series retain their position or equation, never a snapshot of the limits.
+segment_heads <- function(params, data) {
+  a <- params[["arrow"]]
+  if (is.null(a)) return(NULL)
+  valid <- function(x) is.numeric(x) && length(x) == 1L && is.finite(x)
+  need(inherits(a, "arrow") && valid(a$angle) && a$angle > 0 && a$angle < 90 &&
+       length(a$length) == 1L && grid::unitType(a$length) %in%
+         c("inches", "cm", "mm", "points", "bigpts", "picas", "dida", "cicero", "scaledpts") &&
+       valid(a$type) && a$type %in% 1:2 && valid(a$ends) && a$ends %in% 1:3, "r_line_style")
+  size <- 72 * grid::convertWidth(a$length, "inches", valueOnly = TRUE)
+  need(valid(size) && size > 0, "r_line_style")
+  angle <- a$angle * pi / 180
+  head <- list(ends = c("first", "last", "both")[a$ends], type = c("open", "closed")[a$type],
+               head_pt = c(2 * size * sin(angle), size * cos(angle)))
+  if (head$type == "closed") {
+    # A closed broken triangle is not a box. Keep it outside the closure gate.
+    need(all(as.character(data$linetype) %in% c("1", "solid")), "r_line_style")
+    if (!is.null(params$arrow.fill)) {
+      need(length(params$arrow.fill) == 1L, "r_line_style")
+      fill <- trace_ink(params$arrow.fill, NA_real_)
+      need(fill$alpha %in% c(0, 1), "r_line_style")
+      head$fill <- if (fill$alpha == 0) "none" else fill$rgb
+    }
+  }
+  head
+}
+
 read_segments <- function(original, painted, layer, layout) {
   params <- layer$computed_geom_params
-  need(is.null(params$arrow), "r_line_style")
   reference <- switch(class(layer$geom)[1L], GeomHline = "y", GeomVline = "x", GeomAbline = "slope")
+  if (!is.null(reference)) need(is.null(params$arrow), "r_line_style")
   flipped <- inherits(layout$coord, "CoordFlip")
   if (identical(reference, "slope"))
     need(!flipped && identical(layout$coord$clip, "on"), "r_coordinates")
@@ -29,6 +55,7 @@ read_segments <- function(original, painted, layer, layout) {
   }
   if (flipped) drawn <- ggplot2::flip_data(drawn, TRUE)
   list(original = original, data = drawn, point = FALSE, cap = params$lineend %||% "butt",
+       heads = segment_heads(params, drawn),
        join = params$linejoin %||% "round", reference = reference, members = members)
 }
 
@@ -42,12 +69,15 @@ segment_guide <- function(layer, item, scale, guides) {
   styles <- data.frame(level = d$.level, colour = ink$rgb, alpha = ink$alpha,
                        width = original$linewidth, type = original$linetype)
   changed <- Reduce(`|`, lapply(styles, function(x) diff(match(x, unique(x))) != 0))
-  runs <- if (is.null(layer$reference)) cumsum(c(TRUE, changed)) else seq_len(nrow(d))
+  separate <- !is.null(layer$reference) || !is.null(layer$heads)
+  runs <- if (separate) seq_len(nrow(d)) else cumsum(c(TRUE, changed))
   groups <- layer$guide$groups
   counts <- tabulate(d$.level)
   layer$guide$groups <- unname(lapply(split(seq_len(nrow(d)), runs), function(ix) {
     level <- d$.level[ix[1L]]
     g <- groups[[level]]
+    g$heads_on_segment <- layer$heads
+    if (!is.null(layer$reference) && isFALSE(d$.tavotto_visible[ix])) g$visible <- FALSE
     if (length(ix) < counts[level]) {
       need(is.null(g$key), "r_line_style")
       g$rows <- as.list(if (is.null(layer$reference)) d$.source_row[ix] else layer$members[[ix]])

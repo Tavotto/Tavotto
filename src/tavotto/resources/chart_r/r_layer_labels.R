@@ -9,6 +9,7 @@ tavotto_label <- function(plot, layer, row, field, value, unit, anchor, offset =
   # 直接改 angle 会把 vjust 产生的基线偏移也旋转。让 geom_text 先按原来的
   # 方式变换数据坐标，再在该行的基线上加固定的物理距离。每层只包一次。
   prepare <- function(item) {
+    if (field == "visible") return(tavotto_visibility(item))
     if (field != "angle" || isTRUE(item$geom$tavotto_baselines)) return(item)
     draw <- item$geom$draw_panel
     geom <- ggplot2::ggproto(NULL, item$geom, tavotto_baselines = TRUE,
@@ -23,6 +24,17 @@ tavotto_label <- function(plot, layer, row, field, value, unit, anchor, offset =
   }
   paint <- function(data, original, built) {
     stopifnot(row %in% seq_len(nrow(data)))
+    if (field == "visible") {
+      if (is.null(data$.tavotto_visible)) {
+        data$.tavotto_visible <- TRUE
+        data$.tavotto_label_x <- data$.tavotto_label_y <- data$.tavotto_anchor <- 0
+      }
+      data$.tavotto_visible[row] <- value
+      data$.tavotto_label_x[row] <- offset[1L]
+      data$.tavotto_label_y[row] <- offset[2L]
+      data$.tavotto_anchor[row] <- anchor
+      return(data)
+    }
     # 移动时保留原来的基线和对齐方向，跨过面板中线也不重新选择 inward/outward。
     if (field %in% c("position", "size", "angle") &&
         (is.character(data$vjust) || is.character(data$hjust))) {
@@ -55,7 +67,8 @@ tavotto_label <- function(plot, layer, row, field, value, unit, anchor, offset =
           svglite::svgstring()
           on.exit(invisible(grDevices::dev.off()))
         }
-        gp <- grid::gpar(fontsize = data$size[row] * unit, fontfamily = data$family[row])
+        gp <- grid::gpar(fontsize = data$size[row] * unit, fontfamily = data$family[row],
+                         fontface = data$fontface[row])
         width <- function(word) grid::convertWidth(
           grid::grobWidth(grid::textGrob(word, gp = gp)), "bigpts", valueOnly = TRUE)
         ratio <- width(data$label[row]) / width(value)

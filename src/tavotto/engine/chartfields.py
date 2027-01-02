@@ -291,6 +291,7 @@ SERIES_KEYS = (
     # The reference value or equation replaces fixed endpoints. The columns
     # store the constant (same column for both axes) or the two coefficients.
     "reference_line",
+    "segment_heads",  # 两端点直线附带的物理尺寸箭头。
 )
 DATASET_KEYS = ("columns", "grids")
 BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
@@ -1564,6 +1565,18 @@ LEGEND_REGION_STYLE_KEYS = (
     "linewidth",
     "linestyle",
 )
+
+# Each interior path references vertices of one editable polygon, in paint order.
+INTERIOR_POLYGON_KEYS = (*POLYGON_KEYS, "interior_lines")
+INTERIOR_LINES_KEYS = ("paths", "color", "linewidth", "alpha", "dashes")
+MAX_INTERIOR_PATHS = 256
+MAX_INTERIOR_VERTICES = 4096
+
+
+SEGMENT_HEAD_KEYS = ("ends", "type", "head_pt", "fill")
+SEGMENT_END_VALUES = ("first", "last", "both")
+SEGMENT_HEAD_VALUES = ("open", "closed")
+SEGMENT_SERIES_KEYS = (*BASE_SERIES_KEYS, "segment_heads", "dash_stroke", "line_cap", "line_join")
 
 # title_gap_pt：从最外侧刻度文字到轴标题的距离，无文字时从外臂端（无外臂则从轴线）起算。
 TICK_ANCHOR_KEYS = ("offset_pt", "align", "cap_em", "line_step", "title_gap_pt")

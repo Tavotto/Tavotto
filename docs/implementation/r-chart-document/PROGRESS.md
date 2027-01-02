@@ -10,7 +10,7 @@
 | R3 柱形图补齐 | 待复核 | [#3773](https://github.com/Tavotto/Tavotto/pull/3773) | 正负、堆叠、百分比、横向、数值与日期坐标的柱、分组直方图，叠加误差棒、散点和文字。描边遮挡、日期拖动与文字裁切已补测。[原图、打开与副本对照](evidence/r3-stack.png) |
 | R4 图例与坐标轴 | 图例与坐标轴待复核 | [图例 #3787](https://github.com/Tavotto/Tavotto/pull/3787) · [坐标轴 #3792](https://github.com/Tavotto/Tavotto/pull/3792) | 坐标轴与主题另做了 16 份脚本，15 份往返通过，1 份因零长圆头刻度未画出而按预期拒绝。复核补查重复柱与背景的拒绝顺序、重合端帽和中文粗体。公式等待共用排版。 |
 | R5 分面 | 未开始 | | |
-| R6 统计图 | 进行中（2/3） | [#3788](https://github.com/Tavotto/Tavotto/pull/3788)，[#3790](https://github.com/Tavotto/Tavotto/pull/3790)，[#3796](https://github.com/Tavotto/Tavotto/pull/3796) | 第一批参考线、线段、注释、色带、面积、拟合线与密度正在核对。第二批接入箱线图、小提琴图和抖动，含箱线图叠散点、并列抖动和实心三角离群点。见[第一组](evidence/r6-distributions-1.png)、[第二组](evidence/r6-distributions-2.png)、[第三组](evidence/r6-distributions-3.png)共十二份独立脚本的原图、打开画面和 R 重画副本。 |
+| R6 统计图 | 进行中（3/3） | [#3788](https://github.com/Tavotto/Tavotto/pull/3788)，[#3790](https://github.com/Tavotto/Tavotto/pull/3790)，[#3796](https://github.com/Tavotto/Tavotto/pull/3796) | 第三批从 `feat/r-chart-next` 的 331d4d919 开始。已加入独立的多边形内部笔画。分组箱和小提琴的图例、并列抖动提前到第二批，第三批沿用，继续分位线、整箱线型、反向五数、箭头与注释显隐。 |
 | R7 热图与连续颜色 | 未开始 | | |
 | R8 写回补齐 | 未开始 | | |
 | R1 安装包补漏 | 待复核 | [#3807](https://github.com/Tavotto/Tavotto/pull/3807) | 图表子进程随包带上散点绘制次序、图表绑定及读取 SVG 尺寸所需的源文件。行序测试按 UTF-8 读图。支持范围和拒绝代码不变。 |

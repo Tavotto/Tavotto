@@ -563,7 +563,7 @@ export interface ChartSeries {
       rows?: SectorLabelRows
     } & ({ distance: number; decimals: number } | { content: 'category'; radial_offset: number; bold: boolean })
   }
-  region?: { shape: 'ellipse' | 'rectangle'; radius_x: string; radius_y: string; center_series?: string } | { shape: 'half_violin'; side: 'left' | 'right' | 'top' | 'bottom'; position: number; width: number; sample_bandwidth_sd?: number } | { shape: 'polygon' | 'polygon_exterior' | 'radar_polygon' } | { shape: 'prediction_ellipses'; source: string; level: number; tint: number }
+  region?: { shape: 'ellipse' | 'rectangle'; radius_x: string; radius_y: string; center_series?: string } | { shape: 'half_violin'; side: 'left' | 'right' | 'top' | 'bottom'; position: number; width: number; sample_bandwidth_sd?: number } | { shape: 'polygon'; interior_lines?: InteriorLines } | { shape: 'polygon_exterior' | 'radar_polygon' } | { shape: 'prediction_ellipses'; source: string; level: number; tint: number }
     | { shape: 'panel_span'; panel_edges: (typeof contract.PANEL_EDGE_VALUES)[number][] }
   /** 带填到当前 y 下限；row_x_start 把各行放在连续整数位置。 */
   to_axis_floor?: true
@@ -663,6 +663,13 @@ export interface ChartSeries {
   style?: Partial<Record<Exclude<ChartSeriesStyleKey, 'visible' | 'hatch_spacing_pt'>, number | string>> & { visible?: boolean; hatch_spacing_pt?: number | Record<string, number> }
   /** 每行原始坐标的实际位移，单位为数据单位（类别轴为一个类别的间距）。 */
   point_offsets?: [number, number][]
+  /** 两端点直线的箭头，head_pt 依次为两翼的宽与尖端到翼底的长（pt）。 */
+  segment_heads?: {
+    ends: (typeof contract.SEGMENT_END_VALUES)[number]
+    type: (typeof contract.SEGMENT_HEAD_VALUES)[number]
+    head_pt: [number, number]
+    fill?: string
+  }
   /** 按当前范围求端点。单个位置共用同一列，斜线按 x、y 顺序存斜率与截距。 */
   reference_line?: { x: number } | { y: number } | { slope: number; intercept: number }
 }
@@ -2713,7 +2720,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
     const box = sr.quartile_box as SummaryBox | undefined
     if (!('notched_box' in sr) && box?.part === 'summary') {
       if (sr.kind !== 'region' || (axis.kind ?? 'numeric') !== 'numeric' ||
-        !keysAllowed(sr, [...contract.BASE_SERIES_KEYS, 'quartile_box']) ||
+        !keysAllowed(sr, [...contract.BASE_SERIES_KEYS, 'quartile_box', 'dash_stroke']) ||
         !keysAllowed(box, contract.SUMMARY_BOX_KEYS) || !isFiniteNumber(box.width) || box.width <= 0 ||
         ('orientation' in box && box.orientation !== 'horizontal') ||
         ('cap_width' in box && (!isFiniteNumber(box.cap_width) || box.cap_width < 0)) ||
@@ -3086,10 +3093,10 @@ export function validateChartModel(model: unknown): ChartVerdict {
       fixedGroupShapes.set(String(sr.id), new Set(symbols.markers.map(m => m.shape)))
     }
     if ('dash_stroke' in sr || 'line_cap' in sr || 'line_join' in sr) {
-      if (sr.kind !== 'line' || ['row_groups', 'stroke_scale', 'sample_means'].some(key => key in sr)
+      if ((sr.kind !== 'line' && box?.part !== 'summary') || ['row_groups', 'stroke_scale', 'sample_means'].some(key => key in sr)
         || ('line_cap' in sr && !oneOf(contract.LINE_CAP_VALUES, sr.line_cap))
         || ('line_join' in sr && !oneOf(contract.STROKE_JOIN_VALUES, sr.line_join))
-        || ('dash_stroke' in sr && !validDashStroke(sr.dash_stroke, true))) return invalid()
+        || ('dash_stroke' in sr && !validDashStroke(sr.dash_stroke, box?.part !== 'summary'))) return invalid()
     }
     if ('separate_strokes' in sr && (sr.separate_strokes !== true || sr.kind !== 'line' || sr.missing_rows !== 'break')) return invalid()
     if ((sr.kind === 'scatter' || sr.kind === 'line') && keysAllowed(sr, contract.ERROR_SYMBOL_SERIES_KEYS) &&
@@ -3311,6 +3318,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const prediction = spec?.shape === 'prediction_ellipses'
       const span = spec?.shape === 'panel_span'
       const regionKeys = violin ? contract.VIOLIN_KEYS : prediction ? contract.PREDICTION_ELLIPSES_KEYS
+        : spec?.shape === 'polygon' ? contract.INTERIOR_POLYGON_KEYS
         : polygon ? contract.POLYGON_KEYS : span ? contract.PANEL_SPAN_KEYS : contract.CENTERED_REGION_KEYS
       if (sr.kind !== 'region' || !keysAllowed(spec, regionKeys)
         || !oneOf(contract.REGION_SHAPE_VALUES, spec.shape)
@@ -3343,6 +3351,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (polygon && (columns[sr.x as string]?.length ?? 0) < 3) return reject('chart_data_invalid')
       if (!keys.every(k => hasColumn(k)
         && columns[k].length === columns[sr.x as string].length && columns[k].every(v => isFiniteNumber(v) || (polygonRuns && v === '')))) return reject('chart_data_invalid')
+      if ('interior_lines' in spec && ('missing_rows' in sr ||
+        !validInteriorLines(spec.interior_lines, columns[sr.x as string].length))) return invalid()
     }
     const observation = (v: unknown) => isFiniteNumber(v) || ((sr.skip_missing === true || 'missing_rows' in sr) && v === '')
     if ('missing_rows' in sr) {
@@ -3453,6 +3463,19 @@ export function validateChartModel(model: unknown): ChartVerdict {
         if (key in style && !isFiniteNumber(style[key])) return invalid()
       }
       if ('vmin' in style && 'vmax' in style && (style.vmin as number) >= (style.vmax as number)) return invalid()
+    }
+    if ('segment_heads' in sr) {
+      const head = sr.segment_heads as Record<string, unknown>
+      if (!keysAllowed(head, contract.SEGMENT_HEAD_KEYS) || sr.kind !== 'line' ||
+        (axis.kind ?? 'numeric') !== 'numeric' || 'y_stack' in axis ||
+        !keysAllowed(sr, contract.SEGMENT_SERIES_KEYS) || !keysAllowed(sr.style ?? {}, contract.INTERVAL_STYLE_KEYS) ||
+        !oneOf(contract.SEGMENT_END_VALUES, head.ends) || !oneOf(contract.SEGMENT_HEAD_VALUES, head.type) ||
+        !Array.isArray(head.head_pt) || head.head_pt.length !== 2 || !head.head_pt.every(v => isFiniteNumber(v) && v > 0) ||
+        ('fill' in head && (head.type !== 'closed' || typeof head.fill !== 'string' || !/^(none|#[0-9a-fA-F]{6})$/.test(head.fill)))) return invalid()
+      for (const dim of ['x', 'y'] as const) {
+        const data = columns[sr[dim] as string]
+        if (data.length !== 2 || data.some(v => !isFiniteNumber(v) || (axis[dim === 'x' ? 'xscale' : 'yscale'] === 'log' && v <= 0))) return reject('chart_data_invalid')
+      }
     }
     if ('reference_line' in sr) {
       const rule = sr.reference_line as Record<string, unknown>
@@ -3931,4 +3954,28 @@ function bandOverlay(source: ChartSeries, others: (ChartSeries | undefined)[], o
     ? ['band line', 'band line line', 'bar band line']
     : ['band line', 'band line scatter', 'scatter band line']
   ).includes(parts.join(' '))
+}
+
+type InteriorLines = {
+  paths: number[][]
+  color?: string
+  linewidth?: number
+  alpha?: number
+  dashes?: number[]
+}
+
+function validInteriorLines(value: unknown, vertices: number): boolean {
+  const pen = value as InteriorLines
+  if (!keysAllowed(pen, contract.INTERIOR_LINES_KEYS) || !Array.isArray(pen.paths) ||
+    !pen.paths.length || pen.paths.length > contract.MAX_INTERIOR_PATHS) return false
+  let used = 0
+  for (const path of pen.paths) {
+    if (!Array.isArray(path) || path.length < 2 || (used += path.length) > contract.MAX_INTERIOR_VERTICES ||
+      !path.every(i => Number.isInteger(i) && i >= 0 && i < vertices)) return false
+  }
+  return (!('color' in pen) || isRgb(pen.color)) &&
+    (!('linewidth' in pen) || (isFiniteNumber(pen.linewidth) && pen.linewidth > 0)) &&
+    (!('alpha' in pen) || (isFiniteNumber(pen.alpha) && pen.alpha >= 0 && pen.alpha <= 1)) &&
+    (!('dashes' in pen) || (Array.isArray(pen.dashes) && pen.dashes.length >= 2 && pen.dashes.length <= 32 &&
+      !(pen.dashes.length % 2) && pen.dashes.every(v => isFiniteNumber(v) && v > 0)))
 }

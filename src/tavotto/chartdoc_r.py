@@ -112,7 +112,9 @@ def build(facts: dict, source: str) -> dict:
     entries = [layer for layer in indexed if layer.kind != "labels"]
     spans = [guide["span"] for guide in facts["guides"]]
     words = [f["span"] for f in (facts.get("faces") or {}).values()]
-    if found := _unread(source, legend_spans=spans, text_spans=words, **layers.features(entries)):
+    if found := _unread(
+        source, legend_spans=spans, text_spans=words, **layers.features(entries, facts)
+    ):
         raise Refusal(found[0], what=found[1])
     panel_svg, pieces = legend.split(source, facts["guides"], source=True)
     marks = landmarks(panel_svg, float("inf"), set())

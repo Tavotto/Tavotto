@@ -544,7 +544,9 @@ def _page_dashes(pattern, cells, *, drawing):
     return lengths
 
 
-def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False, reference=False):
+def apply_dash_stroke(
+    artist, stroke, *, unit=None, curve=False, drawing=False, reference=False, style_name=None
+):
     """Keep named, editable linestyles while drawing their supplied pen-relative dash lengths."""
     from itertools import accumulate, pairwise
     from math import floor
@@ -560,7 +562,8 @@ def apply_dash_stroke(artist, stroke, *, unit=None, curve=False, drawing=False, 
         def draw_path(self, renderer, gc, tpath, affine, rgbFace=None):
             if not gc.get_linewidth() and rgbFace is None:
                 return
-            pattern = stroke["patterns"].get(artist.get_linestyle())
+            name = style_name() if style_name is not None else artist.get_linestyle()
+            pattern = stroke["patterns"].get(name)
             if not pattern or not gc.get_dashes()[1]:
                 return paint(renderer, gc, tpath, affine, rgbFace)
             pen = renderer.new_gc()

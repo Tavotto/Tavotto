@@ -254,11 +254,21 @@ _REFUSED_STYLES = {
 _TURNED_TEXT = r"translate\([-\d.]+[ ,]+[-\d.]+\)( rotate\(-?[\d.]+\))?"
 
 
-def _unread(svg: str, *, data_shapes=(), translucent=False, legend_spans=(), text_spans=()):
+def _unread(
+    svg: str,
+    *,
+    data_shapes=(),
+    translucent=False,
+    legend_spans=(),
+    text_spans=(),
+    dashed_boxes=(),
+    dashed_slots=(),
+):
     """The first thing in R's drawing that is neither read nor compared, as
     (reason code, what it is); None when there is none."""
     root = ET.fromstring(svg.encode("utf-8"))
     areas = {node.get("id") for node in root.iter(_SVG + "clipPath")}
+    boxes = list(dashed_boxes)
     faced = (*legend_spans, *text_spans)
     at = 0
     for node in root.iter():
@@ -282,13 +292,22 @@ def _unread(svg: str, *, data_shapes=(), translucent=False, legend_spans=(), tex
         if tag in _STYLE:
             # The device counts shapes and texts, including clip rectangles.
             styled = tag == "text" and any(start <= at < end for start, end in faced)
-            if found := _unread_style(node, tag, tag in data_shapes, translucent, styled):
+            box = tag == "rect" and at in dashed_slots
+            if tag == "polygon" and boxes and _word(node, "stroke-dasharray"):
+                candidate = rectangle(node, "NONE", "#000000")
+                if candidate and not any(start <= at < end for start, end in legend_spans):
+                    for i, expected in enumerate(boxes):
+                        if candidate.matches(expected):
+                            boxes.pop(i)
+                            box = True
+                            break
+            if found := _unread_style(node, tag, tag in data_shapes, translucent, styled, box):
                 return found
             at += 1
     return None
 
 
-def _unread_style(node, tag, data, translucent, styled=False):
+def _unread_style(node, tag, data, translucent, styled=False, box=False):
     pairs = dict(
         (part.split(":", 1)[0].strip(), part.split(":", 1)[1].strip())
         for part in node.get("style", "").split(";")
@@ -306,7 +325,7 @@ def _unread_style(node, tag, data, translucent, styled=False):
             continue
         if value.lower() == "none" and name == "stroke-dasharray":
             continue
-        if data and name == "stroke-dasharray" and tag in ("line", "polyline"):
+        if name == "stroke-dasharray" and (box or data and tag in ("line", "polyline")):
             if re.fullmatch(rf"{_NUMBER}(,\s*{_NUMBER})+", value):
                 continue
         if data and tag == "polyline" and name == "stroke-linejoin" and value == "bevel":
@@ -460,6 +479,18 @@ def point_distance(before, after, *, ring):
 
 def polygon_points(pairs):
     return tuple(v for pair in pairs for v in pair)
+
+
+def dashed_rectangle(node, fill, stroke):
+    """A broken outline is one closed path, with a phase tied to its first vertex."""
+    if not _word(node, "stroke-dasharray") or not (box := _box(node)):
+        return None
+    if node.tag == _SVG + "rect":
+        a, b, c, d = box
+        points = (a, b, c, b, c, d, a, d)
+    else:
+        points = polygon_points(_vertices(node))
+    return Primitive("polygon", points, _colors(node, fill, stroke), dashed=True)
 
 
 def polygon(node, fill, stroke) -> Primitive | None:

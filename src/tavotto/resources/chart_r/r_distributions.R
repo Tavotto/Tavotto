@@ -9,6 +9,23 @@ read_distribution <- function(original, painted, scale, item) {
        boxes = inherits(item$geom, "GeomBoxplot"), params = params)
 }
 
+violin_strokes <- function(data, order, pen) {
+  if (is.null(data$quantile) || all(pen$linetype %in% c(0, "blank"))) return(NULL)
+  # GeomViolin first closes the whole outline and only then selects rows
+  # carrying a quantile. A minimum can therefore be drawn there and back.
+  prob <- data$quantile[order]
+  at <- c(seq_along(order), 1L)
+  at <- at[!is.na(prob[at])]
+  if (!length(at)) return(NULL)
+  need(all(lengths(pen) <= 1L), "r_violin_quantiles")
+  q <- prob[at]
+  paths <- lapply(unique(q), function(p) as.list(at[q == p] - 1L))
+  stroke_ink <- trace_ink(pen$colour %||% data$colour[1L], data$alpha[1L])
+  list(paths = paths, colour = stroke_ink$rgb, alpha = stroke_ink$alpha,
+       linked = is.null(pen$colour), linetype = as.character(pen$linetype),
+       linewidth = if (!is.null(pen$linewidth)) stroke(pen$linewidth))
+}
+
 distribution_ink <- function(d) {
   edge <- trace_ink(d$colour[1L], NA_real_)
   # An empty brush has no visible ink, but its alpha still governs a new fill.
@@ -26,7 +43,7 @@ distribution_fields <- function(layer) {
   lapply(seq_along(layer$guide$groups), function(i) {
     d <- layer$data[layer$data$.level == i, , drop = FALSE]
     need(nrow(unique(d[c("fill", "alpha", "colour", "linewidth", "linetype")])) == 1L &&
-         as.character(d$linetype[1L]) %in% c("1", "solid"), "r_line_style")
+         (layer$boxes || as.character(d$linetype[1L]) %in% c("1", "solid")), "r_line_style")
     style <- distribution_ink(d)
     if (isFALSE(d$.tavotto_visible[1L])) style$visible <- FALSE
     if (!layer$boxes) {
@@ -34,7 +51,9 @@ distribution_fields <- function(layer) {
       right <- d$x + d$violinwidth * (d$xmax - d$x)
       up <- order(d$y)
       down <- order(d$y, decreasing = TRUE)
-      return(c(style, list(x = as.list(c(left[up], right[down])), y = as.list(along(d$y[c(up, down)])))))
+      return(c(style, list(x = as.list(axis_values(c(left[up], right[down]), layer$across)),
+                           y = as.list(along(d$y[c(up, down)])),
+                           interior = violin_strokes(d, c(up, down), params$quantile_gp))))
     }
     need(nrow(d) == 1L, "r_geometry_unrecognised")
     for (gp in list(params$box_gp, params$whisker_gp, params$median_gp, params$staple_gp))
@@ -51,8 +70,11 @@ distribution_fields <- function(layer) {
                    colour = ink$rgb, alpha = ink$alpha, linked = is.null(g$colour))
     }
     width <- d$xmax - d$xmin
-    c(style, list(x = as.list(d$x),
-                  y = as.list(along(c(d$ymin, d$lower, d$middle, d$upper, d$ymax))),
+    # The statistic is trained in transformed space. Name the five values
+    # from low to high in data units, without sorting the outlier paint order.
+    bounds <- along(c(d$ymin, d$lower, d$middle, d$upper, d$ymax))
+    if (layer$along == "reverse") bounds <- rev(bounds)
+    c(style, list(x = as.list(axis_values(d$x, layer$across)), y = as.list(bounds),
                   width = width, cap = width * (params$staplewidth %||% 0),
                   ratio = params$fatten %||% 2, dots = dots))
   })
@@ -60,15 +82,14 @@ distribution_fields <- function(layer) {
 
 distribution_reader <- list(
   name = "distributions", geoms = c("GeomBoxplot", "GeomViolin"), flip = TRUE,
-  x = c("category","linear","date","log"), y = c("category","linear","date","log"),
+  x = c("category","linear","date","log","reverse"),
+  y = c("category","linear","date","log","reverse"),
   check = function(item) need(!inherits(item$position, c("PositionJitter","PositionJitterdodge")),
                               "r_geometry_unrecognised"),
   check_data = function(d) need(nrow(d) > 0L, "r_missing_values"),
   read = read_distribution,
   guide = function(...) {
     layer <- trace_guide(..., reserve = NULL)
-    q <- layer$params$quantile_gp$linetype
-    layer$guide$quantiles <- length(q) > 0L && any(!q %in% c(0,"blank"))
     layer$guide$notch <- isTRUE(layer$params$notch)
     layer$guide$horizontal <- layer$horizontal
     # CoordFlip changes the panel only. The sample keeps the geom's orientation.
@@ -82,10 +103,11 @@ distribution_reader <- list(
     })
     layer
   },
-  scale = function(g) g[c("groups","horizontal","notch","quantiles","key_horizontal","styles")],
+  scale = function(g) g[c("groups","horizontal","notch","key_horizontal","styles")],
   locate = function(layer, axes) {
-    need(axes[[if (layer$horizontal) "y" else "x"]]$kind != "log", "r_coordinates")
+    layer$across <- axes[[if (layer$horizontal) "y" else "x"]]$kind
     layer$along <- axes[[if (layer$horizontal) "x" else "y"]]$kind
+    need(layer$across != "log", "r_coordinates")
     layer
   },
   fields = distribution_fields

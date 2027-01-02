@@ -205,3 +205,42 @@ def test_solid_distributions_keep_source_keys_across_repainting(tmp_path, mappin
             if jitter:
                 assert entry["overlay"] == [f"l2_g{int(linked[0][1:])}"]
         assert {sid for entry in keys[0]["entries"] for sid in entry["members"]} == set(boxes)
+
+
+@pytest.mark.parametrize("flip", [False, True])
+def test_dashed_boxes_and_interleaved_dodged_points_share_complete_keys(tmp_path, flip):
+    source = _groups(tmp_path, _BOX, points=True, horizontal=not flip, flip=flip)
+    opened, _ = _round_trip(source, [_brush(1, "linestyle", ":"), _edit(1, "color", "#825B2A")])
+    key = _entry(opened)
+    assert key["overlay"] == ["l2_g1"]
+    assert key.get("box_orientation") == ("vertical" if flip else None)
+    items = opened["chart"]["model"]["series"]
+    assert all(s["quartile_box"]["orientation"] == "horizontal" for s in items[:5])
+    assert all("point_offsets" in s and "row_order" in s for s in items[5:])
+    _assert_selection(tmp_path / "a.json")
+    _assert_selection(tmp_path / "b.json")
+
+
+@pytest.mark.parametrize("horizontal", [False, True])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_whiskers_keep_their_staples_and_asymmetric_outliers(tmp_path, horizontal, reverse):
+    axes, dim = ("score,k", "x") if horizontal else ("k,score", "y")
+    extra = f" + scale_{dim}_reverse()" if reverse else ""
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(k="A",score=c(-20,-5,-2,-1,0,1,2,3,4,5,6,9,32))
+"""
+        + f"p <- ggplot(d,aes({axes})) + "
+        + 'geom_boxplot(staplewidth=.6,linetype="dashed",outlier.colour="#C67D00")'
+        + extra,
+    )
+    opened, _ = _round_trip(source, [_brush(0, "linewidth", 2), _brush(0, "edgecolor", "#234A85")])
+    model = opened["chart"]["model"]
+    box = model["series"][0]
+    values = model["dataset"]["columns"]
+    assert values[box["y"]] == [-5, -1, 2, 5, 9]
+    outliers = box["quartile_box"]["outliers"]
+    assert outliers["color"] == "#C67D00"
+    assert sorted(values[outliers["column"]]) == [-20, 32]
+    assert model["axes"][0]["invert_" + dim] is reverse
