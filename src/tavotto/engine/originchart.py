@@ -1790,8 +1790,11 @@ def _read_composite_layer(raw, selected, engine, *, page_reader, caption_layer, 
     """One layer of a composite page; an old panel's note places keep their page ids."""
     reader = page_reader.for_composite()
     reader = replace(reader, **(page_reader.layer_standalone or {}).get(caption_layer, {}))
+    prefix = originlayers.layer_prefix(caption_layer)
+    if (split := page_reader.saved_split_ticks) is not None:
+        own = frozenset(s.removeprefix(prefix) for s in split if s.startswith(prefix))
+        reader = replace(reader, saved_split_ticks=own)
     if saved := page_reader.saved_note_positions:
-        prefix = originlayers.layer_prefix(caption_layer)
         reader = replace(
             reader,
             saved_note_positions={
@@ -1898,8 +1901,12 @@ def _read_layer(
     plot = next(plots, None)
     plot_type = plot[0][76] if plot is not None else None
     empty_cartesian = (
-        plot is None and not coordinate_system and opju.empty_cartesian_plots(raw, start, stop)
+        plot is None
+        and not coordinate_system
+        and opju.empty_cartesian_plots(raw, start, stop, linked=linked_pair and caption_layer == 2)
     )
+    # A second layer that only draws another scale of the first one ("Top X").
+    ruler = empty_cartesian and linked_pair and caption_layer == 2
     if plot is None and not coordinate_system and (image := originimage.read(raw, start, stop)):
         if (
             exchange_axes
@@ -2532,7 +2539,7 @@ def _read_layer(
     linked_xy = (
         linked_pair
         and caption_layer == 2
-        and plot_type in (200, 201, 202)
+        and (plot_type in (200, 201, 202) or ruler)
         and not coordinate_system
     )
     texts = read_texts(
@@ -3058,7 +3065,12 @@ def _read_layer(
     panel_column = None
     if not spatial and plot_type == 203 and layer[186] == 16:
         bridge_axis = originaxisstyle.read(
-            raw, start, stop, linestyles=LINESTYLES, breaks=axis_breaks
+            raw,
+            start,
+            stop,
+            linestyles=LINESTYLES,
+            breaks=axis_breaks,
+            named=reader.native_layer_names,
         )
         if originbridge.panel_column(raw, bridge_axis, "y", records) is not None:
             raise OriginFormatError("Unsupported vertical bridge panels")
@@ -3583,7 +3595,12 @@ def _read_layer(
                 elif layout is not None:
                     layout.setdefault("source_spine_styles", {})[prop + "_" + name] = value
         cartesian = bridge_axis or originaxisstyle.read(
-            raw, start, stop, linestyles=LINESTYLES, breaks=axis_breaks
+            raw,
+            start,
+            stop,
+            linestyles=LINESTYLES,
+            breaks=axis_breaks,
+            named=reader.native_layer_names,
         )
         has_native_means = bool(cartesian and cartesian.mean_lines)
         if has_native_means and not reader.native_mean_lines:
@@ -3822,14 +3839,18 @@ def _read_layer(
                 )
             )
             and cartesian
-            and not (secondary or grouped or spatial or exchange_axes or tick_columns)
-            and curves
-            and all(curve[0][76] in (200, 201, 202) for curve in curves)
+            and not (grouped or spatial or exchange_axes or tick_columns)
+            and (
+                ruler
+                or not secondary
+                and curves
+                and all(curve[0][76] in (200, 201, 202) for curve in curves)
+            )
             and axis in formats
             and formats[axis][-1] == 0
             and number_format
             and number_format[0] != "power"
-            and lo < hi
+            and (lo < hi or ruler)
             and step > 0
         )
         if measured_log or switchable:
@@ -3842,6 +3863,7 @@ def _read_layer(
                 "max_ticks": 20,
                 "minor_count": layer[minor],
                 "decade_subs": chartmodel.decade_subdivisions(layer[minor]),
+                **({"min_intervals": 0.9} if ruler else {}),
             }
             if cartesian:
                 try:

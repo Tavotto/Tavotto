@@ -4611,6 +4611,10 @@ def _annotations_cases(good, binding, upper_ticks):
             "chart_model_invalid",
         ),
         ("zero-step", {**log_policy, "switchable": True, "increment": 0}, "chart_model_invalid"),
+        ("sparse", {**log_policy, "switchable": True, "min_intervals": 0.9}, "ok"),
+        ("negative-sparse", {**log_policy, "min_intervals": -1}, "chart_model_invalid"),
+        ("oversized-sparse", {**log_policy, "min_intervals": 3}, "chart_model_invalid"),
+        ("textual-sparse", {**log_policy, "min_intervals": "1"}, "chart_model_invalid"),
     ):
         model = base_model()
         model["axes"][0].update(xscale="linear", xlim=[1, 4], log_ticks={"x": policy})
@@ -4958,6 +4962,18 @@ def _spectra_cases(good, binding):
     for name, links, verdict in (
         ("straight", [link, link | {"dimension": "y"}], "ok"),
         ("offset", [link | {"offset": 0.3, "reciprocal": False}], "ok"),
+        ("converted", [link | {"factor": 1.8, "offset": 32, "reciprocal": False}], "ok"),
+        ("inverse", [link | {"factor": 1240, "inverse": True, "reciprocal": False}], "ok"),
+        ("zero-factor", [link | {"factor": 0, "reciprocal": False}], "chart_model_invalid"),
+        ("bad-factor", [link | {"factor": "2", "reciprocal": False}], "chart_model_invalid"),
+        ("bad-inverse", [link | {"inverse": 1, "reciprocal": False}], "chart_model_invalid"),
+        (
+            "inverse-offset",
+            [link | {"inverse": True, "offset": 1, "reciprocal": False}],
+            "chart_model_invalid",
+        ),
+        ("converted-both-ways", [link | {"factor": 2}], "chart_model_invalid"),
+        ("inverse-both-ways", [link | {"inverse": True}], "chart_model_invalid"),
         ("empty", [], "chart_model_invalid"),
         ("missing-axis", [link | {"child": "missing"}], "chart_model_invalid"),
         ("self", [link | {"child": "ax1"}], "chart_model_invalid"),

@@ -1,5 +1,6 @@
 """Combine independently scaled Origin graph layers in one page coordinate system."""
 
+import ast
 import math
 import re
 import xml.etree.ElementTree as ET
@@ -200,10 +201,11 @@ def _axis_link_endpoints(values):
 def _axis_link_values(raw, start, stop):
     # Only inspect the layer's annotations, before its first DataPlot.
     first_plot = next(opju.plot_spans(raw, start, stop), None)
-    if first_plot is None:
+    limit = first_plot[0] if first_plot else opju.empty_plot_list(raw, start, stop)
+    if limit is None:
         return None
     endpoints = {}
-    for record, _, end in opju.framed_prefixes(raw, start, first_plot[0], 105):
+    for record, _, end in opju.framed_prefixes(raw, start, limit, 105):
         if record[2] != 6:
             continue
         name = bytes(record[70:103]).split(b"\0", 1)[0]
@@ -213,11 +215,7 @@ def _axis_link_values(raw, start, stop):
             return None
         size, pos = opju.varint(raw, end + 2)
         finish = pos + size
-        if (
-            not 0 < size <= 40
-            or finish + 5 > first_plot[0]
-            or raw[finish : finish + 5] != bytes(4) + b"\n"
-        ):
+        if not 0 < size <= 40 or finish + 5 > limit or raw[finish : finish + 5] != bytes(4) + b"\n":
             return None
         packet = raw[pos:finish]
         word = opju.sparse_packet(packet, 20)
@@ -270,7 +268,7 @@ def _link_offset(formulas, letter):
     """读懂一根 Origin 坐标轴的联动式。
 
     开关看第一端的对象在不在：取消联动后第二端的旧对象会留在文件里。返回
-    （偏移量，反向是否跟随），没有联动返回 None，读不出的式子返回空元组。
+    （系数，偏移量，是否取倒数，反向是否跟随），没有联动返回 None，读不出的式子返回空元组。
     """
     names = [letter + n for n in (b"1", b"2")]
     ends = [formulas.get(name) for name in names]
@@ -278,16 +276,51 @@ def _link_offset(formulas, letter):
         return None
     if ends[0] in (b"*", names[0]):
         # 直链连反向一起走；写成恒等公式的只带范围和刻度类型。
-        return 0.0, ends[0] == b"*"
-    offsets = []
-    for name, value in zip(names, ends, strict=True):
-        match = re.fullmatch(name + rb"([+-](?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+))", value or b"")
-        if not match:
-            return ()
-        offsets.append(float(match[1]))
-    if offsets[0] != offsets[1] or not math.isfinite(offsets[0]):
-        return ()
-    return offsets[0], False
+        return 1.0, 0.0, False, ends[0] == b"*"
+    first, second = (_conversion(v or b"", n) for n, v in zip(names, ends, strict=True))
+    return (*first, False) if first and first == second else ()
+
+
+def _conversion(text, name):
+    """一端的换算式 → （系数，偏移量，是否取倒数）；只认一次式和 ``c/x``，其余返回 None。
+
+    式子按“一次式 / 一次式”化简，不求值任意表达式；变量只能是这一端自己的父层端点。
+    """
+
+    def walk(node):
+        # 每个式子是 (a, b, c, d)，表示 (a·x + b) / (c·x + d)。
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return 0.0, float(node.value), 0.0, 1.0
+        if isinstance(node, ast.Name) and node.id.upper().encode() == name:
+            return 1.0, 0.0, 0.0, 1.0
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            a, b, c, d = walk(node.operand)
+            return (-a, -b, c, d) if isinstance(node.op, ast.USub) else (a, b, c, d)
+        if not isinstance(node, ast.BinOp):
+            raise ValueError
+        (a, b, c, d), (e, f, g, h) = walk(node.left), walk(node.right)
+        if isinstance(node.op, ast.Div):
+            e, f, g, h = g, h, e, f
+        elif isinstance(node.op, (ast.Add, ast.Sub)):
+            if c or g:
+                raise ValueError
+            sign = 1 if isinstance(node.op, ast.Add) else -1
+            return a * h + sign * e * d, b * h + sign * f * d, 0.0, d * h
+        elif not isinstance(node.op, ast.Mult):
+            raise ValueError
+        if a * e or c * g:
+            raise ValueError
+        return a * f + b * e, b * f, c * h + d * g, d * h
+
+    try:
+        a, b, c, d = walk(ast.parse(text.decode("ascii").strip(), mode="eval").body)
+        if c:
+            found = (b / c, 0.0, True) if not a and not d else None
+        else:
+            found = (a / d, b / d, False)
+    except (ArithmeticError, RecursionError, SyntaxError, UnicodeDecodeError, ValueError):
+        return None
+    return found if found and found[0] and all(map(math.isfinite, found[:2])) else None
 
 
 def _synced_layers(raw, page, first_layer, count):
@@ -364,15 +397,23 @@ def _axis_links(raw, page, bounds, layers):
             if not link or host - 1 in synced[1:]:
                 hold((host - 1, index))
                 continue
-            offset, reverse = link
+            factor, offset, inverse, reverse = link
+            if offset and any(
+                layers[i]["axis"].get(dim + "scale") != "linear" for i in (host - 1, index)
+            ):
+                hold((host - 1, index))
+                continue
+            same = (factor, offset, inverse) == (1, 0, False)
             links.append(
                 dict(
                     parent=names[host - 1],
                     child=names[index],
                     dimension=dim,
                     offset=offset,
-                    reciprocal=not offset,
+                    reciprocal=same,
                     reverse=reverse,
+                    **({"factor": factor} if factor != 1 else {}),
+                    **({"inverse": True} if inverse else {}),
                 )
             )
     return links, locked
@@ -790,7 +831,8 @@ def read_page(
                 next(i for i, node in enumerate(root) if node.get("id") in sector_slots), frame
             )
         if (
-            not shared_x
+            child_series
+            and not shared_x
             and translated is None
             and not grouped_rows
             and not (

@@ -15,7 +15,7 @@ AT_ZERO = bytes.fromhex(
 
 
 def _read(monkeypatch, body):
-    monkeypatch.setattr(opju, "layer_axis_object", lambda *_: (0, 0, 0, 0, body))
+    monkeypatch.setattr(opju, "layer_axis_object", lambda *_, **__: (0, 0, 0, 0, body))
     return originaxisstyle.read(b"", 0, 0)
 
 

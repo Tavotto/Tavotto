@@ -1009,13 +1009,24 @@ def axis_format_frames(raw, start, end, blocks=None):
     return blocks
 
 
-def layer_axis_object(raw, layer, stop, marker):
-    """Read a bounded, named axis property tree from its own layer envelope."""
+# Origin 的图层短名很短；更长的长度字节说明这里不是名字。
+MAX_LAYER_NAME = 255
+
+
+def layer_axis_object(raw, layer, stop, marker, *, named=False):
+    """Read a bounded, named axis property tree from its own layer envelope.
+
+    ``named`` also reads a layer carrying a name of its own ("TopX"), stored
+    between the header and the envelope.
+    """
     end = record_end(raw, layer)
-    if end is None or raw[end : end + 3] != b"\0\n\0":
+    if end is None:
         return None
-    at = end + 3
     try:
+        size, label = varint(raw, end)
+        at = label + size + 2
+        if size and not named or size > MAX_LAYER_NAME or raw[at - 2 : at] != b"\n\0":
+            return None
         length, start = varint(raw, at)
         end = start + length
         if end >= stop or raw[end - 1 : end + 1] != b"\0\n":
@@ -2005,14 +2016,18 @@ def plot_headers(b, start, end):
         yield header, at, stop
 
 
-def empty_cartesian_plots(raw, start, stop):
-    """The annotation, empty plot and break list terminators before the first axis."""
+def empty_plot_list(raw, start, stop):
+    """Where the first axis of a layer without any plot starts, or None."""
     axis = AXIS_FORMAT.search(raw, start, stop)
-    lists = b"\n" + bytes(7) + b"\n" + (bytes(5) + b"\n") * 2
-    return (
-        axis is not None
-        and raw.endswith(lists, start, axis.start())
-        and layer_axis_object(raw, start, stop, CARTESIAN_AXIS_OBJECT) is not None
+    # The last annotation closes with one or two zero bytes before its list ends.
+    lists = tuple(b"\n" + bytes(n) + b"\n" + (bytes(5) + b"\n") * 2 for n in (6, 7))
+    return axis.start() if axis and raw.endswith(lists, start, axis.start()) else None
+
+
+def empty_cartesian_plots(raw, start, stop, *, linked=False):
+    """A layer without plots. A linked ruler layer stores no axis object of its own."""
+    return empty_plot_list(raw, start, stop) is not None and (
+        linked or layer_axis_object(raw, start, stop, CARTESIAN_AXIS_OBJECT) is not None
     )
 
 

@@ -1620,12 +1620,23 @@ def render_scaffold(
     # unaffected overrides remain read-only and need no recursive copy.
     edits = list(patches)
     scale_defaults = {}
+    followed = {}
+    if axis_links:
+        from .chartregions import axis_link_edits
+
+        followed = {
+            (e["gid"], e["prop"]): e["value"]
+            for e in axis_link_edits(*axis_links, edits, scales=linked_scales)
+        }
     for index, ax in enumerate(fig.axes):
         for dim in ("x", "y"):
             axis = getattr(ax, dim + "axis")
             if defaults := getattr(axis, "_tavotto_scale_defaults", None):
                 scale_defaults[axis] = defaults
-                edits = defaults.scale_edits(edits, f"axes_{index}", dim, axis)
+                gid = f"axes_{index}"
+                edits = defaults.scale_edits(
+                    edits, gid, dim, axis, followed=followed.get((gid, dim + "lim"))
+                )
         if getattr(ax, "_rulers", None):
             from .chartmodel import linked_ruler_edits
 

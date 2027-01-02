@@ -190,7 +190,7 @@ export interface ChartAxes {
   }
   y_stack?: { group_starts: number[]; gap_fraction: number }
   calendar_ticks?: Partial<Record<'x' | 'y', { unix_day: number; interval: (typeof contract.DATE_INTERVALS)[number]; label: (typeof contract.DATE_LABELS)[number]; midpoint: boolean; include_end?: true; step_days?: number; week_start?: number }>>
-  log_ticks?: Partial<Record<'x' | 'y', { increment: number, linear_decades: number, linear_region?: [number, number], linear_break?: { low: number, high: number, near_arm_pt?: number, far_arm_pt?: number }, max_ticks: number, minor_count?: number, decade_subs?: number[], label_subs?: number[], label_from?: 'lower' | 'upper', switchable?: true }>>
+  log_ticks?: Partial<Record<'x' | 'y', { increment: number, linear_decades: number, linear_region?: [number, number], linear_break?: { low: number, high: number, near_arm_pt?: number, far_arm_pt?: number }, max_ticks: number, min_intervals?: number, minor_count?: number, decade_subs?: number[], label_subs?: number[], label_from?: 'lower' | 'upper', switchable?: true }>>
   decimal_digits?: Partial<Record<'x' | 'y', number>>
   /** 刻度文字显示“值/除数”；top/right 作用于 secondary_ticks 的边。 */
   tick_divisors?: Partial<Record<'x' | 'y' | 'top' | 'right', number>>
@@ -671,7 +671,7 @@ export interface ChartModel {
   axes: ChartAxes[]
   range_views?: { overview: string, span: number, detail: string, date_caption?: string, resize_label?: { id: string, text: string } }[]
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
-  axis_links?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number; reciprocal: boolean; reverse: boolean }[]
+  axis_links?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number; reciprocal: boolean; reverse: boolean; factor?: number; inverse?: boolean }[]
   locked_ranges?: { axes: string; dimension: 'x' | 'y' }[]
   frame_links?: { parent: string; child: string }[]
   shared_x_ranges?: string[][]
@@ -1332,7 +1332,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
           || ('label_from' in policy && !oneOf(contract.LOG_LABEL_FROM_VALUES, policy.label_from))
           || !isFiniteNumber(policy.increment) || policy.increment < 0
           || !isFiniteNumber(policy.linear_decades) || policy.linear_decades < 0
-          || !Number.isInteger(policy.max_ticks) || policy.max_ticks < 2 || policy.max_ticks > 1000) return invalid()
+          || !Number.isInteger(policy.max_ticks) || policy.max_ticks < 2 || policy.max_ticks > 1000
+          || ('min_intervals' in policy && (!isFiniteNumber(policy.min_intervals) || policy.min_intervals < 0 || policy.min_intervals > 2))) return invalid()
         if ('linear_break' in policy) {
           const range = policy.linear_break
           if (!policy.switchable || !keysAllowed(range, contract.LINEAR_BREAK_KEYS) ||
@@ -1753,6 +1754,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
     const parents = new Set<string>(), children = new Set<string>()
     for (const link of m.axis_links as Record<string, unknown>[]) {
       if (!keysAllowed(link, contract.AXIS_LINK_KEYS) || !oneOf(contract.TRANSLATED_DIMENSION_VALUES, link.dimension)
+        || ('factor' in link && (!isFiniteNumber(link.factor) || link.factor === 0)) || ('inverse' in link && typeof link.inverse !== 'boolean')
+        || (link.inverse === true && link.offset !== 0) || (link.reciprocal === true && ((link.factor ?? 1) !== 1 || link.inverse === true))
         || !isFiniteNumber(link.offset) || typeof link.reciprocal !== 'boolean' || typeof link.reverse !== 'boolean' || link.parent === link.child) return invalid()
       for (const key of [link.parent, link.child]) {
         if (typeof key !== 'string') return invalid()
