@@ -680,7 +680,6 @@ for d = 1:2
     end
     if d == 1, pos = x; center = y; else, pos = y; center = x; end
     low = center - abs(minus); high = center + abs(plus);
-    if any(isnan(low) ~= isnan(high)), tavotto_rx.refuse(bag, 'one-sided error bar'); end
     m = newMark(sprintf('%s-%s', id, directions{d, 1}), 'errorbars');
     m.pos = num2cell(pos); m.center = num2cell(center);
     m.low = num2cell(low); m.high = num2cell(high);

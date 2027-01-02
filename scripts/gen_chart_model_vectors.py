@@ -2309,6 +2309,32 @@ def _worksheet_cases(binding):
         target.update(change)
         invalid["data_digest"] = cm.digest_of(invalid["dataset"])
         yield case("horizontal-errorbar-" + name, invalid, expected, binding)
+    for name, where, change, expected in (
+        ("", "series", {}, "ok"),
+        ("-sideways", "series", dict(orientation="horizontal"), "ok"),
+        ("-one-side-absent", "columns", dict(e2=["", 0, 2], e1=[0.5, "", 1]), "ok"),
+        ("-negative", "columns", dict(e2=[-1, 0, 2]), "chart_data_invalid"),
+        ("-text", "columns", dict(e2=["a", 0, 2]), "chart_data_invalid"),
+        ("-short", "columns", dict(e2=[1, 2]), "chart_data_invalid"),
+        ("-unbound", "series", dict(yerr_minus="e9"), "chart_data_invalid"),
+        (
+            "-with-direction",
+            "series",
+            dict(style=dict(error_direction="plus")),
+            "chart_model_invalid",
+        ),
+        ("-without-plus", "series", dict(yerr=None), "chart_model_invalid"),
+        ("-on-bars", "series", dict(kind="bar"), "chart_model_invalid"),
+    ):
+        split = copy.deepcopy(sideways)
+        del split["series"][0]["orientation"]
+        split["series"][0]["yerr_minus"] = "e2"
+        split["dataset"]["columns"]["e2"] = [0.25, 0, 2]
+        (split["dataset"]["columns"] if where == "columns" else split["series"][0]).update(change)
+        if change.get("yerr", "") is None:
+            del split["series"][0]["yerr"]
+        split["data_digest"] = cm.digest_of(split["dataset"])
+        yield case("errorbar-two-arms" + name, split, expected, binding)
 
     cells = base_model()
     binned_image(cells, [0, 0.2, 1], exact_cells=True)

@@ -11,6 +11,7 @@ import math
 
 import numpy as np
 from matplotlib.cbook import pts_to_midstep, pts_to_poststep, pts_to_prestep
+from matplotlib.collections import LineCollection
 from matplotlib.lines import Line2D
 from matplotlib.patches import PathPatch, Rectangle
 from matplotlib.path import Path
@@ -39,6 +40,17 @@ def install(ax, artist) -> None:
     artist.draw = wrap(ax, artist, artist.draw)
 
 
+def install_errors(ax, container, centers) -> None:
+    """误差棒：须从点往两头各切各的，帽同记号一样按中心取舍。``centers``：各行的点位（数据坐标）。"""
+    _, caps, stems = container.lines
+    for cap in caps:
+        install(ax, cap)
+    for stem in stems:
+        stem.set_clip_on(False)
+        stem._tavotto_ink = lambda stem=stem: ink_box(ax, stem)
+        stem.draw = _stems(ax, stem, stem.draw, np.asarray(centers, float))
+
+
 def ink_box(ax, artist):
     """装过裁切的图元实际落笔的显示坐标范围：坐标框外扩半个线宽（或半个记号）。"""
     if isinstance(artist, Line2D):
@@ -47,7 +59,7 @@ def ink_box(ax, artist):
             reach = max(reach, artist.get_markersize() + artist.get_markeredgewidth())
     elif isinstance(artist, Rectangle):
         reach = artist.get_linewidth() if artist.get_edgecolor()[-1] else 0
-    elif hasattr(artist, "painting"):
+    elif hasattr(artist, "painting") or isinstance(artist, LineCollection):
         reach = max(artist.get_linewidths(), default=0)
     else:
         sizes, widths = artist.get_sizes(), artist.get_linewidths()
@@ -179,6 +191,28 @@ def _contours(ax, contours, paint):
                 paint(renderer)
 
         _grouped(renderer, contours, type(contours).__name__, parts)
+
+    return draw
+
+
+def _stems(ax, stems, paint, centers):
+    def draw(renderer):
+        ends = stems.get_segments()
+        if not stems.get_visible() or len(ends) != len(centers):
+            return paint(renderer)
+        transform, box = stems.get_transform(), _box(ax)
+        arms = []
+        for (low, *_, high), center in zip(ends, centers):
+            # 对数轴上够到零或负值的那一头没有落点：只少画那一头
+            for arm in ((low, center), (center, high)):
+                arms.extend(clip_polyline(transform.transform(np.asarray(arm, float)), box))
+        try:
+            stems.set_transform(IdentityTransform())
+            stems.set_segments(arms)
+            paint(renderer)
+        finally:
+            stems.set_transform(transform)
+            stems.set_segments(ends)
 
     return draw
 

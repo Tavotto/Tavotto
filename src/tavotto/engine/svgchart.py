@@ -2109,6 +2109,11 @@ def _scaffold_fragment(
         if yerr is not None and style.get("error_direction") in ("plus", "minus"):
             zero = [0.0] * len(yerr)
             yerr = [zero, yerr] if style["error_direction"] == "plus" else [yerr, zero]
+        absent = None  # 每侧不画的那些行：[往下, 往上]
+        if "yerr_minus" in sr:
+            arms = [model["dataset"]["columns"][sr["yerr_minus"]], yerr]
+            absent = [[v == "" for v in arm] for arm in arms]
+            yerr = [[0.0 if v == "" else v for v in arm] for arm in arms]
         if cats:
             # 类别位置 = 序号；x 列的文本值必须与轴类目逐位一致（不猜顺序）
             if xs != cats:
@@ -2567,6 +2572,12 @@ def _scaffold_fragment(
                 shared_error_pens.add("series:" + sr["id"])
             along = "xerr" if sr.get("orientation") == "horizontal" else "yerr"
             artists = ax.errorbar(xs, ys, label=label or None, **{along: yerr}, **kwargs)
+            for cap, missing in zip(artists.lines[1], absent or ()):  # 先下后上
+                ends = cap.get_data()
+                spot = [math.nan if gone else v for v, gone in zip(ends[along == "yerr"], missing)]
+                cap.set_data(*((ends[0], spot) if along == "yerr" else (spot, ends[1])))
+            if not band and cfg.get("bar_frame", {}).get("trim_to_limits"):
+                charttrim.install_errors(ax, artists, list(zip(xs, ys)))
             if band:
                 artists._tavotto_error_band = True  # noqa: SLF001 — manifest names the attached band
         else:

@@ -600,6 +600,8 @@ export interface ChartSeries {
   y_offset?: number
   /** 非负误差列，逐行对齐；grid 为图像系列的矩阵 id。 */
   yerr?: string
+  /** 往下（横向为往左）的半长列；此时 yerr 只管往上，两列里空串表示这一侧不画。 */
+  yerr_minus?: string
   grid?: string
   /** 逐柱厚度列。竖柱用 x 单位，横柱用 y 单位，非正值不画。 */
   width_column?: string
@@ -2018,6 +2020,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
   }
   for (const s of series) {
     if (s?.kind === 'bar' && 'indexed_stack' in s && typeof s.y === 'string') nullableColumns.add(s.y)
+    if (s?.yerr_minus !== undefined) {
+      for (const key of [s.yerr, s.yerr_minus]) if (typeof key === 'string') nullableColumns.add(key)
+    }
     if (s?.square_cells) {
       for (const key of [s.square_cells.label?.column, s.square_cells.scale?.column]) if (typeof key === 'string') nullableColumns.add(key)
     }
@@ -3322,10 +3327,15 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if ((sr.kind === 'bar' || sr.kind === 'errorbar') && 'yerr' in sr) {
       if (!hasColumn(sr.yerr)) return reject('chart_data_invalid')
-      const errors = columns[sr.yerr]
-      if (!errors.length || errors.length !== columns[sr.x as string].length || errors.length !== columns[sr.y as string].length ||
-        !errors.every(v => isFiniteNumber(v) && v >= 0)) return reject('chart_data_invalid')
-    }
+      const split = 'yerr_minus' in sr
+      if (split && (sr.kind !== 'errorbar' || 'error_direction' in ((sr.style ?? {}) as Record<string, unknown>))) return invalid()
+      if (split && !hasColumn(sr.yerr_minus)) return reject('chart_data_invalid')
+      for (const name of split ? [sr.yerr, sr.yerr_minus as string] : [sr.yerr]) {
+        const errors = columns[name]
+        if (!errors.length || errors.length !== columns[sr.x as string].length || errors.length !== columns[sr.y as string].length ||
+          !errors.every(v => (split && v === '') || (isFiniteNumber(v) && v >= 0))) return reject('chart_data_invalid')
+      }
+    } else if ('yerr_minus' in sr) return invalid()
     if (!radar && (sr.kind === 'region' || 'region' in sr) && !('notched_box' in sr || 'quartile_box' in sr)) {
       const spec = sr.region as Record<string, unknown> | undefined
       const polygon = spec?.shape === 'polygon' || spec?.shape === 'polygon_exterior'

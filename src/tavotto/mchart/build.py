@@ -1044,35 +1044,27 @@ def _marker(spot) -> dict:
 
 
 def _errorbar(mark, axis, columns, add) -> None:
-    """对称误差棒：单独一条不连线的误差棒系列；连线与记号是另一条曲线。
+    """误差棒：单独一条不连线的误差棒系列；连线与记号是另一条曲线。两侧不等长时各用一列。
 
     ``pos`` 是棒所在的位置，``center`` / ``low`` / ``high`` 沿误差方向。
     """
     flat = mark["orient"] == "h"
     along, across = ("x", "y") if flat else ("y", "x")
-    need("cap_end" not in mark, "matlab_not_supported", what="one_sided_errorbars")
-    pos, center, low, high = (mark[k] for k in ("pos", "center", "low", "high"))
-    need(None not in [*pos, *center, *low, *high], "matlab_not_supported", what="nan_errorbar")
-    half = [round(b - c, 12) for c, b in zip(center, high)]
-    limits, places = axis[f"{along}lim"], axis[f"{across}lim"]
+    # 点本身缺数据时整根不画；只有一侧长度缺数据时，那一侧的须与帽都不画
+    rows = [
+        row
+        for row in zip(*(mark[k] for k in ("pos", "center", "low", "high")))
+        if None not in row[:2] and row[2:] != (None, None)
+    ]
+    need(bool(rows), "matlab_not_supported", what="nan_errorbar")
+    pos, center, low, high = ([row[i] for row in rows] for i in range(4))
+    if only := mark.get("cap_end"):  # 整个系列只给一侧
+        low, high = (low, [None] * len(pos)) if only == "low" else ([None] * len(pos), high)
+    up = ["" if b is None else round(b - c, 12) for c, b in zip(center, high)]
+    down = ["" if a is None else round(c - a, 12) for c, a in zip(center, low)]
+    limits = axis[f"{along}lim"]
     span = max(abs(limits[1] - limits[0]), 1e-12)
-    need(
-        all(abs((c - a) - d) <= span * 1e-6 for c, a, d in zip(center, low, half)),
-        "matlab_not_supported",
-        what="asymmetric_errorbars",
-    )
-    # 超界的棒来源按几何裁掉、帽也不画，这里还照搬不了
-    # 位置轴是对数时，位置 ≤ 0 的点整根不画
-    drawn = [i for i, v in enumerate(pos) if not (axis[f"{across}scale"] == "log" and v <= 0)]
-    need(
-        all(
-            min(lim) <= v <= max(lim)
-            for i in drawn
-            for lim, v in ((places, pos[i]), (limits, low[i]), (limits, high[i]))
-        ),
-        "matlab_not_supported",
-        what="errorbar_beyond_limits",
-    )
+    even = "" not in [*up, *down] and all(abs(a - b) <= span * 1e-6 for a, b in zip(up, down))
     pen = mark["line"]
     _opaque(pen["color"], "line_transparency")
     need(not pen["dash"], "matlab_not_supported", what="dashed_errorbars")
@@ -1086,7 +1078,12 @@ def _errorbar(mark, axis, columns, add) -> None:
     x, y = (center, pos) if flat else (pos, center)
     series = add("errorbar", x, y, style, **(dict(orientation="horizontal") if flat else {}))
     series["yerr"] = f"e_{series['id']}"  # 按系列起名：多个子图的数据列合在一张表里
-    columns[series["yerr"]] = half
+    columns[series["yerr"]] = up
+    if axis[f"{along}scale"] == "log" and any(v is not None and v <= 0 for v in [*low, *high]):
+        axis["log_nonpositive"] = "mask"  # 够到零或负值的那一侧整个不画
+    if not even:
+        series["yerr_minus"] = f"d_{series['id']}"
+        columns[series["yerr_minus"]] = down
 
 
 def _shape(spot) -> dict:

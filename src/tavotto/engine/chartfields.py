@@ -247,7 +247,10 @@ SERIES_KEYS = (
     "pie",
     "chord",
     "y_offset",
+    # yerr_minus：往下（横向误差棒为往左）的半长列，此时 yerr 只管往上；两列里空串格表示这一侧不画，
+    # 0 仍画端帽。不与 style.error_direction 同用。仅误差棒。
     "yerr",
+    "yerr_minus",
     "grid",
     # cbar_node：旧色条的场景节点，重画的色条替换它（需 colorbar_rect）。image_spec：分箱色阶与单
     # 元布局（默认首行在下，不含 style 的 cmap/vmin/vmax）。raster_extent [左,右,下,上]：连续图像
@@ -779,7 +782,8 @@ DEPTH_EDGE_KEYS = (
 )
 # clip_to_frame：裁到数据框；above_axes：画在框线之上。trim_to_limits（可缺省，只取 true）：裁法改为
 # 先按坐标范围切几何、再按全线宽描边（记号与散点按中心取舍），要求 clip_to_frame 为 true；只认不带
-# 误差、填充带等附属几何的线、散点与柱（箱线图的须、帽、中位线与离群点也算）。等高线 contours.line
+# 误差、填充带等附属几何的线、散点与柱（箱线图的须、帽、中位线与离群点也算）。
+# 单独的误差棒系列随 bar_frame：须从点往两头各切各的，帽按中心取舍。等高线 contours.line
 # 随 line_frame 一样切，填色照旧裁到数据框。
 PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes", "trim_to_limits")
 # 能按 trim_to_limits 画的系列：只有自己的几何；connection 只许阶梯三种。
@@ -1266,7 +1270,7 @@ RING_LABELS_KEYS = (
     "radial_offset",
 )
 # 横向误差棒：``yerr`` 列是沿 x 的半长，端帽仍以 pt 计。
-HORIZONTAL_ERROR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "yerr")
+HORIZONTAL_ERROR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "yerr", "yerr_minus")
 HORIZONTAL_BAR_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "orientation",

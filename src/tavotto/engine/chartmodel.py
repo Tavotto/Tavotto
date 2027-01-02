@@ -4282,6 +4282,9 @@ def _validate_columns(columns, series, tables):
             for key in ("x", "y", "y2"):
                 if isinstance(item.get(key), str):
                     nullable_columns.add(item[key])
+        if "yerr_minus" in item:
+            arms = (item.get("yerr"), item["yerr_minus"])
+            nullable_columns.update(name for name in arms if isinstance(name, str))
         cells = item.get("square_cells")
         if isinstance(cells, dict):
             for key in ("scale", "label"):
@@ -4894,17 +4897,29 @@ def _validate_series(
             key = sr["yerr"]
             if not isinstance(key, str) or key not in columns:
                 raise ChartModelError("chart_data_invalid", f"series[{i}].yerr must name a column")
-            errors = columns[key]
-            if (
-                not errors
-                or len(errors) != len(columns[sr["x"]])
-                or len(errors) != len(columns[sr["y"]])
-                or any(isinstance(v, str) or v < 0 for v in errors)
-            ):
-                raise ChartModelError(
-                    "chart_data_invalid",
-                    f"series[{i}] error magnitudes must be aligned and nonnegative",
-                )
+            arms = [key]
+            if split := "yerr_minus" in sr:
+                arms.append(sr["yerr_minus"])
+                if sr["kind"] != "errorbar" or "error_direction" in style:
+                    raise ChartModelError("chart_model_invalid", f"series[{i}].yerr_minus")
+                if not isinstance(arms[1], str) or arms[1] not in columns:
+                    raise ChartModelError(
+                        "chart_data_invalid", f"series[{i}].yerr_minus must name a column"
+                    )
+            for errors in (columns[name] for name in arms):
+                if (
+                    not errors
+                    or len(errors) != len(columns[sr["x"]])
+                    or len(errors) != len(columns[sr["y"]])
+                    or any(v != "" if isinstance(v, str) else v < 0 for v in errors)
+                    or (not split and "" in errors)
+                ):
+                    raise ChartModelError(
+                        "chart_data_invalid",
+                        f"series[{i}] error magnitudes must be aligned and nonnegative",
+                    )
+        elif "yerr_minus" in sr:
+            raise ChartModelError("chart_model_invalid", f"series[{i}].yerr_minus")
         if (
             not radar
             and (sr["kind"] == "region" or "region" in sr)

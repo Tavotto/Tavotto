@@ -756,20 +756,42 @@ def test_errorbars_open_as_their_own_series_beside_the_curves(engine):
     assert model["dataset"]["columns"][first["yerr"]] == [0.3, 0.4, 0.2, 0.5]
 
 
+def _arms(model):
+    columns = model["dataset"]["columns"]
+    return [
+        [columns[sr[key]] if key in sr else None for key in ("yerr_minus", "yerr")]
+        for sr in model["series"]
+        if sr["kind"] == "errorbar"
+    ]
+
+
+def test_each_side_of_an_errorbar_keeps_its_own_length(engine):
+    # 整个系列只给一侧：另一侧连帽都不画
+    model = cm.from_page(*_load("errorbar_one_side"), engine)["chart"]["model"]
+    assert _arms(model) == [
+        [[""] * 5, [0.6, 0.2, 0.9, 0.3, 0.8]],
+        [[0.3, 0.5, 0.2, 0.6, 0.4], [""] * 5],
+    ]
+    # 第 3 点缺数据，整根没有；第 4 点只缺上侧长度
+    model = cm.from_page(*_load("errorbar_gaps"), engine)["chart"]["model"]
+    assert _arms(model) == [[[0.3, 0.5, 0.6, 0.4], [0.6, 0.2, "", 0.8]]]
+
+
 @pytest.mark.parametrize(
-    ("change", "what"),
+    ("name", "change"),
     [
-        (lambda m: m["high"].__setitem__(0, m["high"][0] + 0.1), "asymmetric_errorbars"),
-        (lambda m: m.update(cap_end="high"), "one_sided_errorbars"),
-        (lambda m: m["low"].__setitem__(0, None), "nan_errorbar"),
+        ("errorbars", lambda m: m["high"].__setitem__(0, m["high"][0] + 0.1)),
+        ("errorbars", lambda m: m.update(cap_end="high")),
+        ("errorbar_gaps", lambda m: m["high"].__setitem__(3, m["center"][3])),  # 多出一个帽
+        ("errorbar_wide_caps", lambda m: m.update(cap=m["cap"] / 2)),
     ],
 )
-def test_errorbars_the_document_cannot_hold_are_refused(change, what):
-    facts, page = _load("errorbars")
+def test_errorbars_unlike_the_exported_page_are_refused(engine, name, change):
+    facts, page = _load(name)
     change(_bars_of_error(facts)[0])
     with pytest.raises(Refusal) as refused:
-        build.build(facts, page)
-    assert refused.value.params == {"what": what}
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"
 
 
 def test_a_thick_frame_over_bars_keeps_the_source_corners(engine):
@@ -1356,14 +1378,11 @@ def test_an_errorbar_at_a_nonpositive_x_is_hidden_whole(engine):
     assert model["axes"][0]["log_nonpositive"] == "mask"
 
 
-def test_an_errorbar_reaching_zero_on_a_log_axis_is_refused():
-    facts, page = _load("log_errorbar")
-    bar = next(m for m in facts["marks"] if m["kind"] == "errorbars")
-    half = bar["center"][0]
-    bar["low"][0], bar["high"][0] = 0.0, 2 * half  # MATLAB 只画上半根，还照搬不了
-    with pytest.raises(Refusal) as refused:
-        build.build(facts, page)
-    assert refused.value.params["what"] == "errorbar_beyond_limits"
+def test_an_errorbar_reaching_zero_on_a_log_axis_loses_only_that_side(engine):
+    facts, page = _load("errorbar_log_zero")  # 第 2 点往下够到 -5
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    assert model["axes"][0]["log_nonpositive"] == "mask"
+    assert _arms(model)[0][0][1] == 40  # 数据照旧，换回线性刻度时还在
 
 
 @pytest.mark.parametrize(
