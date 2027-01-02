@@ -429,6 +429,9 @@ def _draw_data_on_top(ax, *, clip=False):
     ax.set_axisbelow(True)
     for spine in ax.spines.values():
         spine.set_zorder(0.6)
+    for image in ax.images:  # 按 exact_cells 精确落位的格子图也是数据，压住框线与刻度的里半边
+        if getattr(image, "_tavotto_exact_cells", False):
+            image.set_zorder(0.7)
 
     if clip:
         return
@@ -3896,6 +3899,7 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
             norm=norm,
             **options,
         )
+    image._tavotto_exact_cells = "exact_cells" in spec
     if "missing_color" in spec:
         image._tavotto_missing_color = spec["missing_color"]
     return image

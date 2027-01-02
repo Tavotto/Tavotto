@@ -2175,3 +2175,25 @@ def test_a_category_axis_is_left_out_of_the_saved_range(engine):
     found = dict(target="ax(1)", name="XLim", value="[0 4]", also=[])
     writeback._in_units("axes_0", "xlim", found, sources)
     assert found == {"reason": "matlab_save_unsupported"}
+
+
+def _wrong_cell(grid):
+    grid["values"][40][40] += 0.5
+
+
+def _shifted_cells(grid):  # 整张图挪四分之一格
+    grid["x_edges"] = [x + 0.25 for x in grid["x_edges"]]
+
+
+@pytest.mark.parametrize("damage", [None, _wrong_cell, _shifted_cells])
+def test_small_cells_are_compared_one_by_one(engine, damage):
+    facts, page = _load("cells_fine")
+    if damage is None:
+        (cells,) = cm.from_page(facts, page, engine)["chart"]["model"]["series"]
+        assert cells["image_spec"]["extent"] == [1, 80, 1, 80]
+        return
+    facts = copy.deepcopy(facts)
+    damage(next(m for m in facts["marks"] if m["kind"] == "grid"))
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.reason_code == "matlab_picture_mismatch"

@@ -236,6 +236,7 @@ _SERIES = {
     "Area": {"band": _AREA, "line": _AREA_EDGE},
     "Scatter": {"line": _SCATTER, "scatter": _MAPPED},
     "Image": {"image": _IMAGE},
+    "Surface": {"image": _IMAGE},
     "Histogram": {"bar": _BAR},
     "Patch": {"band": _AREA, "region": _BAR, "line": _AREA_EDGE},
     "Stem": {"line": _STEM},

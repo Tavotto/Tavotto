@@ -629,12 +629,13 @@ def _on_page(box, page) -> bool:
 def compare(theirs: dict, ours: dict, turned: dict | None = None, bands=()) -> list[dict]:
     """``theirs`` 是来源导出页。每个认不上的图元记一条；空列表才算一致。
 
-    ``bands``：填色等高线的 ``(绘图区外框, 各段颜色)``，两页切块方式不同，按最终颜色逐点比。
+    ``bands``：填色等高线的 ``(绘图区外框, 各段颜色)``，两页切块方式不同，按最终颜色逐点比；格子图
+    另带各条格子边的位置。
     ``turned``：横轴斜排刻度标签（``keys`` 字串、``align`` 钉住的一端、``below`` 绘图区底边）。
     """
     found: list[dict] = []
-    for box, colors in bands:
-        theirs, ours = (_one_picture(page, box, colors) for page in (theirs, ours))
+    for box, colors, *edges in bands:
+        theirs, ours = (_one_picture(page, box, colors, *edges) for page in (theirs, ours))
     ours = _joined(theirs, _untwisted(_mosaic(theirs, ours), theirs))
     theirs = dict(theirs, fills=[f for f in theirs["fills"] if not _corner(f, ours["strokes"])])
     if not _box_close(theirs["page"], ours["page"]):
@@ -790,9 +791,11 @@ def _corner(fill, strokes) -> bool:
     return False
 
 
-def _one_picture(page: dict, box, colors) -> dict:
-    """绘图区里填色等高线的那些面并成一块，颜色留给 ``_pictures`` 逐点比；别的面照旧逐个核。"""
+def _one_picture(page: dict, box, colors, edges=None) -> dict:
+    """绘图区里填色等高线、格子图的那些面并成一块，颜色留给 ``_pictures`` 逐点比；别的面照旧逐个核。"""
     x0, y0, x1, y1 = box
+    if any(f["color"] == _PATTERN and _box_close(f["box"], box) for f in page["fills"]):
+        return page  # 本来就是一整块图
     taken = [
         f
         for f in page["fills"]
@@ -807,6 +810,7 @@ def _one_picture(page: dict, box, colors) -> dict:
     corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
     first = min(f["z"] for f in taken)
     whole = dict(color=_PATTERN, box=tuple(box), points=corners, z=first, picture=True)
+    whole["cells"] = edges
     gone = {id(f) for f in taken}
     return dict(page, fills=[f for f in page["fills"] if id(f) not in gone] + [whole])
 
@@ -960,6 +964,19 @@ def _pictures(theirs: dict, ours: dict) -> list[dict]:
         if window[2] - window[0] < 1 or window[3] - window[1] < 1:
             found.append(dict(code="picture", at=_where(box)))
             continue
+        cells = next(
+            (f["cells"] for f in theirs["fills"] if f.get("cells") and _box_close(f["box"], box)),
+            None,
+        )
+        if cells and (spots := _cell_spots(cells, window)):
+            bare_here = bare(box).load()
+            a, b = (page.load() for page in pages)
+            clear_spots = [spot for spot in spots if bare_here[spot]]
+            if not clear_spots or any(
+                abs(p - q) > _CELL_SLACK for spot in clear_spots for p, q in zip(a[spot], b[spot])
+            ):
+                found.append(dict(code="picture", at=_where(box)))
+            continue
         want, got, seen = (image.crop(window) for image in (*pages, bare(box)))
         low, high = spread(got, 4)
         flat = worst(ImageChops.subtract(high, low)).point(lambda v: 255 if v <= 1 else 0)
@@ -980,6 +997,30 @@ def _pictures(theirs: dict, ours: dict) -> list[dict]:
         if wrong or not sum(seen.histogram()[1:]):
             found.append(dict(code="picture", at=_where(box)))
     return found
+
+
+_CELL_SLACK = 3  # 格子里面的颜色：两边都是矢量画的，只差取整
+
+
+def _cell_spots(cells, window) -> list:
+    """每格中心与靠四角的五个取样点（像素）；格子边偏出位置容差，靠角的点就会落到邻格。
+
+    格子小到角上的点没处放时返回空表，改用整图的比法。
+    """
+    inset = TOLERANCE_PT * _RASTER + 1
+    lanes = []
+    for edges in cells:
+        ends = [sorted((a * _RASTER, b * _RASTER)) for a, b in zip(edges, edges[1:])]
+        if min(b - a for a, b in ends) < 2 * inset + 1:
+            return []
+        lanes.append([((a + b) / 2, a + inset, b - inset) for a, b in ends])
+    return [
+        (int(x), int(y))
+        for across in lanes[0]
+        for up in lanes[1]
+        for x, y in ((across[0], up[0]), *((x, y) for x in across[1:] for y in up[1:]))
+        if window[0] <= x < window[2] and window[1] <= y < window[3]
+    ]
 
 
 def _raster(path):

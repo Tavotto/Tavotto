@@ -363,8 +363,9 @@ def turned_labels(found: dict) -> dict | None:
 
 
 def colour_bands(found: dict) -> list:
-    """填色等高线：所在绘图区的外框与各段颜色。"""
+    """填色等高线：所在绘图区的外框与各段颜色；格子图：格子铺到的那一块与色表。"""
     boxes = {axis["id"]: axis["rect"] for axis in found["axes"]}
+    limits = {axis["id"]: (axis["xlim"], axis["ylim"]) for axis in found["axes"]}
     bands = []
     for series in found["series"]:
         spec = series.get("image_spec", {})
@@ -372,6 +373,34 @@ def colour_bands(found: dict) -> list:
             x, y, w, h = boxes[series["axes"]]
             colors = [[int(c[k : k + 2], 16) for k in (1, 3, 5)] + [255] for c in spec["colors"]]
             bands.append(((x, y, x + w, y + h), colors))
+        elif spec.get("exact_cells"):
+            x, y, w, h = boxes[series["axes"]]
+            extent, (across, up) = spec["extent"], limits[series["axes"]]
+            left, right = sorted(
+                x + w * min(max((v - across[0]) / (across[1] - across[0]), 0), 1)
+                for v in extent[:2]
+            )
+            top, bottom = sorted(  # 页面坐标朝下
+                y + h * min(max((up[1] - v) / (up[1] - up[0]), 0), 1) for v in extent[2:]
+            )
+            colors = [[int(c[k : k + 2], 16) for k in (1, 3, 5)] + [255] for c in spec["colors"]]
+            values = found["dataset"]["grids"][series["grid"]]["values"]
+            rows, cols = len(values), len(values[0])
+            edges = (  # 每条格子边在页面上的位置
+                [
+                    x
+                    + w
+                    * (extent[0] + (extent[1] - extent[0]) * k / cols - across[0])
+                    / (across[1] - across[0])
+                    for k in range(cols + 1)
+                ],
+                [
+                    y
+                    + h * (up[1] - extent[2] - (extent[3] - extent[2]) * k / rows) / (up[1] - up[0])
+                    for k in range(rows + 1)
+                ],
+            )
+            bands.append(((left, top, right, bottom), colors, edges))
     return bands
 
 

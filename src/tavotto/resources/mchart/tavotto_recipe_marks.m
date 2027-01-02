@@ -60,6 +60,8 @@ for k = 1:numel(kids)
                 end
             case 'matlab.graphics.primitive.Image'
                 made = imageMark(ax, h, view, bag, id);
+            case {'matlab.graphics.primitive.Surface', 'matlab.graphics.chart.primitive.Surface'}
+                made = cellMark(ax, h, view, bag, id);
             case 'matlab.graphics.chart.primitive.Contour'
                 made = contourMark(ax, h, view, bag, id);
             case 'matlab.graphics.primitive.Patch'
@@ -191,6 +193,31 @@ if size(ax.Colormap, 1) ~= 256, tavotto_rx.refuse(bag, 'colormap size', sprintf(
 x = cellEdges(bag, onRuler(h, h.XData, 'X'), size(data, 2));
 y = cellEdges(bag, onRuler(h, h.YData, 'Y'), size(data, 1));
 if isempty(x) || isempty(y), return, end
+m = newMark(id, 'grid');
+m.x_edges = num2cell(x); m.y_edges = num2cell(y);
+m.values = arrayfun(@(j) num2cell(data(j, :)), 1:size(data, 1), 'UniformOutput', false);
+made = {onScale(m, ax)};
+end
+
+function made = cellMark(ax, h, view, bag, id)
+% pcolor + shading flat：平放的网格，每格取左下角那个数；X、Y 是格子的边，末行末列不画
+made = {};
+data = h.CData;
+if any(h.ZData(:) ~= 0), tavotto_rx.refuse(bag, '3-D data'); return, end
+if ~isnumeric(data) || ~ismatrix(data) || any(size(data) < 2), tavotto_rx.refuse(bag, 'surface data'); return, end
+if ~strcmp(h.FaceColor, 'flat') || ~strcmp(h.EdgeColor, 'none') || ~isequal(h.FaceAlpha, 1)
+    tavotto_rx.refuse(bag, 'surface style'); return
+end
+if ~strcmp(h.CDataMapping, 'scaled'), tavotto_rx.refuse(bag, 'image CDataMapping', h.CDataMapping); return, end
+if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'image on log axis'); return, end
+if size(ax.Colormap, 1) ~= 256, tavotto_rx.refuse(bag, 'colormap size', sprintf('%d', size(ax.Colormap, 1))); return, end
+x = samples(bag, onRuler(h, h.XData, 'X'), size(data, 2), 2);
+y = samples(bag, onRuler(h, h.YData, 'Y'), size(data, 1), 1);
+if isempty(x) || isempty(y), return, end
+steps = {diff(x), diff(y)};
+if any(cellfun(@(s) any(abs(s - s(1)) > 1e-9 * abs(s(1))), steps)), tavotto_rx.refuse(bag, 'uneven cells'); return, end
+data = double(data(1:end - 1, 1:end - 1));
+if any(~isfinite(data(:))), tavotto_rx.refuse(bag, 'image with NaN or Inf'); return, end
 m = newMark(id, 'grid');
 m.x_edges = num2cell(x); m.y_edges = num2cell(y);
 m.values = arrayfun(@(j) num2cell(data(j, :)), 1:size(data, 1), 'UniformOutput', false);
