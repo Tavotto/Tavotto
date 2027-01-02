@@ -231,7 +231,11 @@ def read(facts, layers, pieces, marks, put, steps):
             for sid, _ in samples:
                 names.setdefault(sid, label)
             entry = dict(index=i, series=samples[0][0], label=label)
-            if style := samples_by_guide.get((entry["series"], info["mapping"])):
+            # A merged bar + band + pen key can supply its own band colour.
+            owner = entry["series"]
+            if owner in bars and len(samples) == 3 and samples[1][0] in bands:
+                owner = samples[1][0]
+            if style := samples_by_guide.get((owner, info["mapping"])):
                 entry["sample_style"] = style
             if rectangles:
                 if entry["series"] in bars or any(sid in edges for sid, _ in samples):

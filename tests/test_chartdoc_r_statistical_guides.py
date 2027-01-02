@@ -140,6 +140,66 @@ stopifnot(d[[1]]$fill[1]=="#654312", d[[2]]$colour[1]=="#453982")
     )
 
 
+@pytest.mark.parametrize(
+    "change,side,bar,brush",
+    [
+        (
+            dict(object="axes_0.barseries_0", prop="facecolor", value="#654312"),
+            "top",
+            "#654312",
+            "#9374B5",
+        ),
+        (_fill(0, "facecolor", "#346654"), "bottom", "#9374B5", "#346654"),
+        (_edit(0, "linewidth", 2.2), "top", "#9374B5", "#9374B5"),
+    ],
+    ids=["bar", "density", "width"],
+)
+def test_hollow_density_keeps_its_own_merged_key_fill(tmp_path, change, side, bar, brush):
+    source = _plot(
+        tmp_path,
+        _GROUPS
+        + """
+aes(v,fill=g)) +
+geom_histogram(aes(y=after_stat(density)),bins=6,position="identity",alpha=.4) +
+geom_density(aes(x=v,colour=g),inherit.aes=FALSE,n=32,alpha=.5) +
+scale_fill_manual(values=c("#9374B5","#38B773","#D43147"),guide=guide_legend(reverse=TRUE)) +
+scale_colour_manual(values=c("#311D4F","#247358","#940F2B"),guide=guide_legend(reverse=TRUE))
+"""
+        + f'p <- p + theme(legend.position="{side}")',
+    )
+    painted = change["object"] == "axes_0.fill_0"
+    check = 'all(d$fill=="#346654")' if painted else "all(is.na(d$fill))"
+    opened, _ = _round_trip(
+        source,
+        [change],
+        f"""
+b <- ggplot_build(printed[[1]])
+d <- subset(b$data[[2]],group==1)
+stopifnot(nrow(d)==32, {check}, all(d$colour=="#311D4F"))
+gt <- ggplotGrob(printed[[1]])
+legend <- gt$grobs[[which(gt$layout$name=="guide-box-{side}")]]$grobs[[1]]
+key <- legend$grobs[grepl("^key-",legend$layout$name)][[3]]
+inks <- tail(vapply(key$children,function(x) substr(x$gp$fill,1,7),""),2)
+stopifnot(identical(unname(inks),c("{bar}","{brush}")))
+""",
+    )
+    entry = opened["chart"]["binding"]["legend"][0]["entries"][2]
+    assert entry["label"] == "first" and entry["sample_style"] == dict(facecolor="#9374B5")
+    assert entry["overlay"] == ["l2_g1", "l2_g2"]
+
+    def fills(name):
+        root = ET.parse(tmp_path / f"{name}.svg").getroot()
+        return [
+            svg._fill(
+                root.find(f".//*[@id='grid_legend_0.sample_2{suffix}']//{svg._SVG}path"), "NONE"
+            )
+            for suffix in ("", "_1")
+        ]
+
+    assert fills("a") == fills("undo-0") == ["#9374B5", "#9374B5"]
+    assert fills("b") == fills("c") == [bar, brush]
+
+
 def test_unrepresentable_key_is_an_adapter_refusal(tmp_path):
     layers = 'aes(x,y,colour=g)) + geom_point() + geom_smooth(method="lm",n=16) + geom_line()'
     folder = tmp_path / "input"

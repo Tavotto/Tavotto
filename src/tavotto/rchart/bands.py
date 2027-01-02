@@ -98,8 +98,14 @@ def keys(layer):
             ink = key
             if part.kind != "line":
                 visible = part.style["visible"] and part.style["alpha"] > 0
-                ink = part.style["colour"] if visible else "none"
+                ink = part.style.get("key_fill", part.style["colour"]) if visible else "none"
             yield (layer.scale["mapping"], level), (series.id, ink)
+
+
+def sample_styles(layer):
+    for series, part in zip(layer.series, layer.data):
+        if fill := part.style.get("key_fill"):
+            yield (series.id, layer.scale["mapping"]), dict(facecolor=fill)
 
 
 def key_edges(layer):

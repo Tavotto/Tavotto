@@ -1515,3 +1515,6 @@ LEGEND_KEY_EDGE_KEYS = ("color", "width")
 # y columns contain only finite ends, in min/max order, omitting named ends.
 PANEL_SPAN_KEYS = ("shape", "panel_edges")
 PANEL_EDGE_VALUES = ("xmin", "xmax", "ymin", "ymax")
+
+# 图例样本自己的填色，面板里对应图形没有填色时使用。
+LEGEND_SAMPLE_FILL_KEYS = ("facecolor",)

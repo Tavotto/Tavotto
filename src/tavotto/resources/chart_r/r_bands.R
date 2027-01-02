@@ -56,9 +56,14 @@ band_fields <- function(layer) {
     ribbon <- !is.null(layer$outline)
     if (ribbon && !anyNA(d$fill) && (layer$outline != "full" || is.na(d$colour[1])))
       brush$alpha[1] <- brush_opacity(brush$alpha[1], d$alpha, layer$original$alpha[d$.source_row])
-    list(
-      fill = if (ribbon) list(colour = if (is.na(d$fill[1])) "none" else brush$rgb[1],
-         alpha = brush$alpha[1], visible = d$.brush[1]),
+    fill <- if (ribbon) list(colour = if (is.na(d$fill[1])) "none" else brush$rgb[1],
+                             alpha = brush$alpha[1], visible = d$.brush[1])
+    key <- layer$guide$groups[[level]]$key
+    if (!is.null(key) && !is.null(layer$key_fills) && all(is.na(d$fill))) {
+      colour <- hex(layer$key_fills[key])
+      if (colour != "none") fill$key_fill <- colour
+    }
+    list(fill = fill,
       pen = if (!is.na(d$colour[1])) list(colour = ink$rgb[1], alpha = ink$alpha[1],
         linewidth = stroke(d$linewidth[1]), linetype = as.character(d$linetype[1]), visible = d$.pen[1]),
       runs = unname(lapply(split(d, factor(d$group)), function(run) {
@@ -75,8 +80,19 @@ band_reader <- function(reader) {
   band$project <- read_bands
   band$locate <- locate_bands
   band$fields <- band_fields
-  band$guide <- function(...) {
-    layer <- trace_guide(..., reserve = NULL)
+  band$guide <- function(layer, item, scale, guides) {
+    layer <- trace_guide(layer, item, scale, guides, reserve = NULL)
+    # A density layer can map only its outline while a merged guide also
+    # supplies a fill. Match the trained key by level, not by panel colour.
+    if (inherits(item$geom, "GeomDensity") && length(layer$guide$levels) &&
+        is.null(item$aes_params$fill) && !"fill" %in% layer$guide$mapped) {
+      merged <- Filter(function(g) all(c(layer$guide$aesthetic, "fill") %in% g$aesthetic), guides)
+      if (length(merged) == 1L) {
+        key <- merged[[1L]]$key
+        need(identical(as.character(key$.value), layer$guide$levels), "r_legend_unrecognised")
+        layer$key_fills <- key$fill
+      }
+    }
     for (name in c("horizontal", "outline", "smooth")) layer$guide[[name]] <- layer[[name]]
     layer
   }

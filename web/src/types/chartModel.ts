@@ -3650,7 +3650,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         if (typeof le.label !== 'string' || (!le.label && le.series === undefined && le.sample === undefined)) return invalid()
         const sourceSeries = typeof le.series === 'string' ? seriesById.get(le.series) : undefined
         if ('series' in le && (!sourceSeries || (sourceSeries.kind === 'image') !== ramp)) return invalid()
-        if ('sample_style' in le && ('sample' in le || !sourceSeries || !['line', 'scatter'].includes(sourceSeries.kind) || !validLegendSample(le.sample_style))) return invalid()
+        let keyFill = false
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         if ('overlay' in le) {
           const others = le.overlay
@@ -3660,6 +3660,10 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
             || new Set([le.series, ...others]).size !== others.length + 1
             || items.filter(entry => entry?.series === le.series).length !== 1) return invalid()
           const composite = 'grid_layout' in item && bandOverlay(sourceSeries, others.map(id => seriesById.get(id)), swatch)
+          if (composite && sourceSeries.kind === 'bar') {
+            const band = seriesById.get(others[0])
+            keyFill = band?.kind === 'band' && band.style?.facecolor === 'none'
+          }
           if (swatch && !composite && (sourceSeries.kind !== 'bar' || !keysAllowed(sourceSeries, contract.PLAIN_BAR_SERIES_KEYS))) return invalid()
           const ribbon = 'grid_layout' in item && sourceSeries.kind === 'band'
           const names = swatch || ribbon ? others : [sourceSeries.id, ...others]
@@ -3671,6 +3675,12 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
             if (swatch && (member.kind === 'scatter' ? !keysAllowed(member, contract.BAR_OVERLAY_POINT_KEYS)
               : !('grid_layout' in item && 'interval' in member))) return invalid()
           }
+        }
+        if ('sample_style' in le) {
+          if (keyFill) {
+            const style = le.sample_style as Record<string, unknown>
+            if (!keysAllowed(style, contract.LEGEND_SAMPLE_FILL_KEYS) || !isRgb(style.facecolor)) return invalid()
+          } else if ('sample' in le || !sourceSeries || !['line', 'scatter'].includes(sourceSeries.kind) || !validLegendSample(le.sample_style)) return invalid()
         }
         if ('worksheet_label' in le) {
           const link = le.worksheet_label as Partial<NonNullable<ChartLegendEntry['worksheet_label']>>
@@ -3736,6 +3746,8 @@ interface LegendSampleStyle {
   linestyle?: (typeof contract.LEGEND_SAMPLE_LINE_VALUES)[number]
   linewidth?: number
   alpha?: number
+  /** 图例样本自己的填色，面板里对应图形没有填色时使用。 */
+  facecolor?: string
 }
 
 function validLegendGrid(raw: unknown, count: number): boolean {

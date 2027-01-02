@@ -4164,9 +4164,13 @@ def _line_key(backing, overlay, source_visible, sample_style=None, *, outline=Fa
                         pen = next(members)
                         faces = source.get_facecolor()
                         patch.set_alpha(None)
-                        patch.set_facecolor(
-                            faces[0] if len(faces) and source_visible(source) else "none"
-                        )
+                        face = faces[0] if len(faces) else "none"
+                        if not len(faces) and sample_style and "facecolor" in sample_style:
+                            # HandlerPolyCollection also copied the empty
+                            # band's fill=False. Only its key should paint.
+                            patch.set_fill(True)
+                            face = to_rgba(sample_style["facecolor"], source.get_alpha())
+                        patch.set_facecolor(face if source_visible(source) else "none")
                         patch.set_edgecolor(
                             to_rgba(pen.get_color(), pen.get_alpha())
                             if source_visible(pen)

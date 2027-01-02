@@ -55,6 +55,33 @@ def test_full_height_annotation_does_not_add_fake_y_values():
     assert ax.get_ylim()[0] > 9
 
 
+def test_an_unfilled_band_uses_the_key_ink_but_its_own_live_opacity_and_visibility():
+    model = minimal_model()
+    (pen,) = model["series"]
+    bar = dict(pen, kind="bar", id="bar", node="bar", style=dict(facecolor="#658745"))
+    brush = dict(facecolor="none", alpha=0.35, edgecolor="none", linewidth=0)
+    layer = dict(pen, kind="band", id="band", node="band", y2="x", style=brush)
+    model["series"] = [bar, layer, pen]
+    entry = dict(
+        index=0, series="bar", sample="series_style", label="sample", overlay=["band", "s1"]
+    )
+
+    def sample(**props):
+        patches = [dict(gid="axes_0.fill_0", prop=k, value=v) for k, v in props.items()]
+        group = _key(model, _legend([entry]), *patches)
+        return group.find(".//*[@id='grid_legend_0.sample_0_1']//{*}path").get("style")
+
+    assert "fill: none" in sample()
+    entry["sample_style"] = dict(facecolor="#2492BB")
+    initial = sample()
+    assert "fill: #2492bb" in initial and "fill-opacity: 0.35" in initial
+    assert "fill-opacity: 0.7" in sample(alpha=0.7)
+    assert "fill: none" in sample(alpha=0)
+    assert "fill: none" in sample(visible=False)
+    assert "fill: #a97723" in sample(facecolor="#A97723")
+    assert sample() == initial
+
+
 @pytest.mark.parametrize("hide", ["fill_0", "lines_0", None])
 def test_grid_key_tracks_distinct_owners_of_brush_and_pen(hide):
     model = minimal_model()

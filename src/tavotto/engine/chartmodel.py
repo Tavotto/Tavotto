@@ -7341,8 +7341,7 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                         "chart_model_invalid",
                         f"{where}: an image series cannot be followed by a legend entry",
                     )
-            if "sample_style" in entry:
-                _validate_sample_style(entry, source)
+            key_fill = False
             grouped = source is not None and (
                 "row_groups" in source
                 or "radial_bars" in source
@@ -7365,6 +7364,11 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                 composite = "grid_layout" in item and _band_overlay(
                     source, [series_by_id.get(name) for name in others], swatch
                 )
+                if composite and source["kind"] == "bar":
+                    band = series_by_id[others[0]]
+                    key_fill = (
+                        band["kind"] == "band" and band.get("style", {}).get("facecolor") == "none"
+                    )
                 if swatch and not composite:
                     if source["kind"] != "bar":
                         raise ChartModelError("chart_model_invalid", "overlay needs a bar swatch")
@@ -7389,6 +7393,8 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                             _keys(member, chartfields.BAR_OVERLAY_POINT_KEYS, "bar overlay")
                         elif "grid_layout" not in item or "interval" not in member:
                             raise ChartModelError("chart_model_invalid", "invalid bar overlay")
+            if "sample_style" in entry:
+                _validate_sample_style(entry, source, key_fill)
             if grouped or "member" in entry or "group_label" in entry:
                 if (
                     (not grouped and (source is None or source["kind"] != "pie"))
@@ -7631,8 +7637,13 @@ def _validate_legend_grid(item, entries):
         raise ChartModelError("chart_model_invalid", "invalid legend grid")
 
 
-def _validate_sample_style(entry, source):
+def _validate_sample_style(entry, source, key_fill):
     style = entry["sample_style"]
+    if key_fill:
+        _keys(style, chartfields.LEGEND_SAMPLE_FILL_KEYS, "legend sample")
+        if not _is_rgb(style.get("facecolor")):
+            raise ChartModelError("chart_model_invalid", "invalid legend sample fill")
+        return
     _keys(style, chartfields.LEGEND_SAMPLE_STYLE_KEYS, "legend sample")
     if not (
         source

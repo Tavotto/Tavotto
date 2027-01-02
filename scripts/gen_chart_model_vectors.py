@@ -4557,6 +4557,31 @@ def _legend_cases(good, binding):
         if grid:
             item["grid_layout"] = layout
         yield legend_case("legend-band-overlay-" + name, model, [item], verdict)
+    hollow = copy.deepcopy(histogram)
+    hollow["series"][0]["style"]["facecolor"] = "none"
+    sample = dict(index=0, series="s3", overlay=["s1", "s2"], label="distribution")
+    brush = dict(sample, sample="series_style", sample_style=dict(facecolor="#5A8F37"))
+    for name, model, entry, verdict in (
+        ("separate", hollow, brush, "ok"),
+        ("painted", histogram, brush, invalid),
+        ("not-bar", fits, brush, invalid),
+        ("bar-only", hollow, {k: v for k, v in brush.items() if k != "overlay"}, invalid),
+        ("no-pen", hollow, dict(brush, overlay=["s1"]), invalid),
+        ("no-swatch", hollow, dict(sample, sample_style=brush["sample_style"]), invalid),
+        ("unbound", hollow, dict(brush, overlay=["missing", "s2"]), invalid),
+        ("named", hollow, dict(brush, sample_style=dict(facecolor="red")), invalid),
+        ("empty", hollow, dict(brush, sample_style={}), invalid),
+        ("list", hollow, dict(brush, sample_style=[]), invalid),
+        ("extra", hollow, dict(brush, sample_style=dict(facecolor="#432254", alpha=1)), invalid),
+        (
+            "line",
+            hollow,
+            dict(index=0, label="pen", series="s2", sample_style=brush["sample_style"]),
+            invalid,
+        ),
+    ):
+        item = legend_item([entry], grid_layout=layout, key_background=backing)
+        yield legend_case("legend-sample-fill-" + name, model, [item], verdict)
     other_axis = copy.deepcopy(bars)
     other_axis["axes"].append(dict(bars["axes"][0], id="ax2", rect=[51.5, 220.1, 297.6, 182.1]))
     other_axis["series"][1]["axes"] = "ax2"

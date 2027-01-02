@@ -63,6 +63,9 @@ tavotto_band <- function(plot, layer, groups, key, pen, property, value, row = N
     if (!is.null(key)) {
       fields <- intersect(names(data), c("colour", "fill", "alpha", "linewidth", "linetype"))
       first <- which(hit)[1L]
+      # A merged guide can supply a fill of its own for a hollow layer.
+      if ("fill" %in% fields && is.na(original$fill[first]) && is.na(data$fill[first]))
+        fields <- setdiff(fields, "fill")
       key_style <<- lapply(data[fields], function(x) x[first])
     }
     data
