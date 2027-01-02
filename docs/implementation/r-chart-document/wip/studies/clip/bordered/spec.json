@@ -1,0 +1,20 @@
+{
+  "name": "bordered",
+  "descr": "noncircular glyph with distinct fill and pen",
+  "task": "clip",
+  "sha": "e984cd1d89943fa58428dc0cd3969073d4926824fc7d435b09c4a4bc96b6c209",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "marker",
+      "value": "D"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 17
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

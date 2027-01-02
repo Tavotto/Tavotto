@@ -1,0 +1,18 @@
+{
+  "name": "smaller-canvas",
+  "descr": "three-inch wide panel with observations outside",
+  "task": "clip",
+  "sha": "ccda507d123a091c24575e0169ae7769e7d03a505cb16a5a9b4a6e4bfe8c346f",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    }
+  ],
+  "size": [
+    3,
+    4.5
+  ],
+  "expected": "ok"
+}

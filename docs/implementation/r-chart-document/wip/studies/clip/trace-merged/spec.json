@@ -1,0 +1,20 @@
+{
+ "name": "trace-merged",
+ "descr": "two independent layers, same colour, different limits",
+ "task": "clip",
+ "sha": "5712ce7bbec3229b6349474135a4f8fec6d66716c04482a0f3bc192128ea805c",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "linestyle",
+   "value": "--"
+  },
+  {
+   "object": "axes_0.lines_1",
+   "prop": "markersize",
+   "value": 12
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "trace-return",
+ "descr": "turns, gaps, and an entirely external segment",
+ "task": "clip",
+ "sha": "33e3d3c32b85d2f2303d0819b1d33af98862f49c06d54aa89eace7172713ad70",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "linestyle",
+   "value": "--"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#225A9B"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

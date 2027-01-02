@@ -1,0 +1,20 @@
+{
+ "name": "trace-rates",
+ "descr": "log x reversed y, isolated observation inside the page",
+ "task": "clip",
+ "sha": "f50acfd1c800d0ed2b85e34bfb684d1d6249207c0571c2a8d6b096aff6b46a65",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "linestyle",
+   "value": "-"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "linewidth",
+   "value": 3.1
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

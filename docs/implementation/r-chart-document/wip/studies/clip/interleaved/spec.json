@@ -1,0 +1,20 @@
+{
+  "name": "interleaved",
+  "descr": "two groups share starts and overlap in the enlarged area",
+  "task": "clip",
+  "sha": "a3b5cf1505f40e0ef756662e3b1232a8d075d74a2283a1d06a1d8789a424d7d1",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "markersize",
+      "value": 12
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

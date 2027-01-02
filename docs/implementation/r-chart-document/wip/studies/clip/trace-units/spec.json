@@ -1,0 +1,20 @@
+{
+ "name": "trace-units",
+ "descr": "title doubled from a 13.2 pt title",
+ "task": "clip",
+ "sha": "d5ecdbb515dd3e203e09f953cb260e52bf78d742e4e4062c212c605893cd25ef",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#B34623"
+  },
+  {
+   "object": "fig.texts_0",
+   "prop": "fontsize",
+   "value": 26.4
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

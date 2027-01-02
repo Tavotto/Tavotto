@@ -1,0 +1,20 @@
+{
+ "name": "trace-combo",
+ "descr": "steps with separate crossed markers",
+ "task": "clip",
+ "sha": "e3cd48024c67b4c5ea3dc22c147f164b9d3cc9d84efde7e7c1fd1c1c39c0e158",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#984522"
+  },
+  {
+   "object": "axes_0.lines_1",
+   "prop": "color",
+   "value": "#21797E"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

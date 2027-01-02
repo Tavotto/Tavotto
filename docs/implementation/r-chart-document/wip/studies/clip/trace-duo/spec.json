@@ -1,0 +1,20 @@
+{
+ "name": "trace-duo",
+ "descr": "different source row order for labelled paths and symbols",
+ "task": "clip",
+ "sha": "80d3e4e02cd86ccdbaf297352923d3f124d4d940a15921cd70564e31f64c0afb",
+ "edits": [
+  {
+   "object": "axes_0.lines_1",
+   "prop": "linestyle",
+   "value": "--"
+  },
+  {
+   "object": "axes_0.lines_2",
+   "prop": "markersize",
+   "value": 9
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

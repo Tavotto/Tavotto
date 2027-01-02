@@ -1,0 +1,20 @@
+{
+  "name": "west",
+  "descr": "two offpage observations and three in the panel",
+  "task": "clip",
+  "sha": "73c4163ef869f9e67f4d64e71d5ea91bc96a7bbfa75cba8498994d71429313a1",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 13
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

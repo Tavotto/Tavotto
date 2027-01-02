@@ -1,0 +1,20 @@
+{
+ "name": "trace-coast",
+ "descr": "multiple off-paper turns with a translucent dash",
+ "task": "clip",
+ "sha": "794475b3475e10649cf4022f974b0368685d6a68e3c7c06e809244af4a3cfe8d",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "linewidth",
+   "value": 3
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#AB4524"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

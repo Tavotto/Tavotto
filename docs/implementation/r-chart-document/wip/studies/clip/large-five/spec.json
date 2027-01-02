@@ -1,0 +1,15 @@
+{
+  "name": "large-five",
+  "descr": "five interleaved series and a narrow viewport",
+  "task": "clip",
+  "sha": "b64e0dbfdb9a0e2ece6d71ed5ab46bd56d3c74b79989f4a61b41166f11821b51",
+  "edits": [
+    {
+      "object": "axes_0.lines_2",
+      "prop": "color",
+      "value": "#126D2F"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "reverse-layer",
+  "descr": "points then lines with two coordinates on each side",
+  "task": "clip",
+  "sha": "0dfa9742a581b9ab3a84f026c665f209cb4f93b8df4f22518e14f21554dc219b",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "marker",
+      "value": "s"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

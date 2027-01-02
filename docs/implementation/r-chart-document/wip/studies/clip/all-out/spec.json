@@ -1,0 +1,20 @@
+{
+  "name": "all-out",
+  "descr": "empty visible panel with all user observations retained",
+  "task": "clip",
+  "sha": "f4b4cc07b28b8c2452bb884125524cd9827b4f53a4f1b02cfdb1933505b45d05",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "纸外数据\nViewport"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

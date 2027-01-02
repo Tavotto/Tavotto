@@ -1,0 +1,20 @@
+{
+ "name": "trace-chain",
+ "descr": "both ends outside and several visible crossings",
+ "task": "clip",
+ "sha": "0cc8fae2ba7220ac5f218bedaab4fea8a91463bea22218f13ad3d2e3e79f1ff9",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "linewidth",
+   "value": 2.75
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#116950"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

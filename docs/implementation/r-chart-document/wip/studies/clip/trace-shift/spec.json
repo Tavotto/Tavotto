@@ -1,0 +1,20 @@
+{
+ "name": "trace-shift",
+ "descr": "two-line title and negative values with gapped observations",
+ "task": "clip",
+ "sha": "a6213db5b8603cee74517a81aad4a14815608d9b5084a55fb101067e4fbe06a6",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#96501A"
+  },
+  {
+   "object": "fig.texts_0",
+   "prop": "text",
+   "value": "响应曲线\n处理前后"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

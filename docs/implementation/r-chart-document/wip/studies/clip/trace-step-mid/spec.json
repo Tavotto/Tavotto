@@ -1,0 +1,20 @@
+{
+ "name": "trace-step-mid",
+ "descr": "discrete transitions in a narrow interval mid",
+ "task": "clip",
+ "sha": "d541fedae6bb11b69e58895daea328cf4efb3caef60dbedece09cf8b7c5b5d53",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#9F3C48"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "linewidth",
+   "value": 2.75
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

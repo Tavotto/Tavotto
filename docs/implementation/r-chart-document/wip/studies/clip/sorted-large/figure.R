@@ -1,0 +1,5 @@
+library(ggplot2)
+z <- data.frame(x=seq(-175,175,length.out=2503))
+z$v <- 5 + 3*sin(z$x/2)
+p <- ggplot(z,aes(x,v)) + geom_point(size=.82,colour="#8155A2") + coord_cartesian(xlim=c(0,10),ylim=c(0,10),expand=FALSE) + theme_bw() + labs(title="Narrow range")
+print(p)

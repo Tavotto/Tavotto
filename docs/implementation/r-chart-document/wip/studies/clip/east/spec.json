@@ -1,0 +1,20 @@
+{
+  "name": "east",
+  "descr": "two offpage observations and three in the panel",
+  "task": "clip",
+  "sha": "b5eefafa6789c94c62893c3e7a901d95211fafcc9642311d36c78de03af40afd",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 13
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

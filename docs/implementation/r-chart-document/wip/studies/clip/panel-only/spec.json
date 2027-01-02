@@ -1,0 +1,20 @@
+{
+  "name": "panel-only",
+  "descr": "coordinates outside panel but none beyond the sheet",
+  "task": "clip",
+  "sha": "cc06189601241a54e27b59884c19a23d935afdab9e857c9b1c202e62876e3086",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 15
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

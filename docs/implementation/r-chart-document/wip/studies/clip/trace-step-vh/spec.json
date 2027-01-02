@@ -1,0 +1,20 @@
+{
+ "name": "trace-step-vh",
+ "descr": "discrete transitions in a narrow interval vh",
+ "task": "clip",
+ "sha": "e8ec629e097360c1ae7656ef71a3eeb35fc0791b55948dc83d5298335c476286",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#9F3C48"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "linewidth",
+   "value": 2.75
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

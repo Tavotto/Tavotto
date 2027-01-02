@@ -1,0 +1,20 @@
+{
+  "name": "alpha-cross",
+  "descr": "two semitransparent strokes at every marked location",
+  "task": "clip",
+  "sha": "0e4756e1cf05790712bd66c029f310300d33c81da08b94e2ff07ec0d6b62fde3",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 14
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

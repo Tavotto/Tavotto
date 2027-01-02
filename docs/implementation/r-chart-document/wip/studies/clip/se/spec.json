@@ -1,0 +1,20 @@
+{
+  "name": "se",
+  "descr": "two offpage observations and three in the panel",
+  "task": "clip",
+  "sha": "801e232daaa5e17e26db616dd08d23d3fdf7e22d691a955fb451902d154b2e3a",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 13
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "inclined",
+  "descr": "continuous line with projected off-paper endpoints then markers",
+  "task": "clip",
+  "sha": "19482447b2c2b3494b536d8b0dcfed169c773336badd8ac8c4a3f7e4675e9ea9",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "linewidth",
+      "value": 2.2
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#489D43"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

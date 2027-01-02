@@ -1,0 +1,20 @@
+{
+  "name": "log-window",
+  "descr": "numeric log x, reversed y crop and unfilled markers",
+  "task": "clip",
+  "sha": "4f41364331b0550a0104a32c85f2fea6b6335637d2b45879215f319915773f40",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "marker",
+      "value": "s"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

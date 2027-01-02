@@ -1,0 +1,20 @@
+{
+  "name": "sorted-large",
+  "descr": "large sorted data series; clipped points remain distinct",
+  "task": "clip",
+  "sha": "fb49154b292d08257d01f3a1b0882de54afed49bc435ddae7eb6df5f343ca60f",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 3
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}
