@@ -95,6 +95,34 @@ annotate("text", x=c(2,3,5), y=c(1.5,3,4), label=c("Mika","Road","Bass"),
     assert _fields(again)[target]["rotation"] == -46
 
 
+def test_hidden_annotation_does_not_consume_the_first_legend_word(tmp_path):
+    source = _plot(
+        tmp_path,
+        """
+d <- data.frame(x=c(1,2,3,4), y=c(2,4,5,3), team=c("East","West","East","West"))
+p <- ggplot(d, aes(x,y)) + geom_point(aes(colour=team), size=3) +
+     annotate("text", x=c(1.4,3.8), y=c(3,4), label=c("Road","Road"), colour="#186926") +
+     theme_void() + labs(title="Road")""",
+    )
+    target = "fig.texts_2"
+    _round_trip(
+        source,
+        [dict(object=target, prop="visible", value=False)],
+        "stopifnot(identical(ggplot_build(printed[[1]])$data[[2]]$.tavotto_visible,c(TRUE,FALSE)))",
+        measure_labels=True,
+    )
+    copy = tmp_path / "c.json"
+    assert not _fields(copy)[target]["visible"]
+    assert _fields(copy)["fig.texts_1"]["visible"]
+    words = _words(copy.with_suffix(".svg"))
+    assert words.count("Road") == 2
+    assert {"team", "East", "West"} <= set(words)
+    _, restored = _continue(
+        copy, "restored", [dict(object=target, prop="visible", value=True)], measure_labels=True
+    )
+    assert restored.with_suffix(".svg").read_bytes() == (tmp_path / "a.svg").read_bytes()
+
+
 def _faces(path):
     drawn = chartdoc_r.display(path.read_text("utf-8"))
     return {m["text"]: m["face"] for m in drawn if m.get("text") in {"Mika", "Longer", "Bass"}}
