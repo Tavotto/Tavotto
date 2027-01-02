@@ -2046,6 +2046,8 @@ def _scaffold_fragment(
                 )
                 if "ternary" in sr:
                     mappable.set_clip_on(False)
+                elif cfg.get("line_frame", {}).get("trim_to_limits"):
+                    charttrim.install(ax, mappable)
             else:
                 grid = model["dataset"].get("grids", {}).get(sr.get("grid", ""))
                 if grid is None:

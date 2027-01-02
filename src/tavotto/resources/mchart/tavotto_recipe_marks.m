@@ -33,7 +33,7 @@ for k = 1:numel(kids)
             case 'matlab.graphics.chart.primitive.ErrorBar'
                 made = errorbarMarks(ax, h, view, bag, id);
             case 'matlab.graphics.chart.primitive.Scatter'
-                made = scatterMark(h, view, bag, id);
+                made = scatterMark(ax, h, view, bag, id);
             case 'matlab.graphics.chart.primitive.Bar'
                 made = barMark(h, bars, view, bag, id);
                 if ~baselineDone && strcmp(h.ShowBaseLine, 'on')
@@ -712,7 +712,7 @@ elseif hasMarker
 end
 end
 
-function made = scatterMark(h, view, bag, id)
+function made = scatterMark(ax, h, view, bag, id)
 made = {};
 flat2d(h, bag);
 x = numbers(bag, onRuler(h, h.XData, 'X'), 'XData');
@@ -730,6 +730,21 @@ if strcmp(name, '.'), tavotto_rx.refuse(bag, 'marker', 'dot scatter'); return, e
 area = double(h.SizeData(:)');
 if numel(area) ~= 1 && numel(area) ~= n, tavotto_rx.refuse(bag, 'SizeData length'); return, end
 sizes = sqrt(area) * factor;   % SizeData 是 pt²
+values = double(h.CData(:)');
+mapped = isequal(h.MarkerFaceColor, 'flat') && isequal(h.MarkerEdgeColor, 'none') && strcmp(name, 'o') && ...
+    isvector(h.CData) && numel(values) == n && n ~= 3;   % 三个数时 MATLAB 也当成一个 RGB
+if mapped   % 每点一个数值，按坐标区的色阶取色
+    if size(ax.Colormap, 1) ~= 256, tavotto_rx.refuse(bag, 'colormap size', sprintf('%d', size(ax.Colormap, 1))); return, end
+    if any(~isfinite(values)) || any(isnan(x)) || any(isnan(y)), tavotto_rx.refuse(bag, 'colormapped scatter', 'gaps'); return, end
+    m = newMark(id, 'points');
+    m.x = num2cell(x); m.y = num2cell(y);
+    m.marker = name;
+    m.size = num2cell(repmat(sizes, 1, n / numel(sizes)));
+    m.values = num2cell(values);
+    m.alpha = h.MarkerFaceAlpha;
+    made = {onScale(m, ax)};
+    return
+end
 face = pointColors(bag, h, h.MarkerFaceColor, h.MarkerFaceAlpha, n);
 edge = pointColors(bag, h, h.MarkerEdgeColor, h.MarkerEdgeAlpha, n);
 m = newMark(id, 'points');

@@ -418,7 +418,8 @@ def test_a_new_range_keeps_the_common_power_of_ten():
     edits = [dict(gid="axes_0", prop="ylim", value=[0, 900])]
     made = writeback.plan(edits, document, view, sources)
     assert made[0]["also"] == [("YAxis.Exponent", 4)]
-    assert writeback._statements([dict(locators=made)])[1:] == [
+    assert writeback._statements([dict(locators=made)]) == [
+        "ax = findall(fig, 'Type', 'axes');",
         "set(ax(1), 'YLim', [0 900]);",
         "ax(1).YAxis.Exponent = 4;",
     ]

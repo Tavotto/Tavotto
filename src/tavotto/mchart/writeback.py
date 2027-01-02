@@ -13,6 +13,7 @@ import math
 import re
 from pathlib import Path
 
+from ..engine.chartmodel import series_color_scale
 from . import Refusal, need, texmarkup
 
 _MARK = "% ===== Tavotto edits ====="
@@ -218,6 +219,8 @@ _SCATTER = {
     name: _LINE[name]
     for name in ("marker", "markerfacecolor", "markeredgecolor", "label", "visible")
 } | {"markersize": ("SizeData", _area_of)}
+# 每点一个数值、按色阶取色的散点：颜色归色阶管
+_MAPPED = {name: ("CLim", _range) for name in ("vmin", "vmax")} | {"visible": ("Visible", _switch)}
 _IMAGE = {"visible": ("Visible", _switch), "vmin": ("CLim", _range), "vmax": ("CLim", _range)}
 # 单根柱：只有填色能各管各的
 _ONE_BAR = {"facecolor": ("CData", _color)}
@@ -229,7 +232,7 @@ _SERIES = {
     "Bar": {"bar": _BAR},
     "ConstantLine": {"line": _RULE},
     "Area": {"band": _AREA, "line": _AREA_EDGE},
-    "Scatter": {"line": _SCATTER},
+    "Scatter": {"line": _SCATTER, "scatter": _MAPPED},
     "Image": {"image": _IMAGE},
 }
 _AXES = {
@@ -374,7 +377,7 @@ def _scale_ticks(model: dict, series: str, after: dict) -> list:
 
 def _small_scale_ticks(model: dict, series: str, limits: list) -> list:
     """色条上没有文字的短刻度，只留新范围里的。"""
-    spec = next(s.get("image_spec", {}) for s in model["series"] if s["id"] == series)
+    spec = next(series_color_scale(s) or {} for s in model["series"] if s["id"] == series)
     low, high = limits
     return [v for v in spec.get("colorbar_minor_ticks", {}).get("values", ()) if low <= v <= high]
 

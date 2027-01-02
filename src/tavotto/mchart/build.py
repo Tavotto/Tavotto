@@ -230,7 +230,7 @@ def build(facts: dict, ref: dict) -> dict:
             for frame in (axis["line_frame"], axis["bar_frame"]):
                 frame["above_axes"] = panel["frame_below"]
         need(not panel["ontop"], "matlab_not_supported", what="grid_on_top")
-        shades = {m.get("scale") for m in marks if m["kind"] in _SCALED}  # 色条按色阶认子图
+        shades = {m.get("scale") for m in marks if m.get("scale")}  # 色条按色阶认子图
         guides = [
             g
             for g in facts["guides"]
@@ -600,7 +600,9 @@ def _series(marks, panel, axis, before, draft):
                 node=sid,
                 x=f"x_{sid}",
                 y=f"x_{sid}" if "reference_line" in more else f"y_{sid}",
-                style=dict(style) if kind == "image" else dict(style, label=label or ""),
+                style=dict(style)
+                if kind == "image" or "point_scale" in more
+                else dict(style, label=label or ""),
                 **more,
                 **({"source": now["source"]} if now.get("source") else {}),
             )
@@ -675,6 +677,8 @@ def _series(marks, panel, axis, before, draft):
             add("line", x, y, style, mark["label"], **extra)
             if bar := whiskers.get(_object(mark["id"])):
                 bars[series[-1]["id"]] = bar
+        elif kind == "points" and "values" in mark:
+            _mapped_points(mark, columns, add)
         elif kind == "points":
             need(
                 isinstance(mark["marker"], str) and not isinstance(mark["size"], list),
@@ -891,8 +895,20 @@ def _contour_labels(mark, box, axis) -> dict:
     return labels
 
 
-def _image(mark, grids, add, box, axis) -> None:
-    """按色阶取色的格子图与等高线：来源把色阶范围等分给色图的每一色，超出的取两端的色。"""
+def _mapped_points(mark, columns, add) -> None:
+    """每点一个数值、按色阶取色的圆点；大小逐点各给直径（磅）。"""
+    need(mark.get("color_scale") != "log", "matlab_not_supported", what="log color scale")
+    need(not mark.get("label"), "matlab_not_supported", what="legend_scatter")
+    spec = dict(_shades(mark), diameter_factor=1.0)
+    style = {} if mark["alpha"] == 1 else dict(alpha=mark["alpha"])
+    series = add("scatter", mark["x"], mark["y"], style, point_scale=spec)
+    for field, name in (("column", "values"), ("size_column", "size")):
+        spec[field] = f"{name}_{series['id']}"
+        columns[spec[field]] = list(mark[name])
+
+
+def _shades(mark) -> dict:
+    """来源把色阶范围等分给色图的每一色，超出的取两端的色。"""
     low, high = mark["limits"]
     colors = [_color(c) for _, c in mark["cmap"]]
     spacing = mark.get("color_scale", "linear")
@@ -902,15 +918,22 @@ def _image(mark, grids, add, box, axis) -> None:
         levels = [low * (high / low) ** (k / len(colors)) for k in range(len(colors))] + [high]
     else:
         levels = [low + (high - low) * k / len(colors) for k in range(len(colors))] + [high]
-    cut = mark["kind"] == "contours"
-    x, y = (mark["x"], mark["y"]) if cut else (mark["x_edges"], mark["y_edges"])
-    spec = dict(
-        extent=[x[0], x[-1], y[0], y[-1]],
+    return dict(
         levels=levels,
         colors=colors,
         under=colors[0],
         over=colors[-1],
         **({"level_spacing": "log"} if spacing == "log" else {}),
+    )
+
+
+def _image(mark, grids, add, box, axis) -> None:
+    """按色阶取色的格子图与等高线。"""
+    cut = mark["kind"] == "contours"
+    x, y = (mark["x"], mark["y"]) if cut else (mark["x_edges"], mark["y_edges"])
+    spec = dict(
+        extent=[x[0], x[-1], y[0], y[-1]],
+        **_shades(mark),
     )
     if cut:
         spec["contour_axes"] = [x, y]
@@ -936,7 +959,7 @@ def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
     """一个子图的色条：与它的格子图同一份色阶，刻度在数值处、文字照写。"""
     if not guides:
         return []
-    cells = [m for m in marks if m["kind"] in _SCALED]
+    cells = [m for m in marks if m.get("scale")]
     need(len(guides) == len(cells) == 1, "matlab_not_supported", what="colorbar")
     guide, mark, (index, own) = guides[0], cells[0], places
     need(
@@ -950,8 +973,9 @@ def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
     )
     flat = guide["orient"] == "horizontal"
     side = guide.get("side") or ("bottom" if flat else "right")  # 刻度文字在哪一侧
-    (image,) = [s for s in series if s["kind"] == "image"]
-    spec, (low, high) = image["image_spec"], mark["limits"]
+    (image,) = [s for s in series if "image_spec" in s or "point_scale" in s]
+    spec = image.get("image_spec") or image["point_scale"]
+    low, high = mark["limits"]
     x, y, w, h = guide["rect"]
     rect = _drawn(ref, [x, height - y - h, w, h])
     pen = dict(color=_color(guide["tick"]["color"]), width=guide["tick"]["width"])

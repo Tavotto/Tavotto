@@ -27,6 +27,8 @@ stack = stack(3:end);
 if ~isempty(stack) && strcmp(stack(1).name, 'tavotto_save'), stack(1) = []; end
 line = 0; where = '';
 if ~isempty(stack), line = stack(1).line; where = stack(1).file; end
+% MATLAB 自己的代码也会存图（drawnow 时写工具栏图标），不是脚本存的
+if startsWith(where, [matlabroot filesep]), return, end
 calls = getappdata(groot, 'matlab_chart_calls');
 calls{end + 1} = struct('name', name, 'figure', number, 'file', file, 'line', line, ...
     'script', where, 'looks', tavotto_rx.looks(fig));

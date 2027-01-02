@@ -792,6 +792,8 @@ PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes", "trim_to_limits")
 # 能按 trim_to_limits 画的系列：只有自己的几何；connection 只许阶梯三种。
 TRIMMED_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
+    "point_scale",
+    "cbar_node",
     "reference_line",
     "above_frame",
     "dash_stroke",

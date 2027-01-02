@@ -1447,6 +1447,20 @@ def test_a_reference_line_spans_the_current_range(engine, tmp_path):
     assert any(w < 1 < h for w, h in wide)
 
 
+def test_points_coloured_by_value_keep_their_values_and_sizes(engine):
+    facts, page = _load("scatter_by_value")
+    model = cm.from_page(facts, page, engine)["chart"]["model"]
+    (points,) = model["series"]
+    scale, columns = points["point_scale"], model["dataset"]["columns"]
+    assert columns[scale["column"]] == list(range(1, 21))
+    # SizeData 是面积（平方磅），这里存直径
+    assert columns[scale["size_column"]] == pytest.approx(
+        [(20 + 5 * x) ** 0.5 for x in range(1, 21)]
+    )
+    assert (scale["levels"][0], scale["levels"][-1], len(scale["colors"])) == (5, 15, 256)
+    assert scale["colorbar_title"] == "T (K)"
+
+
 def test_each_side_of_a_double_axis_has_its_own_power(engine):
     model = cm.from_page(*_load("exponent_pair"), engine)["chart"]["model"]
     assert [a["tick_divisors"] for a in model["axes"]] == [{"x": 1e6}, {"y": 1e5}]
