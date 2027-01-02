@@ -134,7 +134,10 @@ def build(facts: dict, source: str) -> dict:
     axis = axes.build(facts, put)
     panel_labels, page_marks, text_metrics = labels.split(indexed, marks)
     if text_metrics is not None:
-        text_metrics.extend((m, None) for m in all_marks["texts"][len(text_metrics) :])
+        # A guide can precede the plot title. Keep the measured panel labels
+        # and take all other text in paint order from the complete drawing.
+        n = len(panel_labels)
+        text_metrics[n:] = [(m, None) for m in all_marks["texts"][n:]]
     legend_steps = []
     guides, names = legend.read(facts, entries, pieces, marks, put, legend_steps)
     sections = layers.build(entries, marks, names, put)
