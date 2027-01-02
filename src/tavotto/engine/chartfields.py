@@ -268,7 +268,9 @@ SERIES_KEYS = (
     "style",
 )
 DATASET_KEYS = ("columns", "grids")
-BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
+BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend", "stacking")
+#: 可选 ``stacking``：导入时定下的合成方式。只在藏掉对象会让两种方式换边的页上写。
+STACKING_VALUES = ("shared", "source_slots")
 ENTRY_KEYS = ("object", "node")
 #: 绑定可选 ``legend`` 合同的闭式字段集（N4）：图例区域 ↔ 模型系列的显式关系。
 #: 放 binding 不放 model——它是「场景区域 ↔ 模型对象」关系，与 binding 本职同构；
@@ -454,6 +456,7 @@ SQUARE_CELLS_KEYS = ("width_x", "unit_pt", "edgecolor", "edgewidth", "fill", "sc
 # 被本色阶替换的旧色条节点，需 scale.colorbar_rect。
 SQUARE_CELL_SERIES_KEYS = (*BASE_SERIES_KEYS, "cbar_node", "square_cells")
 ALPHA_STYLE_KEYS = ("alpha",)
+POINT_STYLE_KEYS = ("alpha", "alpha_steps", "visible")
 # column：按行的文字（可短于 X，空串不画）。anchor：center 居中于点，right 从方格右边缘起。
 # offset_pt [dx, dy]：基线偏移（磅，上正）。color 可为 contrast（按该行色阶色取黑白）。
 SQUARE_LABEL_KEYS = (
@@ -1121,7 +1124,7 @@ SECTOR_LABEL_KEYS = (*_SECTOR_LABEL, "distance", "decimals")
 # pie：扇区布局，x 为类别、y 为非负权重；须独占线性轴，框隐藏。
 PIE_SERIES_KEYS = (*BASE_SERIES_KEYS, "pie", "cbar_node")
 # 扇区描边：edgecolor 缺省 none，linewidth 缺省 0 磅。
-SECTOR_PEN_KEYS = ("edgecolor", "linewidth")
+SECTOR_PEN_KEYS = ("edgecolor", "linewidth", "linestyle")
 # content：category 或 category_value（追加扇区首行权重，decimals 位、去尾零）；沿圆周旋转。
 # radial_offset 同上，缺省 0。
 RING_LABELS_KEYS = (

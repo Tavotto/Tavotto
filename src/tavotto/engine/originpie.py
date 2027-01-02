@@ -266,6 +266,29 @@ class SingleRing:
         return header, settings
 
 
+# 扇区边框的线型字节，取值与曲线线型表的前四项相同；0 是实线。
+BORDER_STYLE = 207
+
+
+def _pen(edgecolor, width, code):
+    # 实线不写 linestyle，原来能打开的页读出来与从前一样。
+    style = dict(edgecolor=edgecolor, linewidth=width / 500)
+    if code:
+        style["linestyle"] = opju.LINESTYLES[code]
+    return style
+
+
+def _bind_pen(fields, spans):
+    """The sector border belongs to the plot: every level's record takes the same pen."""
+    if fields is not None:
+        for prop, at, kind in (
+            ("edgecolor", 210, "color"),
+            ("linewidth", 208, "points"),
+            ("linestyle", BORDER_STYLE, "linestyle"),
+        ):
+            fields["series:pie", prop] = spans[0], (at, spans), "shared_ring_" + kind
+
+
 def read(raw, plot, stop, ids, records, fields, layout):
     record, start, end = plot
     _, category, weight, first, last = opju.plot_columns(record, ids)
@@ -277,7 +300,7 @@ def read(raw, plot, stop, ids, records, fields, layout):
         or opju.uint16(record, 162)
         or any(record[166:170])
         or record[164] != 4
-        or record[207]
+        or record[BORDER_STYLE] >= len(opju.LINESTYLES)
     ):
         raise opju.OriginFormatError("Unsupported pie projection, displacement or pen")
     if categories.text_table:
@@ -328,7 +351,7 @@ def read(raw, plot, stop, ids, records, fields, layout):
             clockwise=not bool(record[146] & 32),
             **geometry,
         ),
-        style=dict(edgecolor=opju.color(record, 210), linewidth=opju.uint16(record, 208) / 500),
+        style=_pen(opju.color(record, 210), opju.uint16(record, 208), record[BORDER_STYLE]),
     )
     if fields is not None:
         fields["series:pie", "facecolor"] = (
@@ -336,6 +359,7 @@ def read(raw, plot, stop, ids, records, fields, layout):
             Brushes(frame, slot, count, uniform, first_ink, category if incremented else None),
             "sector_brush",
         )
+    _bind_pen(fields, ((start, end),))
     if layout is not None:
         layout["single_rings"] = {
             "pie": SingleRing(
@@ -394,7 +418,7 @@ def _root_colors(packet):
     return [opju.color(body, slot + i * 4) for i in range(count)], (frame, slot)
 
 
-def read_hierarchy(raw, plots, stop, ids, records, layout):
+def read_hierarchy(raw, plots, stop, ids, records, fields, layout):
     """Read ordered category DataPlots, their common measure and their active brush."""
     if not 2 <= len(plots) <= 16:
         raise opju.OriginFormatError("Unresolved number of sector levels")
@@ -424,7 +448,7 @@ def read_hierarchy(raw, plots, stop, ids, records, layout):
             or record[165] >= 100
             or any(record[166:170])
             or record[194:198] != (INHERITED_FILL if inherited else bytes.fromhex("ffff6000"))
-            or record[207]
+            or record[BORDER_STYLE] >= len(opju.LINESTYLES)
             or not 0 < record[160] <= 100
         ):
             raise opju.OriginFormatError(
@@ -444,6 +468,7 @@ def read_hierarchy(raw, plots, stop, ids, records, layout):
             bool(record[146] & 32),
             opju.color(record, 210),
             opju.uint16(record, 208),
+            record[BORDER_STYLE],
         )
         # Keep only the template and write locations, not all expanded DataPlots.
         limit = plots[index + 1][1] if index + 1 < len(plots) else stop
@@ -482,12 +507,13 @@ def read_hierarchy(raw, plots, stop, ids, records, layout):
         budget -= last
         categories.append(key)
         views[key] = records[key], range(last)
+    _bind_pen(fields, tuple((start, end) for _, start, end in plots))
     if layout is not None:
         layout["worksheet_views"] = views
         layout["ring_frames"] = {"pie": [opju.record_frame(raw, start) for _, start, _ in plots]}
         if inherited:
             layout["root_palette"] = {"pie": tables[0]}
-    radius, dimensions, rotation, reverse, pen, width = geometry
+    radius, dimensions, rotation, reverse, pen, width, code = geometry
     radial = dict(zip(RING_LAYOUT_FIELDS, dimensions, strict=True))
     if radial["ring_gap"] < -1:
         raise opju.OriginFormatError("Unresolved overlapping sector rings")
@@ -508,7 +534,7 @@ def read_hierarchy(raw, plots, stop, ids, records, layout):
                 **brush,
                 **threshold,
             ),
-            style=dict(edgecolor=pen, linewidth=width / 500),
+            style=_pen(pen, width, code),
         ),
         {"columns": columns},
         tuple(tables),

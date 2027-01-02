@@ -49,6 +49,7 @@ def origin_render(
     fields=None,
     layout=None,
     like=None,
+    stacking=...,
     **page_options,
 ):
     """Keep compatibility defaults on the Origin importer, including for archived pages."""
@@ -76,12 +77,21 @@ def origin_render(
         **page_options,
     )
     frame = host.source_frame(source, svgscene.scene_inventory(source))
+    # 重放归档时只认归档自己的记录；全新读入才按第一次画出来的结果记。
+    detect = stacking is ... and like is None
+    if stacking not in (..., None):
+        chart["binding"]["stacking"] = stacking
     if like is not None:
         chart = originreplay.drawn_like(chart, like)
 
-    def render(patches, binding):
+    def render(patches, binding, model=None):
         return host.compose_chart(
-            source, chart["model"], binding, frame, chartprofile.NATIVE_PROFILE, patches
+            source,
+            model or chart["model"],
+            binding,
+            frame,
+            chartprofile.NATIVE_PROFILE,
+            patches,
         )
 
     if legends := chart["binding"].get("legend"):
@@ -101,6 +111,38 @@ def origin_render(
             gid, box = boxes[legend["id"]]
             edits = originchart.fit_legend(legend, edits, measure_legends, frame, box, gid)
     svg, scaffold = render(edits, chart["binding"])
+    if detect:
+        series = {
+            gid
+            for role, info in scaffold["roles"].items()
+            if role.startswith("series:")
+            for gid in info["gids"]
+        }
+        parts = tuple(gid + "." for gid in series)
+        shown = [
+            e
+            for e in edits
+            if e["prop"] != "visible"
+            or e["value"]
+            or not (e["gid"] in series or e["gid"].startswith(parts))
+        ]
+        # 文件里藏着系列或其中几项时按都画着判定，存回隐藏后重新读入才和原来一样叠。
+        model = chart["model"]
+        drawn = [
+            {**sr, "style": {**sr["style"], "visible": True}}
+            if sr.get("style", {}).get("visible") is False
+            else sr
+            for sr in model["series"]
+        ]
+        hidden_series = len(shown) != len(edits) or drawn != model["series"]
+        if hidden_series:
+            full = render(shown, chart["binding"], {**model, "series": drawn})[1]
+        else:
+            full = scaffold
+        if found := full["composition"].get("hidden_stacking"):
+            chart["binding"]["stacking"] = found
+            if hidden_series:
+                svg, scaffold = render(edits, chart["binding"])
     return source, chart, edits, omissions, svg, scaffold
 
 
@@ -364,7 +406,14 @@ def _plan_origin_page(host, body, project):
     # must parse the actual candidate bytes and use a fresh reader.
     selected = project.select(name)
     render_original = functools.partial(
-        origin_render, host, original, engine, page, selected=selected, like=embedded.model
+        origin_render,
+        host,
+        original,
+        engine,
+        page,
+        selected=selected,
+        like=embedded.model,
+        stacking=hot.chart["binding"].get("stacking"),
     )
     replay_options = originreplay.archive_options(embedded.chart, hot.chart["model"])
 
@@ -1523,6 +1572,7 @@ def _plan_origin_page(host, body, project):
             fields=candidate_fields,
             layout=cold_layout,
             like=hot.chart["model"],
+            stacking=hot.chart["binding"].get("stacking"),
             **(originreplay.annotation_options(embedded.model) | archived_reading),
         )
         dataset = originibox.archived_positions(cold["model"], hot.chart["model"])["dataset"]
@@ -1550,6 +1600,7 @@ def _plan_origin_page(host, body, project):
                 engine,
                 page,
                 like=hot.chart["model"],
+                stacking=hot.chart["binding"].get("stacking"),
                 omit_hidden_titles=omitted,
                 legacy_group_rows=replay_options["legacy_group_rows"],
                 native_frame="legacy_frame" not in layout,
@@ -1695,6 +1746,42 @@ def _plan_origin_page(host, body, project):
                 )
                 if rounded and matches_preview(hot.chart, overrides=rounded):
                     failure = None
+            if failure:
+                # A dragged legend is stored by its rectangle and reads back
+                # hung from that corner. Draw the preview with the stored
+                # rectangle, if that puts the key where the drag did.
+                dragged = [
+                    p
+                    for p in hot.overrides
+                    if p["prop"] == "loc_frac"
+                    and p["gid"].endswith(".legend")
+                    and p not in defaults
+                ]
+                stored = cold["binding"].get("legend", [])
+                asked = hot.chart["binding"].get("legend", [])
+                if len(dragged) == len(stored) == len(asked) == 1:
+                    binding = {
+                        **hot.chart["binding"],
+                        "legend": [{**asked[0], "rect": stored[0]["rect"]}],
+                    }
+                    from . import originsoftsave
+
+                    asked_for = [p for p in hot.overrides if p is not dragged[0]]
+                    # A new font size also rederives the spacing nobody edited.
+                    spaced = originwrite.redrawn_legend_spacing(asked_for, replay_edits, defaults)
+                    for patches in filter(None, (asked_for, spaced)):
+                        preview = render_preview(
+                            {**hot.chart, "binding": binding}, overrides=patches
+                        )
+                        both = hot.manifest, preview.manifest
+                        size = hot.scene["w_pt"], hot.scene["h_pt"]
+                        if (
+                            not originsoftsave.shifted(*both, size)
+                            and originsoftsave.stays(*both, size, dragged[0]["gid"])
+                            and mismatch(preview, Path(temp)) is None
+                        ):
+                            failure = None
+                            break
             if failure:
                 spaced = originwrite.redrawn_legend_spacing(hot.overrides, replay_edits, defaults)
                 if spaced and matches_preview(hot.chart, overrides=spaced):
@@ -2116,6 +2203,7 @@ class OriginWriter:
             data,
             hot.chart["model"]["engine"],
             self._view(body),
+            stacking=hot.chart["binding"].get("stacking"),
             **originreplay.annotation_options(embedded.model),
         )
 

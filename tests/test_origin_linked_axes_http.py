@@ -1500,3 +1500,75 @@ def test_archived_range_models_name_the_same_competing_axes():
     assert {(gid, prop) for gid, prop, _ in found} == {
         (gid, prop) for gid in ("axes_0", "axes_1") for prop in ("xlim", "invert_x", "xscale")
     }
+
+
+def test_hiding_objects_never_changes_how_the_others_stack(project):
+    """藏一段文字、藏到一个系列不剩、再恢复：其余对象的叠放次序不变。"""
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Speedometer.opju").read_bytes()
+    file, panel = import_origin_page(client, "dial.opju&page=Graph1", raw)
+    watched = ("axes_1.xaxis", "axes_0.patches_0", "axes_1.lines_0")
+
+    def draw(*hidden):
+        patches = [*panel["overrides"], *(dict(gid=g, prop="visible", value=False) for g in hidden)]
+        hot = _render(client, panel["chart"], patches, file=file)
+        ids = [node.get("id") for node in ET.fromstring(hot["svg"]).iter()]
+        # 藏掉的对象只剩一个空占位，不画东西，不参与次序比较。
+        return hot, [i for i in ids if i in watched and i not in hidden]
+
+    before, drawn = draw()
+    assert sorted(drawn) == sorted(watched)
+    elements = before["manifest"]["elements"]
+    captions = [e["gid"] for e in elements if e["role"] == "text"]
+    for gid in captions:
+        assert draw(gid)[1] == drawn, gid
+    sectors = [e["gid"] for e in elements if e["gid"].startswith("axes_0.patches_")]
+    assert draw(*sectors, "axes_1.lines_0")[1] == ["axes_1.xaxis"]
+    assert draw()[0]["svg"] == before["svg"]
+
+
+def test_a_render_with_hidden_objects_draws_a_bounded_number_of_times(project, monkeypatch):
+    """藏了对象不许反复重画；同样的请求两次结果逐字节相同。"""
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin/originlab/Speedometer.opju").read_bytes()
+    file, panel = import_origin_page(client, "dial.opju&page=Graph1", raw)
+    hot = _render(client, panel["chart"], panel["overrides"], file=file)
+    gid = next(e["gid"] for e in hot["manifest"]["elements"] if e["role"] == "text")
+    patches = [*panel["overrides"], dict(gid=gid, prop="visible", value=False)]
+    producer = m._chart_scaffold_via_worker
+    calls = []
+
+    def counted(*args, **kwargs):
+        calls.append(None)
+        if len(calls) > 2:
+            raise AssertionError("one render kept redrawing")
+        return producer(*args, **kwargs)
+
+    monkeypatch.setattr(m, "_chart_scaffold_via_worker", counted)
+    renders = []
+    for _ in range(2):
+        calls.clear()
+        renders.append(_render(client, panel["chart"], patches, file=file)["svg"])
+    assert renders[0] == renders[1]
+
+
+@pytest.mark.parametrize(
+    ("source", "page", "recorded"),
+    [
+        ("originlab/Speedometer.opju", "Graph1", "source_slots"),
+        ("originlab/WaferMap.opju", "Graph1", None),
+    ],
+)
+def test_the_stacking_is_recorded_only_where_hiding_could_change_it(
+    project, source, page, recorded
+):
+    client, _ = project
+    raw = (Path(__file__).parent / "fixtures/origin" / source).read_bytes()
+    file, panel = import_origin_page(client, f"page.opju&page={page}", raw)
+    chart = panel["chart"]
+    assert chart["binding"].get("stacking") == recorded
+    if recorded:
+        # 没有记录的旧面板照原来的画法走；没藏东西时两者逐字节相同。
+        old = {**chart, "binding": {k: v for k, v in chart["binding"].items() if k != "stacking"}}
+        new = _render(client, chart, panel["overrides"], file=file)["svg"]
+        assert _render(client, old, panel["overrides"], file=file)["svg"] == new

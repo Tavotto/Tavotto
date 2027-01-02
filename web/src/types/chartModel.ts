@@ -743,6 +743,7 @@ export interface ChartBinding {
   scene_digest: string
   entries: { object: string, node: string }[]
   legend?: ChartLegendBinding[]
+  stacking?: typeof contract.STACKING_VALUES[number]
 }
 
 export interface ChartVerdict {
@@ -1006,6 +1007,11 @@ function isWorksheetCaptionPart(value: unknown): value is WorksheetCaptionPart {
     && typeof part.fallback === 'string' && !!part.fallback
     && typeof part.include_unit === 'boolean' && typeof part.prefer_comment === 'boolean'
 }
+
+/** A style without its visibility switch, which every kind of series may carry. */
+const shownStyle = (style: unknown) => style && typeof style === 'object'
+  ? Object.fromEntries(Object.entries(style).filter(([key]) => key !== 'visible'))
+  : style
 
 export function validateChartModel(model: unknown): ChartVerdict {
   const m = model as Record<string, unknown>
@@ -2151,7 +2157,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const xy = [sr.x, sr.y]
       if (sr.kind !== 'scatter' || (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear' || axis.yscale !== 'linear'
         || !keysAllowed(sr, contract.SQUARE_CELL_SERIES_KEYS)
-        || (sr.style !== undefined && (!keysAllowed(sr.style, contract.ALPHA_STYLE_KEYS)))
+        || (sr.style !== undefined && (!keysAllowed(shownStyle(sr.style), contract.ALPHA_STYLE_KEYS)))
         || !keysAllowed(cell, contract.SQUARE_CELLS_KEYS)
         || !isFiniteNumber(cell.width_x) || cell.width_x < 0 || !isFiniteNumber(cell.unit_pt) || cell.unit_pt < 0.001 || cell.unit_pt > 72
         || !isFiniteNumber(cell.edgewidth) || cell.edgewidth < 0 || !(cell.edgecolor === 'none' || isRgb(cell.edgecolor))
@@ -2640,7 +2646,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || ('style_sources' in sr && (!('profile_columns' in group) || !group.symbols || typeof group.symbols !== 'object'
           || !keysAllowed(sr.style_sources, contract.SYMBOL_SOURCES_KEYS) || !Object.keys(sr.style_sources).length
           || ('marker' in sr.style_sources && 'fixed_shape' in group.symbols)))
-        || (sr.style !== undefined && !keysAllowed(sr.style, styleKeys))
+        || (sr.style !== undefined && !keysAllowed(shownStyle(sr.style), styleKeys))
         || !Array.isArray(group.colors) || !group.colors.length || group.colors.length > 1024
         || !group.colors.every(isRgb)
         || (!scatter && (!Array.isArray(group.dashes) || !group.dashes.length || group.dashes.length > 1024
@@ -2751,7 +2757,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         !validChartPalette(scale) || !validColorScaleLayout(scale, 'cbar_node' in sr) ||
         sr.kind !== (contour ? 'contour' : points ? 'scatter' : 'line') || (!points && !['numeric', 'polar'].includes(axis.kind ?? 'numeric')) ||
         !keysAllowed(sr, [...(density ? contract.DENSITY_SERIES_KEYS : contract.MAPPED_SERIES_KEYS), field]) ||
-        (sr.style !== undefined && !keysAllowed(sr.style, points || contour ? contract.ALPHA_STYLE_KEYS : contract.LINE_ALPHA_STYLE_KEYS))) return invalid()
+        (sr.style !== undefined && !keysAllowed(shownStyle(sr.style), points ? contract.POINT_STYLE_KEYS : contour ? contract.ALPHA_STYLE_KEYS : contract.LINE_ALPHA_STYLE_KEYS))) return invalid()
       if ('diameter_step' in scale && (!density || !isFiniteNumber(scale.diameter_step) || scale.diameter_step < 1e-9 || scale.diameter_step > 1)) return invalid()
       if (density && (!oneOf(contract.SCATTER_DENSITY_VALUES, scale.density) || !('ternary' in sr)
         || ['column', 'size_column', 'size_key', 'float32_diameter_unit', 'category_color'].some(k => k in scale)
@@ -2950,7 +2956,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
           !Array.isArray(members) || !members.length || members.length > 64 || !members.every(k => typeof k === 'string') ||
           new Set(members).size !== members.length || !members.includes(sr.y as string) || typeof spec.normalize !== 'boolean' ||
           ![spec.width_fraction, spec.height_fraction].every(v => isFiniteNumber(v) && v > 0 && v <= 1) ||
-          ('style' in sr && (!keysAllowed(sr.style, contract.ANCHORED_COLUMN_STYLE_KEYS)))) return invalid()
+          ('style' in sr && (!keysAllowed(shownStyle(sr.style), contract.ANCHORED_COLUMN_STYLE_KEYS)))) return invalid()
       const rows = columns[sr.x as string]?.length
       if (!rows || ![sr.x as string, spec.anchor_y, ...members].every(k => hasColumn(k) && columns[k].length === rows &&
           columns[k].every(v => isFiniteNumber(v) && (!members.includes(k) || v >= 0)))) return reject('chart_data_invalid')
@@ -2987,7 +2993,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if (sr.kind === 'chord' || 'chord' in sr) {
       const spec = sr.chord as ChartChord | undefined
-      if (sr.kind !== 'chord' || !spec || typeof spec !== 'object' || !keysAllowed(sr, contract.CHORD_SERIES_KEYS)
+      if (sr.kind !== 'chord' || !spec || typeof spec !== 'object' || !keysAllowed(sr, [...contract.CHORD_SERIES_KEYS, 'style']) ||
+        !keysAllowed(sr.style ?? {}, ['visible'])
         || !keysAllowed(spec, contract.CHORD_KEYS)
         || (axis.kind ?? 'numeric') !== 'numeric' || projection || axis.xscale !== 'linear' || axis.yscale !== 'linear'
         || !soleSeries
@@ -3037,9 +3044,10 @@ export function validateChartModel(model: unknown): ChartVerdict {
         ('cbar_node' in sr && !scale?.colorbar_rect) ||
         ('subcategories' in spec && (!Array.isArray(levels) || !levels.length || levels.length > 15 ||
           levels.some(key => !hasColumn(key)) || new Set([sr.x, sr.y, ...levels]).size !== levels.length + 2 || 'labels' in spec)) ||
-        !keysAllowed(sr, contract.PIE_SERIES_KEYS) || !keysAllowed(pen, contract.SECTOR_PEN_KEYS) ||
+        !keysAllowed(sr, contract.PIE_SERIES_KEYS) || !keysAllowed(shownStyle(pen), contract.SECTOR_PEN_KEYS) ||
         ('edgecolor' in pen && pen.edgecolor !== 'none' && !isRgb(pen.edgecolor)) ||
         ('linewidth' in pen && (!isFiniteNumber(pen.linewidth) || pen.linewidth < 0)) ||
+        ('linestyle' in pen && !(contract.GRID_LINESTYLE_VALUES as readonly unknown[]).includes(pen.linestyle)) ||
         (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear' || axis.yscale !== 'linear' ||
         !soleSeries ||
         !isFiniteNumber(spec.radius) || spec.radius <= 0 || spec.radius > 655.35 ||
@@ -3125,8 +3133,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
           source.axes !== sr.axes || source.x !== sr.x || source.y !== sr.y ||
           !isFiniteNumber(spec.level) || spec.level <= 0 || spec.level >= 1 ||
           !isFiniteNumber(spec.tint) || !Number.isInteger(spec.tint) || spec.tint < 0 || spec.tint > 100 ||
-          !keysAllowed(sr.style, contract.PREDICTION_STYLE_KEYS) ||
-          !('linewidth' in sr.style && 'fill_opacity' in sr.style)) return invalid()
+          !keysAllowed(shownStyle(sr.style), contract.PREDICTION_STYLE_KEYS) ||
+          !('linewidth' in (sr.style as object) && 'fill_opacity' in (sr.style as object))) return invalid()
       }
       if (violin && (('sample_bandwidth_sd' in spec && (!isFiniteNumber(spec.sample_bandwidth_sd) || spec.sample_bandwidth_sd <= 0)) || sr.x !== sr.y || typeof spec.side !== 'string' || !oneOf(contract.VIOLIN_SIDE_VALUES, spec.side) ||
         !isFiniteNumber(spec.position) || !isFiniteNumber(spec.width) || spec.width <= 0 ||
@@ -3166,7 +3174,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       const owner = seriesById.get(sr.interval_scale_source)
       if (!owner || !('stroke_scale' in owner) || !projection || owner.axes !== sr.axes ||
         !['line', 'band'].includes(sr.kind as string) || (sr.kind === 'band' && sr.to_axis_floor !== true) ||
-        !keysAllowed(sr, sr.kind === 'band' ? contract.INTERVAL_BAND_KEYS : contract.INTERVAL_LINE_KEYS) || !keysAllowed(sr.style ?? {}, contract.LINE_ALPHA_STYLE_KEYS)) return invalid()
+        !keysAllowed(sr, sr.kind === 'band' ? contract.INTERVAL_BAND_KEYS : contract.INTERVAL_LINE_KEYS) || !keysAllowed(shownStyle(sr.style ?? {}), contract.LINE_ALPHA_STYLE_KEYS)) return invalid()
     }
     const floor = 'to_axis_floor' in sr
     if (floor && (sr.to_axis_floor !== true || sr.kind !== 'band' || 'y2' in sr || 'boundary_series' in sr)) return invalid()
@@ -3204,7 +3212,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
         } else if (!isFiniteNumber(pitches) || pitches <= 0) return invalid()
       }
       if ('hatch_linewidth' in style && (sr.kind !== 'bar' || !isFiniteNumber(style.hatch_linewidth) || style.hatch_linewidth < 0)) return invalid()
-      if ('visible' in style && (!['bar', 'line', 'scatter', 'band', 'errorbar'].includes(sr.kind as string) || typeof style.visible !== 'boolean')) return invalid()
+      if ('visible' in style && typeof style.visible !== 'boolean') return invalid()
       if ('cap_thickness' in style && (sr.kind !== 'errorbar' || style.cap_thickness !== 'linewidth' || !('linewidth' in style))) return invalid()
       for (const key of ['face_tint', 'fill_opacity'] as const) {
         if (!(key in style)) continue
@@ -3410,6 +3418,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
   if (typeof b.model_rev !== 'number' || !Number.isInteger(b.model_rev) || b.model_rev < 1) return invalid()
   if (b.model_rev !== model.rev) return reject('chart_binding_stale')
   if (b.scene_digest !== model.scene_digest) return reject('chart_source_mismatch')
+  if ('stacking' in b && !(contract.STACKING_VALUES as readonly unknown[]).includes(b.stacking)) return invalid()
   const entries = b.entries
   if (!Array.isArray(entries) || entries.length === 0) return invalid()
   const pageNodes = new Map<string, string>()

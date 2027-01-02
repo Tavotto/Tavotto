@@ -1926,6 +1926,47 @@ def _preview_mirrors(before, after):
     )
 
 
+def _new_point_record(raw, template, plot, row, gid, colours, name):
+    """Copy a point record for another bar, then set only its inks."""
+    start, end, following = template
+    if following is None:
+        raw, (start, end, following) = originbarcolors.PLAIN_SOURCE, originbarcolors.PLAIN_TEMPLATE
+    size, at = varint(raw, end + 2)
+    packet = bytearray(raw[at : at + size])
+    _replace_sparse(packet, 0, struct.pack("<II", plot, row), allow_resize=True)
+    plain = opju.AUTO_COLOR
+    _replace_sparse(packet, originbarcolors.FILL, plain, allow_resize=True)
+    _replace_sparse(packet, originbarcolors.OUTLINE, plain, allow_resize=True)
+    offset, inks = originbarcolors.point_colors(
+        packet, gid, {(gid, prop): value for prop, value in colours.items()}
+    )
+    _replace_sparse(packet, offset, inks, allow_resize=True)
+    header = raw[start:end]
+    fields = bytearray(opju.sparse_packet(memoryview(header), 1024))
+    named = originbarcolors.NAME_AT
+    if fields[named : named + len(name)] != name:
+        fields[named : named + len(name) + 1] = name + b"\0"
+        # 对象头的长度前缀只有一个字节，整头重新紧凑编码，取放得下的最短长度。
+        header = next(
+            (packed for size in range(end - start, 128) if (packed := _pack_exact(fields, size))),
+            None,
+        )
+        if header is None:
+            raise OriginFormatError("Native point header outgrew its frame")
+    return b"".join(
+        (
+            b"\x80" + bytes([len(header)]),
+            header,
+            b"\0\x80",
+            _varbytes(len(packet)),
+            packet,
+            raw[at + size : following - 3],
+            # 定长记号的前一半；后面接上原有的长度前缀和模板自己的对象头。
+            b"\0",
+        )
+    )
+
+
 def _record_changes(
     raw,
     fields,
@@ -2018,8 +2059,13 @@ def _record_changes(
             if color and color[2] == "member_color":
                 span, (slot, cycle, start), _ = color
                 fields[gid, "color"] = span, slot + 4 * ((ordinal + start) % cycle), "point_color"
-            for prop in ("color", "linewidth", "markersize", "marker"):
+            for prop in ("color", "edgecolor", "linewidth", "linestyle", "markersize", "marker"):
                 field = fields.get((role, prop))
+                # 边框色与线型只对扇区按整组转发。
+                if prop in ("edgecolor", "linestyle") and not (
+                    field and field[2].startswith("shared_ring_")
+                ):
+                    continue
                 if field and (field[2].startswith("shared_") or field[2] == "group_color"):
                     fields[gid, prop] = field
     canonical, requested = by_key(baseline), by_key(edits)
@@ -2676,6 +2722,11 @@ def _record_changes(
             frame = record_frame(raw, span[0])
             if frame and frame[1] == span[1]:
                 native_frames[span] = frame
+    for _, control, encoding in fields.values():
+        for span in control[1] if encoding.startswith("shared_ring_") else ():
+            frame = record_frame(raw, span[0])
+            if frame and frame[1] == span[1]:
+                native_frames[span] = frame
     for frame, start, end in (*axis_frames, *(grid_frames or {}).values()):
         native_frames[start, end] = (frame, end)
     for gid in sorted(tick_counts):
@@ -2726,6 +2777,8 @@ def _record_changes(
         key: value for key, value in requested.items() if key not in measured_mark_fields
     }
     point_colors = {}
+    new_points = {}
+    taken_names = set()
     for gid, prop, value, field in _edit_fields(
         other_edits, canonical, fields, scaffold, grid_frames, grid_scale
     ):
@@ -3079,6 +3132,17 @@ def _record_changes(
         if encoding.startswith("shared_"):
             value = shared_values[field]
             encoding = encoding.removeprefix("shared_")
+        if encoding in ("ring_color", "ring_points", "ring_linestyle"):
+            at, spans = offset
+            kind = encoding.removeprefix("ring_")
+            for span in spans:
+                record = edit_record(span)
+                size = {"color": 4, "linestyle": 1}.get(kind)
+                old = sparse(record, 0, at + size)[at:] if size else None
+                _replace_sparse(
+                    record, at, _encode(kind, value, old), allow_resize=span in native_frames
+                )
+            continue
         if encoding == "scaled_points":
             offset, scale, encoding = offset
             if type(value) not in (int, float):
@@ -3126,9 +3190,17 @@ def _record_changes(
                     _replace_sparse(record, 24, b"\x01", allow_resize=resize)
                 continue
             encoding = "color"
+        if encoding == "bar_point_new":
+            if value is not None:
+                following, plot, row, names = offset
+                taken_names.update(names)
+                new_points.setdefault((start, end, following), {}).setdefault(
+                    (plot, row), (gid, {})
+                )[1][prop] = value
+            continue
         if encoding == "bar_point":
             if prop != "visible":
-                point_colors[start, end] = gid
+                point_colors[start, end] = gid, offset
                 continue
             encoding = "object_visible"
         if encoding == "solid_symbol_color":
@@ -3643,8 +3715,15 @@ def _record_changes(
                     None,
                 )
                 inset = -was[0] if str(attached).endswith("right") else was[0]
-                ox, nx = ox - inset, nx - now[0]
                 target_corner = 8 if legend_box.bottom_left_drag else 0
+                if corner == 2 and target_corner != 8:
+                    # Origin keeps a dragged key hung from its upper right, and the
+                    # key's look is read from that. The saved edge is the drawn one
+                    # plus the margin, which a switched frame or a new size changes.
+                    target_corner = 2
+                    ox, nx = ox + was[0], nx + current["bbox"][2] + now[0]
+                else:
+                    ox, nx = ox - inset, nx - now[0]
                 if corner != target_corner:
                     legend_corners[style_span] = target_corner
                     text_changes.setdefault((style_span, "text"), {})
@@ -3667,6 +3746,9 @@ def _record_changes(
                     after = value[1]
                     if target_corner == 0:
                         after -= legend_box.height_units(current) / legend_box.page_height
+                    elif target_corner == 2:
+                        # The rows hang from this point: a rounded height moves them all.
+                        after -= current.get("legend_full_size", current["bbox"][2:])[1]
                     anchor = (fx + (nx - ox) * sx, fy + (after - before) * sy)
                 if not all(map(math.isfinite, anchor)):
                     raise OriginFormatError("Invalid native legend anchor")
@@ -3742,10 +3824,31 @@ def _record_changes(
                 # Its next zero run can extend directly into the first X limit.
                 prefix_size=3 if encoding in ("limits", "descending_limits") else 7,
             )
-    for span, gid in point_colors.items():
-        record = edit_record(span)
+    for span, (gid, group) in point_colors.items():
+        record = changes.get(span, memoryview(raw)[span[0] : span[1]])
         offset, inks = originbarcolors.point_colors(record, gid, requested)
+        plain = opju.AUTO_COLOR
+        # 两支墨色都回到自动、又没有隐藏，这条记录就什么也不改了；Origin 清除单点设色时
+        # 连同它后面的样式对象整条删掉，照做。
+        if (
+            group
+            and inks[:4] == plain == inks[-4:]
+            and requested.get((gid, "visible"), True) is not False
+        ):
+            start, _, following = group
+            changes[start - 2, following - 2] = b""
+            continue
+        record = edit_record(span)
         _replace_sparse(record, offset, inks, allow_resize=span in native_frames)
+    for template, points in new_points.items():
+        # 插在模板对象头的长度前缀之前：那一个字节不属于任何会被改写的记录。
+        mark = template[0] - 3
+        block = [raw[mark : mark + 1]]
+        for (plot, row), (gid, colours) in sorted(points.items()):
+            name = originbarcolors.point_identity(taken_names)
+            taken_names.add(name)
+            block.append(_new_point_record(raw, template, plot, row, gid, colours, name))
+        changes[mark, mark + 1] = b"".join(block)
     # The inspector edits the range and the direction independently. Preserve its
     # displayed direction even if a range edit changes the ordering of stored endpoints.
     for axis in ("x", "y"):

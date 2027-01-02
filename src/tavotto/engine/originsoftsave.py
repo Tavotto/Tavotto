@@ -16,8 +16,12 @@ import xml.etree.ElementTree as ET
 from . import chartmodel, origintext
 
 # One probe replays the page, so both bounds keep a bad page from stalling a save.
+# Both grow with the number of changes: naming the unwritable ones among many
+# takes about two probes each.
 PROBE_LIMIT = 40
 TIME_LIMIT_S = 90.0
+PROBES_PER_CHANGE = 2
+SECONDS_PER_CHANGE = 2.0
 
 
 def _same(left, right) -> bool:
@@ -246,8 +250,12 @@ class Isolation:
     def __init__(self, items, attempt, *, limit=None, seconds=None):
         self.items = list(items)
         self.attempt = attempt
-        self.limit = PROBE_LIMIT if limit is None else limit
-        self.deadline = time.monotonic() + (TIME_LIMIT_S if seconds is None else seconds)
+        if limit is None:
+            limit = max(PROBE_LIMIT, PROBES_PER_CHANGE * len(self.items) + 8)
+        if seconds is None:
+            seconds = TIME_LIMIT_S + SECONDS_PER_CHANGE * len(self.items)
+        self.limit = limit
+        self.deadline = time.monotonic() + seconds
         self.probes = 0
         self.exhausted = False
         self.reasons: dict = {}
@@ -262,35 +270,70 @@ class Isolation:
     def run(self, hinted=()):
         """Return ``(accepted attempt or None, dropped items)``.
 
-        ``hinted`` are changes the planner already named. They are left out first;
-        when that is enough, a single probe settles the page.
+        ``hinted`` are changes the planner already named; a list that ``attempt``
+        extends tells which changes each probe named. Named changes are left out
+        together and retried in one probe, so a page the planner refuses item by
+        item costs a few probes rather than one or two for every change.
         """
         # Leaving everything out can fail while one change succeeds: an older panel
         # may need that change before its page can be written at all.
         best, why = self._probe(set())
         kept = set()
+        suspects = set(hinted)
+
+        def probe(group):
+            """Keep ``group`` if it writes; otherwise return the members it named."""
+            nonlocal best
+            seen = len(hinted)
+            result, why = self._probe(kept | set(group))
+            if result is None:
+                return why, set(hinted[seen:]) & set(group)
+            kept.update(group)
+            best = result
+            return None, set()
 
         def add(group):
-            nonlocal best
-            result, why = self._probe(kept | set(group))
-            if result is not None:
-                kept.update(group)
-                best = result
-            elif len(group) > 1 and not self.exhausted:
-                half = len(group) // 2
-                add(group[:half])
-                add(group[half:])
+            why, named = probe(group)
+            if why is None:
                 return
-            if result is None:
+            if len(group) == 1 or self.exhausted:
                 self.reasons.update(dict.fromkeys(group, why))
+            elif named:
+                suspects.update(named)
+                if others := [item for item in group if item not in named]:
+                    add(others)
+            else:
+                halve(group)
 
-        suspects = [item for item in self.items if item in set(hinted)]
-        rest = [item for item in self.items if item not in set(suspects)]
-        if rest:
+        def halve(group):
+            half = len(group) // 2
+            add(group[:half])
+            add(group[half:])
+
+        if rest := [item for item in self.items if item not in suspects]:
             add(rest)
-        # A named change can be an alias that its neighbours make writable.
-        for item in suspects:
-            add([item])
+        # A named change can be an alias that its neighbours make writable, so all
+        # of them are tried once more together. One still named among all of its
+        # neighbours has no form in the file.
+        waiting = [item for item in self.items if item in suspects]
+        while waiting:
+            why, named = probe(waiting)
+            if why is None:
+                break
+            if not named or self.exhausted:
+                if len(waiting) > 1 and not self.exhausted:
+                    halve(waiting)
+                else:
+                    self.reasons.update(dict.fromkeys(waiting, why))
+                break
+            self.reasons.update(dict.fromkeys(named, why))
+            waiting = [item for item in waiting if item not in named]
+        # Two changes of one object can be refused only as a pair, such as a named
+        # legend corner and an anchor for it: each still gets its own attempt.
+        dropped = [item for item in self.items if item in suspects and item not in kept]
+        for item in dropped:
+            if not self.exhausted and any(o != item and o[:-1] == item[:-1] for o in dropped):
+                probe([item])
         return best, [item for item in self.items if item not in kept]
 
 
@@ -528,6 +571,18 @@ def shifted(shown, saved, size_pt, limit=0.25) -> list[dict]:
         if gid in actual
         and max(abs(a - b) * p for a, b, p in zip(edges(box), edges(actual[gid]), pages)) > limit
     ]
+
+
+def stays(shown, saved, size_pt, gid, limit=0.25) -> bool:
+    """Whether every edge of ``gid`` is drawn within ``limit`` pt of where the preview has it."""
+    boxes = [
+        next((e.get("bbox") for e in manifest["elements"] if e["gid"] == gid), None)
+        for manifest in (shown, saved)
+    ]
+    if None in boxes:
+        return boxes[0] is boxes[1]
+    edges = [(x, y, x + w, y + h) for x, y, w, h in boxes]
+    return all(abs(a - b) * p <= limit for a, b, p in zip(*edges, (*size_pt, *size_pt)))
 
 
 def appearance() -> dict:
