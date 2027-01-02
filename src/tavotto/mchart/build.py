@@ -303,6 +303,10 @@ def build(facts: dict, ref: dict) -> dict:
     )
 
 
+_NEAR = {"x": "bottom", "y": "left"}
+_FAR = {"x": "top", "y": "right"}
+
+
 def _axis(panel, rect, draft, facts_marks) -> dict:
     x, y = panel["x"], panel["y"]
     right = panel.get("pair") == "right"
@@ -327,6 +331,15 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
     )
     if right:
         axis["tick_label_spines"] = {"y": "right"}
+    # 刻度与文字在上方、右侧的轴（双纵轴的右侧那份另有 right_y_of）
+    moved = {d for d in dims if not panel["hidden"] and panel[d]["side"] == _FAR[d]} - (
+        {"y"} if right else set()
+    )
+    if "x" in moved:
+        axis["x_axis_side"] = "top"
+    if "y" in moved:
+        axis["y_axis_side"] = "right"
+    far = moved | ({"y"} if right else set())
     named = {
         d: [{"value": t["at"], "label": t["label"]} for t in panel[d]["ticks"]]
         for d in dims
@@ -358,8 +371,10 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
         axis["xlabel_tick_clearance"] = {"outward": 1, "inward": 0, "offset_pt": [0.0, 0.0]}
         if panel["x"]["tick_text"].get("rotation"):  # 斜排下标题落点照偏移量走
             axis["xlabel_tick_clearance"]["alignment"] = dict(ha="center", va="top")
+        if "x" in moved:
+            axis["xlabel_tick_clearance"]["alignment"] = dict(ha="center", va="bottom")
     if axis["ylabel"]:
-        axis["right_ylabel_layout" if right else "left_ylabel_layout"] = {
+        axis["right_ylabel_layout" if "y" in far else "left_ylabel_layout"] = {
             "outward": 1,
             "inward": 0,
             "offset_pt": [0.0, 0.0],
@@ -368,22 +383,21 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
     for dim in dims:
         data, tick = panel[dim], panel[dim]["tick"]
         need(
-            panel["hidden"]
-            or data["side"] == ("bottom" if dim == "x" else "right" if right else "left"),
+            panel["hidden"] or data["side"] == (_FAR if dim in far else _NEAR)[dim],
             "matlab_not_supported",
             what="axis_side",
         )
         if tick:
             marks[f"{dim}_major"] = dict(
                 direction=tick["direction"],
-                near=not right,
-                far=right or bool(panel.get(dim + "2")),
+                near=dim not in far or (dim in moved and bool(panel.get(dim + "2"))),
+                far=dim in far or bool(panel.get(dim + "2")),
                 width=tick["width"],
                 color=_color(tick["color"]),
                 cap={"square": "projecting"}.get(tick.get("cap", "butt"), tick.get("cap", "butt")),
             )
     axis["tick_marks"] = marks
-    steps = _minor_ticks(panel, facts_marks, marks)
+    steps = _minor_ticks(panel, facts_marks, marks, far)
     _grid(panel, axis, draft)
     if panel.get("facecolor") and not right:
         draft.put("axes_0", facecolor=_color(panel["facecolor"]))
@@ -393,6 +407,8 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
         owners = dict(left=None, bottom=None, right="y", top=None)
     elif panel.get("pair") and panel.get("x2"):
         owners["top"] = "x"
+    for d in moved:
+        owners |= {_NEAR[d]: None, _FAR[d]: d}
     for side, dim in owners.items():
         line = border or (dim and panel[dim]["line"])
         draft.put("axes_0", **{f"spine_{side}": bool(line)})
@@ -427,11 +443,14 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
         first = data["ticks"][0]["label"] if data["ticks"] else ""
         x0, y0, x1, y1 = rect[0], rect[1], rect[0] + rect[2], rect[1] + rect[3]
         # 同一个字在别的子图里可能是另一号：只在这根轴旁边找
-        beside = (x0 - _BESIDE, y0 - 30, x0, y1 + 30)
+        # 纵轴的文字竖向居中在框内的刻度上：再往外的是横轴角上同字的那个
+        beside = (x0 - _BESIDE, y0 - 1, x0, y1 + 1)
         if dim == "x":
             beside = (x0 - 30, y1, x1 + 30, y1 + _BESIDE)
-        elif right:
-            beside = (x1, y0 - 30, x1 + _BESIDE, y1 + 30)
+            if "x" in moved:
+                beside = (x0 - 30, y0 - _BESIDE, x1 + 30, y0)
+        elif "y" in far:
+            beside = (x1, y0 - 1, x1 + _BESIDE, y1 + 1)
         draft.put(
             gid,
             fontsize=draft.size(gid, first, text["size"], beside),
@@ -464,11 +483,11 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
     return axis
 
 
-def _minor_ticks(panel, facts_marks, marks) -> dict:
+def _minor_ticks(panel, facts_marks, marks, far) -> dict:
     """次刻度：提取结果给的是贴边短线；写进 tick_marks 的次刻度组，返回各轴的步长。"""
     steps = {}
-    right = panel.get("pair") == "right"
-    for dim, near in (("x", "b"), ("y", "r" if right else "l")):
+    for dim in "xy":
+        near = (_FAR if dim in far else _NEAR)[dim][0]
         number = 1 if dim == "x" else 2
         edges = {m["edge"]: m for m in facts_marks if str(m["id"]).startswith(f"minor-{number}-")}
         if not edges:
@@ -482,8 +501,8 @@ def _minor_ticks(panel, facts_marks, marks) -> dict:
             steps[dim] = step
         marks[f"{dim}_minor"] = dict(
             direction=panel[dim]["tick"]["direction"],
-            near=not right,
-            far=right or len(edges) == 2,
+            near=dim not in far or len(edges) == 2,
+            far=dim in far or len(edges) == 2,
             width=found["line"]["width"],
             length=abs(found["length"]),
             color=_color(found["line"]["color"]),

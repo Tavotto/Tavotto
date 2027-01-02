@@ -1079,6 +1079,9 @@ def _add_chart_axes(
     if ax_cfg.get("y_axis_side") == "right":
         ax.yaxis.tick_right()
         ax.yaxis.set_label_position("right")
+    if "x_axis_side" in ax_cfg:
+        ax.xaxis.tick_top()
+        ax.xaxis.set_label_position("top")
     if host is not None:
         if hasattr(host, "spatial_basis"):
             host.spatial_ordinate = ax

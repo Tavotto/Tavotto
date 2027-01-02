@@ -75,7 +75,7 @@ for d = 1:2
     if ~hidden, expect(bag, ruler, 'Visible', 'on'); end
     if d == 1, side = ax.XAxisLocation; defaultSide = 'bottom'; else, side = ax.YAxisLocation; defaultSide = 'left'; end
     if strcmp(side, 'origin'), tavotto_rx.refuse(bag, 'axis at origin', U); return, end
-    if box && ~(pair && d == 2) && ~strcmp(side, defaultSide), tavotto_rx.refuse(bag, 'box with moved axis', U); end
+    if pair && d == 1 && ~strcmp(side, defaultSide), tavotto_rx.refuse(bag, 'yyaxis with moved axis', U); end
 
     spec = struct();
     spec.scale = 'linear';
@@ -134,14 +134,9 @@ for d = 1:2
             'style', ax.FontAngle, 'family', family, 'rotation', 0, 'pad', pads(d));
         if d == 1
             style.ha = 'center';
-            if ~strcmp(side, 'bottom')
-                tavotto_rx.refuse(bag, 'x axis labels on top');   % 落点没量过
-                style.va = 'baseline';
-            else
-                style.va = 'baseline';   % 落点由打开时的自动标定从导出页量
-                formula = cellfun(@(t) isfield(t, 'math'), ticks);
-                if any(formula) && ~all(formula), tavotto_rx.refuse(bag, 'mixed formula tick labels'); end
-            end
+            style.va = 'baseline';   % 落点由打开时的自动标定从导出页量
+            formula = cellfun(@(t) isfield(t, 'math'), ticks);
+            if any(formula) && ~all(formula), tavotto_rx.refuse(bag, 'mixed formula tick labels'); end
         else
             if strcmp(side, 'left'), style.ha = 'right'; else, style.ha = 'left'; end
             formula = cellfun(@(t) isfield(t, 'math'), ticks);
@@ -218,8 +213,9 @@ if pair
 elseif box
     panel.border = tavotto_rx.line(ax.XColor, ax.LineWidth, '-');
     % Box on：对边也有刻度线、没有文字（待实测）
-    panel.x2 = mirrored(axisSpec{1}, 'top');
-    panel.y2 = mirrored(axisSpec{2}, 'right');
+    opposite = struct('bottom', 'top', 'top', 'bottom', 'left', 'right', 'right', 'left');
+    panel.x2 = mirrored(axisSpec{1}, opposite.(axisSpec{1}.side));
+    panel.y2 = mirrored(axisSpec{2}, opposite.(axisSpec{2}.side));
 end
 panel.strips = {};
 % 面板不裁（裁剪开着引擎会把边框线宽减半）；超出范围的曲线在系列上单独裁
@@ -286,7 +282,7 @@ end
 
 function out = multiplier(bag, rulers, U, rect, specs)
 % 刻度的公共倍数（×10^n），交给建图端的刻度格式器。没有公开接口给它的落点：读未公开的 SecondaryLabel（R2025a 实测），
-% 版式与带上标的文字一样。只核过下方 x 轴（右上对齐）与左、右两侧 y 轴（都是左下对齐）；反向轴只是换到另一头。
+% 版式与带上标的文字一样。只核过 x 轴（下方右上对齐、上方右下对齐）与左、右两侧 y 轴（都是左下对齐；x 轴在上方时挪到下端，左上对齐）；反向轴只是换到另一头。
 out = [];
 ruler = rulers{1 + (U == 'Y')};
 try
@@ -300,7 +296,11 @@ catch
     tavotto_rx.refuse(bag, 'axis exponent', U); return
 end
 tavotto_rx.internal(bag);
-if U == 'X', want = 'right top'; else, want = 'left bottom'; end
+want = {'left', 'bottom'};
+if U == 'X', want{1} = 'right'; end
+hang = (U == 'X') ~= strcmp(specs{1}.side, 'top');   % 文字的上沿挨着落点
+if hang, want{2} = 'top'; end
+want = strjoin(want);
 m = tavotto_rx.metrics(tavotto_rx.family(bag, h.FontName));
 if ~strcmp(units, 'data') || ~strcmp(align, want) || h.Rotation ~= 0 || any(isnan(m)) || ...
         numel(cellstr(h.String)) ~= 1
@@ -327,11 +327,10 @@ end
 out.x = at(1);
 if U == 'X'
     out.ha = 'right';
-    out.y = at(2) - sup - m(1) * out.size;
 else
     out.ha = 'left';
-    out.y = at(2) + m(2) * out.size + sub;
 end
+if hang, out.y = at(2) - sup - m(1) * out.size; else, out.y = at(2) + m(2) * out.size + sub; end
 out.va = 'baseline';
 out = tavotto_rx.withText(out, bag, h.String, h.Interpreter);
 end

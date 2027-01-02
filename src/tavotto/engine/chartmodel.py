@@ -2365,6 +2365,12 @@ def _validate_axes(model):
             ax["y_axis_side"] not in chartfields.Y_AXIS_SIDE_VALUES or "right_y_of" in ax
         ):
             raise ChartModelError("chart_model_invalid", "invalid independent Y axis side")
+        if "x_axis_side" in ax and (
+            ax["x_axis_side"] not in chartfields.X_AXIS_SIDE_VALUES
+            or ax.get("kind", "numeric") not in ("numeric", "categorical")
+            or any(key in ax for key in chartfields.BOTTOM_X_AXIS_KEYS)
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid X axis side")
         if "right_y_of" in ax:
             host_id = _str(ax["right_y_of"], "shared X host")
             host = axes_by_id.get(host_id)
@@ -3218,6 +3224,8 @@ def _validate_tick_appearance(ax):
             continue
         clearance = ax[key]
         has_alignment = isinstance(clearance, dict) and "alignment" in clearance
+        if key == "xlabel_tick_clearance" and "x_axis_side" in ax and not has_alignment:
+            raise ChartModelError("chart_model_invalid", "unaligned top X title")
         _keys(
             clearance,
             chartfields.ALIGNED_TITLE_CLEARANCE_KEYS

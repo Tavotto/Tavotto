@@ -126,7 +126,8 @@ AXES_KEYS = (
     # 屏幕边。
     # tick_label_pad：主刻度文字离轴距离，磅数或按臂长的对象；模型有 tick_label_arms 时在未旋转的
     # 平面轴上替换对象形式（纯数字不受影响）。y_axis_side：right 时独立轴的 Y 刻度与标题放右侧，不
-    # 与 right_y_of 并用。
+    # 与 right_y_of 并用。x_axis_side：top 时 X 刻度与标题放上方，标题须写明 alignment；R 的
+    # scale_x(position="top") 同样用它。
     # axis_paint：框线连同刻度线的先后。与 right_y_of 的那根轴都写了它时，两侧一起排：line_frame.above_axes
     # 为 true 的一侧，框线垫在左右两侧全部数据之下，否则压在全部数据之上；同一层里左侧先画。
     "bar_frame",
@@ -140,6 +141,7 @@ AXES_KEYS = (
     "tick_label_shift",
     "tick_label_baseline",
     "y_axis_side",
+    "x_axis_side",
     # linear_ticks：线性刻度的区间上限策略；主步长本身为 1 个数据单位，除非覆盖项给了 major_step。
     "linear_ticks",
     "component_layout",
@@ -1514,6 +1516,19 @@ SCALE_EDGE_DIRECTION_VALUES = ("none", "in", "out", "inout")
 COLORBAR_EXTEND_VALUES = ("neither", "min", "max", "both")
 CELL_TRIANGLE_VALUES = ("lower", "upper")
 Y_AXIS_SIDE_VALUES = ("right",)
+X_AXIS_SIDE_VALUES = ("top",)
+# 这些都按底边摆 X 刻度文字，或自己在上方另画一排
+BOTTOM_X_AXIS_KEYS = (
+    "right_y_of",
+    "depth_projection",
+    "rotation",
+    "tick_label_baseline",
+    "tick_label_table",
+    "date_tick_unit_pt",
+    "top_xlabel_layout",
+    "secondary_ticks",
+    "mirrored_tick_labels",
+)
 SPATIAL_TITLE_AXIS_VALUES = ("x", "y", "z")
 SPATIAL_TITLE_ORIENTATION_VALUES = ("axis_plane", "screen")
 CAMERA_SIDE_VALUES = ("front", "back")

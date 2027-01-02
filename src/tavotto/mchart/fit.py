@@ -134,8 +134,10 @@ def _claimed(found: dict, page: dict):
             fits = []  # (距离, 子图序号, 名目)
             for index, (axis, panel) in enumerate(zip(found["axes"], panels, strict=True)):
                 below, left = cy > panel["y1"], cx < panel["x0"]
-                if "right_y_of" in axis:  # 纵轴在右边
+                if _on_right(axis):
                     left = cx > panel["x1"]
+                if "x_axis_side" in axis:
+                    below = cy < panel["y0"]
                 # 几个子图时刻度文字只能落在自己那一段轴旁：别处同字的（另一图对数刻度的指数）不认
                 reach = item["size"] if several else math.inf
                 beside_x = panel["x0"] - reach <= cx <= panel["x1"] + reach
@@ -215,7 +217,7 @@ def anchored(found: dict, page: dict) -> tuple[dict, list]:
         across = x * -u[1] + y * u[0]
         name = role[1] if role else None
         anchor = _text_anchor(found, name) if role and role[0] == "text" else _ANCHORS.get(name, 0)
-        if name == "tick_y" and "right_y_of" in found["axes"][role[0]]:
+        if name == "tick_y" and _on_right(found["axes"][role[0]]):
             anchor = 0.0
         if name == "scale":
             anchor = _SCALE_ANCHORS[found["scales"][role[0]]["side"]]
@@ -423,6 +425,11 @@ def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
     return result
 
 
+def _on_right(axis) -> bool:
+    """纵轴的刻度与文字在右边。"""
+    return "right_y_of" in axis or "y_axis_side" in axis
+
+
 def _axis_text(found, index, axis, moved) -> None:
     """一个子图的刻度文字与轴标题按量到的差挪。"""
     x, y = (moved.get((index, f"tick_{d}"), []) for d in "xy")
@@ -430,9 +437,11 @@ def _axis_text(found, index, axis, moved) -> None:
         below["x"] = max(below["x"] + _mean([d[2] for d in x]), 0.0)
         below["dx"] += _mean([d[1] for d in x])
     pad = axis["tick_label_pad"]
-    right = "right_y_of" in axis
+    right = _on_right(axis)
     if "x" in pad:
-        pad["x"] = max(pad["x"] + _mean([d[2] for d in x]), 0.0)
+        pad["x"] = max(
+            pad["x"] + _mean([d[2] for d in x]) * (-1 if "x_axis_side" in axis else 1), 0
+        )
     pad["y"] = max(pad["y"] - _mean([d[1] for d in y]) * (-1 if right else 1), 0.0)
     if y:
         size = _value(found, f"axes_{index}.yticks", "fontsize")

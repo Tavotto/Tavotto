@@ -1461,6 +1461,25 @@ def test_points_coloured_by_value_keep_their_values_and_sizes(engine):
     assert scale["colorbar_title"] == "T (K)"
 
 
+def test_axes_moved_to_the_far_sides_keep_ticks_and_titles_there(engine):
+    (axis,) = cm.from_page(*_load("axes_far_sides"), engine)["chart"]["model"]["axes"]
+    assert (axis["x_axis_side"], axis["y_axis_side"]) == ("top", "right")
+    marks = axis["tick_marks"]
+    assert [(marks[k]["near"], marks[k]["far"]) for k in ("x_major", "y_major")] == [
+        (False, True)
+    ] * 2
+    # 带框时对边也有刻度线
+    (boxed,) = cm.from_page(*_load("axes_far_boxed"), engine)["chart"]["model"]["axes"]
+    assert all(m["near"] and m["far"] for m in boxed["tick_marks"].values())
+
+
+def test_each_axis_reads_its_own_tick_size_where_the_corner_labels_agree(engine):
+    edits = cm.from_page(*_load("tick_sizes_differ"), engine)["overrides"]
+    sizes = {e["gid"]: e["value"] for e in edits if e["prop"] == "fontsize"}
+    assert sizes["axes_0.xticks"] == pytest.approx(12, abs=0.1)
+    assert sizes["axes_0.yticks"] == pytest.approx(11, abs=0.1)
+
+
 def test_each_side_of_a_double_axis_has_its_own_power(engine):
     model = cm.from_page(*_load("exponent_pair"), engine)["chart"]["model"]
     assert [a["tick_divisors"] for a in model["axes"]] == [{"x": 1e6}, {"y": 1e5}]

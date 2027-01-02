@@ -3246,6 +3246,27 @@ def _grouped_series_cases(binding):
         invalid["series"][index]["bar_anchor"] = anchor
         yield case(name, invalid, "chart_model_invalid")
 
+    above = base_model()
+    above["axes"][0].update(
+        x_axis_side="top",
+        xlabel="x",
+        xlabel_tick_clearance=dict(
+            outward=1, inward=0, offset_pt=[0, 0], alignment=dict(ha="center", va="bottom")
+        ),
+    )
+    yield case("x-axis-on-top", above, "ok", binding)
+    for name, changes in (
+        ("bottom", {"x_axis_side": "bottom"}),
+        ("unaligned-title", {"xlabel_tick_clearance": {"outward": 1, "inward": 0}}),
+        ("bottom-baseline", {"tick_label_baseline": {"x": 10}}),
+        ("rotated-frame", {"rotation": 10}),
+        ("malformed-title", {"xlabel_tick_clearance": None}),
+        ("malformed-opposite", {"secondary_ticks": 1}),
+    ):
+        invalid = copy.deepcopy(above)
+        invalid["axes"][0].update(changes)
+        yield case("x-axis-on-top-" + name, invalid, "chart_model_invalid")
+
     patterned = base_model()
     patterned["axes"][0]["y_axis_side"] = "right"
     owner = patterned["series"][0]

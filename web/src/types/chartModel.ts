@@ -234,6 +234,8 @@ export interface ChartAxes {
   rotation?: number
   /** 独立轴的 Y 刻度与标题放右侧；不与 right_y_of 并用。 */
   y_axis_side?: 'right'
+  /** X 刻度与标题放上方；标题须写明 alignment。 */
+  x_axis_side?: 'top'
   /** Frame sides drawn clipped to the plot area, so only their inner half shows. */
   clipped_spines?: ('left' | 'right' | 'top' | 'bottom')[]
   /** Spines painted over the data in this order, each followed by its own tick marks. */
@@ -1383,6 +1385,9 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if ('rotation' in ax && (!isFiniteNumber(ax.rotation) || Math.abs(ax.rotation) > 180 ||
       (ax.kind ?? 'numeric') !== 'numeric' || 'right_y_of' in ax || 'depth_projection' in ax)) return invalid()
     if ('y_axis_side' in ax && (!oneOf(contract.Y_AXIS_SIDE_VALUES, ax.y_axis_side) || 'right_y_of' in ax)) return invalid()
+    if ('x_axis_side' in ax && (!oneOf(contract.X_AXIS_SIDE_VALUES, ax.x_axis_side) ||
+      !oneOf(['numeric', 'categorical'], ax.kind ?? 'numeric') ||
+      contract.BOTTOM_X_AXIS_KEYS.some((key) => key in ax))) return invalid()
     if ('right_y_of' in ax) {
       const hostId = ax.right_y_of
       const host = typeof hostId === 'string' ? axesById.get(hostId) : undefined
@@ -1571,6 +1576,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (!(key in ax)) continue
       const gap = ax[key] as Record<string, unknown> | null
       if (!gap || typeof gap !== 'object' || Array.isArray(gap)) return invalid()
+      if (key === 'xlabel_tick_clearance' && 'x_axis_side' in ax && !('alignment' in gap)) return invalid()
       const withAlignment = key !== 'xlabel_tick_clearance' || 'alignment' in gap
       if ('arm_gap_pt' in gap && (!isFiniteNumber(gap.arm_gap_pt) || gap.arm_gap_pt < 0)) return invalid()
       if ('lift_em' in gap && (!isFiniteNumber(gap.lift_em) || gap.lift_em < 0)) return invalid()
