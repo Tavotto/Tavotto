@@ -1,0 +1,20 @@
+{
+  "name": "nature",
+  "descr": "45 degree top scale, inward ticks",
+  "task": "r4axes",
+  "sha": "62ed13b36d10d7b0f456b2c8854305753776f9c6ef7340b66bcf5f80902dabfe",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

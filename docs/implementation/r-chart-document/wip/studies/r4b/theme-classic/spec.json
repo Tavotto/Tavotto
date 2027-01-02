@@ -1,0 +1,20 @@
+{
+  "name": "theme-classic",
+  "descr": "theme_classic original default",
+  "task": "r4b",
+  "sha": "fc5e9d44fe96984d4e2460d12b66ca3eb1f5d989900abe4976e75f00efce5b10",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

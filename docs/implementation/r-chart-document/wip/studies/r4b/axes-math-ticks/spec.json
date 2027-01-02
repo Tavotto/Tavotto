@@ -1,0 +1,20 @@
+{
+  "name": "axes-math-ticks",
+  "descr": "math-ticks with double title",
+  "task": "r4b",
+  "sha": "09a2b3276c734270e4faec6d81ae74ce7ded3934d478f8d6037870e56eb7a155",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

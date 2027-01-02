@@ -1,0 +1,15 @@
+{
+  "name": "shape-and-colour",
+  "descr": "separate guides for colour and shape, with reversed order",
+  "task": "s4more",
+  "sha": "fe3f33850bdb03d05d06579b012aa02246b26347e49cac44efb68822e5ae7ea3",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

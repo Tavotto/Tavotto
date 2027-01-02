@@ -1,0 +1,20 @@
+{
+  "name": "axes-multiline",
+  "descr": "multiline with double title",
+  "task": "r4b",
+  "sha": "3edecb5bc422b87dc4010c75d78d1c2186e55ab2d5120456eb49e78193c99708",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

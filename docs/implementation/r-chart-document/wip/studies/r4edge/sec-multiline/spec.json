@@ -1,0 +1,20 @@
+{
+  "name": "sec-multiline",
+  "descr": "anchors, opposing axis and marker checks: sec-multiline",
+  "task": "r4edge",
+  "sha": "d3d31bd10807e9e64e09d428fcc4d9d81e4de1756c0eae73a0aad76861254152",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "joined-group",
+  "descr": "colours, shapes and lines on the same key, with a custom order",
+  "task": "s4more",
+  "sha": "419be1f26306ac33acbc56a30b886270570b7d05259ecae3170515edbd2479ce",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "linewidth",
+      "value": 1.45
+    },
+    {
+      "object": "axes_0.lines_4",
+      "prop": "markersize",
+      "value": 9
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

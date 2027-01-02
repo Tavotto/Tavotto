@@ -1,0 +1,20 @@
+{
+  "name": "title-side",
+  "descr": "title-side with unequal negative groups and one absent point",
+  "task": "s4more",
+  "sha": "09367e9612fc51f5fe652f6ee84478569d8a74703b95531992f907eebc22f41e",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

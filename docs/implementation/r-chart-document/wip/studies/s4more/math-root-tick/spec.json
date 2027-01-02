@@ -1,0 +1,9 @@
+{
+  "name": "math-root-tick",
+  "descr": "root on a tick remains identifiable",
+  "task": "s4more",
+  "sha": "20299c7a0710778e9a67b0e8d477b2b8ea183be5e137b6c00991869797699b61",
+  "edits": [],
+  "size": null,
+  "expected": "r_formula_ticks"
+}

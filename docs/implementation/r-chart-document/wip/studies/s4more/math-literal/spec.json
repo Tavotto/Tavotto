@@ -1,0 +1,20 @@
+{
+  "name": "math-literal",
+  "descr": "literal string and a syntactically equal expression",
+  "task": "s4more",
+  "sha": "21510619e3de3871d3e4fd11f44e13dbeac75b1834b8cdabb9c16f2d81a032cc",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#A23923"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 13
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

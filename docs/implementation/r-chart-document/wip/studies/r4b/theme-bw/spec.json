@@ -1,0 +1,20 @@
+{
+  "name": "theme-bw",
+  "descr": "theme_bw original default",
+  "task": "r4b",
+  "sha": "8bd9fe2e11aa3b72f29c88140499d4d703dd11232afa344338727f9a6e19ce00",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

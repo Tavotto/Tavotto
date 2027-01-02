@@ -1,0 +1,20 @@
+{
+  "name": "axes-math",
+  "descr": "math with double title",
+  "task": "r4b",
+  "sha": "c3254ae5b3a0174fdcbd8d111bb812e554dd3a1de04ef16c7be9757e16051a81",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

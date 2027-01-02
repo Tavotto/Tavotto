@@ -1,0 +1,20 @@
+{
+  "name": "stretch-byrow",
+  "descr": "stretch-byrow with unequal negative groups and one absent point",
+  "task": "s4more",
+  "sha": "b8d9bd7b0ff1a09d6b40abc33e2b4eae80665479dc09cbd8bd2f726fcbf001e2",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "keys-top-bottom",
+  "descr": "key text on top, title on bottom",
+  "task": "r4sides",
+  "sha": "706c6b6e7ee47229d5d8a8af1548a8b981ab6065fcdb589263378bc575b94b43",
+  "edits": [
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,1 @@
+[[{"object": "axes_0.lines_0", "prop": "color", "value": "#AB452A"}, {"object": "fig.texts_0", "prop": "fontsize", "value": 24}], 6.1, 3.9, "stopifnot(all(obs[[1]]$colour=='#AB452A'))"]

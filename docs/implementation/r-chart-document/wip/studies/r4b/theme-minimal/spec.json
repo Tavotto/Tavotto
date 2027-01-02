@@ -1,0 +1,20 @@
+{
+  "name": "theme-minimal",
+  "descr": "theme_minimal original default",
+  "task": "r4b",
+  "sha": "96513f1608533514747569fd5369e16961a22ddd2f315c085caf8ac897b065ca",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

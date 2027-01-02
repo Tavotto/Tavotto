@@ -1,0 +1,20 @@
+{
+  "name": "axes-oblique",
+  "descr": "oblique with double title",
+  "task": "r4b",
+  "sha": "b4c1c89d5a27f7014903a3f9b260ec419757c66aa423bd34853490cc98d81557",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

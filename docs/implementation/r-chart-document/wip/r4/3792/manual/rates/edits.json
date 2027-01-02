@@ -1,0 +1,1 @@
+[[{"object": "axes_0.barseries_2", "prop": "facecolor", "value": "#275C82"}], 6.6, 3.8, "stopifnot(sum(obs[[1]]$fill == '#275C82',na.rm=TRUE) == 3)"]

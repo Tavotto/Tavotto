@@ -1,0 +1,20 @@
+{
+  "name": "hidden-right",
+  "descr": "anchors, opposing axis and marker checks: hidden-right",
+  "task": "r4edge",
+  "sha": "4b64567dfbffb6d7f7f34cd7c8a4bf28083b0df7902762b48bb1b3f04ee2ebf0",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

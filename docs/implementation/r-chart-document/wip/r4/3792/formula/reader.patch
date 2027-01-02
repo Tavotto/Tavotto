@@ -1,0 +1,836 @@
+diff --git a/src/tavotto/chartdoc_r.py b/src/tavotto/chartdoc_r.py
+index 8d4d3060d..f1b186783 100644
+--- a/src/tavotto/chartdoc_r.py
++++ b/src/tavotto/chartdoc_r.py
+@@ -32,6 +32,7 @@ from tavotto.rchart import (
+     labels,
+     layers,
+     legend,
++    plotmath,
+     scripts,
+     text,
+     theme,
+@@ -117,6 +118,7 @@ def build(facts: dict, source: str) -> dict:
+     marks = landmarks(panel_svg, float("inf"), set())
+     measured = layers.measure(entries, panel_svg, float("inf"), facts)
+     all_marks = landmarks(source, float("inf"), set())
++    layout = plotmath.read(facts, source, marks, all_marks)
+     family = theme.font(all_marks)
+     overrides = []
+
+@@ -151,6 +153,7 @@ def build(facts: dict, source: str) -> dict:
+         page=facts["page"],
+         line_step=text.line_step(steps + legend_steps, own_steps),
+         default_fontfamily=family,
++        math_layout=layout,
+         axes=[axis],
+         **sections,
+         legends=legend.bindings(guides, axis, sections),
+@@ -223,6 +226,7 @@ def _parts(found: dict, engine: dict) -> dict:
+         legends=found["legends"],
+         texts=found["texts"],
+         metric_compatible_fonts=True,
++        math_layout=found.get("math_layout"),
+         column_metadata=found["column_metadata"],
+         **({"default_fontfamily": family} if family else {}),
+         **({"line_step": found["line_step"]} if found["line_step"] else {}),
+diff --git a/src/tavotto/rchart/axes.py b/src/tavotto/rchart/axes.py
+index 72bf81669..86fe6901d 100644
+--- a/src/tavotto/rchart/axes.py
++++ b/src/tavotto/rchart/axes.py
+@@ -6,7 +6,7 @@ import math
+
+ from . import TOLERANCE_PT, _need, theme
+ from .svg import Primitive, _inside
+-from .text import _find, _line_step, _plain, face
++from .text import _find, _line_step, _plain, face, formula
+
+ _TITLE_OFFSETS = {"title_x": "xlabel_tick_clearance", "title_y": "left_ylabel_layout"}
+ _SCALES = ("category", "linear", "date", "log", "reverse")
+@@ -49,7 +49,7 @@ def _edges(facts):
+
+ def _labels(scale):
+     return [
+-        {"value": v, "label": _plain(t)}
++        {"value": v, "label": _plain(t, scale.get("caption", {}).get("math"))}
+         for v, t in zip(_major(scale), scale["labels"] or [""] * len(_major(scale)), strict=True)
+     ]
+
+@@ -94,6 +94,11 @@ def build(facts: dict, put) -> dict:
+     _need(scales["x"]["kind"] in _SCALES, "r_x_not_categorical")
+     _need(scales["y"]["kind"] in _SCALES, "r_y_not_linear")
+     named = {dim: _labels(scale) for dim, scale in scales.items()}
++
++    def title_word(dim, scale):
++        side = _side(dim, scale)[0]
++        return _plain(scale["title"], formula(facts, f"{dim}lab-{side}"))
++
+     axes = dict(
+         id="panel",
+         rect=rect,
+@@ -104,8 +109,8 @@ def build(facts: dict, put) -> dict:
+         yscale="log" if scales["y"]["kind"] == "log" else "linear",
+         invert_x=scales["x"].get("invert", False),
+         invert_y=scales["y"].get("invert", False),
+-        xlabel=_plain(scales["x"]["title"]),
+-        ylabel=_plain(scales["y"]["title"]),
++        xlabel=title_word("x", scales["x"]),
++        ylabel=title_word("y", scales["y"]),
+         named_ticks=named,
+         data_on_top=True,
+         labels_over_data=True,
+@@ -157,7 +162,7 @@ def build(facts: dict, put) -> dict:
+                 title = facts["text"][f"opposite_title_{dim}"]
+                 put(
+                     f"axes_{number}.{dim}label",
+-                    text=_plain(scale["title"]),
++                    text=title_word(dim, scale),
+                     fontsize=title["size"],
+                     color=title["color"],
+                     rotation=(270 if scale.get("far") else 90) if dim == "y" else 0,
+@@ -333,6 +338,7 @@ def _custom_caption(dim, scale):
+     ordinary = [0.5, 1] if dim == "x" else [1, 0.5]
+     return (
+         caption["angle"]
++        or caption.get("math")
+         or caption["align"] != ordinary
+         or any(not word.strip() or "\n" in word for word in caption["labels"])
+     )
+diff --git a/src/tavotto/rchart/legend.py b/src/tavotto/rchart/legend.py
+index fba809473..5d7a5052e 100644
+--- a/src/tavotto/rchart/legend.py
++++ b/src/tavotto/rchart/legend.py
+@@ -8,6 +8,7 @@ from xml.etree import ElementTree as ET
+ from tavotto.engine import chartmodel
+
+ from . import TOLERANCE_PT, Refusal, _diff, _need
++from .plotmath import source_nodes
+ from .svg import (
+     _SVG,
+     _box,
+@@ -51,8 +52,7 @@ def split(svg: str, guides: list, *, source=False):
+         return svg, []
+     root = ET.fromstring(svg.encode())
+     if source:
+-        tags = {_SVG + t for t in ("path", "circle", "rect", "line", "polyline", "polygon", "text")}
+-        nodes = [n for n in root.iter() if n.tag in tags]
++        nodes = source_nodes(root)
+         groups = [nodes[slice(*guide["span"])] for guide in guides]
+     else:
+         groups = [root.findall(f".//*[@id='{_gid(i)}']") for i in range(len(guides))]
+@@ -183,7 +183,7 @@ def read(facts, layers, pieces, marks, put, steps):
+         entries, shared = [], {}
+         labels = info["labels"] or [""] * len(rows)
+         for i, (samples, text, slot) in enumerate(zip(rows, labels, slots, strict=True)):
+-            label = _plain(text)
++            label = _plain(text, info.get("label_math"))
+             for sid, _ in samples:
+                 names.setdefault(sid, label)
+             entry = dict(index=i, series=samples[0][0], label=label)
+@@ -247,7 +247,9 @@ def read(facts, layers, pieces, marks, put, steps):
+             )
+         if title:
+             heading = info.get("title_font") or facts["text"]["legend_title"]
+-            changes.update(title=_plain(title), title_fontsize=heading["size"])
++            changes.update(
++                title=_plain(title, info.get("title_math")), title_fontsize=heading["size"]
++            )
+             if "\n" in title:
+                 steps.append(heading.get("step", 1.08))
+         put(_gid(index), **changes)
+diff --git a/src/tavotto/rchart/plotmath.py b/src/tavotto/rchart/plotmath.py
+new file mode 100644
+index 000000000..049c71134
+--- /dev/null
++++ b/src/tavotto/rchart/plotmath.py
+@@ -0,0 +1,122 @@
++"""Convert measured plotmath labels to the shared, editable math layout."""
++
++from __future__ import annotations
++
++import math
++from itertools import islice
++from statistics import median
++from xml.etree import ElementTree as ET
++
++from tavotto.engine import mixedtext
++
++from . import _need
++from .svg import _SVG
++
++
++def source_nodes(root):
++    """Drawing slots counted by svg_position(), including clip rectangles."""
++    tags = {_SVG + t for t in ("path", "circle", "rect", "line", "polyline", "polygon", "text")}
++    return [n for n in root.iter() if n.tag in tags]
++
++
++def _runs(tex, code):
++    if "$" not in tex:
++        return [{"text": tex}]
++    # The shared parser decides where one run ends and another begins. If it
++    # hands off to mathtext we cannot establish a one-to-one glyph match.
++    rows = mixedtext.math_runs(tex, 1, 1, upright_greek=True)
++    _need(rows and len(rows) == 1, code)
++    return [run for run in rows[0] if run["text"].strip()]
++
++
++def _measure(marks, runs, sampled, code):
++    _need(len(marks) == len(runs) and marks and "scale" not in runs[0], code)
++    base = marks[0]
++    theta = math.radians(base["angle"])
++    for index, (mark, run) in enumerate(zip(marks, runs, strict=True)):
++        _need(mark["text"] == run["text"].strip(), code)
++        if any("\u0370" <= char <= "\u03ff" for char in mark["text"]):
++            upright = not any(f in mark["face"] for f in ("italic", "oblique"))
++            sampled["greek"].append((upright, code))
++        if "scale" not in run:
++            continue
++        # Rotate both baselines back to the direction of this label. A 90°
++        # y title moves a subscript to the right rather than down the page.
++        dx, dy = mark["x"] - base["x"], mark["y"] - base["y"]
++        delta = (dx * math.sin(theta) + dy * math.cos(theta)) / base["size"]
++        if run["rise"] > 0:
++            field = "above"
++            delta = -delta
++        elif run.get("over") or (index + 1 < len(runs) and runs[index + 1].get("over")):
++            field = "paired"
++        else:
++            field = "below"
++        _need(0 <= delta <= 1 and 0 < mark["size"] <= base["size"], code)
++        sampled[field].append(delta)
++        sampled["sizes"][base["size"]] = mark["size"]
++
++
++def read(facts, source, panel, all_marks):
++    """Use one baseline per object only for fitting. Verify the original raw marks."""
++    blocks = [v for v in (facts.get("faces") or {}).values() if v.get("math")]
++    if not blocks:
++        return None
++    nodes = source_nodes(ET.fromstring(source.encode()))
++    words = iter(all_marks["texts"])
++    shown = {
++        index: next(words)
++        for index, node in enumerate(nodes)
++        if node.tag == _SVG + "text" and "".join(node.itertext()).strip()
++    }
++    replacements = dict(shown)
++    for guide in facts["guides"]:
++        for position in range(*guide["span"]):
++            replacements.pop(position, None)
++    sampled = dict(sizes={}, greek=[], above=[], below=[], paired=[])
++    for block in blocks:
++        spec = block["math"]
++        code = spec["code"]
++        positions = (p for p in range(*block["span"]) if p in shown)
++        for label in spec["labels"]:
++            runs = _runs(label["tex"], code)
++            slots = list(islice(positions, len(runs)))
++            _measure([shown[p] for p in slots], runs, sampled, code)
++            if slots[0] not in replacements:  # an independently laid-out guide
++                continue
++            first = shown[slots[0]]
++            replacements[slots[0]] = dict(
++                first, text=label["tex"], first=first["text"], width=label["width"]
++            )
++            for i in slots[1:]:
++                del replacements[i]
++        _need(next(positions, None) is None, code)
++
++    def value(key):
++        return round(median(sampled[key] or [b["math"][key] for b in blocks]), 6)
++
++    sizes = sampled["sizes"]
++    for block in blocks:
++        spec = block["math"]
++        # SVG font sizes are reported with two decimal places.
++        sizes.setdefault(round(spec["size"], 2), round(spec["script"], 2))
++    failure = blocks[0]["math"]["code"]
++    _need(len(sizes) <= 16 and all(0 < s <= b <= 1000 for b, s in sizes.items()), failure)
++    layout = dict(
++        script_size=round(median(s / b for b, s in sizes.items()), 6),
++        script_sizes=[[b, s] for b, s in sorted(sizes.items())],
++        script_shift=value("above"),
++        subscript_shift=value("below"),
++        paired_subscript_shift=value("paired"),
++    )
++    _need(0.3 <= layout["script_size"] <= 1, failure)
++    for key in ("script_shift", "subscript_shift", "paired_subscript_shift"):
++        _need(0 <= layout[key] <= 1, failure)
++    if greek := sampled["greek"]:
++        if all(upright for upright, _ in greek):
++            layout["upright_greek"] = True
++        # The existing shared renderer cannot yet switch to a different
++        # symbol family. Keep the original rejection on mixed-family glyphs.
++        families = {m["family"] for m in all_marks["texts"]}
++        _need(len(families) == 1, greek[0][1])
++    panel["texts"] = list(replacements.values())
++    return layout
+diff --git a/src/tavotto/rchart/text.py b/src/tavotto/rchart/text.py
+index 533c5b135..dafc43dbb 100644
+--- a/src/tavotto/rchart/text.py
++++ b/src/tavotto/rchart/text.py
+@@ -28,9 +28,13 @@ def face(facts, owner):
+     return face_style(slot.get("face"))
+
+
+-def _plain(text):
+-    """Text that shows as written: R reads no math between dollar signs, matplotlib does."""
+-    return text and text.replace("$", r"\$")
++def _plain(text, math_label=False):
++    """Escape dollar signs in ordinary labels. Only translated expressions use math."""
++    return text if math_label else text and text.replace("$", r"\$")
++
++
++def formula(facts, owner):
++    return (facts.get("faces") or {}).get(owner, {}).get("math")
+
+
+ def _placed(got: dict, want: dict) -> dict:
+@@ -102,14 +106,19 @@ def build(facts: dict, marks: dict, put):
+         if len(drawn_lines) > 1 and inked[-1] - inked[0] == len(inked) - 1:
+             own_steps.append(_line_step(drawn_lines))
+         first = drawn_lines[0]["y"] - inked[0] * step * size  # the baseline of the first line
+-        # A page text is placed by the baseline of its last line and reads no math.
++        x = drawn_lines[0]["x"]
++        math_label = formula(facts, title["name"])
++        if math_label:
++            # The device writes from the first glyph even on a centred title.
++            x += title["hjust"] * drawn_lines[0]["width"]
++        # A page text is placed by the baseline of its last line.
+         texts.append(
+             dict(
+                 id=title["name"],
+                 node=title["name"],
+-                x=drawn_lines[0]["x"],
++                x=x,
+                 y=round(first + (len(lines) - 1) * step * size, 4),
+-                text=_plain(title["text"]),
++                text=_plain(title["text"], math_label),
+                 fontsize=size,
+                 color=title["color"],
+                 line_step=round(step, 4),
+diff --git a/src/tavotto/resources/chart_r/r_axes.R b/src/tavotto/resources/chart_r/r_axes.R
+index d4e7c665b..fb4f833d8 100644
+--- a/src/tavotto/resources/chart_r/r_axes.R
++++ b/src/tavotto/resources/chart_r/r_axes.R
+@@ -39,7 +39,7 @@ axis_scales <- function(built, handlers) {
+ check_ticks <- function(scales) {
+   for (scale in scales) {
+     words <- scale$get_labels()
+-    need(is.null(words) || is.character(words), "r_formula_ticks")
++    need(is.null(words) || is.character(words) || math_series(words), "r_formula_ticks")
+   }
+ }
+
+@@ -58,6 +58,7 @@ axis_fields <- function(params, scales, gt) {
+   # grid prints missing tick labels as "NA". Change the text only: a missing
+   # category can coexist with a level whose value is the string "NA".
+   tick_labels <- function(values) {
++    if (math_series(values)) return(lapply(as.list(values), math_word, code = "r_formula_ticks"))
+     text <- as.character(values)
+     text[is.na(text)] <- "NA"
+     as.list(text)
+@@ -72,6 +73,7 @@ axis_fields <- function(params, scales, gt) {
+     side <- if (far) (if (dim == "x") "t" else "r") else (if (dim == "x") "b" else "l")
+     title <- grob(paste0(dim, "lab-", side))
+     title <- if (inherits(title, "titleGrob")) title$children[[1L]]$label else ""
++    title <- math_caption(title, "r_formula_text")
+     need(is.character(title), "r_formula_text")
+     fields <- list(kind = kind, title = title,
+                    limits = sort(axis_values(bounds, kind)))
+@@ -85,7 +87,7 @@ axis_fields <- function(params, scales, gt) {
+     if (length(captions)) {
+       text <- captions[[1L]]$children[[1L]]
+       gp <- text$gp
+-      need(is.character(text$label), "r_formula_ticks")
++      need(is.character(text$label) || is.expression(text$label), "r_formula_ticks")
+       # An unused opposite edge, or a guide with no breaks, has no ink to
+       # reject. Only inspect the face on an actual block of captions.
+       face <- unique(as.integer(gp$font %||% 1L))
+@@ -100,6 +102,7 @@ axis_fields <- function(params, scales, gt) {
+                             labels = tick_labels(text$label), align = align,
+                             angle = text$rot %% 360, cap_em = height / gp$fontsize,
+                             line_step = 1.2 * gp$lineheight)
++      if (is.expression(text$label)) fields$caption$math <- TRUE
+     } else {
+       fields$hidden <- TRUE
+       # A title can still follow an edge with no visible captions. Keep the
+diff --git a/src/tavotto/resources/chart_r/r_chart.R b/src/tavotto/resources/chart_r/r_chart.R
+index 702d3dfca..81f3f227b 100644
+--- a/src/tavotto/resources/chart_r/r_chart.R
++++ b/src/tavotto/resources/chart_r/r_chart.R
+@@ -21,7 +21,7 @@ local({
+   # Unix Rscript 把 --file 中的空格编码成 ~+~。
+   if (.Platform$OS.type == "unix") file <- gsub("~+~", " ", file, fixed = TRUE)
+   here <- dirname(normalizePath(file, mustWork = TRUE))
+-  for (part in c("inputs", "devices", "scripts", "theme", "axes", "text", "legend", "bars", "ranges",
++  for (part in c("inputs", "devices", "scripts", "theme", "math", "axes", "text", "legend", "bars", "ranges",
+                  "labels", "layers", "lines", "chart_helpers")) {
+     sys.source(file.path(here, paste0("r_", part, ".R")), envir = environment())
+   }
+@@ -77,7 +77,7 @@ local({
+     background <- panel_background(el)
+     paint <- theme_fields(el, background, !identical(bare$coordinates$clip, "off"))
+     watched <- watch_faces(gt, svg)
+-    guides <- draw_guides(watched$table, built$plot$guides$params, el, xs, ys, svg)
++    guides <- draw_guides(watched$table, built$plot$guides$params, el, xs, ys, svg, watched$wrap)
+     cell <- function(pattern) {
+       i <- which(grepl(pattern, gt$layout$name) & !vapply(gt$grobs, inherits, TRUE, "zeroGrob"))
+       if (length(i) != 1L) return(NULL)
+diff --git a/src/tavotto/resources/chart_r/r_legend.R b/src/tavotto/resources/chart_r/r_legend.R
+index ee63840b9..ed82acc97 100644
+--- a/src/tavotto/resources/chart_r/r_legend.R
++++ b/src/tavotto/resources/chart_r/r_legend.R
+@@ -15,9 +15,10 @@ check_legend <- function(p, labels, el, guide) {
+   if (identical(el("legend.position"), "none") || hidden(chosen) || hidden(scale$guide))
+     return(invisible())
+   shown_labels <- scale$get_labels(scale$get_breaks())
+-  need(!is.language(shown_labels) && !any(vapply(shown_labels, is.language, TRUE)), "r_legend_formula_text")
+-  need(!any(vapply(list(scale$name, labels[[guide$aesthetic]], chosen$params$title), is.language, TRUE)),
+-       "r_legend_formula_title")
++  if (math_series(shown_labels)) lapply(as.list(shown_labels), math_word, code = "r_legend_formula_text")
++  else need(!is.language(shown_labels) && !any(vapply(shown_labels, is.language, TRUE)), "r_legend_formula_text")
++  for (name in list(scale$name, labels[[guide$aesthetic]], chosen$params$title))
++    math_caption(name, "r_legend_formula_title")
+ }
+
+ # A titleGrob keeps its four margins separate from the text's width and height.
+@@ -31,9 +32,25 @@ legend_text <- function(g, side) {
+   em <- text$gp$fontsize
+   cap <- convertHeight(grobHeight(textGrob("M", gp = text$gp)), "bigpts", TRUE)
+   descent <- convertHeight(g$heights[2] - grobHeight(text), "bigpts", TRUE)
++  padding <- c(bp(g$widths[1]), bp(g$heights[1]), bp(g$widths[3]), bp(g$heights[3]))
++  if (math_label(text$label)) {
++    # plotmath centres the whole expression, including its descent. Describe
++    # that same baseline and total band height using the grid's two metrics.
++    # A guide may pass one unclassed call; grid reports zero descent until
++    # the same unevaluated term is wrapped in an expression.
++    ref <- textGrob(as.expression(math_terms(text$label)), gp = text$gp)
++    ascent <- convertHeight(grobAscent(ref), "bigpts", TRUE)
++    below <- convertHeight(grobDescent(ref), "bigpts", TRUE)
++    if (text$vjust > 0 && (ascent + below) * text$vjust > below) {
++      cap <- ascent + below - below / text$vjust
++      descent <- descent + below / text$vjust
++    } else {
++      cap <- ascent
++      padding[4L] <- padding[4L] + below
++    }
++  }
+   list(side = side, align = c(text$hjust, text$vjust),
+-       padding = c(bp(g$widths[1]), bp(g$heights[1]), bp(g$widths[3]), bp(g$heights[3])),
+-       metrics = c(cap, descent) / em)
++       padding = padding, metrics = c(cap, descent) / em)
+ }
+
+ # Read the grid from the final gtable. In particular the label, not the key,
+@@ -91,14 +108,15 @@ legend_grid <- function(g, params) {
+   words <- function(x) {
+     if (inherits(x, "zeroGrob")) return("")
+     label <- x$children[[1L]]$label
+-    need(!is.language(label) && !is.expression(label), "r_legend_formula_text")
++    if (math_label(label)) return(math_caption(label, "r_legend_formula_text"))
+     if (is.na(label)) "NA" else as.character(label)
+   }
+   font <- function(g) {
+     if (is.null(g) || inherits(g, "zeroGrob")) return(NULL)
+-    gp <- g$children[[1L]]$gp
++    text <- g$children[[1L]]
++    gp <- text$gp
+     list(size = gp$fontsize, step = gp$lineheight * 1.2, color = hex(gp$col),
+-         face = as.integer(gp$font %||% 1L))
++         face = if (math_label(text$label)) 1L else as.integer(gp$font %||% 1L))
+   }
+   frame <- if (length(background)) g$grobs[[background]]$gp
+   edge <- hex(frame$col)
+@@ -129,7 +147,7 @@ svg_position <- function(svg) {
+ # Count SVG elements immediately before and after drawing each guide. Unlike
+ # splitting the page at an x-coordinate, this also works for guides over data.
+ # The ranges are only used to attribute marks during verification.
+-draw_guides <- function(gt, guides, el, xs, ys, svg) {
++draw_guides <- function(gt, guides, el, xs, ys, svg, watch) {
+   position <- el("legend.position") %||% "right"
+   if (length(position) == 2L) position <- "inside"
+   positions <- vapply(guides, function(g) g$position[1] %||% position, "")
+@@ -182,6 +200,15 @@ draw_guides <- function(gt, guides, el, xs, ys, svg) {
+       params <- guides[[index]]
+       need(is.data.frame(params$key), "r_multiple_legends")
+       info <- legend_grid(guide, params)
++      for (at in which(grepl("^label-|^title$", guide$layout$name))) {
++        block <- guide$grobs[[at]]
++        if (!inherits(block, "titleGrob") || !math_label(block$children[[1L]]$label)) next
++        role <- if (guide$layout$name[at] == "title") "title" else "text"
++        owner <- paste("guide", length(blocks), at, sep = "-")
++        guide$grobs[[at]] <- watch(block, owner, paste0("r_legend_formula_", role))
++        if (role == "title") info$title_math <- TRUE
++        else info$label_math <- TRUE
++      }
+       info$grid <- c(info$grid, list(sample_fraction = .8, direction = if (vertical) "vertical" else "horizontal",
+                      spacing = gap, align = guide$vp$justification, box_padding = pad,
+                      position = c(as.numeric(box$vp$x), as.numeric(box$vp$y)),
+diff --git a/src/tavotto/resources/chart_r/r_math.R b/src/tavotto/resources/chart_r/r_math.R
+new file mode 100644
+index 000000000..f59d66b22
+--- /dev/null
++++ b/src/tavotto/resources/chart_r/r_math.R
+@@ -0,0 +1,109 @@
++# Translate only single-line plotmath syntax which the shared text artist can
++# edit. Inspect the unevaluated calls; never evaluate a label as R code.
++math_label <- function(x) is.expression(x) || is.language(x)
++math_series <- function(x) is.expression(x) || (is.list(x) && any(vapply(x, math_label, TRUE)))
++math_terms <- function(x) if (is.expression(x)) as.list(x) else list(x)
++
++# Only names which plotmath treats as symbols are commands. For instance Na
++# and Fe are two upright letters each, and plain "times" is five letters.
++math_symbols <- local({
++  greek <- c("alpha", "beta", "gamma", "delta", "epsilon", "zeta", "eta", "theta",
++             "iota", "kappa", "lambda", "mu", "nu", "xi", "omicron", "pi", "rho",
++             "sigma", "tau", "upsilon", "phi", "chi", "psi", "omega")
++  c(greek, paste0(toupper(substr(greek, 1L, 1L)), substring(greek, 2L)),
++    "theta1", "phi1", "sigma1", "omega1", "Upsilon1", "vartheta", "varsigma", "varphi",
++    "nabla", "minute", "second", "aleph")
++})
++
++math_word <- function(term, code) {
++  atom <- function(x, script = FALSE, face = NULL) {
++    if (is.call(x) && is.name(x[[1L]])) {
++      op <- as.character(x[[1L]])
++      if (length(x) == 2L && op %in% c("{", "plain", "bold", "italic")) {
++        style <- switch(op, plain = "mathrm", bold = "mathbf", italic = "mathit", face)
++        return(atom(x[[2L]], script, style))
++      }
++      if (script && length(x) == 2L && op == "-" && is.numeric(x[[2L]]))
++        return(paste0("\u2212", atom(x[[2L]], TRUE)))
++    }
++    need((is.character(x) || is.numeric(x) || is.name(x)) && length(x) == 1L && !is.na(as.character(x)), code)
++    name <- as.character(x)
++    need(nzchar(name) && !grepl("[$\\\\\r\n]", name), code)
++    if (is.name(x)) {
++      command <- switch(name, degree = "circ", infinity = "infty", partialdiff = "partial",
++                        if (name %in% math_symbols) name)
++      if (!is.null(command)) return(paste0("\\", command))
++    }
++    if (script && grepl("^[-+0-9.,]+$", name) && is.null(face)) return(name)
++    if (script || !is.null(face) || (is.name(x) && nchar(name) > 1L)) {
++      # plotmath spells out a name like CO one glyph at a time, whereas the
++      # quoted string "CO" is a single kerned run. Keep that distinction.
++      letters <- if (is.name(x)) strsplit(name, "", fixed = TRUE)[[1L]] else name
++      need(!script || length(letters) == 1L, code)
++      return(paste0("\\", face %||% "mathrm", "{", letters, "}", collapse = ""))
++    }
++    name
++  }
++  encode <- function(x, separate = FALSE) {
++    if (is.call(x) && is.name(x[[1L]])) {
++      op <- as.character(x[[1L]])
++      if (op %in% c("*", "paste")) {
++        need(length(x) >= 2L && is.null(names(x)) && (op == "paste" || length(x) == 3L), code)
++        left <- encode(x[[2L]], separate)
++        # Adjacent plain words are distinct device calls even when the first
++        # ends in a space. Preserve that break for advance and font checks.
++        for (arg in as.list(x)[-c(1L, 2L)]) left <- paste0(left, encode(arg, !endsWith(left, "$")))
++        return(left)
++      }
++      if (op == "^" || op == "[") {
++        need(length(x) == 3L, code)
++        lower <- op == "^" && is.call(x[[2L]]) && identical(x[[2L]][[1L]], as.name("["))
++        base <- if (lower) encode(x[[2L]], separate) else body(x[[2L]], separate)
++        return(paste0(base, "$", if (op == "[") "_" else "^", "{", atom(x[[3L]], TRUE), "}$"))
++      }
++    }
++    body(x, separate)
++  }
++  body <- function(x, separate) {
++    word <- atom(x)
++    if (startsWith(word, "\\")) return(paste0("$", word, "$"))
++    if (separate) paste0("$\\mathrm{", word, "}$") else word
++  }
++  gsub("$$", "", encode(term), fixed = TRUE)
++}
++
++math_caption <- function(value, code) {
++  if (!math_label(value)) return(value)
++  terms <- math_terms(value)
++  need(length(terms) == 1L, code)
++  math_word(terms[[1L]], code)
++}
++
++# Measure the reference scripts on the actual device. Subtracting the script
++# glyph's own ink height leaves the baseline shift. Per-label measurements
++# taken from the drawing take precedence over these reference values.
++math_metrics <- function(words, code) {
++  gp <- words$gp
++  gp$font <- 1L
++  size <- gp$fontsize
++  probe <- function(label, metric, font = gp)
++    convertHeight(metric(textGrob(label, gp = font)), "bigpts", TRUE)
++  small <- gp
++  # Even a label with no current script needs a scale for later edits.
++  # Measure a wide sample; the device rounds advances to fractions of a pt.
++  width <- function(value) convertWidth(grobWidth(textGrob(value, gp = gp)), "bigpts", TRUE)
++  factor <- (width(expression(x["WmAz16"])) - width(expression(x))) / width("WmAz16")
++  need(is.finite(factor) && factor > 0 && factor <= 1, code)
++  small$fontsize <- round(factor, 2L) * size
++  up <- probe("2", grobAscent, small)
++  down <- probe("2", grobDescent, small)
++  measure <- function(x) {
++    grob <- textGrob(as.expression(list(x)), gp = gp)
++    list(tex = math_word(x, code), width = convertWidth(grobWidth(grob), "bigpts", TRUE))
++  }
++  list(labels = lapply(math_terms(words$label), measure), code = code,
++       size = size, script = small$fontsize,
++       above = (probe(expression(x^2), grobAscent) - up) / size,
++       below = (probe(expression(x[2]), grobDescent) - down) / size,
++       paired = (probe(expression(x[2]^2), grobDescent) - down) / size)
++}
+diff --git a/src/tavotto/resources/chart_r/r_text.R b/src/tavotto/resources/chart_r/r_text.R
+index 52d587280..24e82bb5c 100644
+--- a/src/tavotto/resources/chart_r/r_text.R
++++ b/src/tavotto/resources/chart_r/r_text.R
+@@ -1,28 +1,36 @@
+ # 文字的可表达性和标题条带尺寸。
+ check_labels <- function(labels) {
+   need(is.null(labels[["tag"]]), "r_figure_titles")
+-  for (name in c("title", "subtitle", "caption")) need(is.null(labels[[name]]) || is.character(labels[[name]]), "r_formula_text")
+-  for (name in c("x", "y")) need(is.null(labels[[name]]) || is.character(labels[[name]]), "r_formula_text")
++  for (name in c("title", "subtitle", "caption", "x", "y")) {
++    label <- math_caption(labels[[name]], "r_formula_text")
++    need(is.null(label) || is.character(label), "r_formula_text")
++  }
+ }
+
+ # Bind a face only to the titleGrob that actually drew the words. In
+ # particular, a bold tick grants no permission to a nearby panel label.
+ watch_faces <- function(gt, svg) {
+   drawn <- list()
+-  draw <- function(g, owner, face) {
++  draw <- function(g, owner, face, math) {
+     start <- svg_position(svg)
+     grid.draw(g)
+     drawn[[owner]] <<- list(face = face, span = c(start, svg_position(svg)))
++    if (!is.null(math)) drawn[[owner]]$math <<- math
+   }
+-  wrap <- function(g, owner) {
++  wrap <- function(g, owner, code = "r_formula_text") {
+     if (!inherits(g, "titleGrob") || length(g$children) != 1L) return(g)
+     words <- g$children[[1L]]
+     if (!inherits(words, "text")) return(g)
+     face <- unique(as.integer(words$gp$font %||% 1L))
+     need(length(face) == 1L && face %in% 1:4, "r_styled_text")
+-    if (face == 1L) return(g)
++    math <- if (math_label(words$label)) math_metrics(words, code)
++    # plotmath starts in the plain face, independent of the surrounding
++    # theme. bold() and italic() select individual runs within a formula.
++    if (!is.null(math)) face <- 1L
++    if (face == 1L && is.null(math)) return(g)
+     force(owner)
+-    recordGrob(draw(g, owner, face), list(draw = draw, g = g, owner = owner, face = face), name = g$name)
++    recordGrob(draw(g, owner, face, math),
++               list(draw = draw, g = g, owner = owner, face = face, math = math), name = g$name)
+   }
+   for (i in seq_along(gt$grobs)) {
+     owner <- gt$layout$name[i]
+@@ -32,11 +40,11 @@ watch_faces <- function(gt, svg) {
+       strips <- gt$grobs[[i]]$children$axis$grobs
+       for (j in seq_along(strips)) {
+         if (inherits(strips[[j]], "titleGrob"))
+-          gt$grobs[[i]]$children$axis$grobs[[j]] <- wrap(strips[[j]], owner)
++          gt$grobs[[i]]$children$axis$grobs[[j]] <- wrap(strips[[j]], owner, "r_formula_ticks")
+       }
+     }
+   }
+-  list(table = gt, faces = function() drawn)
++  list(table = gt, faces = function() drawn, wrap = wrap)
+ }
+
+ # 字号翻倍后标题、副标题、图注那一格多高：条带高里随字号走的部分。要在出图的设备上量
+@@ -59,10 +67,11 @@ read_titles <- function(labels, el, doubled) {
+   for (name in c("title", "subtitle", "caption")) {
+     e <- el(paste0("plot.", name))
+     # 只有空行的标题不画字，和空串一样不记
+-    if (is.null(labels[[name]]) || !nzchar(trimws(labels[[name]])) || blank(e)) next
++    label <- math_caption(labels[[name]], "r_formula_text")
++    if (is.null(label) || !nzchar(trimws(label)) || blank(e)) next
+     hjust <- prop(e, "hjust") %||% 0
+     need(hjust %in% c(0, 0.5, 1), "r_title_align")
+-    titles[[length(titles) + 1L]] <- list(name = name, text = labels[[name]], size = prop(e, "size"),
++    titles[[length(titles) + 1L]] <- list(name = name, text = label, size = prop(e, "size"),
+                                           color = hex(prop(e, "colour")), hjust = hjust,
+                                           doubled = doubled[[name]],
+                                           margin_top = bp(prop(e, "margin")[1L]), lineheight = prop(e, "lineheight"))
+diff --git a/tests/test_chartdoc_r_math.py b/tests/test_chartdoc_r_math.py
+new file mode 100644
+index 000000000..a86c350a1
+--- /dev/null
++++ b/tests/test_chartdoc_r_math.py
+@@ -0,0 +1,170 @@
++"""Plotmath remains one editable text per owner, with runs checked against the device."""
++
++import pytest
++
++from tavotto import chartdoc, chartdoc_r
++from tests.test_chartdoc_r import (
++    _renderer as _renderer,
++    _script,
++    _title,
++    pytestmark as pytestmark,
++)
++from tests.test_chartdoc_r_bars import _paint
++from tests.test_chartdoc_r_multilayer import _round_trip
++
++
++def _words(file):
++    return [mark for mark in chartdoc_r.display(file.read_text("utf-8")) if mark["kind"] == "text"]
++
++
++def test_page_and_axis_titles_keep_script_positions_when_the_title_size_doubles(tmp_path):
++    source = _script(
++        tmp_path,
++        " + labs(x=expression(x[i]^2), y=expression(y^g), title=expression(x^n), "
++        'subtitle=expression(x^"+"), caption=expression("H"[2]*"O"))',
++    )
++    opened, _ = _round_trip(
++        source,
++        [_title(0, "fontsize", 26.4)],
++        "stopifnot(identical(printed[[1]]$labels$title, expression(x^n)))",
++    )
++    model = opened["chart"]["model"]
++    (axis,) = model["axes"]
++    assert axis["xlabel"] == r"x$_{\mathrm{i}}^{2}$"
++    assert axis["ylabel"] == r"y$^{\mathrm{g}}$"
++    assert [row["text"] for row in model["texts"]] == [r"x$^{\mathrm{n}}$", "x$^{+}$", "H$_{2}$O"]
++    layout = model["math_layout"]
++    assert layout["script_size"] == pytest.approx(0.7)
++    assert layout["script_sizes"] == [[8.8, 6.16], [11, 7.7], [13.2, 9.24]]
++    assert layout["script_shift"] > layout["paired_subscript_shift"] > layout["subscript_shift"] > 0
++    assert "upright_greek" not in layout
++    for page, factor in (("a", 1), ("b", 2), ("c", 2)):
++        words = _words(tmp_path / f"{page}.svg")
++        (exponent,) = [word for word in words if word["text"] == "n"]
++        assert exponent["size"] == pytest.approx(9.24 * factor, abs=0.01)
++        assert not any("$" in word["text"] for word in words)
++
++
++def test_rotated_ticks_and_a_secondary_axis_keep_independent_formulae(tmp_path):
++    source = _script(
++        tmp_path,
++        ' + scale_x_discrete(labels=expression(x^g, y^n, z^"+"))'
++        " + theme(axis.text.x=element_text(angle=46,hjust=1))"
++        " + scale_y_continuous(sec.axis=dup_axis(name=expression(CO[2]),"
++        " breaks=1:3,labels=expression(x[1],x[2],x[3])))",
++    )
++    opened, _ = _round_trip(source, [_paint()])
++    (axis,) = opened["chart"]["model"]["axes"]
++    assert [row["label"] for row in axis["opposite_ticks"]["y"]["major"]] == [
++        f"x$_{{{i}}}$" for i in (1, 2, 3)
++    ]
++    for page in ("a", "b", "c"):
++        words = _words(tmp_path / f"{page}.svg")
++        assert [word["text"] for word in words if word["angle"] == 46] == [
++            "x",
++            "g",
++            "y",
++            "n",
++            "z",
++            "+",
++        ]
++        assert [word["text"] for word in words if word["angle"] == 270] == ["C", "O", "2"]
++
++
++def test_formula_legend_and_titles_share_the_original_series(tmp_path):
++    source = _script(
++        tmp_path,
++        " + labs(title=expression(x[i]^2), x=expression(CO[2]), y=expression(y^3), fill=expression(x^2))"
++        " + scale_fill_discrete(labels=expression(x[1], x[2]))"
++        " + scale_x_discrete(labels=expression(x^2, y^3, z^4))",
++    )
++    opened, _ = _round_trip(source, [_paint()])
++    chart = opened["chart"]
++    (legend,) = chart["binding"]["legend"]
++    assert [e["label"] for e in legend["entries"]] == ["x$_{1}$", "x$_{2}$"]
++    assert [e["series"] for e in legend["entries"]] == [s["id"] for s in chart["model"]["series"]]
++    assert any(
++        e["gid"] == "axes_0.legend" and e["prop"] == "title" and e["value"] == "x$^{2}$"
++        for e in opened["source_overrides"]
++    )
++    for page in ("a", "b", "c"):
++        words = _words(tmp_path / f"{page}.svg")
++        assert [w["text"] for w in words if w["angle"] == 90] == ["y", "3"]
++        assert sum(w["text"] == "i" and w["size"] == pytest.approx(9.24) for w in words) == 1
++
++
++def test_upright_greek_is_measured_in_titles_and_legend_cells(tmp_path):
++    source = _script(
++        tmp_path,
++        " + labs(title=expression(alpha^2), x=expression(beta[3]), y=expression(gamma[1]^2))"
++        ' + labs(subtitle=expression(m^"−1"))'
++        " + scale_fill_discrete(labels=expression(alpha,beta))"
++        ' + theme(text=element_text(family="DejaVu Sans"))',
++    )
++    # Base PDF cannot use this font as a CID family. The input and the copy
++    # both select the real SVG device, which has the same measured face.
++    source.write_text(
++        source.read_text("utf-8").replace(
++            "print(p)", 'svglite::svglite("greek.svg", width=5, height=4)\nprint(p)\ndev.off()'
++        ),
++        encoding="utf-8",
++    )
++    opened, _ = _round_trip(source, [_paint()])
++    chart = opened["chart"]
++    model = chart["model"]
++    assert model["math_layout"]["upright_greek"] is True
++    assert model["texts"][0]["text"] == r"$\alpha^{2}$"
++    assert model["texts"][1]["text"] == r"m$^{\mathrm{−1}}$"
++    assert not (tmp_path / "greek.svg").exists()
++    emitted = tmp_path / "copy_figures" / "greek.svg"
++    assert emitted.read_bytes() == (tmp_path / "redrawn.svg").read_bytes()
++    assert model["axes"][0]["xlabel"] == r"$\beta_{3}$"
++    assert model["axes"][0]["ylabel"] == r"$\gamma_{1}^{2}$"
++    (legend,) = chart["binding"]["legend"]
++    assert [row["label"] for row in legend["entries"]] == [r"$\alpha$", r"$\beta$"]
++    for page in ("a", "b", "c"):
++        words = _words(tmp_path / f"{page}.svg")
++        greek = [w for w in words if w["text"] in {"α", "β", "γ"}]
++        assert sorted(w["text"] for w in greek) == ["α", "α", "β", "β", "γ"]
++        assert all(w["family"] == "DejaVu Sans" and not w["face"] for w in greek)
++        (minus,) = [w for w in words if w["text"] == "−1"]
++        assert minus["size"] == pytest.approx(7.7)
++
++
++def test_inline_faces_and_word_boundaries_come_from_plotmath_not_the_theme(tmp_path):
++    source = _script(
++        tmp_path,
++        ' + labs(title=expression("Dose "*x^2), x=expression(plain(x)^bold(y)),'
++        " y=expression(CO[2]), subtitle=expression(bold(A)*italic(y)),"
++        ' caption=expression(paste("Cation ",Na^"+")))'
++        ' + theme(plot.title=element_text(face="bold"), axis.title.y=element_text(face="italic"))',
++    )
++    opened, _ = _round_trip(source, [_paint()])
++    title, subtitle, caption = opened["chart"]["model"]["texts"]
++    assert title["text"] == r"Dose $\mathrm{x}^{2}$"
++    assert subtitle["text"] == r"$\mathbf{A}\mathit{y}$"
++    assert caption["text"] == r"Cation $\mathrm{N}\mathrm{a}^{+}$"
++    for page in ("a", "b", "c"):
++        words = _words(tmp_path / f"{page}.svg")
++        assert [w["face"] for w in words if w["text"] in {"Dose", "O", "x"}] == [""] * 4
++        assert sorted(w["face"] for w in words if w["text"] == "y") == ["bold", "italic"]
++        assert sum(w["face"] == "bold" and w["text"] == "A" for w in words) == 1
++
++
++@pytest.mark.parametrize(
++    "extra,code",
++    [
++        ("ggtitle(expression(frac(alpha,beta)))", "r_formula_text"),
++        ("ggtitle(expression(x^{y^2}))", "r_formula_text"),
++        ('ggtitle(expression(paste(x, y, sep=" ")))', "r_formula_text"),
++        ("scale_fill_discrete(labels=expression(sqrt(alpha),beta))", "r_legend_formula_text"),
++        ("scale_x_discrete(labels=expression(x^g,frac(a,b),z^2))", "r_formula_ticks"),
++    ],
++)
++def test_unmatched_formulae_remain_refused(tmp_path, extra, code):
++    source = _script(tmp_path, " + " + extra)
++    before = source.read_bytes()
++    document = tmp_path / "chart.json"
++    reply = chartdoc.open_source(source, document)
++    assert not reply["ok"] and reply["code"] == code
++    assert source.read_bytes() == before and not document.exists()

@@ -1,0 +1,20 @@
+{
+  "name": "inward-pad",
+  "descr": "anchors, opposing axis and marker checks: inward-pad",
+  "task": "r4edge",
+  "sha": "6c48c0fec936d13c6b23a3e79da80e7bd1240e0bc808b37d44f04728f41cf94c",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

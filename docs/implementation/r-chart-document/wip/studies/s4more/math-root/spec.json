@@ -1,0 +1,9 @@
+{
+  "name": "math-root",
+  "descr": "square root cannot silently lose strokes",
+  "task": "s4more",
+  "sha": "10dc844a52860ed6cc697961be10ffc5297136cb4e3a8ce83cd7c081d636ede4",
+  "edits": [],
+  "size": null,
+  "expected": "r_formula_text"
+}

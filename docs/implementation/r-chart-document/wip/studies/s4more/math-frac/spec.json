@@ -1,0 +1,9 @@
+{
+  "name": "math-frac",
+  "descr": "a fraction with a true rule cannot lose the rule",
+  "task": "s4more",
+  "sha": "3841a895f475fbfc1bd8e0a89e28fbbb44b0ea33919fc107d9626122a5cef721",
+  "edits": [],
+  "size": null,
+  "expected": "r_formula_text"
+}

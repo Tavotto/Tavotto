@@ -1,0 +1,20 @@
+{
+  "name": "theme-void",
+  "descr": "theme_void original default",
+  "task": "r4b",
+  "sha": "fa3cb117b235516bf9341d8cdcc908171a5fd089c8d19bfce7f406a2fa290dfd",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

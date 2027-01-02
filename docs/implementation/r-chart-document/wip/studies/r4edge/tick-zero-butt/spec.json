@@ -1,0 +1,20 @@
+{
+  "name": "tick-zero-butt",
+  "descr": "anchors, opposing axis and marker checks: tick-zero-butt",
+  "task": "r4edge",
+  "sha": "9fdd9273d7b6d730a8741c110c5bc8c35e0e2a4472b9a969703165aba06b55a3",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

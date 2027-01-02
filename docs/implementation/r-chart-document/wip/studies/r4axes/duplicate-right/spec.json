@@ -1,0 +1,20 @@
+{
+  "name": "duplicate-right",
+  "descr": "duplicate on right and missing axis title",
+  "task": "r4axes",
+  "sha": "db9ea5b3aaa960affdb9cd4e546b020a7ecefb574421dc5a05b5ce3cf199ce37",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

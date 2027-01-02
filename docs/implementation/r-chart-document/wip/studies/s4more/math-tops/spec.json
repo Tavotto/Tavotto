@@ -1,0 +1,20 @@
+{
+  "name": "math-tops",
+  "descr": "top ticks with repeated subscript and y label",
+  "task": "s4more",
+  "sha": "82b956b72c0581ccdacb33e7470cae30cf0748b89088e8144d824097a5d6bd4b",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#A23923"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 13
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

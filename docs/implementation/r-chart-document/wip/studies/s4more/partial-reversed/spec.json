@@ -1,0 +1,20 @@
+{
+  "name": "partial-reversed",
+  "descr": "partial-reversed with unequal negative groups and one absent point",
+  "task": "s4more",
+  "sha": "bf5d57a6a691f8f0a45a790fd8099986baee6fb6e05621ba42aebb88258e9f03",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

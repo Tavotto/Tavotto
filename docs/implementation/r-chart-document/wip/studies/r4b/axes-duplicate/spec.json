@@ -1,0 +1,20 @@
+{
+  "name": "axes-duplicate",
+  "descr": "duplicate with double title",
+  "task": "r4b",
+  "sha": "1e94772934f43a5ef534a4cd9e5be848afa17eb2eafe3cd13b8042c81c673806",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

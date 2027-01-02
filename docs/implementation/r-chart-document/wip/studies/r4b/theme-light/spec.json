@@ -1,0 +1,20 @@
+{
+  "name": "theme-light",
+  "descr": "theme_light original default",
+  "task": "r4b",
+  "sha": "763e9a533851963a3b059f1cef04aebfd25c59c0acd4a72f80e3ac4ac0c520e8",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

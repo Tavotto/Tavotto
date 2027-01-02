@@ -1,0 +1,20 @@
+{
+  "name": "sec-log-pretty",
+  "descr": "anchors, opposing axis and marker checks: sec-log-pretty",
+  "task": "r4edge",
+  "sha": "1d5944bbef0a67c74219c77f7bb0a28b22979b076bdae8029e6acce0176dac8b",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

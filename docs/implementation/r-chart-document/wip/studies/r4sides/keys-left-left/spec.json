@@ -1,0 +1,20 @@
+{
+  "name": "keys-left-left",
+  "descr": "key text on left, title on left",
+  "task": "r4sides",
+  "sha": "1c405ed9daa0061fa84a620d7e61630e2ec921e5bb3045bfb82515ef73f1bf22",
+  "edits": [
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

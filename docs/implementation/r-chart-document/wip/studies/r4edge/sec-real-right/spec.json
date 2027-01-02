@@ -1,0 +1,20 @@
+{
+  "name": "sec-real-right",
+  "descr": "anchors, opposing axis and marker checks: sec-real-right",
+  "task": "r4edge",
+  "sha": "d9fe97b14b4098d691db5750e8900b0581c559955d8b115c58e631a80b789558",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

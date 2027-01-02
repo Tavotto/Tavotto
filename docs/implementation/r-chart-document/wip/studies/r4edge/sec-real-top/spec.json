@@ -1,0 +1,20 @@
+{
+  "name": "sec-real-top",
+  "descr": "anchors, opposing axis and marker checks: sec-real-top",
+  "task": "r4edge",
+  "sha": "b62a06027460c8d47ee25b6bfecd1b2f25af38b79ccc17a867d24c3c79f4da12",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

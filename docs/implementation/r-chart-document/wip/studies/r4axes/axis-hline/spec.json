@@ -1,0 +1,20 @@
+{
+  "name": "axis-hline",
+  "descr": "theme classic, line end and diagonal long entries",
+  "task": "r4axes",
+  "sha": "30dcefbe3ea5c296e3ba99c8b086000c42958f9eed4279e71439e27e5c7fc10f",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

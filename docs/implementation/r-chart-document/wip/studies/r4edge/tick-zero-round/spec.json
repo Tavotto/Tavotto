@@ -1,0 +1,20 @@
+{
+  "name": "tick-zero-round",
+  "descr": "anchors, opposing axis and marker checks: tick-zero-round",
+  "task": "r4edge",
+  "sha": "2c33f622fbb409fa98198456e4424f4f3acc3186735a726e86982bc18a0dc1fb",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

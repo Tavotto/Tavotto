@@ -1,0 +1,20 @@
+{
+  "name": "tick-zero-square",
+  "descr": "anchors, opposing axis and marker checks: tick-zero-square",
+  "task": "r4edge",
+  "sha": "7cbb1420a6c9f63b090ee3a92a97f31fa6c9e317a93694dc6af671f4509e9d19",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

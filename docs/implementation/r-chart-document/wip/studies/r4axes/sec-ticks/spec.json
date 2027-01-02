@@ -1,0 +1,20 @@
+{
+  "name": "sec-ticks",
+  "descr": "secondary scale in different direction and custom labels",
+  "task": "r4axes",
+  "sha": "642ca5529c404235b12375d72fd25ee829190ea4a019cce3ee9c6b6d5520d96c",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "math-indexes",
+  "descr": "subscript descender against lowercase, capital and digits",
+  "task": "s4more",
+  "sha": "7db0b952ef56962711bb700c553d6bfa50c6db7dd9f7fc2e847407be53934eab",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#A23923"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 13
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

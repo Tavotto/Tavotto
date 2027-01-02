@@ -1,0 +1,20 @@
+{
+  "name": "title-rich",
+  "descr": "mixed script italic and subscript",
+  "task": "r4axes",
+  "sha": "6f3b426a39e3b902e40db4e476a4cf330c91954b4a19de3e5cc11e3befe0df68",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

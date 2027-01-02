@@ -1,0 +1,20 @@
+{
+  "name": "math-ticks",
+  "descr": "ticks involving negative powers, a bare signed number and a duplicate",
+  "task": "s4more",
+  "sha": "9c713803961ed07f899157729314fcaa3c9c89f26802d617e401464a0ae41f19",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#A23923"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 13
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

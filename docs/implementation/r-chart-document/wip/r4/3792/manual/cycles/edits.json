@@ -1,0 +1,1 @@
+[[{"object": "axes_0.lines_0", "prop": "color", "value": "#B44B31"}], 6.65, 3.8, "stopifnot(all(obs[[1]]$colour=='#B44B31'))"]

@@ -1,0 +1,20 @@
+{
+  "name": "math-scripts",
+  "descr": "two scripts sharing a base and varied ink",
+  "task": "s4more",
+  "sha": "ec5ab1bf5be225b95eba11fd2af2325caf85b54c325e0918aed1693f5df96b0c",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#A23923"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 13
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

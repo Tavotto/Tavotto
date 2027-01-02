@@ -1,0 +1,20 @@
+{
+  "name": "inner-top",
+  "descr": "anchors, opposing axis and marker checks: inner-top",
+  "task": "r4edge",
+  "sha": "2c70295804ad446966f622e45e511addcc5a5016a7b8b2a8916338fddd3cf524",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}
