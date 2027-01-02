@@ -8346,11 +8346,14 @@ def _verify_edited_script(
     tmp_dir: Path,
     attempt: str = "isolate",
     hot_png: Path | None = None,
+    hot_warnings=(),
 ):
     """修改后的脚本 + 没写进去的调整，从零重放一遍，必须等于用户看到的图（ADR 0171）。
 
     与写回同一把尺：`_compare_manifests`（几何）+ `_replay_pixel_diff`（像素）。脚本字节留在导出的临时目录，
     经影子脚本（ADR 0143 修订）运行，`__file__` 与 cwd 都是原脚本的；隔离模式顺带让重放碰不到原脚本本身。
+    `hot_warnings` 是热态应用同一组修改时已经报过的警告（典型是脚本改过、元素没有了）：那几条在用户看到的图上
+    本来就没落下，重放里同样没落下是一致，不算分歧；只有重放才报的警告仍然拦下。几何与像素照比。
     回分歧清单（空 = 过了）。
     """
     script_path = Path(worker.figures_dir) / worker.script_name
@@ -8373,6 +8376,7 @@ def _verify_edited_script(
             warnings = [
                 {"gid": "", "field": "warning", "hot": "", "fresh": str(w)}
                 for w in resp.get("warnings") or []
+                if w not in hot_warnings
             ]
             man_fresh = json.loads(
                 Path(
@@ -8434,7 +8438,7 @@ def _produce_edited_script(job, tmp_dir: Path):
         for retry in (False, True):
             try:
                 # 热态必须正是这组 patches，manifest 才是用户看到的那张图
-                worker.override(stem, patches)
+                hot_warnings = worker.override(stem, patches).get("warnings") or []
                 if getattr(worker, "script_sha1", "") != hashlib.sha1(data).hexdigest():
                     return fail("script_export_script_changed")
                 shown_index = _shown_index(worker, stem)
@@ -8486,7 +8490,7 @@ def _produce_edited_script(job, tmp_dir: Path):
             if not candidate.written:
                 return []
             return _verify_edited_script(
-                worker, stem, target, candidate, hot, tmp_dir, attempt, hot_png
+                worker, stem, target, candidate, hot, tmp_dir, attempt, hot_png, hot_warnings
             )
 
         adjusted = build(hot)

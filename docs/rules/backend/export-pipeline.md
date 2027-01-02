@@ -30,7 +30,7 @@ order: 210
   透明度、图片或超过展开预算等不可表达情况只让 EPS 失败；其余格式保留成功结果。
   看护 `test_native_scene_eps.py`、`test_chart_eps_export.py`（独立 Ghostscript 不在时像素比对明确跳过）。
 
-- **修改后的 .py（ADR 0171）**：`include_edited_script` → `ExportRequest.include_script`，产物是 `outputs[]` 里 `format: "script"` 的一项（`exportjob.SCRIPT_KEY`，不进 `FORMATS`），名字 `<基名>_edited.py`。**原脚本一字节不动，不写项目目录**。`app._produce_edited_script`：`engine/scriptadjust.build` 生成 → `_verify_edited_script` 用写回同一把尺重放（影子脚本 + 隔离模式）→ 不一致或像素没比成都报 `script_export_diverged`、不交付，图片格式照常；目标与原脚本是同一个文件报 `script_export_same_file`。只对单张图；`WRITES` / `NOT_WRITABLE` 必须覆盖 `overrides.HANDLERS` 全部键；`WRITES` 的每个键要么在夹具图上真写进脚本并过验证、要么在 `_DEDICATED` 点名专用用例（`test_every_writable_key_is_swept_or_named`，2026-11-16），导出脚本要的夹具图只追加在 `tests/support/scriptadjust_figures.py`。看护 `tests/test_script_adjust*.py`。
+- **修改后的 .py（ADR 0171）**：`include_edited_script` → `ExportRequest.include_script`，产物是 `outputs[]` 里 `format: "script"` 的一项（`exportjob.SCRIPT_KEY`，不进 `FORMATS`），名字 `<基名>_edited.py`。**原脚本一字节不动，不写项目目录**。`app._produce_edited_script`：`engine/scriptadjust.build` 生成 → `_verify_edited_script` 用写回同一把尺重放（影子脚本 + 隔离模式）→ 不一致或像素没比成都报 `script_export_diverged`、不交付，图片格式照常；热态已报过的同一条警告（元素已不在脚本里）不算分歧，列进 `skipped`；目标与原脚本是同一个文件报 `script_export_same_file`。只对单张图；`WRITES` / `NOT_WRITABLE` 必须覆盖 `overrides.HANDLERS` 全部键；`WRITES` 的每个键要么在夹具图上真写进脚本并过验证、要么在 `_DEDICATED` 点名专用用例（`test_every_writable_key_is_swept_or_named`，2026-11-16），导出脚本要的夹具图只追加在 `tests/support/scriptadjust_figures.py`。看护 `tests/test_script_adjust*.py`。
 - **计算 SVG（ADR 0182）**：原图及画布按模型、绑定、编辑列表和来源引用取计算快照。画布内相同来源的实例各取自己的编辑。
   原图物理尺寸取快照显示框，原图 SVG 携带复算所需的 ChartBundle。PDF 和位图用同一份 RenderCore 转译结果。
   同步和后台导出在发布前复核本次使用的来源摘要；变更时返回 `chart_source_changed`。预检将这类来源标为 `declarative`，
