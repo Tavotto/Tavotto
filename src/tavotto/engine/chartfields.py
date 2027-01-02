@@ -422,8 +422,15 @@ GRID_PROJECTION_KEYS = ("faces", "depth", "depth_color", "dash_stroke")
 # colorbar_decimal_places（0-15）与 colorbar_significant_digits（1-15）互斥；trim_zeros 只配前者。
 # 有效数字时默认负号为 U+2212。colorbar_named_ticks：[{value, label}]，在色阶范围内任意数值处的刻度
 # 与照写的文字，不必落在分色边界上；独占刻度，不与上面几项并用。
+# colorbar_minor_ticks：没有文字的短刻度，values 递增且在色阶范围内，length 磅；笔与所在边的刻度相同，
+# 需 colorbar_style.edges。level_spacing（可缺省，只取 log）：对数色阶，边界须全为正；改色阶范围时各
+# 边界按比例（而不是按差值）挪。色条每段等长，所以边界等比时刻度自然落在对数位置。
+COLORBAR_MINOR_TICKS_KEYS = ("values", "length")
+LEVEL_SPACING_VALUES = ("log",)
 COLOR_SCALE_KEYS = (
     *PALETTE_KEYS,
+    "level_spacing",
+    "colorbar_minor_ticks",
     "colorbar_rect",
     "colorbar_ticks",
     "colorbar_named_ticks",

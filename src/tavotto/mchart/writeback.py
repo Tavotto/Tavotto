@@ -369,6 +369,13 @@ def _scale_ticks(model: dict, series: str, after: dict) -> list:
     return _inside(gid, after) if gid else []
 
 
+def _small_scale_ticks(model: dict, series: str, limits: list) -> list:
+    """色条上没有文字的短刻度，只留新范围里的。"""
+    spec = next(s.get("image_spec", {}) for s in model["series"] if s["id"] == series)
+    low, high = limits
+    return [v for v in spec.get("colorbar_minor_ticks", {}).get("values", ()) if low <= v <= high]
+
+
 def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
     """每处修改 → ``dict(target, name, value)`` 或 ``dict(reason)``。
 
@@ -424,6 +431,8 @@ def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
         if name == "CLim" and (ticks := _scale_ticks(model, series, after)):
             # MATLAB 换了范围会重选色条刻度，预览里的刻度留在原处
             done[-1]["ticks"] = _steps(ticks)
+            if small := _small_scale_ticks(model, series, value):
+                done[-1]["small_ticks"] = _steps(small)
         if name in _BOX_FOLLOWERS:
             held = {n: shared.get((target, n), ()) for n in _BOX_FOLLOWERS[name]}
             done[-1]["also"] = [(n, _color(*v)) for n, v in held.items() if len(v) == 1]
@@ -466,6 +475,8 @@ def _statements(records: list) -> list[str]:
         pairs = [(name, value), *record["locators"][0].get("also", [])]
         if held := record["locators"][0].get("ticks"):
             lines.append(f"set({target}.Colorbar, 'Ticks', {held});")
+        if held := record["locators"][0].get("small_ticks"):
+            lines.append(f"{target}.Colorbar.Ruler.MinorTickValues = {held};")
         line = f"set({target}, " + ", ".join(f"'{n}', {v}" for n, v in pairs) + ");"
         if re.search(r"Axis(\(\d\))?$", target) and name == "FontSize":
             # 轴标题的字号默认跟着刻度走，预览里两者各管各的

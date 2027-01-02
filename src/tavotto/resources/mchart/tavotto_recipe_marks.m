@@ -187,7 +187,6 @@ if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'image on log axis'); return
 data = double(data);
 if any(~isfinite(data(:))), tavotto_rx.refuse(bag, 'image with NaN or Inf'); return, end
 if size(ax.Colormap, 1) ~= 256, tavotto_rx.refuse(bag, 'colormap size', sprintf('%d', size(ax.Colormap, 1))); return, end
-if ~strcmp(ax.ColorScale, 'linear'), tavotto_rx.refuse(bag, 'log color scale'); return, end
 x = cellEdges(bag, h.XData, size(data, 2));
 y = cellEdges(bag, h.YData, size(data, 1));
 if isempty(x) || isempty(y), return, end
@@ -202,6 +201,7 @@ map = ax.Colormap;
 m.cmap = arrayfun(@(k) {(k - 1) / 255, tavotto_rx.color(map(k, :), 1)}, 1:256, 'UniformOutput', false);
 m.limits = ax.CLim;
 m.scale = 'c';
+m.color_scale = ax.ColorScale;
 end
 
 function made = contourMark(ax, h, view, bag, id)
@@ -213,7 +213,6 @@ if h.FaceAlpha ~= 1 || h.EdgeAlpha ~= 1, tavotto_rx.refuse(bag, 'contour transpa
 if ~isequal(h.ZLocation, 0), tavotto_rx.refuse(bag, 'contour ZLocation'); return, end
 if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'contour on log axis'); return, end
 if size(ax.Colormap, 1) ~= 256, tavotto_rx.refuse(bag, 'colormap size', sprintf('%d', size(ax.Colormap, 1))); return, end
-if ~strcmp(ax.ColorScale, 'linear'), tavotto_rx.refuse(bag, 'log color scale'); return, end
 x = samples(bag, h.XData, size(data, 2), 2);
 y = samples(bag, h.YData, size(data, 1), 1);
 if isempty(x) || isempty(y), return, end

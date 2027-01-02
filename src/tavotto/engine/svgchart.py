@@ -3917,6 +3917,29 @@ def _colorbar_edges(cax, edges):
         _cap_ticks(cax.xaxis if horizontal else cax.yaxis, "major", cap)
 
 
+def _colorbar_minor_ticks(cbar, minor, edges):
+    from matplotlib.ticker import FixedLocator, NullFormatter
+
+    horizontal = "top" in edges
+    drawn = {k: e for k, e in edges.items() if e["visible"] and e["direction"] != "none"}
+    if not drawn:
+        return
+    cbar.minorlocator = FixedLocator(minor["values"])
+    cbar.minorformatter = NullFormatter()
+    pen = next(iter(drawn.values()))
+    cbar.ax.tick_params(
+        axis="x" if horizontal else "y",
+        which="minor",
+        direction=pen["direction"],
+        length=minor["length"],
+        width=pen["width"],
+        color=pen["color"],
+        **{side: side in drawn for side in edges},
+    )
+    if "cap" in pen:
+        _cap_ticks(cbar.ax.xaxis if horizontal else cbar.ax.yaxis, "minor", pen["cap"])
+
+
 def _scale_number_formatter(spec):
     """Carry the scale's number conventions through tick edits and redraws."""
     from matplotlib.ticker import FuncFormatter
@@ -4070,6 +4093,8 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
                 tick.set_fontfamily(chain)
         if explicit_ticks:
             cbar.minorticks_off()
+        if minor := spec.get("colorbar_minor_ticks"):
+            _colorbar_minor_ticks(cbar, minor, appearance["edges"])
 
     def place_end_labels(pad):
         from matplotlib.transforms import AffineDeltaTransform, ScaledTranslation

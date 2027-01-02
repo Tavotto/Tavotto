@@ -879,7 +879,13 @@ def _image(mark, grids, add, box, axis) -> None:
     """按色阶取色的格子图与等高线：来源把色阶范围等分给色图的每一色，超出的取两端的色。"""
     low, high = mark["limits"]
     colors = [_color(c) for _, c in mark["cmap"]]
-    levels = [low + (high - low) * k / len(colors) for k in range(len(colors))] + [high]
+    spacing = mark.get("color_scale", "linear")
+    if spacing == "log":
+        known = [v for row in mark["values"] for v in row if v is not None]
+        need(low > 0 and min(known, default=1) > 0, "matlab_not_supported", what="log color scale")
+        levels = [low * (high / low) ** (k / len(colors)) for k in range(len(colors))] + [high]
+    else:
+        levels = [low + (high - low) * k / len(colors) for k in range(len(colors))] + [high]
     cut = mark["kind"] == "contours"
     x, y = (mark["x"], mark["y"]) if cut else (mark["x_edges"], mark["y_edges"])
     spec = dict(
@@ -888,6 +894,7 @@ def _image(mark, grids, add, box, axis) -> None:
         colors=colors,
         under=colors[0],
         over=colors[-1],
+        **({"level_spacing": "log"} if spacing == "log" else {}),
     )
     if cut:
         spec["contour_axes"] = [x, y]
@@ -917,7 +924,7 @@ def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
     need(len(guides) == len(cells) == 1, "matlab_not_supported", what="colorbar")
     guide, mark, (index, own) = guides[0], cells[0], places
     need(
-        guide["scale_type"] == "linear"
+        guide["scale_type"] == mark.get("color_scale", "linear")
         and guide["ticks"]
         and guide["tick"]["direction"] == "in"
         and guide["border"]
@@ -961,6 +968,10 @@ def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
             },
         ),
     )
+    if minor := guide.get("minor"):
+        spec["colorbar_minor_ticks"] = dict(
+            values=[min(max(v, low), high) for v in minor], length=guide["tick"]["length"] / 2
+        )
     if title := guide["title"]:
         need(
             (title["weight"], title["style"], title["rotation"])

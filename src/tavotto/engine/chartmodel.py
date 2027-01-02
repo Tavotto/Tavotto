@@ -759,8 +759,16 @@ def evenly_spaced_ticks(levels, count):
     return [low, *(low + i * step for i in range(1, count - 1)), high]
 
 
-def scaled_boundaries(levels, low, high):
+def scaled_boundaries(levels, low, high, spacing=None):
     """Move a numeric colour scale without changing the relative widths of its bins."""
+    if spacing == "log":
+        if not 0 < low < high:
+            raise ValueError("A logarithmic colour scale needs positive bounds")
+        moved = scaled_boundaries([math.log(v) for v in levels], math.log(low), math.log(high))
+        result = [low, *map(math.exp, moved[1:-1]), high]
+        if not all(a < b for a, b in zip(result, result[1:])):
+            raise ValueError("The colour scale cannot resolve every boundary")
+        return result
     width = levels[-1] - levels[0]
     span = high - low
     if not (0 < span < math.inf and 0 < width < math.inf):
@@ -1791,6 +1799,26 @@ def _validate_color_scale(spec):
             ):
                 raise ChartModelError("chart_model_invalid", "invalid labelled colour scale tick")
             last = value
+    if "level_spacing" in spec and (
+        spec["level_spacing"] not in chartfields.LEVEL_SPACING_VALUES or spec["levels"][0] <= 0
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid colour scale spacing")
+    if "colorbar_minor_ticks" in spec:
+        minor = spec["colorbar_minor_ticks"]
+        _keys(minor, chartfields.COLORBAR_MINOR_TICKS_KEYS, "minor colour scale ticks")
+        values = minor.get("values")
+        if (
+            "edges" not in spec.get("colorbar_style", {})
+            or not isinstance(values, list)
+            or not 1 <= len(values) <= 1024
+            or not 0 <= _finite(minor.get("length"), "minor colour scale tick length") <= 1000
+            or any(
+                not spec["levels"][0] <= _finite(v, "minor colour scale tick") <= spec["levels"][-1]
+                for v in values
+            )
+            or any(a >= b for a, b in zip(values, values[1:]))
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid minor colour scale ticks")
     if "colorbar_extend" in spec and (
         "colorbar_rect" not in spec
         or spec["colorbar_extend"] not in chartfields.COLORBAR_EXTEND_VALUES

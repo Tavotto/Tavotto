@@ -1672,6 +1672,38 @@ def test_contour_lines_leaving_the_plot_keep_their_full_width_at_the_frame(engin
         cm.from_page(facts, page, engine)
 
 
+def _make_it_linear(facts):
+    for item in facts["marks"]:
+        item.pop("color_scale", None)
+    for item in facts["guides"]:
+        item["scale_type"] = "linear"
+
+
+def _drop_the_small_ticks(facts):
+    del facts["guides"][0]["minor"]
+
+
+def _move_a_small_tick(facts):
+    facts["guides"][0]["minor"][3] *= 1.1
+
+
+@pytest.mark.parametrize("name", ["heat_log", "heat_log_below"])
+@pytest.mark.parametrize("change", [_make_it_linear, _drop_the_small_ticks, _move_a_small_tick])
+def test_a_wrong_log_colour_scale_is_refused(name, change, engine):
+    facts, page = _load(name)
+    change(facts)
+    with pytest.raises(Refusal):
+        cm.from_page(facts, page, engine)
+
+
+def test_a_log_colour_scale_has_no_place_for_zero(engine):
+    facts, page = _load("heat_log")
+    facts["marks"][0]["values"][1][1] = 0
+    with pytest.raises(Refusal) as refused:
+        cm.from_page(facts, page, engine)
+    assert refused.value.params["what"] == "log color scale"
+
+
 def test_a_closed_line_opens_only_under_its_label():
     square = np.array([[0, 0], [10, 0], [10, 10], [0, 10], [0, 0]], float)
     # 断口跨过起笔的那个角：剩下的仍是一整段

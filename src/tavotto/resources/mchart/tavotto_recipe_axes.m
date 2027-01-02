@@ -476,7 +476,6 @@ switch cb.Location
 end
 if ~strcmp(cb.TickDirection, 'in'), tavotto_rx.refuse(bag, 'colorbar TickDirection', cb.TickDirection); return, end
 if ~strcmp(cb.AxisLocation, 'out'), tavotto_rx.refuse(bag, 'colorbar AxisLocation', cb.AxisLocation); return, end
-if ~strcmp(ax.ColorScale, 'linear'), tavotto_rx.refuse(bag, 'log color scale'); return, end
 ruler = cb.Ruler;
 if ruler.Exponent ~= 0, tavotto_rx.refuse(bag, 'colorbar exponent'); return, end
 if cb.Label.Rotation ~= ternary(vertical, 90, 0) && ~isempty(cb.Label.String)
@@ -497,7 +496,7 @@ stops = cell(1, 256);
 for k = 1:256, stops{k} = {(k - 1) / 255, tavotto_rx.color(map(k, :), 1)}; end
 out.cmap = stops;
 out.limits = cb.Limits;
-out.scale_type = 'linear';
+out.scale_type = ax.ColorScale;
 if strcmp(cb.Direction, 'reverse'), out.reverse = true; end
 at = cb.Ticks;
 labels = cellstr(cb.TickLabels);
@@ -515,6 +514,11 @@ out.ticks = ticks;
 style = struct('size', size_, 'color', color, 'weight', 'normal', 'style', 'normal', 'family', family);
 out.tick_text = style;
 out.tick = struct('length', cb.TickLength * max(rect(3:4)), 'width', cb.LineWidth, 'color', color, 'direction', 'in');
+if strcmp(ruler.MinorTick, 'on')
+    small = double(ruler.MinorTickValues(:)');
+    small = small(small >= cb.Limits(1) & small <= cb.Limits(2));
+    out.minor = num2cell(small);   % 次刻度长是主刻度的一半（导出页实测）
+end
 out.title = NaN;
 if ~isempty(cb.Label.String), out.title = axisTitle(bag, cb.Label, rect); end
 out.border = NaN;

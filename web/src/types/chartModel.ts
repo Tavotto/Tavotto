@@ -339,6 +339,10 @@ interface ChartColorScale extends ChartPalette {
   colorbar_ticks?: number[]
   /** 色阶范围内任意数值处的刻度与照写的文字；独占刻度，不与其它刻度字段并用。 */
   colorbar_named_ticks?: { value: number; label: string }[]
+  /** 没有文字的短刻度：数值与磅长，笔与所在边的刻度相同；需 colorbar_style.edges。 */
+  colorbar_minor_ticks?: { values: number[]; length: number }
+  /** 对数色阶：边界全为正，改范围时按比例挪。 */
+  level_spacing?: 'log'
   /** 横向色条端三角磅长（小于半宽），需 colorbar_extend 且刻度恰为首末边界。 */
   horizontal_endcap_pt?: number
   colorbar_extend?: 'neither' | 'min' | 'max' | 'both'
@@ -485,6 +489,14 @@ function validColorScaleLayout(spec: Partial<ChartColorScale>, hasNode: boolean)
       ['colorbar_ticks', 'colorbar_tick_count', 'colorbar_significant_digits', 'colorbar_decimal_places'].some(k => k in spec) ||
       !ticks.every((t, i) => keysAllowed(t, contract.NAMED_TICK_KEYS) && isFiniteNumber(t.value) && typeof t.label === 'string' &&
         t.value >= levels[0] && t.value <= levels[levels.length - 1] && (!i || t.value > ticks[i - 1].value))) return false
+  }
+  if ('level_spacing' in spec && (!oneOf(contract.LEVEL_SPACING_VALUES, spec.level_spacing!) || !((spec.levels as number[])[0] > 0))) return false
+  if ('colorbar_minor_ticks' in spec) {
+    const minor = spec.colorbar_minor_ticks
+    const levels = spec.levels as number[]
+    if (!spec.colorbar_style?.edges || !keysAllowed(minor, contract.COLORBAR_MINOR_TICKS_KEYS) || !isFiniteNumber(minor.length) ||
+      minor.length < 0 || minor.length > 1000 || !Array.isArray(minor.values) || !minor.values.length || minor.values.length > 1024 ||
+      !minor.values.every((v, i) => isFiniteNumber(v) && v >= levels[0] && v <= levels[levels.length - 1] && (!i || v > minor.values[i - 1]))) return false
   }
   if ('colorbar_extend' in spec && (!hasScale || !oneOf(contract.COLORBAR_EXTEND_VALUES, spec.colorbar_extend!))) return false
   if (hasScale !== ('colorbar_title' in spec) || (hasNode && !hasScale)) return false

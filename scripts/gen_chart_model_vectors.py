@@ -182,6 +182,66 @@ def _written_scale_cases(vectors):
                 scale["colorbar_named_ticks"] = [dict(value=low + (high - low) * 0.3, label="mid")]
                 name = "scale-named-ticks-" + kind.replace("_", "-")
                 yield case(name, model, "ok", vector["binding"])
+                if kind == "square_cells":  # 方格的色阶另有一套键，不含这两项
+                    continue
+                model = copy.deepcopy(model)
+                scale = dict(scales(model["series"][at]))[kind]
+                scale.pop("palette", None)
+                scale["levels"] = [1.0 + k for k in range(len(scale["levels"]))]
+                scale["level_spacing"] = "log"
+                scale["colorbar_named_ticks"] = [dict(value=1, label="one")]
+                edge = dict(
+                    visible=True, labels=True, direction="in", color="#000000", width=1, length=2
+                )
+                style = scale.setdefault("colorbar_style", {})
+                style.pop("layer_anchor", None)
+                style["edges"] = dict(left=dict(edge, labels=False), right=edge)
+                scale["colorbar_minor_ticks"] = dict(values=[1, 1.5], length=1)
+                name = "scale-log-minor-ticks-" + kind.replace("_", "-")
+                yield case(name, model, "ok", vector["binding"])
+
+
+def _log_scale_cases(vectors):
+    """对数色阶与色条次刻度：取一张带色条边线的图改。"""
+    seed, at = next(
+        (v, k)
+        for v in vectors
+        if v["expect"] == "ok"
+        for k, sr in enumerate(v["model"]["series"])
+        if "edges" in sr.get("image_spec", {}).get("colorbar_style", {})
+        and "horizontal_endcap_pt" not in sr["image_spec"]
+    )
+    low = 1.0
+
+    def made(name, expect, minor=None, spacing="log", start=low, edges=True):
+        model = copy.deepcopy(seed["model"])
+        spec = model["series"][at]["image_spec"]
+        for key in ("colorbar_ticks", "colorbar_named_ticks", "colorbar_tick_count", "palette"):
+            spec.pop(key, None)
+        spec["levels"] = [start + k for k in range(len(spec["levels"]))]
+        if spacing:
+            spec["level_spacing"] = spacing
+        if minor is not None:
+            spec["colorbar_minor_ticks"] = minor
+        if not edges:
+            del spec["colorbar_style"]
+        return case(name, model, expect, seed["binding"] if expect == "ok" else None)
+
+    bad = "chart_model_invalid"
+    yield made("log-scale", "ok")
+    yield made("log-scale-unknown", bad, spacing="sqrt")
+    yield made("log-scale-from-zero", bad, start=0.0)
+    yield made("scale-minor-ticks", "ok", dict(values=[1, 1.5], length=0.8), spacing=None)
+    for name, minor in (
+        ("none", dict(values=[], length=1)),
+        ("unordered", dict(values=[1.5, 1.2], length=1)),
+        ("outside", dict(values=[0.5], length=1)),
+        ("negative-length", dict(values=[1.5], length=-1)),
+        ("no-length", dict(values=[1.5])),
+        ("unknown-key", dict(values=[1.5], length=1, width=1)),
+    ):
+        yield made("scale-minor-ticks-" + name, bad, minor)
+    yield made("scale-minor-ticks-no-edges", bad, dict(values=[1.5], length=1), edges=False)
 
 
 def _captured_cases() -> list[dict]:
@@ -389,6 +449,7 @@ def build_vectors() -> list[dict]:
         *_captured_cases(),
     ]
     vectors += _written_scale_cases(vectors)
+    vectors += _log_scale_cases(vectors)
     names = set()
     for vector in vectors:
         name = vector["name"]

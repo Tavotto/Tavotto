@@ -301,6 +301,16 @@ def test_a_marker_without_an_edge_does_not_gain_one():
     assert (size["name"], size["value"]) == ("SizeData", "9")
 
 
+def test_a_new_colour_range_keeps_the_small_ticks_inside_it():
+    spec = dict(colorbar_minor_ticks=dict(values=[0.5, 2, 3, 20], length=1))
+    model = dict(series=[dict(id="s1", image_spec=spec), dict(id="s2")])
+    assert writeback._small_scale_ticks(model, "s1", [1, 10]) == [2, 3]
+    assert writeback._small_scale_ticks(model, "s2", [1, 10]) == []
+    record = dict(target="ax(1)", name="CLim", value="[1 10]", ticks="[1 10]", small_ticks="[2 3]")
+    lines = writeback._statements([dict(locators=[record])])
+    assert lines.index("ax(1).Colorbar.Ruler.MinorTickValues = [2 3];") < len(lines) - 1
+
+
 def test_a_new_colour_range_keeps_the_ticks_of_its_colour_bar():
     document, view, sources = _with(
         [dict(id="h", kind="image", axes="panel", cbar_node="scale")],

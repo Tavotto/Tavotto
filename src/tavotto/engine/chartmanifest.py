@@ -1320,7 +1320,9 @@ def _apply_binned_ranges(runtime, state, edits, scales):
         original = members[0][2]["levels"]
         if (norm.vmin, norm.vmax) != (original[0], original[-1]):
             try:
-                levels = scaled_boundaries(original, norm.vmin, norm.vmax)
+                levels = scaled_boundaries(
+                    original, norm.vmin, norm.vmax, members[0][2].get("level_spacing")
+                )
             except ValueError as exc:
                 raise ChartManifestError("chart_manifest_patches_invalid", str(exc)) from exc
             norm.boundaries = np.asarray(levels)
