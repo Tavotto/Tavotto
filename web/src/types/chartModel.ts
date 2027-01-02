@@ -716,7 +716,7 @@ export interface ChartLegendEntry {
   label: string
   /** 缺席 = custom（保持脚本原样示意）；在场 = follow_source（模型 series id）。 */
   series?: string
-  /** 与首个示意叠放的系列，按图中绘制次序。普通柱的 series_style 色块上只叠同轴散点。 */
+  /** 与首个示意叠放的系列，按图中绘制次序。网格中的柱色块可叠同轴散点和区间。 */
   overlay?: string[]
   /** none 只占位；colormap 画图像系列色标条。 */
   sample?: (typeof contract.LEGEND_SAMPLE_VALUES)[number]
@@ -726,6 +726,7 @@ export interface ChartLegendEntry {
   group_label?: true
   /** 这些柱全部隐藏时改用该锚定折线作示意。 */
   when_hidden?: string
+  sample_style?: LegendSampleStyle
 }
 
 export interface ChartLegendBinding {
@@ -763,9 +764,10 @@ export interface ChartLegendBinding {
   /** How the legend follows the plot when page texts resize it: 0 its top, 1 its bottom. */
   plot_align?: number
   /** A swatch behind every patch key; the key itself is drawn smaller by `inset`. */
-  key_background?: { color: string; inset: number; rise?: number }
+  key_background?: { color: string; inset: number; rise?: number; edge?: { color: string; width: number } }
   anchor?: 'upper left' | 'upper right' | 'lower left' | 'lower right'
   entries: ChartLegendEntry[]
+  grid_layout?: LegendGridLayout
 }
 
 export interface ChartBinding {
@@ -3593,6 +3595,11 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         if (typeof backing.color !== 'string' || !(backing.color === 'none' || /^#[0-9A-Fa-f]{6}$/.test(backing.color))) return invalid()
         if (!isFiniteNumber(backing.inset) || backing.inset < 0 || backing.inset > 1) return invalid()
         if ('rise' in backing && (!isFiniteNumber(backing.rise) || backing.rise < -2 || backing.rise > 2)) return invalid()
+        if ('edge' in backing) {
+          const edge = backing.edge as Record<string, unknown>
+          if (!keysAllowed(edge, contract.LEGEND_KEY_EDGE_KEYS) || !isRgb(edge.color)
+            || !isFiniteNumber(edge.width) || edge.width <= 0) return invalid()
+        }
       }
       if ('row_padding' in item) {
         const padding = item.row_padding
@@ -3616,6 +3623,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
       if ('axes' in item && (typeof item.axes !== 'string' || !known.has('axes:' + item.axes))) return invalid()
       const items = item.entries
       if (!Array.isArray(items) || items.length === 0) return invalid()
+      if ('grid_layout' in item && ('column_layout' in item || !validLegendGrid(item.grid_layout, items.length))) return invalid()
       const indexes = new Set<number>()
       for (const rawEntry of items) {
         const le = rawEntry as Record<string, unknown>
@@ -3629,6 +3637,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         if (typeof le.label !== 'string' || (!le.label && le.series === undefined && le.sample === undefined)) return invalid()
         const sourceSeries = typeof le.series === 'string' ? seriesById.get(le.series) : undefined
         if ('series' in le && (!sourceSeries || (sourceSeries.kind === 'image') !== ramp)) return invalid()
+        if ('sample_style' in le && ('sample' in le || !sourceSeries || !['line', 'scatter'].includes(sourceSeries.kind) || !validLegendSample(le.sample_style))) return invalid()
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         if ('overlay' in le) {
           const others = le.overlay
@@ -3638,11 +3647,14 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
             || new Set([le.series, ...others]).size !== others.length + 1
             || items.filter(entry => entry?.series === le.series).length !== 1) return invalid()
           if (swatch && (sourceSeries.kind !== 'bar' || !keysAllowed(sourceSeries, contract.PLAIN_BAR_SERIES_KEYS))) return invalid()
-          for (const id of swatch ? others : [sourceSeries.id, ...others]) {
+          const ribbon = 'grid_layout' in item && sourceSeries.kind === 'band'
+          for (const id of swatch || ribbon ? others : [sourceSeries.id, ...others]) {
             const member = seriesById.get(id)
             if (!member || member.axes !== sourceSeries.axes || !['line', 'scatter'].includes(member.kind)
               || 'row_groups' in member || 'point_scale' in member || 'stroke_scale' in member) return invalid()
-            if (swatch && (member.kind !== 'scatter' || !keysAllowed(member, contract.BAR_OVERLAY_POINT_KEYS))) return invalid()
+            if (ribbon && member.kind !== 'line') return invalid()
+            if (swatch && (member.kind === 'scatter' ? !keysAllowed(member, contract.BAR_OVERLAY_POINT_KEYS)
+              : !('grid_layout' in item && 'interval' in member))) return invalid()
           }
         }
         if ('worksheet_label' in le) {
@@ -3668,4 +3680,78 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
     }
   }
   return { ok: true }
+}
+
+type LegendPair = [number, number]
+type LegendPadding = [number, number, number, number]
+
+interface LegendGridText {
+  side: (typeof contract.SIDES_KEYS)[number]
+  align: LegendPair
+  padding: LegendPadding
+  /** Cap height and descent, in em. */
+  metrics: LegendPair
+}
+
+interface LegendGridLayout {
+  /** Minimum key dimensions in points, one per column and row. */
+  widths: number[]
+  heights: number[]
+  by_row: boolean
+  gap: LegendPair
+  padding: LegendPadding
+  label?: LegendGridText
+  title?: LegendGridText
+  /** Guides sharing a frame stack in binding order. */
+  direction: (typeof contract.LEGEND_GRID_DIRECTION_VALUES)[number]
+  spacing: number
+  align: LegendPair
+  box_padding: LegendPadding
+  position: LegendPair
+  justify: LegendPair
+  /** Fraction of key width or height used by a line sample. Defaults to 0.8. */
+  sample_fraction?: number
+}
+
+interface LegendSampleStyle {
+  color?: string
+  markerfacecolor?: string
+  marker?: (typeof contract.LEGEND_SAMPLE_MARKER_VALUES)[number]
+  markersize?: number
+  linestyle?: (typeof contract.LEGEND_SAMPLE_LINE_VALUES)[number]
+  linewidth?: number
+  alpha?: number
+}
+
+function validLegendGrid(raw: unknown, count: number): boolean {
+  const grid = raw as Record<string, unknown>
+  if (!keysAllowed(grid, contract.LEGEND_GRID_KEYS)) return false
+  const numbers = (v: unknown, length: number, min: number, max = Infinity): v is number[] =>
+    Array.isArray(v) && v.length === length && v.every(x => isFiniteNumber(x) && x >= min && x <= max)
+  const track = (v: unknown): v is number[] => Array.isArray(v) && v.length > 0 && v.every(x => isFiniteNumber(x) && x > 0)
+  const caption = (key: string) => {
+    if (!(key in grid)) return true
+    const text = grid[key] as Record<string, unknown>
+    return keysAllowed(text, contract.LEGEND_GRID_TEXT_KEYS) && oneOf(contract.SIDES_KEYS, text.side)
+      && numbers(text.align, 2, 0, 1) && numbers(text.padding, 4, -Infinity)
+      && numbers(text.metrics, 2, 0) && text.metrics[0]! > 0
+  }
+  return track(grid.widths) && track(grid.heights) && grid.widths.length * grid.heights.length >= count
+    && typeof grid.by_row === 'boolean' && numbers(grid.gap, 2, 0) && numbers(grid.padding, 4, -Infinity)
+    && caption('label') && caption('title') && oneOf(contract.LEGEND_GRID_DIRECTION_VALUES, grid.direction)
+    && isFiniteNumber(grid.spacing) && grid.spacing >= 0 && numbers(grid.align, 2, 0, 1)
+    && numbers(grid.box_padding, 4, -Infinity) && numbers(grid.position, 2, 0, 1)
+    && numbers(grid.justify, 2, 0, 1)
+    && (!('sample_fraction' in grid) || (isFiniteNumber(grid.sample_fraction) && grid.sample_fraction >= 0 && grid.sample_fraction <= 1))
+}
+
+function validLegendSample(raw: unknown): boolean {
+  const style = raw as Record<string, unknown>
+  return keysAllowed(style, contract.LEGEND_SAMPLE_STYLE_KEYS) && Object.keys(style).length > 0
+    && ['color', 'markerfacecolor'].every(k => !(k in style) || (typeof style[k] === 'string' && /^(none|#[0-9a-fA-F]{6})$/.test(style[k])))
+    && (!('marker' in style) || oneOf(contract.LEGEND_SAMPLE_MARKER_VALUES, style.marker))
+    && (!('linestyle' in style) || oneOf(contract.LEGEND_SAMPLE_LINE_VALUES, style.linestyle))
+    && (!('markersize' in style) || (isFiniteNumber(style.markersize) && style.markersize >= 0))
+    && (!('linewidth' in style) || (isFiniteNumber(style.linewidth) && style.linewidth >= 0))
+    && (!('alpha' in style) || (isFiniteNumber(style.alpha) && style.alpha >= 0 && style.alpha <= 1))
 }
