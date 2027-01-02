@@ -429,7 +429,35 @@ def _plan(document: dict) -> list[dict]:
     return _adapter(document["source"]["kind"]).plan(document, view)
 
 
-def _legend_samples(svg: bytes, manifest: dict) -> dict:
+def _legend_members(binding: dict, roles: dict, manifest: dict) -> dict:
+    """Bind the other members to a specific text slot, never to the entire series."""
+    groups = {
+        f"legend:{legend['id']}": sorted(legend["entries"], key=lambda e: e["index"])
+        for legend in binding.get("legend", ())
+        if any("members" in key for key in legend["entries"])
+    }
+    if not groups:
+        return {}
+    gids = {}
+    for element in manifest["elements"]:
+        gid = element["gid"]
+        if role := roles.get(gid):
+            if role in groups and element.get("role") != "legend":
+                continue
+            gids.setdefault(role, gid)
+    shared = {}
+    for role, entries in groups.items():
+        if parent := gids.get(role):
+            for row, key in enumerate(entries):
+                members = key.get("members")
+                if members and f"series:{members[0]}" in gids:
+                    shared[f"{parent}.texts_{row}"] = [
+                        gid for sid in members if (gid := gids.get(f"series:{sid}"))
+                    ]
+    return shared
+
+
+def _legend_samples(svg: bytes, manifest: dict, shared=None) -> dict:
     """按图例文字的绑定，把每格样本的 SVG 元素 id 分给所属系列。"""
     owners = {
         element["gid"]: entry.get("source_gid")
@@ -437,6 +465,8 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
         if (entry := element.get("legend_entry"))
     }
     samples: dict[str, list[str]] = {}
+    shared = shared or {}
+    keys = {}
     root, fields = ET.fromstring(svg), _fields(manifest)
     for legend in (e["gid"] for e in manifest["elements"] if e.get("role") == "legend"):
         pending: list[str] = []
@@ -450,10 +480,17 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
         ]
         if slots:
             for slot in slots:
-                if owner := owners.get(slot.get("id").removesuffix(".key")):
-                    samples.setdefault(owner, []).extend(
-                        part.get("id") for part in slot if part.get("id")
-                    )
+                gid = slot.get("id").removesuffix(".key")
+                marks = [part.get("id") for part in slot if part.get("id")]
+                owner = owners.get(gid)
+                if members := shared.get(gid):
+                    # Hidden labels still have a key. An explicitly rebound
+                    # sample, however, no longer belongs to the old members.
+                    owner = owner or members[0]
+                    if owner == members[0]:
+                        keys[gid] = marks
+                if owner:
+                    samples.setdefault(owner, []).extend(marks)
             continue
         if fields[legend].get("frameon"):
             nodes = nodes[1:]  # 第一个子节点是图例的底框，不是样本
@@ -467,6 +504,11 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
                 pending = []
             elif not ident.startswith(("text_", legend + ".")):  # 标题不是样本
                 pending.append(ident)
+    # Keep each series' own keys first, followed by the declared shared slots.
+    for gid, members in shared.items():
+        if marks := keys.get(gid):
+            for other in members[1:]:
+                samples[other] = list(dict.fromkeys([*samples.get(other, ()), *marks]))
     return samples
 
 
@@ -484,8 +526,9 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
     series = {f"series:{item['id']}": item for item in model["series"]}
     columns = model["dataset"]["columns"]
     metadata = model.get("column_metadata", {})
-    samples = _legend_samples(svg, result["manifest"])
     roles, members = result["gid_roles"], result["svg_members"]
+    shared = _legend_members(document["chart"].get("binding", {}), roles, result["manifest"])
+    samples = _legend_samples(svg, result["manifest"], shared)
     found, series_gids = [], {}
     for element in result["manifest"]["elements"]:
         gid = element["gid"]

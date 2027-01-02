@@ -4232,6 +4232,69 @@ def _grids_and_styles_cases(binding):
     ]
 
 
+def _distribution_legend_cases(layout, backing):
+    invalid = "binding:chart_model_invalid"
+    boxes = two_series_model()
+    boxes["dataset"]["columns"].update(centre=[2], five=[1, 3, 4, 4, 8])
+    fallback = dict(
+        facecolor="#AABBCC", edgecolor="#334455", fill_opacity=0.5, linewidth=1, linestyle="--"
+    )
+    for series in boxes["series"]:
+        series.update(
+            kind="region",
+            x="centre",
+            y="five",
+            quartile_box=dict(part="summary", width=0.7),
+            style=fallback,
+        )
+    point = dict(base_model()["series"][0], id="s3", node="dots", kind="scatter", style={})
+    boxes["series"].append(point)
+    boxes["data_digest"] = cm.digest_of(boxes["dataset"])
+    horizontal = copy.deepcopy(boxes)
+    for series in horizontal["series"][:2]:
+        series["quartile_box"]["orientation"] = "horizontal"
+    split = copy.deepcopy(boxes)
+    split["axes"].append(dict(split["axes"][0], id="ax2", rect=[51.5, 220.1, 297.6, 182.1]))
+    split["series"][1]["axes"] = "ax2"
+    violins = copy.deepcopy(boxes)
+    for series in violins["series"][:2]:
+        del series["quartile_box"]
+        series.update(x="x", y="y1", region=dict(shape="polygon"))
+    mixed = copy.deepcopy(violins)
+    mixed["series"][0] = boxes["series"][0]
+    group = dict(index=0, series="s1", label="A", members=["s1", "s2"], sample_style=fallback)
+    single = {k: v for k, v in group.items() if k != "members"}
+    for name, model, entry, verdict in (
+        ("simple", boxes, group, "ok"),
+        ("box-horizontal", boxes, dict(group, box_orientation="horizontal"), "ok"),
+        ("box-vertical", horizontal, dict(group, box_orientation="vertical"), "ok"),
+        ("points", horizontal, dict(group, overlay=["s3"]), "ok"),
+        ("violin", violins, group, "ok"),
+        ("single", violins, dict(group, members=["s1"]), "ok"),
+        ("axes", split, group, invalid),
+        ("kind", mixed, group, invalid),
+        ("point-member", boxes, dict(group, members=["s1", "s3"]), invalid),
+        ("point-layer", boxes, dict(group, overlay=["s2"]), invalid),
+        ("empty", boxes, dict(group, members=[]), invalid),
+        ("missing", boxes, dict(group, members=["s1", "absent"]), invalid),
+        ("repeated", boxes, dict(group, members=["s1", "s1"]), invalid),
+        ("order", boxes, dict(group, series="s2", members=["s2", "s1"]), invalid),
+        ("head", boxes, dict(group, series="s2"), invalid),
+        ("solo", boxes, single, invalid),
+        ("line", two_series_model(), single, invalid),
+        ("no-box", violins, dict(group, box_orientation="horizontal"), invalid),
+        ("direction", boxes, dict(group, box_orientation="diagonal"), invalid),
+        ("style", boxes, dict(group, sample_style={}), invalid),
+        ("paint", boxes, dict(group, sample_style=dict(fallback, facecolor="blue")), invalid),
+        ("opacity", boxes, dict(group, sample_style=dict(fallback, fill_opacity=2)), invalid),
+        ("width", boxes, dict(group, sample_style=dict(fallback, linewidth=-1)), invalid),
+        ("dash", boxes, dict(group, sample_style=dict(fallback, linestyle="none")), invalid),
+        ("marker", boxes, dict(group, sample_style=dict(fallback, marker="o")), invalid),
+    ):
+        item = legend_item([entry], grid_layout=layout, key_background=backing)
+        yield legend_case("legend-members-" + name, model, [item], verdict)
+
+
 def _legend_cases(good, binding):
     cluster = _column_with_markers()
     profiled = copy.deepcopy(cluster)
@@ -4469,6 +4532,7 @@ def _legend_cases(good, binding):
             [legend_item([entry], grid_layout=layout, key_background=backing)],
             verdict,
         )
+    yield from _distribution_legend_cases(layout, backing)
     other_axis = copy.deepcopy(bars)
     other_axis["axes"].append(dict(bars["axes"][0], id="ax2", rect=[51.5, 220.1, 297.6, 182.1]))
     other_axis["series"][1]["axes"] = "ax2"

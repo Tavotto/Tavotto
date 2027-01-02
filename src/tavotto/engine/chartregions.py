@@ -267,6 +267,18 @@ def add_predictions(ax, series, columns, source, lines, render_scale):
     return artist
 
 
+def collection_linestyle(artist):
+    """Recover the edit name from the unscaled Matplotlib pen, including after undo."""
+    from matplotlib.lines import _get_dash_pattern
+
+    offset, dashes = artist._us_linestyles[0]
+    for name in ("--", "-.", ":"):
+        start, sequence = _get_dash_pattern(name)
+        if offset == start and tuple(dashes or ()) == tuple(sequence):
+            return name
+    return "-"
+
+
 def add(ax, series, columns, render_scale):
     from matplotlib.collections import PolyCollection
     from matplotlib.colors import to_rgba, to_rgba_array
@@ -466,6 +478,7 @@ def add(ax, series, columns, render_scale):
     )
     if series.get("quartile_box", {}).get("part") == "summary":
         collection.set_joinstyle("miter")
+        collection.summary_box = series["quartile_box"]
     collection.region_shape = shape
     # The split violin closes with the same pen along its straight centre edge.
     segment = Path.CURVE4 if shape == "ellipse" else Path.LINETO
@@ -473,6 +486,106 @@ def add(ax, series, columns, render_scale):
     collection.set_verts_and_codes(shapes, codes)
     ax.add_collection(collection, autolim=shape != "polygon_exterior")
     return collection
+
+
+def region_sample(sources, fallback, render_scale):
+    """Each channel follows its sources independently, or returns to the original key."""
+    from matplotlib.colors import to_rgba
+
+    def shared(name, values):
+        first, *rest = values
+        return first if all(other == first for other in rest) else fallback[name]
+
+    def colors(artist):
+        faces, edges = artist.get_facecolor(), artist.get_edgecolor()
+        return (
+            tuple(faces[0][:3]) if len(faces) else "none",
+            float(faces[0][3]) if len(faces) else 0,
+            tuple(edges[0]) if len(edges) else "none",
+        )
+
+    fills, opacities, edges = zip(*(colors(s) for s in sources))
+    color = shared("facecolor", fills)
+    opacity = shared("fill_opacity", opacities)
+    return dict(
+        facecolor=to_rgba(color, opacity),
+        edgecolor=shared("edgecolor", edges),
+        linewidth=shared("linewidth", (s.get_linewidths()[0] * render_scale for s in sources))
+        / render_scale,
+        linestyle=shared("linestyle", (collection_linestyle(s) for s in sources)),
+    )
+
+
+def distribution_key(sources, fallback, direction, render_scale, visible, bounds):
+    """Draw the measured box key or polygon key inside one resizable legend cell."""
+    from matplotlib.patches import Rectangle
+    from matplotlib.path import Path
+
+    box = getattr(sources[0], "summary_box", None)
+    horizontal = box and (direction or box.get("orientation")) == "horizontal"
+
+    class DistributionKey(Rectangle):
+        _tavotto_swatch = True
+
+        def draw(self, renderer):
+            if not self.get_visible():
+                return
+            style = region_sample(sources, fallback, render_scale)
+            if not any(visible(s) for s in sources):
+                style.update(facecolor="none", edgecolor="none")
+            self.set(**style)
+            width = self.get_linewidth()
+            face = self.get_facecolor()
+            edge = self.get_edgecolor()
+            transform = self.get_transform()
+            renderer.open_group("sample", gid=self.get_gid())
+            gc = renderer.new_gc()
+            try:
+                self._set_gc_clip(gc)
+                gc.set_foreground(edge, isRGBA=True)
+                gc.set_linewidth(width if edge[3] else 0)
+                gc.set_joinstyle("miter")
+                gc.set_capstyle("butt")
+                if width and self._dash_pattern[1]:
+                    gc.set_dashes(*self._dash_pattern)
+
+                def line(a, b):
+                    if width and edge[3]:
+                        path = Path([a[::-1], b[::-1]] if horizontal else [a, b])
+                        renderer.draw_path(gc, path, transform)
+
+                if box:
+                    line((0.5, 0.1), (0.5, 0.25))
+                    line((0.5, 0.75), (0.5, 0.9))
+                    x, y = (0.25, 0.125) if horizontal else (0.125, 0.25)
+                else:
+                    inset = width * 48 / 72.27
+                    x = inset / self.get_width()
+                    y = inset / self.get_height()
+                # The SVG rectangle's first dash runs right from its upper left.
+                path = Path(
+                    [(x, 1 - y), (1 - x, 1 - y), (1 - x, y), (x, y), (x, 1 - y)], closed=True
+                )
+                # Mark the rectangle within this cell. The whiskers precede it.
+                gid = self.get_gid()
+                renderer.open_group("body", gid=gid + ".body" if gid else None)
+                try:
+                    renderer.draw_path(gc, path, transform, face if face[3] else None)
+                finally:
+                    renderer.close_group("body")
+                if box:
+                    line((0.125, 0.5), (0.875, 0.5))
+                    cap = 0.375 * box.get("cap_width", 0) / box["width"]
+                    for level in (0.1, 0.9):
+                        line((0.5 + cap, level), (0.5 - cap, level))
+            finally:
+                gc.restore()
+                renderer.close_group("sample")
+
+    left, bottom, width, height = bounds
+    return DistributionKey(
+        (left, bottom), width, height, **region_sample(sources, fallback, render_scale)
+    )
 
 
 def edged_key_handler(color):

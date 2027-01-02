@@ -737,6 +737,8 @@ export interface ChartLegendEntry {
   /** 这些柱全部隐藏时改用该锚定折线作示意。 */
   when_hidden?: string
   sample_style?: LegendSampleStyle
+  members?: string[]
+  box_orientation?: (typeof contract.LEGEND_BOX_ORIENTATION_VALUES)[number]
 }
 
 export interface ChartLegendBinding {
@@ -3584,6 +3586,7 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
     const legend = b.legend
     if (!Array.isArray(legend) || legend.length === 0) return invalid()
     const seriesById = new Map(model.series.map(sr => [sr.id, sr]))
+    const seriesOrder = new Map(model.series.map((sr, i) => [sr.id, i]))
     const legendIds = new Set<string>()
     const legendNodes = new Set<string>()
     for (const rawItem of legend) {
@@ -3655,7 +3658,9 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         if (typeof le.label !== 'string' || (!le.label && le.series === undefined && le.sample === undefined)) return invalid()
         const sourceSeries = typeof le.series === 'string' ? seriesById.get(le.series) : undefined
         if ('series' in le && (!sourceSeries || (sourceSeries.kind === 'image') !== ramp)) return invalid()
-        if ('sample_style' in le && ('sample' in le || !sourceSeries || !['line', 'scatter'].includes(sourceSeries.kind) || !validLegendSample(le.sample_style))) return invalid()
+        if ('members' in le) {
+          if (!('grid_layout' in item) || !validRegionSample(le, sourceSeries, seriesById, seriesOrder)) return invalid()
+        } else if ('box_orientation' in le || ('sample_style' in le && ('sample' in le || !sourceSeries || !['line', 'scatter'].includes(sourceSeries.kind) || !validLegendSample(le.sample_style)))) return invalid()
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         if ('overlay' in le) {
           const others = le.overlay
@@ -3664,9 +3669,16 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
             || !Array.isArray(others) || !others.length || others.length > 255 || !others.every(id => typeof id === 'string')
             || new Set([le.series, ...others]).size !== others.length + 1
             || items.filter(entry => entry?.series === le.series).length !== 1) return invalid()
+          let composite = false
+          if ('members' in le) {
+            const point = seriesById.get(others[0])
+            if (others.length !== 1 || point?.kind !== 'scatter' || point.axes !== sourceSeries.axes || 'point_scale' in point || 'row_groups' in point) return invalid()
+            composite = true
+          }
           if (swatch && (sourceSeries.kind !== 'bar' || !keysAllowed(sourceSeries, contract.PLAIN_BAR_SERIES_KEYS))) return invalid()
           const ribbon = 'grid_layout' in item && sourceSeries.kind === 'band'
-          for (const id of swatch || ribbon ? others : [sourceSeries.id, ...others]) {
+          const names = swatch || ribbon ? others : [sourceSeries.id, ...others]
+          for (const id of composite ? [] : names) {
             const member = seriesById.get(id)
             if (!member || member.axes !== sourceSeries.axes || !['line', 'scatter'].includes(member.kind)
               || 'row_groups' in member || 'point_scale' in member || 'stroke_scale' in member) return invalid()
@@ -3732,6 +3744,9 @@ interface LegendGridLayout {
 }
 
 interface LegendSampleStyle {
+  facecolor?: string
+  edgecolor?: string
+  fill_opacity?: number
   color?: string
   markerfacecolor?: string
   marker?: (typeof contract.LEGEND_SAMPLE_MARKER_VALUES)[number]
@@ -3761,6 +3776,27 @@ function validLegendGrid(raw: unknown, count: number): boolean {
     && numbers(grid.box_padding, 4, -Infinity) && numbers(grid.position, 2, 0, 1)
     && numbers(grid.justify, 2, 0, 1)
     && (!('sample_fraction' in grid) || (isFiniteNumber(grid.sample_fraction) && grid.sample_fraction >= 0 && grid.sample_fraction <= 1))
+}
+
+function validRegionSample(entry: Record<string, unknown>, source: ChartSeries | undefined,
+  byId: Map<string, ChartSeries>, order: Map<string, number>): boolean {
+  const kind = (series?: ChartSeries) => {
+    if (series?.kind !== 'region') return undefined
+    if (series.quartile_box?.part === 'summary') return 'box'
+    return series.region?.shape === 'polygon' ? 'polygon' : undefined
+  }
+  const ids = entry.members
+  const style = entry.sample_style as Record<string, unknown>
+  const shape = kind(source)
+  return !!shape && !!source && !('sample' in entry) && Array.isArray(ids) && ids.length > 0 && ids[0] === source.id
+    && ids.every((id, i) => typeof id === 'string' && kind(byId.get(id)) === shape && byId.get(id)?.axes === source.axes
+      && (!i || (order.get(ids[i - 1]) ?? Infinity) < (order.get(id) ?? -1)))
+    && (!('box_orientation' in entry) || (shape === 'box' && oneOf(contract.LEGEND_BOX_ORIENTATION_VALUES, entry.box_orientation)))
+    && keysAllowed(style, contract.LEGEND_REGION_STYLE_KEYS)
+    && ['facecolor', 'edgecolor'].every(key => typeof style[key] === 'string' && /^(none|#[0-9a-fA-F]{6})$/.test(style[key]))
+    && oneOf(contract.GRID_LINESTYLE_VALUES, style.linestyle)
+    && isFiniteNumber(style.linewidth) && style.linewidth >= 0
+    && isFiniteNumber(style.fill_opacity) && style.fill_opacity >= 0 && style.fill_opacity <= 1
 }
 
 function validLegendSample(raw: unknown): boolean {

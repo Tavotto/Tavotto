@@ -141,7 +141,12 @@ def _swatches(svg, names, index, positions=None):
     keys, edges = {}, {}
     for i, (sid, color) in enumerate(names):
         if positions is None:
-            node = root.find(f".//*[@id='grid_legend_{index}.sample_{i}']//{_SVG}path")
+            name = f"grid_legend_{index}.sample_{i}"
+            body = root.find(f".//*[@id='{name}']//*[@id='{name}.body']")
+            if body is None:
+                node = root.find(f".//*[@id='{name}']//{_SVG}path")
+            else:
+                node = body.find(_SVG + "path")
         else:
             at = positions[i]
             node = root[at] if at is not None and 0 <= at < len(root) else None
@@ -167,6 +172,12 @@ def _ink(style):
 
 def read(facts, layers, pieces, marks, put, steps):
     groups, names, guides = _groups(layers), {}, []
+    regions = {
+        sid: spec
+        for layer in layers
+        if hasattr(layer.geometry, "region_samples")
+        for sid, spec in layer.geometry.region_samples(layer)
+    }
     bars = {s.id for layer in layers if layer.kind == "bars" for s in layer.series}
     samples_by_guide = {
         key: style
@@ -197,6 +208,10 @@ def read(facts, layers, pieces, marks, put, steps):
             for sid, _ in samples:
                 names.setdefault(sid, label)
             entry = dict(index=i, series=samples[0][0], label=label)
+            if region := regions.get(entry["series"]):
+                entry.update(region)
+                for sid in region["members"]:
+                    names.setdefault(sid, label)
             if style := samples_by_guide.get((entry["series"], info["mapping"])):
                 entry["sample_style"] = style
             if rectangles:

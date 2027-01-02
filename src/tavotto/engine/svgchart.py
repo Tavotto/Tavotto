@@ -4099,7 +4099,7 @@ def _keyed_legend(background: str, inset: float, rise: float, edge=None):
     return HandlerPatch(patch_func=patch, update_func=update), KeyPatch
 
 
-def _line_key(backing, overlay, source_visible, sample_style=None):
+def _line_key(backing, overlay, source_visible, sample_style=None, *, distribution=None):
     """Centre the lines and points in one cell, above the optional bar swatch."""
     from matplotlib.collections import PolyCollection
     from matplotlib.container import BarContainer
@@ -4123,7 +4123,23 @@ def _line_key(backing, overlay, source_visible, sample_style=None):
                     Rectangle((left, bottom), width, height, facecolor=backing["color"], **border)
                 )
             samples = []
-            if isinstance(orig_handle, PolyCollection):
+            if distribution:
+                from .chartregions import distribution_key
+
+                group, direction, scale = distribution
+                patch = distribution_key(
+                    group,
+                    sample_style,
+                    direction,
+                    scale,
+                    source_visible,
+                    (left, bottom, width, height),
+                )
+                patch.set_transform(handlebox.get_transform())
+                handlebox.add_artist(patch)
+                samples.append(patch)
+                sources = overlay
+            elif isinstance(orig_handle, PolyCollection):
                 # A band uses the same inset as a bar, but the collection's
                 # separate face and edge alphas must survive the transfer.
                 _, key = _keyed_legend("none", backing["inset"], 0)
@@ -4391,8 +4407,19 @@ def _scaffold_legends(
             ):
                 backing = item.get("key_background", {"color": "none", "inset": 0})
                 overlay = [ownership[f"series:{sid}"][0] for sid in entry.get("overlay", ())]
+                distribution = None
+                if "members" in entry:
+                    distribution = (
+                        [ownership[f"series:{sid}"][0] for sid in entry["members"]],
+                        entry.get("box_orientation"),
+                        render_scale,
+                    )
                 kwargs.setdefault("handler_map", {})[handle] = _line_key(
-                    backing, overlay, legendmodel.source_visible, entry.get("sample_style")
+                    backing,
+                    overlay,
+                    legendmodel.source_visible,
+                    entry.get("sample_style"),
+                    distribution=distribution,
                 )
         if "title_align" in item:
             kwargs["alignment"] = item["title_align"]

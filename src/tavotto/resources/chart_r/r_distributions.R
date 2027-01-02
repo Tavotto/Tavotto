@@ -9,6 +9,17 @@ read_distribution <- function(original, painted, scale, item) {
        boxes = inherits(item$geom, "GeomBoxplot"), params = params)
 }
 
+distribution_ink <- function(d) {
+  edge <- trace_ink(d$colour[1L], NA_real_)
+  # An empty brush has no visible ink, but its alpha still governs a new fill.
+  empty <- is.na(d$fill[1L])
+  fill <- trace_ink(if (empty) "white" else d$fill[1L], d$alpha[1L])
+  need(edge$alpha == 1, "r_line_style")
+  list(colour = edge$rgb, fill = if (empty) "none" else fill$rgb,
+       opacity = fill$alpha, linewidth = stroke(d$linewidth[1L]),
+       linetype = as.character(d$linetype[1L]))
+}
+
 distribution_fields <- function(layer) {
   params <- layer$params
   along <- function(v) axis_values(v, layer$along)
@@ -16,13 +27,7 @@ distribution_fields <- function(layer) {
     d <- layer$data[layer$data$.level == i, , drop = FALSE]
     need(nrow(unique(d[c("fill", "alpha", "colour", "linewidth", "linetype")])) == 1L &&
          as.character(d$linetype[1L]) %in% c("1", "solid"), "r_line_style")
-    edge <- trace_ink(d$colour[1L], NA_real_)
-    # An empty brush has no visible ink, but its alpha still governs a new fill.
-    empty <- is.na(d$fill[1L])
-    fill <- trace_ink(if (empty) "white" else d$fill[1L], d$alpha[1L])
-    need(edge$alpha == 1, "r_line_style")
-    style <- list(colour = edge$rgb, fill = if (empty) "none" else fill$rgb,
-                  opacity = fill$alpha, linewidth = stroke(d$linewidth[1L]))
+    style <- distribution_ink(d)
     if (isFALSE(d$.tavotto_visible[1L])) style$visible <- FALSE
     if (!layer$boxes) {
       left <- d$x - d$violinwidth * (d$x - d$xmin)
@@ -66,9 +71,18 @@ distribution_reader <- list(
     layer$guide$quantiles <- length(q) > 0L && any(!q %in% c(0,"blank"))
     layer$guide$notch <- isTRUE(layer$params$notch)
     layer$guide$horizontal <- layer$horizontal
+    # CoordFlip changes the panel only. The sample keeps the geom's orientation.
+    layer$guide$key_horizontal <- isTRUE(layer$params$flipped_aes)
+    layer$guide$styles <- lapply(seq_along(layer$guide$levels), function(i) {
+      members <- Filter(function(g) isTRUE(g$key == i), layer$guide$groups)
+      ids <- unlist(lapply(members, function(g) g$groups))
+      original <- layer$original[layer$original$group %in% ids, , drop = FALSE]
+      need(nrow(original) > 0L, "r_legend_subset")
+      distribution_ink(original)
+    })
     layer
   },
-  scale = function(g) g[c("groups","horizontal","notch","quantiles")],
+  scale = function(g) g[c("groups","horizontal","notch","quantiles","key_horizontal","styles")],
   locate = function(layer, axes) {
     need(axes[[if (layer$horizontal) "y" else "x"]]$kind != "log", "r_coordinates")
     layer$along <- axes[[if (layer$horizontal) "x" else "y"]]$kind

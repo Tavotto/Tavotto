@@ -108,6 +108,13 @@ trace_guide <- function(layer, item, scale, guides, reserve) {
     independent <- length(visible) > 1L || anyDuplicated(na.omit(keys)) > 0L ||
       length(setdiff(discrete, paints)) > 0L
     fixed <- intersect(names(spec$override.aes), c(names(fields), "stroke"))
+    if (!is.null(layer$boxes)) {
+      # Each distribution uses its own whole-region key. Several positions
+      # can share a level and a separate point layer can share its guide.
+      need(length(visible) == 1L && !length(fixed), "r_legend_unrecognised")
+      for (j in which(!is.na(keys))) guide$groups[[j]]$key <- keys[j]
+      next
+    }
     if (length(fixed) || independent) {
       need(length(spec$decor) == 1L, "r_legend_unrecognised")
       d <- spec$decor[[1L]]$data

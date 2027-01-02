@@ -20,11 +20,39 @@ def read(item):
     return item["data"]
 
 
-def keys(layer):
+def _key_groups(layer):
+    groups = {}
     for series, group, row in zip(layer.series, layer.scale["groups"], layer.rows):
         if index := group["key"]:
-            label = layer.scale["levels"][index - 1]
-            yield (layer.scale["mapping"], label), (series.id, row["fill"])
+            groups.setdefault(index, []).append((series.id, row))
+    for index, members in groups.items():
+        yield index, members, layer.scale["styles"][index - 1]
+
+
+def keys(layer):
+    for index, members, fallback in _key_groups(layer):
+        label = layer.scale["levels"][index - 1]
+        colors = {row["fill"] for _, row in members}
+        opacity = {row["opacity"] for _, row in members}
+        fill = colors.pop() if len(colors) == 1 else fallback["fill"]
+        alpha = opacity.pop() if len(opacity) == 1 else fallback["opacity"]
+        visible = any(row.get("visible", True) for _, row in members)
+        yield (layer.scale["mapping"], label), (members[0][0], fill if visible and alpha else "none")
+
+
+def region_samples(layer):
+    for _, members, original in _key_groups(layer):
+        style = dict(
+            facecolor=original["fill"],
+            fill_opacity=original["opacity"],
+            edgecolor=original["colour"],
+            linewidth=original["linewidth"],
+            linestyle=lines.dash_style(original["linetype"])[0],
+        )
+        key = dict(members=[sid for sid, _ in members], sample_style=style)
+        if "width" in members[0][1] and layer.scale["key_horizontal"] != layer.scale["horizontal"]:
+            key["box_orientation"] = "horizontal" if layer.scale["key_horizontal"] else "vertical"
+        yield members[0][0], key
 
 
 readers = lines.readers
@@ -147,21 +175,20 @@ def build(layer, sections, marks, names, put):
 def plan(layer, level, record, at, given):
     prop, value = record["prop"], record["after"]
     group = layer.scale["groups"][level - 1]
-    if (
-        prop == "visible"
-        and isinstance(value, bool)
-        and group["key"] is None
-        and "width" in layer.rows[level - 1]
-    ):
-        record.update(writable=True, locators=[dict(**group, property=prop, value=value)])
-        return
     key = {"facecolor": "fill", "edgecolor": "colour", "linewidth": "linewidth"}.get(prop)
+    if prop == "visible" and isinstance(value, bool) and "width" in layer.rows[level - 1]:
+        key = "visible"
     if key is None:
         record["reason"] = "r_trace_style_unsupported"
-    elif reason := bars.invalid_pen(prop, value):
+    elif key != "visible" and (reason := bars.invalid_pen(prop, value)):
         record["reason"] = reason
     else:
-        record.update(writable=True, locators=[dict(**group, property=key, value=value)])
+        locator = dict(groups=group["groups"], key=group["key"], property=key, value=value)
+        if group["key"]:
+            locator["key_groups"] = [
+                n for g in layer.scale["groups"] if g["key"] == group["key"] for n in g["groups"]
+            ]
+        record.update(writable=True, locators=[locator])
 
 
 def helper():
@@ -174,7 +201,9 @@ def calls(name, record, at):
     if t["property"] == "visible":
         value = "TRUE" if t["value"] else "FALSE"
     groups = ", ".join(str(int(g)) for g in t["groups"])
+    members = ", ".join(str(int(g)) for g in t.get("key_groups", ()))
+    scope = f", c({members})" if members else ""
     return [
         f"{name} <- tavotto_distribution({name}, {record['layer']}L, c({groups}), "
-        f"{_literal(t['key'])}, {_literal(t['property'])}, {value})"
+        f"{_literal(t['key'])}, {_literal(t['property'])}, {value}{scope})"
     ]

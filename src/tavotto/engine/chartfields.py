@@ -342,6 +342,8 @@ LEGEND_ITEM_KEYS = (
     "when_hidden",
     "worksheet_label",
     "sample_style",
+    "members",  # 同一示意对应的全部箱体或琴体，按图层绘制顺序排列。
+    "box_orientation",  # 仅当示意箱的方向与面板里的箱子不同时记录。
 )
 # levels：分箱边界（严格递增，比 colors 多一个，末界归末箱）。under/over：越界色或 none，缺省不画。
 # palette：色图名，仅当它能原样复现 colors/under/over 时使用。
@@ -1512,3 +1514,7 @@ LEGEND_SAMPLE_STYLE_KEYS = (
 LEGEND_SAMPLE_MARKER_VALUES = (*INTERIOR_MARKER_SHAPE_VALUES, "+", "x", "_", "|", "none")
 LEGEND_SAMPLE_LINE_VALUES = (*GRID_LINESTYLE_VALUES, "none")
 LEGEND_KEY_EDGE_KEYS = ("color", "width")
+
+# 按项采用成员一致的样式。与其他成员不同的属性仍按这份原键样式画。
+LEGEND_REGION_STYLE_KEYS = ("facecolor", "edgecolor", "fill_opacity", "linewidth", "linestyle")
+LEGEND_BOX_ORIENTATION_VALUES = ("horizontal", "vertical")
