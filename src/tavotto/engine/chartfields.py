@@ -720,12 +720,14 @@ DATE_TICKS_KEYS = (
 LINEAR_BREAK_KEYS = ("low", "high", "near_arm_pt", "far_arm_pt")
 # linear_region [阈值, 跨度]：阈值以下绕零转为线性段，占 span 个数量级的轴长。linear_break：线性
 # 显示时从轴上挖掉的区间（需 switchable，且须严格落在范围内才生效）。
+# min_intervals：线性显示时，范围不足这么多个主间隔就改用自动间隔（缺省不改）。
 LOG_TICK_POLICY_KEYS = (
     "increment",
     "linear_decades",
     "linear_region",
     "linear_break",
     "max_ticks",
+    "min_intervals",
     "minor_count",
     "decade_subs",
     "label_subs",
@@ -925,7 +927,18 @@ TEXT_DATA_ANCHOR_KEYS = ("axes", "x", "y", "space")
 # 的间隙（臂长倍数）。
 TOP_X_TITLE_KEYS = ("text", "fontfamily", "inward", "outward")
 TRANSLATED_RANGE_KEYS = ("parent", "child", "dimension", "offset")
-AXIS_LINK_KEYS = ("parent", "child", "dimension", "offset", "reciprocal", "reverse")
+# 两根轴按换算式联动（摄氏 / 华氏、波长 / 能量的双刻度轴；ggplot2 的 sec_axis 也是它）：
+# child = factor · parent + offset；inverse 为 true 时 child = factor / parent。factor 缺省 1。
+AXIS_LINK_KEYS = (
+    "parent",
+    "child",
+    "dimension",
+    "offset",
+    "reciprocal",
+    "reverse",
+    "factor",
+    "inverse",
+)
 LOCKED_RANGE_KEYS = ("axes", "dimension")
 FRAME_LINK_KEYS = ("parent", "child")
 RANGE_VIEW_KEYS = ("overview", "span", "detail", "date_caption", "resize_label")

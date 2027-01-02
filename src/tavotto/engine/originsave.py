@@ -473,6 +473,9 @@ def _plan_origin_page(host, body, project):
     replay_options["native_column_edge_scale"] = originreplay.scaled_column_edges(
         hot.chart["model"], today and today["model"]
     )
+    replay_options["native_layer_names"] = originreplay.named_layer_marks(
+        hot.chart["model"], today and today["model"]
+    )
     replay_options["native_mean_slots"] = not originreplay.means_painted_last(hot.source_svg)
     baseline = read_base()
     # Static palette strips live in the source SVG, not in editable series.

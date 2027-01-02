@@ -41,6 +41,7 @@ VERIFIED_SWITCHES = (
     "native_reduced_keys",
     "native_mean_slots",
     "native_column_edge_scale",
+    "native_layer_names",
     "native_device_faces",
     "native_key_margins",
     "native_bare_keys",
@@ -350,6 +351,8 @@ class ReadOptions(_Standalone):
     native_mean_slots: bool = True
     # 旧读法的柱框线不随图层缩放。
     native_column_edge_scale: bool = True
+    # 旧读法漏掉自己有名字的图层（“TopX”）的坐标轴设置，以及整页存下的刻度线笔宽。
+    native_layer_names: bool = True
     native_y_stack: bool = True
     native_spatial_view: bool = True
     native_spatial_titles: bool = True
@@ -454,6 +457,17 @@ def scaled_column_edges(displayed, today):
         return True
     old, new = (
         [s.get("style", {}).get("linewidth") for s in m["series"] if s["kind"] == "bar"]
+        for m in (displayed, today)
+    )
+    return old == new
+
+
+def named_layer_marks(displayed, today):
+    """归档的刻度线与今天读出的一致；``today`` 打不开时按今天的读法。"""
+    if today is None:
+        return True
+    old, new = (
+        [(ax.get("tick_marks"), ax.get("minor_tick_length_ratio")) for ax in m["axes"]]
         for m in (displayed, today)
     )
     return old == new
@@ -784,7 +798,12 @@ def _axis_options(axes, texts):
             keys & {"mirrored_tick_labels", "secondary_ticks", "right_y_of", "y_axis_side"}
         )
         or any(re.fullmatch(r"(?:layer[1-9]\d*_)?axis_title_x_top", t["id"]) for t in texts),
-        saved_split_ticks=frozenset(d for ax in axes for d in ax.get("secondary_ticks", ())),
+        # 一页多层时各层的轴各算各的：顶轴拆开了，底轴那层照旧。
+        saved_split_ticks=frozenset(
+            (found[0] if (found := re.match(r"layer[1-9]\d*_", ax["id"])) else "") + d
+            for ax in axes
+            for d in ax.get("secondary_ticks", ())
+        ),
         saved_tick_pad=any(
             "x" in ax.get("secondary_ticks", ())
             and isinstance(pad := ax.get("tick_label_pad", {}).get("x"), dict)

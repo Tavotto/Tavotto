@@ -263,7 +263,7 @@ class SubdivisionLabels(ticker.Formatter):
         return formatter(value, pos)
 
 
-def numeric_interval(span, step, maximum):
+def numeric_interval(span, step, maximum, minimum=0):
     """Keep a stored linear increment until the view exceeds its interval budget.
 
     Wider ranges select a 1, 2 or 5 multiple. Keep the authored interval in
@@ -271,7 +271,7 @@ def numeric_interval(span, step, maximum):
     """
     if not math.isfinite(span) or span <= 0 or step <= 0:
         raise ValueError("Invalid numeric tick range")
-    if span / step <= maximum * (1 + 1e-12):
+    if minimum * (1 + 1e-12) < span / step <= maximum * (1 + 1e-12):
         return step
     return _automatic_interval(span)
 
@@ -433,7 +433,10 @@ class NumericScaleDefaults:
         if step == 0:
             return  # The tick model resolves a zero step from its baseline.
         displayed = numeric_interval(
-            abs(float(limits[1]) - float(limits[0])), step, self.policy["max_ticks"]
+            abs(float(limits[1]) - float(limits[0])),
+            step,
+            self.policy["max_ticks"],
+            self.policy.get("min_intervals", 0),
         )
         if displayed == step:
             return
@@ -442,7 +445,8 @@ class NumericScaleDefaults:
             value = displayed * (edits[minor]["value"] / step)
             edits[minor] = with_patch_value(edits[minor], value)
 
-    def scale_edits(self, edits, gid, dim, axis):
+    def scale_edits(self, edits, gid, dim, axis, *, followed=None):
+        """``followed`` is the range this axis takes from the one it is linked to."""
         source = axis.get_scale()
         requested = {e["prop"]: e["value"] for e in edits if e["gid"] == gid}
         target = requested.get(dim + "scale", source)
@@ -455,6 +459,9 @@ class NumericScaleDefaults:
                     *edits,
                 ]
             limits = requested.get(dim + "lim", axis.get_view_interval())
+            # 空的换算轴没有自己的曲线，间隔要按跟随之后的范围选；有曲线的联动层沿用原来的画法。
+            if followed is not None and "min_intervals" in self.policy:
+                limits = followed
             self._bound_intervals(edits, ticks, limits)
             return edits
         if target == source or target != "log":

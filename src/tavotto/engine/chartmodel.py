@@ -2841,6 +2841,7 @@ def _validate_tick_spacing(ax):
                 or _finite(policy.get("linear_decades"), "log tick threshold") < 0
                 or type(policy.get("max_ticks")) is not int
                 or not 2 <= policy["max_ticks"] <= 1000
+                or not 0 <= _finite(policy.get("min_intervals", 0), "sparse tick limit") <= 2
             ):
                 raise ChartModelError("chart_model_invalid", "invalid log tick spacing")
 
@@ -3700,8 +3701,15 @@ def _validate_axis_links(model, axes_by_id):
         dim = link.get("dimension")
         parent, child = (_str(link.get(k), k) for k in ("parent", "child"))
         offset = _finite(link.get("offset"), "axis link offset")
+        factor = _finite(link.get("factor", 1), "axis link factor")
+        inverse = link.get("inverse", False)
         if (
-            dim not in chartfields.TRANSLATED_DIMENSION_VALUES
+            not factor
+            or type(inverse) is not bool
+            or (inverse and offset)
+            # 两端互相带动只对数值相同的两根轴成立。
+            or (link.get("reciprocal") is True and (factor != 1 or inverse))
+            or dim not in chartfields.TRANSLATED_DIMENSION_VALUES
             or any(type(link.get(k)) is not bool for k in ("reciprocal", "reverse"))
             or parent == child
             or (child, dim) in children

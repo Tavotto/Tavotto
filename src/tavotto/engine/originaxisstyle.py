@@ -452,6 +452,34 @@ def tick_face(row):
     return {prop: name for prop, (bit, name) in TICK_FACE.items() if flags & bit}
 
 
+# 图层菜单加出来的图层（“Top X”“Right Y”）把坐标轴对话框整页存下来：没有特殊刻度、
+# 轴线显示，中间这段对所有样本逐字节相同，其后依次是主、次刻度的墨色和笔宽。
+_DIALOG_FIELDS = (120, 126, 137, 141, 142, 144, 154, 158, 162, 163, 165, 171, 172, 173, 174)
+_DIALOG_LEAD = bytes.fromhex("00 80808002 00 01 14 8f0e fcffffff0f 00 00 00")
+
+
+def _dialog_ticks(edge):
+    """Tick pens and inks of a full dialog record, or nothing for any other layout."""
+    if edge.version != b"\x0d\x04" or edge.first_opaque != 91 or edge.independent_scale:
+        return {}
+    fields = tuple(bit for bit in opju.property_bits(edge.membership) if bit >= 91)
+    if fields[: 1 + len(_DIALOG_FIELDS)] != (91, *_DIALOG_FIELDS):
+        return {}
+    if not edge.suffix.startswith(_DIALOG_LEAD):
+        return {}
+    values, at = [], len(_DIALOG_LEAD)
+    for _ in range(4):
+        value, at = opju.varint(edge.suffix, at)
+        values.append(value)
+    inks, pens = values[:2], values[2:]
+    if max(inks) > 0xFFFFFFFF or max(pens) > AUTO:
+        return {}
+    return {
+        level: (pen, ink.to_bytes(4, "little"))
+        for level, pen, ink in zip(("major", "minor"), pens, inks, strict=True)
+    }
+
+
 def log_minor_labels(edge, subs):
     """Resolve the counted, one-based subdivision numbers on a numeric edge."""
     if not isinstance(edge, Edge) or edge.version != b"\x0d\x04" or edge.first_opaque != 91:
@@ -639,8 +667,12 @@ class Edge:
     ink_offsets: dict[str, tuple[int, int, int]] = field(default_factory=dict)
     version: bytes = b"\x0d\x04"
     compact: bool = False
+    # Pens and inks read from a full dialog record. They are not editable there.
+    stored_ticks: dict[str, tuple[int, bytes]] = field(default_factory=dict)
 
     def tick_ink(self, level):
+        if level in self.stored_ticks:
+            return self.stored_ticks[level][1]
         if level not in self.ink_offsets:
             return None
         bit, start, end = self.ink_offsets[level]
@@ -685,6 +717,7 @@ class Edge:
         """
         return (
             self.independent_scale is None
+            and not self.stored_ticks  # That layout states a shown line.
             and not self.line_editable
             and _LINE in opju.property_bits(self.membership)
         )
@@ -707,6 +740,8 @@ class Edge:
         bit = _FIELDS[prop]
         if bit // 8 >= len(self.membership) or not self.membership[bit // 8] & (1 << (bit % 8)):
             return AUTO
+        if prop in self.stored_ticks:
+            return self.stored_ticks[prop][0]
         if bit >= self.first_opaque:
             return None
         return opju.varint(self.scalars[bit], 0)[0]
@@ -1503,8 +1538,10 @@ def continuous_x(raw, start, layout, limits):
     """Viewer can reactivate the first stored break when the X range expands."""
     cartesian = layout.get("cartesian")
     packet = cartesian.scale_record("x") if cartesian else b""
-    bits = opju.property_bits(opju.property_mask(packet) or b"")
-    if 165 in bits and not empty_break_table(packet):
+    try:
+        if not empty_break_table(packet) and _scale_breaks(packet):
+            return False
+    except opju.OriginFormatError:
         return False
     frames = layout.get("axis_frames")
     if not frames:
@@ -1605,8 +1642,8 @@ def _positioned_axis(body):
     return False
 
 
-def read(raw, layer, stop, *, linestyles=(), breaks=None):
-    obj = opju.layer_axis_object(raw, layer, stop, opju.CARTESIAN_AXIS_OBJECT)
+def read(raw, layer, stop, *, linestyles=(), breaks=None, named=True):
+    obj = opju.layer_axis_object(raw, layer, stop, opju.CARTESIAN_AXIS_OBJECT, named=named)
     if obj is not None:
         at, start, end, value, body = obj
         try:
@@ -1620,6 +1657,10 @@ def read(raw, layer, stop, *, linestyles=(), breaks=None):
             raise opju.OriginFormatError("Unsupported Origin axis position")
         # A record that cannot be read would leave the axes drawn with defaults.
         edges, means, strokes, scales = _properties(body, linestyles)
+        if named:
+            for edge in edges.values():
+                if isinstance(edge, Edge):
+                    edge.stored_ticks = _dialog_ticks(edge)
         if breaks is not None:
             for dim, (_, a, b) in scales.items():
                 if entries := _scale_breaks(body[a:b]):

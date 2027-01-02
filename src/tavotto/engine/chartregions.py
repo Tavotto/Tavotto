@@ -584,6 +584,21 @@ def shared_x_edits(groups, edits):
     return updates
 
 
+def _converted(link):
+    """两根轴的数值不同（平移、乘系数或取倒数），刻度类型各管各的。"""
+    return bool(link["offset"] or link.get("factor", 1) != 1 or link.get("inverse"))
+
+
+def _linked_limits(link, limits):
+    """父轴范围换算成子轴范围，都从小到大。"""
+    factor = link.get("factor", 1)
+    if link.get("inverse"):
+        if limits[0] <= 0 <= limits[1]:
+            raise ValueError("Linked axis limits exceed the numeric range")
+        return sorted(factor / v for v in limits)
+    return sorted(factor * v + link["offset"] for v in limits)
+
+
 def _link_groups(links, scales=True):
     """按父轴和方向归组，逐个属性给出 (父键, 方向, 属性, {子键: 联动})。"""
     groups = {}
@@ -595,7 +610,7 @@ def _link_groups(links, scales=True):
             followers = {
                 m["child"]: m
                 for m in members
-                if not (m["offset"] and prop == dim + "scale")
+                if not (_converted(m) and prop == dim + "scale")
                 and (m["reverse"] or prop != "invert_" + dim)
             }
             if followers:
@@ -672,13 +687,12 @@ def axis_link_edits(links, axes, edits, *, scales=True):
             value = sorted(value)
             if source:
                 value = [v - source["offset"] for v in value]
-        targets = {host: 0, **{gid: m["offset"] for gid, m in followers.items()}}
-        for gid, offset in targets.items():
+        for gid in (host, *followers):
             if gid == last["gid"]:
                 continue
             m = followers.get(gid)
             if prop == dim + "lim":
-                moved = [v + offset for v in value]
+                moved = _linked_limits(m, value) if m else list(value)
                 if not all(map(math.isfinite, moved)) or moved[0] == moved[1]:
                     raise ValueError("Linked axis limits exceed the numeric range")
                 inverted = asked(gid, dim)
