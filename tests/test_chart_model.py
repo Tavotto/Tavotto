@@ -14,7 +14,7 @@ import json
 
 import pytest
 
-from tavotto.engine import chartmodel as cm
+from tavotto.engine import boxstats, chartmodel as cm
 
 
 def minimal_model(**overrides):
@@ -460,3 +460,21 @@ def test_linked_marker_resolves_only_to_a_shape_the_member_can_draw():
     for case in ({"link": None}, {"link": "missing"}, {"head_marker": "s"}):
         with pytest.raises(cm.ChartModelError, match="unresolved scatter marker geometry"):
             build(**case)
+
+
+def test_hazen_quartiles_interpolate_between_plotting_positions():
+    # The values MATLAB R2025a's quantile returns for 1:5 and for two observations.
+    five = boxstats.five_numbers([1, 2, 3, 4, 5], 1.5, "hazen")
+    assert five[:3] == pytest.approx((1.75, 3, 4.25))
+    assert boxstats.five_numbers([1, 2, 3, 4, 5], 1.5)[:3] == (2, 3, 4)
+    assert boxstats.five_numbers([0, 10], 1.5, "hazen")[:3] == (0, 5, 10)
+    assert boxstats.percentile([1, 2, 3], 100, "hazen") == 3
+
+
+def test_a_log_colour_scale_keeps_its_ratios_when_the_limits_move():
+    moved = cm.scaled_boundaries([1, 10, 100], 0.1, 1000, "log")
+    assert moved == pytest.approx([0.1, 10, 1000])
+    assert (moved[0], moved[-1]) == (0.1, 1000)
+    assert cm.scaled_boundaries([1, 10, 100], 0, 99) == pytest.approx([0, 9, 99])
+    with pytest.raises(ValueError, match="positive"):
+        cm.scaled_boundaries([1, 10, 100], 0, 100, "log")

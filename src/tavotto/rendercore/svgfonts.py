@@ -31,6 +31,26 @@ APPROVED_FAMILIES: dict[str, str] = {
 }
 
 
+#: 来源点名的中文回退字体 → 随包批准脸。画图与导出、比对都只认这一张表：本机装没装那款字体，
+#: 画布、PNG、PDF 都用同一张脸。键是归一后的名字（`cjk_substitute`）。
+_CJK_SUBSTITUTES = {
+    **dict.fromkeys(
+        ("simsun", "nsimsun", "宋体", "新宋体", "songtisc", "stsong", "notoserifsc"),
+        "Noto Serif SC",
+    ),
+    **dict.fromkeys(
+        ("simhei", "黑体", "microsoftyahei", "微软雅黑", "heitisc", "pingfangsc", "notosanssc"),
+        "Noto Sans SC",
+    ),
+}
+
+
+def cjk_substitute(name: str) -> str | None:
+    """字体名（可带子集前缀、字重后缀）对应的批准中文族；不认识的名字是 None。"""
+    plain = re.sub(r"^[A-Z]{6}\+|[-,](?:regular|bold)$", "", str(name).strip(), flags=re.I)
+    return _CJK_SUBSTITUTES.get(plain.replace(" ", "").replace("-", "").casefold())
+
+
 def css_family(name: str) -> str:
     return "'" + name.replace("\\", "").replace("'", "") + "'"
 

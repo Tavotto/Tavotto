@@ -100,7 +100,7 @@ def axis_limits_from_evidence(evidence: dict) -> tuple[float, float, str, bool]:
 
 
 def _series_columns(item):
-    fields = ("x", "y", "y2", "yerr", "baseline_column", "width_column")
+    fields = ("x", "y", "y2", "yerr", "yerr_minus", "baseline_column", "width_column")
     names = [item[key] for key in fields if key in item]
     if spec := item.get("chord"):
         names.extend((spec["weight"], spec["color_column"]))

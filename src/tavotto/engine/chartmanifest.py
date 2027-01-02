@@ -55,6 +55,21 @@ def _frame(frame: dict) -> tuple[list[float], list[float], list[float]]:
     return vb, size, list(matrix)
 
 
+def _tick_text_edits(fig, edits) -> list:
+    """属于刻度的文字（``follows_ticks``）跟着刻度文字改字号、颜色；自己改过的不动。"""
+    last = {(e["gid"], e["prop"]): e for e in edits}
+    found = []
+    for index, text in enumerate(fig.texts):
+        if (owner := getattr(text, "_tavotto_follows_ticks", None)) is None:
+            continue
+        ax, dim = owner
+        for prop in ("fontsize", "color"):
+            edit = last.get((f"axes_{fig.axes.index(ax)}.{dim}ticks", prop))
+            if edit and (f"fig.texts_{index}", prop) not in last:
+                found.append({**edit, "gid": f"fig.texts_{index}"})
+    return found
+
+
 def _claims(fig, ownership, container_type, artist_type):
     """只展开容器/显式成员，绝不通过 Axes.get_children 接管邻居。"""
     if not isinstance(ownership, dict) or not ownership:
@@ -595,10 +610,34 @@ def scale_label_cell(label, em, *, include_leading=True):
     return None
 
 
+def _place_title_beside(ax, bounds, gap, pinned):
+    """竖排在色带左、右侧的标题：对准整条色带的中点，字格离色带 ``gap`` 磅。"""
+    from matplotlib.transforms import ScaledTranslation
+
+    middle = (bounds.ymin + bounds.ymax) / 2
+    # 字顶朝左：右侧是字的上沿挨着色带，左侧是下沿
+    ascent, descent = font_box(ax.title)
+    left = ax.title._tavotto_beside_scale == "left"
+    edge, clearance = (
+        (bounds.xmin, -(gap + descent) / 72) if left else (bounds.xmax, (gap + ascent) / 72)
+    )
+    if pinned:
+        locator = ax.get_axes_locator()
+        frame = locator(ax, None) if locator else ax.get_position()
+        x = frame.x0 + edge * frame.width + clearance / ax.figure.get_figwidth()
+        return [x, 1 - (frame.y0 + middle * frame.height)]
+    ax.title.set(x=edge, y=middle, rotation=90, ha="center", va="baseline")
+    ax.title.set_rotation_mode("anchor")
+    shift = ScaledTranslation(clearance, 0, ax.figure.dpi_scale_trans)
+    ax.title.set_transform(ax.transAxes + shift)
+
+
 def place_scale_title(ax, gap, *, pinned=False):
     # A single end swatch shifts the centre of the numbered mesh. The title
     # belongs to the whole strip, including both extensions outside the axes.
     bounds = ax.spines["outline"].get_path().get_extents()
+    if getattr(ax.title, "_tavotto_beside_scale", None):
+        return _place_title_beside(ax, bounds, gap, pinned)
     center = (bounds.xmin + bounds.xmax) / 2
     if not pinned:
         ax.title.set_x(center)
@@ -1301,7 +1340,9 @@ def _apply_binned_ranges(runtime, state, edits, scales):
         original = members[0][2]["levels"]
         if (norm.vmin, norm.vmax) != (original[0], original[-1]):
             try:
-                levels = scaled_boundaries(original, norm.vmin, norm.vmax)
+                levels = scaled_boundaries(
+                    original, norm.vmin, norm.vmax, members[0][2].get("level_spacing")
+                )
             except ValueError as exc:
                 raise ChartManifestError("chart_manifest_patches_invalid", str(exc)) from exc
             norm.boundaries = np.asarray(levels)
@@ -1323,6 +1364,10 @@ def scale_ticks(spec, levels):
         from .chartmodel import evenly_spaced_ticks
 
         return evenly_spaced_ticks(levels, count)
+    if named := spec.get("colorbar_named_ticks"):
+        # 数值处的刻度不随分色边界挪；改小范围后落在外面的不画。
+        kept = [t["value"] for t in named if levels[0] <= t["value"] <= levels[-1]]
+        return kept or [levels[0], levels[-1]]
     if "colorbar_ticks" in spec:
         slots = dict(zip(spec["levels"], levels, strict=True))
         return [slots[t] for t in spec["colorbar_ticks"]]
@@ -1424,8 +1469,13 @@ def _show_series_ranks(manifest, ranks, stacks, state):
             if "value_original" in field:
                 field["value_original"] = initial
             seen.add(gid)
-    if seen != ranks.keys():
-        raise ChartManifestError("chart_manifest_ownership_invalid", "missing ordered series")
+    for gid in ranks.keys() - seen:
+        # A whisker of no length draws nothing and is not listed.
+        points = getattr(state.resolve(gid), "get_xdata", lambda: (0,))()
+        if len(points):
+            raise ChartManifestError("chart_manifest_ownership_invalid", "missing ordered series")
+    stacks = [[[gid for gid in layer if gid in seen] for layer in stack] for stack in stacks]
+    stacks = [[layer for layer in stack if layer] for stack in stacks]
     manifest["series_orders"] = stacks
     by_gid = {e["gid"]: e for e in manifest["elements"]}
     for stack in stacks:
@@ -1650,6 +1700,7 @@ def render_scaffold(
             from .chartmodel import linked_arc_edits
 
             edits = list(linked_arc_edits(edits, f"axes_{index}", rim["minor_ratio"], expand=True))
+    edits += _tick_text_edits(fig, edits)
     if mirrored_axis_pens:
         # Apply shared properties through the ordinary override path, so the
         # inspector and the rendered stroke report the same accepted value.

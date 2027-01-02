@@ -16,6 +16,8 @@ MODEL_KEYS = (
     "rev",
     "metric_compatible_fonts",
     "default_fontfamily",
+    # fallback_fontfamilies：来源里正文族缺字时接手的族（照记来源名，1–8 个，须同时有 default_fontfamily）。
+    "fallback_fontfamilies",
     # math_layout：上下标与 \mathit / \mathbf 段按图表自己的规则排，不用 mathtext 的。
     # script_size 是上下标相对字号的倍数，script_shift 是基线上下移多少倍字号。可缺省：
     # script_sizes 是来源实测的 [[正文字号, 上下标字号], …]（磅，至多 16 组），正文字号命中就用
@@ -60,6 +62,7 @@ STYLE_SOURCE_KEYS = (
 )
 AXES_KEYS = (
     "id",
+    # series_order：系列 id 分组，由下到上；同组一起移动，组内按系列先后画（如一个箱线图的各部件）。
     "series_order",
     # data_visible：false 时隐藏本轴全部数据图元，轴、位置与图例项保留；缺省为 true。
     "data_visible",
@@ -74,6 +77,8 @@ AXES_KEYS = (
     "ylim",
     "xscale",
     "yscale",
+    # log_nonpositive（只取 mask）：对数轴上的零和负值不画，连线在该处断开；缺省按画图库默认。
+    "log_nonpositive",
     "invert_x",
     "invert_y",
     "xlabel",
@@ -121,7 +126,10 @@ AXES_KEYS = (
     # 屏幕边。
     # tick_label_pad：主刻度文字离轴距离，磅数或按臂长的对象；模型有 tick_label_arms 时在未旋转的
     # 平面轴上替换对象形式（纯数字不受影响）。y_axis_side：right 时独立轴的 Y 刻度与标题放右侧，不
-    # 与 right_y_of 并用。
+    # 与 right_y_of 并用。x_axis_side：top 时 X 刻度与标题放上方，标题须写明 alignment；R 的
+    # scale_x(position="top") 同样用它。
+    # axis_paint：框线连同刻度线的先后。与 right_y_of 的那根轴都写了它时，两侧一起排：line_frame.above_axes
+    # 为 true 的一侧，框线垫在左右两侧全部数据之下，否则压在全部数据之上；同一层里左侧先画。
     "bar_frame",
     "line_frame",
     "clipped_spines",
@@ -133,6 +141,7 @@ AXES_KEYS = (
     "tick_label_shift",
     "tick_label_baseline",
     "y_axis_side",
+    "x_axis_side",
     # linear_ticks：线性刻度的区间上限策略；主步长本身为 1 个数据单位，除非覆盖项给了 major_step。
     "linear_ticks",
     "component_layout",
@@ -219,6 +228,7 @@ SERIES_KEYS = (
     "baseline_column",
     "radial_bars",
     "grouped_intervals",
+    # line_cap：实线的端头（虚线看 dash_stroke.capstyle），缺省为画图库默认。
     # 每个区间一行。center 仅指主线所在位置，不代表均值。low、high 为两端，
     # cap 是数据单位的端帽全宽。竖向 x、y 分别复用 center、high 两列，横向互换。
     "interval",
@@ -228,14 +238,21 @@ SERIES_KEYS = (
     "dash_stroke",
     "line_cap",
     "line_join",
+    # above_frame（布尔，仅线）：这条线画在框线之上 / 之下，缺省跟随坐标区的 line_frame.above_axes。
+    "above_frame",
     "separate_strokes",
+    # connection：点之间怎么连，缺省直线。step_after 先横后竖（拐角在后一点的 x 处），step_before
+    # 先竖后横，step_middle 在两点正中竖起；其余是各种平滑曲线。
     "connection",
     "event_span",
     "region",
     "pie",
     "chord",
     "y_offset",
+    # yerr_minus：往下（横向误差棒为往左）的半长列，此时 yerr 只管往上；两列里空串格表示这一侧不画，
+    # 0 仍画端帽。不与 style.error_direction 同用。仅误差棒。
     "yerr",
+    "yerr_minus",
     "grid",
     # cbar_node：旧色条的场景节点，重画的色条替换它（需 colorbar_rect）。image_spec：分箱色阶与单
     # 元布局（默认首行在下，不含 style 的 cmap/vmin/vmax）。raster_extent [左,右,下,上]：连续图像
@@ -287,6 +304,9 @@ SERIES_KEYS = (
     "quartile_box",
     "sample_means",
     "style",
+    # reference_line：贯穿当前坐标范围的直线，{x}、{y} 或 {slope, intercept}，端点画图时才定。列里只存
+    # 这个值（x、y 同列），斜线依次存斜率与截距。
+    "reference_line",
 )
 DATASET_KEYS = ("columns", "grids")
 BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
@@ -305,7 +325,8 @@ ENTRY_KEYS = ("object", "node")
 # label_metrics：按字体的排版升部/降部留行高。column_layout：tabs 为逐列向下填、按制表位对齐、标题
 # 独占一行；stacked 为名称写在示意下方。
 # sample_ink（0-1]：矩形示意高占示意框的比例。row_offset：[名称相对示意右移, 各行下移]（0-1）。
-# sample_box：[示意水平平移（-1..1）, 水平拉伸（0-3], 矩形高（0-3]]，给出时矩形不再用 sample_ink。
+# sample_box：[示意水平平移（-1..1）, 水平拉伸（0-3], 矩形高（0-3], 矩形上移（-1..1，可缺省）]，给出时
+# 矩形不再用 sample_ink。
 LEGEND_KEYS = (
     "id",
     "axes",
@@ -334,19 +355,30 @@ LEGEND_KEYS = (
 LEGEND_KEY_BACKGROUND_KEYS = ("color", "inset", "rise")
 # label：条目文字，也是 worksheet_label 取不到列名时的兜底（带 comment_separator 时不兜底）；仅当
 # 有 series 或 sample 时可为空。sample：none 只占位（不许带 series），colormap 画图像系列的色标条；
+# contour 画等高线系列的三个同心椭圆，由外到内取色表的首、中、尾；
 # 缺省用系列自身的画法。
 # when_hidden：锚在本条柱系列上的折线（bar_anchor.series），这些柱全部隐藏时改用它作示意。
 LEGEND_ITEM_KEYS = (
     "index",
     "sample",
     "series",
-    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。普通柱色块上只叠散点。
+    "overlay",  # 按绘制顺序叠加的同轴折线、散点或竖直误差棒系列 id。普通柱色块上只叠散点。
     "label",
     "member",
     "group_label",
     "when_hidden",
     "worksheet_label",
+    # 示意记号的大小（磅），只用于跟随系列的条目：max 是上限（系列记号改小，示意跟着小），
+    # marker_size 是固定值（不随系列大小变）。两者不同时给。
+    "marker_size_max",
+    "marker_size",
+    # 误差示意的竖棒高度（图例字号的倍数，缺省 0.8，0.2–3）；只用于叠有误差棒系列的条目。
+    "overlay_height",
+    # 误差示意端帽的全宽上限（磅，0–1000 不含 0）：系列帽更宽时示意按此画；缺省不限。
+    "overlay_cap_max",
 )
+OVERLAY_HEIGHT_RANGE = (0.2, 3.0)
+OVERLAY_CAP_LIMIT = 1000.0
 # levels：分箱边界（严格递增，比 colors 多一个，末界归末箱）。under/over：越界色或 none，缺省不画。
 # palette：色图名，仅当它能原样复现 colors/under/over 时使用。
 PALETTE_KEYS = ("levels", "colors", "under", "over", "palette")
@@ -376,6 +408,8 @@ DASH_STROKE_KEYS = ("patterns", "capstyle")
 # patterns：各线型交替的线段/间隙长，以笔宽倍数计，未列出的线型保持原样。unit_pt（0.001-72，可缺省）：
 # 笔宽与段端取整到该磅数网格。
 PAGE_DASH_STROKE_KEYS = (*DASH_STROKE_KEYS, "unit_pt")
+# from_far_end：网格虚线从线的另一端起笔（缺省竖线从上端、横线从左端；置真后从下端、右端）。
+GRID_DASH_STROKE_KEYS = (*PAGE_DASH_STROKE_KEYS, "from_far_end")
 TICK_GROUP_KEYS = ("x_major", "x_minor", "y_major", "y_minor")
 PROJECTED_GRID_KEYS = (*TICK_GROUP_KEYS, "z_major")
 DEPTH_TICK_GROUP_KEYS = (*PROJECTED_GRID_KEYS, "z_minor")
@@ -395,11 +429,20 @@ GRID_PROJECTION_KEYS = ("faces", "depth", "depth_color", "dash_stroke")
 # colorbar_rect [左, 上, 宽, 高]（场景单位）与 colorbar_title（可空串）同时出现，缺省不画色条。
 # colorbar_ticks：要标注的 levels 递增子集，缺省约六段加末界。colorbar_extend 缺省 both。
 # colorbar_decimal_places（0-15）与 colorbar_significant_digits（1-15）互斥；trim_zeros 只配前者。
-# 有效数字时默认负号为 U+2212。
+# 有效数字时默认负号为 U+2212。colorbar_named_ticks：[{value, label}]，在色阶范围内任意数值处的刻度
+# 与照写的文字，不必落在分色边界上；独占刻度，不与上面几项并用。
+# colorbar_minor_ticks：没有文字的短刻度，values 递增且在色阶范围内，length 磅；笔与所在边的刻度相同，
+# 需 colorbar_style.edges。level_spacing（可缺省，只取 log）：对数色阶，边界须全为正；改色阶范围时各
+# 边界按比例（而不是按差值）挪。色条每段等长，所以边界等比时刻度自然落在对数位置。
+COLORBAR_MINOR_TICKS_KEYS = ("values", "length")
+LEVEL_SPACING_VALUES = ("log",)
 COLOR_SCALE_KEYS = (
     *PALETTE_KEYS,
+    "level_spacing",
+    "colorbar_minor_ticks",
     "colorbar_rect",
     "colorbar_ticks",
+    "colorbar_named_ticks",
     "colorbar_title",
     "colorbar_style",
     "colorbar_extend",
@@ -415,6 +458,8 @@ _SCALE_WITH_ENDCAP = (*COLOR_SCALE_KEYS, "horizontal_endcap_pt")
 # colorbar_tick_count：含两端的等分刻度数（不与 colorbar_ticks 并用）。
 # cell_groups：分组单元布局，格子画成独立多边形（受系列描边控制），刻度在格心。cell_gaps：[x, y]
 # 总格缝占网格宽、高的分数。contour_axes [xs, ys]：采样坐标，有它时画填充等高线。
+# exact_cells（可缺省，只取 true）：格子边按 extent 精确落位，不先对齐到整磅的像素；不与
+# cell_groups、cell_gaps、contour_axes 同用。
 IMAGE_SPEC_KEYS = (
     *_SCALE_WITH_ENDCAP,
     "extent",
@@ -424,7 +469,20 @@ IMAGE_SPEC_KEYS = (
     "cell_groups",
     "cell_gaps",
     "contour_axes",
+    "contours",
+    "exact_cells",
 )
+# contours（可缺省，需 contour_axes）：等高线切在 levels 这些高度上，与色阶 levels（连续色阶、色条）分开。
+# filled：高度间填色，取该段下界在色阶里的颜色，最低一条以下不填。line：等高线描边，width 磅；color
+# 缺省 = 各线取自己高度在色阶里的颜色；linestyle 缺省实线，虚线段长另由 dash_stroke 给（线宽的倍数，
+# 同普通线条），不给时用画图库默认。filled 与 line 至少有一个。缺 contours 时按色阶 levels 切、只填色。
+# labels（可缺省，需 line）：写在等高线上的数值，线在文字处断开。texts 与 levels 逐条对应；at 每处
+# [第几条 level, x, y, 角度, 前断口, 后断口]：x、y 为文字中心的数据坐标，角度逆时针（度，按页面）；
+# 断口从文字中心正上或正下方（按文字朝向）碰到线的那点量起，沿线往文字开头、结尾各断开多少磅。
+# color 缺省 = 各处取所在等高线的颜色；bold 缺省为否。来源自动摆放的标注也按摆好的位置写在这里。
+CONTOURS_KEYS = ("levels", "filled", "line", "labels")
+CONTOUR_LABELS_KEYS = ("texts", "at", "fontsize", "color", "bold")
+CONTOUR_LINE_KEYS = ("width", "color", "linestyle", "dash_stroke")
 # column：给颜色值的数值列（stroke/point 色阶同用；线段取起点行的值）。
 CONTOUR_SCALE_KEYS = (*_SCALE_WITH_ENDCAP, "column")
 # vectors：每行在 (x, y) 画一支箭头而非着色线。links：按节点、起点、终点列在伴随圆点系列间画加权边。
@@ -458,6 +516,10 @@ GROUP_MARKER_KEYS = (
     "min_stroke",
     "interior",
     "stem_bounds",
+    # outline：记号的实际轮廓。子路径列表，点在 [-1, 1] 内，落点 = (x*width/2 + offset_x,
+    # y*height/2 + offset_y)，按原样画、不按外框拉伸。首尾相同是闭合轮廓（按面色、边色画），
+    # 否则是一段笔画（恰两点，按边线画）。至多 16 条、共 64 点。
+    "outline",
     # 仅 marker_geometry 可指定原生描边的端帽、转角，线宽仍由系列的记号边宽控制。
     "stroke_cap",
     "stroke_join",
@@ -516,6 +578,7 @@ SQUARE_PALETTE_KEYS = (
     "colorbar_rect",
     "colorbar_title",
     "colorbar_ticks",
+    "colorbar_named_ticks",
     "colorbar_decimal_places",
     "colorbar_style",
 )
@@ -526,7 +589,8 @@ SECTOR_LABEL_STYLE_KEYS = ("text", "fontsize", "color", "visible", "bold", "ital
 # 端帽尺寸，覆盖 colorbar_rect 对应维。layer_anchor：按分数贴在所属坐标轴上随其移动（显式改位置优
 # 先）。
 # minus_sign：仅配合小数位或有效数字。label_pad：色带到文字（磅），有 label_cell 时重算。edges：两
-# 条长边各自的刻度与文字，bottom/top 形式即横向色条。
+# 条长边各自的刻度与文字，bottom/top 形式即横向色条。label_shift_em [右, 上]：刻度文字再挪多少，
+# 单位为字号。
 COLOUR_SCALE_STYLE_KEYS = (
     "label_fontfamily",
     "label_cell",
@@ -534,6 +598,7 @@ COLOUR_SCALE_STYLE_KEYS = (
     "title",
     "minus_sign",
     "label_pad",
+    "label_shift_em",
     "outline_color",
     "outline_visible",
     "outline_width",
@@ -555,13 +620,14 @@ COLOUR_SCALE_CELL_KEYS = (
 # x / y：色带左、上边在坐标轴内的分数（y 自顶向下）。width：仅横条有。height：色带高；横条且标题在
 # 上时是色带顶到刻度线底的跨度。unit_pt：位置取整步长。
 COLOUR_SCALE_ATTACHMENT_KEYS = ("x", "y", "width", "height", "unit_pt")
-# gap：色带与标题字格间距（磅）；side：bottom 放下方，缺省上方；cell：用取整网格与偏移代替字体自身
+# gap：色带与标题字格间距（磅）；side：bottom 放下方，right / left 竖排在该侧、对准色带中点（仅竖色条、不与
+# cell 并用），缺省上方；cell：用取整网格与偏移代替字体自身
 # 度量。
 COLOUR_SCALE_TITLE_KEYS = ("fontfamily", "fontsize", "color", "gap", "side", "cell")
 # unit_pt / em_scale：标题字号与摆放的取整；offset [dx, dy]：字格高的倍数，dy 向下为正。
 COLOUR_SCALE_TITLE_CELL_KEYS = ("unit_pt", "em_scale", "offset")
-# labels：本边是否带刻度文字；width 线与刻度宽（磅）；length 刻度记号长（磅，inout 为总长）。
-COLOUR_SCALE_EDGE_KEYS = ("visible", "labels", "direction", "color", "width", "length")
+# cap（可缺省）：刻度线的线端。labels：本边是否带刻度文字；width 线与刻度宽（磅）；length 刻度记号长（磅，inout 为总长）。
+COLOUR_SCALE_EDGE_KEYS = ("visible", "labels", "direction", "color", "width", "length", "cap")
 # x / y：每列、行的组值（列表或列 id），相邻同值成组。gap_fraction：组间总缝占网格宽的分数，纵向取
 # 同样屏幕长度。label_columns：格心刻度文字列。triangle：只留下三角或上三角（方阵）。
 # value_label_decimals：在格内写值（黑白按对比，去尾零，不与 grid.labels 并用）。value_label_size
@@ -719,8 +785,30 @@ DEPTH_EDGE_KEYS = (
     "label_color",
     "label_shift_em",
 )
-# clip_to_frame：裁到数据框；above_axes：画在框线之上。
-PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes")
+# clip_to_frame：裁到数据框；above_axes：画在框线之上。trim_to_limits（可缺省，只取 true）：裁法改为
+# 先按坐标范围切几何、再按全线宽描边（记号与散点按中心取舍），要求 clip_to_frame 为 true；只认不带
+# 误差、填充带等附属几何的线、散点与柱（箱线图的须、帽、中位线与离群点也算）。
+# 单独的误差棒系列随 bar_frame：须从点往两头各切各的，帽按中心取舍。等高线 contours.line
+# 随 line_frame 一样切，填色照旧裁到数据框。
+PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes", "trim_to_limits")
+# 能按 trim_to_limits 画的系列：只有自己的几何；connection 只许阶梯三种。
+TRIMMED_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "point_scale",
+    "cbar_node",
+    "reference_line",
+    "above_frame",
+    "dash_stroke",
+    "line_cap",
+    "marker_geometry",
+    "orientation",
+    "missing_rows",
+    "baseline_column",
+    "connection",
+    "style_sources",
+    "quartile_box",
+    "notched_box",
+)
 TITLE_CLEARANCE_KEYS = ("outward", "inward", "offset_pt")
 ALIGNED_TITLE_CLEARANCE_KEYS = (
     *TITLE_CLEARANCE_KEYS,
@@ -742,7 +830,8 @@ ANCHORED_AXIS_KEYS = ("lower", "upper")
 AXIS_PEN_KEYS = ("visible", "linewidth", "color", "labels")
 # value：数据坐标位置（本轴内唯一）；label：代替数字显示的文字。
 NAMED_TICK_KEYS = ("value", "label")
-FIXED_TICK_KEYS = ("major", "minor")
+# auto_when_rescaled（布尔）：只在范围与刻度方式还是文件里那样时用这组刻度，改过就自动取。
+FIXED_TICK_KEYS = ("major", "minor", "auto_when_rescaled")
 DIRECTION_ARROW_KEYS = ("start", "end", "head_pt", "pen", "tick_axis", "space", "dash_stroke")
 # 可见范围超过 max_intervals（2-1000）个主步长时改用自动刻度；minor_count：每个主区间的次刻度数。
 LINEAR_INTERVAL_POLICY_KEYS = ("max_intervals", "minor_count")
@@ -919,6 +1008,8 @@ MATH_LAYOUT_KEYS = (
 )
 LEGEND_SHIFT_KEYS = ("up", "down")
 TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
+# follows_ticks（x 或 y，须有 data_anchor）：字号与颜色跟着那根轴的刻度文字，自己改过的照自己的。
+# 用于 ×10ⁿ 这类属于刻度的文字。
 PAGE_TEXT_KEYS = (
     "id",
     "node",
@@ -938,6 +1029,7 @@ PAGE_TEXT_KEYS = (
     "cell_value",
     "bar_value",
     "data_anchor",
+    "follows_ticks",
     "band",
 )
 # 页面文字独占上 / 下页边的一条高度，绘图区随它让位。条带高 = em×字号 + (行数-1)×line_step×字号
@@ -1063,6 +1155,9 @@ MISSING_ROWS_SERIES_KEYS = (
     "separate_strokes",
     "y2",
 )
+# 柱的缺行（missing_rows: break）：缺的是柱高，那一行仍占一根柱的位置与编号，只是不画；有
+# baseline_column 时起点在同一行也空着。
+MISSING_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "missing_rows", "baseline_column")
 # y_column：第二个底面坐标（文本按首现编号）。cell_grid：y 值按行主序矩阵看待，格心定位、按终值取
 # 色。height_colors：沿高度色带（按最高柱缩放，首色换成系列面色）。
 # width_fraction（相对最小位置间距，并排组共分）与 width_source（沿用更早系列的底面宽与并排分组）
@@ -1188,6 +1283,8 @@ RING_LABELS_KEYS = (
     "fontfamily",
     "radial_offset",
 )
+# 横向误差棒：``yerr`` 列是沿 x 的半长，端帽仍以 pt 计。
+HORIZONTAL_ERROR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "yerr", "yerr_minus")
 HORIZONTAL_BAR_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "orientation",
@@ -1196,6 +1293,7 @@ HORIZONTAL_BAR_SERIES_KEYS = (
     "baseline_column",
     "width_column",
     "grouped_intervals",
+    "missing_rows",
 )
 # gap_fraction [0,1)：行向组中心收拢。colors / row_label_colors 按组首现顺序循环。group_column：y
 # 为行类别时的组列；缺省时 y 即组名（与 baseline_column 互斥）。labels_visible /
@@ -1210,7 +1308,12 @@ GROUPED_INTERVAL_BARS_KEYS = (
 )
 PLAIN_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "baseline_column", "width_column")
 BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry")
-FLOATING_BAR_SERIES_KEYS = (*PLAIN_BAR_SERIES_KEYS, "bar_volume", "grouped_intervals")
+FLOATING_BAR_SERIES_KEYS = (
+    *PLAIN_BAR_SERIES_KEYS,
+    "bar_volume",
+    "grouped_intervals",
+    "missing_rows",
+)
 # region：闭合雷达多边形，x 为辐列，y 是各辐上的半径。
 RADAR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "region")
 # shape 须为 radar_polygon。
@@ -1248,8 +1351,24 @@ STORED_BOX_SUMMARY_KEYS = (*STORED_BOX_SUMMARY_SIZES, "positions", "calculation"
 BOX_CALCULATION = {"quantiles": "averaged_inverted_cdf", "whiskers": "min_max"}
 SAMPLE_MEANS_SERIES_KEYS = (*BASE_SERIES_KEYS, "sample_means")
 PERCENTILE_GUIDE_SERIES_KEYS = (*BASE_SERIES_KEYS, "percentile_guide")
+REFERENCE_LINE_KEYS = ("x", "y", "slope", "intercept")
+REFERENCE_LINE_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "reference_line",
+    "dash_stroke",
+    "line_cap",
+    "line_join",
+    "above_frame",
+)
 STORED_GROUP_COUNTS_KEYS = ("digest", "counts")
+# quantile_method：四分位数算法，缺省 averaged_inverted_cdf；hazen 在 (i-0.5)/n 之间线性插值（MATLAB
+# boxchart 与 prctile 用它），只用于按分位数计算的部件。notch_iqr：缺口半高 = 该系数 × 四分位距 / √n
+# ，缺省 1.58（R 的取法），MATLAB 与 Matplotlib 为 1.57。
+# fill_extent：只取 notch，填色只涂缺口那一段（MATLAB 的画法），边框仍是整个箱子；缺省涂满。
 BOX_COMPONENT_KEYS = (
+    "fill_extent",
+    "quantile_method",
+    "notch_iqr",
     "part",
     "width",
     "neck_fraction",
@@ -1261,6 +1380,8 @@ BOX_COMPONENT_KEYS = (
     "width_samples",
     "whiskers",
 )
+# 须、帽与中位线可以带线端与虚线样式。
+BOX_PEN_KEYS = ("line_cap", "dash_stroke")
 STORED_BOX_COMPONENT_KEYS = ("digest", "values")
 DOT_BINS_KEYS = ("start", "step", "height", "cache", "placement")
 STORED_DOT_BINS_KEYS = ("digest", "peak", "occupied")
@@ -1399,11 +1520,24 @@ SQUARE_LABEL_ANCHOR_VALUES = ("center", "right")
 FONT_WEIGHT_VALUES = ("normal", "bold")
 FONT_STYLE_VALUES = ("normal", "italic")
 MINUS_SIGN_VALUES = ("-", "−")
-SCALE_TITLE_SIDE_VALUES = ("bottom",)
+SCALE_TITLE_SIDE_VALUES = ("bottom", "right", "left")
 SCALE_EDGE_DIRECTION_VALUES = ("none", "in", "out", "inout")
 COLORBAR_EXTEND_VALUES = ("neither", "min", "max", "both")
 CELL_TRIANGLE_VALUES = ("lower", "upper")
 Y_AXIS_SIDE_VALUES = ("right",)
+X_AXIS_SIDE_VALUES = ("top",)
+# 这些都按底边摆 X 刻度文字，或自己在上方另画一排
+BOTTOM_X_AXIS_KEYS = (
+    "right_y_of",
+    "depth_projection",
+    "rotation",
+    "tick_label_baseline",
+    "tick_label_table",
+    "date_tick_unit_pt",
+    "top_xlabel_layout",
+    "secondary_ticks",
+    "mirrored_tick_labels",
+)
 SPATIAL_TITLE_AXIS_VALUES = ("x", "y", "z")
 SPATIAL_TITLE_ORIENTATION_VALUES = ("axis_plane", "screen")
 CAMERA_SIDE_VALUES = ("front", "back")
@@ -1456,12 +1590,31 @@ BOX_CACHED_PART_VALUES = (
     "lower",
     "upper",
 )
-BOX_MARKER_PART_VALUES = ("mean", "inner_outliers", "extreme_outliers", "binned_points")
+BOX_MARKER_PART_VALUES = (
+    "mean",
+    "outliers",
+    "inner_outliers",
+    "extreme_outliers",
+    "binned_points",
+)
+BOX_QUANTILE_PART_VALUES = (
+    "body",
+    "median",
+    "lower",
+    "upper",
+    "low_cap",
+    "high_cap",
+    "outliers",
+    "inner_outliers",
+    "extreme_outliers",
+    "percentile_interval",
+)
 BOX_WIDTH_PART_VALUES = ("body", "median", "low_cap", "high_cap")
 DOT_BIN_PLACEMENT_VALUES = ("sample",)
+BOX_FILL_EXTENT_VALUES = ("notch",)
 BOX_WHISKERS_VALUES = ("min_max",)
 BOX_ORIENTATION_VALUES = ("horizontal",)
-QUANTILE_METHOD_VALUES = ("averaged_inverted_cdf",)
+QUANTILE_METHOD_VALUES = ("averaged_inverted_cdf", "hazen")
 SPOKE_CENTER_VALUES = ("mean",)
 SCATTER_DENSITY_VALUES = ("simplex_kde",)
 ERROR_DIRECTION_VALUES = ("both", "plus", "minus")
@@ -1478,4 +1631,4 @@ LEGEND_ANCHOR_VALUES = ("upper left", "upper right", "lower left", "lower right"
 LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
-LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
+LEGEND_SAMPLE_VALUES = ("none", "colormap", "contour", "series_style")

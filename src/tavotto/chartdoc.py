@@ -13,7 +13,8 @@
 
 - ``open_source(path, engine) -> {"scene": bytes, "chart", "overrides", "page"?, "figure"?}``
 - ``plan(document, view) -> [record]``：每处用户修改一条写回记录；``view`` 给出
-  ``before``（来源原样的属性值 {gid: {prop: value}}）与 ``owners``（gid → 模型对象）
+  ``before``（来源原样的属性值 {gid: {prop: value}}）、``owners``（gid → 模型对象）与
+  ``after()``（改过之后的属性值，要多画一遍，用到才取）
 - ``write(document, records, out_path)``：写原生副本
 
 公开函数收发的都是文件路径，进程之间只靠文档与原文件传状态。
@@ -51,7 +52,8 @@ _DOCUMENT_KEYS = {
     "overrides",
 }
 _SOURCE_KEYS = {"kind", "path", "sha256", "page", "figure"}
-_SUFFIX_KINDS = {".r": "r-script", ".opju": "opju", ".opj": "opju"}
+_SUFFIX_KINDS = {".r": "r-script", ".m": "matlab-script", ".opju": "opju", ".opj": "opju"}
+_SCRIPTS = ("r-script", "matlab-script")  # 一份源文件可画出几张图，按图号打开
 # 数据单位的属性清单里保留六位小数，按原值核；其余长度类只保留两位，按同样的舍入核。
 _OFF_PAGE = 0.002  # 页面宽高的比例，约半磅
 _DATA_UNITS = {"minor_step", "major_step", "major_values", "xlim", "ylim", "pos_data"}
@@ -80,6 +82,10 @@ def _adapter(kind: str):
         from . import chartdoc_origin
 
         return chartdoc_origin
+    if kind == "matlab-script":
+        from . import chartdoc_matlab
+
+        return chartdoc_matlab
     raise ChartDocError(f"不认识的来源类型：{kind!r}")
 
 
@@ -249,13 +255,14 @@ def _on_lattice(minor: list, major: list, step: float) -> bool:
     )
 
 
-def _unapplied(edits: list[dict], result: dict) -> list[str]:
+def _unapplied(edits: list[dict], result: dict, blank=()) -> list[str]:
     """回读核对：没有生效的覆盖项逐条列出来。"""
     fields, failed = _fields(result["manifest"]), []
     # 整组关掉的对象不进清单：清单里确实没有它，就是关掉生效了，它的其它样式无从回读。
     hidden = {e["gid"] for e in edits if e["prop"] == "visible" and e["value"] is False}
     # 清空的文字同理：没有字的对象清单里不列。
     hidden |= {e["gid"] for e in edits if e["prop"] == "text" and e["value"] == ""}
+    hidden |= set(blank)  # 来源里就没有文字的轴标题；补上文字后进清单，照常核对
     hidden -= set(fields)
     for index, edit in enumerate(edits):
         gid, prop = edit["gid"], edit["prop"]
@@ -303,7 +310,13 @@ def _checked(document: dict):
         chartbundle.validate_render_state(chart, chartprofile.NATIVE_PROFILE, document[key])
     edits = effective_overrides(document)
     svg, result = _draw(document, edits)
-    if failed := _unapplied(edits, result):
+    blank = [
+        f"axes_{index}.{name}"
+        for index, axis in enumerate(chart["model"]["axes"])
+        for name in ("xlabel", "ylabel")
+        if not axis.get(name)
+    ]
+    if failed := _unapplied(edits, result, blank):
         raise ChartDocError("这些样式没有生效：" + "、".join(failed))
     return svg, result
 
@@ -370,7 +383,7 @@ def open_source(source_path, doc_out, figure=None) -> dict:
         with _adapting("chart_open_failed"):
             if figure is None:
                 parts = adapter.open_source(Path(source_path), engine)
-            elif kind == "r-script":
+            elif kind in _SCRIPTS:
                 parts = adapter.open_source(Path(source_path), engine, figure=figure)
             else:
                 raise ChartDocError("来源不支持按图号打开", "chart_open_failed")
@@ -400,6 +413,7 @@ def values(document: dict, *, user: bool = True) -> dict:
 def _plan(document: dict) -> list[dict]:
     drawn = _draw(document, effective_overrides(document, user=False))[1]
     view = {"before": _fields(drawn["manifest"]), "owners": drawn["gid_roles"]}
+    view["after"] = lambda: values(document)
     return _adapter(document["source"]["kind"]).plan(document, view)
 
 
@@ -430,10 +444,15 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
 
 
 def _shown(text: str) -> str:
-    r"""A name as a reader sees it: a dollar sign written ``\$`` shows alone."""
+    r"""A name as a reader sees it: a dollar sign written ``\$`` shows alone.
+
+    Two formulas that touch read as one: ``$a$$b$`` and ``$ab$`` draw the same.
+    """
     from .engine import chartmodel
 
-    return text.replace(r"\$", "$") if chartmodel.literal_dollars(text) else text
+    if chartmodel.literal_dollars(text):
+        return text.replace(r"\$", "$")
+    return re.sub(r"(?<!\\)\$\$", "", text)
 
 
 def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
@@ -607,7 +626,7 @@ def _make_copy(
     adapter = _adapter(source["kind"])
     with _adapting("chart_write_failed"):
         try:
-            if source["kind"] == "r-script":
+            if source["kind"] in _SCRIPTS:
                 home = str(destination or Path(source["path"]).parent)
                 adapter.write(document, records, staged, home=home)
                 digest = _sha256(staged)
@@ -700,6 +719,30 @@ def set_bins(doc_path, series_id, step, doc_out) -> dict:
     return _answer(action)
 
 
+# 同一组刻度可以记成步长，也可以记成逐个位置：画面上相同就是相同
+_TICK_WAYS = {"major_mode", "major_step", "minor_mode", "minor_step", "minor_visible"}
+
+
+def _on_axis(shown: dict) -> None:
+    """刻度只留轴范围内的，刻度字按留下的次序认；范围外的不画。"""
+    for gid in [g for g in shown if g.endswith((".xticks", ".yticks"))]:
+        axes, dim = gid[:-7], gid[-6]
+        fields, limits = shown[gid], shown.get(axes, {}).get(f"{dim}lim")
+        for name in _TICK_WAYS:
+            fields.pop(name, None)
+        places = fields.get("major_values")
+        if not limits or not isinstance(places, list):
+            continue
+        low, high = sorted(limits)
+        slack = (high - low) * 1e-9
+        kept = [i for i, v in enumerate(places) if low - slack <= v <= high + slack]
+        fields["major_values"] = [places[i] for i in kept]
+        labels = [shown.pop(f"{axes}.{dim}ticklabels_{i}", None) for i in range(len(places))]
+        for new, old in enumerate(kept):
+            if labels[old] is not None:
+                shown[f"{axes}.{dim}ticklabels_{new}"] = labels[old]
+
+
 # 只说来源版面把部件放在哪里、不说部件长什么样的字段
 _LAYOUT = {"position", "loc_anchor"}
 
@@ -707,11 +750,35 @@ _LAYOUT = {"position", "loc_anchor"}
 def _looks(document: dict) -> dict:
     """{(部件, 字段): (对象, 值)}：画面上除版面以外的一切。
 
-    页面文字按它是什么（标题、副标题、图注）认；清空的与没有是一回事。
+    页面文字按它是什么（标题、副标题、图注）认；清空的、隐藏的与没有是一回事。
     """
     ids = [t["id"] for t in document["chart"]["model"].get("texts", [])]
-    found = {}
-    for gid, fields in values(document).items():
+    drawn = _draw(document, effective_overrides(document))[1]
+    manifest = drawn["manifest"]
+    found, shown = {}, _fields(manifest)
+    # 描边宽为零的记号：描边颜色看不见，写什么都一样
+    rimless = {
+        "series:" + s["id"]
+        for s in document["chart"]["model"]["series"]
+        if s.get("style", {}).get("markeredgewidth") == 0
+    }
+    unrimmed = {gid for gid, owner in drawn["gid_roles"].items() if owner in rimless}
+    _on_axis(shown)
+    # 只有记号、没有线的系列：记号的填色与描边各自写明，“线色”画不出来
+    bare = {
+        gid
+        for gid, fields in shown.items()
+        if str(fields.get("linestyle")).lower() == "none" and "markeredgecolor" in fields
+    }
+    for gid in bare:
+        shown[gid].pop("color", None)
+    for element in manifest["elements"]:
+        if element.get("legend_entry", {}).get("source_gid") in bare:
+            shown.get(element["gid"], {}).pop("handle_color", None)
+    hidden = [gid for gid, fields in shown.items() if fields.get("visible") is False]
+    for gid, fields in shown.items():
+        if any(gid == h or gid.startswith(h + ".") for h in hidden):
+            continue
         part = gid
         if at := re.fullmatch(r"fig\.texts_(\d+)", gid):
             if isinstance(fields.get("text"), str) and not fields["text"].strip():
@@ -719,8 +786,12 @@ def _looks(document: dict) -> dict:
             part = "text:" + ids[int(at[1])]
         unlined = fields.get("linewidth") == 0 or fields.get("edgecolor") == "none"
         for name, value in fields.items():
+            if gid in unrimmed and name == "markeredgecolor":
+                continue
             if unlined and name in ("edgecolor", "linewidth"):
                 continue  # 没有描边时，两项里另一项写什么都一样
+            if fields.get("frameon") is False and name in ("edgecolor", "frame_linewidth"):
+                continue  # 不画框的图例，框线写什么都一样
             if name not in _LAYOUT:  # 美元号写成 ``\\$`` 显示的仍是美元号
                 found[part, name] = (gid, _shown(value) if isinstance(value, str) else value)
     return found
@@ -740,10 +811,18 @@ def _check_copy(document: dict, adapter, copied: Path, home: str) -> None:
         raise
     again = new_document(document["source"]["kind"], copied, parts)
     want, got = _looks(document), _looks(again)
+    rounded = getattr(adapter, "ROUNDED", {})  # 来源软件自己会取整的属性：{属性: 允许差}
+
+    def same(key):
+        a, b = got[key][1], want[key][1]
+        if key[1] in rounded and isinstance(a, (int, float)) and isinstance(b, (int, float)):
+            return abs(a - b) <= rounded[key[1]]
+        return _same(a, b, key[1])
+
     differing = [
         dict(object=(want.get(key) or got[key])[0], prop=key[1])
         for key in sorted(set(want) | set(got))
-        if key not in want or key not in got or not _same(got[key][1], want[key][1], key[1])
+        if key not in want or key not in got or not same(key)
     ]
     if differing:
         raise ChartDocError("副本和预览不一致", "r_copy_differs", fields=differing)

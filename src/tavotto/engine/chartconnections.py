@@ -4,6 +4,12 @@ import numpy as np
 from matplotlib.path import Path
 from matplotlib.transforms import IdentityTransform, Transform
 
+STEP_STYLES = {
+    "step_after": "steps-post",
+    "step_before": "steps-pre",
+    "step_middle": "steps-mid",
+}
+
 
 class _StrokeTransform(Transform):
     """Change the stroke while markers, picking and dragging keep the data coordinates."""
@@ -402,9 +408,34 @@ def _marked_interior(shape, interior):
     return MarkerStyle(Path.make_compound_path(outer, *marks)).scaled(2 * radius)
 
 
+def _outlined(marker):
+    """``outline`` 给的轮廓原样当记号：单位是记号大小，拐角尖、线端齐平。"""
+    from matplotlib.markers import MarkerStyle
+
+    half = np.array([marker["width"], marker["height"]]) / 2
+    offset = np.array([marker.get("offset_x", 0), marker["offset_y"]])
+    vertices, codes = [], []
+    for points in marker["outline"]:
+        closed = points[0] == points[-1]
+        vertices += list(np.asarray(points, float) * half + offset)
+        codes += [Path.MOVETO] + [Path.LINETO] * (len(points) - 2)
+        codes.append(Path.CLOSEPOLY if closed else Path.LINETO)
+    path = Path(np.asarray(vertices), codes)
+    # MarkerStyle 把自定义路径归到半个单位半径，乘回原来的尺寸
+    return MarkerStyle(path, capstyle="butt", joinstyle="miter").scaled(
+        2 * float(np.abs(path.vertices).max())
+    )
+
+
 def set_group_shape(line, marker, *, native_stroke=False):
     from matplotlib.markers import MarkerStyle
     from matplotlib.transforms import Affine2D
+
+    if "outline" in marker:
+        line.set_marker(_outlined(marker))
+        # 属性栏仍按记号名显示，再选这个名字时重新套上轮廓
+        line._tavotto_marker_choice = (line.get_marker(), marker["shape"])
+        return
 
     # "*" 只有不带内部样式的描边项是八线星号；带内部样式的是实心星的轮廓
     rays = marker["shape"] == "*" and "interior" not in marker
@@ -483,7 +514,28 @@ def trim_marker_gaps(line, gap):
     line.set_transform(line.get_transform() + _StrokeTransform(trim))
 
 
-def marker_legend_handler(gap, *, center_in_box=False):
+def _sized(size, entry, scale):
+    """示意记号按条目的上限或固定值改过的大小（``size`` 与返回值都是记号直径）。"""
+    if "marker_size" in entry:
+        return entry["marker_size"] / scale
+    return min(size, entry["marker_size_max"] / scale)
+
+
+def scatter_legend_handler(entry, scale):
+    """散点示意的记号大小按条目给的来，不随数据点大小。"""
+    from matplotlib.legend_handler import HandlerPathCollection
+
+    class SizedPoints(HandlerPathCollection):
+        def create_artists(self, legend, orig_handle, *args):
+            result = super().create_artists(legend, orig_handle, *args)
+            sizes = result[0].get_sizes()
+            result[0].set_sizes([_sized(size**0.5, entry, scale) ** 2 for size in sizes])
+            return result
+
+    return SizedPoints()
+
+
+def marker_legend_handler(gap, *, center_in_box=False, entry=None, scale=1):
     """Draw one symbol at the centre of two independent sample strokes."""
     from matplotlib.legend_handler import HandlerLine2D
 
@@ -495,6 +547,10 @@ def marker_legend_handler(gap, *, center_in_box=False):
                 legend, orig_handle, xdescent, ydescent, width, height, fontsize, trans
             )
             sample = result[0]
+            if entry:
+                sample.set_markersize(_sized(sample.get_markersize(), entry, scale))
+                if gap is False:  # 只改记号大小，线段照默认画法
+                    return result
             left = -xdescent
             middle = left + width / 2
             right = left + width
@@ -521,11 +577,14 @@ def apply_grid_strokes(grids):
         # 三元图的第三分量在 zaxis 上；三维图的 zaxis 不按页面单位画，不取。
         third = (ax.zaxis,) if isinstance(ax, TernaryAxes) and hasattr(ax, "zaxis") else ()
         for axis in (ax.xaxis, ax.yaxis, *third):
+            far = stroke.get("from_far_end")
             for tick in (*axis.get_major_ticks(), *axis.get_minor_ticks()):
                 line = tick.gridline
                 # A vertical native grid starts at the top of the page.
                 if axis is ax.xaxis and ax.name != "polar":
-                    line.set_ydata([1, 0])
+                    line.set_ydata([0, 1] if far else [1, 0])
+                elif far and axis is ax.yaxis:
+                    line.set_xdata([1, 0])
                 apply_dash_stroke(line, stroke, unit=unit)
 
 
@@ -618,3 +677,25 @@ def separate_strokes(artist):
                     effect.draw_path(renderer, gc, path, affine, rgbFace)
 
     artist.set_path_effects([SeparateStrokes()])
+
+
+def reference_segment(rule, xlim, ylim):
+    """Resolve a reference at draw time, including the lead-in for dashed oblique lines."""
+    if "x" in rule:
+        return (rule["x"],) * 2, ylim
+    if "y" in rule:
+        return xlim, (rule["y"],) * 2
+
+    def extended(limits):
+        low, high = sorted(limits)
+        span = high - low
+        return low - span, high + span
+
+    left, right = extended(xlim)
+    slope, intercept = rule["slope"], rule["intercept"]
+    if slope:
+        a, b = sorted((y - intercept) / slope for y in extended(ylim))
+        left, right = max(left, a), min(right, b)
+    if xlim[0] > xlim[1]:
+        left, right = right, left
+    return (left, right), (slope * left + intercept, slope * right + intercept)

@@ -2121,14 +2121,15 @@ def _fit_row(leg: Legend, row) -> None:
         return
     _, line = _label_line(leg, row)
     face = sum(line) / sum(_MEASURED_LINE) if line else 1
-    shift, stretch, high = spec or (0, 1, 0)
+    shift, stretch, high, *rise = spec or (0, 1, 0)
     shift *= leg._fontsize
+    rise = sum(rise) * leg._fontsize
     for box in row.get_children():
         for artist in getattr(box, "get_children", list)():
-            _fit_sample(leg, box, artist, shift, stretch, high * face, ink and ink * face)
+            _fit_sample(leg, box, artist, shift, stretch, high * face, ink and ink * face, rise)
 
 
-def _fit_sample(leg, box, artist, shift, stretch, high, ink) -> None:
+def _fit_sample(leg, box, artist, shift, stretch, high, ink, rise) -> None:
     """Resize one key artist from its packed geometry, without moving rows or names."""
 
     def across(x):
@@ -2139,7 +2140,17 @@ def _fit_sample(leg, box, artist, shift, stretch, high, ink) -> None:
             artist._tavotto_full = artist.get_bbox().bounds
         left, bottom, width, height = artist._tavotto_full
         new = high * leg._fontsize if high else height * (ink or 1)
-        artist.set_bounds(across(left), bottom + (height - new) / 2, width * stretch, new)
+        artist.set_bounds(across(left), bottom + (height - new) / 2 + rise, width * stretch, new)
+    elif share := getattr(artist, "_tavotto_ring_share", None):
+        # 同心椭圆：最外圈填满色块的位置，里面几圈按比例缩
+        if not hasattr(artist, "_tavotto_full"):
+            size = artist.get_width() / share, artist.get_height() / share
+            artist._tavotto_full = (*artist.get_center(), *size)
+        x, y, width, height = artist._tavotto_full
+        new = high * leg._fontsize if high else height * (ink or 1)
+        artist.set_center((across(x), y + rise))
+        artist.set_width(width * stretch * share)
+        artist.set_height(new * share)
     elif stretch != 1 and isinstance(artist, Line2D):
         if not hasattr(artist, "_tavotto_full"):
             artist._tavotto_full = list(artist.get_xdata())
@@ -2211,10 +2222,12 @@ def build_row_layout(leg: Legend) -> None:
 
 def source_visible(source) -> bool:
     """Read the series display state before masking any zero cells or whole layers."""
-    from matplotlib.container import BarContainer
+    from matplotlib.container import BarContainer, ErrorbarContainer
 
     if isinstance(source, BarContainer):
         return any(rect.get_visible() for rect in source.patches)
+    if isinstance(source, ErrorbarContainer):
+        return any(part.get_visible() for part in source.get_children())
     if isinstance(source, list):
         return any(source_visible(item) for item in source)
     return not hasattr(source, "get_visible") or source.get_visible()

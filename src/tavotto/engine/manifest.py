@@ -6400,6 +6400,8 @@ def _clip_extents(artist):
     的消费者是「元素超出图幅」那条阻断级检查，多报一次是误伤，漏报一次是
     静默丢内容。
     """
+    if ink := getattr(artist, "_tavotto_ink", None):  # 不带裁剪区，画的几何自己切过
+        return ink()
     try:
         if not artist.get_clip_on():
             return None
@@ -8243,6 +8245,8 @@ def _measure_manifest(
             if bb is None:
                 _drop(el, "no_geometry")
                 continue
+            if hasattr(artist, "_tavotto_ink"):
+                bb = _fold_into_clip(artist, bb)[0]
             entry["bbox"] = _padded_bbox(bb, W, H, min_hit)
         else:
             try:
@@ -8269,6 +8273,8 @@ def _measure_manifest(
                         if resize is not None:
                             entry["shape_bounds"], entry["shape_min_size"] = resize
                     # 先折进裁剪框再垫（只有 Patch：柱 / 色块 / 多边形，它们的框就是墨迹）
+                    bb = _fold_into_clip(artist, bb)[0]
+                elif hasattr(artist, "_tavotto_ink"):
                     bb = _fold_into_clip(artist, bb)[0]
                 # 水平 / 垂直的扁平线（基线、参考线）单边为 0，垫成可点中的窄条
                 entry["bbox"] = _padded_bbox(bb, W, H, min_hit)

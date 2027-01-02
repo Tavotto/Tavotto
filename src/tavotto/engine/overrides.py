@@ -1422,6 +1422,21 @@ def chart_font_substitutes(equivalents):
             _CHART_SUBSTITUTES.reset(token)
 
 
+_CHART_FALLBACK = contextvars.ContextVar("chart_fallback", default=())
+
+
+@contextlib.contextmanager
+def chart_fallback_families(families):
+    """图表点名的回退族（批准的中文脸）：排在正文族之后、通用尾巴之前，单个元素换了字体也照走。"""
+    needed = {key: name for key, name in families.items() if not font_installed(name)}
+    with _chart_faces(needed) if needed else contextlib.nullcontext():
+        token = _CHART_FALLBACK.set(tuple(families.values()))
+        try:
+            yield
+        finally:
+            _CHART_FALLBACK.reset(token)
+
+
 def chart_font_family(family: str) -> list[str]:
     """Keep the requested name for the inspector even when a substitute is used."""
     alternate = _CHART_SUBSTITUTES.get().get(family)
@@ -1445,6 +1460,7 @@ def _family_chain(fam) -> list[str]:
         if lead is not None and _is_serif_family(lead):
             i, j = tail.index(sans), tail.index(serif)
             tail[i], tail[j] = serif, sans
+    head += [f for f in _CHART_FALLBACK.get() if f not in head]
     return head + [f for f in tail if f not in head]
 
 

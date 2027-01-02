@@ -143,12 +143,16 @@ describe('图表预览的自带字体', () => {
     }
     vi.stubGlobal('FontFace', LazyFontFace)
     Object.defineProperty(document, 'fonts', { configurable: true, value: { add: (f: unknown) => added.push(f) } })
-    const { registerFigureFonts, FIGURE_FONTS } = await import('./sourceFontCache')
+    const { registerFigureFonts, FIGURE_FONTS, CHART_FALLBACK_FACES } = await import('./sourceFontCache')
 
     registerFigureFonts()
     registerFigureFonts()
 
-    expect(added).toHaveLength(FIGURE_FONTS.length)
+    expect(added).toHaveLength(FIGURE_FONTS.length + CHART_FALLBACK_FACES.length)
+    const song = made.find((f) => f.family === 'Noto Serif SC' && f.descriptors.weight === '400')
+    expect(song?.source).toMatch(/^url\("\/api\/source-fonts\/[0-9a-f]{64}\/0"\), local\("Noto Serif SC"\)$/)
+    expect(song?.descriptors.unicodeRange).toContain('U+2E80-9FFF') // 只接中日韩字
+    expect(song?.descriptors.unicodeRange).toContain('U+221D') // 另加正比号
     const bold = made.find((f) => f.family === 'DejaVu Sans' && f.descriptors.weight === '700' && f.descriptors.style === 'italic')
     expect(bold?.source).toBe(
       'url("/api/source-fonts/matplotlib/DejaVuSans-BoldOblique.ttf") format("truetype"), local("DejaVu Sans Bold Oblique")',

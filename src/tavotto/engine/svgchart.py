@@ -16,7 +16,7 @@ from __future__ import annotations
 import io
 import math
 import re
-from contextlib import ExitStack, contextmanager
+from contextlib import ExitStack, contextmanager, nullcontext
 from decimal import Decimal
 from functools import partial
 
@@ -26,6 +26,8 @@ from tavotto.engine import (
     chartmodel,
     chartprofile,
     chartstacks,
+    charttrim,
+    figcapture,
     mixedtext,
 )
 from tavotto.engine.chartprofile import LEGACY_PROFILE
@@ -93,6 +95,18 @@ def _measured_xheight(model):
         forget()
 
 
+def _fallback_families(model):
+    """``fallback_fontfamilies`` 里认得的名字换成批准脸；没有这个键什么都不动。"""
+    if not (names := model.get("fallback_fontfamilies")):
+        return nullcontext()
+    from tavotto.rendercore.svgfonts import APPROVED_FAMILIES, cjk_substitute
+
+    from .bridgeboot import load_render_modules
+
+    faces = {APPROVED_FAMILIES[f]: f for f in map(cjk_substitute, names) if f}
+    return load_render_modules().overrides.chart_fallback_families(faces)
+
+
 def _apply_source_text_defaults(model):
     """来源工程没写字体的文字按它自己的程序默认排版，否则落到绘图库的字体，字宽和位置都跟着偏。
 
@@ -108,6 +122,18 @@ def _apply_source_text_defaults(model):
         matplotlib.rcParams["mathtext.default"] = "regular"
     if model.get("long_minus") is False:
         matplotlib.rcParams["axes.unicode_minus"] = False
+
+
+def _scale_shifts(model, ownership):
+    """色条的刻度文字相对缺省摆法再挪的量。"""
+    result = []
+    for series in model["series"]:
+        scale = chartmodel.series_color_scale(series) or {}
+        bar = ownership.get(f"colorbar:{series['id']}")
+        if bar is not None and (shift := scale.get("colorbar_style", {}).get("label_shift_em")):
+            axis = bar.ax.xaxis if bar.orientation == "horizontal" else bar.ax.yaxis
+            result.append((axis, {"anchor": "shift", "shift_em": shift}))
+    return result
 
 
 def _tick_clearances(model, configs, axes, label_tables, row_tables):
@@ -187,6 +213,28 @@ def _draw_above(ax, line):
     line.draw = at_home
 
 
+def _draw_within(onto, home, artist, zorder) -> None:
+    """``artist`` 仍属于 ``home``，只是轮到 ``onto`` 的 ``zorder`` 这一层时画。"""
+    from matplotlib.artist import Artist
+
+    draw = artist.draw
+
+    class Guest(Artist):
+        def draw(self, renderer):
+            if home.get_visible() and home.axison:
+                draw(renderer)
+
+    guest = Guest()
+    guest.set_zorder(zorder)
+    onto.add_artist(guest)
+
+    def at_home(renderer):
+        if not onto.get_visible():
+            draw(renderer)
+
+    artist.draw = at_home
+
+
 @contextmanager
 def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
     """Keep groups and clip IDs stable across SVG draws on older workers."""
@@ -263,10 +311,28 @@ def _cap_ticks(axis, level, cap):
     axis.draw = draw
 
 
-def _paint_axes(ax, painted):
+def _paint_pair(host, right, configs) -> None:
+    """共用横轴的左右两轴：两侧的框线各自排在两侧全部数据之下或之上，同一层里左侧先画。
+
+    两个坐标轴整个先后画，所以压在数据上的左侧框线挪到右侧去画，垫在数据下的右侧框线挪到左侧去画。
+    """
+    (left_ax, left), (right_ax, other) = ((ax, configs[key]) for key, ax in (host, right))
+    below = [cfg.get("line_frame", {}).get("above_axes", False) for cfg in (left, other)]
+    if below[0]:
+        _paint_axes(left_ax, left["axis_paint"])
+    else:
+        _paint_axes(left_ax, left["axis_paint"], onto=right_ax, base=2.4)
+    if below[1]:
+        _paint_axes(right_ax, other["axis_paint"], onto=left_ax, base=2.6 if below[0] else 1.2)
+    else:
+        _paint_axes(right_ax, other["axis_paint"])
+
+
+def _paint_axes(ax, painted, onto=None, base=2.5):
     """数据之上按给定次序画坐标轴线，每条线画完接着画它自己的刻度线。
 
-    只画一遍：刻度线在原来的层次上暂时隐去，轮到这一层时再画。
+    只画一遍：刻度线在原来的层次上暂时隐去，轮到这一层时再画。``onto``：改在这个坐标轴里画，
+    它被隐藏时仍画在原处。
     """
     from matplotlib.artist import Artist
 
@@ -279,7 +345,9 @@ def _paint_axes(ax, painted):
         line = "tick1line" if side in ("left", "bottom") else "tick2line"
         spine = ax.spines[side]
         spine.set_capstyle(entry["cap"])
-        spine.set_zorder(2.5 + order / 50)
+        spine.set_zorder(base + order / 50)
+        if onto is not None:
+            _draw_within(onto, ax, spine, base + order / 50)
 
         def at_home(renderer, axis=axis, line=line, draw=axis.draw):
             shown = [mark for mark in ticks(axis, line) if mark.get_visible()]
@@ -298,8 +366,10 @@ def _paint_axes(ax, painted):
                         mark.draw(renderer)
 
         above = Ticks()
-        above.set_zorder(2.51 + order / 50)
+        above.set_zorder(base + 0.01 + order / 50)
         ax.add_artist(above)
+        if onto is not None:
+            _draw_within(onto, ax, above, base + 0.01 + order / 50)
 
 
 def _draw_labels_over_data(ax, ticks_lifted):
@@ -341,6 +411,13 @@ def _draw_labels_over_data(ax, ticks_lifted):
         ax.add_artist(above)
 
 
+def _set_masked_scale(ax, dim, value, **options):
+    """``set_xscale`` / ``set_yscale``：对数刻度缺省遮住零和负值。"""
+    if value == "log":
+        options.setdefault("nonpositive", "mask")
+    getattr(type(ax), f"set_{dim}scale")(ax, value, **options)
+
+
 def _draw_data_on_top(ax, *, clip=False):
     """坐标轴垫到数据下面（Origin 的“数据画在坐标轴之上”）。
 
@@ -352,6 +429,9 @@ def _draw_data_on_top(ax, *, clip=False):
     ax.set_axisbelow(True)
     for spine in ax.spines.values():
         spine.set_zorder(0.6)
+    for image in ax.images:  # 按 exact_cells 精确落位的格子图也是数据，压住框线与刻度的里半边
+        if getattr(image, "_tavotto_exact_cells", False):
+            image.set_zorder(0.7)
 
     if clip:
         return
@@ -365,6 +445,8 @@ def _draw_data_on_top(ax, *, clip=False):
             # 画的时候才看范围：改过坐标范围后，框外的点仍要裁掉
             xy = np.asarray(points(), float)
             xy = xy[np.isfinite(xy).all(axis=1)]
+            # 对数轴遮住的零和负值本来就不画，不算框外的点
+            xy = xy[np.isfinite(ax.transScale.transform(xy)).all(axis=1)]
             (left, right), (bottom, top) = sorted(ax.get_xlim()), sorted(ax.get_ylim())
             inside = ((xy >= (left, bottom)) & (xy <= (right, top))).all()
             artist.set_clip_on(clipped and not inside)
@@ -468,6 +550,7 @@ def scaffold_fragment(
         matplotlib.rc_context(drawing),
         chartlooks.without(former_looks) as looks,
         _measured_xheight(model),
+        _fallback_families(model),
     ):
         _apply_source_text_defaults(model)
         result = _scaffold_fragment(
@@ -645,13 +728,20 @@ def _reference_dashes(line, ax_cfg, render_scale):
         apply_dash_stroke(line, stroke, unit=stroke.get("unit_pt", 0) / render_scale)
 
 
-def _reference_line(ax, style, render_scale, *, power=None):
+def _reference_line(ax, style, render_scale, *, power=None, reference=None):
     """Keep a stable editable artist even outside the visible data ranges."""
     import numpy as np
     from matplotlib.lines import Line2D
 
+    from . import chartconnections
+
     class ReferenceLine(Line2D):
         def refresh(self):
+            if reference is not None:
+                self.set_data(
+                    *chartconnections.reference_segment(reference, ax.get_xlim(), ax.get_ylim())
+                )
+                return
             if power is not None:
                 self.set_data(*_power_segment(ax, power))
                 return
@@ -673,16 +763,19 @@ def _reference_line(ax, style, render_scale, *, power=None):
             self.refresh()
             super().draw(renderer)
 
-    line = ReferenceLine(
-        [],
-        [],
-        visible=style.get("visible", True),
-        color=style["color"],
-        linewidth=style["linewidth"] / render_scale,
-        linestyle=style["linestyle"],
-        label="_nolegend_",
-        zorder=1.9,
+    options = (
+        style
+        if reference is not None
+        else dict(
+            visible=style.get("visible", True),
+            color=style["color"],
+            linewidth=style["linewidth"] / render_scale,
+            linestyle=style["linestyle"],
+            label="_nolegend_",
+            zorder=1.9,
+        )
     )
+    line = ReferenceLine([], [], **options)
     ax.add_line(line)
     line.refresh()
     return line
@@ -771,12 +864,26 @@ def _draw_zero_line(ax, dim, levels):
 def _frame_options(ax, frame):
     if not frame:
         return {}
-    options = {"clip_on": frame["clip_to_frame"]}
+    # trim_to_limits：由 charttrim 切几何，不带裁剪区
+    options = {"clip_on": frame["clip_to_frame"] and not frame.get("trim_to_limits")}
     if frame["above_axes"]:
         options["zorder"] = math.nextafter(
             max(s.get_zorder() for s in ax.spines.values()), math.inf
         )
+        if frame.get("trim_to_limits"):  # axis_paint 稍后把框线抬到 2.5–2.6，这里一并压过
+            options["zorder"] = max(options["zorder"], 2.7)
     return options
+
+
+def _set_frame_layer(ax, artist, cfg, above):
+    """单条线的层次（``series.above_frame``）：压在框线之上，或回到框线之下的缺省层。"""
+    frame = cfg.get("line_frame")
+    if above:
+        # axis_paint 稍后把框线抬到 2.5–2.6
+        top = max(spine.get_zorder() for spine in ax.spines.values())
+        artist.set_zorder(max(math.nextafter(top, math.inf), 2.7 if "axis_paint" in cfg else 0))
+    elif frame and frame["above_axes"]:
+        artist.set_zorder(type(artist).zorder)
 
 
 def _linked_frame(ax, source, gid):
@@ -841,6 +948,10 @@ def _decimal_tick(value, _, *, limits, digits=15):
     if limits[0] <= exponent <= limits[1]:
         return format(number, "f")
     return f"{number.scaleb(-exponent).normalize():f}E{exponent}"
+
+
+def _divided(written, divisor):
+    return lambda value, pos=None: written(value / divisor, pos)
 
 
 def _column_ticks(values, include_min):
@@ -971,6 +1082,9 @@ def _add_chart_axes(
     if ax_cfg.get("y_axis_side") == "right":
         ax.yaxis.tick_right()
         ax.yaxis.set_label_position("right")
+    if "x_axis_side" in ax_cfg:
+        ax.xaxis.tick_top()
+        ax.xaxis.set_label_position("top")
     if host is not None:
         if hasattr(host, "spatial_basis"):
             host.spatial_ordinate = ax
@@ -997,6 +1111,10 @@ def _add_chart_axes(
     if host is None:
         ax.set_xlim(*ax_cfg["xlim"])
     ax.set_ylim(*ax_cfg["ylim"])
+    if ax_cfg.get("log_nonpositive") == "mask":
+        # 换刻度方式再换回来也照旧遮住：装在这根轴自己的设置函数上
+        for dim in "xy":
+            setattr(ax, f"set_{dim}scale", partial(_set_masked_scale, ax, dim))
     if host is None and ax_cfg["xscale"] != "linear":
         ax.set_xscale(ax_cfg["xscale"])
     if ax_cfg["yscale"] != "linear":
@@ -1028,7 +1146,19 @@ def _add_chart_axes(
         from . import chartnamedticks
 
         for dim, spec in fixed.items():
-            chartnamedticks.install_fixed(getattr(ax, dim + "axis"), spec)
+            written = None
+            if exponents := ax_cfg.get("decimal_exponents", {}).get(dim):
+                digits = ax_cfg.get("decimal_digits", {}).get(dim, 15)
+                written = partial(_decimal_tick, limits=exponents, digits=digits)
+                if divisor := ax_cfg.get("tick_divisors", {}).get(dim):
+                    written = _divided(written, divisor)
+            chartnamedticks.install_fixed(
+                getattr(ax, dim + "axis"),
+                spec,
+                ax_cfg[dim + "scale"],
+                ax_cfg[dim + "lim"],
+                written,
+            )
     hidden = ax_cfg.get("hidden_bound_labels", {})
     if named or hidden:
         from . import chartnamedticks
@@ -1457,6 +1587,10 @@ def _scaffold_fragment(
 
     figure_w, figure_h = (w_pt, h_pt) if native else (vb_w, vb_h)
     fig = matplotlib.figure.Figure(figsize=(figure_w / 72.0, figure_h / 72.0), dpi=72)
+    # macOS 自带 Helvetica 的小字号文字会载不进字形：与脚本图同一处兜底，只重试出错的那一次
+    from matplotlib.backends import backend_agg
+
+    figcapture.install_agg_unhinted_glyph_fallback(backend_agg)
     if layout := model.get("math_layout"):
         mixedtext.set_math_layout(fig, layout, render_scale)
     model, legend = chartmodel.reflow_page_bands(model, patches, legend)
@@ -1633,6 +1767,8 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            if dim := item.get("follows_ticks"):
+                artist._tavotto_follows_ticks = ax, dim
             runs, step = item.get("runs"), item.get("line_step")
             if runs or step:
                 runs = runs or dict(lines=[], color=item["color"], follow=False)
@@ -1916,6 +2052,10 @@ def _scaffold_fragment(
                 )
                 if "ternary" in sr:
                     mappable.set_clip_on(False)
+                elif cfg.get("line_frame", {}).get("trim_to_limits"):
+                    charttrim.install(ax, mappable)
+                    if cfg["line_frame"]["above_axes"]:
+                        mappable.set_zorder(_frame_options(ax, cfg["line_frame"])["zorder"])
             else:
                 grid = model["dataset"].get("grids", {}).get(sr.get("grid", ""))
                 if grid is None:
@@ -1931,6 +2071,10 @@ def _scaffold_fragment(
                     (palette, norm),
                     (figure_w, figure_h),
                 )
+                if spec.get("contours", {}).get("line") and configs[sr["axes"]].get(
+                    "line_frame", {}
+                ).get("trim_to_limits"):
+                    charttrim.install(ax, mappable)
             if spec:
                 cbar = _binned_colorbar(
                     ax, mappable, spec, u2pt if native else None, view_box, figure_w, figure_h
@@ -1993,6 +2137,11 @@ def _scaffold_fragment(
         if yerr is not None and style.get("error_direction") in ("plus", "minus"):
             zero = [0.0] * len(yerr)
             yerr = [zero, yerr] if style["error_direction"] == "plus" else [yerr, zero]
+        absent = None  # 每侧不画的那些行：[往下, 往上]
+        if "yerr_minus" in sr:
+            arms = [model["dataset"]["columns"][sr["yerr_minus"]], yerr]
+            absent = [[v == "" for v in arm] for arm in arms]
+            yerr = [[0.0 if v == "" else v for v in arm] for arm in arms]
         if cats:
             # 类别位置 = 序号；x 列的文本值必须与轴类目逐位一致（不猜顺序）
             if xs != cats:
@@ -2158,6 +2307,9 @@ def _scaffold_fragment(
                 if missing_rows:
                     ys = [0.0 if value == "" else value for value in ys]
                 xs, kwargs["bottom"], kwargs["width"] = stacked[sr["id"]]
+            elif "missing_rows" in sr:
+                heights = columns[sr["x" if sr.get("orientation") == "horizontal" else "y"]]
+                missing_rows = [i for i, value in enumerate(heights) if value == ""]
             if anchor_stack := sr.get("anchored_stack"):
                 members = tuple(anchor_stack["members"])
                 key = (members, anchor_stack["height_fraction"], anchor_stack["normalize"])
@@ -2210,7 +2362,7 @@ def _scaffold_fragment(
             if spec := sr.get("sample_histogram"):
                 kwargs.update(bottom=spec["baseline"], width=spec["step"])
             if key := sr.get("baseline_column"):
-                starts = model["dataset"]["columns"][key]
+                starts = [0.0 if v == "" else v for v in model["dataset"]["columns"][key]]
                 if sr.get("orientation") == "horizontal":
                     kwargs["left"] = starts
                     xs = [end - start for start, end in zip(starts, xs, strict=True)]
@@ -2331,6 +2483,11 @@ def _scaffold_fragment(
                         rect.set_zorder(order + row * math.ulp(order))
             for row in missing_rows:
                 artists.patches[row]._tavotto_missing_height = True
+                if "missing_rows" in sr:
+                    if native:
+                        empty_bars.add(artists.patches[row])
+                    else:
+                        artists.patches[row].set_visible(False)
             if "fill_opacity" in style or "face_tint" in style:
                 for bar in artists.patches:
                     chartbars.apply_fill(bar, style)
@@ -2449,7 +2606,14 @@ def _scaffold_fragment(
             if style.get("cap_thickness") == "linewidth":
                 kwargs["capthick"] = kwargs["linewidth"]
                 shared_error_pens.add("series:" + sr["id"])
-            artists = ax.errorbar(xs, ys, yerr=yerr, label=label or None, **kwargs)
+            along = "xerr" if sr.get("orientation") == "horizontal" else "yerr"
+            artists = ax.errorbar(xs, ys, label=label or None, **{along: yerr}, **kwargs)
+            for cap, missing in zip(artists.lines[1], absent or ()):  # 先下后上
+                ends = cap.get_data()
+                spot = [math.nan if gone else v for v, gone in zip(ends[along == "yerr"], missing)]
+                cap.set_data(*((ends[0], spot) if along == "yerr" else (spot, ends[1])))
+            if not band and cfg.get("bar_frame", {}).get("trim_to_limits"):
+                charttrim.install_errors(ax, artists, list(zip(xs, ys)))
             if band:
                 artists._tavotto_error_band = True  # noqa: SLF001 — manifest names the attached band
         else:
@@ -2473,18 +2637,16 @@ def _scaffold_fragment(
                 plot_style.update(transform=ax.get_xaxis_transform(), zorder=0.9)
             if sr.get("notched_box", {}).get("part") == "mean":
                 plot_style["zorder"] = 1.5  # Over the box body, under its median line.
-            ax.plot(
-                xs,
-                ys,
-                linewidth=(
-                    float(plot_style.pop("linewidth", 2.0))
-                    if native
-                    else float(plot_style.pop("linewidth", 2.0) or 2.0)
-                )
-                / render_scale,
-                label=label or None,
-                **plot_style,
+            width = (
+                float(plot_style.pop("linewidth", 2.0))
+                if native
+                else float(plot_style.pop("linewidth", 2.0) or 2.0)
             )
+            if ref := sr.get("reference_line"):
+                pen = dict(plot_style, linewidth=width / render_scale, label=label or None)
+                _reference_line(ax, pen, render_scale, reference=ref)
+            else:
+                ax.plot(xs, ys, linewidth=width / render_scale, label=label or None, **plot_style)
             artists = [ax.lines[-1]]
             if "line_cap" in sr:
                 artists[0].set_solid_capstyle(sr["line_cap"])
@@ -2540,6 +2702,8 @@ def _scaffold_fragment(
             elif sr.get("connection") in ("modified_bezier", "bspline"):
                 stroke = chartconnections.smooth(sr["connection"], ax)
                 artists[0].set_transform(artists[0].get_transform() + stroke)
+            elif sr.get("connection") in chartmodel.STEP_CONNECTIONS:
+                artists[0].set_drawstyle(chartconnections.STEP_STYLES[sr["connection"]])
             if "ternary" in sr:
                 # A pure component sits on a vertex; the complete marker is visible there.
                 artists[0].set_clip_on(False)
@@ -2553,6 +2717,15 @@ def _scaffold_fragment(
                     artist.set_visible(False)
             if (kind in ("line", "scatter") or "boundary_series" in sr) and cfg.get("line_frame"):
                 artist.set(**_frame_options(ax, cfg["line_frame"]))
+            if "above_frame" in sr:
+                _set_frame_layer(ax, artist, cfg, sr["above_frame"])
+            plot_frame = cfg.get("line_frame" if kind in ("line", "scatter") else "bar_frame")
+            if (
+                plot_frame
+                and plot_frame.get("trim_to_limits")
+                and kind in ("line", "scatter", "bar")
+            ):
+                charttrim.install(ax, artist)
             if "bar_plane" in sr and sr["id"] not in solid_planes:
                 chartspatial.place_bar(artist, ax, projection, sr["bar_plane"])
             elif projection and "bar_volume" not in sr and sr["id"] not in solid_planes:
@@ -2915,15 +3088,24 @@ def _scaffold_fragment(
     if not native:
         for key, panel in panel_groups.items():
             chartbars.panel_ticks(axes[key], category_ticks[key], panel[0])
+    framed_pairs = {
+        name
+        for key, cfg in configs.items()
+        if (host := cfg.get("right_y_of")) and "axis_paint" in cfg and "axis_paint" in configs[host]
+        for name in (host, key)
+    }
     for key, cfg in configs.items():
         if cfg.get("data_on_top"):
             _draw_data_on_top(axes[key], clip=cfg.get("clip_data", False))
         if cfg.get("grid_x_over_y"):
             axes[key].yaxis.set_zorder(axes[key].xaxis.get_zorder() - 0.01)
-        if "axis_paint" in cfg:
+        if "axis_paint" in cfg and key not in framed_pairs:
             _paint_axes(axes[key], cfg["axis_paint"])
         if cfg.get("labels_over_data"):
             _draw_labels_over_data(axes[key], "axis_paint" in cfg)
+    for key in framed_pairs:
+        if host := configs[key].get("right_y_of"):
+            _paint_pair((host, axes[host]), (key, axes[key]), configs)
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()
@@ -3127,9 +3309,12 @@ def _scaffold_fragment(
                 for key, cfg in configs.items()
                 if (policy := cfg.get("left_ylabel_layout") or cfg.get("right_ylabel_layout"))
             },
-            tick_clearances=_tick_clearances(
-                model, configs, axes, label_tables, {axes[key] for key in grouped_row_ticks}
-            ),
+            tick_clearances=[
+                *_tick_clearances(
+                    model, configs, axes, label_tables, {axes[key] for key in grouped_row_ticks}
+                ),
+                *_scale_shifts(model, ownership),
+            ],
             date_tick_units=[
                 (axes[key].xaxis, cfg["date_tick_unit_pt"])
                 for key, cfg in configs.items()
@@ -3231,7 +3416,9 @@ def _scaffold_fragment(
             ax_x, ax_y, ax_w_px, ax_h_px = configs[sr["axes"]]["rect"]
             ax_disp_left = ax_x - vb_x
             ax_disp_bottom = vb_h - (ax_y + ax_h_px - vb_y)
-        if "interval" in sr:
+        if "reference_line" in sr:
+            xs, ys = ownership[f"series:{sr['id']}"][0].get_data()
+        elif "interval" in sr:
             # One anchor per observation. Caps and pen lifts are only drawing instructions.
             xs, ys = (model["dataset"]["columns"][sr[k]] for k in ("x", "y"))
         else:
@@ -3615,8 +3802,25 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
     palette, norm = mapping
     spec = series.get("image_spec", {})
     if "contour_axes" in spec:
-        from .chartcontours import FilledContours
+        from .chartcontours import CutContours, FilledContours
 
+        if contours := spec.get("contours"):
+            line = contours.get("line")
+            image = CutContours(
+                *spec["contour_axes"],
+                rows,
+                contours["levels"],
+                palette,
+                norm,
+                style.get("alpha", 1),
+                filled=contours["filled"],
+                line=line and dict(line, width=line["width"] / render_scale),
+                labels=contours.get("labels"),
+                render_scale=render_scale,
+            )
+            ax.add_collection(image)
+            image.add_labels(ax)
+            return image
         image = FilledContours(
             *spec["contour_axes"], rows, spec["levels"], palette, norm, style.get("alpha", 1)
         )
@@ -3681,7 +3885,9 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
         figure_w, figure_h = figure_size
         bounds = ax.get_position()
         preserve_cells = (
-            values.shape[1] > bounds.width * figure_w or values.shape[0] > bounds.height * figure_h
+            "exact_cells" in spec
+            or values.shape[1] > bounds.width * figure_w
+            or values.shape[0] > bounds.height * figure_h
         )
         image = ax.imshow(
             values,
@@ -3693,6 +3899,7 @@ def _grid_image(ax, series, rows, columns, style, render_scale, mapping, figure_
             norm=norm,
             **options,
         )
+    image._tavotto_exact_cells = "exact_cells" in spec
     if "missing_color" in spec:
         image._tavotto_missing_color = spec["missing_color"]
     return image
@@ -3762,6 +3969,31 @@ def _colorbar_edges(cax, edges):
         spine.set_color(edge["color"])
         spine.set_linewidth(edge["width"])
     apply_colorbar_edge_marks(cax, edges)
+    if cap := next((edge["cap"] for edge in edges.values() if "cap" in edge), None):
+        _cap_ticks(cax.xaxis if horizontal else cax.yaxis, "major", cap)
+
+
+def _colorbar_minor_ticks(cbar, minor, edges):
+    from matplotlib.ticker import FixedLocator, NullFormatter
+
+    horizontal = "top" in edges
+    drawn = {k: e for k, e in edges.items() if e["visible"] and e["direction"] != "none"}
+    if not drawn:
+        return
+    cbar.minorlocator = FixedLocator(minor["values"])
+    cbar.minorformatter = NullFormatter()
+    pen = next(iter(drawn.values()))
+    cbar.ax.tick_params(
+        axis="x" if horizontal else "y",
+        which="minor",
+        direction=pen["direction"],
+        length=minor["length"],
+        width=pen["width"],
+        color=pen["color"],
+        **{side: side in drawn for side in edges},
+    )
+    if "cap" in pen:
+        _cap_ticks(cbar.ax.xaxis if horizontal else cbar.ax.yaxis, "minor", pen["cap"])
 
 
 def _scale_number_formatter(spec):
@@ -3860,8 +4092,13 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
     from .chartmanifest import scale_ticks
 
     ticks = scale_ticks(spec, levels)
-    explicit_ticks = "colorbar_ticks" in spec or "colorbar_tick_count" in spec
+    named = spec.get("colorbar_named_ticks")
+    explicit_ticks = bool(named) or "colorbar_ticks" in spec or "colorbar_tick_count" in spec
     formatter = "{x:g}" if explicit_ticks else None
+    if named:
+        from .chartplanetext import WrittenScaleLabels
+
+        formatter = WrittenScaleLabels({tick["value"]: tick["label"] for tick in named})
     if "colorbar_significant_digits" in spec or "colorbar_decimal_places" in spec:
         formatter = _scale_number_formatter(spec)
     cap = spec.get("horizontal_endcap_pt")
@@ -3912,6 +4149,8 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
                 tick.set_fontfamily(chain)
         if explicit_ticks:
             cbar.minorticks_off()
+        if minor := spec.get("colorbar_minor_ticks"):
+            _colorbar_minor_ticks(cbar, minor, appearance["edges"])
 
     def place_end_labels(pad):
         from matplotlib.transforms import AffineDeltaTransform, ScaledTranslation
@@ -4019,6 +4258,8 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
         if "cell" in title_style:
             cax.title._tavotto_scale_cell = title_style["cell"]
         cax.title._tavotto_below_scale = below
+        side = title_style.get("side")
+        cax.title._tavotto_beside_scale = side if side in ("left", "right") else None
         place_scale_title(cax, title_style.get("gap"))
     return cbar
 
@@ -4127,6 +4368,62 @@ def _line_key(backing, overlay, source_visible):
     return LineKey()
 
 
+def _error_key(x, low, high, cap, pen) -> list:
+    """图例格里的一根竖直误差示意：上下端与两个帽。``pen`` / ``cap`` 是竖棒与帽的笔，``cap`` 可无。"""
+    from matplotlib.lines import Line2D
+
+    parts = [Line2D([x, x], [low, high], solid_capstyle="butt", **pen)]
+    if cap:
+        parts += [Line2D([x], [end], linestyle="none", marker="_", **cap) for end in (low, high)]
+    return parts
+
+
+def _error_pens(container) -> tuple:
+    """误差棒容器此刻画在图上的笔：``(帽, 竖棒)``，整根看不见时竖棒为 ``None``。"""
+    _, caps, bars = container.lines
+    pen = cap = None
+    if bars and bars[0].get_visible():
+        ink = bars[0]
+        pen = dict(color=ink.get_color()[0], linewidth=ink.get_linewidth()[0])
+    if caps and caps[0].get_visible():
+        mark = caps[0]
+        cap = dict(
+            markersize=mark.get_markersize(),
+            markeredgewidth=mark.get_markeredgewidth(),
+            markeredgecolor=mark.get_markeredgecolor(),
+        )
+    return cap, pen
+
+
+def _with_error_bars(handler, containers, height, cap_max=None):
+    """``handler`` 的示意之下再垫误差竖棒，高 ``height`` 倍图例字号；每次重画都取系列此刻的样子。
+
+    ``cap_max``：端帽全宽上限（磅）。
+    """
+    if not containers:
+        return handler
+
+    draw = handler.legend_artist
+
+    def legend_artist(legend, orig_handle, fontsize, handlebox):
+        sample = draw(legend, orig_handle, fontsize, handlebox)
+        x = -handlebox.xdescent + handlebox.width / 2
+        y = sample.get_ydata()[0]  # 竖棒以样本线的高度为中心
+        half = height * fontsize / 2
+        for container in containers:
+            cap, pen = _error_pens(container)
+            if cap and cap_max:
+                cap["markersize"] = min(cap["markersize"], cap_max)
+            if pen:
+                for part in _error_key(x, y - half, y + half, cap, pen):
+                    part.set_transform(handlebox.get_transform())
+                    handlebox.add_artist(part)
+        return sample
+
+    handler.legend_artist = legend_artist
+    return handler
+
+
 def _scaffold_legends(
     fig,
     main_ax,
@@ -4167,6 +4464,7 @@ def _scaffold_legends(
     """
     from matplotlib import font_manager
     from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.container import ErrorbarContainer
     from matplotlib.lines import Line2D
 
     from .chartmanifest import line_metrics, typographic_extents
@@ -4187,6 +4485,15 @@ def _scaffold_legends(
         ramps = {}
         for entry in entries:
             sid = entry.get("series")
+            if entry.get("sample") == "contour":
+                from .chartcontours import legend_rings
+
+                handle, ramps_for_handle = legend_rings(ownership[f"series:{sid}"])
+                ramps[handle] = ramps_for_handle
+                handles.append(handle)
+                labels.append(entry["label"])
+                series_roles.append(None)
+                continue
             if entry.get("sample") == "colormap":
                 # Beside its name the strip reaches 0.09 em under the baseline.
                 drop = 0 if item.get("column_layout") == "stacked" else 0.21
@@ -4303,6 +4610,26 @@ def _scaffold_legends(
                     if line in marker_gaps
                 }
             )
+        sized = [
+            (handle, entry)
+            for handle, entry in zip(handles, entries, strict=True)
+            if {"marker_size_max", "marker_size"} & entry.keys()
+        ]
+        if sized:
+            from matplotlib.collections import PathCollection
+
+            from . import chartconnections
+
+            for handle, entry in sized:
+                kwargs.setdefault("handler_map", {})[handle] = (
+                    chartconnections.scatter_legend_handler(entry, render_scale)
+                    if isinstance(handle, PathCollection)
+                    else chartconnections.marker_legend_handler(
+                        marker_gaps.get(handle, False) if marker_gaps else False,
+                        entry=entry,
+                        scale=render_scale,
+                    )
+                )
         if "key_background" in item:
             backing = item["key_background"]
             handler, key_class = _keyed_legend(
@@ -4319,9 +4646,17 @@ def _scaffold_legends(
         for entry, handle in zip(entries, handles):
             if "overlay" in entry or isinstance(handle, Line2D) and "key_background" in item:
                 backing = item.get("key_background", {"color": "none", "inset": 0})
-                overlay = [ownership[f"series:{sid}"][0] for sid in entry.get("overlay", ())]
-                kwargs.setdefault("handler_map", {})[handle] = _line_key(
-                    backing, overlay, legendmodel.source_visible
+                members = [ownership[f"series:{sid}"] for sid in entry.get("overlay", ())]
+                bars = [m for m in members if isinstance(m, ErrorbarContainer)]
+                overlay = [m[0] for m in members if not isinstance(m, ErrorbarContainer)]
+                handlers = kwargs.setdefault("handler_map", {})
+                # 只叠误差棒时，记号限大之类已经配好的处理器接着用
+                base = None if overlay or "key_background" in item else handlers.get(handle)
+                handlers[handle] = _with_error_bars(
+                    base or _line_key(backing, overlay, legendmodel.source_visible),
+                    bars,
+                    entry.get("overlay_height", 0.8),
+                    entry.get("overlay_cap_max"),
                 )
         if "title_align" in item:
             kwargs["alignment"] = item["title_align"]

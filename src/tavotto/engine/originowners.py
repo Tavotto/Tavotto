@@ -19,7 +19,10 @@ _BAR = re.compile(r"\.bar_(\d+)$")
 def _series_key(series: dict) -> tuple:
     return (
         "series",
-        *(str(series.get(k)) for k in ("kind", "node", "x", "y", "y2", "yerr", "grid")),
+        *(
+            str(series.get(k))
+            for k in ("kind", "node", "x", "y", "y2", "yerr", "yerr_minus", "grid")
+        ),
     )
 
 

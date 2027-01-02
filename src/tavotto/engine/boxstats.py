@@ -1,4 +1,4 @@
-"""Worksheet-driven box summaries using the averaged inverse empirical distribution."""
+"""Worksheet-driven box summaries from the observations and a named quantile rule."""
 
 import bisect
 import math
@@ -6,7 +6,13 @@ import statistics
 from collections import Counter
 
 
-def percentile(ordered, percent):
+def percentile(ordered, percent, method=None):
+    if method == "hazen":
+        # Linear between the plotting positions (i - 0.5) / n, flat beyond the end samples.
+        at = min(max(len(ordered) * percent / 100 - 0.5, 0), len(ordered) - 1)
+        index = min(math.floor(at), len(ordered) - 2)
+        part = at - index
+        return ordered[index] * (1 - part) + ordered[index + 1] * part
     # At an exact empirical step take the midpoint of the adjacent observations.
     # Integer arithmetic also handles the native 2.5 and 97.5 percentiles.
     numerator, denominator = float(percent).as_integer_ratio()
@@ -84,9 +90,9 @@ def histogram_normal(values, spec):
     return [mean + sd * t for t in z], [peak * math.exp(-0.5 * t * t) for t in z]
 
 
-def five_numbers(ordered, coefficient=None):
+def five_numbers(ordered, coefficient=None, method=None):
     """Return quartiles and either min/max or the most distant samples inside the IQR fences."""
-    q1, median, q3 = (percentile(ordered, p) for p in (25, 50, 75))
+    q1, median, q3 = (percentile(ordered, p, method) for p in (25, 50, 75))
     if coefficient is None:
         return q1, median, q3, ordered[0], ordered[-1]
     span = (q3 - q1) * coefficient
@@ -95,8 +101,8 @@ def five_numbers(ordered, coefficient=None):
     return q1, median, q3, lower, upper
 
 
-def notch_limits(q1, median, q3, count):
-    half = 1.58 * ((q3 - q1) / math.sqrt(count))
+def notch_limits(q1, median, q3, count, coefficient=1.58):
+    half = coefficient * ((q3 - q1) / math.sqrt(count))
     return median - half, median + half
 
 
@@ -130,11 +136,11 @@ def box_coordinates(spec, x, sample, *, notched, cached_bins=None):
             )
             ranks[index] += 1
         return seats, values
-    ordered = sorted(sample)
+    ordered, method = sorted(sample), spec.get("quantile_method")
     if part == "percentile_interval":
-        return [x, x], [percentile(ordered, 5), percentile(ordered, 95)]
+        return [x, x], [percentile(ordered, p, method) for p in (5, 95)]
     q1, median, q3, low, high = five_numbers(
-        ordered, None if spec.get("whiskers") == "min_max" else 1.5
+        ordered, None if spec.get("whiskers") == "min_max" else 1.5, method
     )
     if part in ("inner_outliers", "extreme_outliers"):
         span = 3 * (q3 - q1)
@@ -159,7 +165,7 @@ def box_coordinates(spec, x, sample, *, notched, cached_bins=None):
     if not notched:
         return [left, right, right, left], [q1, q1, q3, q3]
     neck = half * spec["neck_fraction"]
-    bottom, top = notch_limits(q1, median, q3, len(sample))
+    bottom, top = notch_limits(q1, median, q3, len(sample), spec.get("notch_iqr", 1.58))
     return (
         [left, right, right, x + neck, right, right, left, left, x - neck, left],
         [q1, q1, bottom, median, top, q3, q3, top, median, bottom],
@@ -181,7 +187,9 @@ def derived(spec, observations):
             spec["percentiles"]: [percentile(ordered, 1), percentile(ordered, 99)],
             spec["mean"]: [statistics.mean(ordered)],
         }
-    q1, median, q3, lower, upper = five_numbers(ordered, spec["whisker_iqr"])
+    q1, median, q3, lower, upper = five_numbers(
+        ordered, spec["whisker_iqr"], spec.get("quantile_method")
+    )
     columns = {
         spec["q1"]: [q1, q1],
         spec["q3"]: [q3, q3],
