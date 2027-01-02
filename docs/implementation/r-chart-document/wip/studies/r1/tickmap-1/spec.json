@@ -1,0 +1,1 @@
+{"task": "r1", "name": "tickmap-1", "descr": "部分类别无观测，刻度按乱序选取并重命名", "size": null, "head": "季节径流", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "color", "value": "#BE493D"}, {"object": "axes_0.lines_1", "prop": "markersize", "value": 9}], "evidence": false, "sha": "c14c685eba55e4d11dad6a2342eac2b143442adfa49ddfa699f935ea886baaf6"}

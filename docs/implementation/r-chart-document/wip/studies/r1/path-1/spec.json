@@ -1,0 +1,1 @@
+{"task": "r1", "name": "path-1", "descr": "非单调路径，保留测量顺序，换线型", "size": null, "head": "Transect route", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "color", "value": "#774785"}, {"object": "axes_0.lines_0", "prop": "linestyle", "value": "--"}], "evidence": true, "sha": "3331f56a6098c55b2cd5524c9936d292142966537c4e0cb2514a02dfc00e9815"}

@@ -1,0 +1,1 @@
+{"task": "r1", "name": "step-3", "descr": "中点阶梯与负值，中文坐标和标题", "size": null, "head": "温差记录", "expected": "ok", "edits": [{"object": "fig.texts_0", "prop": "text", "value": "温差记录\n第二轮采样"}, {"object": "axes_0.lines_0", "prop": "color", "value": "#774785"}], "evidence": true, "sha": "9cf432e5576f94980bf516e856d74d211b9a9bc7d03efbbfaec760fac1fe0e8d"}

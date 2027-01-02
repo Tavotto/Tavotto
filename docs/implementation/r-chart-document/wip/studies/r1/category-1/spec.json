@@ -1,0 +1,1 @@
+{"task": "r1", "name": "category-1", "descr": "中文类别，折线单独分组", "size": null, "head": "日内变化", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "linestyle", "value": "--"}, {"object": "axes_0.lines_0", "prop": "color", "value": "#BE493D"}], "evidence": false, "sha": "b5a4a99807f5c9fbf4864afe3e27f5539c143c45034ccd21939b8987b9a7683c"}

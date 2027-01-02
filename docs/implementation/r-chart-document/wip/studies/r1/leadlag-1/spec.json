@@ -1,0 +1,1 @@
+{"task": "r1", "name": "leadlag-1", "descr": "两组，首尾缺失和连续缺失，保留断口", "size": null, "head": "Tracer sampling", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "linestyle", "value": "--"}, {"object": "axes_0.lines_1", "prop": "color", "value": "#1E63A3"}], "evidence": false, "sha": "659a98d964721ba22b5ff50d98c65c12de5562e95bd22783c7fe815caf850452"}

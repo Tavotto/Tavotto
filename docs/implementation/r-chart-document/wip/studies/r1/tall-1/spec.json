@@ -1,0 +1,1 @@
+{"task": "r1", "name": "tall-1", "descr": "竖幅图 3.5 × 5.75 英寸，对数散点", "size": [3.5, 5.75], "head": "Counts", "expected": "ok", "edits": [], "evidence": false, "sha": "9dbb0af2b14c56ba53c8496db12bf21b92275f7867423d22dc67d03c1dd59efb"}

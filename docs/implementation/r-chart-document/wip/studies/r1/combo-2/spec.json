@@ -1,0 +1,1 @@
+{"task": "r1", "name": "combo-2", "descr": "先点后线，独立改线型和点色", "size": null, "head": "Monthly index", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "color", "value": "#087E77"}, {"object": "axes_0.lines_1", "prop": "linestyle", "value": "--"}], "evidence": true, "sha": "db68c81e2ca048c730297b5b89dfde516166a8f9657cc601d53c2f42d99da4b8"}

@@ -1,0 +1,1 @@
+{"task": "r1", "name": "path-2", "descr": "闭合路径，正负值，标题字号翻倍", "size": null, "head": "Phase portrait", "expected": "ok", "edits": [{"object": "fig.texts_0", "prop": "fontsize", "value": 22}, {"object": "axes_0.lines_0", "prop": "color", "value": "#087E77"}], "evidence": true, "sha": "d9eaf95e3352f4333a00112b43730014c41a414a4896e871d7d751a14d7e7e16"}

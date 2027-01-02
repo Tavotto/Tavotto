@@ -1,0 +1,1 @@
+{"task": "r1", "name": "combo-1", "descr": "先线后点，分组与合并图例", "size": null, "head": "Rainfall by zone", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "color", "value": "#087E77"}, {"object": "axes_0.lines_2", "prop": "marker", "value": "s"}], "evidence": true, "sha": "33ab8539e951a5386623d8825e0378c9199886b529366dab074219c85ea452ff"}

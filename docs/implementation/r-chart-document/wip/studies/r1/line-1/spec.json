@@ -1,0 +1,1 @@
+{"task": "r1", "name": "line-1", "descr": "缺测处断开，整组改色、改粗", "size": null, "head": "Air temperature after dusk", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "color", "value": "#BE493D"}, {"object": "axes_0.lines_0", "prop": "linewidth", "value": 3.0}], "evidence": true, "sha": "55a332a31a10cfcbd1e342993853f4509e31d4641e54d16a775e118f8facf455"}

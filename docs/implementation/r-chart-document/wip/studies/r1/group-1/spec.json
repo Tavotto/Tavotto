@@ -1,0 +1,1 @@
+{"task": "r1", "name": "group-1", "descr": "单图分组：映射线型与颜色，改第二组", "size": null, "head": "Daily flux", "expected": "ok", "edits": [{"object": "axes_0.lines_1", "prop": "linestyle", "value": ":"}, {"object": "axes_0.lines_1", "prop": "color", "value": "#087E77"}], "evidence": false, "sha": "fe8aa17aaff9512e1df1f7590ba5bccbf8a4f876c18a42f5f4b690671b10f7bd"}

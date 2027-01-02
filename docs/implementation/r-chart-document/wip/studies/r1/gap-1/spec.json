@@ -1,0 +1,22 @@
+{
+  "task": "r1",
+  "name": "gap-1",
+  "descr": "组内缺失与类别点线，组标签含引号",
+  "size": null,
+  "head": "Light regime",
+  "expected": "ok",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linewidth",
+      "value": 2.4
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "fontsize",
+      "value": 22
+    }
+  ],
+  "evidence": false,
+  "sha": "ae65ac63e15e03225e8cfba54a2d467cb3ef1108e90f16c981b6ef46e9836186"
+}

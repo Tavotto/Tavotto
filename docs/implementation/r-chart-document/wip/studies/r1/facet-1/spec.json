@@ -1,0 +1,1 @@
+{"task": "r1", "name": "facet-1", "descr": "拒绝多面板，不落文档", "size": null, "head": "Panels", "expected": "r_facet", "edits": [], "evidence": false, "sha": "4fdfa31ef3259580fe5e823b975b784da30f4fab4c4bcdfc70fcbb0c9ff89c9f"}

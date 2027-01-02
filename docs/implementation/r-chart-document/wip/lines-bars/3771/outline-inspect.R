@@ -1,0 +1,12 @@
+args <- commandArgs(TRUE)
+pdf(NULL)
+result <- new.env()
+source(args[[1]],local=result)
+invisible(dev.off())
+layer <- ggplot_build(result$p)$data[[1]]
+print(layer[,c("x","colour","fill","linewidth")])
+stopifnot(all(layer$colour == c('#283950','#15745E','#283950')))
+stopifnot(all(col2rgb(layer$fill,alpha=TRUE)[4,] == 0))
+cat("width in big points",sprintf("%.12f",layer$linewidth[2]*ggplot2::.pt*.75),"\n")
+cat("delta", sprintf("%.12f",abs(layer$linewidth[2]*ggplot2::.pt*.75-2.25)),"\n")
+stopifnot(abs(layer$linewidth[2]*ggplot2::.pt*.75-2.25)<1e-6)

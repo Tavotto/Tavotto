@@ -1,0 +1,1 @@
+{"task": "r1", "name": "line-2", "descr": "跨月日期，中文标题变两行，换线型", "size": null, "head": "河道溶氧观测", "expected": "ok", "edits": [{"object": "fig.texts_0", "prop": "text", "value": "河道溶氧观测\n冬季断面复测"}, {"object": "axes_0.lines_0", "prop": "linestyle", "value": "--"}], "evidence": true, "sha": "2627b3d6b9eb587707105dcec8a6071cfc68a4dd2ecbcc4a33be053ff96abc61"}

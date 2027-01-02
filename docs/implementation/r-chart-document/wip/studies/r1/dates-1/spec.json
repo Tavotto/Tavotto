@@ -1,0 +1,1 @@
+{"task": "r1", "name": "dates-1", "descr": "跨闰月的日历与不等距次刻度", "size": null, "head": "Stream counts", "expected": "ok", "edits": [{"object": "axes_0.lines_1", "prop": "marker", "value": "s"}, {"object": "axes_0.lines_0", "prop": "linestyle", "value": ":"}], "evidence": false, "sha": "7f3d662445a06027576bb5c2757743baa3835999275e1469232ead352135a0b9"}

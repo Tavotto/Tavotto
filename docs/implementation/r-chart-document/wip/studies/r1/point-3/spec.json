@@ -1,0 +1,1 @@
+{"task": "r1", "name": "point-3", "descr": "逐点大小、颜色映射，整组替换点型", "size": null, "head": "Counting passes", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "marker", "value": "s"}, {"object": "fig.texts_0", "prop": "text", "value": "Counts by pass"}], "evidence": true, "sha": "7f89da724b443721dfa5682a5e4aaaa5e0d5d43f2a4e304ccc7533365489e966"}

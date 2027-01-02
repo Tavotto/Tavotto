@@ -1,0 +1,1 @@
+{"task": "r1", "name": "step-1", "descr": "水平后垂直，阶梯改色加粗", "size": null, "head": "Devices still active", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "color", "value": "#BE493D"}, {"object": "axes_0.lines_0", "prop": "linewidth", "value": 2.6}], "evidence": true, "sha": "bddd02a5404134f3a2582958f4028b2c8930226eee6c96eed3d7596e7cf46333"}

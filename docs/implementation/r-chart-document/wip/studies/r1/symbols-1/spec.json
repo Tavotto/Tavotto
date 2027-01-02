@@ -1,0 +1,1 @@
+{"task": "r1", "name": "symbols-1", "descr": "形状 21，点心和外缘分色，边宽与透明度", "size": null, "head": "Trace metals", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "markersize", "value": 10}], "evidence": false, "sha": "417eeaf90bfc69c34e2363299134e152d7ce45905626cb3cf0d9ffb3651cf675"}

@@ -1,0 +1,1 @@
+{"task": "r1", "name": "step-2", "descr": "垂直后水平，类别横轴", "size": null, "head": "Pump stages", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "linestyle", "value": ":"}, {"object": "axes_0.lines_0", "prop": "color", "value": "#1E63A3"}], "evidence": true, "sha": "5db36a568a9a5cac7a7b2ab1c321eed0da0f46e06dc8e781b53cd7de33667c3e"}

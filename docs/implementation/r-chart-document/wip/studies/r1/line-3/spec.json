@@ -1,0 +1,1 @@
+{"task": "r1", "name": "line-3", "descr": "两组同步图例，组名含特殊符号", "size": null, "head": "Buffer response", "expected": "ok", "edits": [{"object": "axes_0.lines_1", "prop": "color", "value": "#087E77"}, {"object": "axes_0.lines_1", "prop": "linewidth", "value": 2.6}], "evidence": true, "sha": "85792f059b68beb38b00e853a439c4b0fda2750bda29db168555d1e44275f628"}

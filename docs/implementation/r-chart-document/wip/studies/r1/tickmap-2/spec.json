@@ -1,0 +1,1 @@
+{"task": "r1", "name": "tickmap-2", "descr": "按名称改刻度，类别顺序和数据行顺序不同", "size": null, "head": "Trace ions", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "color", "value": "#087E77"}, {"object": "axes_0.lines_0", "prop": "marker", "value": "s"}], "evidence": false, "sha": "5b55ef9caf6324295f7aa3fae6901980e8db64041ad029a312dd81ce4ee49cac"}

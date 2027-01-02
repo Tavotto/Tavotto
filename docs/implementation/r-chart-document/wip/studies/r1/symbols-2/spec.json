@@ -1,0 +1,1 @@
+{"task": "r1", "name": "symbols-2", "descr": "实心正方形与三角群组，同一图例映射", "size": null, "head": "Growth by variant", "expected": "ok", "edits": [{"object": "axes_0.lines_1", "prop": "marker", "value": "o"}, {"object": "axes_0.lines_1", "prop": "color", "value": "#087E77"}], "evidence": false, "sha": "7df080ed4de2a3d0d402b32ea592c2253b401b8853b9ca57b28a24ae9605b310"}

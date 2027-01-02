@@ -1,0 +1,1 @@
+{"task": "r1", "name": "point-2", "descr": "双对数轴，透明散点与缺测", "size": null, "head": "Dilution series", "expected": "ok", "edits": [{"object": "axes_0.lines_0", "prop": "color", "value": "#774785"}, {"object": "axes_0.lines_0", "prop": "markersize", "value": 10}], "evidence": true, "sha": "ec1f7e04fe8b83d3c3b10fbb9074ce5c87bddd9a6c4882fe67456d5f976a7252"}

@@ -1,0 +1,1 @@
+{"task": "r1", "name": "wide-1", "descr": "宽幅图 8.25 × 3.75 英寸，城市观测值", "size": [8.25, 3.75], "head": "Bike count", "expected": "ok", "edits": [], "evidence": false, "sha": "c153e1a3e7d4e09bba98f9de607d154bd9e40196fcfc938f8e3ea3f04251b54e"}

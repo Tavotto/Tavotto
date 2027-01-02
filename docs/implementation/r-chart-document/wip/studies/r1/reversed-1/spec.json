@@ -1,0 +1,1 @@
+{"task": "r1", "name": "reversed-1", "descr": "负值、双反向、阶梯与线点按顺序叠画", "size": null, "head": "Reversed series", "expected": "ok", "edits": [{"object": "axes_0.lines_1", "prop": "linewidth", "value": 2.6}, {"object": "axes_0.lines_0", "prop": "color", "value": "#087E77"}], "evidence": false, "sha": "6bc036df4401ae9195eafd2e8fb6ad3e85116d876f507d35211a558ad18f9df7"}
