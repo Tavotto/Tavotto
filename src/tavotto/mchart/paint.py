@@ -635,7 +635,7 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None, bands=()) -> l
     found: list[dict] = []
     for box, colors in bands:
         theirs, ours = (_one_picture(page, box, colors) for page in (theirs, ours))
-    ours = _untwisted(_mosaic(theirs, ours), theirs)
+    ours = _joined(theirs, _untwisted(_mosaic(theirs, ours), theirs))
     theirs = dict(theirs, fills=[f for f in theirs["fills"] if not _corner(f, ours["strokes"])])
     if not _box_close(theirs["page"], ours["page"]):
         found.append(dict(code="page_size", want=_where(theirs["page"]), got=_where(ours["page"])))
@@ -815,14 +815,17 @@ def _middle(box) -> tuple:
     return (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
 
 
-def _tiled(fills: list, whole, d: int) -> list | None:
-    """沿 ``d``（0 横 1 竖）一条接一条、严丝合缝铺满 ``whole`` 的不透明色带；铺不满时为 ``None``。"""
+def _tiled(fills: list, whole, d: int, color=None) -> list | None:
+    """沿 ``d``（0 横 1 竖）一条接一条、严丝合缝铺满 ``whole`` 的色带；铺不满时为 ``None``。
+
+    只认不透明的；给了 ``color`` 就只认这个颜色的。
+    """
     low, high, side, far = whole[d], whole[d + 2], whole[1 - d], whole[3 - d]
     bands = sorted(
         (
             f
             for f in fills
-            if f["color"][3] == 255
+            if (f["color"] == color if color else f["color"][3] == 255)
             and not _box_close(f["box"], whole)
             and abs(f["box"][1 - d] - side) <= TOLERANCE_PT
             and abs(f["box"][3 - d] - far) <= TOLERANCE_PT
@@ -871,6 +874,32 @@ def _mosaic(theirs: dict, ours: dict) -> dict:
             or (tuple(s["color"]), *(round(v, 2) for v in _extent(s["points"]))) not in seams
         ]
     return dict(ours, fills=fills, strokes=strokes)
+
+
+def _joined(theirs: dict, ours: dict) -> dict:
+    """来源把并排、等高、同色的半透明柱合成一块填充：我们这边严丝合缝的那几根也并成一块再比。"""
+    fills = list(ours["fills"])
+    for want in theirs["fills"]:
+        x0, y0, x1, y1 = want["box"]
+        if not 0 < want["color"][3] < 255 or len(want["points"]) < 6:
+            continue
+        # 只认矩形：每个点都在外框的边上，四个角都在
+        corners = {(x0, y0), (x1, y0), (x1, y1), (x0, y1)}
+        if any(
+            min(abs(x - x0), abs(x - x1), abs(y - y0), abs(y - y1)) > 0.01
+            for x, y in want["points"]
+        ) or not all(any(math.dist(c, p) <= 0.01 for p in want["points"]) for c in corners):
+            continue
+        if any(f["color"] == want["color"] and _box_close(f["box"], want["box"]) for f in fills):
+            continue
+        for d in (0, 1):
+            if bars := _tiled(fills, want["box"], d, want["color"]):
+                taken = {id(f) for f in bars}
+                whole = dict(bars[0], box=want["box"], points=want["points"])
+                whole["z"] = min(f["z"] for f in bars)
+                fills = [f for f in fills if id(f) not in taken] + [whole]
+                break
+    return dict(ours, fills=fills)
 
 
 def _pictures(theirs: dict, ours: dict) -> list[dict]:

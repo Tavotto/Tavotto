@@ -2097,3 +2097,50 @@ def test_a_missing_axis_title_brings_the_style_it_will_be_written_in(engine):
     empty = {"manifest": {"elements": []}}
     assert chartdoc._unapplied(edits, empty, ["axes_0.xlabel"]) == []
     assert len(chartdoc._unapplied(edits, empty, ["axes_1.xlabel"])) == 3
+
+
+def _series(name, engine):
+    model = cm.from_page(*_load(name), engine)["chart"]["model"]
+    return model["series"], model["dataset"]["columns"]
+
+
+def test_equal_histogram_bars_may_be_one_block_in_the_source(engine):
+    (bar,), columns = _series("histogram_even_bins", engine)
+    assert columns[bar["y"]] == [20, 21, 21, 20, 20, 21, 21, 20, 22, 14]
+    assert bar["style"]["fill_opacity"] == 0.6  # 改颜色时透明度留着
+
+
+def test_joining_bars_does_not_hide_a_wrong_height():
+    facts, page = _load("histogram_even_bins")
+    (bar,) = _bars(facts)
+    bar["top"][2] -= 1  # 与左邻不再等高：来源那一整块就对不上了
+    with pytest.raises(Refusal) as refused:
+        with chartjob.project() as folder:
+            cm.from_page(facts, page, chartrender.engine_identity(folder))
+    assert refused.value.reason_code == "matlab_picture_mismatch"
+
+
+def test_a_filled_band_has_two_edges_over_one_x(engine):
+    bands, columns = _series("fill_bands", engine)
+    band = bands[0]
+    assert (band["kind"], band["style"]["alpha"]) == ("band", 0.251)
+    assert columns[band["x"]] == list(range(1, 11))
+    assert columns[band["y"]] == [x + 1 for x in range(1, 11)]
+    assert columns[band["y2"]] == [x - 1 for x in range(1, 11)]
+    span, columns = _series("fill_span", engine)
+    assert [columns[span[0][k]] for k in ("x", "y", "y2")] == [[3, 5], [100, 100], [0, 0]]
+
+
+def test_other_filled_shapes_stay_polygons(engine):
+    (shape,), columns = _series("fill_triangle", engine)
+    assert shape["region"] == {"shape": "polygon"}
+    assert [columns[shape[k]] for k in "xy"] == [[1, 2, 3], [1, 3, 1]]
+    # 填色半透明、描边不透明：描边另是一条闭合的线
+    fill, edge = _series("fill_translucent_edge", engine)[0]
+    assert (fill["kind"], edge["kind"], edge["missing_rows"]) == ("region", "line", "close")
+
+
+def test_each_stem_is_its_own_stroke(engine):
+    series, columns = _series("stem", engine)
+    stems = next(s for s in series if s.get("missing_rows") == "break")
+    assert columns[stems["y"]] == [0, -1, "", 0, 3, "", 0, 2, "", 0, -5]

@@ -197,11 +197,18 @@ def build(facts: dict, ref: dict) -> dict:
         what="guides",
     )
     # 透明的线来源导出成填充轮廓，提取结果里也没有透明度；照不透明的线画会画错
-    grids_ink = {
+    owned_ink = {
         tuple(bytes.fromhex(pen["color"][1:]))
         for panel in facts["panels"]
         for dim in "xy"
         if (pen := panel[dim]["minor_grid"]) and pen["dash"]
+    }
+    # 填充本来就半透明、又与某条线同色（置信带）：这种块有主，不是透明的线
+    owned_ink |= {
+        tuple(bytes.fromhex(face[1:]))
+        for m in facts["marks"]
+        for face in (m["face"] if isinstance(m.get("face"), list) else [m.get("face")])
+        if face
     }
     pens = {m["line"]["color"][:7] for m in facts["marks"] if m["kind"] == "line" and m.get("line")}
     need(
@@ -209,7 +216,7 @@ def build(facts: dict, ref: dict) -> dict:
             f["color"][3] < 255 and "#%02X%02X%02X" % tuple(f["color"][:3]) in pens
             for f in ref["fills"]
             # 网格也是半透明的，可能与线同色；点线的次网格是一个个小块。真有半透明的线，后面逐块核得出
-            if not _grid_strip(f["box"], facts["panels"]) and tuple(f["color"]) not in grids_ink
+            if not _grid_strip(f["box"], facts["panels"]) and tuple(f["color"]) not in owned_ink
         ),
         "matlab_not_supported",
         what="line_transparency",
@@ -686,7 +693,7 @@ def _series(marks, panel, axis, before, draft):
                 "bar",
                 *((tops, mark["pos"]) if flat else (mark["pos"], tops)),
                 dict(
-                    facecolor=_color(faces[0]),
+                    **_bar_fill(faces),
                     edgecolor=_color(mark["edge"]),
                     linewidth=mark["edge_width"] if mark["edge"] else 0,
                     bar_width=mark["width"],
@@ -749,18 +756,37 @@ def _series(marks, panel, axis, before, draft):
             )
             if bar := whiskers.get(_object(mark["id"])):
                 bars[series[-1]["id"]] = bar
+        elif kind == "segments":  # 针状图：一根针一段，段与段之间断开
+            need(not mark["arrow"], "matlab_not_supported", what=kind)
+            _opaque(mark["line"]["color"], "line_transparency")
+            style, extra = _pen(mark["line"])
+            ends = [[mark[k] for k in pair] for pair in (("x0", "x1"), ("y0", "y1"))]
+            x, y = ([v for a, b in zip(*pair) for v in (a, b, "")][:-1] for pair in ends)
+            extra["missing_rows"] = "break"
+            add("line", x, y, style, **extra)
         elif kind == "errorbars":
             _errorbar(mark, axis, columns, add)
             whiskers[_object(mark["id"])] = series[-1]["id"]
         elif kind == "band":
             _area(mark, columns, add)
+        elif kind == "polygons":
+            pen, solid = mark["line"], str(mark["face"] or "FF").upper().endswith(("FF", "NONE"))
+            if band := None if pen and solid else _folded(mark):
+                _area(band, columns, add)
+            else:
+                _polygon(mark if solid else dict(mark, line=None), add)
+            if pen and not solid:  # 填色半透明、描边不透明：描边另是一条闭合的线
+                _opaque(pen["color"], "line_transparency")
+                style, extra = _pen(pen)
+                x, y = ([p[i] for p in mark["rings"][0]] for i in (0, 1))
+                add("line", x, y, style, missing_rows="close", **extra)
         elif kind == "boxes":
             at = len(series)
             _boxes(mark, columns, add)
             boxes[mark["id"]] = [item["id"] for item in series[at:]]
         elif kind == "rules":
-            # 面积图的基线压在第一层之下还是后几层之下看得出来，不能并进坐标轴的零线
-            plain = any(m["kind"] == "band" for m in marks)
+            # 面积图的基线压在哪几层之下、针穿过基线谁在上都看得出来，不能并进坐标轴的零线
+            plain = any(m["kind"] in ("band", "segments") for m in marks)
             _baseline(mark, axis, spine, add, plain)
         elif kind in _SCALED:
             _image(mark, grids, add, panel["rect"], axis)
@@ -863,6 +889,48 @@ def _boxes(mark, columns, add) -> None:
         own = ("markeredgewidth",)
         for seat in seats:
             part(seat, "scatter", "outliers", _marker(spot), spec, own=own)
+
+
+def _bar_fill(faces) -> dict:
+    """柱的填色；整组同一个透明度时单独记，改了颜色透明度还在。"""
+    alphas = {face[7:].upper() for face in faces if face and face != "none"}
+    if alphas <= {"", "FF"} or len(alphas) > 1 or len({*faces}) > 1:
+        return dict(facecolor=_color(faces[0]))
+    return dict(facecolor=faces[0][:7], fill_opacity=round(int(alphas.pop(), 16) / 255, 4))
+
+
+def _folded(mark) -> dict | None:
+    """``fill`` 围的一圈：去程、回程横坐标一样时就是一条带（置信带、竖向阴影），换成上下两条边。"""
+    (ring,) = mark["rings"]
+    if ring[0] == ring[-1]:
+        ring = ring[:-1]
+    half, odd = divmod(len(ring), 2)
+    for turn in range(0 if odd else len(ring)):
+        turned = ring[turn:] + ring[:turn]
+        there, back = turned[:half], turned[half:][::-1]
+        xs = [p[0] for p in there]
+        if xs == [p[0] for p in back] and all(a < b for a, b in zip(xs, xs[1:])):
+            one, other = ([p[1] for p in side] for side in (there, back))
+            if sum(one) > sum(other):
+                one, other = other, one
+            return dict(mark, x=xs, low=one, high=other)
+    return None
+
+
+def _polygon(mark, add) -> None:
+    """一般多边形：填色与描边同属一个区域。"""
+    face, pen = mark["face"], mark["line"]
+    style = dict(facecolor="none", edgecolor="none", linewidth=0)
+    if face not in (None, "none"):
+        style["facecolor"] = face[:7]
+        if not face.upper().endswith("FF"):
+            style["alpha"] = round(int(face[7:], 16) / 255, 4)
+    if pen:
+        need(not pen["dash"], "matlab_not_supported", what="dashed_polygon_edge")
+        style.update(edgecolor=_opaque(pen["color"], "line_transparency"), linewidth=pen["width"])
+    (ring,) = mark["rings"]
+    x, y = ([p[i] for p in ring] for i in (0, 1))
+    add("region", x, y, style, mark["label"], region={"shape": "polygon"})
 
 
 def _area(mark, columns, add) -> None:

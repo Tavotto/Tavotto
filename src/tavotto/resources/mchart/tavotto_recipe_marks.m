@@ -563,7 +563,7 @@ end
 
 function made = histogramMark(ax, h, view, bag, id)
 made = {};
-if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'bars on log axis'); return, end
+if view.x.log, tavotto_rx.refuse(bag, 'bars on log axis'); return, end
 if ~strcmp(h.DisplayStyle, 'bar'), tavotto_rx.refuse(bag, 'histogram style', h.DisplayStyle); return, end
 if ~strcmp(h.LineStyle, '-') && ~strcmp(h.LineStyle, 'none'), tavotto_rx.refuse(bag, 'dashed bar edge'); return, end
 edges = numbers(bag, h.BinEdges, 'BinEdges');

@@ -225,6 +225,8 @@ _IMAGE = {"visible": ("Visible", _switch), "vmin": ("CLim", _range), "vmax": ("C
 # 单根柱：只有填色能各管各的
 _ONE_BAR = {"facecolor": ("CData", _color)}
 _RULE = {name: _LINE[name] for name in ("color", "linewidth", "linestyle", "visible")}
+# 针与记号同色同粗，是一个对象；只有记号自己的几样能单独改
+_STEM = {name: _LINE[name] for name in ("marker", "markersize", "markerfacecolor")}
 # 来源类型 → {模型系列种类: 属性表}
 _SERIES = {
     "Line": {"line": _LINE},
@@ -234,6 +236,9 @@ _SERIES = {
     "Area": {"band": _AREA, "line": _AREA_EDGE},
     "Scatter": {"line": _SCATTER, "scatter": _MAPPED},
     "Image": {"image": _IMAGE},
+    "Histogram": {"bar": _BAR},
+    "Patch": {"band": _AREA, "region": _BAR, "line": _AREA_EDGE},
+    "Stem": {"line": _STEM},
 }
 _AXES = {
     "xlim": ("XLim", _range),
@@ -311,6 +316,8 @@ def _place(gid: str, document: dict, sources: dict, owners: dict, prop: str = ""
             raise Blocked("matlab_save_unsupported")
         target = f"{_ax(source['axes'])}@{source['child']}"
         if one := re.search(r"\.bar_(\d+)$", gid):
+            if source["type"] != "Bar":  # 直方图只有一种颜色
+                raise Blocked("matlab_save_unsupported")
             return f"{target}#{int(one[1]) + 1}", _ONE_BAR, ""
         return target, props, series
     if index >= len(sources["axes"]):  # 色条的坐标轴排在所有子图之后
