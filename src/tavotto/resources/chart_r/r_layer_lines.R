@@ -1,7 +1,7 @@
 # Change this series and only its own contribution to a shared legend key.
 # Keep the grouping, trained scales, and data of all the other layers intact.
-tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill, rows = NULL) {
-  force(groups); force(key); force(property); force(value); force(solid_fill); force(rows)
+tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill, rows = NULL, guide = NULL) {
+  force(groups); force(key); force(property); force(value); force(solid_fill); force(rows); force(guide)
   apply_style <- function(data, hit) {
     # alpha(NA, .5) is still missing, but alpha("#FFFFFF00", .5) is visible.
     # With no outline, keep the face's effective alpha until it is edited.
@@ -70,7 +70,7 @@ tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill,
   key_style <- list()
   if (!is.null(key)) draw_key <- plot$layers[[layer]]$geom$draw_key
   prepare <- function(item) {
-    if (is.null(key)) return(item)
+    if (is.null(key) || !is.null(guide)) return(item)
     previous <- item$geom$draw_key
     ggplot2::ggproto(NULL, item, geom = ggplot2::ggproto(NULL, item$geom,
       draw_key = function(data, params, size) {
@@ -84,7 +84,15 @@ tavotto_trace <- function(plot, layer, groups, key, property, value, solid_fill,
     if (!is.null(rows)) hit <- hit & seq_len(nrow(original)) %in% rows
     stopifnot(any(hit))
     data <- apply_style(data, hit)
-    if (!is.null(key)) {
+    if (!is.null(guide)) {
+      # Separate guides reuse .id: write to the trained colour or symbol
+      # table only. Their other channels deliberately keep the proxy style.
+      guides <- built$plot$guides
+      decor <- guides$params[[guide]]$decor
+      stopifnot(length(decor) == 1L, sum(decor[[1L]]$data$.id == key) == 1L)
+      sample <- decor[[1L]]$data
+      guides$params[[guide]]$decor[[1L]]$data <- apply_style(sample, sample$.id == key)
+    } else if (!is.null(key)) {
       # Data edits run oldest first, nested key callbacks newest first. Use the
       # cumulative edits for this key and keep the guide's other aesthetics.
       fields <- intersect(names(data), c("colour", "fill", "alpha", "size", "shape", "linewidth", "linetype"))

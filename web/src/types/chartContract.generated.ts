@@ -332,5 +332,5 @@ export const LEGEND_LABEL_METRICS_VALUES = ["typographic"] as const
 export const LEGEND_TITLE_ALIGN_VALUES = ["left", "center", "right"] as const
 export const LEGEND_SAMPLE_VALUES = ["none", "colormap", "series_style"] as const
 export const SUMMARY_BOX_KEYS = ["part", "width", "orientation", "cap_width", "median_width_ratio", "outliers"] as const
-export const SUMMARY_OUTLIER_KEYS = ["column", "markersize", "markeredgewidth", "color", "alpha", "marker"] as const
+export const SUMMARY_OUTLIER_KEYS = ["column", "markersize", "markeredgewidth", "color", "alpha"] as const
 export const OFFSET_POINT_KEYS = ["kind", "id", "axes", "node", "x", "y", "style", "style_sources", "marker_geometry", "row_order", "point_offsets", "missing_rows"] as const
