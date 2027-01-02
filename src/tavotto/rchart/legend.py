@@ -84,11 +84,11 @@ def paint(svg: str, left: float, guide=None) -> list:
     root = ET.fromstring(svg.encode("utf-8"))
     default = _default_stroke(root)
     unsaid = _default_fill(root)
-    shared = {
-        (r["color"], r["key"]): [color for _, color in r["samples"]]
-        for r in (guide.rows if guide else ())
-        if isinstance(r["color"], str) and len(r["samples"]) > 1
-    }
+    shared = {}
+    for row in guide.rows if guide else ():
+        rectangles = [color for _, color in row["samples"] if isinstance(color, str)]
+        if len(rectangles) > 1:
+            shared[(row["color"], row["key"])] = rectangles
     found, seen = [], {}
     for _, node in _items(root):
         if node.tag not in (_SVG + "rect", _SVG + "path", _SVG + "polygon"):
@@ -212,8 +212,9 @@ def build(facts, guide: Guide | None, boxes, put, targets, steps) -> list:
             )
         )
         for entry, row in zip(legends[0]["entries"], rows):
-            if isinstance(row["color"], tuple) and len(row["samples"]) > 1:
-                entry["overlay"] = [sid for sid, _ in row["samples"][1:]]
+            overlay = [sid for sid, key in row["samples"][1:] if isinstance(key, tuple)]
+            if overlay:
+                entry["overlay"] = overlay
         put(
             "axes_0.legend",
             frameon=False,

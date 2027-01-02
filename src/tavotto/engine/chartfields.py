@@ -211,6 +211,9 @@ SERIES_KEYS = (
     "baseline_column",
     "radial_bars",
     "grouped_intervals",
+    # 每个区间一行。center 仅指主线所在位置，不代表均值。low、high 为两端，
+    # cap 是数据单位的端帽全宽。竖向 x、y 分别复用 center、high 两列，横向互换。
+    "interval",
     # dash_stroke：替换线型的段长与端帽。chord：弦图设置，x、y 是每条连接两端的类别。y_offset：整
     # 条线上移（数据单位，仅线，不用于 y_stack 轴）。yerr：非负误差列（y 单位，逐行对齐）。grid：
     # 图像系列用的 dataset.grids id（代替 x、y）。
@@ -238,7 +241,8 @@ SERIES_KEYS = (
     "band_gradient",
     # indexed_stack：同组柱堆叠（负值向下）、异组并排，空高度不画。anchored_stack：以 (x,
     # anchor_y) 为中心的小堆叠柱，尺寸按坐标框分数。error_anchor：误差棒挂到同轴同 x、y 的记号系列
-    # 并随其编辑。width_column：逐柱宽（x 单位，<=0 不画）。fill_scale：按数据列给各柱分箱色。
+    # 并随其编辑。width_column：逐柱厚度（竖柱用 x 单位，横柱用 y 单位，<=0 不画）。
+    # fill_scale：按数据列给各柱分箱色。
     "indexed_stack",
     "anchored_stack",
     "bar_anchor",
@@ -259,7 +263,7 @@ SERIES_KEYS = (
     "bridge",
     "square_cells",
     "marker_geometry",
-    # 同层相邻的散点系列仍各自可编辑。group 指首个系列，rows 给每个点从零起的绘制次序。
+    # 同层相邻的散点或柱系列各自可编辑。group 指首个系列，rows 为每行从零起的绘制次序。
     "row_order",
     "row_groups",
     "box_summary",
@@ -328,7 +332,7 @@ LEGEND_ITEM_KEYS = (
     "index",
     "sample",
     "series",
-    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。
+    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。普通柱色块上只叠散点。
     "label",
     "member",
     "group_label",
@@ -345,6 +349,16 @@ VERTICAL_SIDES_KEYS = ("left", "right")
 HORIZONTAL_SIDES_KEYS = ("bottom", "top")
 SIDES_KEYS = (*VERTICAL_SIDES_KEYS, *HORIZONTAL_SIDES_KEYS)
 BASE_SERIES_KEYS = ("kind", "id", "axes", "node", "x", "y", "style")
+INTERVAL_KEYS = ("center", "low", "high", "cap")
+INTERVAL_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "interval",
+    "orientation",
+    "dash_stroke",
+    "line_cap",
+    "line_join",
+)
+INTERVAL_STYLE_KEYS = ("color", "linewidth", "linestyle", "alpha", "alpha_steps", "label")
 
 # Common fields, scales and labels
 # 从 column 的表头取一段题注：没有列名时用 fallback；include_unit 追加括号单位；prefer_comment 优
@@ -906,6 +920,8 @@ PAGE_TEXT_KEYS = (
     "cell_value",
     "bar_value",
     "data_anchor",
+    "clip_to_axes",
+    "rotation_mode",
     "band",
 )
 # 页面文字独占上 / 下页边的一条高度，绘图区随它让位。条带高 = em×字号 + (行数-1)×line_step×字号
@@ -1162,6 +1178,8 @@ HORIZONTAL_BAR_SERIES_KEYS = (
     "bar_gradient",
     "fill_scale",
     "baseline_column",
+    "width_column",
+    "row_order",
     "grouped_intervals",
 )
 # gap_fraction [0,1)：行向组中心收拢。colors / row_label_colors 按组首现顺序循环。group_column：y
@@ -1175,13 +1193,15 @@ GROUPED_INTERVAL_BARS_KEYS = (
     "row_label_colors",
     "row_labels_visible",
 )
-FLOATING_BAR_SERIES_KEYS = (
+PLAIN_BAR_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
     "orientation",
     "baseline_column",
-    "bar_volume",
-    "grouped_intervals",
+    "width_column",
+    "row_order",
 )
+BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry", "row_order")
+FLOATING_BAR_SERIES_KEYS = (*PLAIN_BAR_SERIES_KEYS, "bar_volume", "grouped_intervals")
 # region：闭合雷达多边形，x 为辐列，y 是各辐上的半径。
 RADAR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "region")
 # shape 须为 radar_polygon。

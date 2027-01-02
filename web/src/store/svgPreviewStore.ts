@@ -76,6 +76,7 @@ export interface PreviewPatch {
 interface PanelPreview {
   panelId: string
   renderKey: string
+  explicitFills?: ReadonlySet<string>
   /** DOM 比单次手势活得久。每个已提交的属性只保留最后一份依据，失败或交班后仍能撤销。 */
   backing: Map<string, string>
   /** 实际目标 ID → 这一版 SVG 里它原本的 transform（语义 gid 可有多个目标） */
@@ -170,6 +171,8 @@ export interface BeginOptions {
   historyMode?: HistoryMode
   /** manifest 的 size_mm，linewidth 的 pt→user unit 换算要用 */
   sizeMm?: readonly number[]
+  /** 单根柱的显式填充在后端优先于组色。 */
+  explicitFills?: ReadonlySet<string>
 }
 
 export function beginPreview(opts: BeginOptions): number {
@@ -179,6 +182,7 @@ export function beginPreview(opts: BeginOptions): number {
 
   const panel = panelStateFor(opts.panelId, opts.renderKey, opts.sizeMm)
   panel.sizeMm = opts.sizeMm ?? panel.sizeMm
+  panel.explicitFills = opts.explicitFills
 
   session = {
     id: ++seq,
@@ -717,27 +721,37 @@ function writeTransform(op: Extract<PendingOp, { kind: 'transform' }>): void {
   }
 }
 
+function resolveStyle(p: PanelPreview, gid: string, role: string, prop: string, value: unknown) {
+  const svg = findPanelSvg(p.panelId)
+  const targets = svgPreviewTargets(svg, gid, 'style')
+  if (!targets?.nodes.length) return null
+  const kind = adapterFor(role, prop, {
+    mapped: targets.mapped,
+    semanticGidPresent: targets.mapped ? !!findGidNode(svg, gid) : true,
+    separateBars: targets.separateBars,
+  })
+  if (!kind) return null
+  // 同一组里单改过的柱保留其填充。其他可见柱必须全部可改，不能只预览一部分。
+  const nodes = targets.separateBars ? targets.nodes.filter(node => !p.explicitFills?.has(node.id)) : targets.nodes
+  const bases = nodes.map(node => svgPreviewCoordinates(svg, node, p.sizeMm))
+  if (!nodes.length || bases.some(basis => !basis)) return null
+  if (targets.separateBars && !nodes.every((node, i) => canStyleEditApply(node, kind, value, bases[i]!))) return null
+  return { kind, nodes, bases, all: targets.nodes }
+}
+
 function writeStyle(op: Extract<PendingOp, { kind: 'style' }>): void {
   const p = panels.get(op.panelId)
   if (!p) return
-  const svg = findPanelSvg(op.panelId)
-  const targets = svgPreviewTargets(svg, op.gid, 'style')
-  if (!targets) return
-  const kind = adapterFor(op.role, op.prop, {
-    mapped: targets.mapped,
-    semanticGidPresent: targets.mapped ? !!findGidNode(svg, op.gid) : true,
-  })
-  if (!kind) return
+  const target = resolveStyle(p, op.gid, op.role, op.prop, op.value)
+  if (!target) return
   const styleKey = `${op.gid}|${op.prop}`
   p.styles.delete(styleKey)
   p.styles.set(styleKey, { gid: op.gid, prop: op.prop, value: op.value, role: op.role, markers: op.markers })
-  const bases = targets.nodes.map(node => svgPreviewCoordinates(svg, node, p.sizeMm))
-  if (bases.some(basis => !basis)) return
-  p.styleTargets.set(styleKey, targets.nodes)
+  p.styleTargets.set(styleKey, target.all)
   // 每个元素的 base（整条 style 原文）只记最早那一次：同一条属性被拖着改
   // 十次，账本里仍然只有 matplotlib 给的那份原文（editedEls 保证 O(1) 去重）
-  for (let i = 0; i < targets.nodes.length; i++) {
-    applyStyleEditInto(targets.nodes[i], kind, op.value, { ...bases[i]!, markers: op.markers }, p.edits, p.editedEls)
+  for (let i = 0; i < target.nodes.length; i++) {
+    applyStyleEditInto(target.nodes[i], target.kind, op.value, { ...target.bases[i]!, markers: op.markers }, p.edits, p.editedEls)
   }
 }
 
@@ -850,19 +864,11 @@ export function previewStyle(
   const kind = adapterFor(role, prop)
   if (!kind) return false
   if (!session || session.settled) return false
-  const svg = findPanelSvg(session.panelId)
-  const targets = svgPreviewTargets(svg, gid, 'style')
-  if (!targets?.nodes.length) return false
-  const targetKind = adapterFor(role, prop, {
-    mapped: targets.mapped,
-    semanticGidPresent: targets.mapped ? !!findGidNode(svg, gid) : true,
-  })
-  if (!targetKind) return false
-  const sizeMm = panels.get(session.panelId)?.sizeMm
-  const bases = targets.nodes.map(node => svgPreviewCoordinates(svg, node, sizeMm))
-  if (bases.some(basis => !basis)) return false
+  const p = panels.get(session.panelId)
+  const target = p && resolveStyle(p, gid, role, prop, value)
+  if (!target) return false
   const markers = prop === 'color' ? follows : undefined
-  if (!targets.nodes.some((node, i) => canStyleEditApply(node, targetKind, value, { ...bases[i]!, markers }))) return false
+  if (!target.nodes.some((node, i) => canStyleEditApply(node, target.kind, value, { ...target.bases[i]!, markers }))) return false
   schedule(`s:${gid}|${prop}`, { kind: 'style', panelId: session.panelId, gid, role, prop, value, markers })
   return true
 }

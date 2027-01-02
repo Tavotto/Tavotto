@@ -7,9 +7,17 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import Refusal, _diff, _need, axes, bars, lines, svg, text
+from . import Refusal, _diff, _interleaved, _need, axes, bars, labels, lines, ranges, svg, text
 
-_GEOMETRIES = {"bars": bars, "lines": lines, "paths": lines, "steps": lines, "points": lines}
+_GEOMETRIES = {
+    "bars": bars,
+    "lines": lines,
+    "paths": lines,
+    "steps": lines,
+    "points": lines,
+    "ranges": ranges,
+    "labels": labels,
+}
 
 
 class Facts(dict):
@@ -42,6 +50,16 @@ class Layer:
     def geometry(self):
         return _GEOMETRIES[self.kind]
 
+    def row_order(self) -> dict:
+        # The retained worksheet rows decide object identity. Neither a
+        # style edit nor today's visible overlap can change their numbering.
+        if len(self.series) < 2 or not _interleaved(self.rows):
+            return {}
+        order = {s.id: dict(group=self.series[0].id, rows=[]) for s in self.series}
+        for i, row in enumerate(self.rows):
+            order[self.series[row["level"] - 1].id]["rows"].append(i)
+        return order
+
 
 def read(facts: dict) -> list[Layer]:
     """Number model ids by layer, but object ids by the renderer's artist lists."""
@@ -55,13 +73,16 @@ def read(facts: dict) -> list[Layer]:
         _need(kind in _GEOMETRIES, code="r_geometry_unrecognised")
         geometry = _GEOMETRIES[kind]
         data = geometry.read(item)
-        family, stem, count = geometry.objects(item)
+        objects = geometry.objects(item)
         prefix = "" if i == 1 else f"l{i}_"
-        series = [
-            Series(f"{prefix}g{j + 1}", f"axes_0.{stem}_{offsets[family] + j}")
-            for j in range(count)
-        ]
-        offsets[family] += count
+        # Some layers own more than one artist family, e.g. a box and its centre line.
+        series = []
+        for family, stem, count in objects if isinstance(objects, list) else [objects]:
+            for _ in range(count):
+                series.append(
+                    Series(f"{prefix}g{len(series) + 1}", f"axes_0.{stem}_{offsets[family]}")
+                )
+                offsets[family] += 1
         layers.append(Layer(i, kind, facts["axes"], item["scale"], item["data"], data, series))
     return layers
 
@@ -133,8 +154,23 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
     if [s["id"] for s in model] != [s.id for s in series]:
         return [_diff("layer_order")]
     batches = {s.gid: m["row_order"]["group"] for s, m in zip(series, model) if "row_order" in m}
+    # A bar series can lose its contiguous SVG wrapper. Each of its patches
+    # still has a distinct GID and owns exactly one measured worksheet row.
+    bar_rows = {
+        f"{s.gid}.bar_{i}": (s.gid, rank)
+        for s, m in zip(series, model)
+        if m["kind"] == "bar" and "row_order" in m
+        for i, rank in enumerate(m["row_order"]["rows"])
+    }
+    symbols = {s.gid for s, m in zip(series, model) if m["kind"] == "scatter" and s.gid in batches}
     drawn = _primitives(
-        plan, drawing, left, found["panel"], found["panel_fill"], set(ordered), symbol_gids=batches
+        plan,
+        drawing,
+        left,
+        found["panel"],
+        found["panel_fill"],
+        set(ordered) | bar_rows.keys(),
+        symbol_gids=symbols,
     )
     if len(drawn) != len(ordered):
         # Per-geometry comparisons would now report changes against the wrong series.
@@ -142,14 +178,25 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
     wrong, start = [], 0
     for kind, group, expected in plan:
         end = start + len(expected)
-        # Only a complete point layer may switch from series order to R's row
-        # order. Use the measured marks, including both strokes of a cross.
-        owners = [p.owner for p in drawn[start:end]]
+        # A complete layer may follow its series order or R's row order.
+        # Count measured marks, including both strokes of a cross.
         interleaved = any(s.gid in batches for s in group)
         if interleaved and (
-            kind != "points" or any(batches.get(s.gid) != group[0].id for s in group)
+            kind not in ("points", "bars") or any(batches.get(s.gid) != group[0].id for s in group)
         ):
             return [_diff("layer_order")]
+        observed = drawn[start:end]
+        if interleaved and kind == "bars":
+            if any(p.owner not in bar_rows for p in observed):
+                return [_diff("layer_order")]
+            rows = [bar_rows[p.owner] for p in observed]
+            if sorted(rank for _, rank in rows) != list(range(len(expected))) or any(
+                expected[rank].owner != owner or not expected[rank].matches(p)
+                for (owner, rank), p in zip(rows, observed)
+            ):
+                return [_diff("bars")]
+            observed = [replace(p, owner=owner) for p, (owner, _) in zip(observed, rows)]
+        owners = [p.owner for p in observed]
         if owners != ordered[start:end] and not (
             interleaved and owners == [p.owner for p in expected]
         ):
@@ -164,7 +211,7 @@ def verify(found: dict, drawing: str, left: float) -> list[dict]:
         else:
             # Bind each R mark to its series before the geometry reorders it for comparison.
             claimed = [replace(a, owner=e.owner) for a, e in zip(actual, expected)]
-            wrong.extend(_GEOMETRIES[kind].verify(claimed, drawn[start:end]))
+            wrong.extend(_GEOMETRIES[kind].verify(claimed, observed))
         start = end
     if len(source) > start or len(drawn) > start:
         wrong.append(_diff("unclaimed_marks"))
@@ -225,7 +272,7 @@ def write(folder: Path, name: str, records: list[dict]) -> list[str]:
     target = ".plot" if scoped else name
     helpers, edits = {}, []
     for record in records:
-        if text.TITLE.fullmatch(record["object"]):
+        if text.TITLE.fullmatch(record["object"]) and "geometry" not in record:
             edits.append(text.call(target, record))
         else:
             if scoped:

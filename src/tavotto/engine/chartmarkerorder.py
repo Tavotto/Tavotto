@@ -1,4 +1,4 @@
-"""Paint interleaved scatter rows while keeping a single artist for each series."""
+"""Preserve the worksheet paint order across scatter or bar series."""
 
 from __future__ import annotations
 
@@ -45,16 +45,17 @@ def _boxes(line, rows):
                 yield rank, left, bottom, right, top
 
 
-def _overpainted(lines):
-    # Query only cells touched by each marker. A row can overtake a different
+def _overpainted(boxes):
+    # Query only cells touched by each mark. A row can overtake a different
     # series only if that cell already contains a later rank.
-    boxes = [box for line, rows in lines for box in _boxes(line, rows)]
-    size = max((max(x1 - x0, y1 - y0) for _, x0, y0, x1, y1 in boxes), default=1)
+    # Tall thin columns and wide horizontal bars have different aspect ratios.
+    width = max((x1 - x0 for _, x0, _, x1, _ in boxes), default=1)
+    height = max((y1 - y0 for _, _, y0, _, y1 in boxes), default=1)
     cells = {}
     for box in boxes:
         rank, x0, y0, x1, y1 = box
-        for x in range(math.floor(x0 / size), math.floor(x1 / size) + 1):
-            for y in range(math.floor(y0 / size), math.floor(y1 / size) + 1):
+        for x in range(math.floor(x0 / width), math.floor(x1 / width) + 1):
+            for y in range(math.floor(y0 / height), math.floor(y1 / height) + 1):
                 latest, items = cells.get((x, y), (-1, []))
                 if rank < latest and any(
                     rank < other and x0 < right and left < x1 and y0 < top and bottom < y1
@@ -152,9 +153,57 @@ def paint(root, orders):
     parents = None
     members = defaultdict(list)
     for lines in layers.values():
-        if len(lines) < 2 or not _overpainted(lines):
+        if len(lines) < 2 or not _overpainted(
+            [box for line, rows in lines for box in _boxes(line, rows)]
+        ):
             continue
         if parents is None:
             parents = {el.get("id"): g for g in root.iter() for el in g if el.get("id")}
         _weave(parents[lines[0][0].get_gid()], lines, members)
     return members
+
+
+def _bar_boxes(bar, rank):
+    # A hollow column paints its sides, not the blank space between them.
+    x0, y0, x1, y1 = bar.get_window_extent().extents
+    edge = bar.get_linewidth() * bar.figure.dpi / 144 if bar.get_edgecolor()[3] else 0
+    if bar.get_facecolor()[3] or bar.get_hatch():
+        parts = [(x0, y0, x1, y1)]
+    elif edge:
+        parts = [(x0, y0, x1, y0), (x0, y1, x1, y1), (x0, y0, x0, y1), (x1, y0, x1, y1)]
+    else:
+        return
+    clip = bar.get_clip_box() if bar.get_clip_on() else None
+    for a, b, c, d in parts:
+        left, bottom, right, top = a - edge, b - edge, c + edge, d + edge
+        if clip is not None:
+            left, bottom = max(left, clip.xmin), max(bottom, clip.ymin)
+            right, top = min(right, clip.xmax), min(top, clip.ymax)
+        if left < right and bottom < top:
+            yield rank, left, bottom, right, top
+
+
+def paint_bars(root, orders):
+    """Move complete bar subtrees, retaining their own IDs, styles and clips."""
+    layers = defaultdict(list)
+    for bars, spec in orders:
+        for bar, rank in zip(bars, spec["rows"], strict=True):
+            if bar.axes.get_visible() and bar.get_visible():
+                layers[spec["group"], bar.get_zorder()].append((bar, rank))
+    parents, changed = None, set()
+    for group in layers.values():
+        if len(group) < 2 or not _overpainted(
+            [box for bar, rank in group for box in _bar_boxes(bar, rank)]
+        ):
+            continue
+        if parents is None:
+            parents = {el.get("id"): g for g in root.iter() for el in g if el.get("id")}
+        ranks = {bar.get_gid(): rank for bar, rank in group}
+        parent = parents[group[0][0].get_gid()]
+        slots = [i for i, child in enumerate(parent) if child.get("id") in ranks]
+        if len(slots) != len(group) or slots[-1] - slots[0] + 1 != len(slots):
+            raise ValueError("ordered bars would cross another artist")
+        span = slice(slots[0], slots[-1] + 1)
+        parent[span] = sorted(parent[span], key=lambda node: ranks[node.get("id")])
+        changed.update(ranks)
+    return changed

@@ -26,7 +26,7 @@ import { svgPreviewCoordinates } from '@/lib/svgPreviewCoordinates'
  *
  * 已验证不可预览、必须退回后端的（fixture 实测，不是推测）：
  *   * `image.alpha` —— 透明度被烤进 PNG 栅格数据，SVG 上没有任何旋钮；
- *   * `errorbar.*` / `bar_series.*` —— 它们是 manifest 的伪元素（SeriesGroup），
+ *   * 普通脚本的 `errorbar.*` / `bar_series.*` —— 它们是 manifest 的伪元素（SeriesGroup），
  *     成员在 SVG 里拿的是 matplotlib 自动 id，gid 整个不存在 → 查不到节点，
  *     按「查不到就回退」处理（见 findGidNode 的调用方）；
  *   * `patch.facecolor` **在 `fill=False` 的那些形状上** —— 表里有这一行，
@@ -129,11 +129,13 @@ export function canPreviewStyle(role: string, prop: string): boolean {
 export function adapterFor(
   role: string,
   prop: string,
-  targets?: { mapped: boolean; semanticGidPresent: boolean },
+  targets?: { mapped: boolean; semanticGidPresent: boolean; separateBars?: boolean },
 ): AdapterKind | null {
   // DOM 归属不会扩展适配器语义：误差棒 caps 的 linewidth 与主线不同，
   // 原先没有真实 gid 的 proxy 也不能因为现在有 members 就冒充可本地预览。
-  if (targets?.mapped && (role === 'errorbar' || !targets.semanticGidPresent)) return null
+  if (targets?.mapped && role === 'errorbar') return null
+  if (targets?.mapped && !targets.semanticGidPresent
+    && !(targets.separateBars && role === 'bar_series' && prop === 'facecolor')) return null
   return STYLE_ADAPTERS[role]?.[prop] ?? null
 }
 

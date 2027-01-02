@@ -360,6 +360,8 @@ def _apply_legend_follow_contract(
                 series_role = series_role["series_style"]
                 model.styled_by_series.add(j)
             elif isinstance(series_role, dict) and "overlay" in series_role:
+                if series_role.get("sample") == "series_style":
+                    model.styled_by_series.add(j)
                 model.overlays[j] = [ownership["series:" + sid] for sid in series_role["overlay"]]
                 series_role = "series:" + series_role["series"]
             elif isinstance(series_role, dict):
@@ -390,6 +392,25 @@ def _apply_legend_follow_contract(
             model.sources[j] = source
             model.source_gids[j] = _legend_source_gid(state, source)
             model.default_binding[j] = "follow_source"
+
+
+def _restore_bar_key_opacity(ownership, legend_follow, bar_fills, explicit_faces):
+    """A series colour edit replaces the swatch's RGB but retains its fill opacity."""
+    from . import chartbars
+
+    styles = {
+        id(series): style
+        for series, style in bar_fills
+        if id(series) in explicit_faces and style.get("fill_opacity", 1) < 1
+    }
+    for role in legend_follow:
+        entries = ownership[role]._mm_entries
+        for j in entries.styled_by_series:
+            style = styles.get(id(entries.sources[j]))
+            if style and entries.effective_binding(j) == "follow_source":
+                sample = entries.handle_of(j)
+                if sample.get_facecolor()[3] == 1 and chartlooks.applies("bar_key_opacity"):
+                    chartbars.apply_fill(sample, style, explicit=True)
 
 
 def _extend_unlabelled_ticks(axis, positions, step):
@@ -1485,6 +1506,7 @@ def render_scaffold(
     grid_strokes=(),
     marker_geometry=(),
     scatter_orders=(),
+    bar_orders=(),
     column_symbols=(),
     relative_marker_edges=(),
     mean_marker_groups=(),
@@ -1964,6 +1986,8 @@ def render_scaffold(
         or conditional_keys
     ) and legend_follow:
         runtime.overrides.legendmodel.sync_legends(state)
+        if bar_fills:
+            _restore_bar_key_opacity(ownership, legend_follow, bar_fills, explicit_faces)
     for axis, candidates in visibility_titles:
         # Title layout can replace the Text artist before instrumentation.
         label = axis.label
@@ -2261,11 +2285,12 @@ def render_scaffold(
     gid_roles = _owners(state, claims, runtime)
     fragment = strip_matplotlib_doctype(stream.getvalue())
     svg = parse_svg(fragment)
-    marker_runs = {}
-    if scatter_orders:
+    marker_runs, moved_bars = {}, set()
+    if scatter_orders or bar_orders:
         from . import chartmarkerorder
 
         marker_runs = chartmarkerorder.paint(svg, scatter_orders)
+        moved_bars = chartmarkerorder.paint_bars(svg, bar_orders)
         for gid, runs in marker_runs.items():
             members[gid_roles[gid]].extend(runs[1:])
     # Cells that meet (chartcells) must not be antialiased apart by SVG viewers.
@@ -2275,7 +2300,7 @@ def render_scaffold(
         for artist in ax.collections
         if getattr(artist, "touching", False) and artist.get_gid()
     }
-    if key_layers or scripted_notes or hard or marker_runs:
+    if key_layers or scripted_notes or hard or marker_runs or moved_bars:
         from xml.etree import ElementTree as ET
 
         # Keep matplotlib's measured boxes and the live series bindings. Only
@@ -2373,8 +2398,8 @@ def render_scaffold(
     if coordinate_space == "scene-viewport-pt":
         result["svg_members"] = _gid_svg_members(state, gid_roles, svg_ids, runtime)
         result["svg_members"].update(marker_runs)
-        for gid in marker_runs:
-            roles[gid_roles[gid]]["markers_reordered"] = True
+        for gid in marker_runs.keys() | moved_bars:
+            roles[gid_roles[gid]]["rows_reordered"] = True
         result["paint_order_overrides"] = [
             gid for gid, prop in state.applied if prop == "zorder" and gid in gid_roles
         ]
