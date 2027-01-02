@@ -476,3 +476,78 @@ def test_cli_probe_executes_once_and_handoff_never_reruns(tmp_path, monkeypatch)
     assert run_log.read_text().count("run") == 1
     assert (cache_dir / "metadata.json").stat().st_mtime_ns == meta_before
     assert not engine_pool._workers
+
+
+def test_raw_script_name_preserves_leading_whitespace(tmp_path):
+    from types import SimpleNamespace
+
+    from tavotto import app as m
+
+    assert m._raw_script_name(" plot.py") == " plot.py"
+    assert m._raw_script_name("sub/ plot.py") == "sub/ plot.py"
+    assert m._raw_script_name("   ") == ""
+    assert m._raw_script_name(None) == ""
+
+    figs = _project(tmp_path, {" plot.py": SHOW_ONLY, "plot.py": SHOW_ONLY})
+    ctx = SimpleNamespace(path=figs)
+    with m.app.app_context():
+        script, rejected = m._resolve_project_script(ctx, " plot.py")
+        assert rejected is None
+        assert script == " plot.py"
+
+        script_blank, rejected_blank = m._resolve_project_script(ctx, "   ")
+        assert script_blank is None
+        assert rejected_blank[1] == 404
+        assert rejected_blank[0].get_json()["code"] == "script_not_found"
+
+
+@needs_worker
+def test_registry_probe_runs_the_exact_script_name(tmp_path):
+    from tavotto import app as m
+
+    figs = _project(tmp_path, {" plot.py": SHOW_ONLY, "plot.py": "pass\n"})
+    client = m.app.test_client()
+    opened = client.post("/api/projects/open", json={"path": str(figs)})
+    assert opened.status_code == 200
+    project_id = opened.get_json()["id"]
+    try:
+        response = client.post(
+            "/api/registry/probe", query_string={"pj": project_id}, json={"script": " plot.py"}
+        )
+        assert response.status_code == 200
+        result = response.get_json()
+        assert result["error"] is None
+        assert result["registered"] is True
+
+        registry = json.loads((figs / "tavotto_registry.json").read_text(encoding="utf-8"))
+        assert registry["scripts"][" plot.py"]["stems"] == result["stems"]
+        assert "plot.py" not in registry["scripts"]
+    finally:
+        m.close_project(project_id, wait=True)
+
+
+
+def test_dependency_endpoints_preserve_the_exact_script_name(tmp_path):
+    from tavotto import app as m
+
+    figs = _project(tmp_path, {" plot.py": SHOW_ONLY, "plot.py": "pass\n"})
+    client = m.app.test_client()
+    opened = client.post("/api/projects/open", json={"path": str(figs)})
+    assert opened.status_code == 200
+    project_id = opened.get_json()["id"]
+    try:
+        resp = client.get(
+            "/api/engine/dependencies",
+            query_string={"pj": project_id, "script": " plot.py"},
+        )
+        assert resp.status_code == 200
+
+        skip_resp = client.post(
+            "/api/engine/dependencies/skip",
+            query_string={"pj": project_id},
+            json={"script": " plot.py"},
+        )
+        assert skip_resp.status_code == 200
+        assert skip_resp.get_json() == {"ok": True, "script": " plot.py", "skipped": True}
+    finally:
+        m.close_project(project_id, wait=True)
