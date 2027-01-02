@@ -72,8 +72,9 @@ def _decade(value) -> bool:
 class _SourceLabels(ticker.Formatter):
     """来源刻度写来源文字；自动刻度按数值写，来源写 10 的幂的照样写幂。"""
 
-    def __init__(self, locator, ticks):
+    def __init__(self, locator, ticks, written=None):
         self.locator = locator
+        self.written = written
         self.labels = {item["value"]: item["label"] for item in ticks}
         self.powers = any(label.startswith("10$^{") for label in self.labels.values())
         self.number = ticker.ScalarFormatter(useOffset=False)
@@ -96,13 +97,13 @@ class _SourceLabels(ticker.Formatter):
         if self._source():
             return self.labels.get(value, "")
         if self.axis.get_scale() != "log":
-            return self.number(value, pos)
+            return self.written(value, pos) if self.written else self.number(value, pos)
         if self.powers and self.decades and value > 0:
             return f"10$^{{{round(math.log10(value))}}}$"
         return f"{value:g}"
 
     def get_offset(self):
-        if self._source() or self.axis.get_scale() == "log":
+        if self._source() or self.written or self.axis.get_scale() == "log":
             return ""
         return self.number.get_offset()
 
@@ -110,7 +111,7 @@ class _SourceLabels(ticker.Formatter):
 class _RescalingDefaults:
     """轴的缺省刻度（``_tavotto_scale_defaults``）：换过刻度方式再换回来源那种时重新装上。"""
 
-    def __init__(self, ticks, scale, limits):
+    def __init__(self, ticks, scale, limits, written=None):
         if scale == "log":
             auto = _DecadeTicks()
             between = ticker.LogLocator(base=10, subs="auto")
@@ -122,7 +123,7 @@ class _RescalingDefaults:
         self.minor = _SourceTicks(
             ticks["minor"], between if ticks["minor"] else ticker.NullLocator(), scale, limits
         )
-        self.labels = _SourceLabels(self.major, ticks["major"])
+        self.labels = _SourceLabels(self.major, ticks["major"], written)
 
     def __call__(self, axis):
         if axis.get_scale() != self.scale:
@@ -139,10 +140,10 @@ class _RescalingDefaults:
         pass
 
 
-def install_fixed(axis, ticks, scale=None, limits=None):
-    """``ticks["auto_when_rescaled"]`` 时须给来源的刻度方式与范围。"""
+def install_fixed(axis, ticks, scale=None, limits=None, written=None):
+    """``ticks["auto_when_rescaled"]`` 时须给来源的刻度方式与范围；``written``：自动刻度的写法。"""
     if ticks.get("auto_when_rescaled"):
-        defaults = _RescalingDefaults(ticks, scale, limits)
+        defaults = _RescalingDefaults(ticks, scale, limits, written)
         axis._tavotto_scale_defaults = defaults
         defaults(axis)
         return

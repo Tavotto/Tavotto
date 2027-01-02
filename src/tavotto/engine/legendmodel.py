@@ -2141,6 +2141,16 @@ def _fit_sample(leg, box, artist, shift, stretch, high, ink, rise) -> None:
         left, bottom, width, height = artist._tavotto_full
         new = high * leg._fontsize if high else height * (ink or 1)
         artist.set_bounds(across(left), bottom + (height - new) / 2 + rise, width * stretch, new)
+    elif share := getattr(artist, "_tavotto_ring_share", None):
+        # 同心椭圆：最外圈填满色块的位置，里面几圈按比例缩
+        if not hasattr(artist, "_tavotto_full"):
+            size = artist.get_width() / share, artist.get_height() / share
+            artist._tavotto_full = (*artist.get_center(), *size)
+        x, y, width, height = artist._tavotto_full
+        new = high * leg._fontsize if high else height * (ink or 1)
+        artist.set_center((across(x), y + rise))
+        artist.set_width(width * stretch * share)
+        artist.set_height(new * share)
     elif stretch != 1 and isinstance(artist, Line2D):
         if not hasattr(artist, "_tavotto_full"):
             artist._tavotto_full = list(artist.get_xdata())

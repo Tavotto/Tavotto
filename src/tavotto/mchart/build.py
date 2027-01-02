@@ -339,6 +339,9 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
         spec = dict(major=major, minor=_tick_minor(panel, dim, facts_marks))
         if auto:
             spec["auto_when_rescaled"] = True
+            if not log:  # MATLAB 的数字不补零：-2、-1.5、-1
+                axis.setdefault("decimal_exponents", {})[dim] = [-15, 15]
+                axis.setdefault("decimal_digits", {})[dim] = 5
         axis.setdefault("fixed_ticks", {})[dim] = spec
     if named:
         axis["named_ticks"] = named
@@ -912,7 +915,7 @@ def _image(mark, grids, add, box, axis) -> None:
             spec["contours"]["labels"] = _contour_labels(mark, box, axis)
     else:
         spec["exact_cells"] = True
-    series = add("image", (), (), {}, image_spec=spec)
+    series = add("image", (), (), {}, mark.get("label") or "", image_spec=spec)
     series["x"] = series["y"] = "-"
     series["grid"] = f"g_{series['id']}"
     grids[series["grid"]] = dict(values=mark["values"])
@@ -1152,6 +1155,8 @@ def _legends(guides, labels, bars, total, axes, height, ref, draft, boxed=False)
         used.add(at)
         series = f"s{total - len(labels) + at + 1}"
         entries.append(dict(index=index, series=series, label=entry["label"]))
+        if entry["swatch"].get("rings"):
+            entries[-1]["sample"] = "contour"
         # 误差棒的图例键是横线叠竖须与两个帽
         if more := entry["swatch"].get("more"):
             need(len(more) == 1 and series in bars, "matlab_not_supported", what="errorbar_legend")
@@ -1187,7 +1192,11 @@ def _legends(guides, labels, bars, total, axes, height, ref, draft, boxed=False)
     )
     if patch and (
         boxed
-        or any(entry["swatch"].get(k) for entry in guide["entries"] for k in ("line", "marker"))
+        or any(
+            entry["swatch"].get(k)
+            for entry in guide["entries"]
+            for k in ("line", "marker", "rings")
+        )
     ):
         # 标定时键高随线样本的高低走，色块的高另给
         item["sample_box"] = [0, 1, cell / size, 0]

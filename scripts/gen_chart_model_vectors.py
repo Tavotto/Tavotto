@@ -137,6 +137,12 @@ def _cut_at(grid, fields):
     return change
 
 
+def _contour_model():
+    model = base_model()
+    _cut_at(contour_grid, {})(model)
+    return model
+
+
 def _contour_labels(level=1, angle=-30, gaps=(6, 5.5), **fields):
     at = [[level, 0.5, 0.5, angle, *gaps]]
     return dict(dict(texts=["0.5", "3"], at=at, fontsize=8), **fields)
@@ -4854,6 +4860,24 @@ def _legend_cases(good, binding):
             _heatmap_model(),
             [legend_item([dict(index=0, label="a", series="s1", sample="colormap")])],
             "ok",
+        ),
+        legend_case(
+            "legend-contour-rings-on-a-plain-image",
+            _heatmap_model(),
+            [legend_item([dict(index=0, label="a", series="s1", sample="contour")])],
+            "binding:chart_model_invalid",
+        ),
+        legend_case(
+            "valid-legend-contour-rings",
+            _contour_model(),
+            [legend_item([dict(index=0, label="a", series="s1", sample="contour")])],
+            "ok",
+        ),
+        legend_case(
+            "legend-contour-rings-without-series",
+            good,
+            [legend_item([dict(index=0, label="a", sample="contour")])],
+            "binding:chart_model_invalid",
         ),
         legend_case(
             "valid-legend-series-style-sample",

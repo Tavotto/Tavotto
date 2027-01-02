@@ -3724,14 +3724,14 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         const le = rawEntry as Record<string, unknown>
         if (!keysAllowed(le, contract.LEGEND_ITEM_KEYS)) return invalid()
         if (typeof le.index !== 'number' || !Number.isInteger(le.index) || le.index < 0) return invalid()
-        // 图像系列没有线段或记号可画，图例里只能是它的色标条（`colormap`）。
-        const ramp = le.sample === 'colormap'
+        // 图像系列没有线段或记号可画，图例里只能是它的色标条（`colormap`）或等高线圈（`contour`）。
+        const ramp = le.sample === 'colormap' || le.sample === 'contour'
         if (('sample' in le && !ramp && (!oneOf(contract.LEGEND_SAMPLE_VALUES, le.sample) || (le.sample === 'none' && 'series' in le))) || ((ramp || le.sample === 'series_style') && !('series' in le))) return invalid()
         if (indexes.has(le.index)) return reject('chart_duplicate_id')
         indexes.add(le.index)
         if (typeof le.label !== 'string' || (!le.label && le.series === undefined && le.sample === undefined)) return invalid()
         const sourceSeries = typeof le.series === 'string' ? seriesById.get(le.series) : undefined
-        if ('series' in le && (!sourceSeries || (sourceSeries.kind === 'image') !== ramp)) return invalid()
+        if ('series' in le && (!sourceSeries || (sourceSeries.kind === 'image') !== ramp || (le.sample === 'contour' && !sourceSeries.image_spec?.contours))) return invalid()
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         const sizes = ['marker_size_max', 'marker_size'].filter(key => key in le)
         if (sizes.length && (sizes.length > 1 || !sourceSeries || ramp || !isFiniteNumber(le[sizes[0]]) || (le[sizes[0]] as number) <= 0 || (le[sizes[0]] as number) > 1000)) return invalid()

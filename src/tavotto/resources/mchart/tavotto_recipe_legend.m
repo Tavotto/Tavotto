@@ -67,7 +67,7 @@ try
         for j = series(at).marks
             m = marks{j};
             % 只有这几类进图例键；柱图的基线之类不算
-            if ~any(strcmp(m.kind, {'line', 'points', 'errorbars', 'bars', 'band', 'polygons', 'boxes'})), continue, end
+            if ~any(strcmp(m.kind, {'line', 'points', 'errorbars', 'bars', 'band', 'polygons', 'boxes', 'contours'})), continue, end
             marks{j}.label = item.label;
             if isfield(item, 'math'), marks{j}.math = item.math; end
             marks{j}.keys = keys;
@@ -104,6 +104,11 @@ try
                     if ischar(m.edge), edge = struct('color', m.edge, 'width', m.edge_width, 'dash', NaN); end
                     h = icon / lg.FontSize;
                     swatch.patch = struct('face', first(m.face), 'edge', edge, 'box', [0, (1 - h) / 2, 1, h]);
+                case 'contours'
+                    % 三个同心椭圆，宽高按 1、2/3、1/3；由外到内取色表的首、中、尾，与高度和色阶范围无关
+                    swatch.rings = true;
+                    h = icon / lg.FontSize;
+                    swatch.patch = struct('face', NaN, 'edge', NaN, 'box', [0, (1 - h) / 2, 1, h]);
                 case {'band', 'polygons'}
                     if strcmp(m.kind, 'polygons'), edge = m.line;
                     elseif isstruct(m.edge), edge = m.edge.high;

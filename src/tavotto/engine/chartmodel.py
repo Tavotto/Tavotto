@@ -7532,7 +7532,7 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
         indexes: set[int] = set()
         for k, entry in enumerate(entries):
             _keys(entry, chartfields.LEGEND_ITEM_KEYS, f"binding.legend[{i}].entries[{k}]")
-            ramp = entry.get("sample") == "colormap"
+            ramp = entry.get("sample") in ("colormap", "contour")
             if (
                 "sample" in entry
                 and (
@@ -7540,7 +7540,10 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                     or entry["sample"] == "none"
                     and "series" in entry
                 )
-            ) or (entry.get("sample") in ("colormap", "series_style") and "series" not in entry):
+            ) or (
+                entry.get("sample") in ("colormap", "contour", "series_style")
+                and "series" not in entry
+            ):
                 raise ChartModelError("chart_model_invalid", "Conflicting legend sample source")
             index = entry.get("index")
             if isinstance(index, bool) or not isinstance(index, int) or index < 0:
@@ -7569,8 +7572,11 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                         "chart_model_invalid", f"{where}.series {sid!r} is not in the model"
                     )
                 # Matplotlib would silently drop a swatch bound to an image; its
-                # key is instead a strip of the image's colour map.
-                if (source["kind"] == "image") != ramp:
+                # key is instead a strip of the image's colour map, or its contour rings.
+                if (source["kind"] == "image") != ramp or (
+                    entry.get("sample") == "contour"
+                    and "contours" not in source.get("image_spec", {})
+                ):
                     raise ChartModelError(
                         "chart_model_invalid",
                         f"{where}: an image series cannot be followed by a legend entry",

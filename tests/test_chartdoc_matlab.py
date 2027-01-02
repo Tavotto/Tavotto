@@ -1713,6 +1713,23 @@ def test_bold_contour_labels_stay_bold(engine):
         cm.from_page(facts, page, engine)
 
 
+def test_contours_in_a_legend_are_three_nested_rings(engine):
+    facts, page = _load("contour_legend")
+    (legend,) = cm.from_page(facts, page, engine)["chart"]["binding"]["legend"]
+    assert [e.get("sample") for e in legend["entries"]] == ["contour", None]
+    # 圈的颜色固定是色表的首、中、尾：换掉色表就对不上导出页。
+    assert facts["marks"][0]["kind"] == "contours"
+    facts["marks"][0]["cmap"] = facts["marks"][0]["cmap"][::-1]
+    with pytest.raises(Refusal):
+        cm.from_page(facts, page, engine)
+
+
+def test_dashed_contours_keep_their_pen_in_the_legend(engine):
+    facts, page = _load("contour_legend_dashed")
+    (legend,) = cm.from_page(facts, page, engine)["chart"]["binding"]["legend"]
+    assert legend["entries"][0]["sample"] == "contour"
+
+
 def test_panel_letters_outside_the_plot_stay_with_their_panel(engine):
     facts, page = _load("panel_letters")
     chart = cm.from_page(facts, page, engine)["chart"]["model"]

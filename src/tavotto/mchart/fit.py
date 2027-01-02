@@ -438,7 +438,7 @@ def _key_block(legend, page, items):
     """从上往下第一个色块样本的 (高, 中心比文字基线高出多少)；没有色块时为 None。"""
     x, y, w, h = legend["rect"]
     for _, row in sorted(items, key=lambda i: (i[1][1], i[1][0])):
-        for left, low, right, high in (f["box"] for f in page["fills"]):
+        for left, low, right, high in _boxes(page):  # 空心的同心椭圆只有描边
             inside = x + 0.5 < left <= right < row[0] <= x + w and right - left > 9
             if inside and high - low > 1 and row[1] - 9 < (low + high) / 2 < row[1] + 2:
                 return high - low, (low + high) / 2 - row[1]

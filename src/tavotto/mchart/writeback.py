@@ -376,6 +376,27 @@ def _small_scale_ticks(model: dict, series: str, limits: list) -> list:
     return [v for v in spec.get("colorbar_minor_ticks", {}).get("values", ()) if low <= v <= high]
 
 
+def _held(gid: str, prop: str, name: str, after: dict, sources: dict, edits: list) -> list:
+    """改一根轴的范围时 MATLAB 会重选它的刻度，还会按露出来的数据重定另一根轴：都按预览写明。"""
+    held = []
+    if (ticks := f"{gid}.{prop[0]}ticks") in after and "major_values" in after[ticks]:
+        taken = any(e["gid"] == ticks and e["prop"].startswith("major_") for e in edits)
+        if (at := _inside(ticks, after)) and not taken:
+            held.append(
+                ("TickValues" if name == "Limits" else f"{prop[0].upper()}Tick", _steps(at))
+            )
+    other = "ylim" if prop == "xlim" else "xlim"
+    # 双纵轴的两根各有范围，坐标区上的 YLim 只管其中一根
+    paired = (sources.get("sides") or [None])[int(gid.removeprefix("axes_")) :][:1] not in (
+        [],
+        [None],
+    )
+    if not paired and other in after.get(gid, {}):
+        if not any(e["gid"] == gid and e["prop"] == other for e in edits):
+            held.append((_AXES[other][0], _range(sorted(after[gid][other]))))
+    return held
+
+
 def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
     """每处修改 → ``dict(target, name, value)`` 或 ``dict(reason)``。
 
@@ -428,6 +449,8 @@ def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
         except Blocked as no:
             done.append(dict(reason=no.reason))
             continue
+        if prop in ("xlim", "ylim"):
+            done[-1]["also"] = _held(gid, prop, name, after, sources, edits)
         if name == "CLim" and (ticks := _scale_ticks(model, series, after)):
             # MATLAB 换了范围会重选色条刻度，预览里的刻度留在原处
             done[-1]["ticks"] = _steps(ticks)

@@ -344,4 +344,4 @@ export const LEGEND_ANCHOR_VALUES = ["upper left", "upper right", "lower left", 
 export const LEGEND_COLUMN_LAYOUT_VALUES = ["tabs", "stacked"] as const
 export const LEGEND_LABEL_METRICS_VALUES = ["typographic"] as const
 export const LEGEND_TITLE_ALIGN_VALUES = ["left", "center", "right"] as const
-export const LEGEND_SAMPLE_VALUES = ["none", "colormap", "series_style"] as const
+export const LEGEND_SAMPLE_VALUES = ["none", "colormap", "contour", "series_style"] as const

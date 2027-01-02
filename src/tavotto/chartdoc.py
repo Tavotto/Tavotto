@@ -773,6 +773,8 @@ def _looks(document: dict) -> dict:
         for name, value in fields.items():
             if unlined and name in ("edgecolor", "linewidth"):
                 continue  # 没有描边时，两项里另一项写什么都一样
+            if fields.get("frameon") is False and name in ("edgecolor", "frame_linewidth"):
+                continue  # 不画框的图例，框线写什么都一样
             if name not in _LAYOUT:  # 美元号写成 ``\\$`` 显示的仍是美元号
                 found[part, name] = (gid, _shown(value) if isinstance(value, str) else value)
     return found

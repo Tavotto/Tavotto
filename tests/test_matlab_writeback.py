@@ -388,6 +388,29 @@ def test_a_subtitle_is_written_to_the_subtitle_and_not_the_title():
     assert [m["target"] for m in made] == ["ax(1).Title", "ax(1).Subtitle"]
 
 
+def test_a_new_range_keeps_the_ticks_and_the_other_axis_of_the_preview():
+    after = {
+        "axes_0": dict(xlim=[-2, 2], ylim=[-2, 7]),
+        "axes_0.xticks": dict(major_values=[-3, -2, 0, 2, 3]),
+    }
+    move = ("axes_0", "xlim", [-2, 2])
+    (made,) = _plan(after, move)
+    assert made["also"] == [("XTick", "[-2 0 2]"), ("YLim", "[-2 7]")]
+    # 自己也改了的那一项照用户的写，不再替它写一遍。
+    made, *_ = _plan(after, move, ("axes_0", "ylim", [0, 5]), ("axes_0.xticks", "major_step", 2))
+    assert made["also"] == []
+    document, view, sources = _with([], {}, {}, after | {"axes_0.yticks": dict(major_values=[0])})
+    paired = dict(sources, sides=["right"])
+    made, other = writeback.plan(
+        [dict(gid="axes_0", prop=p, value=v) for p, v in (("xlim", [-2, 2]), ("ylim", [-2, 7]))],
+        document,
+        view,
+        paired,
+    )
+    assert made["also"] == [("XTick", "[-2 0 2]")]
+    assert other["also"] == [("TickValues", "[0]")]
+
+
 def test_each_y_axis_is_written_to_its_own_ruler():
     document, view, sources = _with([], {}, {}, {})
     edits = [

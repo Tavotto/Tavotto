@@ -338,6 +338,9 @@ class CutContours(FilledContours):
         overlay.set_zorder(self.get_zorder() + 0.001)
         ax.add_artist(overlay)
 
+    def line_width(self):
+        return float(self.get_linewidth()[-1]) if self._heights else self._line["width"]
+
     def _line_color(self, height):
         return (self._line or {}).get("color") or self.to_rgba(height)
 
@@ -352,3 +355,54 @@ class CutContours(FilledContours):
             lines = np.tile(to_rgba(self._line["color"], self.get_alpha()), (len(lines), 1))
         self._facecolors = np.concatenate((colors[:bands], clear[bands:]))
         self._edgecolors = np.concatenate((clear[:bands], lines))
+
+
+def legend_rings(contours):
+    """A legend handle of three nested ellipses, and its handler.
+
+    The rings show the kind of plot, not its cuts: outermost to innermost they take the
+    first, middle and last colour of the map, and the pen of the lines.
+    """
+    from matplotlib.legend_handler import HandlerBase
+    from matplotlib.patches import Ellipse, Patch
+
+    class Ring(Ellipse):
+        def __init__(self, *args, position, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.position = position
+            self.follow()
+
+        def follow(self):
+            """Take today's colour map and pen."""
+            palette = contours.get_cmap()
+            color = palette(int(self.position * (palette.N - 1)))
+            line = contours._line
+            self.set_facecolor(color if contours._filled else "none")
+            self.set_edgecolor(line.get("color") or color if line else "none")
+            self.set_linewidth(contours.line_width() if line else 0)
+            if line and "linestyle" in line:
+                dash = line.get("dash_stroke")
+                self.set_linestyle(
+                    (0, dash["patterns"][line["linestyle"]]) if dash else line["linestyle"]
+                )
+                if dash:
+                    self.set_capstyle(dash["capstyle"])
+            self.set_alpha(contours.get_alpha())
+
+        def draw(self, renderer):
+            self.follow()
+            super().draw(renderer)
+
+    class Rings(HandlerBase):
+        def create_artists(self, legend, orig, left, drop, width, height, fontsize, trans):
+            centre = (width / 2 - left, height / 2 - drop)
+            rings = []
+            for share, position in ((1, 0), (2 / 3, 0.5), (1 / 3, 1)):
+                ring = Ring(
+                    centre, width * share, height * share, position=position, transform=trans
+                )
+                ring._tavotto_ring_share = share
+                rings.append(ring)
+            return rings
+
+    return Patch(), Rings()

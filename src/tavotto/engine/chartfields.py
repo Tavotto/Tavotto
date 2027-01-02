@@ -347,6 +347,7 @@ LEGEND_KEYS = (
 LEGEND_KEY_BACKGROUND_KEYS = ("color", "inset", "rise")
 # label：条目文字，也是 worksheet_label 取不到列名时的兜底（带 comment_separator 时不兜底）；仅当
 # 有 series 或 sample 时可为空。sample：none 只占位（不许带 series），colormap 画图像系列的色标条；
+# contour 画等高线系列的三个同心椭圆，由外到内取色表的首、中、尾；
 # 缺省用系列自身的画法。
 # when_hidden：锚在本条柱系列上的折线（bar_anchor.series），这些柱全部隐藏时改用它作示意。
 LEGEND_ITEM_KEYS = (
@@ -1584,4 +1585,4 @@ LEGEND_ANCHOR_VALUES = ("upper left", "upper right", "lower left", "lower right"
 LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
-LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
+LEGEND_SAMPLE_VALUES = ("none", "colormap", "contour", "series_style")

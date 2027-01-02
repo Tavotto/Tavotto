@@ -1126,8 +1126,16 @@ def _add_chart_axes(
         from . import chartnamedticks
 
         for dim, spec in fixed.items():
+            written = None
+            if exponents := ax_cfg.get("decimal_exponents", {}).get(dim):
+                digits = ax_cfg.get("decimal_digits", {}).get(dim, 15)
+                written = partial(_decimal_tick, limits=exponents, digits=digits)
             chartnamedticks.install_fixed(
-                getattr(ax, dim + "axis"), spec, ax_cfg[dim + "scale"], ax_cfg[dim + "lim"]
+                getattr(ax, dim + "axis"),
+                spec,
+                ax_cfg[dim + "scale"],
+                ax_cfg[dim + "lim"],
+                written,
             )
     hidden = ax_cfg.get("hidden_bound_labels", {})
     if named or hidden:
@@ -4428,6 +4436,15 @@ def _scaffold_legends(
         ramps = {}
         for entry in entries:
             sid = entry.get("series")
+            if entry.get("sample") == "contour":
+                from .chartcontours import legend_rings
+
+                handle, ramps_for_handle = legend_rings(ownership[f"series:{sid}"])
+                ramps[handle] = ramps_for_handle
+                handles.append(handle)
+                labels.append(entry["label"])
+                series_roles.append(None)
+                continue
             if entry.get("sample") == "colormap":
                 # Beside its name the strip reaches 0.09 em under the baseline.
                 drop = 0 if item.get("column_layout") == "stacked" else 0.21
