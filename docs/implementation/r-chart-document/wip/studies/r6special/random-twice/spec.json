@@ -1,0 +1,20 @@
+{
+  "name": "random-twice",
+  "descr": "two unseeded jitter layers and unequal groups",
+  "task": "r6special",
+  "sha": "5107ceaf4328040d20d6455fb5ea667b3e7a3b2680b2e671b438b6598eaccb81",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "markersize",
+      "value": 9
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

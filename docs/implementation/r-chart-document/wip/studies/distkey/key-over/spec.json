@@ -1,0 +1,15 @@
+{
+  "name": "key-over",
+  "descr": "key-over box/violin/jitter with new grid legend",
+  "task": "distkey",
+  "sha": "24beb2ff115a920e6c2f527ecc09c0cfadfff157a316fb5846189690e6bb1c5f",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

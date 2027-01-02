@@ -1,0 +1,15 @@
+{
+  "name": "key-box",
+  "descr": "key-box box/violin/jitter with new grid legend",
+  "task": "distkey",
+  "sha": "df96b7f6dc620c9ee6495cc3789f70b05e2c28adf7494078af2bc74b9e894898",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

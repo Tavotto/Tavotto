@@ -1,0 +1,15 @@
+{
+  "name": "dist-violin",
+  "descr": "repeated positions and imbalanced sample: violin",
+  "task": "r6b",
+  "sha": "aa7ceec04dc291bdafb3ed6f748ee227f2bbefdfa308f26ef2cd88b6ddab4dbf",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

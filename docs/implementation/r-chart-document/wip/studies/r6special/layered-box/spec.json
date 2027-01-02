@@ -1,0 +1,15 @@
+{
+  "name": "layered-box",
+  "descr": "jitter on a box retaining an independent outlier pen",
+  "task": "r6special",
+  "sha": "ef4121da6ca6234c7b0a633edc0d04adf6de2cf4c1bce29131e2aff1746d5e4c",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

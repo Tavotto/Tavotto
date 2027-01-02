@@ -1,0 +1,15 @@
+{
+  "name": "notch",
+  "descr": "record a refusal for an unsupported notch",
+  "task": "r6special",
+  "sha": "20f447f6f9b8fbf150e45eee5865c915d412548b91c05bf9cfec803382101758",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "r_box_notch"
+}

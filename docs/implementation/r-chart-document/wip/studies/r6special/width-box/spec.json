@@ -1,0 +1,15 @@
+{
+  "name": "width-box",
+  "descr": "proportional width, extreme values and nondefault horizontal caps",
+  "task": "r6special",
+  "sha": "7f12dd0063060f185caeeadc1bd3f98effeece07d3e984e5fcd21e70c1c5562b",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

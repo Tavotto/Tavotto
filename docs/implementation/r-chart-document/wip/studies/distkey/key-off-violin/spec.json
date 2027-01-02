@@ -1,0 +1,15 @@
+{
+  "name": "key-off-violin",
+  "descr": "key-off-violin box/violin/jitter with new grid legend",
+  "task": "distkey",
+  "sha": "7bbe7d0c635b300834032e4e6768d162272504a61e0053eb7f66cc5df15e5d87",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

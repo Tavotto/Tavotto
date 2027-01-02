@@ -1,0 +1,15 @@
+{
+  "name": "count-violin",
+  "descr": "asymmetrical density and n scaling",
+  "task": "r6special",
+  "sha": "c0855a47bdd3ab13841a89778ff272ea20d82121edda8e0fa8885b69f8ba105b",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

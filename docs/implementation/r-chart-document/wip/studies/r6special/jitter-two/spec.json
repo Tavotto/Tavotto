@@ -1,0 +1,15 @@
+{
+  "name": "jitter-two",
+  "descr": "jitter twice with seeded randomness",
+  "task": "r6special",
+  "sha": "a7f94fc6c24ce4d0ffb1ed5dcec73569f1aa11a6a120f610ef674f955eaaf394",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

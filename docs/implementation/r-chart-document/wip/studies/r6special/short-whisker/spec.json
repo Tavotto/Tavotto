@@ -1,0 +1,15 @@
+{
+  "name": "short-whisker",
+  "descr": "modified cutoff without outlier marks",
+  "task": "r6special",
+  "sha": "5ec7c43c4e03dd7db2c13a620f0eb45f3cb39cbe04a37e6633d7c0a3786dd634",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

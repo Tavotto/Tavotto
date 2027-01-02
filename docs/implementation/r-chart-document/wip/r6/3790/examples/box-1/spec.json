@@ -1,0 +1,26 @@
+{
+  "device": null,
+  "commands": [
+    [
+      "axes_0.fill_0",
+      "edgecolor",
+      "#892F5B"
+    ],
+    [
+      "axes_0.fill_0",
+      "facecolor",
+      "#C69596"
+    ],
+    [
+      "axes_0.fill_1",
+      "linewidth",
+      2.0
+    ],
+    [
+      "fig.texts_0",
+      "text",
+      "Trial summaries\nLow dose"
+    ]
+  ],
+  "refuse": null
+}

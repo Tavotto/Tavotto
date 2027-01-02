@@ -1,0 +1,15 @@
+{
+  "name": "area-violin",
+  "descr": "untrimmed tails",
+  "task": "r6special",
+  "sha": "e21e48606a6abced9e2bac7119d2e75aa04b35ddfc5ff152ad541877b2cf0ab0",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

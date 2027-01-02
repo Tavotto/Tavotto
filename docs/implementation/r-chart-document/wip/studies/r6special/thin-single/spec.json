@@ -1,0 +1,15 @@
+{
+  "name": "thin-single",
+  "descr": "variable width boxes including singleton",
+  "task": "r6special",
+  "sha": "bcbe7e74639acff9798175ab2fddbea646e1a88b8c324e592b94b662509cffc2",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

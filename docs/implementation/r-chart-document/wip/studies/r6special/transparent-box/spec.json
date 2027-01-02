@@ -1,0 +1,15 @@
+{
+  "name": "transparent-box",
+  "descr": "outliers use same ink, semitransparent box fill",
+  "task": "r6special",
+  "sha": "30d6a478eb5e5d742f9820e3a33459b923faea97b6c0192030aea5c760067555",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

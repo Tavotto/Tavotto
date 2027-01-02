@@ -1,0 +1,15 @@
+{
+  "name": "dist-box-dots",
+  "descr": "repeated positions and imbalanced sample: box-dots",
+  "task": "r6b",
+  "sha": "c78fdd3dd33e9f509f001a491007bb4affe26e9cd1a3593f5fe1640c194c3c8e",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "jitter-discrete",
+  "descr": "jitter two identical groups and missing values",
+  "task": "r6special",
+  "sha": "496386a13f8bc39922c33b66026abaf1fd82dbe72e1d8dc89fe0f1fefe4f3c97",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

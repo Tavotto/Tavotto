@@ -1,0 +1,5 @@
+library(ggplot2)
+z <- data.frame(x=rep(c(.01,.04,.09),each=3), y=c(0,1,-1,0,0,0,.5,.3,.3))
+set.seed(41)
+p <- ggplot(z,aes(x,y)) + geom_jitter(width=.007,height=.1,colour="#845C44") + labs(title="Measurements") + theme_bw()
+print(p)

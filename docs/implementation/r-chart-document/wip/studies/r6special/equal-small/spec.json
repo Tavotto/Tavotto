@@ -1,0 +1,15 @@
+{
+  "name": "equal-small",
+  "descr": "singular, singleton, two samples and tied values",
+  "task": "r6special",
+  "sha": "acf2559fc85079fc5a0e1d58f7c3ec7fa9e80730a127f0aa5e521917132d9deb",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

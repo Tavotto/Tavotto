@@ -1,0 +1,20 @@
+{
+  "name": "random",
+  "descr": "No seed in the source. Only copies are reproducible.",
+  "task": "r6b",
+  "sha": "58e50053912e27d1d7ba77878d78af6dfb782909e784496317bf728e89dd040e",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

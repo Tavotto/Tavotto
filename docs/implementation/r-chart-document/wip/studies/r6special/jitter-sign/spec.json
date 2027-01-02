@@ -1,0 +1,15 @@
+{
+  "name": "jitter-sign",
+  "descr": "jitter plus reverse and log transform on numeric coordinates",
+  "task": "r6special",
+  "sha": "7c870ea75440ffab6473948366bd480e9de03b3210c980b8221976b543747a4b",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "jitter-limits",
+  "descr": "jitter x offsets in a decimal grid with repeated x coordinates",
+  "task": "r6special",
+  "sha": "d222108f10e25a75a852313d1bc5d25111e3fe13980a2d88c470f665092e5e01",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "colour-box",
+  "descr": "explicit outlier colour and outline",
+  "task": "r6special",
+  "sha": "cbaec0b3897ed749c6b12e33aff6ff558585bc19d38a20dde5151a135a0a2ec0",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

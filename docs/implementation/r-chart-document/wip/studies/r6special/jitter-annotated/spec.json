@@ -1,0 +1,15 @@
+{
+  "name": "jitter-annotated",
+  "descr": "jitter around categorical anchor with manual seed",
+  "task": "r6special",
+  "sha": "cd31f7940eab58625420a61f35eb9d1ea560fc184eae5e4b5fb40c1a58c9b34b",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

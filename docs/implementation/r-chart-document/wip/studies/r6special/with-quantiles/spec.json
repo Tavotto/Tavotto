@@ -1,0 +1,15 @@
+{
+  "name": "with-quantiles",
+  "descr": "quantile support to move to R6 third batch",
+  "task": "r6special",
+  "sha": "4b691c28d789b7e1140f8937b48ae4f9e45c4b7f0ecb41a89796033cb642c2fd",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "r_violin_quantiles"
+}

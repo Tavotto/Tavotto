@@ -1,0 +1,15 @@
+{
+  "name": "outlier-off",
+  "descr": "outliers=False rather than hidden shapes",
+  "task": "r6special",
+  "sha": "5fcbe27831dedaf7a91f2503eac4017d4f521998bd1efe2dd69f7d559660b8c7",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

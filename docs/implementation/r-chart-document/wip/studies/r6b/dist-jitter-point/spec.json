@@ -1,0 +1,15 @@
+{
+  "name": "dist-jitter-point",
+  "descr": "repeated positions and imbalanced sample: jitter-point",
+  "task": "r6b",
+  "sha": "7f4186fdc08c0137771bc0c42702f4516b8b7c64667fe56f3195e464b972adac",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

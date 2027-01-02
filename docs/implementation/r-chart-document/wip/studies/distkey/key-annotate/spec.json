@@ -1,0 +1,15 @@
+{
+  "name": "key-annotate",
+  "descr": "key-annotate box/violin/jitter with new grid legend",
+  "task": "distkey",
+  "sha": "c04398682edf325b76fe3a45b7c87a8ec1b7724a6aef0493e02ab47460a33921",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}
