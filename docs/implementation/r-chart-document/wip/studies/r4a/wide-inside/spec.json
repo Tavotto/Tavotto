@@ -1,0 +1,12 @@
+{
+  "name": "wide-inside",
+  "descr": "larger plot with inside",
+  "task": "r4a",
+  "sha": "ea9d5caeb4768fe668afdab571952fff182f689358acba402da55fd26da83e2b",
+  "edits": [],
+  "size": [
+    8.25,
+    3.75
+  ],
+  "expected": "ok"
+}

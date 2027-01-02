@@ -1,0 +1,26 @@
+{
+  "description": "误差棒的显隐与主标题字号翻倍",
+  "width": 5.8,
+  "height": 3.87,
+  "allowed": [
+    {
+      "object": "fig.texts_0",
+      "prop": "fontsize",
+      "value": 20
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#293344"
+    }
+  ],
+  "blocked": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "visible",
+      "value": false
+    }
+  ],
+  "check": "stopifnot(all(obs[[2]]$colour==\"#293344\"),length(obs[[2]]$ymin)==5)",
+  "data": null
+}

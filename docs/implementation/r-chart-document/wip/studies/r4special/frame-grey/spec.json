@@ -1,0 +1,20 @@
+{
+  "name": "frame-grey",
+  "descr": "title and body in distinct colours on custom key tiles",
+  "task": "r4special",
+  "sha": "f4dc78e836c860fb91cf3150aa6048e08251df3c976f4347b3add083ada94b18",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#66311E"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

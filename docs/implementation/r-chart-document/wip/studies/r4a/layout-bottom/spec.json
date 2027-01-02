@@ -1,0 +1,20 @@
+{
+  "name": "layout-bottom",
+  "descr": "legend reflow and neighbouring plot geometry: bottom",
+  "task": "r4a",
+  "sha": "25c794175674343ba52366f3bb9cb80b1bdf076f192e4a9a0001c8f7dff0647c",
+  "edits": [
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,25 @@
+{
+  "name": "same-bars",
+  "descr": "all bar swatches edited to an identical fill",
+  "task": "r4special",
+  "sha": "15146d294619f7f111239ef3105baffd8714ea2fca508beb9e1837da9659a353",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#459493"
+    },
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#459493"
+    },
+    {
+      "object": "axes_0.barseries_2",
+      "prop": "facecolor",
+      "value": "#459493"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

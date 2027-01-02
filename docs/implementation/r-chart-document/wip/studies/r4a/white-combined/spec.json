@@ -1,0 +1,20 @@
+{
+  "name": "white-combined",
+  "descr": "oversized marker and combined key, separately edit stroke",
+  "task": "r4a",
+  "sha": "da7e6fe4596e31f488880924bd80eacd153ee45774297dd7663dbea646d00ff0",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linestyle",
+      "value": "--"
+    },
+    {
+      "object": "axes_0.lines_3",
+      "prop": "markersize",
+      "value": 19
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "fore-and-back",
+  "descr": "matching keys with two source levels painted identically",
+  "task": "r4special",
+  "sha": "74b4d0cc9719235a70573e6986328bebf3cb862f5e588e7b0e915037eab1868b",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#66311E"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

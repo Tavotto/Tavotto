@@ -1,0 +1,20 @@
+{
+  "name": "hidden-layer",
+  "descr": "hidden combined point and line guide with partly missing group",
+  "task": "r4a",
+  "sha": "bd2d94a52d48aa4ea0e932c78f2fb384ca4508846813f386d6904724069ef866",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_3",
+      "prop": "markersize",
+      "value": 12
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

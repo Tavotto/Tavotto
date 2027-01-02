@@ -1,0 +1,5 @@
+library(ggplot2)
+d <- data.frame(h=1:6, v=c(1.3,4,2,8,9,1.2), g=rep(c("pre","post"),3))
+p <- ggplot(d, aes(h,v,colour=g)) + geom_point(size=3) + labs(title="Medians")
+pdf.options(width=5.3,height=3.92)
+print(p)

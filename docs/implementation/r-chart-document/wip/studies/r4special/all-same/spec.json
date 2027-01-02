@@ -1,0 +1,25 @@
+{
+  "name": "all-same",
+  "descr": "all items edited to an identical colour",
+  "task": "r4special",
+  "sha": "7b3ed139f75f15b164fbabaa7e0cd86567257b0c8eab77e65b6fe39973a15c95",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#567685"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#567685"
+    },
+    {
+      "object": "axes_0.lines_2",
+      "prop": "color",
+      "value": "#567685"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

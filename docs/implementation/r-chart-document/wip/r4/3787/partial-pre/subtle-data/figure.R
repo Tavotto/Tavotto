@@ -1,0 +1,5 @@
+library(ggplot2)
+d <- data.frame(x=c(.4,.55,.9,1,1.2),y=c(3,3.3,4,5,-2))
+p <- ggplot(d, aes(x,y)) + geom_point(size=3) + theme_classic() + labs(title="Tidal pools")
+pdf.options(width=4.9,height=3.9)
+print(p)

@@ -1,0 +1,20 @@
+{
+  "name": "joint-key",
+  "descr": "dodge errorbar pen over a filled key",
+  "task": "r4a",
+  "sha": "5e7cc15d80d9c504f71873db2dcadc28327867993d57c0f19cf5af10525a2ffc",
+  "edits": [
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "linewidth",
+      "value": 2.1
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

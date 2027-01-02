@@ -1,0 +1,24 @@
+{
+  "description": "改横坐标 0.0001，仍可独立写入点形与图题",
+  "width": 4.9,
+  "height": 3.9,
+  "allowed": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "marker",
+      "value": "s"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "Tidal pools\nEastern bay"
+    }
+  ],
+  "blocked": [],
+  "check": "stopifnot(obs[[1]]$x[1L]==.4,length(unique(obs[[1]]$shape))==1L,obs[[1]]$shape[1L]!=19L)",
+  "data": {
+    "column": "x_g1",
+    "row": 0,
+    "value": 0.4001
+  }
+}

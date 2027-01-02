@@ -1,0 +1,29 @@
+{
+  "description": "纵轴缩小范围、横轴改刻度长度、点色",
+  "width": 5.9,
+  "height": 3.62,
+  "allowed": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#2C7263"
+    }
+  ],
+  "blocked": [
+    {
+      "object": "axes_0",
+      "prop": "ylim",
+      "value": [
+        -0.5,
+        0.75
+      ]
+    },
+    {
+      "object": "axes_0.xticks",
+      "prop": "length",
+      "value": 11
+    }
+  ],
+  "check": "stopifnot(all(obs[[1]]$colour==\"#2C7263\"),max(obs[[1]]$y,na.rm=TRUE)==1.2)",
+  "data": null
+}

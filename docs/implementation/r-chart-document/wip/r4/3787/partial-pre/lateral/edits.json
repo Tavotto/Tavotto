@@ -1,0 +1,26 @@
+{
+  "description": "横向柱组、中文标签、图例位置与图例项颜色",
+  "width": 5.8,
+  "height": 3.5,
+  "allowed": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#345999"
+    }
+  ],
+  "blocked": [
+    {
+      "object": "axes_0.legend",
+      "prop": "loc",
+      "value": "center"
+    },
+    {
+      "object": "axes_0.legend.texts_0",
+      "prop": "color",
+      "value": "#005433"
+    }
+  ],
+  "check": "stopifnot(all(obs[[1]]$fill[1:3]==\"#345999\"))",
+  "data": null
+}

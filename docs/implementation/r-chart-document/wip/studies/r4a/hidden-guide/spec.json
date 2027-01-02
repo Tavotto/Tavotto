@@ -1,0 +1,20 @@
+{
+  "name": "hidden-guide",
+  "descr": "Chinese, punctuation, NA and negative grouped bars, hidden legend by guide",
+  "task": "r4a",
+  "sha": "7c3c607747ca7b488eca061b5d52272824beab853ae6bfa9a8b89abb10d12562",
+  "edits": [
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

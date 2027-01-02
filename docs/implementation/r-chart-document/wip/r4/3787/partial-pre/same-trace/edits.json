@@ -1,0 +1,26 @@
+{
+  "description": "同一条线独立改粗细、颜色与可见性",
+  "width": 5.3,
+  "height": 3.8,
+  "allowed": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "linewidth",
+      "value": 2.2
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#2A6699"
+    }
+  ],
+  "blocked": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "visible",
+      "value": false
+    }
+  ],
+  "check": "stopifnot(all(obs[[1]]$colour==\"#2A6699\"),sum(is.na(obs[[1]]$y))==1L)",
+  "data": null
+}

@@ -1,0 +1,15 @@
+{
+  "name": "two-stack",
+  "descr": "two different transparent groups; edit exactly one",
+  "task": "keysna",
+  "sha": "60bde56fece61e9e32b99b7a7cfa26d089b16335aba8d117d4d266371795ba4f",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#653477"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

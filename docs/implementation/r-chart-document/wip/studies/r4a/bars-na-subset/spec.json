@@ -1,0 +1,15 @@
+{
+  "name": "bars-na-subset",
+  "descr": "missing and literal NA in fill group",
+  "task": "r4a",
+  "sha": "2175c57f4d84af7f39ae38ceb5dbde0865430143f60952aad6e68b967740fcbc",
+  "edits": [
+    {
+      "object": "axes_0.barseries_3",
+      "prop": "facecolor",
+      "value": "#513572"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

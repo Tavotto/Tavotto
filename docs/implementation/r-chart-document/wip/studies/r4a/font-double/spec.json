@@ -1,0 +1,20 @@
+{
+  "name": "font-double",
+  "descr": "double legend text size and change plot title after opening",
+  "task": "r4a",
+  "sha": "d358e3e94c8482ea7198178904f877b7afcd3f46f557a147aff47fef9d1262ff",
+  "edits": [
+    {
+      "object": "axes_0.legend",
+      "prop": "fontsize",
+      "value": 17.6
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

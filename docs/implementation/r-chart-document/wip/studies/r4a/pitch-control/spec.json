@@ -1,0 +1,20 @@
+{
+  "name": "pitch-control",
+  "descr": "legend spacing and cumulative drift at 0 pt",
+  "task": "r4a",
+  "sha": "40ffe5f1e4175f8e97fc791be5eb35b6c2e1e48795547b0367174164635d4167",
+  "edits": [
+    {
+      "object": "axes_0.barseries_13",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

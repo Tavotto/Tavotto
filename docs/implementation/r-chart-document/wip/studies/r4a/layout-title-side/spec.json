@@ -1,0 +1,20 @@
+{
+  "name": "layout-title-side",
+  "descr": "legend reflow and neighbouring plot geometry: title-side",
+  "task": "r4a",
+  "sha": "a7221aec2c40d6bf7c602d8da14717a71b5126e765686c4ef671aba2f8b355fb",
+  "edits": [
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

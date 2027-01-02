@@ -1,0 +1,12 @@
+{
+  "name": "wide-left",
+  "descr": "larger plot with left",
+  "task": "r4a",
+  "sha": "79e8e02624f3d4f5b42d427e699d53d89f09454886f971103f2ac415cb4a3773",
+  "edits": [],
+  "size": [
+    8.25,
+    3.75
+  ],
+  "expected": "ok"
+}

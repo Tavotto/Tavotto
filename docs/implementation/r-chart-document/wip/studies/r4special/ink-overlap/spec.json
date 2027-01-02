@@ -1,0 +1,20 @@
+{
+  "name": "ink-overlap",
+  "descr": "exactly repeated colours and point shapes under overlapping marks",
+  "task": "r4special",
+  "sha": "48e24d009bc32bf07207c7dd77a19906cc73879d8a1533b37a7975f6bab30c2f",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#66311E"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

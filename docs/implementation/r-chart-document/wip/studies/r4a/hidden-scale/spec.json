@@ -1,0 +1,20 @@
+{
+  "name": "hidden-scale",
+  "descr": "Chinese, punctuation, NA and negative grouped bars, hidden legend by scale",
+  "task": "r4a",
+  "sha": "98866e59fa1682c0c19058822608dd2fa21903ac36436ee0432cfad652e8f8b9",
+  "edits": [
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

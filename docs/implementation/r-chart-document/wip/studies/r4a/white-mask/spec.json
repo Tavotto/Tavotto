@@ -1,0 +1,25 @@
+{
+  "name": "white-mask",
+  "descr": "oversized marker reaches the next key; opaque tile must occlude it",
+  "task": "r4a",
+  "sha": "4077283ba1caddb98616d16b509996e0b292583da0a8f915e1924db299243647",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 19
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "marker",
+      "value": "s"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

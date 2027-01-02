@@ -1,0 +1,1 @@
+[[{"object": "axes_0.barseries_1", "prop": "facecolor", "value": "#6A4286"}], 4.3, 3, "stopifnot(identical(which(obs[[1]]$fill==\"#6A4286\"), 5:8))"]

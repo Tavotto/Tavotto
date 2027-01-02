@@ -1,0 +1,20 @@
+{
+  "name": "layout-spacing",
+  "descr": "legend reflow and neighbouring plot geometry: spacing",
+  "task": "r4a",
+  "sha": "186bbe164364fbf2e692f7221afcf3612b8c568d7072d57e6385a498a5d5a3ec",
+  "edits": [
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

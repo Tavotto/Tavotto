@@ -1,0 +1,39 @@
+{
+  "description": "顶部图例的标题、顺序和可见性与柱色、两行图题",
+  "width": 6.4,
+  "height": 3.85,
+  "allowed": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#994433"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "Total runoff\nAfter rain"
+    }
+  ],
+  "blocked": [
+    {
+      "object": "axes_0.legend",
+      "prop": "title",
+      "value": "Seasonal"
+    },
+    {
+      "object": "axes_0.legend",
+      "prop": "entry_order",
+      "value": [
+        1,
+        0
+      ]
+    },
+    {
+      "object": "axes_0.legend.texts_1",
+      "prop": "visible",
+      "value": false
+    }
+  ],
+  "check": "stopifnot(all(obs[[1]]$fill[1:3]==\"#994433\"), identical(plot$labels$fill,\"Groups\"))",
+  "data": null
+}

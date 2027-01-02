@@ -1,0 +1,5 @@
+library(ggplot2)
+d <- data.frame(t=c(1,2,3,4,5), cycles=c(12,44,5,11,24))
+p <- ggplot(d, aes(t,cycles)) + geom_line() + labs(title="Elapsed time") + theme_minimal()
+pdf.options(width=6.2,height=3.71)
+print(p)

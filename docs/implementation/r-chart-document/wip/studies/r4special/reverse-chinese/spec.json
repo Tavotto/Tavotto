@@ -1,0 +1,20 @@
+{
+  "name": "reverse-chinese",
+  "descr": "multi-line entries, uneven glyph widths and partially custom order",
+  "task": "r4special",
+  "sha": "083651925e875e597781f29e5f118195b65daf2a13fbe572398cc73e42ebbcfd",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#66311E"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

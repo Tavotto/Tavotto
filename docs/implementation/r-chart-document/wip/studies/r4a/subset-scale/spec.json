@@ -1,0 +1,20 @@
+{
+  "name": "subset-scale",
+  "descr": "only two levels and custom labels, recolour omitted and selected levels separately",
+  "task": "r4a",
+  "sha": "7f3ee4268f20412662599ae2a9193914d9049f45a94d24b40029c95246fd47e4",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_2",
+      "prop": "color",
+      "value": "#BD4E16"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

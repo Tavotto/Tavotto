@@ -1,0 +1,20 @@
+{
+  "name": "pitch-low",
+  "descr": "legend spacing and cumulative drift at .055 pt",
+  "task": "r4a",
+  "sha": "e1f5278a39d137af7601d3e32a867b1d5731cdc376f28550d4c25bc6f34d2905",
+  "edits": [
+    {
+      "object": "axes_0.barseries_13",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

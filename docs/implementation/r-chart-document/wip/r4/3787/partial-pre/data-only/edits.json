@@ -1,0 +1,13 @@
+{
+  "description": "只有用户数据修改时没有副本",
+  "width": 6.2,
+  "height": 3.71,
+  "allowed": [],
+  "blocked": [],
+  "check": "",
+  "data": {
+    "column": "value_g1",
+    "row": 3,
+    "value": 14.3
+  }
+}

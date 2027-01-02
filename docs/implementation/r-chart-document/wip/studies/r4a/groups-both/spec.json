@@ -1,0 +1,15 @@
+{
+  "name": "groups-both",
+  "descr": "literal NA and missing group, colour and shape, both",
+  "task": "r4a",
+  "sha": "1dfb80129f7671cffded0be8e65f0f8c6d77b91e7de3bb1af59ee90b46ce0b27",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

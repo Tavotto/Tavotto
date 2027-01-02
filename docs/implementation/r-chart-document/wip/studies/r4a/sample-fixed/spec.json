@@ -1,0 +1,20 @@
+{
+  "name": "sample-fixed",
+  "descr": "guide overrides only colour and size, actual series still editable",
+  "task": "r4a",
+  "sha": "47f1e689cd08320272ec09943810cbe885ddc815a2d771f612ce3721845f9a4d",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "markersize",
+      "value": 13
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

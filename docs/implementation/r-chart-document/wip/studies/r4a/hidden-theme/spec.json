@@ -1,0 +1,20 @@
+{
+  "name": "hidden-theme",
+  "descr": "Chinese, punctuation, NA and negative grouped bars, hidden legend by theme",
+  "task": "r4a",
+  "sha": "8da86a38b731df341cd08a1df876e9a5df2001ecda1fd2cdd39616762fccf8dd",
+  "edits": [
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

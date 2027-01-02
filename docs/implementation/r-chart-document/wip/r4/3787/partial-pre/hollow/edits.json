@@ -1,0 +1,21 @@
+{
+  "description": "带描边的点只改填色，不另写边色",
+  "width": 5.65,
+  "height": 4.11,
+  "allowed": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markerfacecolor",
+      "value": "#FFD693"
+    }
+  ],
+  "blocked": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markeredgecolor",
+      "value": "#264653"
+    }
+  ],
+  "check": "stopifnot(all(obs[[1]]$colour==\"#614D4D\"),all(obs[[1]]$fill==\"#FFD693\"))",
+  "data": null
+}

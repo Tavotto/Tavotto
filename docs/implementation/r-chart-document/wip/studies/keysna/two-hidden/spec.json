@@ -1,0 +1,15 @@
+{
+  "name": "two-hidden",
+  "descr": "two different transparent groups; edit exactly one",
+  "task": "keysna",
+  "sha": "bddfefea0f16b7a80ff6a0ee12db3d85acd9cb2e437af81f36e37c5b89d949fa",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#653477"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

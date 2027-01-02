@@ -1,0 +1,26 @@
+{
+  "description": "线点同起点、特殊字符、漏值、隐藏图例与同组改色",
+  "width": 6.8,
+  "height": 4.32,
+  "allowed": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#A34251"
+    },
+    {
+      "object": "axes_0.lines_4",
+      "prop": "markersize",
+      "value": 8
+    }
+  ],
+  "blocked": [
+    {
+      "object": "axes_0.legend",
+      "prop": "visible",
+      "value": false
+    }
+  ],
+  "check": "stopifnot(any(obs[[1]]$colour==\"#A34251\"),all(obs[[2]]$colour!=\"#A34251\"))",
+  "data": null
+}

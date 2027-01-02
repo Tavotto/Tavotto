@@ -1,0 +1,15 @@
+{
+  "name": "na-missing",
+  "descr": "two different transparent groups; edit exactly one",
+  "task": "keysna",
+  "sha": "6e1520a4d021b57d9d611ee8ae9531dbd93768da2a33ec297735c95e0cc3c098",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#653477"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

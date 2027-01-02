@@ -1,0 +1,15 @@
+{
+  "name": "two-empty",
+  "descr": "two different transparent groups; edit exactly one",
+  "task": "keysna",
+  "sha": "9a97550f6fe7fe5f08ad53c9a825d37d686ceed0ebf3b208fa61afc21deb1018",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#653477"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,19 @@
+{
+  "description": "改纵坐标数值，保留原始值与独立柱色",
+  "width": 5.32,
+  "height": 3.27,
+  "allowed": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#2D5246"
+    }
+  ],
+  "blocked": [],
+  "check": "stopifnot(obs[[1]]$y[1L]==-5,all(obs[[1]]$fill==\"#2D5246\"))",
+  "data": {
+    "column": "value_g1",
+    "row": 0,
+    "value": -3.25
+  }
+}

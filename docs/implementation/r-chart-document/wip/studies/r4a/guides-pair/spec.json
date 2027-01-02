@@ -1,0 +1,20 @@
+{
+  "name": "guides-pair",
+  "descr": "two guides with different titles and order, shared symbols, scope a colour edit",
+  "task": "r4a",
+  "sha": "b082dbcaf63863bd7862797f57c927fe0569b1d4434d3bd58de1b33de39840df",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

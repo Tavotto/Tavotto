@@ -1,0 +1,25 @@
+{
+  "description": "只有图例项或刻度编辑时没有副本",
+  "width": 5.3,
+  "height": 3.92,
+  "allowed": [],
+  "blocked": [
+    {
+      "object": "axes_0.legend",
+      "prop": "title",
+      "value": "Concentration"
+    },
+    {
+      "object": "axes_0.legend.texts_0",
+      "prop": "text",
+      "value": "After"
+    },
+    {
+      "object": "axes_0.yticks",
+      "prop": "length",
+      "value": 8
+    }
+  ],
+  "check": "",
+  "data": null
+}

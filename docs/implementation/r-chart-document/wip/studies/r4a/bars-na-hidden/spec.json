@@ -1,0 +1,15 @@
+{
+  "name": "bars-na-hidden",
+  "descr": "missing and literal NA in fill group",
+  "task": "r4a",
+  "sha": "c64d335665b2b0ff76247466fe086128cff92e36875cd71cd1d2f71a556385fb",
+  "edits": [
+    {
+      "object": "axes_0.barseries_3",
+      "prop": "facecolor",
+      "value": "#513572"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

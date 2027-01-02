@@ -1,0 +1,20 @@
+{
+  "name": "subset-one",
+  "descr": "exactly one surviving bar key and its title",
+  "task": "r4a",
+  "sha": "bd3cc4be638a1db0f74cec89a00f371b8e57f532668f27e481fe4bb35fa79eda",
+  "edits": [
+    {
+      "object": "axes_0.barseries_1",
+      "prop": "facecolor",
+      "value": "#513572"
+    },
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#A92A3B"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

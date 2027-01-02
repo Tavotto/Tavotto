@@ -1,0 +1,20 @@
+{
+  "name": "frame-ink",
+  "descr": "panel-shaped light grey fill with black border",
+  "task": "r4special",
+  "sha": "7ef9d52694653f74d430298f289796dad5fc92165484a4536f5bc5ceddf87a8d",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#66311E"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

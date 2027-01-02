@@ -1,0 +1,20 @@
+{
+  "name": "green-frame",
+  "descr": "coloured key fill behind larger symbols",
+  "task": "r4special",
+  "sha": "ad634847e828832ed62bb4a270a65d6562df9b5af7e25dee62657f39f1348615",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#66311E"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}
