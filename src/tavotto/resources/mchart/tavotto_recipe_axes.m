@@ -172,6 +172,8 @@ for d = 1:2
         end
     end
     spec.title = axisTitle(bag, ax.([U 'Label']), rect);
+    % 还没有文字的轴标题：样式先记下，在图上补写文字时用
+    if isempty(ax.([U 'Label']).String), spec.blank_title = tavotto_rx.textStyle(ax.([U 'Label']), ''); end
     axisSpec{d} = spec;
 
     view.(names{d}) = struct('limits', spec.limits, 'log', islog);

@@ -496,6 +496,14 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
                 color=_color(title["color"]),
                 weight=title["weight"],
             )
+        elif blank := data.get("blank_title"):  # 没有文字可量：MATLAB 导出时字号向下取到半磅
+            gid = f"axes_0.{dim}label"
+            draft.put(
+                gid,
+                fontsize=draft.size(gid, "", math.floor(blank["size"] * 2) / 2),
+                color=_color(blank["color"]),
+                weight=blank["weight"],
+            )
     return axis
 
 

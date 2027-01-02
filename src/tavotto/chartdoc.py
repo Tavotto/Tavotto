@@ -255,13 +255,14 @@ def _on_lattice(minor: list, major: list, step: float) -> bool:
     )
 
 
-def _unapplied(edits: list[dict], result: dict) -> list[str]:
+def _unapplied(edits: list[dict], result: dict, blank=()) -> list[str]:
     """回读核对：没有生效的覆盖项逐条列出来。"""
     fields, failed = _fields(result["manifest"]), []
     # 整组关掉的对象不进清单：清单里确实没有它，就是关掉生效了，它的其它样式无从回读。
     hidden = {e["gid"] for e in edits if e["prop"] == "visible" and e["value"] is False}
     # 清空的文字同理：没有字的对象清单里不列。
     hidden |= {e["gid"] for e in edits if e["prop"] == "text" and e["value"] == ""}
+    hidden |= set(blank)  # 来源里就没有文字的轴标题；补上文字后进清单，照常核对
     hidden -= set(fields)
     for index, edit in enumerate(edits):
         gid, prop = edit["gid"], edit["prop"]
@@ -309,7 +310,13 @@ def _checked(document: dict):
         chartbundle.validate_render_state(chart, chartprofile.NATIVE_PROFILE, document[key])
     edits = effective_overrides(document)
     svg, result = _draw(document, edits)
-    if failed := _unapplied(edits, result):
+    blank = [
+        f"axes_{index}.{name}"
+        for index, axis in enumerate(chart["model"]["axes"])
+        for name in ("xlabel", "ylabel")
+        if not axis.get(name)
+    ]
+    if failed := _unapplied(edits, result, blank):
         raise ChartDocError("这些样式没有生效：" + "、".join(failed))
     return svg, result
 

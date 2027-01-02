@@ -2082,3 +2082,18 @@ def test_a_gap_in_a_stack_leaves_the_layers_above_in_place(engine):
     columns = model["dataset"]["columns"]
     spans = [(columns.get(s.get("baseline_column")), columns[s["y"]]) for s in model["series"]]
     assert spans == [(None, [3, "", 5]), ([3, 0, 5], [5, 4, 6]), ([5, 4, ""], [6, 6, ""])]
+
+
+def test_a_missing_axis_title_brings_the_style_it_will_be_written_in(engine):
+    from tavotto import chartdoc
+
+    opened = cm.from_page(*_load("axis_title_missing"), engine)
+    assert opened["chart"]["model"]["axes"][0]["xlabel"] == ""
+    edits = [e for e in opened["overrides"] if e["gid"] == "axes_0.xlabel"]
+    style = {e["prop"]: e["value"] for e in edits}
+    # 名义 12.1 磅，MATLAB 导出时取到 12
+    assert style == {"fontsize": 12.0, "color": "#212121", "weight": "normal"}
+    # 没有文字的标题不在清单里，不当成样式没生效；别的对象照样要核对
+    empty = {"manifest": {"elements": []}}
+    assert chartdoc._unapplied(edits, empty, ["axes_0.xlabel"]) == []
+    assert len(chartdoc._unapplied(edits, empty, ["axes_1.xlabel"])) == 3
