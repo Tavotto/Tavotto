@@ -1,0 +1,6 @@
+library(ggplot2)
+library(grid)
+d <- data.frame(x=c(1,2,2,4),y=c(1,2,3,3))
+p <- ggplot(d, aes(x, y)) + geom_point()
+p <- p + annotate("segment",x=1,y=1,xend=1,yend=1,colour="#1298C5",arrow=arrow())
+print(p)

@@ -1,0 +1,20 @@
+{
+ "name": "mark-jitter-no-guide",
+ "task": "s6more",
+ "descr": "common fill with both keys suppressed",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "911df4f92e622a59991599c27b406f7c16f85ac1f581f24f8865447665a81825",
+ "expected": "ok"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "multi-mixed",
+  "descr": "two separate discrete scales or flips: mixed",
+  "task": "r6c",
+  "sha": "a2194635353c3215e50f617305e391130843e681ba1a29b73330169737a9321f",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

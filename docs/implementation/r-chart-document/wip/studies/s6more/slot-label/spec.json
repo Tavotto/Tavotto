@@ -1,0 +1,15 @@
+{
+ "name": "slot-label",
+ "task": "s6more",
+ "sha": "87eec05b91ecbb85028f46990625bf8601a6f3e92b2a081ee0c0e8b0c20b013d",
+ "size": null,
+ "expected": "ok",
+ "descr": "same words, multiple rows and flipped box",
+ "edits": [
+  {
+   "object": "axes_0.fill_2",
+   "prop": "facecolor",
+   "value": "#6A337B"
+  }
+ ]
+}

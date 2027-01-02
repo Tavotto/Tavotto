@@ -1,0 +1,20 @@
+{
+ "name": "mix-steps",
+ "descr": "custom breaks and an unfilled density curve",
+ "task": "s6more",
+ "sha": "483f74e5e0f616eddaaead2a617e85b3b7a578b41bee8bce2cf934c8c71dd9a5",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#158171"
+  },
+  {
+   "object": "axes_0.barseries_0.bar_1",
+   "prop": "facecolor",
+   "value": "#755190"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

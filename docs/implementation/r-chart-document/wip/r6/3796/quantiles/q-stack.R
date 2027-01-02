@@ -1,0 +1,16 @@
+library(ggplot2)
+d <- data.frame(level=rep(c("cold","warm","cool"),c(15,14,6)),
+  arm=c(rep(c("A","B"),7),"B",rep(c("B","A"),7),rep("A",6)),
+  v=c(-3,-3,1:5,1,1,1,2,2,2,2,NA,-3,-3,-2,-2,-2,-1,0,1,1:5,9,0,1,2,3,4,5))
+d$row <- seq_len(nrow(d))
+base <- ggplot(d,aes(level,v))
+wide <- ggplot(d,aes(v,level))
+pair <- ggplot(d,aes(level,v,fill=arm))
+g <- ggplot(d,aes(row,v))
+minmax <- annotate("rect",xmin=5,xmax=15,ymin=-Inf,ymax=Inf,colour="#4C980E",fill="#7389AC",alpha=.35)
+side <- annotate("rect",xmin=-Inf,xmax=20,ymin=-Inf,ymax=2,colour="#598658",fill="#488398",alpha=.55)
+vb <- geom_violin(fill="#8DB699",alpha=.48,colour="#70484B",linewidth=.9,quantiles=c(.25,.5,.75),quantile.linetype="dashed")
+box <- geom_boxplot(width=.71,alpha=.5,staplewidth=.6,linetype="dashed",colour="#1D3256")
+pts <- geom_point(aes(colour=arm),position=position_jitterdodge(seed=125,jitter.width=.45),size=2.3)
+p <- pair + geom_violin(quantile.linetype="dashed",quantiles=.5)+pts + theme_bw()
+print(p)

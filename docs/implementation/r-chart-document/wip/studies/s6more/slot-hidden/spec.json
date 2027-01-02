@@ -1,0 +1,15 @@
+{
+ "name": "slot-hidden",
+ "task": "s6more",
+ "sha": "1650bb26e1adea20aafd25cc8ed1b3c330dcc4b4bb56290bf8f1bc3a51c2b264",
+ "size": null,
+ "expected": "ok",
+ "descr": "hide text keeping the marks",
+ "edits": [
+  {
+   "object": "axes_0.fill_2",
+   "prop": "facecolor",
+   "value": "#6A337B"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "mark-triangle",
+ "task": "s6more",
+ "descr": "the default triangular outlier follows its own box outline",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.fill_1",
+   "prop": "edgecolor",
+   "value": "#B33528"
+  }
+ ],
+ "size": null,
+ "sha": "cd3122b10a34ee0bff85b183da22c7d100f862f1528edcea4c25552542687ec0",
+ "expected": "ok"
+}

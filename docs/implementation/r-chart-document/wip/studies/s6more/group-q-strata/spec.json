@@ -1,0 +1,20 @@
+{
+  "name": "group-q-strata",
+  "descr": "two groups in each of three classes, interior dashes",
+  "task": "s6more",
+  "sha": "e7808c20142a29d60a3eaa562b255e857c01f142ccf773c4d629d3b3e3a058ba",
+  "edits": [
+    {
+      "object": "axes_0.fill_3",
+      "prop": "facecolor",
+      "value": "#AE5E19"
+    },
+    {
+      "object": "axes_0.fill_3",
+      "prop": "linewidth",
+      "value": 1.22
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

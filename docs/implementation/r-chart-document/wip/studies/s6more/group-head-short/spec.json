@@ -1,0 +1,20 @@
+{
+  "name": "group-head-short",
+  "descr": "both heads longer than the shaft",
+  "task": "s6more",
+  "sha": "0a3fdc8fc373b23ff70cae6e699576d386c2825f1268524f24d0068988015aff",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#60274A"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linewidth",
+      "value": 2.3
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

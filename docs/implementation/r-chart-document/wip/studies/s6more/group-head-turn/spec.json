@@ -1,0 +1,20 @@
+{
+  "name": "group-head-turn",
+  "descr": "non-opaque headed annotation crossing data",
+  "task": "s6more",
+  "sha": "8d28cc5e3571463f74d8da3697719fd8a9cb3d9e6a4675dd3fb22e58561781e8",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#60274A"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linewidth",
+      "value": 2.7
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

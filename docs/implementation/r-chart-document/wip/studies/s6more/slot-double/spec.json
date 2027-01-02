@@ -1,0 +1,15 @@
+{
+ "name": "slot-double",
+ "task": "s6more",
+ "sha": "3e28c40ec667e9ebef71bbce7d7091b5bd5b91d2541dd8616c650828dcfd3ed4",
+ "size": null,
+ "expected": "ok",
+ "descr": "two separate legend titles for the same grouping mapped to border and fill",
+ "edits": [
+  {
+   "object": "axes_0.fill_2",
+   "prop": "facecolor",
+   "value": "#6A337B"
+  }
+ ]
+}

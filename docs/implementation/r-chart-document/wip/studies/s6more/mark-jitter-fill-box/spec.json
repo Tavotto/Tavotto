@@ -1,0 +1,20 @@
+{
+ "name": "mark-jitter-fill-box",
+ "task": "s6more",
+ "descr": "cross-layer key using fill from the same column",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "2e2aa54f2e42216a50ac786e9b0c99a5d41eec65fcebce2f55f14d13022e667d",
+ "expected": "ok"
+}

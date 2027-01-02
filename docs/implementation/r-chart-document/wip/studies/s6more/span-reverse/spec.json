@@ -1,0 +1,20 @@
+{
+ "name": "span-reverse",
+ "descr": "infinite ends tied to the current viewport with a finite rest",
+ "task": "s6more",
+ "sha": "92cfe8c6c39ab8fe5efe5128d26041343ec483e607aa836fe711feb60cb2d5c5",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#158171"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#473360"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

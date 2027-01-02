@@ -1,0 +1,15 @@
+{
+  "name": "multi-sidebox",
+  "descr": "two separate discrete scales or flips: sidebox",
+  "task": "r6c",
+  "sha": "7a6b4cb6f9755c0badffad4cee526f021f263ff014c216728bf43c5f579a021b",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

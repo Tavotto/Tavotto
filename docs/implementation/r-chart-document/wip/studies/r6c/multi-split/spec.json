@@ -1,0 +1,15 @@
+{
+  "name": "multi-split",
+  "descr": "two separate discrete scales or flips: split",
+  "task": "r6c",
+  "sha": "710e0bc1c4ea2b15d1bacd30083434e94470ea7df87924fd5d54dd33cd1cbf59",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

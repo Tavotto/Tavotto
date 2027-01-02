@@ -1,0 +1,20 @@
+{
+  "name": "signed-reverse",
+  "descr": "reversed axis with a zero crossing and missing row",
+  "task": "s6more",
+  "sha": "f8249292d39d19c939522eb742c4242799495caeb7d6378f9f2d6a1eea2308af",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#8D3150"
+    },
+    {
+      "object": "axes_0.fill_0",
+      "prop": "alpha",
+      "value": 0.32
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

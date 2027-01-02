@@ -1,0 +1,20 @@
+{
+ "name": "mix-triple",
+ "descr": "three overlapping groups with unequal counts, ties, and a shared guide",
+ "task": "s6more",
+ "sha": "eeabbd9c51b1f1b5445e167c49c7818bbac4f1f6019ee3295eb739a7d349b125",
+ "edits": [
+  {
+   "object": "axes_0.barseries_1.bar_1",
+   "prop": "facecolor",
+   "value": "#755190"
+  },
+  {
+   "object": "axes_0.fill_2",
+   "prop": "facecolor",
+   "value": "#158171"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

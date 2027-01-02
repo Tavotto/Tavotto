@@ -1,0 +1,20 @@
+{
+ "name": "span-corner",
+ "descr": "infinite ends tied to the current viewport with a finite rest",
+ "task": "s6more",
+ "sha": "2be76b8335d726807fb04bafe078ce9963820d5e5c9d87576b8d5087c53891fa",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#158171"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#473360"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

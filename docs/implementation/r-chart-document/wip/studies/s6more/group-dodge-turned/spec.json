@@ -1,0 +1,20 @@
+{
+  "name": "group-dodge-turned",
+  "descr": "boxed classes and seeded, displaced dots with one missing value",
+  "task": "s6more",
+  "sha": "1c05876c441f120f973faa14994e93508b00b02aa17af72d5849919ae22a02be",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#AE5E19"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 6
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

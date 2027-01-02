@@ -1,0 +1,15 @@
+{
+ "name": "slot-even",
+ "task": "s6more",
+ "sha": "cb542939a91a3446e6299f0e4f909e8dc6d044bc4075daf3aa2f953eb28e8e86",
+ "size": null,
+ "expected": "ok",
+ "descr": "show equal colours in a reversed guide",
+ "edits": [
+  {
+   "object": "axes_0.fill_2",
+   "prop": "facecolor",
+   "value": "#6A337B"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+ "name": "mark-dodge-single",
+ "task": "s6more",
+ "descr": "an entire group absent in May, constant box width",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.fill_1",
+   "prop": "edgecolor",
+   "value": "#B33528"
+  }
+ ],
+ "size": null,
+ "sha": "51f19fed9b4092d4cfa64cdd00f6442689fcef5c695ef97d15e3164f0e3ac978",
+ "expected": "ok"
+}

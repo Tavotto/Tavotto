@@ -1,0 +1,15 @@
+{
+  "name": "group-member-same",
+  "descr": "two labels with equal fill stay distinct",
+  "task": "s6more",
+  "sha": "7454b264f6ba41e9a046950e31d370a346692d008920af74c496aab5eacd633a",
+  "edits": [
+    {
+      "object": "axes_0.fill_2",
+      "prop": "facecolor",
+      "value": "#AE5E19"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,15 @@
+{
+  "name": "group-head-zero",
+  "descr": "zero-length closed arrow at an exact data point",
+  "task": "s6more",
+  "sha": "d1e8b4946b4dd1c63e4106ec2dc974e9df7d465e036b2633c75bef2bc66eea32",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#60274A"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

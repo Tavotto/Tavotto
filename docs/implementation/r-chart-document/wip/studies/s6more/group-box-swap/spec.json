@@ -1,0 +1,20 @@
+{
+  "name": "group-box-swap",
+  "descr": "aes order swapped and reversed scale before stats",
+  "task": "s6more",
+  "sha": "36cd7590e120bf83957cbdba243b4915de3335ddfaecfc0bdc2b2c58f3104858",
+  "edits": [
+    {
+      "object": "axes_0.fill_1",
+      "prop": "linestyle",
+      "value": ":"
+    },
+    {
+      "object": "axes_0.fill_1",
+      "prop": "edgecolor",
+      "value": "#AA293A"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

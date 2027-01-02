@@ -1,0 +1,25 @@
+{
+  "name": "weight-density",
+  "descr": "weighted nonuniform repeated values, no re-fitting in Python",
+  "task": "s6more",
+  "sha": "415dc0528b3accce879607cbe5353067eeb0f1578a1e628d757bb129ab49f923",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#8D3150"
+    },
+    {
+      "object": "axes_0.fill_0",
+      "prop": "alpha",
+      "value": 0.32
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "linewidth",
+      "value": 1.15
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

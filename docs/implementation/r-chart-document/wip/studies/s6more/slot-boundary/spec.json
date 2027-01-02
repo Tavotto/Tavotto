@@ -1,0 +1,15 @@
+{
+ "name": "slot-boundary",
+ "task": "s6more",
+ "sha": "6f180565a715b1d96067af40b416d1fa51bcf6af0cfba6db7d4e124a2be49be4",
+ "size": null,
+ "expected": "ok",
+ "descr": "mapped outline with a gap in fill at one annotation",
+ "edits": [
+  {
+   "object": "axes_0.fill_2",
+   "prop": "edgecolor",
+   "value": "#6A337B"
+  }
+ ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "group-dodge-straight",
+  "descr": "boxed classes and seeded, displaced dots with one missing value",
+  "task": "s6more",
+  "sha": "ffc537d76012e4ec5255a9f14133341471cba3a9a21e36b8e94c286ca824d2d7",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#AE5E19"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 6
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,15 @@
+{
+ "name": "slot-missing",
+ "task": "s6more",
+ "sha": "0706e9bd7384a9592c671836d061b335557ad2c97f4022e30b684f945310baf8",
+ "size": null,
+ "expected": "ok",
+ "descr": "several groups have no observation for one key, with three automatic styles",
+ "edits": [
+  {
+   "object": "axes_0.fill_2",
+   "prop": "facecolor",
+   "value": "#6A337B"
+  }
+ ]
+}

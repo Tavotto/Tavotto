@@ -1,0 +1,15 @@
+{
+ "name": "slot-blank",
+ "task": "s6more",
+ "sha": "7951a9fb8bc89aaadbc2178c7e090d65c55ce8e4f3e3a86f6ee5aa7c122c9042",
+ "size": null,
+ "expected": "ok",
+ "descr": "partial empty label between group samples",
+ "edits": [
+  {
+   "object": "axes_0.fill_2",
+   "prop": "facecolor",
+   "value": "#6A337B"
+  }
+ ]
+}

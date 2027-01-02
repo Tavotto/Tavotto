@@ -1,0 +1,20 @@
+{
+ "name": "mark-jitter-colour-box",
+ "task": "s6more",
+ "descr": "cross-layer key using colour from the same column",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "c237cfc316fe939ba50f87acf4ad6fe81b6b8402319ed506a613f227bf6b5581",
+ "expected": "ok"
+}

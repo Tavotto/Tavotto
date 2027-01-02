@@ -1,0 +1,20 @@
+{
+ "name": "mark-triangles-circles",
+ "task": "s6more",
+ "descr": "edit one box edge and point size in a two-marker picture",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "edgecolor",
+   "value": "#1B806B"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 9.5
+  }
+ ],
+ "size": null,
+ "sha": "54277cd6e0f6f025960372f64491a41aee31841aefdf84bd430a5fdca14a1c67",
+ "expected": "ok"
+}

@@ -1,0 +1,25 @@
+{
+  "name": "linear-band",
+  "descr": "fit for the complete data visible over a small interval",
+  "task": "s6more",
+  "sha": "ae800c66b9786f54b91850f4667011ff169dc6bd605ac5f02070c1ef4f434955",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#8D3150"
+    },
+    {
+      "object": "axes_0.fill_0",
+      "prop": "alpha",
+      "value": 0.32
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#702F99"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

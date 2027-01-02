@@ -1,0 +1,29 @@
+{
+  "device": [
+    6.2,
+    3.5
+  ],
+  "commands": [
+    [
+      "axes_0.fill_0",
+      "facecolor",
+      "#7FCDBB"
+    ],
+    [
+      "axes_0.fill_1",
+      "edgecolor",
+      "#51669C"
+    ],
+    [
+      "axes_0.fill_1",
+      "linewidth",
+      2.1
+    ],
+    [
+      "fig.texts_0",
+      "text",
+      "Response\nby arm"
+    ]
+  ],
+  "refuse": null
+}

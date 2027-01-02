@@ -1,0 +1,20 @@
+{
+ "name": "mark-jitter-alpha",
+ "task": "s6more",
+ "descr": "transparent stroke and opaque fill in jitter",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "5e81d4c9b2cc6a21e44810a822215a97b77aef094f3e18c54659941e3b80f192",
+ "expected": "ok"
+}

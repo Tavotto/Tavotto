@@ -1,0 +1,20 @@
+{
+  "name": "group-head-oblique",
+  "descr": "non-opaque headed annotation crossing data",
+  "task": "s6more",
+  "sha": "784086f177066925e6a02c956a1b1be4c094a59e701e9e5a3b802832b8cd213f",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#60274A"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linewidth",
+      "value": 2.7
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "mark-circle",
+ "task": "s6more",
+ "descr": "default jitter with hollow 21 markers on top of visible outliers",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "d7be3f9378488d7f1a7f4bc35007adad988fa81af56af4e625521160126d47b6",
+ "expected": "ok"
+}

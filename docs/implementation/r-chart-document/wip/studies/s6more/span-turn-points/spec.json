@@ -1,0 +1,15 @@
+{
+ "name": "span-turn-points",
+ "descr": "infinite ends tied to the current viewport with a finite rest",
+ "task": "s6more",
+ "sha": "a829ae6f315c5cd11513d539567ae8f2f3afa15026c4365b25f243aa9a409c82",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#158171"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

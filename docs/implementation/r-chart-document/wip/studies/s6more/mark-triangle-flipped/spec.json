@@ -1,0 +1,20 @@
+{
+ "name": "mark-triangle-flipped",
+ "task": "s6more",
+ "descr": "explicit ink, alpha, stroke and flip",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.fill_1",
+   "prop": "edgecolor",
+   "value": "#B33528"
+  }
+ ],
+ "size": null,
+ "sha": "cecb106126d3fba3598ea733048cbd741648721db6bee818f1f827993cbb09f8",
+ "expected": "ok"
+}

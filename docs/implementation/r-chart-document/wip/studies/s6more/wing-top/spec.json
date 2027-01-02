@@ -1,0 +1,15 @@
+{
+ "name": "wing-top",
+ "descr": "arrowhead past page edge with shaft entirely on page",
+ "task": "s6more",
+ "sha": "7d81bb8603989bceab8cdf8d004814a23cc29be25fc449bd550dc0c0d72305a7",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#7A4120"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

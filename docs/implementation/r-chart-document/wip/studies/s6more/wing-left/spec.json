@@ -1,0 +1,15 @@
+{
+ "name": "wing-left",
+ "descr": "arrowhead past page edge with shaft entirely on page",
+ "task": "s6more",
+ "sha": "19f6f80f158c3e7a99a4b4ef89b0828c523b8c91d9b5117ddef42d665eafd94b",
+ "edits": [
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#7A4120"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

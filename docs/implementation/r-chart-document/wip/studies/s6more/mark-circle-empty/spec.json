@@ -1,0 +1,20 @@
+{
+ "name": "mark-circle-empty",
+ "task": "s6more",
+ "descr": "no jitter height with a clear point fill and nonzero stroke",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "4944d1e941583e433ce8322cb129582e1700d1735d2f5d1350816de145b2622a",
+ "expected": "ok"
+}

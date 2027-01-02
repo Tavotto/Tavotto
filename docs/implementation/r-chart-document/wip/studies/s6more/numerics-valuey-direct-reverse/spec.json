@@ -1,0 +1,20 @@
+{
+ "name": "numerics-valuey-direct-reverse",
+ "task": "s6more",
+ "descr": "check vertical caps, whisker values and outlier order with  + scale_y_reverse()",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#F7BB54"
+  },
+  {
+   "object": "axes_0.fill_1",
+   "prop": "linewidth",
+   "value": 2.4
+  }
+ ],
+ "size": null,
+ "expected": "ok",
+ "sha": "3a47e67eb15c91dd6bf595a4d253739bb4d3879f9d7b4b959f4079cdfc457ec9"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "group-q-reversed",
+  "descr": "quartiles and repeated quantiles with uneven tails",
+  "task": "s6more",
+  "sha": "483427917324fb76a34ab9c4ef510d3b80f109a62cb63fd856c1f11002b7ee18",
+  "edits": [
+    {
+      "object": "axes_0.fill_2",
+      "prop": "facecolor",
+      "value": "#AE5E19"
+    },
+    {
+      "object": "axes_0.fill_2",
+      "prop": "edgecolor",
+      "value": "#1A3175"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

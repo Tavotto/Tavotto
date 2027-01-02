@@ -1,0 +1,20 @@
+{
+ "name": "mark-circle-flipped",
+ "task": "s6more",
+ "descr": "flip and point colour unrelated to fill",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "621186ead6d5977278b355e4c4bf9d188f9ff41ca72dbe182724251e234e72ee",
+ "expected": "ok"
+}

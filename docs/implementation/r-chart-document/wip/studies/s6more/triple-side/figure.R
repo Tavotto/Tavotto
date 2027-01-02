@@ -1,0 +1,5 @@
+library(ggplot2)
+z <- data.frame(t=c(-6,-4,-1,0,1,2,3,5,6,7,9,11),
+ b=c(-1,2,.8,NA,NA,-2,0,NA,4,3,2,1),e=c(2,.8,.2,.1,1,1,2,1,1.5,2,1,.8))
+p <- ggplot(z,aes(y=t,xmin=b-e,xmax=b+e)) + geom_ribbon(fill="#429B98",alpha=.6,colour="#314B7F",na.rm=TRUE,outline.type="full",orientation="y") + labs(title="Measurements") + theme_bw()
+print(p)

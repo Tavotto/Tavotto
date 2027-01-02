@@ -1,0 +1,20 @@
+{
+  "name": "group-box-dash",
+  "descr": "one box with an outlier, different opacity on fill and pen",
+  "task": "s6more",
+  "sha": "79d9ef968b56b9660985b2bd2f92c960446c9e9ece2f600bcb40c62c3014661c",
+  "edits": [
+    {
+      "object": "axes_0.fill_1",
+      "prop": "linestyle",
+      "value": "-."
+    },
+    {
+      "object": "axes_0.fill_1",
+      "prop": "linewidth",
+      "value": 2.2
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

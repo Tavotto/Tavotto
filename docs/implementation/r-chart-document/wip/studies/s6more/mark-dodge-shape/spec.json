@@ -1,0 +1,20 @@
+{
+ "name": "mark-dodge-shape",
+ "task": "s6more",
+ "descr": "one missing box, two sizes of group, partially missing data and interleaved points",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "bdc1671c9609c3ee46596bc09440e69fbb9a0aa7cd204f4b31453e38354d7e18",
+ "expected": "ok"
+}

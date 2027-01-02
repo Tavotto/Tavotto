@@ -1,0 +1,20 @@
+{
+ "name": "mark-jitter-fill-dots",
+ "task": "s6more",
+ "descr": "fill mapped to point layer only",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "824968dfb50f64f28337fff42f8abc70c8a2ed8fb6a87ae05169bb7f81f6494d",
+ "expected": "ok"
+}

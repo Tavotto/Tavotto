@@ -1,0 +1,20 @@
+{
+ "name": "numerics-valuex-flip-reverse",
+ "task": "s6more",
+ "descr": "check vertical caps, whisker values and outlier order with  + scale_x_reverse() + coord_flip()",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#F7BB54"
+  },
+  {
+   "object": "axes_0.fill_1",
+   "prop": "linewidth",
+   "value": 2.4
+  }
+ ],
+ "size": null,
+ "expected": "ok",
+ "sha": "27f72f416d7745f0f49f824bb85bf04fece5c233fd20096186a3bc83c0ed4bea"
+}

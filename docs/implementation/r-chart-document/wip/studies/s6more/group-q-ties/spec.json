@@ -1,0 +1,20 @@
+{
+  "name": "group-q-ties",
+  "descr": "quartiles and repeated quantiles with uneven tails",
+  "task": "s6more",
+  "sha": "0fd5ed385c5b4e36b0e797df09f26499d2a27d20fb998abcfaef65885bd6be41",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#AE5E19"
+    },
+    {
+      "object": "axes_0.fill_0",
+      "prop": "edgecolor",
+      "value": "#1A3175"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

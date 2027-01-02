@@ -1,0 +1,15 @@
+{
+ "name": "slot-half",
+ "task": "s6more",
+ "sha": "27b7436d592742608ec61f5a3820ea5e1be79a58573ec1ee64af37592eed7db5",
+ "size": null,
+ "expected": "ok",
+ "descr": "show the second key only in a violin",
+ "edits": [
+  {
+   "object": "axes_0.fill_2",
+   "prop": "facecolor",
+   "value": "#6A337B"
+  }
+ ]
+}

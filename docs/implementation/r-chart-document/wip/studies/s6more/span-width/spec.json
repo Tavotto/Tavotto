@@ -1,0 +1,20 @@
+{
+ "name": "span-width",
+ "descr": "infinite ends tied to the current viewport with a finite rest",
+ "task": "s6more",
+ "sha": "b0d9c42561c8c59e3db93034ceb06dbcdb0f34e86129953fd07ce75f3ffc1fae",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#158171"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#473360"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

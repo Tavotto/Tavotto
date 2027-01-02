@@ -1,0 +1,20 @@
+{
+ "name": "span-canvas",
+ "descr": "infinite ends tied to the current viewport with a finite rest",
+ "task": "s6more",
+ "sha": "cd6f68ae634018d3203ad744fc785ae574a2405a759ede4557c6e69d99d78587",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#158171"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#473360"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

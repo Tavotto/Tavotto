@@ -1,0 +1,20 @@
+{
+ "name": "mark-dodge-hidden",
+ "task": "s6more",
+ "descr": "no legend on a grouped range of dodged dots and asymmetric boxes",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "196995a3b82b2fcb9f0be60fad82402fd90924bbf46fd56619ee9009bcf30167",
+ "expected": "ok"
+}

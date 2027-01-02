@@ -1,0 +1,20 @@
+{
+ "name": "numerics-valuex-direct-normal",
+ "task": "s6more",
+ "descr": "check horizontal caps, whisker values and outlier order with ",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#F7BB54"
+  },
+  {
+   "object": "axes_0.fill_1",
+   "prop": "linewidth",
+   "value": 2.4
+  }
+ ],
+ "size": null,
+ "expected": "ok",
+ "sha": "7c2fd1535fe29bad8fc2f16292112d50c54b80132b3b4249a25b2eee328b5fe5"
+}

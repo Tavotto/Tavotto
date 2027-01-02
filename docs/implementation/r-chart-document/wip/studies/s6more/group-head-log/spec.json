@@ -1,0 +1,20 @@
+{
+  "name": "group-head-log",
+  "descr": "non-opaque headed annotation crossing data",
+  "task": "s6more",
+  "sha": "5001d3826658f5211be4d58f66d7ce0625b8959882303c2f632aad1b4af9cd3e",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#60274A"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linewidth",
+      "value": 2.7
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

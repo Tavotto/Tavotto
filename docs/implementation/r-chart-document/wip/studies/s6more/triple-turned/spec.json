@@ -1,0 +1,20 @@
+{
+  "name": "triple-turned",
+  "descr": "two holes, including two consecutive NAs and negative endpoints",
+  "task": "s6more",
+  "sha": "5d88182cb99c70d339efbb8232f6552970ae0fd59772ccb5ef3bc78ebad1acc9",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#8D3150"
+    },
+    {
+      "object": "axes_0.fill_0",
+      "prop": "alpha",
+      "value": 0.32
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

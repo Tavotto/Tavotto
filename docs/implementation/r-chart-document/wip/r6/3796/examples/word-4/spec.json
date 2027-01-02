@@ -1,0 +1,21 @@
+{
+  "device": null,
+  "commands": [
+    [
+      "fig.texts_0",
+      "text",
+      "Arrival"
+    ],
+    [
+      "fig.texts_0",
+      "fontsize",
+      18.4
+    ],
+    [
+      "fig.texts_0",
+      "rotation",
+      24
+    ]
+  ],
+  "refuse": null
+}

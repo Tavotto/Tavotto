@@ -1,0 +1,20 @@
+{
+  "name": "triple-forward",
+  "descr": "two holes, including two consecutive NAs and negative endpoints",
+  "task": "s6more",
+  "sha": "53ed22da26938f9306831263f463c12b20a700cbfb6f48e8eb2acedd1d7f9048",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#8D3150"
+    },
+    {
+      "object": "axes_0.fill_0",
+      "prop": "alpha",
+      "value": 0.32
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

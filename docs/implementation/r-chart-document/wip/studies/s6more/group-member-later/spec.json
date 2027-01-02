@@ -1,0 +1,20 @@
+{
+  "name": "group-member-later",
+  "descr": "later box in the same guide group",
+  "task": "s6more",
+  "sha": "d9a809cd4d4de81f27efced9920ca3a000073403d6e595b6f70c826d9b63f2ab",
+  "edits": [
+    {
+      "object": "axes_0.fill_2",
+      "prop": "facecolor",
+      "value": "#AE5E19"
+    },
+    {
+      "object": "axes_0.fill_2",
+      "prop": "linewidth",
+      "value": 1.1
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "mark-jitter-equal",
+ "task": "s6more",
+ "descr": "one single repeated g and jittered identical rows",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "cade1871f800fbe0721dcae64a3c23c96d02469ae1823a9f356cab1bc9d480e8",
+ "expected": "ok"
+}

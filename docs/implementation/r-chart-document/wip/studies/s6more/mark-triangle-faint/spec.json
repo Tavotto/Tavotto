@@ -1,0 +1,20 @@
+{
+ "name": "mark-triangle-faint",
+ "task": "s6more",
+ "descr": "thin stroke and overlapping triangular outliers",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.fill_1",
+   "prop": "edgecolor",
+   "value": "#B33528"
+  }
+ ],
+ "size": null,
+ "sha": "7332f4cf999537ba7181de1c0de7c5429c7db5dd7613d90e3d3682d278464bba",
+ "expected": "ok"
+}

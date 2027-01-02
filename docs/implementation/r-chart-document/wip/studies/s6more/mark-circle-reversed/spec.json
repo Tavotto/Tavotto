@@ -1,0 +1,20 @@
+{
+ "name": "mark-circle-reversed",
+ "task": "s6more",
+ "descr": "reversed axis with no fill and jitter height",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#3CA7BD"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "markersize",
+   "value": 8.1
+  }
+ ],
+ "size": null,
+ "sha": "2342e25affa6bee115ab4c451f988ba5d1f268eeca78405c94678b4c95a43bcf",
+ "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+ "name": "span-ceiling",
+ "descr": "infinite ends tied to the current viewport with a finite rest",
+ "task": "s6more",
+ "sha": "811015217ffb5f7f7b51c6ad96ad5e2b0ebbe1d6da3e423d211068f3b7bd1e1a",
+ "edits": [
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#158171"
+  },
+  {
+   "object": "axes_0.lines_0",
+   "prop": "color",
+   "value": "#473360"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

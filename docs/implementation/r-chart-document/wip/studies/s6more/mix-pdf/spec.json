@@ -1,0 +1,20 @@
+{
+ "name": "mix-pdf",
+ "descr": "non-integral breaks and a density overlay",
+ "task": "s6more",
+ "sha": "13d38922a278220035b90215300043aa8f27fe4ec7eeef1a2975db113689aea5",
+ "edits": [
+  {
+   "object": "axes_0.barseries_0.bar_1",
+   "prop": "facecolor",
+   "value": "#755190"
+  },
+  {
+   "object": "axes_0.fill_0",
+   "prop": "facecolor",
+   "value": "#158171"
+  }
+ ],
+ "size": null,
+ "expected": "ok"
+}

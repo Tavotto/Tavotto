@@ -1,0 +1,15 @@
+{
+  "name": "multi-density",
+  "descr": "two separate discrete scales or flips: density",
+  "task": "r6c",
+  "sha": "91ab573411aa690f7883461f7c1c86208247cb12b3e18e5fa18c2384460595bc",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

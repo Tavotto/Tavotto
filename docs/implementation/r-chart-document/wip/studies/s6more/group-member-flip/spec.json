@@ -1,0 +1,20 @@
+{
+  "name": "group-member-flip",
+  "descr": "horizontal grouped boxes with top key",
+  "task": "s6more",
+  "sha": "349ac1cf6d331fc202d30c94a61fc496cd2f995845081799966122e45d298ac3",
+  "edits": [
+    {
+      "object": "axes_0.fill_1",
+      "prop": "facecolor",
+      "value": "#AE5E19"
+    },
+    {
+      "object": "axes_0.fill_1",
+      "prop": "linestyle",
+      "value": "--"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

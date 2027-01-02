@@ -1,0 +1,20 @@
+{
+  "name": "weight-arrow",
+  "descr": "manual annotation with no plot data",
+  "task": "s6more",
+  "sha": "6a2dc9e2db648ec12c482a9a189ebbdd846b65de7d1574ee8448173e2a950c9b",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}
