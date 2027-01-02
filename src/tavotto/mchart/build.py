@@ -277,6 +277,7 @@ def build(facts: dict, ref: dict) -> dict:
     # 日期轴（数据是 1970 起的天数）、时长轴（秒）：存回时换回 MATLAB 的写法
     units = [
         {d: [p[d]["unit"], p[d]["format"]] for d in "xy" if p[d].get("unit")}
+        | {d: ["category", ""] for d in "xy" if p[d].get("categories")}
         for p in facts["panels"]
     ]
     sides = [p.get("pair") for p in facts["panels"]]  # 双纵轴：存回时写哪一根
@@ -1188,8 +1189,15 @@ def _marker(spot) -> dict:
     # 提取结果给的是外接直径；方块按边长、叉号按所在方框的边长画
     size = spot["size"] / 2**0.5 if name in ("s", "x") else spot["size"]
     need(spot["face"] or spot["edge"], "matlab_not_supported", what="marker", detail="no ink")
+    # 半透明的记号：填色与描边同一个透明度（或没有描边）才能记成整条系列的透明度
+    ink = {c[7:].upper() or "FF" for c in (spot["face"], spot["edge"]) if c and c != "none"}
+    need(len(ink) < 2, "matlab_not_supported", what="marker_transparency")
+    faint = {} if ink <= {"FF"} else dict(alpha=round(int(ink.pop(), 16) / 255, 4))
+    if faint:
+        spot = spot | {k: spot[k] and spot[k][:7] for k in ("face", "edge")}
     # 没有描边的记号：边色取面色、笔宽 0
     return dict(
+        **faint,
         marker=name,
         markersize=size,
         markerfacecolor=_color(spot["face"]),

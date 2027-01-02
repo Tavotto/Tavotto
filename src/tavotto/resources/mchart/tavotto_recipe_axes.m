@@ -120,6 +120,7 @@ for d = 1:2
     spec.auto = ~named && strcmp(ax.([U 'TickMode']), 'auto') && strcmp(ax.([U 'TickLabelMode']), 'auto') ...
         && isa(ruler, 'matlab.graphics.axis.decorator.NumericRuler') && any(strcmp(ruler.TickLabelFormat, {'%g', ''}));
     spec.unit = tavotto_rx.timeUnit(ruler);
+    spec.categories = named;   % 类别轴的范围与刻度在 MATLAB 里只能写类别名
     if ~isempty(spec.unit), spec.format = ruler.TickLabelFormat; end
     spec.side = side;
     spec.show_labels = show;

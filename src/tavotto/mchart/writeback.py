@@ -428,7 +428,7 @@ def _held(gid: str, prop: str, name: str, after: dict, sources: dict, edits: lis
 
 
 def _units(gid: str, sources: dict) -> dict:
-    """这个坐标区里哪根轴是日期或时长：``{"x": ["date", 文字格式]}``。"""
+    """这个坐标区里哪根轴是日期、时长或类别：``{"x": ["date", 文字格式]}``。"""
     index = re.match(r"axes_(\d+)(\.[xy]ticks)?$", gid)
     return ((sources.get("units") or [])[int(index[1]) :][:1] or [{}])[0] if index else {}
 
@@ -442,6 +442,17 @@ def _in_units(gid: str, prop: str, found: dict, sources: dict) -> None:
     if not units:
         return
     own = gid.partition(".")[2][:1] or prop[0]
+
+    def named(name):  # 类别轴只认类别名，位置数字写不进去
+        dim = _ON_AXIS.get(name, own if name in ("Limits", "TickValues") else None)
+        return units.get(dim, [None])[0] == "category"
+
+    if named(found["name"]):
+        found.clear()
+        found["reason"] = "matlab_save_unsupported"
+        return
+    if "also" in found:  # 没改的那根轴本来就不用写
+        found["also"] = [pair for pair in found["also"] if not named(pair[0])]
 
     def convert(pair):
         name, value = pair

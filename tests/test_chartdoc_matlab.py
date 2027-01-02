@@ -2144,3 +2144,34 @@ def test_each_stem_is_its_own_stroke(engine):
     series, columns = _series("stem", engine)
     stems = next(s for s in series if s.get("missing_rows") == "break")
     assert columns[stems["y"]] == [0, -1, "", 0, 3, "", 0, 2, "", 0, -5]
+
+
+def test_jittered_points_are_kept_where_they_were_drawn(engine):
+    (points,), columns = _series("scatter_swarm", engine)
+    xs, ys = columns[points["x"]], columns[points["y"]]
+    assert ys == [*(x % 6 for x in range(1, 16)), *(2 + x % 7 for x in range(1, 16))]
+    assert len(set(xs)) > 10 and all(abs(x - 1 - (row >= 15)) < 0.5 for row, x in enumerate(xs))
+    assert points["style"]["alpha"] == 0.502  # 半透明填色
+    (points,), columns = _series("scatter_swarm_log", engine)  # 对数轴上数值不变
+    assert columns[points["y"]] == pytest.approx([10 ** (x % 7 / 2) for x in range(1, 41)])
+
+
+def test_translucent_markers_need_one_opacity():
+    spot = dict(marker="o", size=6, face="#FF000066", edge="#000000FF", edge_width=0.5)
+    with pytest.raises(Refusal) as refused:
+        build._marker(spot)
+    assert refused.value.params == {"what": "marker_transparency"}
+    assert build._marker(spot | {"edge": None})["alpha"] == 0.4
+
+
+def test_a_category_axis_is_left_out_of_the_saved_range(engine):
+    from tavotto.mchart import writeback
+
+    sources = cm.from_page(*_load("bars_categories"), engine)["sources"]
+    assert sources["units"] == [{"x": ["category", ""]}]
+    found = dict(target="ax(1)", name="YLim", value="[0 9]", also=[("XLim", "[0 4]")])
+    writeback._in_units("axes_0", "ylim", found, sources)
+    assert (found["value"], found["also"]) == ("[0 9]", [])
+    found = dict(target="ax(1)", name="XLim", value="[0 4]", also=[])
+    writeback._in_units("axes_0", "xlim", found, sources)
+    assert found == {"reason": "matlab_save_unsupported"}

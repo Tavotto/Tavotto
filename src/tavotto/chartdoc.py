@@ -753,8 +753,16 @@ def _looks(document: dict) -> dict:
     页面文字按它是什么（标题、副标题、图注）认；清空的、隐藏的与没有是一回事。
     """
     ids = [t["id"] for t in document["chart"]["model"].get("texts", [])]
-    manifest = _draw(document, effective_overrides(document))[1]["manifest"]
+    drawn = _draw(document, effective_overrides(document))[1]
+    manifest = drawn["manifest"]
     found, shown = {}, _fields(manifest)
+    # 描边宽为零的记号：描边颜色看不见，写什么都一样
+    rimless = {
+        "series:" + s["id"]
+        for s in document["chart"]["model"]["series"]
+        if s.get("style", {}).get("markeredgewidth") == 0
+    }
+    unrimmed = {gid for gid, owner in drawn["gid_roles"].items() if owner in rimless}
     _on_axis(shown)
     # 只有记号、没有线的系列：记号的填色与描边各自写明，“线色”画不出来
     bare = {
@@ -778,6 +786,8 @@ def _looks(document: dict) -> dict:
             part = "text:" + ids[int(at[1])]
         unlined = fields.get("linewidth") == 0 or fields.get("edgecolor") == "none"
         for name, value in fields.items():
+            if gid in unrimmed and name == "markeredgecolor":
+                continue
             if unlined and name in ("edgecolor", "linewidth"):
                 continue  # 没有描边时，两项里另一项写什么都一样
             if fields.get("frameon") is False and name in ("edgecolor", "frame_linewidth"):

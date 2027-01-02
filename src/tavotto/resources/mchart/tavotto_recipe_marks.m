@@ -712,6 +712,46 @@ elseif hasMarker
 end
 end
 
+function [x, y] = jittered(h, x, y, view, bag)
+% 抖动的散点：数据照记画出来的位置。位置只在标记图元的顶点里（数据坐标、单精度），同一份数据每次
+% 都一样。没抖动的那一轴必须与数据相同，借此确认顶点与数据行一一对应。
+moved = [false, false];
+names = {'XJitter', 'YJitter'};
+for k = 1:2, moved(k) = isprop(h, names{k}) && ~strcmp(h.(names{k}), 'none'); end
+old = false;   % 旧写法 scatter(..., 'jitter', 'on')：不体现在 XJitter 上，只挪横坐标
+try old = strcmp(get(h, 'Jitter'), 'on'); catch, end
+if ~any(moved) && ~old, return, end
+if ~any(moved), moved(1) = true; end
+slack = 1e-6;
+state = warning('off', 'MATLAB:structOnObject');
+restore = onCleanup(@() warning(state));
+try
+    drawnow;
+    inside = struct(h);
+    at = double(inside.MarkerHandle.VertexData);
+catch
+    tavotto_rx.refuse(bag, 'jitter', 'positions'); return
+end
+data = {x, y};
+if (view.x.log || view.y.log) && size(at, 1) >= 2   % 有对数轴时顶点按坐标范围归一到 0–1
+    rulers = {view.x, view.y};
+    for k = 1:2
+        ends = rulers{k}.limits;
+        if rulers{k}.log, at(k, :) = 10 .^ (log10(ends(1)) + at(k, :) * diff(log10(ends)));
+        else, at(k, :) = ends(1) + at(k, :) * diff(ends); end
+    end
+    slack = 1e-5;
+end
+for k = 1:2
+    if size(at, 2) ~= numel(x) || any(~isfinite(at(k, :))) || ...
+            (~moved(k) && any(abs(at(k, :) - data{k}) > slack * max(1, abs(data{k}))))
+        tavotto_rx.refuse(bag, 'jitter', 'rows'); return
+    end
+    if moved(k), data{k} = round(at(k, :), 7, 'significant'); end
+end
+x = data{1}; y = data{2};
+end
+
 function made = scatterMark(ax, h, view, bag, id)
 made = {};
 flat2d(h, bag);
@@ -719,9 +759,7 @@ x = numbers(bag, onRuler(h, h.XData, 'X'), 'XData');
 y = numbers(bag, onRuler(h, h.YData, 'Y'), 'YData');
 n = numel(x);
 if n == 0 || numel(y) ~= n, tavotto_rx.refuse(bag, 'empty or uneven scatter'); return, end
-for prop = {'XJitter', 'YJitter'}
-    if isprop(h, prop{1}) && ~strcmp(h.(prop{1}), 'none'), tavotto_rx.refuse(bag, prop{1}); end
-end
+[x, y] = jittered(h, x, y, view, bag);
 if ~(isnumeric(h.MarkerFaceAlpha) && isnumeric(h.MarkerEdgeAlpha))
     tavotto_rx.refuse(bag, 'per-point alpha'); return
 end
