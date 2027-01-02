@@ -1,0 +1,15 @@
+{
+  "name": "joint-scale",
+  "descr": "unmapped density outline with a line and shared key at left",
+  "task": "combined",
+  "sha": "986c5111b18fce7ef466963126e220e274f9932ae495247d497bf846c47c77f6",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#51A439"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

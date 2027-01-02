@@ -1,0 +1,20 @@
+{
+  "name": "smooth-hide",
+  "descr": "single statistical fit with independent hidden grouped marks",
+  "task": "combined",
+  "sha": "ab8e09f6bc72be1b537d21de3447733b7d3a94456b0c12ec843cd9373c233a3b",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.fill_0",
+      "prop": "alpha",
+      "value": 0.44
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

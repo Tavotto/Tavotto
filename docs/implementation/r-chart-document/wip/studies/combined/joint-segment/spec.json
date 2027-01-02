@@ -1,0 +1,15 @@
+{
+  "name": "joint-segment",
+  "descr": "discrete grouped line segment labels, no key",
+  "task": "combined",
+  "sha": "3e0a480e9c57fdb8f03b449b480c2941392137c4dfb6855669e22873737dc2d8",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#35749D"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

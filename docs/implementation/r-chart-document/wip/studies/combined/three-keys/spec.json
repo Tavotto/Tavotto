@@ -1,0 +1,15 @@
+{
+  "name": "three-keys",
+  "descr": "interval, line threshold, bar and groups",
+  "task": "combined",
+  "sha": "6b5b0b7b639274ffe430515e4daad965ef91f1ede3334503b73c60fd42062183",
+  "edits": [
+    {
+      "object": "axes_0.barseries_0",
+      "prop": "facecolor",
+      "value": "#513572"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

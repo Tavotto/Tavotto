@@ -1,0 +1,20 @@
+{
+  "name": "ribbon-pass",
+  "descr": "a ribbon with two independent line groups, no outline",
+  "task": "combined",
+  "sha": "c3e8406c105959e50e0024710e085558bc65d08307c1fdd01d92fe7f0814f6d6",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#92AB8B"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "linewidth",
+      "value": 1.25
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

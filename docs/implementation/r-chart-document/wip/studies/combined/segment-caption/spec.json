@@ -1,0 +1,15 @@
+{
+  "name": "segment-caption",
+  "descr": "multisegment annotation and label with hidden groups",
+  "task": "combined",
+  "sha": "3194031ef75dcdc0a67a7996f53d991f026eaf75f2e9cfe35e7ba47da77be8a1",
+  "edits": [
+    {
+      "object": "axes_0.lines_2",
+      "prop": "color",
+      "value": "#224EA1"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

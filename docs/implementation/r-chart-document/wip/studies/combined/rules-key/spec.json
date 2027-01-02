@@ -1,0 +1,20 @@
+{
+  "name": "rules-key",
+  "descr": "two groups and independent vertical threshold",
+  "task": "combined",
+  "sha": "28dae26b5845d4f4c6428e08bf126ee768bf91d0b8b5b01c7e7f10360e4f4698",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_3",
+      "prop": "markersize",
+      "value": 9.5
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

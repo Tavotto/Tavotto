@@ -1,0 +1,15 @@
+{
+  "name": "many-colours",
+  "descr": "reversed key labels and grouped density",
+  "task": "combined",
+  "sha": "90314b74abf42d342e102c04768d642cf494a2faef99f91dc5e2430267a2877e",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#805080"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

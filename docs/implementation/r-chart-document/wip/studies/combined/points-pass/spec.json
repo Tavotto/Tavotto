@@ -1,0 +1,20 @@
+{
+  "name": "points-pass",
+  "descr": "an unpainted ribbon outline before points, matching step order",
+  "task": "combined",
+  "sha": "6383ab519f4743fc18b8d408091c0e4d940f1887847b086fb29418b2fbc8664f",
+  "edits": [
+    {
+      "object": "axes_0.fill_0",
+      "prop": "facecolor",
+      "value": "#92AB8B"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "markersize",
+      "value": 9
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}
