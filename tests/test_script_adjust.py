@@ -1387,6 +1387,44 @@ if __name__ == "__main__":
     _assert_layout_pdf(tmp_path, monkeypatch, script, edits)
 
 
+#: 脚本改过之后，文档里还留着指向旧元素的修改：界面照常画图、只报一条警告。
+_GONE = [
+    {"gid": "axes_0.texts_13", "prop": "pos_frac", "value": [0.3, 0.9]},
+    {"gid": "axes_0.texts_13", "prop": "fontsize", "value": 5.5},
+    {"gid": "axes_0.colorbar", "prop": "label", "value": "gone"},
+]
+
+
+@real_worker
+def test_edits_to_elements_the_script_no_longer_has_are_listed_not_fatal(project):
+    client, _figs = project
+    title = {"gid": "axes_0.title", "prop": "text", "value": "Changed"}
+    body = _export(client, [_GONE[0], title, *_GONE[1:]])
+    assert body["status"] == "done", body
+    out = _script_output(body)
+    assert out["script_report"]["written"] == 1
+    assert [(p["gid"], p["prop"]) for p in out["script_report"]["skipped"]] == [
+        (p["gid"], p["prop"]) for p in _GONE
+    ]
+
+
+@real_worker
+def test_a_warning_only_the_replay_gives_still_blocks_the_script(project, monkeypatch):
+    """热态没报过的警告 = 用户看到的图上有、重放里没有：照旧不交付。"""
+    client, _figs = project
+    real = scriptadjust.build
+
+    def build(*args, **kwargs):
+        out = real(*args, **kwargs)
+        out.residual.append(_GONE[0])
+        return out
+
+    monkeypatch.setattr(scriptadjust, "build", build)
+    body = _export(client, [{"gid": "axes_0.title", "prop": "text", "value": "Changed"}])
+    assert body["status"] == "partial", body
+    assert _script_output(body)["error"]["code"] == "script_export_diverged"
+
+
 @real_worker
 @pytest.mark.parametrize("scenario", ["partial-tight", "nested-colorbar", "equal-datalim"])
 def test_unsafe_layout_stays_in_the_project_and_is_reported(tmp_path, monkeypatch, scenario):
