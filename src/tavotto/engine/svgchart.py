@@ -4246,7 +4246,8 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
         if "cell" in title_style:
             cax.title._tavotto_scale_cell = title_style["cell"]
         cax.title._tavotto_below_scale = below
-        cax.title._tavotto_beside_scale = title_style.get("side") == "right"
+        side = title_style.get("side")
+        cax.title._tavotto_beside_scale = side if side in ("left", "right") else None
         place_scale_title(cax, title_style.get("gap"))
     return cbar
 

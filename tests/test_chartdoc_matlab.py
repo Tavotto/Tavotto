@@ -1498,6 +1498,12 @@ def test_a_missing_grid_dot_is_still_noticed(engine):
     assert paint.compare(page, page) == []
 
 
+def test_a_scale_on_the_left_keeps_its_title_beside_it(engine):
+    (series,) = cm.from_page(*_load("colorbar_left_title"), engine)["chart"]["model"]["series"]
+    title = series["image_spec"]["colorbar_style"]["title"]
+    assert (title["side"], series["image_spec"]["colorbar_title"]) == ("left", "T (K)")
+
+
 def test_each_side_of_a_double_axis_has_its_own_power(engine):
     model = cm.from_page(*_load("exponent_pair"), engine)["chart"]["model"]
     assert [a["tick_divisors"] for a in model["axes"]] == [{"x": 1e6}, {"y": 1e5}]

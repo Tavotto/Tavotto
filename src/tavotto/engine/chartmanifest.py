@@ -611,17 +611,22 @@ def scale_label_cell(label, em, *, include_leading=True):
 
 
 def _place_title_beside(ax, bounds, gap, pinned):
-    """竖排在色带右侧的标题：对准整条色带的中点，字格离色带 ``gap`` 磅。"""
+    """竖排在色带左、右侧的标题：对准整条色带的中点，字格离色带 ``gap`` 磅。"""
     from matplotlib.transforms import ScaledTranslation
 
     middle = (bounds.ymin + bounds.ymax) / 2
-    clearance = (gap + font_box(ax.title)[0]) / 72
+    # 字顶朝左：右侧是字的上沿挨着色带，左侧是下沿
+    ascent, descent = font_box(ax.title)
+    left = ax.title._tavotto_beside_scale == "left"
+    edge, clearance = (
+        (bounds.xmin, -(gap + descent) / 72) if left else (bounds.xmax, (gap + ascent) / 72)
+    )
     if pinned:
         locator = ax.get_axes_locator()
         frame = locator(ax, None) if locator else ax.get_position()
-        x = frame.x0 + bounds.xmax * frame.width + clearance / ax.figure.get_figwidth()
+        x = frame.x0 + edge * frame.width + clearance / ax.figure.get_figwidth()
         return [x, 1 - (frame.y0 + middle * frame.height)]
-    ax.title.set(x=bounds.xmax, y=middle, rotation=90, ha="center", va="baseline")
+    ax.title.set(x=edge, y=middle, rotation=90, ha="center", va="baseline")
     ax.title.set_rotation_mode("anchor")
     shift = ScaledTranslation(clearance, 0, ax.figure.dpi_scale_trans)
     ax.title.set_transform(ax.transAxes + shift)
@@ -631,7 +636,7 @@ def place_scale_title(ax, gap, *, pinned=False):
     # A single end swatch shifts the centre of the numbered mesh. The title
     # belongs to the whole strip, including both extensions outside the axes.
     bounds = ax.spines["outline"].get_path().get_extents()
-    if getattr(ax.title, "_tavotto_beside_scale", False):
+    if getattr(ax.title, "_tavotto_beside_scale", None):
         return _place_title_beside(ax, bounds, gap, pinned)
     center = (bounds.xmin + bounds.xmax) / 2
     if not pinned:

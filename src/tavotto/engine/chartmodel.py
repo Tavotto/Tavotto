@@ -1701,7 +1701,7 @@ def _validate_color_scale(spec):
                     )
             if "side" in title and title["side"] not in chartfields.SCALE_TITLE_SIDE_VALUES:
                 raise ChartModelError("chart_model_invalid", "invalid colour scale title side")
-            if title.get("side") == "right" and (
+            if title.get("side") in ("right", "left") and (
                 "cell" in title
                 or "horizontal_endcap_pt" in spec
                 or (isinstance(style.get("edges"), dict) and "top" in style["edges"])

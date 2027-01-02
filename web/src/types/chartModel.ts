@@ -322,7 +322,7 @@ interface ChartColorScale extends ChartPalette {
   /** title 给出时关闭自动标题摆放；label_cell 按当前字号推导色带尺寸；layer_anchor 按坐标轴分数贴住色带；
    *  edges 为 bottom/top 时色条横向。 */
   colorbar_style?: {
-    title?: { fontfamily: string; fontsize: number; color: string; gap: number; side?: 'bottom' | 'right'; cell?: { unit_pt: number; em_scale?: number; offset: [number, number] } }
+    title?: { fontfamily: string; fontsize: number; color: string; gap: number; side?: 'bottom' | 'right' | 'left'; cell?: { unit_pt: number; em_scale?: number; offset: [number, number] } }
     label_fontfamily?: string
     label_cell?: { unit_pt: number; strip_percent: number; pad_percent: number; top_pt?: number; left_tick_scale?: number; em_scale?: number; include_leading?: boolean; center_end_labels?: boolean }
     layer_anchor?: { x: number; y: number; width?: number; height: number; unit_pt: number }
@@ -447,7 +447,7 @@ function validColorScaleLayout(spec: Partial<ChartColorScale>, hasNode: boolean)
     if ('title' in style) {
       const t = style.title
       if (!keysAllowed(t, contract.COLOUR_SCALE_TITLE_KEYS) || ('side' in t && !oneOf(contract.SCALE_TITLE_SIDE_VALUES, t.side)) ||
-        (t.side === 'right' && ('cell' in t || 'horizontal_endcap_pt' in spec || (!!style.edges && typeof style.edges === 'object' && 'top' in style.edges))) ||
+        ((t.side === 'right' || t.side === 'left') && ('cell' in t || 'horizontal_endcap_pt' in spec || (!!style.edges && typeof style.edges === 'object' && 'top' in style.edges))) ||
         ('cell' in t && (!keysAllowed(t.cell, contract.COLOUR_SCALE_TITLE_CELL_KEYS) ||
           !isFiniteNumber(t.cell.unit_pt) || t.cell.unit_pt < 1e-6 || t.cell.unit_pt > 1e4 ||
           ('em_scale' in t.cell && (!isFiniteNumber(t.cell.em_scale) || t.cell.em_scale <= 0 || t.cell.em_scale > 100)) ||

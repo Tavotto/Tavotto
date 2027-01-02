@@ -2045,7 +2045,7 @@ def _ternary_cases(binding):
     del invalid["axes"][0]["linear_ticks"]["x"]
     yield case("cyclic-labels-no-x-axis", invalid, "chart_model_invalid")
     invalid = copy.deepcopy(density)
-    invalid["series"][0]["point_scale"]["colorbar_style"]["title"]["side"] = "left"
+    invalid["series"][0]["point_scale"]["colorbar_style"]["title"]["side"] = "middle"
     yield case("unknown-colour-title-edge", invalid, "chart_model_invalid")
     directed = copy.deepcopy(simplex)
     directed["axes"][0]["direction_arrows"] = [
@@ -2393,6 +2393,11 @@ def _worksheet_cases(binding):
         ),
     )
     yield case("scale-named-ticks", named, "ok", binding)
+    mirrored = copy.deepcopy(named)
+    style = mirrored["series"][0]["image_spec"]["colorbar_style"]
+    style["title"]["side"] = "left"
+    style["edges"] = dict(left=style["edges"]["right"], right=edge)
+    yield case("scale-title-on-the-left", mirrored, "ok", binding)
     low, high = named["series"][0]["image_spec"]["colorbar_named_ticks"]
     sides = dict(bottom=edge, top=dict(edge, labels=True))
     for name, where, fields in (

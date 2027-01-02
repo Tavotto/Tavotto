@@ -620,7 +620,7 @@ COLOUR_SCALE_CELL_KEYS = (
 # x / y：色带左、上边在坐标轴内的分数（y 自顶向下）。width：仅横条有。height：色带高；横条且标题在
 # 上时是色带顶到刻度线底的跨度。unit_pt：位置取整步长。
 COLOUR_SCALE_ATTACHMENT_KEYS = ("x", "y", "width", "height", "unit_pt")
-# gap：色带与标题字格间距（磅）；side：bottom 放下方，right 竖排在右侧、对准色带中点（仅竖色条、不与
+# gap：色带与标题字格间距（磅）；side：bottom 放下方，right / left 竖排在该侧、对准色带中点（仅竖色条、不与
 # cell 并用），缺省上方；cell：用取整网格与偏移代替字体自身
 # 度量。
 COLOUR_SCALE_TITLE_KEYS = ("fontfamily", "fontsize", "color", "gap", "side", "cell")
@@ -1511,7 +1511,7 @@ SQUARE_LABEL_ANCHOR_VALUES = ("center", "right")
 FONT_WEIGHT_VALUES = ("normal", "bold")
 FONT_STYLE_VALUES = ("normal", "italic")
 MINUS_SIGN_VALUES = ("-", "−")
-SCALE_TITLE_SIDE_VALUES = ("bottom", "right")
+SCALE_TITLE_SIDE_VALUES = ("bottom", "right", "left")
 SCALE_EDGE_DIRECTION_VALUES = ("none", "in", "out", "inout")
 COLORBAR_EXTEND_VALUES = ("neither", "min", "max", "both")
 CELL_TRIANGLE_VALUES = ("lower", "upper")

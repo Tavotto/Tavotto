@@ -1056,8 +1056,7 @@ def _colorbars(guides, marks, series, places, height, ref, draft) -> list:
     if title := guide["title"]:
         need(
             (title["weight"], title["style"], title["rotation"])
-            == ("normal", "normal", 0 if flat else 90)
-            and side != "left",
+            == ("normal", "normal", 0 if flat else 90),
             "matlab_not_supported",
             what="colorbar",
         )

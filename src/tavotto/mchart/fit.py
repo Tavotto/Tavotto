@@ -407,7 +407,7 @@ def calibrate(found: dict, ref: dict, draw, passes: int = 4) -> dict:
             if rows := moved.get((at, "scale_title")):
                 title = scale["spec"]["colorbar_style"]["title"]
                 dx, dy = (_mean([d[i] for d in rows]) for i in (1, 2))
-                away = dict(right=dx, bottom=dy, top=-dy)[scale["side"]]
+                away = dict(right=dx, left=-dx, bottom=dy, top=-dy)[scale["side"]]
                 title["gap"] = max(title["gap"] + away, 0.0)
         for legend in result["legends"]:
             index = next(i for i, a in enumerate(result["axes"]) if a["id"] == legend["axes"])
@@ -462,10 +462,10 @@ def _boxes(page) -> list:
     return boxes
 
 
-def _key_drop(legend, page, items):
-    """从上往下第一个有线样本或记号的行里，样本中心比文字基线高出多少（向下为正）。"""
+def _key_drops(legend, page, items) -> list:
+    """从上往下每个有线样本或记号的行里，样本中心比文字基线高出多少（向下为正）。"""
     x, y, w, h = legend["rect"]
-    boxes = _boxes(page)
+    boxes, drops = _boxes(page), []
     for _, row in sorted(items, key=lambda i: (i[1][1], i[1][0])):
         found = []  # (优先级, 高出基线)
         for left, low, right, high in boxes:
@@ -479,8 +479,8 @@ def _key_drop(legend, page, items):
                 found.append(((right - left > 9, high - low >= 0.05), middle - row[1]))
         if found:
             # 长线样本优先，其次记号、竖棒：误差示意的帽也是短横线，高低不代表样本中心
-            return max(found, key=lambda f: f[0])[1]
-    return None
+            drops.append(max(found, key=lambda f: f[0])[1])
+    return drops
 
 
 def _key_block(legend, page, items):
@@ -504,10 +504,13 @@ def _legend(found, index, item, ref, page, want, got, moved) -> None:
         if theirs is not None and ours is not None:
             _set(found, gid, prop, (theirs - ours) / size, 0.0, 6.0)
     if want and got:
-        theirs, ours = _key_drop(item, ref, want), _key_drop(item, page, got)
-        if theirs is not None and ours is not None:  # 键高决定线样本对文字的高低
+        theirs, ours = _key_drops(item, ref, want), _key_drops(item, page, got)
+        if theirs and ours:  # 键高决定线样本对文字的高低
+            # 带下标的行高低略有不同，全图例只有一个键高：按各行平均。认到的行数不同时只看第一行
+            rows = len(theirs) if len(theirs) == len(ours) else 1
+            off = _mean(theirs[:rows]) - _mean(ours[:rows])
             item["handle_height"] = round(
-                min(max(item["handle_height"] - (theirs - ours) / size / 0.35, 0.05), 10.0), 4
+                min(max(item["handle_height"] - off / size / 0.35, 0.05), 10.0), 4
             )
         theirs, ours = _key_block(item, ref, want), _key_block(item, page, got)
         if "sample_box" in item and theirs and ours:  # 色块高会按名称字体的行高缩放
