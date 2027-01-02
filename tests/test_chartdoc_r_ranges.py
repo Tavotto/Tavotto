@@ -460,3 +460,27 @@ stopifnot(identical(d[[1]]$fill[1:3], c("#BA5633","#34785B","#34785B")),
         ("g2", "series_style", ["l2_g2"]),
     ]
     assert [r["layer"] for r in records] == [1, 1, 2]
+
+
+def test_interleaved_bar_and_point_groups_share_keys_but_keep_separate_row_orders(tmp_path):
+    source = _plot(
+        tmp_path,
+        'x=c("Q","Q","R","R"),y=c(3,5,4,6),g=c("B","A","A","B")',
+        'aes(x,y,fill=g)) + geom_col(colour="#133653",linewidth=.6) + '
+        'geom_point(aes(y=2),shape=21,size=3.5,colour="#022230")',
+    )
+    opened, records = _round_trip(
+        source,
+        [_paint(_BOX + ".bar_0"), dict(object=_LINE, prop="color", value="#7B2890")],
+        """d <- ggplot_build(printed[[1]])$data
+stopifnot(identical(which(d[[1]]$fill=="#34785B"),1L),
+          identical(which(d[[2]]$colour=="#7B2890"), c(2L,3L)),
+          d[[2]]$fill[1] == d[[2]]$fill[4], d[[2]]$fill[1] != "#34785B")""",
+    )
+    series = opened["chart"]["model"]["series"]
+    assert [s["row_order"] for s in series] == [
+        dict(group=head, rows=rows) for head in ("g1", "l2_g1") for rows in ([1, 2], [0, 3])
+    ]
+    keys = opened["chart"]["binding"]["legend"][0]["entries"]
+    assert [(k["series"], k["overlay"]) for k in keys] == [("g1", ["l2_g1"]), ("g2", ["l2_g2"])]
+    assert [r["layer"] for r in records] == [1, 2]

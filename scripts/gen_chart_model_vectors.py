@@ -2617,6 +2617,29 @@ def _grouped_series_cases(binding):
         del sr["marker_geometry"]
     plain["series"][1].pop("style_sources")
     yield case("scatter-row-order-without-profiles", plain, "ok", grouped_binding)
+    bars = copy.deepcopy(plain)
+    for sr in bars["series"]:
+        sr.update(kind="bar", style=dict(edgecolor="#314557", linewidth=1.25))
+    yield case("bar-row-order", bars, "ok", grouped_binding)
+    for horizontal in (False, True):
+        placed = copy.deepcopy(bars)
+        placed["dataset"]["columns"].update(base=[1, -2, 0], widths=[0.5, 1, 0.75])
+        placed["data_digest"] = cm.digest_of(placed["dataset"])
+        for sr in placed["series"]:
+            sr.update(baseline_column="base", width_column="widths")
+            if horizontal:
+                sr["orientation"] = "horizontal"
+        name = "horizontal" if horizontal else "vertical"
+        yield case(f"bar-row-order-{name}-floating", placed, "ok", grouped_binding)
+    for name, changes in (
+        ("mixed", dict(kind="scatter", style={})),
+        ("error", dict(yerr="x")),
+        ("reordered", dict(row_order=dict(group=marks["id"], rows=[4, 2, 1]))),
+        ("collision", dict(row_order=dict(group=marks["id"], rows=[1, 2, 3]))),
+    ):
+        invalid = copy.deepcopy(bars)
+        invalid["series"][1].update(changes)
+        yield case(f"bar-row-order-{name}", invalid, "chart_model_invalid")
     split = copy.deepcopy(plain)
     split["axes"][0]["series_order"] = [[marks["id"]], ["member"]]
     yield case("scatter-row-order-split-layers", split, "chart_model_invalid")
@@ -4319,6 +4342,83 @@ def _legend_cases(good, binding):
             ],
             verdict,
         )
+    caption = dict(side="right", align=[0, 0.5], padding=[5, 0, 0, 0], metrics=[0.7, 0.24])
+    layout = dict(
+        widths=[15, 20],
+        heights=[19],
+        by_row=True,
+        gap=[5, 0],
+        padding=[5] * 4,
+        label=caption,
+        title=dict(caption, side="top"),
+        direction="horizontal",
+        spacing=10,
+        align=[0, 1],
+        box_padding=[0] * 4,
+        position=[0.4, 0.8],
+        justify=[0.5, 0.5],
+    )
+    invalid = "binding:chart_model_invalid"
+    for name, change, verdict in (
+        ("full", {}, "ok"),
+        (
+            "one-column",
+            dict(widths=[20], heights=[12, 18], by_row=False, direction="vertical"),
+            "ok",
+        ),
+        ("zero-keys", dict(widths=[]), invalid),
+        ("too-few-keys", dict(widths=[18]), invalid),
+        ("negative-height", dict(heights=[-1]), invalid),
+        ("sample-length", dict(sample_fraction=0.65), "ok"),
+        ("oversized-sample", dict(sample_fraction=1.01), invalid),
+        ("stale-position", dict(cells=[[10, 20]]), invalid),
+        ("bad-direction", dict(direction="left"), invalid),
+        ("out-of-bounds", dict(position=[1, -0.5]), invalid),
+        ("missing-metric", dict(label=dict(caption, metrics=[0.7])), invalid),
+        ("text-side", dict(title=dict(caption, side="center")), invalid),
+    ):
+        yield legend_case(
+            "legend-grid-" + name,
+            good,
+            [legend_item(follow_custom, grid_layout=dict(layout, **change))],
+            verdict,
+        )
+    # A fixed legend sample can hide its marker or line independently. Neither
+    # vocabulary is the same as a stroked series marker or a grid line.
+    for prop, options in (
+        ("marker", chartfields.LEGEND_SAMPLE_MARKER_VALUES),
+        ("linestyle", chartfields.LEGEND_SAMPLE_LINE_VALUES),
+    ):
+        samples = [
+            dict(index=i, label=f"{prop} {value}", series="s1", sample_style={prop: value})
+            for i, value in enumerate(options)
+        ]
+        yield legend_case(f"legend-style-{prop}-options", good, [legend_item(samples)], "ok")
+    for name, style, verdict in (
+        (
+            "fixed",
+            dict(
+                color="#CB2133",
+                markerfacecolor="none",
+                marker="o",
+                markersize=4,
+                linestyle="--",
+                linewidth=0.3,
+                alpha=0.5,
+            ),
+            "ok",
+        ),
+        ("partial", dict(color="#336688"), "ok"),
+        ("empty", {}, invalid),
+        ("unknown", dict(shape="triangle"), invalid),
+        ("bad-colour", dict(color="red"), invalid),
+        ("bad-marker", dict(marker="asterisk"), invalid),
+        ("bad-line", dict(linestyle="solid"), invalid),
+        ("bad-size", dict(markersize=-3), invalid),
+        ("bad-opacity", dict(alpha=2), invalid),
+    ):
+        entry = dict(index=0, label="Sample", series="s1", sample_style=style)
+        yield legend_case("legend-style-" + name, good, [legend_item([entry])], verdict)
     backing = dict(color="#EBEBEB", inset=0.1, rise=-0.1)
     paired = two_series_model()
     paired["series"][1].update(kind="scatter", style=dict(marker="o"))
@@ -4359,15 +4459,55 @@ def _legend_cases(good, binding):
     )
     ends = dict(swatch, overlay=["s2", "s3"])
     yield legend_case("legend-bar-overlay-endpoints", linked, [legend_item([ends])], "ok")
+    # The same legend rows can pair bars and points without joining their
+    # independent paint orders across layers.
+    layered = copy.deepcopy(bars)
+    bar, dot = layered["series"]
+    layered["series"] = [
+        bar,
+        dict(bar, id="b2", node="bar2"),
+        dot,
+        dict(dot, id="p2", node="point2"),
+    ]
+    for i in (0, 2):
+        first, last = layered["series"][i : i + 2]
+        first["row_order"] = dict(group=first["id"], rows=[1, 3, 5])
+        last["row_order"] = dict(group=first["id"], rows=[0, 2, 4])
+    samples = [
+        dict(swatch, label="A"),
+        dict(swatch, index=1, label="B", series="b2", overlay=["p2"]),
+    ]
+    yield legend_case("legend-bar-overlay-row-order", layered, [legend_item(samples)], "ok")
     error = copy.deepcopy(bars)
     error["series"][0]["yerr"] = "x"
     curve = copy.deepcopy(bars)
     curve["series"][1].update(kind="line", style=dict(linewidth=1))
+    capped = copy.deepcopy(curve)
+    capped["dataset"]["columns"].update(lower=[-1, 0, 2], width=[0.25, 0.5, 0.8])
+    capped["data_digest"] = cm.digest_of(capped["dataset"])
+    capped["series"][1].update(interval=dict(center="x", low="lower", high="y1", cap="width"))
+    ribbon = two_series_model()
+    ribbon["series"][0].update(kind="band", y2="x", style=dict(facecolor="#339955", alpha=0.3))
+    for name, model, entry, verdict in (
+        ("capped", capped, swatch, "ok"),
+        ("plain-line", curve, swatch, "binding:chart_model_invalid"),
+        ("band", ribbon, overlay, "ok"),
+    ):
+        yield legend_case(
+            "legend-grid-overlay-" + name,
+            model,
+            [legend_item([entry], grid_layout=layout, key_background=backing)],
+            verdict,
+        )
     other_axis = copy.deepcopy(bars)
     other_axis["axes"].append(dict(bars["axes"][0], id="ax2", rect=[51.5, 220.1, 297.6, 182.1]))
     other_axis["series"][1]["axes"] = "ax2"
+    ordered = copy.deepcopy(linked)
+    ordered["series"][1]["row_order"] = dict(group="s2", rows=[1, 3, 5])
+    ordered["series"][2]["row_order"] = dict(group="s2", rows=[0, 2, 4])
     for name, model, key, verdict in (
         ("scatter", bars, swatch, "ok"),
+        ("interleaved-points", ordered, ends, "ok"),
         ("no-swatch", bars, overlay, "binding:chart_model_invalid"),
         ("line-source", paired, swatch, "binding:chart_model_invalid"),
         ("error", error, swatch, "binding:chart_model_invalid"),
@@ -4385,6 +4525,27 @@ def _legend_cases(good, binding):
         ("right", dict(title_align="right"), "ok"),
         ("left", dict(title_align="left", title_gap=0.5, key_background=backing), "ok"),
         ("unpainted", dict(key_background=dict(color="none", inset=0)), "ok"),
+        ("edge", dict(key_background=dict(backing, edge=dict(color="#9ADEFA", width=1))), "ok"),
+        (
+            "empty-edge",
+            dict(key_background=dict(backing, edge=None)),
+            "binding:chart_model_invalid",
+        ),
+        (
+            "empty-ink",
+            dict(key_background=dict(backing, edge=dict(color="none", width=1))),
+            "binding:chart_model_invalid",
+        ),
+        (
+            "edge-width",
+            dict(key_background=dict(backing, edge=dict(color="#0088CC", width=0))),
+            "binding:chart_model_invalid",
+        ),
+        (
+            "extra-edge",
+            dict(key_background=dict(backing, edge=dict(color="#4488AA", width=1, dash=2))),
+            "binding:chart_model_invalid",
+        ),
         ("plot-top", dict(plot_align=0), "ok"),
         ("plot-low", dict(plot_align=0.8), "ok"),
         ("plot-outside", dict(plot_align=1.5), "binding:chart_model_invalid"),
@@ -4774,6 +4935,23 @@ def _annotations_cases(good, binding, upper_ticks):
     coord = {"axes": annotated["axes"][0]["id"], "x": 5, "y": 3}
     for label, extra, verdict in (
         ("valid", {"data_anchor": coord}, "ok"),
+        ("clipped", {"data_anchor": coord, "clip_to_axes": True}, "ok"),
+        ("unclipped", {"data_anchor": coord, "clip_to_axes": False}, "ok"),
+        ("no-clip-owner", {"clip_to_axes": True}, "chart_model_invalid"),
+        ("numeric-clip", {"data_anchor": coord, "clip_to_axes": 1}, "chart_model_invalid"),
+        ("turn", {"data_anchor": coord, "rotation_mode": "anchor"}, "ok"),
+        (
+            "turn-clipped",
+            {"data_anchor": coord, "rotation_mode": "anchor", "clip_to_axes": True},
+            "ok",
+        ),
+        ("no-turn-owner", {"rotation_mode": "anchor"}, "chart_model_invalid"),
+        (
+            "unknown-rotation",
+            {"data_anchor": coord, "rotation_mode": "default"},
+            "chart_model_invalid",
+        ),
+        ("null-rotation", {"data_anchor": coord, "rotation_mode": None}, "chart_model_invalid"),
         ("unknown-axis", {"data_anchor": {**coord, "axes": "note"}}, "chart_model_invalid"),
         ("wrong-type", {"data_anchor": {**coord, "x": "five"}}, "chart_model_invalid"),
         ("conflicting", {"data_anchor": coord, "series_end": "s1"}, "chart_model_invalid"),

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 import re
-from itertools import pairwise
 from typing import TYPE_CHECKING
 
 from . import _diff, _literal, _need, axes, markers, svg
@@ -33,7 +32,11 @@ def read(item):
 def keys(layer: Layer):
     scale = layer.scale
     for series, group in zip(layer.series, scale["groups"]):
-        if key := group["key"]:
+        if samples := group.get("samples"):
+            for sample in samples:
+                if sample["glyph"]:
+                    yield (sample["mapping"], sample["level"]), (series.id, sample["key"])
+        elif key := group["key"]:
             level = scale["levels"][key - 1]
             yield (scale["mapping"], level), (series.id, key)
 
@@ -134,20 +137,9 @@ def data_records(layer):
             yield series, f"{key}_{series.id}", [r[dim] if r[dim] is not None else "" for r in rows]
 
 
-def _row_order(layer):
-    # GeomPoint paints rows in the order left after handle_na. Keep that order
-    # even when markers only start to overlap after a later size change.
-    if not any(a["level"] > b["level"] for a, b in pairwise(layer.rows)):
-        return {}
-    positions = {s.id: [] for s in layer.series}
-    for i, row in enumerate(layer.rows):
-        positions[layer.series[row["level"] - 1].id].append(i)
-    return positions
-
-
 def build(layer, sections, marks, names, put):
     point = layer.kind == "points"
-    order = _row_order(layer) if point and len(layer.series) > 1 else {}
+    order = layer.row_order() if point else {}
     for series, rows, group in zip(layer.series, layer.data, layer.scale["groups"]):
         key = series.id
         x, y = f"x_{key}", f"value_{key}"
@@ -169,7 +161,7 @@ def build(layer, sections, marks, names, put):
         if point:
             item["marker_geometry"] = markers.profiles(rows[0])
             if order:
-                item["row_order"] = dict(group=layer.series[0].id, rows=order[key])
+                item["row_order"] = order[key]
             if group.get("links"):
                 source = layer.series[group["head"] - 1].id
                 if source != key:
@@ -180,7 +172,27 @@ def build(layer, sections, marks, names, put):
             item.update(stroke(rows[0]["linetype"], layer.scale["cap"], layer.scale["join"]))
             if any(row["x"] is None or row["y"] is None for row in rows):
                 item.update(missing_rows="break", separate_strokes=True)
+        for prop, head in group.get("heads", {}).items():
+            source = layer.series[head - 1].id
+            if key != source and prop in item["style"]:
+                item.setdefault("style_sources", {})[prop] = source
+                del item["style"][prop]
         sections["series"].append(item)
+
+
+def sample_styles(layer):
+    """Only the mapped channels of a separate guide follow its representative."""
+    for series, group in zip(layer.series, layer.scale["groups"]):
+        for sample in group.get("samples", ()):
+            if not (glyph := sample["glyph"]):
+                continue
+            if "shape" in glyph:
+                style = markers.style(glyph)
+                style["linewidth"] = style.pop("markeredgewidth")
+            else:
+                style = _line(glyph)
+            detached = {k: v for k, v in style.items() if k not in sample["fields"]}
+            yield (series.id, sample["mapping"]), detached
 
 
 def plan(layer, level, record, at, given):
@@ -229,7 +241,18 @@ def plan(layer, level, record, at, given):
     groups = layer.scale["groups"]
     target = groups[level - 1]
     location = dict(groups=target["groups"], key=target["key"])
-    if prop in target.get("links", ()):
+    if samples := target.get("samples"):
+        sample = next((s for s in samples if prop in s["fields"]), None)
+        location["key"] = sample["key"] if sample else None
+        if sample:
+            location["guide"] = sample["mapping"]
+    if head := target.get("heads", {}).get(prop):
+        members = [
+            (s, g) for s, g in zip(layer.series, groups) if g.get("heads", {}).get(prop) == head
+        ]
+        record["affected"] = [s.gid for s, _ in members]
+        location["groups"] = sorted({v for _, g in members for v in g["groups"]})
+    elif prop in target.get("links", ()):
         members = [(s, g) for s, g in zip(layer.series, groups) if g.get("head") == target["head"]]
         record["affected"] = [s.gid for s, _ in members]
         location["groups"] = sorted({v for _, g in members for v in g["groups"]})
@@ -251,6 +274,8 @@ def calls(name, record, at):
     rows = ""
     if "rows" in target:
         rows = ", rows = c(" + ", ".join(str(int(i)) for i in target["rows"]) + ")"
+    if "guide" in target:
+        rows += f", guide = {int(target['guide'])}L"
     return [
         f"{name} <- tavotto_trace({name}, layer = {record['layer']}L, "
         f"groups = c({groups}), key = {_literal(target['key'])}, "

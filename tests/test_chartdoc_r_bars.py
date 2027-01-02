@@ -156,6 +156,49 @@ def test_numeric_bars_use_the_unsorted_build_row_even_across_missing_values(tmp_
     assert opened["chart"]["model"]["dataset"]["columns"]["x_g1"] == pytest.approx([1.25, 4.1, 8.2])
 
 
+@pytest.mark.parametrize("flip", [False, True])
+def test_date_bars_keep_calendar_ticks_and_move_only_the_chosen_label(tmp_path, flip):
+    source = _plot(
+        tmp_path,
+        'day=as.Date("2024-01-01")+c(10,3,17,24),n=c(5,2,4,6),tag=LETTERS[1:4]',
+        'aes(day,n)) + geom_col(width=4,fill="#246579") + '
+        "geom_errorbar(aes(ymin=n-.4,ymax=n+.4),width=1.5) + "
+        "geom_text(aes(y=n+1,label=tag),size=3) + "
+        'scale_x_date(breaks=sort(d$day),date_labels="%m-%d") + '
+        "scale_y_continuous(limits=c(0,9))" + (" + coord_flip()" if flip else ""),
+    )
+    # Days since 1970-01-01, including a drag between whole dates.
+    target = [19734.75, 7.25]
+    if flip:
+        target.reverse()
+    opened, records = _round_trip(
+        source,
+        [
+            _paint(_GROUP + ".bar_1"),
+            dict(object="fig.texts_1", prop="pos_data", value=target),
+        ],
+        """layers <- ggplot_build(printed[[1]])$data
+days <- as.numeric(as.Date("2024-01-01")) + c(10,3,17,24)
+stopifnot(all(layers[[1]]$x == days), all(layers[[2]]$x == days),
+          identical(which(layers[[1]]$fill=="#34785B"), 1L),
+          all(layers[[3]]$x == replace(days,2,19734.75)),
+          all(layers[[3]]$y == c(6,7.25,5,7)))""",
+    )
+    model = opened["chart"]["model"]
+    dim = "y" if flip else "x"
+    column = model["series"][0][dim]
+    assert model["dataset"]["columns"][column] == [19726, 19733, 19740, 19747]
+    ticks = model["axes"][0]["fixed_ticks"][dim]["major"]
+    assert [(t["value"], t["label"]) for t in ticks] == [
+        (19726, "01-04"),
+        (19733, "01-11"),
+        (19740, "01-18"),
+        (19747, "01-25"),
+    ]
+    assert records[0]["locators"] == [dict(category=None, group=None, row=1)]
+    assert records[1]["locators"][0]["row"] == 2 and records[1]["after"] == target
+
+
 @pytest.mark.parametrize("position", ["stack", "dodge"])
 def test_grouped_histogram_uses_stat_bins_including_empty_bins(tmp_path, position):
     source = _plot(

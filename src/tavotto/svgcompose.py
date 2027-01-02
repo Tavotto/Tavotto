@@ -1096,7 +1096,7 @@ def compose_native_scene(
     roles = scaffold.get("roles", {})
     axes_roles = [f"axes:{cfg['id']}" for cfg in model["axes"]]
     role_axes = {f"series:{sr['id']}": f"axes:{sr['axes']}" for sr in model["series"]}
-    ordered_markers = {f"series:{sr['id']}" for sr in model["series"] if "row_order" in sr}
+    ordered_rows = {f"series:{sr['id']}": sr["kind"] for sr in model["series"] if "row_order" in sr}
     role_axes.update({f"table:{item['id']}": axes_roles[0] for item in model.get("tables", [])})
     if not set(axes_roles).issubset(roles) or not all(r.get("primary_gid") for r in roles.values()):
         raise ComposeError("compose_fragment_invalid", "native ownership roles")
@@ -1341,7 +1341,7 @@ def compose_native_scene(
     # Reversing whole groups leaves just one run per series. Only use this
     # order when ink actually changed places, not on every row_order chart.
     reordered = [
-        role for role in ordered_markers & native_roles if roles[role].get("markers_reordered")
+        role for role in ordered_rows.keys() & native_roles if roles[role].get("rows_reordered")
     ]
     # A linked fill and its two curves occupy distinct source slots. Keep
     # the frame in its own slot so a move cannot repaint a spine over the
@@ -1529,7 +1529,7 @@ def compose_native_scene(
                 and fragment_by_id[roles[axis_role]["primary_gid"]].get("display") == "none"
             ),
             paint_members=painted,
-            ordered_markers=role in ordered_markers,
+            ordered_markers=ordered_rows.get(role) == "scatter",
         )
     manifest["svg_targets"] = svg_targets
     _follow_ternary_guides(source_index, model, roles, manifest, vb)

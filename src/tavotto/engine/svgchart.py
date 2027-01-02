@@ -188,7 +188,7 @@ def _draw_above(ax, line):
 
 
 @contextmanager
-def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
+def _svg_renderer(archive_order, *, metric_compatible_fonts=False, grid_legends=False):
     """Keep groups and clip IDs stable across SVG draws on older workers."""
     from matplotlib import cbook, patheffects
     from matplotlib.axes import Axes
@@ -206,6 +206,17 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False):
                 primary: (APPROVED_FAMILIES[name], name)
                 for name, primary in REAL_FIRST_FAMILY.items()
             }
+            if grid_legends:
+                # Grid legends reflow about the measured text width. Match
+                # the same named substitutes used by exported SVG, e.g.
+                # Courier must keep fixed pitch when Courier is unavailable.
+                from tavotto.rendercore.svgfonts import FALLBACK_CHAINS
+
+                for name in REAL_FIRST_FAMILY:
+                    family = APPROVED_FAMILIES[name]
+                    for alias in FALLBACK_CHAINS[family]:
+                        if alias != family:
+                            equivalents[alias.strip("'")] = (family, name)
             stack.enter_context(load_render_modules().overrides.chart_font_substitutes(equivalents))
         twins = Axes._twinned_axes
         if not hasattr(twins, "_ordering"):
@@ -463,7 +474,9 @@ def scaffold_fragment(
         drawing["path.simplify"] = False
     with (
         _svg_renderer(
-            archive_order, metric_compatible_fonts=model.get("metric_compatible_fonts") is True
+            archive_order,
+            metric_compatible_fonts=model.get("metric_compatible_fonts") is True,
+            grid_legends=any("grid_layout" in item for item in legend or ()),
         ) as orders,
         matplotlib.rc_context(drawing),
         chartlooks.without(former_looks) as looks,
@@ -1631,6 +1644,13 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            if mode := item.get("rotation_mode"):
+                artist.set_rotation_mode(mode)
+                artist._tavotto_rotation_mode = mode
+            if item.get("clip_to_axes"):
+                # Use the live patch so moving the axes or the text keeps the same boundary.
+                artist.set_clip_path(ax.patch)
+                artist.set_clip_on(True)
             runs, step = item.get("runs"), item.get("line_step")
             if runs or step:
                 runs = runs or dict(lines=[], color=item["color"], follow=False)
@@ -2484,6 +2504,12 @@ def _scaffold_fragment(
                 **plot_style,
             )
             artists = [ax.lines[-1]]
+            if native and (
+                "line_join" in sr or any("stroke_cap" in m for m in sr.get("marker_geometry", ()))
+            ):
+                from .chartpathclip import preserve_rows
+
+                preserve_rows(artists[0])
             if "line_cap" in sr:
                 artists[0].set_solid_capstyle(sr["line_cap"])
             if "line_join" in sr:
@@ -2495,6 +2521,10 @@ def _scaffold_fragment(
                 )
             if "interval" in sr or sr.get("separate_strokes"):
                 chartconnections.separate_strokes(artists[0])
+            if "interval" in sr and "cap" not in sr["interval"]:
+                artists[0]._tavotto_vertical_sample = True
+            if "marker_geometry" in sr:
+                artists[0]._tavotto_sample_profiles = sr["marker_geometry"]
             data_transform = ax.transData
             if offset := displacements[sr["id"]]:
                 from matplotlib.transforms import Affine2D
@@ -2933,7 +2963,12 @@ def _scaffold_fragment(
     scatter_orders = [
         (ownership["series:" + sr["id"]][0], sr["row_order"])
         for sr in model["series"]
-        if "row_order" in sr
+        if "row_order" in sr and sr["kind"] == "scatter"
+    ]
+    bar_orders = [
+        (ownership["series:" + sr["id"]].patches, sr["row_order"])
+        for sr in model["series"]
+        if "row_order" in sr and sr["kind"] == "bar"
     ]
     if native:
         from tavotto.engine.bridgeboot import load_render_modules
@@ -3164,6 +3199,7 @@ def _scaffold_fragment(
             linked_error_pens=shared_error_pens,
             column_symbols=column_symbols,
             scatter_orders=scatter_orders,
+            bar_orders=bar_orders,
             marker_geometry=[
                 (ownership["series:" + sr["id"]][0], geometry)
                 for sr in model["series"]
@@ -3383,6 +3419,8 @@ def _scaffold_fragment(
                 paired["facts"].setdefault("text_data_positions", {})[item["id"]] = [
                     float(v) for v in artist.get_position()
                 ]
+                if item.get("rotation_mode") == "anchor":
+                    facts.setdefault("anchor_rotations", []).append("text:" + item["id"])
         for key, ax in axes.items():
             marks = {}
             if "rulers" in configs[key].get("polar", {}):
@@ -3464,7 +3502,7 @@ def _scaffold_fragment(
     from tavotto.engine.chartgradient import paint_fills
 
     fragment = paint_fills(text.encode("utf-8"), model["series"], ownership)
-    if scatter_orders:
+    if scatter_orders or bar_orders:
         from xml.etree import ElementTree as ET
 
         from tavotto.rendercore.svgcheck import parse_svg, strip_matplotlib_doctype
@@ -3472,7 +3510,8 @@ def _scaffold_fragment(
         from . import chartmarkerorder
 
         root = parse_svg(strip_matplotlib_doctype(fragment))
-        if chartmarkerorder.paint(root, scatter_orders):
+        marker_runs = chartmarkerorder.paint(root, scatter_orders)
+        if chartmarkerorder.paint_bars(root, bar_orders) or marker_runs:
             fragment = ET.tostring(root, encoding="utf-8")
     return {"fragment": fragment, "facts": facts}
 
@@ -4021,7 +4060,7 @@ def _binned_colorbar(ax, image, spec, transform, view_box, figure_w, figure_h):
     return cbar
 
 
-def _keyed_legend(background: str, inset: float, rise: float):
+def _keyed_legend(background: str, inset: float, rise: float, edge=None):
     """``(handler, patch class)`` for a legend key drawn inset on its own background.
 
     One artist per key: its box is the whole cell (that is what entries and the
@@ -4037,6 +4076,7 @@ def _keyed_legend(background: str, inset: float, rise: float):
     class KeyPatch(Rectangle):
         # Both in the key box's own unit, points.
         rise_pt = inset_pt = shrink_pt = 0.0
+        _tavotto_swatch = True
 
         def get_patch_transform(self):
             box = Bbox.from_bounds(
@@ -4048,10 +4088,16 @@ def _keyed_legend(background: str, inset: float, rise: float):
             if not self.get_visible():
                 return
             self.shrink_pt = 0.0
-            if background != "none":
+            if background != "none" or edge:
                 gc = renderer.new_gc()
-                gc.set_linewidth(0)
-                renderer.draw_path(gc, self.get_path(), self.get_transform(), to_rgba(background))
+                gc.set_linewidth(edge["width"] if edge else 0)
+                if edge:
+                    gc.set_foreground(edge["color"])
+                    gc.set_joinstyle("round")
+                if self.get_clip_on() and self.get_clip_box() is not None:
+                    self._set_gc_clip(gc)
+                face = None if background == "none" else to_rgba(background)
+                renderer.draw_path(gc, self.get_path(), self.get_transform(), face)
                 gc.restore()
             self.shrink_pt = self.inset_pt
             super().draw(renderer)
@@ -4072,10 +4118,11 @@ def _keyed_legend(background: str, inset: float, rise: float):
     return HandlerPatch(patch_func=patch, update_func=update), KeyPatch
 
 
-def _line_key(backing, overlay, source_visible):
+def _line_key(backing, overlay, source_visible, sample_style=None):
     """Centre the lines and points in one cell, above the optional bar swatch."""
+    from matplotlib.collections import PolyCollection
     from matplotlib.container import BarContainer
-    from matplotlib.legend_handler import HandlerLine2D
+    from matplotlib.legend_handler import HandlerLine2D, HandlerPolyCollection
     from matplotlib.patches import Rectangle
 
     class LineKey(HandlerLine2D):
@@ -4084,14 +4131,30 @@ def _line_key(backing, overlay, source_visible):
             left = -handlebox.xdescent
             bottom = -handlebox.ydescent + backing.get("rise", 0) * fontsize
             inset = backing["inset"] * fontsize
-            if backing["color"] != "none":
+            edge = backing.get("edge")
+            if backing["color"] != "none" or edge:
+                border = (
+                    dict(edgecolor=edge["color"], linewidth=edge["width"], joinstyle="round")
+                    if edge
+                    else dict(edgecolor="none")
+                )
                 handlebox.add_artist(
-                    Rectangle(
-                        (left, bottom), width, height, facecolor=backing["color"], edgecolor="none"
-                    )
+                    Rectangle((left, bottom), width, height, facecolor=backing["color"], **border)
                 )
             samples = []
-            if isinstance(orig_handle, BarContainer):
+            if isinstance(orig_handle, PolyCollection):
+                # A band uses the same inset as a bar, but the collection's
+                # separate face and edge alphas must survive the transfer.
+                _, key = _keyed_legend("none", backing["inset"], 0)
+                patch = key((left, bottom), width, height)
+                patch.inset_pt = inset
+                HandlerPolyCollection().update_prop(patch, orig_handle, legend)
+                patch.set_transform(handlebox.get_transform())
+                handlebox.add_artist(patch)
+                patch.set_visible(source_visible(orig_handle))
+                samples.append(patch)
+                sources = overlay
+            elif isinstance(orig_handle, BarContainer):
                 # The cell has already drawn its background. The returned
                 # sample is the patch that follows the whole series' style.
                 handler, _ = _keyed_legend("none", backing["inset"], backing.get("rise", 0))
@@ -4112,6 +4175,19 @@ def _line_key(backing, overlay, source_visible):
                     fontsize,
                     handlebox.get_transform(),
                 )[0]
+                if getattr(source, "_tavotto_vertical_sample", False):
+                    line._tavotto_vertical_sample = True
+                if sample_style and source is orig_handle:
+                    style = dict(sample_style)
+                    if line.get_linestyle().lower() == "none" and "linewidth" in style:
+                        style["markeredgewidth"] = style.pop("linewidth")
+                    line.set(**style)
+                    if "marker" in style and (
+                        profiles := getattr(source, "_tavotto_sample_profiles", None)
+                    ):
+                        from . import chartconnections
+
+                        chartconnections.apply_marker_geometry(line, profiles)
                 points = [left + inset, left + width - inset]
                 if line.get_marker() not in (None, "", "None", "none", " "):
                     points.insert(1, left + width / 2)
@@ -4165,6 +4241,7 @@ def _scaffold_legends(
     """
     from matplotlib import font_manager
     from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.collections import PolyCollection
     from matplotlib.lines import Line2D
 
     from .chartmanifest import line_metrics, typographic_extents
@@ -4179,6 +4256,7 @@ def _scaffold_legends(
     renderer = FigureCanvasAgg(fig).get_renderer()
     legend_follow: dict[str, list] = {}
     occupied = set()
+    groups = {}
     for item in legend:
         entries = sorted(item["entries"], key=lambda e: e["index"])
         handles, labels, series_roles = [], [], []
@@ -4304,22 +4382,36 @@ def _scaffold_legends(
         if "key_background" in item:
             backing = item["key_background"]
             handler, key_class = _keyed_legend(
-                backing["color"], backing["inset"], backing.get("rise", 0)
+                backing["color"], backing["inset"], backing.get("rise", 0), backing.get("edge")
             )
             from matplotlib.container import BarContainer
             from matplotlib.patches import Patch
 
-            if not all(isinstance(handle, (BarContainer, Patch, Line2D)) for handle in handles):
+            if not all(
+                isinstance(handle, (BarContainer, Patch, Line2D))
+                or "grid_layout" in item
+                and isinstance(handle, PolyCollection)
+                for handle in handles
+            ):
                 raise ValueError("a key background requires a line or patch")
             # By type, never by object: a legend hands a bar group's key to another
             # of its bars when one bar is edited, unless that object has its own handler.
             kwargs.setdefault("handler_map", {}).update({BarContainer: handler, key_class: handler})
         for entry, handle in zip(entries, handles):
-            if "overlay" in entry or isinstance(handle, Line2D) and "key_background" in item:
+            # Only the new grid key has a band inset. Other collections keep
+            # their original handler (including Origin's own region handlers).
+            if isinstance(handle, PolyCollection) and "grid_layout" not in item:
+                continue
+            if (
+                "overlay" in entry
+                or "sample_style" in entry
+                or isinstance(handle, (Line2D, PolyCollection))
+                and "key_background" in item
+            ):
                 backing = item.get("key_background", {"color": "none", "inset": 0})
                 overlay = [ownership[f"series:{sid}"][0] for sid in entry.get("overlay", ())]
                 kwargs.setdefault("handler_map", {})[handle] = _line_key(
-                    backing, overlay, legendmodel.source_visible
+                    backing, overlay, legendmodel.source_visible, entry.get("sample_style")
                 )
         if "title_align" in item:
             kwargs["alignment"] = item["title_align"]
@@ -4332,7 +4424,17 @@ def _scaffold_legends(
                     chartconnections.marker_legend_handler(None, center_in_box=True)
                 )
         x, y, width, height = item["rect"]
-        corner = item.get("anchor")
+        grid = item.get("grid_layout")
+        if grid:
+            kwargs.update(
+                ncols=len(grid["widths"]),
+                borderpad=0,
+                labelspacing=0,
+                handlelength=1,
+                handletextpad=0,
+                columnspacing=0,
+            )
+        corner = "upper left" if grid else item.get("anchor")
         if corner:
             x_pt, y_pt = apply(
                 u2pt,
@@ -4381,6 +4483,21 @@ def _scaffold_legends(
             leg._tavotto_tab_rows = legend_rows
         if "title_gap" in item:
             leg._tavotto_title_gap = item["title_gap"]
+        if grid:
+            from .chartlegend import GridLegend
+
+            x2, y2 = apply(u2pt, x + width, y + height)
+            group = tuple(item["rect"]), tuple(grid["position"]), tuple(grid["justify"])
+            peers = groups.setdefault(group, [])
+            peers.append(leg)
+            # Matplotlib collapses a single handle to one column, even when
+            # the declared grid still reserves more space.
+            leg._ncols = len(grid["widths"])
+            leg._tavotto_grid = grid, (x2 - x_pt, y2 - y_pt), peers
+            leg._tavotto_grid_id = f"grid_legend_{len(legend_follow)}"
+            leg._tavotto_grid_box = GridLegend
+            leg._tavotto_grid_entries = entries
+            leg._tavotto_grid_anchor = leg._bbox_to_anchor
         legendmodel.build_row_layout(leg)
         # instrument 会把 gid 重登记为 axes_0.legend / fig.legend_i；这里先挂
         # 合同 id，让 roles 的 input_gids 留下合同 id 的痕迹（可追溯）。

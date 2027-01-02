@@ -2097,7 +2097,7 @@ def _validated_dataset(model: Any) -> dict:
     _validate_series(
         model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths, grids_with_gaps
     )
-    _validate_row_order(series, columns)
+    _validate_row_order(series, columns, axes_by_id)
     _validate_axis_titles(axes, sources, columns)
     _validate_text_sources(model.get("texts", ()), sources, columns)
     _str(model.get("scene_digest"), "model.scene_digest")
@@ -3702,6 +3702,14 @@ def _validate_texts(model, axes_by_id):
     text_ids = set()
     for item in texts:
         _keys(item, chartfields.PAGE_TEXT_KEYS, "page text")
+        if "clip_to_axes" in item and (
+            type(item["clip_to_axes"]) is not bool or "data_anchor" not in item
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid text clipping")
+        if "rotation_mode" in item and (
+            item["rotation_mode"] != "anchor" or "data_anchor" not in item
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid text rotation mode")
         if "caption_parts" in item:
             parts = item["caption_parts"]
             if (
@@ -7031,41 +7039,50 @@ def _validate_text_sources(texts, sources, columns):
                 )
 
 
-def _validate_row_order(series, columns):
+def _validate_row_order(series, columns, axes):
     """One permutation per contiguous block, preserving each series' own row order."""
     blocks = {}
     for i, sr in enumerate(series):
         if "row_order" not in sr:
             continue
-        _keys(sr, chartfields.ROW_ORDER_SERIES_KEYS, "ordered scatter")
+        if sr["kind"] == "bar":
+            axis = axes[sr["axes"]]
+            if (
+                axis.get("kind", "numeric") not in ("numeric", "categorical")
+                or "depth_projection" in axis
+            ):
+                raise ChartModelError("chart_model_invalid", "row order requires planar bars")
+            _keys(sr, chartfields.PLAIN_BAR_SERIES_KEYS, "ordered bar")
+        else:
+            _keys(sr, chartfields.ROW_ORDER_SERIES_KEYS, "ordered scatter")
         spec = sr["row_order"]
         _keys(spec, chartfields.ROW_ORDER_KEYS, "row order")
-        group = _str(spec.get("group"), "marker group")
+        group = _str(spec.get("group"), "row group")
         rows = spec.get("rows")
         # A stride omits rows, while spherical shading paints several passes
         # over the whole series. Neither has one marker per worksheet row.
         if (
-            sr["kind"] != "scatter"
+            sr["kind"] not in ("scatter", "bar")
             or {"marker_stride", "marker_shading"}.intersection(sr.get("style", {}))
             or not isinstance(rows, list)
             or not rows
             or len(rows) != len(columns[sr["y"]])
         ):
-            raise ChartModelError("chart_model_invalid", "expected one rank per scatter marker")
+            raise ChartModelError("chart_model_invalid", "expected one rank per mark")
         blocks.setdefault(group, []).append((i, sr))
     for head, block in blocks.items():
         start, first = block[0]
         if len(block) < 2 or first["id"] != head:
-            raise ChartModelError("chart_model_invalid", "invalid marker group head")
+            raise ChartModelError("chart_model_invalid", "invalid row group head")
         count = sum(len(sr["row_order"]["rows"]) for _, sr in block)
         seen = set()
         for expected, (i, sr) in enumerate(block, start):
-            if expected != i or sr["axes"] != first["axes"]:
-                raise ChartModelError("chart_model_invalid", "disconnected marker group")
+            if expected != i or sr["axes"] != first["axes"] or sr["kind"] != first["kind"]:
+                raise ChartModelError("chart_model_invalid", "disconnected row group")
             previous = -1
             for rank in sr["row_order"]["rows"]:
                 if type(rank) is not int or not previous < rank < count or rank in seen:
-                    raise ChartModelError("chart_model_invalid", "invalid marker permutation")
+                    raise ChartModelError("chart_model_invalid", "invalid row permutation")
                 seen.add(rank)
                 previous = rank
 
@@ -7202,6 +7219,14 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                 raise ChartModelError("chart_model_invalid", "invalid legend key inset")
             if not -2 <= _finite(backing.get("rise", 0), "legend key rise") <= 2:
                 raise ChartModelError("chart_model_invalid", "invalid legend key rise")
+            if "edge" in backing:
+                edge = backing["edge"]
+                _keys(edge, chartfields.LEGEND_KEY_EDGE_KEYS, "legend key edge")
+                if (
+                    not _is_rgb(edge.get("color"))
+                    or _finite(edge.get("width"), "key edge width") <= 0
+                ):
+                    raise ChartModelError("chart_model_invalid", "invalid legend key edge")
         if "follow_visibility" in item and type(item["follow_visibility"]) is not bool:
             raise ChartModelError("chart_model_invalid", "invalid legend visibility policy")
         if "frame_over_keys" in item and type(item["frame_over_keys"]) is not bool:
@@ -7249,6 +7274,8 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             )
         if "axes" in item and _str(item["axes"], "legend axes") not in axis_ids:
             raise ChartModelError("chart_model_invalid", "Unknown legend axes")
+        if "grid_layout" in item:
+            _validate_legend_grid(item, entries)
         indexes: set[int] = set()
         for k, entry in enumerate(entries):
             _keys(entry, chartfields.LEGEND_ITEM_KEYS, f"binding.legend[{i}].entries[{k}]")
@@ -7295,6 +7322,8 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                         "chart_model_invalid",
                         f"{where}: an image series cannot be followed by a legend entry",
                     )
+            if "sample_style" in entry:
+                _validate_sample_style(entry, source)
             grouped = source is not None and (
                 "row_groups" in source
                 or "radial_bars" in source
@@ -7318,19 +7347,25 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                     if source["kind"] != "bar":
                         raise ChartModelError("chart_model_invalid", "overlay needs a bar swatch")
                     _keys(source, chartfields.PLAIN_BAR_SERIES_KEYS, "bar swatch")
-                for name in others if swatch else [sid, *others]:
+                ribbon = "grid_layout" in item and source["kind"] == "band"
+                for name in others if swatch or ribbon else [sid, *others]:
                     member = series_by_id.get(name)
                     if (
                         not member
                         or member["axes"] != source["axes"]
-                        or member["kind"] not in (("scatter",) if swatch else ("line", "scatter"))
+                        or member["kind"] not in ("line", "scatter")
+                        or ribbon
+                        and member["kind"] != "line"
                         or any(k in member for k in ("row_groups", "point_scale", "stroke_scale"))
                     ):
                         raise ChartModelError(
                             "chart_model_invalid", "invalid legend overlay source"
                         )
                     if swatch:
-                        _keys(member, chartfields.BAR_OVERLAY_POINT_KEYS, "bar overlay")
+                        if member["kind"] == "scatter":
+                            _keys(member, chartfields.BAR_OVERLAY_POINT_KEYS, "bar overlay")
+                        elif "grid_layout" not in item or "interval" not in member:
+                            raise ChartModelError("chart_model_invalid", "invalid bar overlay")
             if grouped or "member" in entry or "group_label" in entry:
                 if (
                     (not grouped and (source is None or source["kind"] != "pie"))
@@ -7498,3 +7533,77 @@ def panel_identity(
             "binding": digest_of(binding),
         }
     )
+
+
+def _validate_legend_grid(item, entries):
+    grid = item["grid_layout"]
+    _keys(grid, chartfields.LEGEND_GRID_KEYS, "legend grid")
+
+    def numbers(values, count, minimum, maximum=math.inf):
+        return (
+            isinstance(values, list)
+            and len(values) == count
+            and all(minimum <= _finite(v, "legend dimension") <= maximum for v in values)
+        )
+
+    def track(values):
+        return (
+            isinstance(values, list)
+            and values
+            and all(_finite(v, "key minimum") > 0 for v in values)
+        )
+
+    def caption(name):
+        if name not in grid:
+            return True
+        text = grid[name]
+        _keys(text, chartfields.LEGEND_GRID_TEXT_KEYS, "legend caption")
+        return (
+            text.get("side") in chartfields.SIDES_KEYS
+            and numbers(text.get("align"), 2, 0, 1)
+            and numbers(text.get("padding"), 4, -math.inf)
+            and numbers(text.get("metrics"), 2, 0)
+            and text["metrics"][0] > 0
+        )
+
+    if not (
+        "column_layout" not in item
+        and track(grid.get("widths"))
+        and track(grid.get("heights"))
+        and len(grid["widths"]) * len(grid["heights"]) >= len(entries)
+        and type(grid.get("by_row")) is bool
+        and numbers(grid.get("gap"), 2, 0)
+        and numbers(grid.get("padding"), 4, -math.inf)
+        and caption("label")
+        and caption("title")
+        and grid.get("direction") in chartfields.LEGEND_GRID_DIRECTION_VALUES
+        and _finite(grid.get("spacing"), "legend spacing") >= 0
+        and numbers(grid.get("align"), 2, 0, 1)
+        and numbers(grid.get("box_padding"), 4, -math.inf)
+        and numbers(grid.get("position"), 2, 0, 1)
+        and numbers(grid.get("justify"), 2, 0, 1)
+        and 0 <= _finite(grid.get("sample_fraction", 0.8), "legend sample fraction") <= 1
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid legend grid")
+
+
+def _validate_sample_style(entry, source):
+    style = entry["sample_style"]
+    _keys(style, chartfields.LEGEND_SAMPLE_STYLE_KEYS, "legend sample")
+    if not (
+        source
+        and source["kind"] in ("line", "scatter")
+        and "sample" not in entry
+        and style
+        and all(
+            isinstance(style[k], str) and _HEX_COLOR.fullmatch(style[k])
+            for k in ("color", "markerfacecolor")
+            if k in style and style[k] != "none"
+        )
+        and style.get("marker", "none") in chartfields.LEGEND_SAMPLE_MARKER_VALUES
+        and style.get("linestyle", "none") in chartfields.LEGEND_SAMPLE_LINE_VALUES
+        and _finite(style.get("markersize", 0), "legend marker size") >= 0
+        and _finite(style.get("linewidth", 0), "legend line width") >= 0
+        and 0 <= _finite(style.get("alpha", 1), "legend opacity") <= 1
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid legend sample style")

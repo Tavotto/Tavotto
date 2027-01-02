@@ -228,11 +228,12 @@ _REFUSED_STYLES = {
 _TURNED_TEXT = r"translate\([-\d.]+[ ,]+[-\d.]+\)( rotate\(-?[\d.]+\))?"
 
 
-def _unread(svg: str, *, data_shapes=(), translucent=False):
+def _unread(svg: str, *, data_shapes=(), translucent=False, legend_spans=()):
     """The first thing in R's drawing that is neither read nor compared, as
     (reason code, what it is); None when there is none."""
     root = ET.fromstring(svg.encode("utf-8"))
     areas = {node.get("id") for node in root.iter(_SVG + "clipPath")}
+    at = 0
     for node in root.iter():
         tag = node.tag.removeprefix(_SVG)
         if tag not in _ATTRIBUTES:
@@ -251,12 +252,16 @@ def _unread(svg: str, *, data_shapes=(), translucent=False):
             ends = _numbers(node.get("points", ""))
             if len(ends) != 4 or min(abs(ends[0] - ends[2]), abs(ends[1] - ends[3])) > 1e-3:
                 return "r_shape_unrecognised", "polyline that is not level or upright"
-        if tag in _STYLE and (found := _unread_style(node, tag, tag in data_shapes, translucent)):
-            return found
+        if tag in _STYLE:
+            # The device counts shapes and texts, including clip rectangles.
+            legend = tag == "text" and any(start <= at < end for start, end in legend_spans)
+            if found := _unread_style(node, tag, tag in data_shapes, translucent, legend):
+                return found
+            at += 1
     return None
 
 
-def _unread_style(node, tag, data, translucent):
+def _unread_style(node, tag, data, translucent, legend=False):
     pairs = dict(
         (part.split(":", 1)[0].strip(), part.split(":", 1)[1].strip())
         for part in node.get("style", "").split(";")
@@ -265,6 +270,11 @@ def _unread_style(node, tag, data, translucent):
     # svglite strokes in black what does not say otherwise; how an absent stroke looks is moot
     stroked = tag != "text" and pairs.get("stroke") != "none"
     for name, value in pairs.items():
+        if legend and (
+            (name == "font-weight" and value in ("bold", "700"))
+            or (name == "font-style" and value == "italic")
+        ):
+            continue
         if not stroked and name.startswith("stroke-"):
             continue
         if value.lower() == "none" and name == "stroke-dasharray":
@@ -304,6 +314,7 @@ def _text(node) -> dict:
     anchor = anchor if anchor is None or isinstance(anchor, str) else anchor[1]
     face = [_word(node, name) or node.get(name) or "" for name in ("font-weight", "font-style")]
     face.append((re.search(r"font:([^;]*?)[\d.]+px", style) or ["", ""])[1])
+    styles = re.findall(r"bold|italic|oblique|[1-9]00", " ".join(face))
     return dict(
         text="".join(node.itertext()).strip(),
         x=float(x),
@@ -311,9 +322,7 @@ def _text(node) -> dict:
         family=family[1] if family else None,
         size=float(size[1]) if size else None,
         color=(fill[1].upper() if fill else "#000000") + _look(node, "fill"),
-        face="".join(sorted(re.findall(r"bold|italic|oblique|[1-9]00", " ".join(face)))).replace(
-            "400", ""
-        ),
+        face="".join(sorted("bold" if s == "700" else s for s in styles if s != "400")),
         outline=_style(node, "stroke") or "NONE",
         angle=-float(turned[1]) % 360 if turned else 0.0,
         align={"middle": "center", "end": "right"}.get(anchor, "left"),
@@ -503,9 +512,11 @@ def _sample_boxes(root, left, samples):
             centers.append((x, y))
     if len(centers) != len(samples):
         return {}
+    # Both devices paint samples in guide order. It may run down columns
+    # or across rows. Equal baselines can also differ after SVG rounding.
     return {
         key: (x - width / 2, y - height / 2, x + width / 2, y + height / 2)
-        for key, (x, y) in zip(samples, sorted(centers, key=lambda p: p[1]))
+        for key, (x, y) in zip(samples, centers, strict=True)
     }
 
 

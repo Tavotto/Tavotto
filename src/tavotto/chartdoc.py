@@ -122,6 +122,29 @@ def engine_identity() -> dict:
         return chartrender.engine_identity(root)
 
 
+def _grid_title_edits(edits: list[dict]) -> list[dict]:
+    """图例标题和标题文字指向同一对象。重画用最后一次设置，保留文档里的编辑地址。"""
+    props = {"text": "title", "fontsize": "title_fontsize"}
+    latest = {}
+    for edit in edits:
+        owner, _, part = edit["gid"].rpartition(".")
+        if (
+            part == "title"
+            and edit["prop"] in props
+            and re.fullmatch(r"axes_\d+\.legend|fig\.legend_\d+", owner)
+        ):
+            # 通过图例设置标题，清空和重新填入时标题框也一起收起和展开。
+            edit = dict(edit, gid=owner, prop=props[edit["prop"]])
+        key = edit["gid"], edit["prop"]
+        latest.pop(key, None)
+        latest[key] = edit
+    # 清空标题后清单里没有这段文字。字重、颜色等留在文档，恢复标题时再生效。
+    cleared = {
+        gid + ".title" for (gid, prop), e in latest.items() if prop == "title" and e["value"] == ""
+    }
+    return [e for e in latest.values() if e["gid"] not in cleared]
+
+
 def effective_overrides(document: dict, *, user: bool = True) -> list[dict]:
     """来源样式在前、用户修改在后。
 
@@ -137,7 +160,10 @@ def effective_overrides(document: dict, *, user: bool = True) -> list[dict]:
             for own in mine
         )
 
-    return [e for e in document["source_overrides"] if not replaced(e)] + mine
+    edits = [e for e in document["source_overrides"] if not replaced(e)] + mine
+    if mine and any("grid_layout" in g for g in document["chart"]["binding"].get("legend", ())):
+        return _grid_title_edits(edits)
+    return edits
 
 
 def _draw(document: dict, edits: list[dict]):
@@ -167,6 +193,19 @@ def _fields(manifest: dict) -> dict:
         element["gid"]: {f["prop"]: f.get("value") for f in element.get("editable", ())}
         for element in manifest["elements"]
     }
+
+
+def _measured_fields(result: dict) -> dict:
+    fields = _fields(result["manifest"])
+    # 文字拖动坐标是画完后从对象量得的值，不在属性编辑框列表里。
+    if positions := result.get("facts", {}).get("text_data_positions"):
+        for element in result["manifest"]["elements"]:
+            if element.get("drag_prop") == "pos_data":
+                gid = element["gid"]
+                kind, _, key = result["gid_roles"].get(gid, "").partition(":")
+                if kind == "text" and key in positions:
+                    fields[gid]["pos_data"] = positions[key]
+    return fields
 
 
 def _same(got, wanted, prop="") -> bool:
@@ -251,7 +290,7 @@ def _on_lattice(minor: list, major: list, step: float) -> bool:
 
 def _unapplied(edits: list[dict], result: dict) -> list[str]:
     """回读核对：没有生效的覆盖项逐条列出来。"""
-    fields, failed = _fields(result["manifest"]), []
+    fields, failed = _measured_fields(result), []
     # 整组关掉的对象不进清单：清单里确实没有它，就是关掉生效了，它的其它样式无从回读。
     hidden = {e["gid"] for e in edits if e["prop"] == "visible" and e["value"] is False}
     # 清空的文字同理：没有字的对象清单里不列。
@@ -269,7 +308,17 @@ def _unapplied(edits: list[dict], result: dict) -> list[str]:
             continue
         have = fields.get(gid, {})
         gate = _GATED.get(prop)
-        if prop not in have or not _same(have[prop], edit["value"], prop):
+        wanted = edit["value"]
+        if (
+            prop == "rotation"
+            and wanted == -180
+            and have.get(prop) == 180
+            and result.get("gid_roles", {}).get(gid)
+            in result.get("facts", {}).get("anchor_rotations", ())
+        ):
+            # Matplotlib reads both endpoints of this signed field as +180°.
+            wanted = 180
+        if prop not in have or not _same(have[prop], wanted, prop):
             failed.append(f"{gid}.{prop}")
         elif gate and have.get(gate[0]) != gate[1]:
             failed.append(f"{gid}.{prop}（需要 {gate[0]}={gate[1]}）")
@@ -394,19 +443,19 @@ def render(doc_path, svg_out) -> dict:
 
 def values(document: dict, *, user: bool = True) -> dict:
     """画面上各对象当前的属性值 {gid: {prop: value}}；``user=False`` 是来源原样。"""
-    return _fields(_draw(document, effective_overrides(document, user=user))[1]["manifest"])
+    return _measured_fields(_draw(document, effective_overrides(document, user=user))[1])
 
 
 def _plan(document: dict) -> list[dict]:
     drawn = _draw(document, effective_overrides(document, user=False))[1]
-    view = {"before": _fields(drawn["manifest"]), "owners": drawn["gid_roles"]}
+    view = {"before": _measured_fields(drawn), "owners": drawn["gid_roles"]}
     return _adapter(document["source"]["kind"]).plan(document, view)
 
 
 def _legend_samples(svg: bytes, manifest: dict) -> dict:
-    """{系列 gid: [它在图例里的样本元素 id]}：图例组里紧挨着该项文字之前的图形。"""
+    """按图例文字的绑定，把每格样本的 SVG 元素 id 分给所属系列。"""
     owners = {
-        element["gid"]: entry["source_gid"]
+        element["gid"]: entry.get("source_gid")
         for element in manifest["elements"]
         if (entry := element.get("legend_entry"))
     }
@@ -415,6 +464,20 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
     for legend in (e["gid"] for e in manifest["elements"] if e.get("role") == "legend"):
         pending: list[str] = []
         nodes = root.findall(f".//*[@id='{legend}']/*")
+        # 格子图例先画所有键再画文字。每格有自己的文字槽，隐藏、空白或
+        # 重排的文字都不能把样本移到相邻系列。
+        slots = [
+            n
+            for n in nodes
+            if n.get("id", "").startswith(legend + ".texts_") and n.get("id").endswith(".key")
+        ]
+        if slots:
+            for slot in slots:
+                if owner := owners.get(slot.get("id").removesuffix(".key")):
+                    samples.setdefault(owner, []).extend(
+                        part.get("id") for part in slot if part.get("id")
+                    )
+            continue
         if fields[legend].get("frameon"):
             nodes = nodes[1:]  # 第一个子节点是图例的底框，不是样本
         for node in nodes:
@@ -422,7 +485,8 @@ def _legend_samples(svg: bytes, manifest: dict) -> dict:
             if not ident:  # 底色之类不带 id 的图形不是样本
                 continue
             if ident in owners:
-                samples.setdefault(owners[ident], []).extend(pending)
+                if owner := owners[ident]:
+                    samples.setdefault(owner, []).extend(pending)
                 pending = []
             elif not ident.startswith(("text_", legend + ".")):  # 标题不是样本
                 pending.append(ident)
@@ -470,8 +534,14 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
         }
         if parent is None:
             series_gids[item["id"]] = gid
+            if item["kind"] == "bar" and not members[gid]:
+                entry["svg_id"] = None
             if "row_order" in item and len(members[gid]) > 1:
                 entry["svg_ids"] = members[gid]
+                if item["kind"] == "bar":
+                    # An interleaved series has no single enclosing SVG group.
+                    # Keep its stable object ID and point to a real DOM node.
+                    entry["svg_id"] = result["manifest"]["svg_targets"][gid]["style"][0]
         else:
             index = int(gid.rsplit("_", 1)[1])
             del entry["legend_svg_ids"]
@@ -479,7 +549,7 @@ def _objects(document: dict, svg: bytes, result: dict) -> list[dict]:
                 type="bar",
                 category_index=index,
                 value=chartmodel.series_coordinates(item, columns)[along][index],
-                svg_id=members[gid][0],
+                svg_id=members[gid][0] if members[gid] else None,
             )
         found.append(entry)
     return found

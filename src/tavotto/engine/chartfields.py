@@ -263,7 +263,7 @@ SERIES_KEYS = (
     "bridge",
     "square_cells",
     "marker_geometry",
-    # 同层相邻的散点系列仍各自可编辑。group 指首个系列，rows 给每个点从零起的绘制次序。
+    # 同层相邻的散点或柱系列各自可编辑。group 指首个系列，rows 为每行从零起的绘制次序。
     "row_order",
     "row_groups",
     "box_summary",
@@ -319,11 +319,12 @@ LEGEND_KEYS = (
     "sample_ink",
     "row_offset",
     "sample_box",
+    "grid_layout",
 )
 # plot_align [0, 1]：页面文字让位、绘图区变高变矮时图例按什么比例跟着走——0 贴绘图区上端，
 # 0.5 居中（缺省），1 贴下端。
 # title_align / title_gap：图例标题的对齐与到首行的间距；key_background：示意框底色。
-LEGEND_KEY_BACKGROUND_KEYS = ("color", "inset", "rise")
+LEGEND_KEY_BACKGROUND_KEYS = ("color", "inset", "rise", "edge")
 # label：条目文字，也是 worksheet_label 取不到列名时的兜底（带 comment_separator 时不兜底）；仅当
 # 有 series 或 sample 时可为空。sample：none 只占位（不许带 series），colormap 画图像系列的色标条；
 # 缺省用系列自身的画法。
@@ -332,12 +333,13 @@ LEGEND_ITEM_KEYS = (
     "index",
     "sample",
     "series",
-    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。普通柱色块上只叠散点。
+    "overlay",  # 按绘制顺序叠加的同轴折线或散点系列 id。网格柱色块还可叠区间示意。
     "label",
     "member",
     "group_label",
     "when_hidden",
     "worksheet_label",
+    "sample_style",
 )
 # levels：分箱边界（严格递增，比 colors 多一个，末界归末箱）。under/over：越界色或 none，缺省不画。
 # palette：色图名，仅当它能原样复现 colors/under/over 时使用。
@@ -920,6 +922,8 @@ PAGE_TEXT_KEYS = (
     "cell_value",
     "bar_value",
     "data_anchor",
+    "clip_to_axes",
+    "rotation_mode",
     "band",
 )
 # 页面文字独占上 / 下页边的一条高度，绘图区随它让位。条带高 = em×字号 + (行数-1)×line_step×字号
@@ -1177,6 +1181,7 @@ HORIZONTAL_BAR_SERIES_KEYS = (
     "fill_scale",
     "baseline_column",
     "width_column",
+    "row_order",
     "grouped_intervals",
 )
 # gap_fraction [0,1)：行向组中心收拢。colors / row_label_colors 按组首现顺序循环。group_column：y
@@ -1190,8 +1195,14 @@ GROUPED_INTERVAL_BARS_KEYS = (
     "row_label_colors",
     "row_labels_visible",
 )
-PLAIN_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "baseline_column", "width_column")
-BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry")
+PLAIN_BAR_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "orientation",
+    "baseline_column",
+    "width_column",
+    "row_order",
+)
+BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry", "row_order")
 FLOATING_BAR_SERIES_KEYS = (*PLAIN_BAR_SERIES_KEYS, "bar_volume", "grouped_intervals")
 # region：闭合雷达多边形，x 为辐列，y 是各辐上的半径。
 RADAR_SERIES_KEYS = (*LINKED_SERIES_KEYS, "region")
@@ -1461,3 +1472,36 @@ LEGEND_COLUMN_LAYOUT_VALUES = ("tabs", "stacked")
 LEGEND_LABEL_METRICS_VALUES = ("typographic",)
 LEGEND_TITLE_ALIGN_VALUES = ("left", "center", "right")
 LEGEND_SAMPLE_VALUES = ("none", "colormap", "series_style")
+
+# Reflowable grids. Minimum widths and heights give the column and row counts.
+# Lengths in points, padding left/top/right/bottom, alignments from bottom left.
+LEGEND_GRID_KEYS = (
+    "widths",
+    "heights",
+    "by_row",
+    "gap",
+    "padding",
+    "label",
+    "title",
+    "direction",
+    "spacing",
+    "align",
+    "box_padding",
+    "position",
+    "justify",
+    "sample_fraction",  # relative to the cell width or height, default 0.8
+)
+LEGEND_GRID_TEXT_KEYS = ("side", "align", "padding", "metrics")
+LEGEND_GRID_DIRECTION_VALUES = ("vertical", "horizontal")
+LEGEND_SAMPLE_STYLE_KEYS = (
+    "color",
+    "markerfacecolor",
+    "marker",
+    "markersize",
+    "linestyle",
+    "linewidth",
+    "alpha",
+)
+LEGEND_SAMPLE_MARKER_VALUES = (*INTERIOR_MARKER_SHAPE_VALUES, "+", "x", "_", "|", "none")
+LEGEND_SAMPLE_LINE_VALUES = (*GRID_LINESTYLE_VALUES, "none")
+LEGEND_KEY_EDGE_KEYS = ("color", "width")

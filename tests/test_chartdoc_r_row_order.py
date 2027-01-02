@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -29,7 +30,7 @@ def _legend_labels(svg):
     return [
         "".join(node.itertext()).strip()
         for node in ET.fromstring(svg).iter()
-        if node.get("id", "").startswith("axes_0.legend.texts_")
+        if re.fullmatch(r"axes_0\.legend\.texts_[0-9]+", node.get("id", ""))
     ]
 
 
@@ -153,7 +154,9 @@ stopifnot(all(points$shape == c(19,23,23,19)))
         del series["row_order"]
     grouped = chartdoc._checked(legacy)[0].decode()
     assert [e["code"] for e in chartdoc_r.verify(found, grouped)] == ["paint_order"]
-    wrong_owner = (tmp_path / "a.svg").read_text().replace(a + ".symbols_1", b + ".symbols_1")
+    wrong_owner = (
+        (tmp_path / "a.svg").read_text(encoding="utf-8").replace(a + ".symbols_1", b + ".symbols_1")
+    )
     assert layers.verify(found, wrong_owner, legend.left_edge(found)) == [{"code": "layer_order"}]
 
 

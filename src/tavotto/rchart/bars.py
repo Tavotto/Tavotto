@@ -6,7 +6,7 @@ import math
 import re
 from typing import TYPE_CHECKING
 
-from . import _diff, _literal, _need, axes
+from . import _diff, _interleaved, _literal, _need, axes
 from .svg import Primitive, rectangle
 
 if TYPE_CHECKING:
@@ -22,19 +22,22 @@ def objects(item: dict) -> tuple[str, str, int]:
 
 
 def read(item: dict) -> dict[int, list[dict]]:
-    """Keep source paint order separate from the category-sorted object ids."""
+    """Keep historical x-sorted IDs unless rows must be interleaved across series."""
     groups = {}
     for row in item["data"]:
         groups.setdefault(row["level"], []).append(row)
-    for group in groups.values():
-        group.sort(key=lambda row: row["x"])
+    if not _interleaved(item["data"]):
+        for group in groups.values():
+            group.sort(key=lambda row: row["x"])
     return groups
 
 
 def keys(layer: Layer):
     scale = layer.scale
+    shown = set(scale.get("shown", scale["levels"]))
     for series, level, color in zip(layer.series, scale["levels"], scale["fills"]):
-        yield (scale["mapping"], level), (series.id, color)
+        if level in shown:
+            yield (scale["mapping"], level), (series.id, color)
 
 
 def readers():
@@ -86,13 +89,14 @@ def build(layer: Layer, sections: dict, marks: dict, names: dict, put) -> None:
     metadata = sections["column_metadata"]
     series = sections["series"]
     horizontal = layer.scale["horizontal"]
+    order = layer.row_order()
     for index, color in enumerate(layer.scale["fills"], 1):
         bars = layer.data.get(index, [])
         _need(bars, "r_legend_group_without_bar")
         owner = layer.series[index - 1]
         key = owner.id
         # The series carries what its legend key shows, so each bar says its own outline.
-        sample = marks["key_edges"].get(color) if layer.scale["levels"] else layer.scale["edge"]
+        sample = marks["key_edges"].get(key) if layer.scale["levels"] else layer.scale["edge"]
         for at, bar in enumerate(bars):
             gid = f"{owner.gid}.bar_{at}"
             if bar.get("fill"):
@@ -117,6 +121,8 @@ def build(layer: Layer, sections: dict, marks: dict, names: dict, put) -> None:
         if translucent(layer):
             style["fill_opacity"] = layer.scale["opacity"]
         item = dict(id=key, kind="bar", axes="panel", node=key, x=position, y=value, style=style)
+        if order:
+            item["row_order"] = order[key]
         if horizontal:
             item.update(orientation="horizontal", x=value, y=position)
         fields = tuple(_fields(bars))
@@ -151,6 +157,20 @@ def data_records(layer: Layer):
         bars = layer.data.get(level, [])
         for field in _fields(bars):
             yield series, f"{field}_{series.id}", [bar[field] for bar in bars]
+
+
+def needs_layer_edits(layer, edits):
+    """Keep the unedited scale available when group fills could coincide."""
+    if layer.scale.get("layer_fills"):
+        return True
+    changes = {e["gid"]: e["value"] for e in edits if e["prop"] == "facecolor"}
+    seen = set()
+    for series, original in zip(layer.series, layer.scale["fills"], strict=True):
+        color = str(changes.get(series.gid, original)).upper()
+        if color in seen:
+            return True
+        seen.add(color)
+    return False
 
 
 def invalid_pen(prop, value):
@@ -189,14 +209,17 @@ def plan(layer: Layer, level: int, record: dict, at: re.Match, given: set) -> No
     axis = layer.axes["y" if horizontal else "x"]
     levels = layer.scale["levels"]
     group = levels[level - 1] if levels else None
-    if horizontal or not levels or None in levels or bars[0]["row"] is not None:
+    # Every bar in a layer uses the same locator, including group and individual
+    # edits made together. A dropped peer needs its rank only for the copy.
+    row_key = "copy_row" if "copy_row" in bars[0] else "row"
+    if horizontal or not levels or None in levels or bars[0][row_key] is not None:
         record.update(layer=layer.index, geometry=layer.kind)
     record["locators"] = [
         dict(
             category=axis["categories"][bar["category"] - 1] if bar["category"] else None,
             group=group,
             **({"missing_group": True} if levels and group is None else {}),
-            **({"row": bar["row"]} if bar["row"] is not None else {}),
+            **({"row": bar[row_key]} if bar[row_key] is not None else {}),
         )
         for bar in bars
     ]

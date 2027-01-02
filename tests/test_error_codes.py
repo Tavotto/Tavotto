@@ -952,7 +952,6 @@ NON_UI_CODES = {
     # 误差棒的读取只由尚未接入界面的 R 图表文档执行。
     "r_interval_style",
     # 面板文字的排版检查只用于尚未接入界面的 R 图表文档。
-    "r_label_clipped",
     "r_label_layout",
     # R 分层草稿的内部拒绝。现有脚本入口仍给原来的单层柱图拒绝码。
     "r_geometry_unrecognised",

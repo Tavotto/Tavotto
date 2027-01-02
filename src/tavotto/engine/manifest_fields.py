@@ -3,6 +3,11 @@
 from __future__ import annotations
 
 
+def signed_rotation(angle: float) -> float:
+    """Use the editor's signed range for a turn measured in [0, 360)."""
+    return angle - 360 if angle > 180 else angle
+
+
 def marker_field(
     prop: str,
     value: str,
