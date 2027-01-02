@@ -36,7 +36,7 @@ from tavotto.rchart import (
     theme,
 )
 from tavotto.rchart.drawing import (
-    _compare,
+    _compare as _compare,
     _overlap as _overlap,
     _unlike as _unlike,
     display,
@@ -139,14 +139,14 @@ def build(facts: dict, source: str) -> dict:
         )
 
     axis = axes.build(facts, put)
-    panel_labels, page_marks = labels.split(indexed, facts, marks)
+    panel_labels, page_marks, text_metrics = labels.split(indexed, marks)
     guide = legend.read(facts, page_marks, keys)
     sections = layers.build(entries, marks, guide.names if guide else {}, put)
     # A layer can produce both a range and its point. Clip by emitted series.
     if facts["clip"] and any(s["kind"] == "scatter" for s in sections["series"]):
         axis["clip_data"] = True
     texts, titled, own_steps = text.build(facts, page_marks, put)
-    labels.build(panel_labels, panel, texts, put)
+    labels.build(panel_labels, panel, texts, put, clip=facts["clip"])
     targets, steps = axes.targets(facts, page_marks, titled, put)
     boxes = legend.paint(source, left, guide)
     legends = legend.build(facts, guide, boxes, put, targets, steps)
@@ -172,7 +172,7 @@ def build(facts: dict, source: str) -> dict:
         source_paint=boxes,
         source_segments=drawing.segments(source, left),
         source_areas=painted(source, left),
-        source_marks=display(source),
+        source_marks=display(source, text_metrics=text_metrics),
         source_background=background(source, _corners(panel)),
     )
 
@@ -375,9 +375,10 @@ def plan(document: dict, view: dict) -> list[dict]:
         if len(entries) > 1 or entries[0].kind != "bars":
             record["scoped"] = True
         if at := text.TITLE.fullmatch(edit["gid"]):
-            key = document["chart"]["model"]["texts"][int(at[1])]["id"]
+            item = document["chart"]["model"]["texts"][int(at[1])]
+            key = item["id"]
             if label := labels.ID.fullmatch(key):
-                labels.plan(entries, record, label, view["before"].get(edit["gid"], {}))
+                labels.plan(entries, record, label, view["before"].get(edit["gid"], {}), item)
             else:
                 text.plan(record, key)
         else:
@@ -387,7 +388,7 @@ def plan(document: dict, view: dict) -> list[dict]:
 
 def picture_differs(theirs: list, preview: bytes) -> bool:
     """Whether the preview shows something other than the marks R drew."""
-    return bool(_compare(theirs, display(preview.decode("utf-8"))))
+    return bool(drawing.compare_svg(theirs, preview.decode("utf-8")))
 
 
 def write(document: dict, records: list[dict], out_path: Path, home: str = "") -> None:

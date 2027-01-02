@@ -27,7 +27,8 @@ label_fields <- function(layer) {
 }
 
 label_reader <- list(
-  name = "labels", geoms = "GeomText", x = c("category", "linear"), y = c("category", "linear"),
+  name = "labels", geoms = "GeomText",
+  x = c("category", "linear", "date"), y = c("category", "linear", "date"),
   flip = TRUE, scale = function(guide) list(unit = guide$unit),
   check = function(layer) {
     need(!isTRUE(layer$geom_params$parse), "r_formula_text")

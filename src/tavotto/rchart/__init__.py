@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from itertools import pairwise
 
 TOLERANCE_PT = 0.5
 
@@ -32,3 +33,8 @@ def _diff(reason_code: str, **params) -> dict:
 
 def _literal(value) -> str:
     return "NULL" if value is None else json.dumps(value, ensure_ascii=False)
+
+
+def _interleaved(rows) -> bool:
+    """Whether the built row order differs from painting one level at a time."""
+    return any(a["level"] > b["level"] for a, b in pairwise(rows))

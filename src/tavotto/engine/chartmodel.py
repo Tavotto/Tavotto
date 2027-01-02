@@ -2097,7 +2097,7 @@ def _validated_dataset(model: Any) -> dict:
     _validate_series(
         model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths, grids_with_gaps
     )
-    _validate_row_order(series, columns)
+    _validate_row_order(series, columns, axes_by_id)
     _validate_axis_titles(axes, sources, columns)
     _validate_text_sources(model.get("texts", ()), sources, columns)
     _str(model.get("scene_digest"), "model.scene_digest")
@@ -3702,6 +3702,14 @@ def _validate_texts(model, axes_by_id):
     text_ids = set()
     for item in texts:
         _keys(item, chartfields.PAGE_TEXT_KEYS, "page text")
+        if "clip_to_axes" in item and (
+            type(item["clip_to_axes"]) is not bool or "data_anchor" not in item
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid text clipping")
+        if "rotation_mode" in item and (
+            item["rotation_mode"] != "anchor" or "data_anchor" not in item
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid text rotation mode")
         if "caption_parts" in item:
             parts = item["caption_parts"]
             if (
@@ -7031,41 +7039,50 @@ def _validate_text_sources(texts, sources, columns):
                 )
 
 
-def _validate_row_order(series, columns):
+def _validate_row_order(series, columns, axes):
     """One permutation per contiguous block, preserving each series' own row order."""
     blocks = {}
     for i, sr in enumerate(series):
         if "row_order" not in sr:
             continue
-        _keys(sr, chartfields.ROW_ORDER_SERIES_KEYS, "ordered scatter")
+        if sr["kind"] == "bar":
+            axis = axes[sr["axes"]]
+            if (
+                axis.get("kind", "numeric") not in ("numeric", "categorical")
+                or "depth_projection" in axis
+            ):
+                raise ChartModelError("chart_model_invalid", "row order requires planar bars")
+            _keys(sr, chartfields.PLAIN_BAR_SERIES_KEYS, "ordered bar")
+        else:
+            _keys(sr, chartfields.ROW_ORDER_SERIES_KEYS, "ordered scatter")
         spec = sr["row_order"]
         _keys(spec, chartfields.ROW_ORDER_KEYS, "row order")
-        group = _str(spec.get("group"), "marker group")
+        group = _str(spec.get("group"), "row group")
         rows = spec.get("rows")
         # A stride omits rows, while spherical shading paints several passes
         # over the whole series. Neither has one marker per worksheet row.
         if (
-            sr["kind"] != "scatter"
+            sr["kind"] not in ("scatter", "bar")
             or {"marker_stride", "marker_shading"}.intersection(sr.get("style", {}))
             or not isinstance(rows, list)
             or not rows
             or len(rows) != len(columns[sr["y"]])
         ):
-            raise ChartModelError("chart_model_invalid", "expected one rank per scatter marker")
+            raise ChartModelError("chart_model_invalid", "expected one rank per mark")
         blocks.setdefault(group, []).append((i, sr))
     for head, block in blocks.items():
         start, first = block[0]
         if len(block) < 2 or first["id"] != head:
-            raise ChartModelError("chart_model_invalid", "invalid marker group head")
+            raise ChartModelError("chart_model_invalid", "invalid row group head")
         count = sum(len(sr["row_order"]["rows"]) for _, sr in block)
         seen = set()
         for expected, (i, sr) in enumerate(block, start):
-            if expected != i or sr["axes"] != first["axes"]:
-                raise ChartModelError("chart_model_invalid", "disconnected marker group")
+            if expected != i or sr["axes"] != first["axes"] or sr["kind"] != first["kind"]:
+                raise ChartModelError("chart_model_invalid", "disconnected row group")
             previous = -1
             for rank in sr["row_order"]["rows"]:
                 if type(rank) is not int or not previous < rank < count or rank in seen:
-                    raise ChartModelError("chart_model_invalid", "invalid marker permutation")
+                    raise ChartModelError("chart_model_invalid", "invalid row permutation")
                 seen.add(rank)
                 previous = rank
 
