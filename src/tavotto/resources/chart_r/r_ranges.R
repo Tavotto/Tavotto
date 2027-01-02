@@ -1,5 +1,65 @@
-# 分离点估计、区间和误差帽。区间不是柱长，直接读位置调整后的端点。
+# Split a discrete interval stroke or point fill. Literal style vectors retain the
+# existing single-group checks. Preserve the original rows for paint order
+# and the original group numbers for editing the complete group.
 read_ranges <- function(data, painted, scale, layer) {
+  mapped <- setdiff(names(layer$computed_mapping), names(layer$aes_params))
+  fields <- c("colour", if (inherits(layer$geom, "GeomPointrange")) "fill")
+  channels <- intersect(fields, mapped)
+  if (!length(channels)) return(range_part(data, painted, scale, layer))
+  channel <- channels[1L]
+  ink <- scale(channel)
+  need(!is.null(ink) && ink$is_discrete(), "r_multiple_legends")
+  need(!inherits(layer$geom, "GeomCrossbar"), "r_legend_unrecognised")
+  limits <- ink$get_limits()
+  colours <- ink$map(limits)
+  need(!anyDuplicated(colours), "r_legend_colours_repeated")
+  indices <- match(data[[channel]], colours)
+  need(!anyNA(indices), "r_legend_unrecognised")
+  # A filled point can share its stroke group only if *every row* also
+  # belongs to that fill level. The palette colours themselves may differ.
+  if (length(channels) > 1L) {
+    fill <- scale("fill")
+    need(!is.null(fill) && fill$is_discrete(), "r_interval_style", part = "fill")
+    levels <- fill$get_limits()
+    values <- fill$map(levels)
+    filled <- match(data$fill, values)
+    need(!anyDuplicated(values) && !anyNA(filled) &&
+         identical(as.character(limits[indices]), as.character(levels[filled])),
+         "r_interval_style", part = "fill")
+  }
+  used <- sort(unique(indices))
+  parts <- lapply(used, function(id) {
+    rows <- which(indices == id)
+    painted$.order <- seq_len(nrow(painted))
+    part <- range_part(data[rows, ], painted[rows, ], scale, layer)
+    part$guide$style$groups <- as.list(sort(unique(data$group[rows])))
+    part$data$.level <- match(id, used)
+    part
+  })
+  membership <- unlist(lapply(parts, function(part) part$guide$style$groups))
+  need(!anyDuplicated(membership), "r_legend_unrecognised")
+  rows <- do.call(rbind, lapply(parts, function(part) part$data))
+  list(data=rows[order(rows$.order), ], guide=list(
+    aesthetic=channel, mapped=channels, levels=as.character(limits[used]), scale=ink,
+    style=list(parts=lapply(parts, function(part) part$guide$style))))
+}
+
+range_guide <- function(layer, item, scale, guides) {
+  if (is.null(layer$guide$style$parts) || isFALSE(item$show.legend)) return(layer)
+  chosen <- Filter(function(g) any(layer$guide$mapped %in% g$aesthetic), guides)
+  need(length(chosen) <= 1L, "r_legend_unrecognised")
+  if (length(chosen)) {
+    layer$guide$aesthetic <- intersect(layer$guide$mapped, chosen[[1L]]$aesthetic)[1L]
+    layer$guide$scale <- scale(layer$guide$aesthetic)
+    levels <- as.character(chosen[[1L]]$key$.value)
+    ids <- match(layer$guide$levels, levels)
+    for (i in which(!is.na(ids))) layer$guide$style$parts[[i]]$key <- ids[i]
+  }
+  layer
+}
+
+# 分离点估计、区间和误差帽。区间不是柱长，直接读位置调整后的端点。
+range_part <- function(data, painted, scale, layer) {
   params <- layer$computed_geom_params
   d <- ggplot2::flip_data(layer$geom$handle_na(painted, params))
   need(nrow(d) > 0L, "r_missing_values")
@@ -41,6 +101,7 @@ read_ranges <- function(data, painted, scale, layer) {
                 line = line, linetype = linetype, cap = params$lineend %||% "butt",
                 join = params$linejoin %||% "round",
                 opacity = round(255 * opacity) / 255)
+  if (".order" %in% names(d)) fields <- c(fields, ".order")
   list(data = d[fields], guide = list(aesthetic = "interval", levels = character(), style = style))
 }
 
@@ -50,6 +111,9 @@ range_reader <- list(
   check = function(layer) need(!inherits(layer$position, c("PositionJitter", "PositionJitterdodge")),
                                "r_geometry_unrecognised"),
   check_data = function(d) need(nrow(d) > 0L, "r_missing_values"),
-  read = read_ranges, locate = function(layer, axes) layer,
+  read = read_ranges, guide = range_guide, locate = function(layer, axes) {
+    if (length(layer$guide$style$parts)) layer$reader$name <- "grouped_ranges"
+    layer
+  },
   fields = function(layer) layer$data, scale = function(guide) guide$style
 )

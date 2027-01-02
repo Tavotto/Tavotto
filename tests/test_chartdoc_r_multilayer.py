@@ -201,16 +201,19 @@ def _run_copy(folder, path, condition="", *, measure_labels=False):
 suppressPackageStartupMessages(library(ggplot2))
 draw <- utils::getS3method("print", "ggplot2::ggplot", envir=asNamespace("base"))
 printed <- list()
+size <- NULL
 observe <- function(x, ...) {
   printed[[length(printed)+1L]] <<- x
+  size <<- grDevices::dev.size("in")
   draw(x, ...)
 }
 registerS3method("print", "ggplot2::ggplot", observe, envir=asNamespace("base"))
-pdf(NULL)
+# A live pdf(NULL) here would force the copy to inherit its current size.
+# Leave the device unopened so pdf.options() in the script can change it.
+grDevices::pdf.options(width=5, height=4)
 source(a[1], local=new.env(parent=globalenv()), encoding="UTF-8")
-invisible(dev.off())
-stopifnot(length(printed)==1L)
-svglite::svglite(a[2],width=5,height=4)
+stopifnot(length(printed)==1L, length(size)==2L, all(is.finite(size)), all(size>0))
+svglite::svglite(a[2],width=size[1L],height=size[2L])
 draw(printed[[1L]])
 """
         + (_MEASURE_LABELS if measure_labels else "")

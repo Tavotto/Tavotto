@@ -34,8 +34,10 @@ def read(item: dict) -> dict[int, list[dict]]:
 
 def keys(layer: Layer):
     scale = layer.scale
+    shown = set(scale.get("shown", scale["levels"]))
     for series, level, color in zip(layer.series, scale["levels"], scale["fills"]):
-        yield (scale["mapping"], level), (series.id, color)
+        if level in shown:
+            yield (scale["mapping"], level), (series.id, color)
 
 
 def readers():
@@ -94,7 +96,7 @@ def build(layer: Layer, sections: dict, marks: dict, names: dict, put) -> None:
         owner = layer.series[index - 1]
         key = owner.id
         # The series carries what its legend key shows, so each bar says its own outline.
-        sample = marks["key_edges"].get(color) if layer.scale["levels"] else layer.scale["edge"]
+        sample = marks["key_edges"].get(key) if layer.scale["levels"] else layer.scale["edge"]
         for at, bar in enumerate(bars):
             gid = f"{owner.gid}.bar_{at}"
             if bar.get("fill"):
@@ -155,6 +157,20 @@ def data_records(layer: Layer):
         bars = layer.data.get(level, [])
         for field in _fields(bars):
             yield series, f"{field}_{series.id}", [bar[field] for bar in bars]
+
+
+def needs_layer_edits(layer, edits):
+    """Keep the unedited scale available when group fills could coincide."""
+    if layer.scale.get("layer_fills"):
+        return True
+    changes = {e["gid"]: e["value"] for e in edits if e["prop"] == "facecolor"}
+    seen = set()
+    for series, original in zip(layer.series, layer.scale["fills"], strict=True):
+        color = str(changes.get(series.gid, original)).upper()
+        if color in seen:
+            return True
+        seen.add(color)
+    return False
 
 
 def invalid_pen(prop, value):

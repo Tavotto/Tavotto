@@ -2,6 +2,7 @@
 
 import copy
 import json
+import re
 import xml.etree.ElementTree as ET
 
 import pytest
@@ -29,7 +30,7 @@ def _legend_labels(svg):
     return [
         "".join(node.itertext()).strip()
         for node in ET.fromstring(svg).iter()
-        if node.get("id", "").startswith("axes_0.legend.texts_")
+        if re.fullmatch(r"axes_0\.legend\.texts_[0-9]+", node.get("id", ""))
     ]
 
 

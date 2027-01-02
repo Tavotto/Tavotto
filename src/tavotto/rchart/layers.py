@@ -7,7 +7,20 @@ from collections import Counter
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from . import Refusal, _diff, _interleaved, _need, axes, bars, labels, lines, ranges, svg, text
+from . import (
+    Refusal,
+    _diff,
+    _interleaved,
+    _need,
+    axes,
+    bars,
+    labels,
+    lines,
+    rangegroups,
+    ranges,
+    svg,
+    text,
+)
 
 _GEOMETRIES = {
     "bars": bars,
@@ -17,6 +30,7 @@ _GEOMETRIES = {
     "points": lines,
     "ranges": ranges,
     "labels": labels,
+    "grouped_ranges": rangegroups,
 }
 
 
