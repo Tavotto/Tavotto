@@ -1,0 +1,25 @@
+{
+  "name": "rule-horizontal",
+  "descr": "reference line with title reflow: horizontal",
+  "task": "r6a",
+  "sha": "5d29dbdfcd2ce378eddb29498f9cc89a11f08963ff990613b3f8b60ab7094ed2",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linewidth",
+      "value": 1.9
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

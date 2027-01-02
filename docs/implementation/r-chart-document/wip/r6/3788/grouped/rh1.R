@@ -1,0 +1,8 @@
+library(ggplot2)
+x <- rep(1:8,3)
+g <- rep(c("first","second","third"),each=8)
+y <- x+c(1,4,1,3,0,2,3,-1)+rep(c(1,4,7),each=8)
+v <- y+c(.6,1,0,.2)
+d<-data.frame(x,y,v,g)
+p <- ggplot(d,aes(v)) + geom_histogram(aes(y=after_stat(density)),bins=6)+geom_density(n=32)
+print(p)

@@ -1,0 +1,15 @@
+{
+  "name": "annot-band",
+  "descr": "annotated rectangle with infinite vertical boundaries",
+  "task": "r6a",
+  "sha": "ddc8c41e002ab32885cf17a987f97e919a35b9357b28827361ff495cf2da3247",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

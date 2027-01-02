@@ -1,0 +1,15 @@
+{
+  "name": "area-negative",
+  "descr": "filled signed values with curved pen and a missing row",
+  "task": "r6a",
+  "sha": "6526d8d6d36d6829c3b673e2cf5c1736cd81f2ca6e745dcedf8325cdb9c8d0e1",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

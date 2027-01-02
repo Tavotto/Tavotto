@@ -1,0 +1,15 @@
+{
+  "name": "density",
+  "descr": "irregular sample, missing value, asymmetric tails and repeated positions",
+  "task": "r6a",
+  "sha": "ebc225cbe968569b461c6bbc4533cd4d9022e8a6b1c0ef7fbd20e4266888c49d",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

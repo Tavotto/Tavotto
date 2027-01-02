@@ -1,0 +1,36 @@
+{
+  "device": null,
+  "commands": [
+    [
+      "axes_0.lines_1",
+      "linewidth",
+      2
+    ],
+    [
+      "axes_0.lines_2",
+      "linestyle",
+      "-"
+    ],
+    [
+      "axes_0.lines_3",
+      "color",
+      "#E27C31"
+    ],
+    [
+      "axes_0.lines_4",
+      "color",
+      "#DE6549"
+    ],
+    [
+      "axes_0.lines_5",
+      "linewidth",
+      2.4
+    ],
+    [
+      "fig.texts_0",
+      "fontsize",
+      26.4
+    ]
+  ],
+  "refuse": null
+}

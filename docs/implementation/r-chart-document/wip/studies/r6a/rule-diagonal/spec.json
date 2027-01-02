@@ -1,0 +1,25 @@
+{
+  "name": "rule-diagonal",
+  "descr": "reference line with title reflow: diagonal",
+  "task": "r6a",
+  "sha": "10742350e699334c286892b73fbad80169fd920c5023df214aef2dda9776e7d8",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linewidth",
+      "value": 1.9
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

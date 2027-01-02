@@ -1,0 +1,9 @@
+{
+ "name": "span-turn-points",
+ "descr": "independent wider R viewport",
+ "task": "s6span23",
+ "sha": "ad82c7cc2ffa21fdd7a6a653008f76b2b7eb55acfc7ad66dba160e98563f040f",
+ "edits": [],
+ "size": null,
+ "expected": "ok"
+}

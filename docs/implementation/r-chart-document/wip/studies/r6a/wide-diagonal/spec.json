@@ -1,0 +1,12 @@
+{
+  "name": "wide-diagonal",
+  "descr": "aspect ratio and dash phase after widening",
+  "task": "r6a",
+  "sha": "10742350e699334c286892b73fbad80169fd920c5023df214aef2dda9776e7d8",
+  "edits": [],
+  "size": [
+    7.5,
+    3.125
+  ],
+  "expected": "ok"
+}

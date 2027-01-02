@@ -1,0 +1,9 @@
+{
+ "name": "span-corner",
+ "descr": "independent wider R viewport",
+ "task": "s6span23",
+ "sha": "bd358e0c9a9b136241ff9afb41935da0901647e6081303b88b6e5fb852e17976",
+ "edits": [],
+ "size": null,
+ "expected": "ok"
+}

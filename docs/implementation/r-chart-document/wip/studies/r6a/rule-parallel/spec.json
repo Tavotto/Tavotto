@@ -1,0 +1,25 @@
+{
+  "name": "rule-parallel",
+  "descr": "reference line with title reflow: parallel",
+  "task": "r6a",
+  "sha": "768ed41e2d1b3d721971807deac4ad6ae27f0532cff948565c6fbd57e337e178",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linewidth",
+      "value": 1.9
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

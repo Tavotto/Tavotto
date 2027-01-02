@@ -1,0 +1,9 @@
+{
+ "name": "span-canvas",
+ "descr": "independent wider R viewport",
+ "task": "s6span23",
+ "sha": "4040fd8027e7764e0f4da441b0bdfb9c5842952bff7bc3bbf65149f5de8f16c3",
+ "edits": [],
+ "size": null,
+ "expected": "ok"
+}

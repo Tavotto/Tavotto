@@ -1,0 +1,20 @@
+{
+  "name": "smooth-loess",
+  "descr": "fitted values and confidence limits from ggplot2, loess",
+  "task": "r6a",
+  "sha": "45ae0a438624e8e0b22459103a6b59160e23d39d18a0995be0a09196fca68c27",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

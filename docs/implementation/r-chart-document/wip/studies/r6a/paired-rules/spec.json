@@ -1,0 +1,20 @@
+{
+  "name": "paired-rules",
+  "descr": "multiple references above and below symbols, independently edited",
+  "task": "r6a",
+  "sha": "94a4a60ea49cc9f1323009981b9d888e0aa30b5839c476fcb05fbed49b49dffe",
+  "edits": [
+    {
+      "object": "axes_0.lines_2",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "linewidth",
+      "value": 2.7
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

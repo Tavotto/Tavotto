@@ -1,0 +1,9 @@
+{
+ "name": "span-reverse",
+ "descr": "independent wider R viewport",
+ "task": "s6span23",
+ "sha": "cba3470e05bb601a2789576956b2699fd2cddbd22f577020e1fa4c725610d881",
+ "edits": [],
+ "size": null,
+ "expected": "ok"
+}

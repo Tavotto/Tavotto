@@ -1,0 +1,25 @@
+{
+  "name": "rule-log",
+  "descr": "reference line with title reflow: log",
+  "task": "r6a",
+  "sha": "63d54c564e407e877875ab318f2a2bd3209b2b6fa319b7b5e11d8d6d5265c4e2",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linewidth",
+      "value": 1.9
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

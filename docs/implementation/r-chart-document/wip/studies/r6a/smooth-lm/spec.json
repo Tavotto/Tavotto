@@ -1,0 +1,20 @@
+{
+  "name": "smooth-lm",
+  "descr": "fitted values and confidence limits from ggplot2, lm",
+  "task": "r6a",
+  "sha": "21979dd79cbad86bccd3c531ae9bc4e032bb7597130d6c19282720ada82f0e90",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

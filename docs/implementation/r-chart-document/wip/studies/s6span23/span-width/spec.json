@@ -1,0 +1,9 @@
+{
+ "name": "span-width",
+ "descr": "independent wider R viewport",
+ "task": "s6span23",
+ "sha": "d0606cd42a3ad723129b9f5cc65efc0fefd75809c6ad826373a8034f7a59a3ad",
+ "edits": [],
+ "size": null,
+ "expected": "ok"
+}

@@ -1,0 +1,20 @@
+{
+  "name": "annot-text",
+  "descr": "callout crosses edge when enlarged",
+  "task": "r6a",
+  "sha": "9bfcd3e30222f6d328e354fc30d51eb744a2ec532435cc86276223389ff7ddfe",
+  "edits": [
+    {
+      "object": "fig.texts_1",
+      "prop": "fontsize",
+      "value": 20
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

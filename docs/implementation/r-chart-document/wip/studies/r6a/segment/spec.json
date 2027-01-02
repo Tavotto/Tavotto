@@ -1,0 +1,20 @@
+{
+  "name": "segment",
+  "descr": "different slopes with missing values, negative and overlapping ends",
+  "task": "r6a",
+  "sha": "1c139b48de9069545017a2b61be4ed93ac6b00830435bb0794abf6068e8c425d",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_0",
+      "prop": "linewidth",
+      "value": 2.4
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,9 @@
+{
+ "name": "span-height",
+ "descr": "independent wider R viewport",
+ "task": "s6span23",
+ "sha": "9630ba5fd98e093d40afd412a40ea4cb44f52d151eb815e4ff220f02f71a3df1",
+ "edits": [],
+ "size": null,
+ "expected": "ok"
+}

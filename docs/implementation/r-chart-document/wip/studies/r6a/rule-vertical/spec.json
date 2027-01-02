@@ -1,0 +1,25 @@
+{
+  "name": "rule-vertical",
+  "descr": "reference line with title reflow: vertical",
+  "task": "r6a",
+  "sha": "32fbfebb989651b5de77244d91b73626123579758a00ae9ad22db156ae01a8e6",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "axes_0.lines_1",
+      "prop": "linewidth",
+      "value": 1.9
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

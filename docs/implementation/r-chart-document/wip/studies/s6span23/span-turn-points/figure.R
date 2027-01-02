@@ -1,0 +1,8 @@
+library(ggplot2)
+d <- data.frame(t=c(-4,-2,-.2,1,2.8,3.9), v=c(-2,1.7,1,3,-3,2))
+fig <- ggplot(d,aes(t,v)) +
+ annotate("rect",xmin=-2.2,xmax=-.8,ymin=-Inf,ymax=Inf,fill="#CB8534",alpha=.56) +
+ geom_point(colour="#253D64",size=2.7) +
+ coord_flip(xlim=c(-8,13),ylim=c(-9,11),expand=FALSE) +
+ theme_bw() + labs(x="Time",y="Score",title="Study window")
+print(fig)

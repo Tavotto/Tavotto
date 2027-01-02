@@ -1,0 +1,20 @@
+{
+  "name": "annot-segment",
+  "descr": "plain annotated segment crossing two points",
+  "task": "r6a",
+  "sha": "a04317e3bd101cd6061c570cc93fac2e5ca60bdb84a40ace182a88552ebcaecd",
+  "edits": [
+    {
+      "object": "axes_0.lines_1",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

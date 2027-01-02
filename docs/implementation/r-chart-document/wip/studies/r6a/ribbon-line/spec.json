@@ -1,0 +1,20 @@
+{
+  "name": "ribbon-line",
+  "descr": "a ribbon with separately editable line width",
+  "task": "r6a",
+  "sha": "8b3c2716a56bb6f89e6692c446b36f2ecaf3668295fc27e6ef9c1b853c64636b",
+  "edits": [
+    {
+      "object": "axes_0.lines_0",
+      "prop": "color",
+      "value": "#126D2F"
+    },
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

@@ -1,0 +1,6 @@
+library(ggplot2)
+set.seed(154)
+x <- seq(-2,5,length.out=27)
+d <- data.frame(x=x,y=sin(x) + .6*x + rnorm(length(x),0,.2))
+p <- ggplot(d,aes(x,y)) + geom_smooth(method="lm",formula=y~x,level=.9,se=TRUE,fill="#F1CD4B",colour="#2F6154",alpha=.32) + labs(title="Measurements") + theme_bw()
+print(p)

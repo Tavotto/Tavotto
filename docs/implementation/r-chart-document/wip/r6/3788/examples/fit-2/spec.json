@@ -1,0 +1,21 @@
+{
+  "device": null,
+  "commands": [
+    [
+      "axes_0.fill_0",
+      "facecolor",
+      "#83AFC8"
+    ],
+    [
+      "axes_0.lines_1",
+      "color",
+      "#166568"
+    ],
+    [
+      "axes_0.lines_1",
+      "linewidth",
+      3.2
+    ]
+  ],
+  "refuse": null
+}

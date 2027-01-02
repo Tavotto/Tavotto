@@ -1,0 +1,21 @@
+{
+  "device": null,
+  "commands": [
+    [
+      "axes_0.lines_0",
+      "linewidth",
+      3.0
+    ],
+    [
+      "axes_0.lines_0",
+      "linestyle",
+      "--"
+    ],
+    [
+      "axes_0.lines_0",
+      "color",
+      "#236C7F"
+    ]
+  ],
+  "refuse": null
+}

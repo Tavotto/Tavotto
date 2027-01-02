@@ -1,0 +1,15 @@
+{
+  "name": "ribbon-gap",
+  "descr": "a gap must not join two polygons",
+  "task": "r6a",
+  "sha": "4340cd9b47bf56d1f2b32aa71496d1cde92cbc4d6766b2582472bf297bf18758",
+  "edits": [
+    {
+      "object": "fig.texts_0",
+      "prop": "text",
+      "value": "中文记录\nRange and level"
+    }
+  ],
+  "size": null,
+  "expected": "ok"
+}

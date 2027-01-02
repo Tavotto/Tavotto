@@ -1,0 +1,9 @@
+{
+ "name": "span-ceiling",
+ "descr": "independent wider R viewport",
+ "task": "s6span23",
+ "sha": "b2bb82e3e2da072c99bfb7b6f47321bcd255a59f26c1d9b067ef151c72319e6f",
+ "edits": [],
+ "size": null,
+ "expected": "ok"
+}
