@@ -140,7 +140,7 @@ def build(facts: dict, source: str) -> dict:
     if text_metrics is not None:
         # A guide can precede the plot title. Keep the measured panel labels
         # and take all other text in paint order from the complete drawing.
-        n = len(panel_labels)
+        n = len(marks["texts"]) - len(page_marks["texts"])
         text_metrics[n:] = [(m, None) for m in all_marks["texts"][n:]]
     legend_steps = []
     guides, names = legend.read(facts, entries, pieces, marks, put, legend_steps)
