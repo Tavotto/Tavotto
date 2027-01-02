@@ -130,6 +130,8 @@ def _grouped(renderer, artist, kind, paint_parts) -> None:
 
 def _line(ax, line, paint):
     def draw(renderer):
+        if refresh := getattr(line, "refresh", None):  # 贯穿坐标区的参考线：端点随范围走
+            refresh()
         xy = np.asarray(line.get_xydata(), float)
         if not line.get_visible() or not len(xy):
             return paint(renderer)

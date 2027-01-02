@@ -104,10 +104,11 @@ if any(strcmp(kind, {'line', 'points', 'bars', 'errorbars', 'rules', 'band', 'po
 end
 
 function v = onRuler(h, v, name)
-% 分类数据换成它在标尺上的位置
-if ~iscategorical(v), return, end
+% 分类、日期、时长换成坐标数（见 tavotto_rx.plain）
+if isnumeric(v), return, end
 ax = ancestor(h, 'axes');
-v = ruler2num(v, ax.([name 'Axis']));
+ruler = ax.([name 'Axis']);
+if isdatetime(v) || isduration(v) || iscategorical(v), v = tavotto_rx.plain(v, ruler(min(end, 1 + strcmp(ax.YAxisLocation, 'right')))); end
 end
 
 function v = numbers(bag, v, what)
@@ -187,8 +188,8 @@ if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'image on log axis'); return
 data = double(data);
 if any(~isfinite(data(:))), tavotto_rx.refuse(bag, 'image with NaN or Inf'); return, end
 if size(ax.Colormap, 1) ~= 256, tavotto_rx.refuse(bag, 'colormap size', sprintf('%d', size(ax.Colormap, 1))); return, end
-x = cellEdges(bag, h.XData, size(data, 2));
-y = cellEdges(bag, h.YData, size(data, 1));
+x = cellEdges(bag, onRuler(h, h.XData, 'X'), size(data, 2));
+y = cellEdges(bag, onRuler(h, h.YData, 'Y'), size(data, 1));
 if isempty(x) || isempty(y), return, end
 m = newMark(id, 'grid');
 m.x_edges = num2cell(x); m.y_edges = num2cell(y);
@@ -213,8 +214,8 @@ if h.FaceAlpha ~= 1 || h.EdgeAlpha ~= 1, tavotto_rx.refuse(bag, 'contour transpa
 if ~isequal(h.ZLocation, 0), tavotto_rx.refuse(bag, 'contour ZLocation'); return, end
 if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'contour on log axis'); return, end
 if size(ax.Colormap, 1) ~= 256, tavotto_rx.refuse(bag, 'colormap size', sprintf('%d', size(ax.Colormap, 1))); return, end
-x = samples(bag, h.XData, size(data, 2), 2);
-y = samples(bag, h.YData, size(data, 1), 1);
+x = samples(bag, onRuler(h, h.XData, 'X'), size(data, 2), 2);
+y = samples(bag, onRuler(h, h.YData, 'Y'), size(data, 1), 1);
 if isempty(x) || isempty(y), return, end
 filled = ~strcmp(h.FaceColor, 'none');
 if filled && ~strcmp(h.FaceColor, 'flat'), tavotto_rx.refuse(bag, 'contour FaceColor'); return, end
@@ -361,7 +362,7 @@ tavotto_rx.internal(bag);
 made = {};
 if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'area on log axis'); return, end
 if isprop(h, 'Horizontal') && strcmp(h.Horizontal, 'on'), tavotto_rx.refuse(bag, 'horizontal area'); return, end
-x = numbers(bag, h.XData, 'XData');
+x = numbers(bag, onRuler(h, h.XData, 'X'), 'XData');
 y = numbers(bag, h.YData, 'YData');
 if numel(x) ~= numel(y) || numel(x) < 2 || any(isnan([x y])), tavotto_rx.refuse(bag, 'area data'); return, end
 low = repmat(h.BaseValue, size(x));
@@ -371,7 +372,7 @@ for k = 1:numel(kids)
     o = kids(k);
     if o == h || ~isa(o, 'matlab.graphics.chart.primitive.Area') || o.AreaPeerID ~= h.AreaPeerID, continue, end
     stacked = true;
-    if ~strcmp(o.Visible, 'on') || ~isequal(double(o.XData(:)'), x), tavotto_rx.refuse(bag, 'uneven stacked area'); return, end
+    if ~strcmp(o.Visible, 'on') || ~isequal(numbers(bag, onRuler(o, o.XData, 'X'), 'XData'), x), tavotto_rx.refuse(bag, 'uneven stacked area'); return, end
 end
 for k = 1:numel(before)
     o = before(k);
@@ -408,7 +409,7 @@ if isprop(h, 'Layer') && ~strcmp(h.Layer, 'top'), tavotto_rx.refuse(bag, 'consta
 if strcmp(ax.Layer, 'top'), tavotto_rx.refuse(bag, 'constant line on top-layer axes'); return, end
 tavotto_rx.rulerOnTop(ax, bag);
 if strcmp(h.LineStyle, 'none'), return, end
-value = numbers(bag, h.Value, 'Value');
+value = numbers(bag, onRuler(h, h.Value, upper(h.InterceptAxis)), 'Value');
 if isempty(value) || any(isnan(value)), tavotto_rx.refuse(bag, 'constant line value'); return, end
 m = newMark(id, 'rules');
 if strcmp(h.InterceptAxis, 'x'), m.orient = 'v'; else, m.orient = 'h'; end
@@ -431,9 +432,7 @@ upright = strcmp(h.InterceptAxis, 'x');
 onLine = (upright && strcmp(h.LabelOrientation, 'aligned') && strcmp(h.LabelHorizontalAlignment, 'center')) || ...
     (~upright && strcmp(h.LabelVerticalAlignment, 'middle'));
 if onLine, tavotto_rx.refuse(bag, 'constant line label on the line'); return, end   % 来源把线在文字处断开
-across = 'y'; if upright, across = 'x'; end
-edge = sort(view.(across).limits);
-if value < edge(1) || value > edge(2), return, end
+% 线移到范围外后 MATLAB 不画线，文字照画（R2025a 实测），所以不按范围取舍
 m = newMark([id '-label'], 'text');
 m.size = h.FontSize;
 m.color = tavotto_rx.color(h.LabelColor, 1);
@@ -771,13 +770,14 @@ peers = bars(arrayfun(@(b) b.BarPeerID == h.BarPeerID, bars));
 if any(arrayfun(@(b) ~strcmp(b.Visible, 'on'), peers)), tavotto_rx.refuse(bag, 'hidden bar in a group'); return, end
 if ~strcmp(h.LineStyle, '-') && ~strcmp(h.LineStyle, 'none'), tavotto_rx.refuse(bag, 'dashed bar edge'); end
 if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'bars on log axis'); return, end
-pos = numbers(bag, h.XEndPoints, 'XEndPoints');
+across = 'X'; if strcmp(h.Horizontal, 'on'), across = 'Y'; end
+pos = numbers(bag, onRuler(h, h.XEndPoints, across), 'XEndPoints');
 top = numbers(bag, h.YEndPoints, 'YEndPoints');
 n = numel(pos);
 if n == 0 || numel(top) ~= n, tavotto_rx.refuse(bag, 'empty bar'); return, end
 % 每根柱占的格宽：分组时是组内相邻两层的间距（量出来的），其余是自己的最小类间距
 if strcmp(h.BarLayout, 'grouped') && numel(peers) > 1
-    slot = abs(peers(2).XEndPoints(1) - peers(1).XEndPoints(1));
+    slot = abs(diff(numbers(bag, onRuler(h, [peers(1).XEndPoints(1), peers(2).XEndPoints(1)], across), 'XEndPoints')));
 elseif numel(unique(pos)) > 1
     slot = min(diff(unique(pos)));
 else
@@ -791,7 +791,6 @@ if ~strcmp(h.BarLayout, 'grouped')
     if numel(y) ~= n || any(isnan(y)), tavotto_rx.refuse(bag, 'stacked bars with gaps'); return, end
     base = top - y;
 end
-if ~isnumeric(h.XData) && ~iscategorical(h.XData), tavotto_rx.refuse(bag, 'data type', class(h.XData)); end
 horizontal = strcmp(h.Horizontal, 'on');
 face = h.FaceColor;
 if ischar(face) && strcmp(face, 'flat'), face = h.CData; end
@@ -828,12 +827,13 @@ end
 
 function made = textMark(h, view, bag, id)
 made = {};
+ax = ancestor(h, 'axes');
 if isempty(h.String), return, end
 if ~strcmp(h.BackgroundColor, 'none') || ~strcmp(h.EdgeColor, 'none'), tavotto_rx.refuse(bag, 'text box'); end
 p = h.Position;
 switch h.Units
     case 'data'
-        x = p(1); y = p(2);
+        x = tavotto_rx.plain(p(1), ax.XAxis); y = tavotto_rx.plain(p(2), ax.YAxis(min(end, 1 + strcmp(ax.YAxisLocation, 'right'))));
     case 'normalized'
         if view.x.log || view.y.log, tavotto_rx.refuse(bag, 'normalized text on log axis'); return, end
         x = view.x.limits(1) + p(1) * diff(view.x.limits);

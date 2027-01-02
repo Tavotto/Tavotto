@@ -4821,6 +4821,8 @@ def _validate_series(
         _validate_ternary_series(sr, axis, columns)
         if "sample_means" in sr or "percentile_guide" in sr:
             _validate_sample_guides(sr, axis, columns)
+        if "reference_line" in sr:
+            _validate_reference_line(sr, axis, columns, style)
         if "sample_histogram" in sr or "histogram_normal" in sr:
             _validate_histogram(sr, axis, columns)
         if "notched_box" in sr or "quartile_box" in sr:
@@ -5914,6 +5916,27 @@ def _validate_ternary_series(sr, axis, columns):
             or any(isinstance(value, str) or value < 0 for values in components for value in values)
         ):
             raise ChartModelError("chart_data_invalid", "expected aligned nonnegative compositions")
+
+
+def _validate_reference_line(series, axis, columns, style):
+    _keys(series, chartfields.REFERENCE_LINE_SERIES_KEYS, "reference line series")
+    _keys(style, chartfields.INTERVAL_STYLE_KEYS, "reference line pen")
+    rule = series["reference_line"]
+    _keys(rule, chartfields.REFERENCE_LINE_KEYS, "reference line")
+    if series["kind"] != "line" or axis.get("kind", "numeric") != "numeric" or "y_stack" in axis:
+        raise ChartModelError("chart_model_invalid", "reference lines require Cartesian axes")
+    if set(rule) in ({"x"}, {"y"}):
+        dim = next(iter(rule))
+        value = _finite(rule[dim], "reference position")
+        if series["x"] != series["y"] or axis[dim + "scale"] == "log" and value <= 0:
+            raise ChartModelError("chart_model_invalid", "invalid reference position")
+        values = value, value
+    elif set(rule) == {"slope", "intercept"} and axis["xscale"] == axis["yscale"] == "linear":
+        values = _finite(rule["slope"], "slope"), _finite(rule["intercept"], "intercept")
+    else:
+        raise ChartModelError("chart_model_invalid", "invalid reference equation")
+    if any(columns[series[dim]] != [v] for dim, v in zip("xy", values)):
+        raise ChartModelError("chart_data_invalid", "reference columns disagree")
 
 
 def _validate_sample_guides(sr, axis, columns):

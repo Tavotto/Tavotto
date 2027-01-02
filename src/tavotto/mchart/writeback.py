@@ -130,7 +130,7 @@ _marker = _one_of(**(_MARKERS | {m: m for m in "^v<>"}))
 def _steps(values) -> str:
     if not values or sorted(values) != list(values) or len(set(values)) != len(values):
         raise Blocked("matlab_value_unsupported")
-    return "[" + " ".join(f"{v:.12g}" for v in values) + "]"
+    return "[" + " ".join(f"{v:.15g}" for v in values) + "]"
 
 
 def _area_of(value) -> str:
@@ -382,14 +382,18 @@ def _small_scale_ticks(model: dict, series: str, limits: list) -> list:
 def _held(gid: str, prop: str, name: str, after: dict, sources: dict, edits: list, model) -> list:
     """改一根轴的范围时 MATLAB 会重选它的刻度，还会按露出来的数据重定另一根轴：都按预览写明。"""
     held = []
+    axis = model["axes"][int(gid.removeprefix("axes_"))]
+    exact = [t["value"] for t in axis.get("fixed_ticks", {}).get(prop[0], {}).get("major", [])]
     if (ticks := f"{gid}.{prop[0]}ticks") in after and "major_values" in after[ticks]:
         taken = any(e["gid"] == ticks and e["prop"].startswith("major_") for e in edits)
         if (at := _inside(ticks, after)) and not taken:
+            # 画面上的刻度位置只记到小数后六位，日期差这一点就是另一分钟
+            at = [next((v for v in exact if abs(v - a) <= 1e-6), a) for a in at]
             held.append(
                 ("TickValues" if name == "Limits" else f"{prop[0].upper()}Tick", _steps(at))
             )
-    axis = model["axes"][int(gid.removeprefix("axes_"))]
-    if prop[0] in axis.get("fixed_ticks", {}) and axis[prop[0] + "scale"] == "linear":
+    dated = prop[0] in _units(gid, sources)
+    if not dated and prop[0] in axis.get("fixed_ticks", {}) and axis[prop[0] + "scale"] == "linear":
         # 数量级变了 MATLAB 会另选公共倍数（×10ⁿ），预览里的倍数不变
         power = round(math.log10(axis.get("tick_divisors", {}).get(prop[0], 1)))
         held.append(("Exponent" if name == "Limits" else f"{prop[0].upper()}Axis.Exponent", power))
@@ -403,6 +407,42 @@ def _held(gid: str, prop: str, name: str, after: dict, sources: dict, edits: lis
         if not any(e["gid"] == gid and e["prop"] == other for e in edits):
             held.append((_AXES[other][0], _range(sorted(after[gid][other]))))
     return held
+
+
+def _units(gid: str, sources: dict) -> dict:
+    """这个坐标区里哪根轴是日期或时长：``{"x": ["date", 文字格式]}``。"""
+    index = re.match(r"axes_(\d+)(\.[xy]ticks)?$", gid)
+    return ((sources.get("units") or [])[int(index[1]) :][:1] or [{}])[0] if index else {}
+
+
+_ON_AXIS = {"XLim": "x", "XTick": "x", "YLim": "y", "YTick": "y"}
+
+
+def _in_units(gid: str, prop: str, found: dict, sources: dict) -> None:
+    """日期轴、时长轴上的范围与刻度换回 ``datetime`` / ``seconds``；文字格式按画面上的写明。"""
+    units = _units(gid, sources)
+    if not units:
+        return
+    own = gid.partition(".")[2][:1] or prop[0]
+
+    def convert(pair):
+        name, value = pair
+        dim = _ON_AXIS.get(name, own if name in ("Limits", "TickValues") else None)
+        kind = units.get(dim, [None])[0]
+        if kind == "date":
+            # 以天记的小数差一点就会显示成前一分钟：取整到毫秒
+            value = f"datetime(round({value} * 86400, 3), 'ConvertFrom', 'posixtime')"
+        elif kind == "duration":
+            value = f"seconds({value})"
+        return name, value
+
+    found["value"] = convert((found["name"], found["value"]))[1]
+    if "also" in found:
+        found["also"] = [convert(pair) for pair in found["also"]]
+    if prop in ("xlim", "ylim") and own in units:  # 范围变了 MATLAB 会另选日期的写法
+        name = "TickLabelFormat"
+        name = name if found["name"] == "Limits" else f"{own.upper()}Axis.{name}"
+        found["also"].append((name, _text(units[own][1])))
 
 
 def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
@@ -459,6 +499,7 @@ def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
             continue
         if prop in ("xlim", "ylim"):
             done[-1]["also"] = _held(gid, prop, name, after, sources, edits, model)
+        _in_units(gid, prop, done[-1], sources)
         if name == "CLim" and (ticks := _scale_ticks(model, series, after)):
             # MATLAB 换了范围会重选色条刻度，预览里的刻度留在原处
             done[-1]["ticks"] = _steps(ticks)

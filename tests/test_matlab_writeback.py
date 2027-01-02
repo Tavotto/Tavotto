@@ -428,6 +428,30 @@ def test_a_new_range_keeps_the_common_power_of_ten():
     assert writeback.plan(edits, document, view, sources)[0]["also"] == [("YAxis.Exponent", 0)]
 
 
+def test_ranges_on_date_and_duration_axes_are_written_as_dates_and_durations():
+    at = 19783 + 8 / 24  # 2024-03-01 08:00；画面上只记到小数后六位
+    ticks = dict(major_values=[19783.25, round(at, 6)])
+    shown = {"axes_0": dict(xlim=[19783.25, 19783.5], ylim=[0, 1]), "axes_0.xticks": ticks}
+    document, view, sources = _with([], {}, {}, shown)
+    major = [dict(value=v, label="") for v in (19783.25, at)]
+    document["chart"]["model"]["axes"][0].update(
+        xscale="linear", yscale="linear", fixed_ticks=dict(x=dict(major=major))
+    )
+    edits = [dict(gid="axes_0", prop="xlim", value=[19783.25, 19783.5])]
+    date = "datetime(round({} * 86400, 3), 'ConvertFrom', 'posixtime')".format
+    units = [dict(x=["date", "HH:mm"])]
+    (made,) = writeback.plan(edits, document, view, dict(sources, units=units))
+    assert made["value"] == date("[19783.25 19783.5]")
+    assert made["also"] == [
+        ("XTick", date("[19783.25 19783.3333333333]")),
+        ("YLim", "[0 1]"),
+        ("XAxis.TickLabelFormat", "'HH:mm'"),
+    ]
+    units = [dict(x=["duration", "m"])]
+    (made,) = writeback.plan(edits, document, view, dict(sources, units=units))
+    assert made["value"] == "seconds([19783.25 19783.5])"
+
+
 def test_each_y_axis_is_written_to_its_own_ruler():
     document, view, sources = _with([], {}, {}, {})
     edits = [

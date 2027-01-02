@@ -1,6 +1,25 @@
 classdef tavotto_rx
     %TAVOTTO_RX  配方提取的公共换算与拒绝清单。未运行过。
     methods (Static)
+        function v = plain(v, ruler)
+            % 坐标值换成普通数：分类 = 标尺位置，日期 = 1970-01-01 起的天数，时长 = 秒；标尺内部数（文字的
+            % Position 一类）先还原成日期或时长
+            if isnumeric(v) && any(strcmp(tavotto_rx.timeUnit(ruler), {'date', 'duration'})), v = num2ruler(v, ruler); end
+            if iscategorical(v)
+                v = ruler2num(v, ruler);
+            elseif isdatetime(v)
+                v = posixtime(v) / 86400;
+            elseif isduration(v)
+                v = seconds(v);
+            end
+        end
+
+        function name = timeUnit(ruler)
+            name = '';
+            if isa(ruler, 'matlab.graphics.axis.decorator.DatetimeRuler'), name = 'date'; end
+            if isa(ruler, 'matlab.graphics.axis.decorator.DurationRuler'), name = 'duration'; end
+        end
+
         function refuse(bag, what, detail)
             if nargin < 3, detail = ''; end
             key = [what '|' detail];

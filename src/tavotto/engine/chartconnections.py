@@ -677,3 +677,25 @@ def separate_strokes(artist):
                     effect.draw_path(renderer, gc, path, affine, rgbFace)
 
     artist.set_path_effects([SeparateStrokes()])
+
+
+def reference_segment(rule, xlim, ylim):
+    """Resolve a reference at draw time, including the lead-in for dashed oblique lines."""
+    if "x" in rule:
+        return (rule["x"],) * 2, ylim
+    if "y" in rule:
+        return xlim, (rule["y"],) * 2
+
+    def extended(limits):
+        low, high = sorted(limits)
+        span = high - low
+        return low - span, high + span
+
+    left, right = extended(xlim)
+    slope, intercept = rule["slope"], rule["intercept"]
+    if slope:
+        a, b = sorted((y - intercept) / slope for y in extended(ylim))
+        left, right = max(left, a), min(right, b)
+    if xlim[0] > xlim[1]:
+        left, right = right, left
+    return (left, right), (slope * left + intercept, slope * right + intercept)

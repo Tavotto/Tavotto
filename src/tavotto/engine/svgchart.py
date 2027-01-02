@@ -725,13 +725,20 @@ def _reference_dashes(line, ax_cfg, render_scale):
         apply_dash_stroke(line, stroke, unit=stroke.get("unit_pt", 0) / render_scale)
 
 
-def _reference_line(ax, style, render_scale, *, power=None):
+def _reference_line(ax, style, render_scale, *, power=None, reference=None):
     """Keep a stable editable artist even outside the visible data ranges."""
     import numpy as np
     from matplotlib.lines import Line2D
 
+    from . import chartconnections
+
     class ReferenceLine(Line2D):
         def refresh(self):
+            if reference is not None:
+                self.set_data(
+                    *chartconnections.reference_segment(reference, ax.get_xlim(), ax.get_ylim())
+                )
+                return
             if power is not None:
                 self.set_data(*_power_segment(ax, power))
                 return
@@ -753,16 +760,19 @@ def _reference_line(ax, style, render_scale, *, power=None):
             self.refresh()
             super().draw(renderer)
 
-    line = ReferenceLine(
-        [],
-        [],
-        visible=style.get("visible", True),
-        color=style["color"],
-        linewidth=style["linewidth"] / render_scale,
-        linestyle=style["linestyle"],
-        label="_nolegend_",
-        zorder=1.9,
+    options = (
+        style
+        if reference is not None
+        else dict(
+            visible=style.get("visible", True),
+            color=style["color"],
+            linewidth=style["linewidth"] / render_scale,
+            linestyle=style["linestyle"],
+            label="_nolegend_",
+            zorder=1.9,
+        )
     )
+    line = ReferenceLine([], [], **options)
     ax.add_line(line)
     line.refresh()
     return line
@@ -2609,18 +2619,16 @@ def _scaffold_fragment(
                 plot_style.update(transform=ax.get_xaxis_transform(), zorder=0.9)
             if sr.get("notched_box", {}).get("part") == "mean":
                 plot_style["zorder"] = 1.5  # Over the box body, under its median line.
-            ax.plot(
-                xs,
-                ys,
-                linewidth=(
-                    float(plot_style.pop("linewidth", 2.0))
-                    if native
-                    else float(plot_style.pop("linewidth", 2.0) or 2.0)
-                )
-                / render_scale,
-                label=label or None,
-                **plot_style,
+            width = (
+                float(plot_style.pop("linewidth", 2.0))
+                if native
+                else float(plot_style.pop("linewidth", 2.0) or 2.0)
             )
+            if ref := sr.get("reference_line"):
+                pen = dict(plot_style, linewidth=width / render_scale, label=label or None)
+                _reference_line(ax, pen, render_scale, reference=ref)
+            else:
+                ax.plot(xs, ys, linewidth=width / render_scale, label=label or None, **plot_style)
             artists = [ax.lines[-1]]
             if "line_cap" in sr:
                 artists[0].set_solid_capstyle(sr["line_cap"])
@@ -3390,7 +3398,9 @@ def _scaffold_fragment(
             ax_x, ax_y, ax_w_px, ax_h_px = configs[sr["axes"]]["rect"]
             ax_disp_left = ax_x - vb_x
             ax_disp_bottom = vb_h - (ax_y + ax_h_px - vb_y)
-        if "interval" in sr:
+        if "reference_line" in sr:
+            xs, ys = ownership[f"series:{sr['id']}"][0].get_data()
+        elif "interval" in sr:
             # One anchor per observation. Caps and pen lifts are only drawing instructions.
             xs, ys = (model["dataset"]["columns"][sr[k]] for k in ("x", "y"))
         else:

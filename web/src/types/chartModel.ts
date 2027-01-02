@@ -608,6 +608,8 @@ export interface ChartSeries {
   /** 折线每点为一列样本的均值；marker_gap 为记号周围挖掉的半径（记号大小倍数）。 */
   sample_means?: { columns: string[]; marker_gap?: number }
   percentile_guide?: number
+  /** 按当前范围求端点。单个位置共用同一列，斜线按 x、y 顺序存斜率与截距。 */
+  reference_line?: { x: number } | { y: number } | { slope: number; intercept: number }
   /** 以样本正态曲线代替样本点，峰高对齐分箱最高密度。percentile_guide 为该分位处贯穿竖线。 */
   histogram_normal?: { start: number; step: number }
   sample_histogram?: { start: number; step: number; bins: number; baseline: number } & (
@@ -2718,6 +2720,26 @@ export function validateChartModel(model: unknown): ChartVerdict {
         || ('marker_gap' in spec && (!isFiniteNumber(spec.marker_gap) || spec.marker_gap < 0 || spec.marker_gap > 2))) return invalid()
       const xs = columns[sr.x as string]
       if (xs.length !== spec.columns.length || !xs.every(isFiniteNumber) || [...new Set(spec.columns)].some(k => !hasColumn(k) || !columns[k]?.length || !columns[k].every(isFiniteNumber))) return reject('chart_data_invalid')
+    }
+    if ('reference_line' in sr) {
+      const rule = sr.reference_line as Record<string, unknown>
+      if (!keysAllowed(rule, contract.REFERENCE_LINE_KEYS) || sr.kind !== 'line' ||
+        (axis.kind ?? 'numeric') !== 'numeric' || 'y_stack' in axis ||
+        !keysAllowed(sr, contract.REFERENCE_LINE_SERIES_KEYS) || !keysAllowed(sr.style ?? {}, contract.INTERVAL_STYLE_KEYS)) return invalid()
+      const count = Object.keys(rule).length
+      let first: number, second: number
+      if (count === 1 && ('x' in rule || 'y' in rule)) {
+        const dim = 'x' in rule ? 'x' : 'y'
+        const value = rule[dim]
+        if (!isFiniteNumber(value) || sr.x !== sr.y || (axis[dim === 'x' ? 'xscale' : 'yscale'] === 'log' && value <= 0)) return invalid()
+        first = second = value
+      } else if (count === 2 && isFiniteNumber(rule.slope) && isFiniteNumber(rule.intercept) &&
+        axis.xscale === 'linear' && axis.yscale === 'linear') {
+        first = rule.slope
+        second = rule.intercept
+      } else return invalid()
+      const x = columns[sr.x as string], y = columns[sr.y as string]
+      if (x.length !== 1 || x[0] !== first || y.length !== 1 || y[0] !== second) return reject('chart_data_invalid')
     }
     if ('percentile_guide' in sr) {
       if (sr.kind !== 'line' || sr.x !== sr.y || !keysAllowed(sr, contract.PERCENTILE_GUIDE_SERIES_KEYS) || !isFiniteNumber(sr.percentile_guide) || sr.percentile_guide < 0 || sr.percentile_guide > 100) return invalid()

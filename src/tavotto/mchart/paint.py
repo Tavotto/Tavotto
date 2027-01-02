@@ -599,6 +599,10 @@ def _same_steps(want, got) -> bool:
     return True
 
 
+def _on_page(box, page) -> bool:
+    return box[2] > 0 and box[3] > 0 and box[0] < page[0] and box[1] < page[1]
+
+
 def compare(theirs: dict, ours: dict, turned: dict | None = None, bands=()) -> list[dict]:
     """``theirs`` 是来源导出页。每个认不上的图元记一条；空列表才算一致。
 
@@ -621,7 +625,11 @@ def compare(theirs: dict, ours: dict, turned: dict | None = None, bands=()) -> l
             for s in _uncovered(a, b)
         ]
     theirs_texts, ours_texts = (
-        [dict(t, covered=layers.covered(t, page["fills"])) for t in page["texts"]]
+        [
+            dict(t, covered=layers.covered(t, page["fills"]))
+            for t in page["texts"]
+            if _on_page(t["box"], theirs["page"])  # 改小范围后有的文字整个落在页外，看不见
+        ]
         for page in (theirs, ours)
     )
     for code, a, b, same, spot in (

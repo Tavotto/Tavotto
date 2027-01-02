@@ -160,7 +160,6 @@ def build(facts: dict, ref: dict) -> dict:
         for dim in ("x", "y"):
             log = panel[dim]["scale"] == "log"
             need(log or panel[dim]["scale"] == "linear", "matlab_not_supported", what="axis_scale")
-            need(panel[dim].get("unit") != "date", "matlab_not_supported", what="date_axis")
             need(
                 not (panel.get(dim + "2") or {}).get("show_labels"),
                 "matlab_not_supported",
@@ -246,10 +245,7 @@ def build(facts: dict, ref: dict) -> dict:
         guides = [g for g in guides if g["kind"] == "legend"]
         behind = len(facts["panels"]) + len(scales)  # 色条的坐标轴排在所有子图之后
         scales += _colorbars(bars_of_colour, marks, mine, (index, behind), height, ref, draft)
-        boxed = any(m["kind"] == "boxes" for m in marks)
-        legends += _legends(
-            guides, labels, bars, len(series), axis["id"], height, ref, draft, boxed
-        )
+        legends += _legends(guides, labels, bars, len(series), axis["id"], height, ref, draft)
         columns.update(more)
         grids.update(cells)
         boxes.append(dict(x0=x0, y0=top, x1=x0 + w, y1=top + h))
@@ -258,6 +254,11 @@ def build(facts: dict, ref: dict) -> dict:
             for dim in "xy"
             if panel[dim].get("multiplier")
         ]
+    # 日期轴（数据是 1970 起的天数）、时长轴（秒）：存回时换回 MATLAB 的写法
+    units = [
+        {d: [p[d]["unit"], p[d]["format"]] for d in "xy" if p[d].get("unit")}
+        for p in facts["panels"]
+    ]
     sides = [p.get("pair") for p in facts["panels"]]  # 双纵轴：存回时写哪一根
     texts, headings, heads = _titles(facts, height, ref, draft, axes, boxes)
     _notes(notes, facts, draft, axes, boxes, texts, heads)
@@ -297,6 +298,7 @@ def build(facts: dict, ref: dict) -> dict:
             series=sources,
             texts=heads,
             **({"sides": sides} if any(sides) else {}),
+            **({"units": units} if any(units) else {}),
         ),
     )
 
@@ -332,11 +334,12 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
     }
     if panel["hidden"]:  # 不画刻度与文字：每根轴只留一个无名、无长度的刻度
         named = {d: [{"value": panel[d]["limits"][0], "label": ""}] for d in "xy"}
-    # 整组写进 fixed_ticks：对数轴（次刻度不等距，步长定位器表达不了），以及刻度由 MATLAB
-    # 自动取的轴（打开后改了范围换自动刻度）
+    # 整组写进 fixed_ticks：对数轴（次刻度不等距，步长定位器表达不了）、刻度由 MATLAB 自动取的轴
+    # （打开后改了范围换自动刻度），以及日期、时长轴（数值本身不该当刻度文字）
     for dim in dims:
         log, auto = panel[dim]["scale"] == "log", bool(panel[dim].get("auto"))
-        if not (log or auto) or panel["hidden"] or (not log and dim not in named):
+        dated = bool(panel[dim].get("unit"))
+        if not (log or auto or dated) or panel["hidden"] or (not log and dim not in named):
             continue
         major = sorted(named.pop(dim, []), key=lambda t: t["value"])
         need(bool(major), "matlab_not_supported", what="log_ticks_missing")
@@ -579,11 +582,13 @@ def _series(marks, panel, axis, before, draft):
         sid = f"s{before + len(series) + 1}"
         if kind != "image":
             columns[f"x_{sid}"], columns[f"y_{sid}"] = list(x), list(y)
+        if "reference_line" in more:  # 只存那一个值，两个方向共用
+            del columns[f"y_{sid}"]
         # MATLAB 在对数轴上丢掉零和负值，连线就此断开
         if any(
             v is not None and v <= 0
             for scale, data in ((axis["xscale"], x), (axis["yscale"], y))
-            if scale == "log"
+            if scale == "log" and "reference_line" not in more
             for v in data
         ):
             axis["log_nonpositive"] = "mask"
@@ -594,7 +599,7 @@ def _series(marks, panel, axis, before, draft):
                 axes=axis["id"],
                 node=sid,
                 x=f"x_{sid}",
-                y=f"y_{sid}",
+                y=f"x_{sid}" if "reference_line" in more else f"y_{sid}",
                 style=dict(style) if kind == "image" else dict(style, label=label or ""),
                 **more,
                 **({"source": now["source"]} if now.get("source") else {}),
@@ -1143,7 +1148,7 @@ def _baseline(mark, axis, spine, add, plain=False) -> None:
     add("line", x, y, dict(color=_color(pen["color"]), linewidth=pen["width"], linestyle="-"))
 
 
-def _legends(guides, labels, bars, total, axes, height, ref, draft, boxed=False) -> list:
+def _legends(guides, labels, bars, total, axes, height, ref, draft) -> list:
     """一个子图的图例；``labels`` 是它自己的系列名，``total`` = 连它在内已有几条系列。"""
     need(len(guides) <= 1, "matlab_not_supported", what="guides")
     if not guides:
@@ -1193,14 +1198,7 @@ def _legends(guides, labels, bars, total, axes, height, ref, draft, boxed=False)
         entries=entries,
         row_padding={mode: [0.4, 0.4, 0.4, 0.4] for mode in ("clear", "painted")},
     )
-    if patch and (
-        boxed
-        or any(
-            entry["swatch"].get(k)
-            for entry in guide["entries"]
-            for k in ("line", "marker", "rings")
-        )
-    ):
+    if patch:
         # 标定时键高随线样本的高低走，色块的高另给
         item["sample_box"] = [0, 1, cell / size, 0]
     border = guide["border"]
@@ -1351,7 +1349,7 @@ def _titles(facts, height, ref, draft, axes, boxes) -> tuple[list, list]:
 
 
 def _multiplier(item, flat, right, box, height) -> dict:
-    """刻度的公共倍数（×10ⁿ）：当作坐标区里的文字，钉在这根轴末端的框角上。"""
+    """刻度的公共倍数（×10ⁿ）、日期轴末端的年份、时长轴末端的单位：当作坐标区里的文字，钉在这根轴末端的框角上。"""
     y = height - item["y"]
     right, up = float(flat or right), float(abs(y - box["y0"]) < abs(y - box["y1"]))
     return dict(
@@ -1363,7 +1361,7 @@ def _multiplier(item, flat, right, box, height) -> dict:
         y=[up],
         dx=item["x"] - box["x1" if right else "x0"],
         dy=box["y0" if up else "y1"] - y,
-        source=dict(type="Exponent"),
+        source=dict(type="Exponent" if "exponent" in item else "AxisCaption"),
     )
 
 
@@ -1404,10 +1402,8 @@ def _notes(notes, facts, draft, axes, boxes, texts, sources) -> None:
 
 
 def _reference(at, across, pen, axis, add) -> None:
-    low, high = sorted(axis["ylim" if across == "x" else "xlim"])
-    if not low <= at <= high:
-        return
-    ends = axis["xlim" if across == "x" else "ylim"]
-    x, y = (ends, [at, at]) if across == "x" else ([at, at], ends)
+    # 在范围外的也留着：画面上看不见，改了范围会露出来
+    if at <= 0 and axis["yscale" if across == "x" else "xscale"] == "log":
+        return  # 对数轴上没有这个位置
     style, extra = _pen(pen)
-    add("line", x, y, style, **extra)
+    add("line", [at], [at], style, reference_line={"y" if across == "x" else "x": at}, **extra)

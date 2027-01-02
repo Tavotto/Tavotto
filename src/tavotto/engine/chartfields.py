@@ -302,6 +302,9 @@ SERIES_KEYS = (
     "quartile_box",
     "sample_means",
     "style",
+    # reference_line：贯穿当前坐标范围的直线，{x}、{y} 或 {slope, intercept}，端点画图时才定。列里只存
+    # 这个值（x、y 同列），斜线依次存斜率与截距。
+    "reference_line",
 )
 DATASET_KEYS = ("columns", "grids")
 BINDING_KEYS = ("model_rev", "scene_digest", "entries", "legend")
@@ -789,6 +792,7 @@ PLOT_FRAME_KEYS = ("clip_to_frame", "above_axes", "trim_to_limits")
 # 能按 trim_to_limits 画的系列：只有自己的几何；connection 只许阶梯三种。
 TRIMMED_SERIES_KEYS = (
     *BASE_SERIES_KEYS,
+    "reference_line",
     "above_frame",
     "dash_stroke",
     "line_cap",
@@ -1334,6 +1338,15 @@ STORED_BOX_SUMMARY_KEYS = (*STORED_BOX_SUMMARY_SIZES, "positions", "calculation"
 BOX_CALCULATION = {"quantiles": "averaged_inverted_cdf", "whiskers": "min_max"}
 SAMPLE_MEANS_SERIES_KEYS = (*BASE_SERIES_KEYS, "sample_means")
 PERCENTILE_GUIDE_SERIES_KEYS = (*BASE_SERIES_KEYS, "percentile_guide")
+REFERENCE_LINE_KEYS = ("x", "y", "slope", "intercept")
+REFERENCE_LINE_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "reference_line",
+    "dash_stroke",
+    "line_cap",
+    "line_join",
+    "above_frame",
+)
 STORED_GROUP_COUNTS_KEYS = ("digest", "counts")
 # quantile_method：四分位数算法，缺省 averaged_inverted_cdf；hazen 在 (i-0.5)/n 之间线性插值（MATLAB
 # boxchart 与 prctile 用它），只用于按分位数计算的部件。notch_iqr：缺口半高 = 该系数 × 四分位距 / √n

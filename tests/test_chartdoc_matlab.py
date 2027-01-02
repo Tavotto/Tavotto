@@ -1405,6 +1405,48 @@ def test_a_common_power_of_ten_belongs_to_its_axis(engine, tmp_path):
     assert size(ticks, dict(ticks, gid=gid, value=9)) == pytest.approx(9, abs=0.1)
 
 
+def test_dates_and_durations_are_plain_numbers_with_their_own_tick_text(engine):
+    opened = cm.from_page(*_load("dates"), engine)
+    model = opened["chart"]["model"]
+    axis = model["axes"][0]
+    # 1970-01-01 起的天数：2024-03-01 06:00 到 14:00
+    assert axis["xlim"] == pytest.approx([19783.25, 19783 + 14 / 24])
+    major = axis["fixed_ticks"]["x"]["major"]
+    assert [t["label"] for t in major][:3] == ["06:00", "07:00", "08:00"]
+    assert major[2]["value"] == pytest.approx(19783 + 8 / 24, abs=1e-9)
+    (caption,) = [t for t in model["texts"] if "follows_ticks" in t]
+    assert caption["text"].strip() == "Mar 01, 2024"
+    assert opened["sources"]["units"] == [{"x": ["date", "HH:mm"]}]
+
+    opened = cm.from_page(*_load("elapsed"), engine)
+    axis = opened["chart"]["model"]["axes"][0]
+    assert axis["xlim"] == pytest.approx([-150, 6150])  # 秒；刻度文字仍是来源的分钟数
+    assert [t["label"] for t in axis["fixed_ticks"]["x"]["major"]][:3] == ["0", "20", "40"]
+    assert opened["sources"]["units"] == [{"x": ["duration", "m"]}]
+
+
+def test_a_reference_line_spans_the_current_range(engine, tmp_path):
+    opened = cm.from_page(*_load("ref_line_outside"), engine)
+    model, size = opened["chart"]["model"], _load("ref_line_outside")[0]["size"]
+    assert model["axes"][0]["xlim"] == [5, 11.8]
+    (far, level) = [s for s in model["series"] if "reference_line" in s]
+    assert (far["reference_line"], level["reference_line"]) == ({"x": 12}, {"y": 5.5})
+    assert "event" in [t["text"].strip() for t in model["texts"]]
+
+    def lengths(*edits):
+        changed = dict(opened, overrides=opened["overrides"] + [dict(e) for e in edits])
+        fills = _drawn(changed, size, tmp_path)[1]["fills"]  # 半透明的线在页上是填充
+        boxes = [f["box"] for f in fills if f["color"][3] not in (0, 255)]
+        return [(x1 - x0, y1 - y0) for x0, y0, x1, y1 in boxes]
+
+    (width, _), *more = lengths()
+    assert width > 600 and not more  # 横线贯穿，竖线在框外
+    wide = lengths(dict(gid="axes_0", prop="xlim", value=[0, 20]))
+    # 改了范围：横线仍贯穿，竖线露出来
+    assert any(w == pytest.approx(width, abs=0.1) for w, _ in wide)
+    assert any(w < 1 < h for w, h in wide)
+
+
 def test_each_side_of_a_double_axis_has_its_own_power(engine):
     model = cm.from_page(*_load("exponent_pair"), engine)["chart"]["model"]
     assert [a["tick_divisors"] for a in model["axes"]] == [{"x": 1e6}, {"y": 1e5}]

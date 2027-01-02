@@ -12,19 +12,14 @@ if ~isequal(ax.View, [0 90]), tavotto_rx.refuse(bag, '3-D view'); end
 if ~isequal(ax.Parent, fig) && ~(isa(ax.Parent, 'matlab.graphics.layout.TiledChartLayout') && isequal(ax.Parent.Parent, fig))
     tavotto_rx.refuse(bag, 'layout container', class(ax.Parent)); return
 end
-plain = @(r) isa(r, 'matlab.graphics.axis.decorator.NumericRuler') || isa(r, 'matlab.graphics.axis.decorator.CategoricalRuler');
+plain = @(r) isa(r, 'matlab.graphics.axis.decorator.NumericRuler') || isa(r, 'matlab.graphics.axis.decorator.CategoricalRuler') || ~isempty(tavotto_rx.timeUnit(r));
 % yyaxis：两根纵轴共用一个坐标区，YLim / YTick / YLabel 等都是当前一侧的；调用前已切到要读的一侧
 pair = numel(ax.YAxis) == 2;
 right = pair && strcmp(ax.YAxisLocation, 'right');
 rulers = {ax.XAxis, ax.YAxis(1 + right)};
 if ~plain(rulers{1}) || ~plain(rulers{2})
     for r = rulers
-        switch class(r{1})
-            case 'matlab.graphics.axis.decorator.DatetimeRuler', tavotto_rx.refuse(bag, '日期坐标轴');
-            case 'matlab.graphics.axis.decorator.DurationRuler', tavotto_rx.refuse(bag, '时长坐标轴');
-            case {'matlab.graphics.axis.decorator.NumericRuler', 'matlab.graphics.axis.decorator.CategoricalRuler'}
-            otherwise, tavotto_rx.refuse(bag, 'axis type', class(r{1}));
-        end
+        if ~plain(r{1}), tavotto_rx.refuse(bag, 'axis type', class(r{1})); end
     end
     return
 end
@@ -70,6 +65,8 @@ for d = 1:2
         end
     else
         lim = ruler.Limits;
+        if isdatetime(lim) && ~isempty(lim.TimeZone), tavotto_rx.refuse(bag, 'time zone', U); return, end
+        lim = tavotto_rx.plain(lim, ruler);
     end
     islog = strcmp(ax.([U 'Scale']), 'log');
     dirRev = strcmp(ax.([U 'Dir']), 'reverse');
@@ -91,7 +88,7 @@ for d = 1:2
     if any(~isfinite(spec.limits)), tavotto_rx.refuse(bag, 'infinite limits', U); end
 
     at = ax.([U 'Tick']);
-    if named, at = ruler2num(at, ruler); end
+    at = tavotto_rx.plain(at, ruler);
     labels = cellstr(ax.([U 'TickLabel']));
     % 手设刻度可以落在范围外：不画；此时 TickLabel 有时只给范围内的那几个
     seen = at >= lim(1) & at <= lim(2);
@@ -117,12 +114,14 @@ for d = 1:2
     spec.minor = {};
     if strcmp(ax.([U 'MinorTick']), 'on')
         % 契约里的次刻度不画记号；记号另写成贴边短线
-        values = ruler.MinorTickValues;
+        values = tavotto_rx.plain(ruler.MinorTickValues, ruler);
         minor{d} = values(values >= lim(1) & values <= lim(2));
     end
     % 刻度与文字都是 MATLAB 自动取的数值轴：打开后改了范围可以换自动刻度
     spec.auto = ~named && strcmp(ax.([U 'TickMode']), 'auto') && strcmp(ax.([U 'TickLabelMode']), 'auto') ...
         && isa(ruler, 'matlab.graphics.axis.decorator.NumericRuler') && any(strcmp(ruler.TickLabelFormat, {'%g', ''}));
+    spec.unit = tavotto_rx.timeUnit(ruler);
+    if ~isempty(spec.unit), spec.format = ruler.TickLabelFormat; end
     spec.side = side;
     spec.show_labels = show;
     line = tavotto_rx.line(color, ax.LineWidth, '-');
@@ -163,7 +162,7 @@ for d = 1:2
     spec.minor_grid = NaN;
     if strcmp(ax.([U 'MinorGrid']), 'on')
         spec.minor_grid = gridStyle(bag, ax, U, rect, 'Minor', ax.MinorGridLineStyle, ax.MinorGridColor, ax.MinorGridAlpha);
-        values = ruler.MinorTickValues;
+        values = tavotto_rx.plain(ruler.MinorTickValues, ruler);
         spec.minor = num2cell(values(values >= lim(1) & values <= lim(2)));
     end
     if pair && d == 2   % 横网格只有左轴的一套，没另设颜色时跟左轴的颜色
@@ -231,8 +230,9 @@ panel.frame_below = ~top && ~tavotto_rx.rulerOnTop(ax, bag);
 
 for d = 1 + right:2   % 双纵轴的横轴随左侧那一份
     ruler = rulers{d};
-    if isa(ruler, 'matlab.graphics.axis.decorator.NumericRuler') && ruler.Exponent ~= 0
-        item = multiplier(bag, ax, ruler, upper(names{d}), rect, axisSpec);
+    dated = ~isempty(axisSpec{d}.unit);   % 日期轴末端的年份、时长轴末端的单位，与倍数同一处
+    if dated || isa(ruler, 'matlab.graphics.axis.decorator.NumericRuler') && ruler.Exponent ~= 0
+        item = multiplier(bag, rulers, upper(names{d}), rect, axisSpec);
         if ~isempty(item), panel.(names{d}).multiplier = item; end
     end
 end
@@ -284,10 +284,11 @@ end
 out = tavotto_rx.line(color, width, style, alpha);
 end
 
-function out = multiplier(bag, ax, ruler, U, rect, specs)
+function out = multiplier(bag, rulers, U, rect, specs)
 % 刻度的公共倍数（×10^n），交给建图端的刻度格式器。没有公开接口给它的落点：读未公开的 SecondaryLabel（R2025a 实测），
 % 版式与带上标的文字一样。只核过下方 x 轴（右上对齐）与左、右两侧 y 轴（都是左下对齐）；反向轴只是换到另一头。
 out = [];
+ruler = rulers{1 + (U == 'Y')};
 try
     h = ruler.SecondaryLabel;
     shown = strcmp(h.Visible, 'on') && ~isempty(strjoin(cellstr(h.String), ''));
@@ -308,18 +309,18 @@ end
 at = zeros(1, 2);
 for d = 1:2
     lim = specs{d}.limits;   % 反向轴的两端已经对调，按画面方向取比例即可
-    v = p(d);
+    v = tavotto_rx.plain(p(d), rulers{d});
     if strcmp(specs{d}.scale, 'log'), lim = log10(lim); v = log10(v); end
     at(d) = rect(d) + (v - lim(1)) / (lim(2) - lim(1)) * rect(d + 2);
 end
 out = tavotto_rx.textStyle(h, tavotto_rx.family(bag, h.FontName));
 [sup, sub] = tavotto_rx.scriptExtra(h, m(1), m(2), out.size);
-out.exponent = double(ruler.Exponent);
 % 倍数只对「标签 = 数值 ÷ 10^n」成立；手写的刻度文字配不上
 spec = specs{1 + (U == 'Y')};
-for k = 1:numel(spec.ticks)
-    value = str2double(strrep(spec.ticks{k}.label, char(8722), '-'));
-    if ~(abs(value * 10 ^ out.exponent - spec.ticks{k}.at) <= 1e-6 * max(abs(spec.ticks{k}.at), 10 ^ out.exponent))
+if isempty(spec.unit), out.exponent = double(ruler.Exponent); ticks = spec.ticks; else, ticks = {}; end
+for k = 1:numel(ticks)
+    value = str2double(strrep(ticks{k}.label, char(8722), '-'));
+    if ~(abs(value * 10 ^ out.exponent - ticks{k}.at) <= 1e-6 * max(abs(ticks{k}.at), 10 ^ out.exponent))
         tavotto_rx.refuse(bag, 'axis exponent', [U ' custom tick labels']); out = []; return
     end
 end
