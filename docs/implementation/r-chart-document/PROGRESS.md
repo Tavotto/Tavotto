@@ -8,7 +8,7 @@
 | R1 放大局部时的纸外点与线 | 待复核 | [#3794](https://github.com/Tavotto/Tavotto/pull/3794) | 保留原始点、顶点和缺失值断线。整组改色、改点大小时，范围外的行也一起写回。 |
 | R2 脚本写法 | 已合入 | [#3762](https://github.com/Tavotto/Tavotto/pull/3762) | 按绘制顺序选图，隔离图形输出，按原编码和换行保存副本。R、文档与后台任务联合回归 415 条通过，0 跳过。[三组原图、预览与副本对照](evidence/r2-comparison.png) |
 | R3 柱形图补齐 | 待复核 | [#3773](https://github.com/Tavotto/Tavotto/pull/3773) | 正负、堆叠、百分比、横向、数值与日期坐标的柱、分组直方图，叠加误差棒、散点和文字。描边遮挡、日期拖动与文字裁切已补测。[原图、打开与副本对照](evidence/r3-stack.png) |
-| R4 图例与坐标轴 | 图例验证中 | [#3787](https://github.com/Tavotto/Tavotto/pull/3787) | 四边、图内与隐藏，多行、多图例、部分条目及柱与区间共用的键。坐标轴、主题与公式另开 PR。 |
+| R4 图例与坐标轴 | 图例与坐标轴待复核 | [图例 #3787](https://github.com/Tavotto/Tavotto/pull/3787) · [坐标轴 #3792](https://github.com/Tavotto/Tavotto/pull/3792) | 坐标轴与主题另做了 16 份脚本，15 份往返通过，1 份因零长圆头刻度未画出而按预期拒绝。复核补查重复柱与背景的拒绝顺序、重合端帽和中文粗体。公式等待共用排版。 |
 | R5 分面 | 未开始 | | |
 | R6 统计图 | 进行中（2/3） | [#3788](https://github.com/Tavotto/Tavotto/pull/3788)，[#3790](https://github.com/Tavotto/Tavotto/pull/3790)，[#3796](https://github.com/Tavotto/Tavotto/pull/3796) | 第一批参考线、线段、注释、色带、面积、拟合线与密度正在核对。第二批接入箱线图、小提琴图和抖动，含箱线图叠散点、并列抖动和实心三角离群点。见[第一组](evidence/r6-distributions-1.png)、[第二组](evidence/r6-distributions-2.png)、[第三组](evidence/r6-distributions-3.png)共十二份独立脚本的原图、打开画面和 R 重画副本。 |
 | R7 热图与连续颜色 | 未开始 | | |
@@ -16,6 +16,15 @@
 | R1 安装包补漏 | 待复核 | [#3807](https://github.com/Tavotto/Tavotto/pull/3807) | 图表子进程随包带上散点绘制次序、图表绑定及读取 SVG 尺寸所需的源文件。行序测试按 UTF-8 读图。支持范围和拒绝代码不变。 |
 
 ## 已支持
+
+- 15 组坐标轴与主题的对照图从左至右依次为 R 原图、打开后的预览、编辑保存的副本用 R 重画的结果。可分别查看[整段字形](evidence/r4-axes-faces.png)、[旋转与多行文字](evidence/r4-axes-words.png)、[主副轴与单位换算](evidence/r4-axes-units.png)、[主题与隐藏刻度](evidence/r4-axes-themes.png)、[对数刻度、朝内刻度与留空标签](evidence/r4-axes-scale.png)。
+- 直角坐标轴的刻度文字可旋转、多行或隐藏。文字为空的刻度保留刻度线和网格。多行刻度按各行自己的宽度对齐，空行仍占高度。轴标题可以含重复行或中间空行，各轴可用不同的行距。朝内的刻度不占外侧间距。每条边可以单独隐藏刻度线、刻度文字和标题，主网格仍跟随原来的分隔值。`theme_void()` 可以不带任何文字或线框。也核对 `theme_classic()`、`theme_bw()`、`theme_minimal()`、`theme_linedraw()`、`theme_light()` 和 `theme_dark()`。
+- 主标题、副标题、图注、各侧轴标题和各侧刻度文字可分别使用整段粗体、斜体或粗斜体。只接受图形设备实际画出的整段样式。面板上未能认出归属的文字仍按原规则拒绝。打开和编辑都由绘制进程按字符检查实际接手的字体文件。中文和西文混排时两者都须具备相应字形。
+- 支持单侧主轴在上或右，以及 `dup_axis()` 和 `sec_axis()`。两侧刻度可不重合。副轴取 ggplot2 在本次图形范围内算出的标签和主轴数据位置，不重复做单位换算。改范围时保留这些位置，超出范围的刻度随轴裁去，不推算新位置。
+- 坐标轴确定后先核对各层的几何归属。重复柱与不支持的页面底色同时出现时，沿用 `r_duplicate_bar`。只有页面底色不符合要求时才报 `r_page_background`。
+- SVG 的 `stroke-linecap:initial` 和 `stroke-dasharray:initial` 分别恢复平头和实线。仅当单段平头实线的两端完全重合时不计墨迹。上下界相等的误差棒仍逐笔核对两次叠画的半透明端帽。
+- 同时设置 `labels_over_data` 与 `opposite_ticks` 时，画完网格、数据和面板边框，再按上、左、右、下画各边的轴线、刻度线与文字。左边先字后线，其他三边先线后字。主副轴换侧后按实际位置排序。朝内的刻度和伸进面板的斜排文字各画一次，仍由原来的轴和刻度对象接手编辑。
+- `tick_anchors` 的键表示实际边。`offset_pt` 从刻度朝外臂尖量，右、下为正。没有外臂时从轴线量。`title_gap_pt` 表示标题到该侧最外层刻度字的间隙，无刻度字时量到外臂尖或轴线。`opposite_ticks` 始终指主轴的对侧。调整刻度长短、方向、字号能预览和撤销，写回仍由 R8 处理。
 
 - R2 按实际绘制识别顶层可见对象或表达式、函数、管道、`print()`、`ggsave()`（默认图或显式传图）、`pdf()`、`png()`、`svg()` 和 `dev.off()`。支持 `source()` 引入的绘图函数、自定义主题、`theme_set()`、`update_geom_defaults()` 和用 `readr`、`dplyr`、`tidyr` 处理数据。
 - `chartdoc.open_source(source_path, doc_out, figure=None)` 按首次绘制从 1 编号。只赋值不计。同一对象显示后又保存，或按相同尺寸存成多种格式，合为一张，以 `ggsave()` 的尺寸为准。不同尺寸分开，普通显示跟随第一次保存。内容、当时的主题或几何默认样式不同则独立编号。指定的编号保存在文档的 `source.figure`，编辑、核对与重开副本都按同一编号处理。图表模型不增加字段。
@@ -52,7 +61,7 @@
 - `legend[].grid_layout` 可给出每行、每列的最小键高与键宽、填充方向、行列间距、文字方位、边距和对齐点。文字随当前字号和内容重新量取。同一区域内的多个图例按排列方向、间距与对齐点重新排布。示意线长度由 `sample_fraction` 指定相对键宽或键高的比例，默认 0.8。
 - `entries[].sample_style` 只覆盖明确指定的示意属性。颜色与点形分别映射时，`style_sources` 让同组颜色和同批形状各自联动。键的白底和透明底分别绘制，避免相邻大点发生错误遮挡。
 - [R1 的白底图例](https://github.com/Tavotto/Tavotto/pull/3771#issuecomment-8209974220)按键格的实际边界取底板。把 A 组点径改为 18 pt 时，B 格的白底会遮住 A 点下缘。设为 `legend.key=element_blank()` 时保留透明，两种都核对各组数据点重叠和不重叠的情形。
-- 图例标题与条目可分别设置字色、粗体、斜体和粗斜体，实线边框与背景可分别着色。字号和边距由图形设备量取。字族缺少所需字重或斜体文件时，沿用 `r_font_unavailable` 提醒。
+- 图例标题与条目可分别设置字色、粗体、斜体和粗斜体，实线边框与背景可分别着色。字号和边距由图形设备量取。原字族不可用而仍能用其他字体准确还原时，沿用 `r_font_unavailable` 提醒。
 - 新网格图例要求兼容字宽时，排版和绘制使用 SVG 已登记的同一组替代字体。保留用户指定的族名。机器上没有 Courier 时按 Liberation Mono 的等宽字量，避免图例居中时键和标题一起错位。
 - `legend[].key_background.edge` 记录示意格实线边框的颜色和磅宽。格底、柱与叠加的点各自保留自己的颜色和边框。虚线边沿用 `r_dashed_line` 拒绝。柱填充为 `NA` 或全透明时保留其轮廓，也保留直方图或堆叠图中单独留空的一根。
 - `geom_pointrange()` 同时映射描边与填充时，逐行核实两份比例尺指向同一组。组别不同时用 `r_interval_style`（`part=fill`）提示“点区间的边线和填充按不同方式分组，暂时无法同时还原。”
@@ -103,6 +112,10 @@
 写副本的两次 R 调用合计 43.100 秒，是这一步耗时最多的部分。复测中重开后的位移最大差仍为 0。原脚本、CSV 和两轮的打开、编辑、两次独立 R 重画及撤销 SVG 各自逐字节相同。额外比较两轮副本文件时发现字节不同，逐项核对后确认差异仅在 `copy_outputs()` 每次新生成的 16 字节随机标识。
 
 ## 拒绝代码与建议措辞
+
+- `r_font_face_unavailable`（`family`、`face`）建议提示“缺少这段文字所需的粗体或斜体字形，无法还原原图。” `family` 是画出相应字符却缺这种字形的字体，`face` 为 `bold`、`italic` 或 `bolditalic`。打开时拒绝生成文档，编辑时保留上一次成功的文档。随包中文字体有粗体，没有斜体和粗斜体。
+- `r_styled_ticks` 建议提示“暂不支持在同一侧给各个刻度分别设置粗体或斜体。” `r_hidden_ticks` 建议提示“无法单独保留这组次刻度。” `r_secondary_axis` 建议提示“暂时无法还原此副轴的刻度。” 副轴有标题而没有任何刻度值（如 `breaks=NULL`）时拒绝，不会借用主轴刻度代替。
+- `r_formula_ticks` 和 `r_formula_text` 建议分别提示“无法按原式排版这组刻度公式。”和“无法按原式排版这段公式。” 不把表达式转成代码字符串显示。
 
 R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的主要情形，未注明参数的项均无参数。
 
@@ -159,6 +172,10 @@ R0 沿用原有拒绝代码、参数和先后次序。以下是本次复核的�
 - `r_copy_not_reopenable`（`why`）建议提示“副本无法重新打开，未保存。”
 - `r_copy_differs`（`fields`）建议提示“副本重开后的样式或画面与预览不同，未保存。”
 
+## 基础 PDF 设备与新增中文
+
+R4 保留了[原脚本、两项编辑和两份实际 PDF](evidence/r4-axes-pdf/README.md)。默认 `pdf()` 无法编码汉字时，原图和副本都会出现点号，`svglite` 与编辑器里仍能显示中文。[后续接入时](https://github.com/Tavotto/Tavotto/pull/3792#issuecomment-8217694787)需提示新增中文的保存风险，沿用原脚本的设备选择。
+
 ## 中文标题的地区字形差异
 
 R3 在 Linux 的 `C.UTF-8` 环境复核四张区间图时，22 pt 的“温室增重”在 R 副本与重开画面中的文字、字号、颜色和基线一致。
@@ -179,6 +196,10 @@ R 生成的 SVG 指定 `Noto Sans`，本机 fontconfig 为汉字选用 `Noto San
 - R6 的矩形注释如果经对数变换产生缺失值，沿用 `r_missing_values`。拟合线端点在纸外时，可能因 SVG 提前裁剪而报 `r_picture_mismatch`，与 [R1 的普通路径](https://github.com/Tavotto/Tavotto/pull/3794) 一并解决。
 - R6 先拒绝带箭头的线段（`r_line_style`）、未放在最后的图内文字（`r_layer_count`）和斜参考线配合对数轴、横向翻转或关闭裁切（`r_coordinates`）。坐标范围改动后可预览参考线，保存范围仍由原有规则拦截，按 [#3788 的约定](https://github.com/Tavotto/Tavotto/pull/3788#issuecomment-8210816347) 留到 R8 单独处理。
 - R6 先拒绝组内渐变填色（`r_gradient_fill`）及同一条轮廓上变化的笔画（`r_line_style`）。图例键中散点、带置信区间的拟合及额外折线三层同时出现时，按 `r_legend_unrecognised` 拒绝。依照 [#3788 的复核安排](https://github.com/Tavotto/Tavotto/pull/3788#issuecomment-8214677929)，箭头、斜体文字、参考线和文字注释的显隐写回留到第三批。
+
+- `coord_cartesian(expand=FALSE, clip="off")` 让朝内的刻度在角点与未裁剪的面板边框重叠时，边框和单侧轴线可能在同一位置各画一笔。无法核实遮挡顺序的图仍按 `r_picture_mismatch` 拒绝，见[两份对照](https://github.com/Tavotto/Tavotto/pull/3792#issuecomment-8275058355)。
+- 中日韩文字沿用 [ADR 0045 §8](../../adr/0045-cjk-font-fallback-chain.md) 的回退次序。系统字体在前，随包字体只补缺。机器安装的字体和 Matplotlib 能读到的字体集面索引会影响实际接手的字体。相同字形在一台机器上可用、另一台缺少时，以绘制进程逐字核对的结果为准。
+- 长度为零的刻度若带圆头或方头，R 仍会画点。当前底层刻度画法没有落笔时按 `r_picture_mismatch` 拒绝，建议提示“有刻度端点无法按原图显示，请改用平头或非零刻度长度。” 只有平头、实线、单段且端点完全重合才不计墨迹。
 
 - R3 仅在首层为柱时登记文字和区间读取器。单层文字或区间沿用 `r_geometry_unrecognised`。柱上的文字层必须位于各几何层之后，否则返回 `r_layer_count`。每层误差棒的同一部位需要统一样式。区间边界倒置、端帽或外框宽度非正、同层的框线或点样式随行变化时先拒绝。随机抖动的区间层和散点层留到 R6。
 - 柱加分组区间支持水平线、竖线及竖线叠点。分组 `geom_crossbar()` 的键还含内框和横线，暂以 `r_legend_unrecognised` 或 `r_interval_style` 拒绝。

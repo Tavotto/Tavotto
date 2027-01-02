@@ -2210,6 +2210,7 @@ def _validate_axes(model):
         axes_by_id[ax_id] = ax
         _validate_tick_spacing(ax)
         _validate_tick_appearance(ax)
+        _validate_tick_anchors(ax)
         _validate_axis_kind(ax, i)
     return axes_by_id
 
@@ -2722,24 +2723,33 @@ def _validate_axis_frame(ax):
                 raise ChartModelError("chart_model_invalid", "invalid anchored axis pen")
 
 
-def _validate_fixed_ticks(ax):
-    ticks = ax["fixed_ticks"]
+def _validate_fixed_ticks(ax, *, opposite=False):
+    ticks = ax["opposite_ticks" if opposite else "fixed_ticks"]
     _keys(ticks, chartfields.XY_KEYS, "fixed ticks")
     if not ticks or ax.get("kind", "numeric") != "numeric":
         raise ChartModelError("chart_model_invalid", "invalid fixed tick axis")
     for dim, spec in ticks.items():
         _keys(spec, chartfields.FIXED_TICK_KEYS, "fixed tick sequences")
         scale = ax.get(dim + "scale")
-        if scale not in ("linear", "log") or any(
-            isinstance(ax.get(k), dict) and dim in ax[k]
-            for k in (
-                "linear_ticks",
-                "log_ticks",
-                "calendar_ticks",
-                "tick_columns",
-                "row_tick_labels",
-                "secondary_ticks",
-            )
+
+        def has(key, dimension=dim):
+            return isinstance(ax.get(key), dict) and dimension in ax[key]
+
+        policies = (
+            "linear_ticks",
+            "log_ticks",
+            "calendar_ticks",
+            "tick_columns",
+            "row_tick_labels",
+        )
+        if opposite:
+            if not has("secondary_ticks"):
+                raise ChartModelError("chart_model_invalid", "missing opposite edge")
+        elif (
+            scale not in ("linear", "log")
+            or any(map(has, policies))
+            or has("secondary_ticks")
+            and not has("opposite_ticks")
         ):
             raise ChartModelError("chart_model_invalid", "conflicting tick policies")
         locations = set()
@@ -2768,6 +2778,8 @@ def _validate_fixed_ticks(ax):
 def _validate_tick_spacing(ax):
     if "fixed_ticks" in ax:
         _validate_fixed_ticks(ax)
+    if "opposite_ticks" in ax:
+        _validate_fixed_ticks(ax, opposite=True)
     if "tick_divisors" in ax:
         factors = ax["tick_divisors"]
         _keys(factors, chartfields.TICK_DIVISOR_KEYS, "tick divisors")
@@ -3130,8 +3142,9 @@ def _validate_tick_appearance(ax):
             raise ChartModelError("chart_model_invalid", "secondary ticks require numeric axes")
         for dim, marks in edges.items():
             _keys(marks, chartfields.SECONDARY_TICK_MARKS_KEYS, "secondary tick marks")
+            fixed_log = ax.get(dim + "scale") == "log" and dim in ax.get("opposite_ticks", {})
             if (
-                ax.get(dim + "scale") != "linear"
+                (ax.get(dim + "scale") != "linear" and not fixed_log)
                 or dim in ax.get("mirrored_tick_labels", ())
                 or set(marks) != {"major", "minor"}
                 or any(
@@ -7869,3 +7882,67 @@ def _band_overlay(source, others, outline):
         ["band", "line", "scatter"],
         ["scatter", "band", "line"],
     )
+
+
+def _validate_tick_anchors(ax):
+    if "x_axis_side" in ax and (
+        ax["x_axis_side"] not in chartfields.X_AXIS_SIDE_VALUES
+        or ax.get("kind", "numeric") != "numeric"
+        or any(
+            k in ax
+            for k in (
+                "depth_projection",
+                "rotation",
+                "right_y_of",
+                "top_xlabel_layout",
+                "x_axis_at_y_min",
+                "xlabel_tick_clearance",
+                "tick_label_baseline",
+            )
+        )
+        or "x" in ax.get("mirrored_tick_labels", ())
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid top axis placement")
+    if (
+        ax.get("y_axis_side") == "right"
+        and ("tick_anchors" in ax or "opposite_ticks" in ax)
+        and ("y_axis_at_x_min" in ax or "y" in ax.get("mirrored_tick_labels", ()))
+    ):
+        raise ChartModelError("chart_model_invalid", "conflicting right axis placement")
+    if "tick_anchors" not in ax:
+        return
+    anchors = ax["tick_anchors"]
+    _keys(anchors, chartfields.SPINE_SIDE_VALUES, "tick anchors")
+    if (
+        not anchors
+        or ax.get("kind", "numeric") != "numeric"
+        or any(
+            k in ax
+            for k in ("depth_projection", "rotation", "tick_label_shift", "tick_label_baseline")
+        )
+    ):
+        raise ChartModelError("chart_model_invalid", "conflicting tick anchors")
+    for side, anchor in anchors.items():
+        _keys(anchor, chartfields.TICK_ANCHOR_KEYS, "tick anchor")
+        dim = "x" if side in ("bottom", "top") else "y"
+        primary = ax.get(dim + "_axis_side", "bottom" if dim == "x" else "left")
+        if side != primary and dim not in ax.get("secondary_ticks", {}):
+            raise ChartModelError("chart_model_invalid", "missing secondary tick anchor")
+        for key in ("offset_pt", "align"):
+            pair = anchor.get(key)
+            if not isinstance(pair, list) or len(pair) != 2:
+                raise ChartModelError("chart_model_invalid", "invalid tick anchor pair")
+            for value in pair:
+                _finite(value, "tick anchor component")
+        if any(not 0 < _finite(anchor.get(key), key) <= 10 for key in ("cap_em", "line_step")):
+            raise ChartModelError("chart_model_invalid", "invalid tick anchor metrics")
+        if "title_gap_pt" in anchor:
+            _finite(anchor["title_gap_pt"], "axis title gap")
+            policy = {
+                "bottom": "xlabel_tick_clearance",
+                "left": "left_ylabel_layout",
+                "top": "top_xlabel_layout",
+                "right": "right_ylabel_layout",
+            }
+            if policy[side] in ax:
+                raise ChartModelError("chart_model_invalid", "conflicting axis title clearance")

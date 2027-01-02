@@ -119,6 +119,13 @@ legend_grid <- function(g, params) {
        frame = ink(frame$fill), edge = edge, width = if (edge != "none") frame$lwd * .75)
 }
 
+# Grobs may extend outside their allocated cells. Count the actual drawing
+# stream on this device, including the rectangles in clipping definitions.
+svg_position <- function(svg) {
+  matches <- gregexpr("<(path|circle|rect|line|polyline|polygon|text) ", tail(svg(), 1L), perl = TRUE)[[1L]]
+  sum(matches >= 0L)
+}
+
 # Count SVG elements immediately before and after drawing each guide. Unlike
 # splitting the page at an x-coordinate, this also works for guides over data.
 # The ranges are only used to attribute marks during verification.
@@ -127,20 +134,16 @@ draw_guides <- function(gt, guides, el, xs, ys, svg) {
   if (length(position) == 2L) position <- "inside"
   positions <- vapply(guides, function(g) g$position[1] %||% position, "")
   blocks <- list()
-  snapshot <- function() {
-    matches <- gregexpr("<(path|circle|rect|line|polyline|polygon|text) ", tail(svg(), 1L), perl = TRUE)[[1L]]
-    sum(matches >= 0L)
-  }
   draw <- function(g, i) {
-    start <- snapshot()
+    start <- svg_position(svg)
     blocks[[i]]$start <<- start
     grid.draw(g)
-    blocks[[i]]$span <<- c(start, snapshot())
+    blocks[[i]]$span <<- c(start, svg_position(svg))
     blocks[[i]]$start <<- NULL
   }
   swatch <- function(g, i, j) {
     offsets <- blocks[[i]]$swatches[[j]]
-    blocks[[i]]$swatches[[j]] <<- c(offsets, snapshot() - blocks[[i]]$start)
+    blocks[[i]]$swatches[[j]] <<- c(offsets, svg_position(svg) - blocks[[i]]$start)
     grid.draw(g)
   }
   wrap_swatch <- function(g, i, j) {

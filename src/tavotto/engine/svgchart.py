@@ -124,6 +124,26 @@ def _tick_clearances(model, configs, axes, label_tables, row_tables):
         for dim in ("x", "y"):
             pad = pads.get(dim)
             axis = getattr(axes[key], dim + "axis")
+            anchors = cfg.get("tick_anchors", {})
+            near, far = ("bottom", "top") if dim == "x" else ("left", "right")
+            moved = cfg.get(dim + "_axis_side") == far
+            primary, opposite = (far, near) if moved else (near, far)
+            scale = cfg.get("tick_geometry", {}).get("length_scale", 1)
+            if opposite in anchors:
+                for child in axes[key].child_axes:
+                    if getattr(child, "_tavotto_tick_edge", None) == dim:
+                        edge = getattr(child, dim + "axis")
+                        result.append(
+                            (
+                                edge,
+                                dict(anchors[opposite], anchor="label", far=not moved, scale=scale),
+                            )
+                        )
+            if primary in anchors:
+                result.append(
+                    (axis, dict(anchors[primary], anchor="label", far=moved, scale=scale))
+                )
+                continue
             if (
                 arms
                 and plain
@@ -260,7 +280,7 @@ def _svg_renderer(archive_order, *, metric_compatible_fonts=False, grid_legends=
         yield orders
 
 
-def _cap_ticks(axis, level, cap):
+def _cap_ticks(axis, level, cap, *, scale=1):
     """刻度线的线端形状。改长度、粗细或朝向会换掉记号对象，所以每次画的时候再设。"""
     from matplotlib.markers import MarkerStyle
 
@@ -268,16 +288,38 @@ def _cap_ticks(axis, level, cap):
         ticks = axis.get_major_ticks() if level == "major" else axis.get_minor_ticks()
         for tick in ticks:
             for line in (tick.tick1line, tick.tick2line):
-                line.set_marker(MarkerStyle(line.get_marker(), capstyle=cap))
+                marker = MarkerStyle(line.get_marker(), capstyle=cap)
+                line.set_marker(marker if scale == 1 else marker.scaled(scale))
         draw(renderer)
 
     axis.draw = draw
 
 
-def _paint_axes(ax, painted):
-    """数据之上按给定次序画坐标轴线，每条线画完接着画它自己的刻度线。
+def _paired_edges(ax, cfg):
+    """各条轴实际所在的边。跟随主轴定位的对侧刻度沿用原画序。"""
+    if not (cfg.get("labels_over_data") and cfg.get("opposite_ticks")):
+        return {}
+    edges = {}
+    for dim, near, far in (("x", "bottom", "top"), ("y", "left", "right")):
+        primary = cfg.get(dim + "_axis_side", near)
+        edges[getattr(ax, dim + "axis")] = primary
+        if dim in cfg["opposite_ticks"]:
+            for child in ax.child_axes:
+                if getattr(child, "_tavotto_tick_edge", None) == dim:
+                    edges[getattr(child, dim + "axis")] = far if primary == near else near
+    return edges
 
-    只画一遍：刻度线在原来的层次上暂时隐去，轮到这一层时再画。
+
+def _edge_zorder(side):
+    # 边框画完再依次画四条轴。每条轴的刻度和字在自己的轴线上、下一条轴线下。
+    return 2.52 + ("top", "left", "right", "bottom").index(side) / 50
+
+
+def _paint_axes(ax, painted, *, paired=False, clipped=()):
+    """在数据上画边框和轴线。
+
+    有独立对侧刻度时，刻度线和文字由同一层画。其余沿用轴线清单的次序，
+    每画完一条轴线就补画它的刻度线。
     """
     from matplotlib.artist import Artist
 
@@ -286,10 +328,13 @@ def _paint_axes(ax, painted):
 
     for order, entry in enumerate(painted):
         side = entry["side"]
-        axis = ax.yaxis if side in ("left", "right") else ax.xaxis
-        line = "tick1line" if side in ("left", "bottom") else "tick2line"
         spine = ax.spines[side]
         spine.set_capstyle(entry["cap"])
+        if paired:
+            spine.set_zorder(2.5 if side in clipped else _edge_zorder(side))
+            continue
+        axis = ax.yaxis if side in ("left", "right") else ax.xaxis
+        line = "tick1line" if side in ("left", "bottom") else "tick2line"
         spine.set_zorder(2.5 + order / 50)
 
         def at_home(renderer, axis=axis, line=line, draw=axis.draw):
@@ -313,24 +358,26 @@ def _paint_axes(ax, painted):
         ax.add_artist(above)
 
 
-def _draw_labels_over_data(ax, ticks_lifted):
-    """刻度文字画在数据之上（斜排的长名字会伸进绘图区，R 让字盖住柱子）。
+def _draw_labels_over_data(ax, ticks_lifted, *, anchored=False, edges=None):
+    """伸进绘图区的刻度文字与朝内的刻度线都要盖住网格和数据。
 
-    次序照 R：下轴的文字在刻度线上面，左轴的文字在刻度线下面。``ticks_lifted`` 表示
-    刻度线已由轴线那一层画在上面。只改先后，位置、归属和可见性仍由坐标轴决定。
+    逐边画时，左边先字后线，其余先线后字。原层临时隐去同一批对象，避免重复
+    落笔。位置、归属和可见性仍由坐标轴决定。
     """
     from matplotlib.artist import Artist
 
-    for axis in (ax.xaxis, ax.yaxis):
-        lines = axis is ax.yaxis and not ticks_lifted
+    for axis, side in (edges or {ax.xaxis: None, ax.yaxis: None}).items():
+        lines = side is not None or (axis is ax.yaxis and not ticks_lifted)
 
-        def held(axis=axis, lines=lines):
+        def held(axis=axis, lines=lines, side=side):
             ticks = axis._update_ticks()
             texts = [t for tick in ticks for t in (tick.label1, tick.label2)]
-            return texts + [m for t in ticks for m in (t.tick1line, t.tick2line) if lines]
+            marks = [m for t in ticks for m in (t.tick1line, t.tick2line) if lines]
+            return texts + marks if side in (None, "left") else marks + texts
 
         def at_home(renderer, held=held, draw=axis.draw):
             marks = held()
+            previous = {m: vars(m)["draw"] for m in marks if anchored and "draw" in vars(m)}
             for mark in marks:
                 mark.draw = lambda renderer: None
             try:
@@ -338,17 +385,26 @@ def _draw_labels_over_data(ax, ticks_lifted):
             finally:
                 for mark in marks:
                     del mark.draw
+                # Multiline captions need their draw routines again when
+                # the raised artist paints them after this pass.
+                for mark, paint in previous.items():
+                    mark.draw = paint
 
         axis.draw = at_home
 
         class Labels(Artist):
             def draw(self, renderer, axis=axis, held=held):
+                if edges and not (axis.axes.axison and axis.axes.get_visible()):
+                    return
                 if ax.axison and axis.get_visible():
                     for mark in held():
                         mark.draw(renderer)
 
         above = Labels()
-        above.set_zorder(2.7 if axis is ax.xaxis else 2.45)
+        if side is None:
+            above.set_zorder(2.7 if axis is ax.xaxis else 2.45)
+        else:
+            above.set_zorder(_edge_zorder(side) + 0.01)
         ax.add_artist(above)
 
 
@@ -438,6 +494,7 @@ def scaffold_fragment(
     legend=(),
     outline_text: bool = False,
     include_series_points: bool = True,
+    check_font_faces: bool = False,
     archive_order=None,
     simplify_paths: bool = False,
     former_looks=(),
@@ -450,6 +507,8 @@ def scaffold_fragment(
     """
     if not isinstance(include_series_points, bool):
         raise ValueError("include_series_points must be a boolean")
+    if not isinstance(check_font_faces, bool):
+        raise ValueError("check_font_faces must be a boolean")
     if archive_order not in (None, "host", "twin"):
         raise ValueError("unknown archive draw order")
     if not isinstance(simplify_paths, bool):
@@ -489,6 +548,7 @@ def scaffold_fragment(
             salt=salt,
             native=True,
             patches=edits,
+            check_font_faces=check_font_faces,
             outline_text=outline_text,
             include_series_points=include_series_points,
             **({"complete_frame": True} if profile == chartprofile.COMPLETE_PROFILE else {}),
@@ -898,7 +958,7 @@ def _label_units(axis, factor, *, switchable=False):
             axis.set_major_formatter(axis._tavotto_label_units(axis.get_major_formatter()))
 
 
-def _secondary_ticks(parent, dim, marks, divisors):
+def _secondary_ticks(parent, dim, marks, divisors, fixed=None, *, near=False):
     """A separately styled opposite edge, positioned by the host axis' live locators."""
     from matplotlib.ticker import Locator
 
@@ -910,19 +970,28 @@ def _secondary_ticks(parent, dim, marks, divisors):
         def __call__(self):
             return self.locations()
 
-    secondary = parent.secondary_xaxis("top") if dim == "x" else parent.secondary_yaxis("right")
+    side = ("bottom" if near else "top") if dim == "x" else ("left" if near else "right")
+    secondary = parent.secondary_xaxis(side) if dim == "x" else parent.secondary_yaxis(side)
+    secondary._tavotto_tick_edge = dim
     for spine in secondary.spines.values():
         spine.set_visible(False)  # The host owns the frame and its stroke.
-    side = "top" if dim == "x" else "right"
     for level, direction in marks.items():
         secondary.tick_params(
             axis=dim, which=level, direction=direction or "out", **{side: bool(direction)}
         )
     host = getattr(parent, dim + "axis")
     axis = getattr(secondary, dim + "axis")
-    axis.set_major_locator(HostTicks(host.get_majorticklocs))
-    axis.set_minor_locator(HostTicks(host.get_minorticklocs))
-    _label_units(axis, divisors.get(side))
+    if fixed is None:
+        axis.set_major_locator(HostTicks(host.get_majorticklocs))
+        axis.set_minor_locator(HostTicks(host.get_minorticklocs))
+    else:
+        from . import chartnamedticks
+
+        # The opposite edge has no panel of its own. Its background would
+        # otherwise be a zero-width rectangle in the data marks.
+        secondary.patch.set_visible(False)
+        chartnamedticks.install_fixed(axis, fixed)
+    _label_units(axis, divisors.get("top" if dim == "x" else "right"))
     return secondary
 
 
@@ -991,6 +1060,9 @@ def _add_chart_axes(
             **axes_options,
         )
     )
+    if ax_cfg.get("x_axis_side") == "top":
+        ax.xaxis.tick_top()
+        ax.xaxis.set_label_position("top")
     if ax_cfg.get("y_axis_side") == "right":
         ax.yaxis.tick_right()
         ax.yaxis.set_label_position("right")
@@ -1431,6 +1503,7 @@ def _scaffold_fragment(
     legend=(),
     outline_text: bool = False,
     include_series_points: bool = True,
+    check_font_faces: bool = False,
 ) -> dict:
     """模型 + 场景框 → ``{"fragment": bytes, "facts": {...}}``。
 
@@ -2755,7 +2828,19 @@ def _scaffold_fragment(
             for dim in {name[0] for name in ax_cfg["tick_marks"]}:
                 tick_geometries[getattr(ax, dim + "axis")] = mark_geometry
         for dim, marks in sorted(ax_cfg.get("secondary_ticks", {}).items()):
-            edge = _secondary_ticks(ax, dim, marks, ax_cfg.get("tick_divisors", {}))
+            edge = _secondary_ticks(
+                ax,
+                dim,
+                marks,
+                ax_cfg.get("tick_divisors", {}),
+                ax_cfg.get("opposite_ticks", {}).get(dim),
+                near=dim + "_axis_side" in ax_cfg
+                and (
+                    dim == "x"
+                    or dim in ax_cfg.get("opposite_ticks", {})
+                    or "tick_anchors" in ax_cfg
+                ),
+            )
             if mark_geometry:
                 tick_geometries[getattr(edge, dim + "axis")] = mark_geometry
             if native and dim == "x" and (policy := ax_cfg.get("top_xlabel_layout")):
@@ -2837,7 +2922,14 @@ def _scaffold_fragment(
             near, far = ("bottom", "top") if dimension in ("x", "z") else ("left", "right")
             style = {prop: marks[prop] for prop in ("width", "length", "color") if prop in marks}
             if "cap" in marks:
-                _cap_ticks(getattr(ax, dimension + "axis"), level, marks["cap"])
+                _cap_ticks(
+                    getattr(ax, dimension + "axis"),
+                    level,
+                    marks["cap"],
+                    scale=mark_geometry["length_scale"]
+                    if mark_geometry and "tick_anchors" in ax_cfg
+                    else 1,
+                )
             if style.get("color") == "spine":
                 host = axes[ax_cfg.get("right_y_of", key)]
                 right_ordinate = dimension == "y" and (
@@ -2961,10 +3053,18 @@ def _scaffold_fragment(
             _draw_data_on_top(axes[key], clip=cfg.get("clip_data", False))
         if cfg.get("grid_x_over_y"):
             axes[key].yaxis.set_zorder(axes[key].xaxis.get_zorder() - 0.01)
+        edges = _paired_edges(axes[key], cfg)
         if "axis_paint" in cfg:
-            _paint_axes(axes[key], cfg["axis_paint"])
+            _paint_axes(
+                axes[key],
+                cfg["axis_paint"],
+                paired=bool(edges),
+                clipped=cfg.get("clipped_spines", ()),
+            )
         if cfg.get("labels_over_data"):
-            _draw_labels_over_data(axes[key], "axis_paint" in cfg)
+            _draw_labels_over_data(
+                axes[key], "axis_paint" in cfg, anchored="tick_anchors" in cfg, edges=edges
+            )
     grid_strokes = [
         (axes[key], stroke, stroke.get("unit_pt", 0) / render_scale)
         for key, cfg in configs.items()
@@ -3075,6 +3175,7 @@ def _scaffold_fragment(
             list(patches),
             salt=salt,
             coordinate_space="scene-viewport-pt",
+            check_font_faces=check_font_faces,
             binned_scales=binned_scales,
             legend_follow=legend_follow,
             visibility_titles=[
@@ -3389,6 +3490,7 @@ def _scaffold_fragment(
                 and (offsets := title.get_transform().native_offsets()) is not None
             }
         for prop in (
+            "missing_font_face",
             "title_anchors",
             "fixed_title_y",
             "range_view_edits",
@@ -4734,6 +4836,7 @@ def execute_request(req: dict) -> dict:
                     legend=req.get("legend", ()),
                     outline_text=outline_text,
                     include_series_points=req.get("include_series_points", True),
+                    check_font_faces=req.get("check_font_faces", False),
                     archive_order=req.get("archive_order"),
                     simplify_paths=req.get("simplify_paths", False),
                     former_looks=req.get("former_looks", ()),

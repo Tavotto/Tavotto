@@ -264,6 +264,30 @@ describe('规则 4：仅落在填充内部的候选之间', () => {
 })
 
 describe('规则 5：不轮换时旧行为不变', () => {
+  it('右副轴移到网格上方后，点刻度字仍选中该字，点朝内短线仍选中副轴', () => {
+    // 三点图右侧中间一格的真实清单。刻度组包围的是字，短线落在副轴与主图重叠处。
+    const m: Manifest = {
+      stem: 'paired-axes',
+      size_mm: [127, 101.6],
+      elements: [
+        mk('axes_0', 'axes', null, { bbox: [0.072055, 0.019026, 0.85589, 0.869687], paint_order: 54 }),
+        mk('axes_1', 'axes', null, { bbox: [0.922389, 0.019026, 0.011111, 0.869687], paint_order: 1 }),
+        mk('axes_1.yticks', 'ticks', null, { bbox: [0.934028, 0.036816, 0.013983, 0.832241], paint_order: 44 }),
+        mk('axes_1.yticklabels_2', 'ticklabel', null, {
+          bbox: [0.934028, 0.432128, 0.013983, 0.041617],
+          paint_order: 42,
+        }),
+      ],
+    }
+    // 360 × 288 pt 原图上字框的中心和 1.99 pt 短线的中点。
+    const at = (x: number, y: number, locked?: string[]) =>
+      pickElementStack(m, x / 360, y / 288, locked).map((e) => e.gid)
+    expect(at(338.767, 130.446)).toEqual(['axes_1.yticklabels_2', 'axes_1.yticks'])
+    expect(at(338.767, 130.446, ['axes_1.yticklabels_2'])).toEqual(['axes_1.yticks'])
+    expect(at(333.065, 130.714)).toEqual(['axes_1', 'axes_0'])
+    expect(at(333.065, 130.714, ['axes_1'])).toEqual(['axes_0'])
+  })
+
   it('子图容器让给里面的线；刻度类降权', () => {
     const m = man(
       line('line', [0.1, 0.5], [0.9, 0.5]),

@@ -254,11 +254,12 @@ _REFUSED_STYLES = {
 _TURNED_TEXT = r"translate\([-\d.]+[ ,]+[-\d.]+\)( rotate\(-?[\d.]+\))?"
 
 
-def _unread(svg: str, *, data_shapes=(), translucent=False, legend_spans=()):
+def _unread(svg: str, *, data_shapes=(), translucent=False, legend_spans=(), text_spans=()):
     """The first thing in R's drawing that is neither read nor compared, as
     (reason code, what it is); None when there is none."""
     root = ET.fromstring(svg.encode("utf-8"))
     areas = {node.get("id") for node in root.iter(_SVG + "clipPath")}
+    faced = (*legend_spans, *text_spans)
     at = 0
     for node in root.iter():
         tag = node.tag.removeprefix(_SVG)
@@ -280,14 +281,14 @@ def _unread(svg: str, *, data_shapes=(), translucent=False, legend_spans=()):
                 return "r_shape_unrecognised", "polyline that is not level or upright"
         if tag in _STYLE:
             # The device counts shapes and texts, including clip rectangles.
-            legend = tag == "text" and any(start <= at < end for start, end in legend_spans)
-            if found := _unread_style(node, tag, tag in data_shapes, translucent, legend):
+            styled = tag == "text" and any(start <= at < end for start, end in faced)
+            if found := _unread_style(node, tag, tag in data_shapes, translucent, styled):
                 return found
             at += 1
     return None
 
 
-def _unread_style(node, tag, data, translucent, legend=False):
+def _unread_style(node, tag, data, translucent, styled=False):
     pairs = dict(
         (part.split(":", 1)[0].strip(), part.split(":", 1)[1].strip())
         for part in node.get("style", "").split(";")
@@ -296,7 +297,7 @@ def _unread_style(node, tag, data, translucent, legend=False):
     # svglite strokes in black what does not say otherwise; how an absent stroke looks is moot
     stroked = tag != "text" and pairs.get("stroke") != "none"
     for name, value in pairs.items():
-        if legend and (
+        if styled and (
             (name == "font-weight" and value in ("bold", "700"))
             or (name == "font-style" and value == "italic")
         ):

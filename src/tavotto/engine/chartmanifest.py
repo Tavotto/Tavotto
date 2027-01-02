@@ -17,7 +17,8 @@ import copy
 import io
 import math
 import struct
-from functools import lru_cache
+from contextlib import contextmanager, nullcontext
+from functools import lru_cache, wraps
 
 from . import chartlooks
 from .manifest_fields import bar_paint_fields, bar_width_field, layer_order_field, visibility_field
@@ -721,6 +722,67 @@ def _anchor_source_ticks(axis, clearance):
             label.set_transform(spine + shift)
     if shift := clearance.get("shift_em"):
         _shift_tick_labels(axis, shift)
+
+
+def _anchor_labels(axis, anchor):
+    """每条文字绕自己的刻度对齐点转。外臂和字号在应用用户编辑后再量。"""
+    from matplotlib.backends.backend_svg import RendererSVG
+    from matplotlib.transforms import ScaledTranslation
+
+    from .mixedtext import set_runs
+
+    axis.get_majorticklabels()
+    ax, far = axis.axes, anchor["far"]
+    horizontal = axis.axis_name == "x"
+    transform = ax.get_xaxis_transform if horizontal else ax.get_yaxis_transform
+    spine = transform(which="tick2" if far else "tick1")
+    h, v = anchor["align"]
+    align = {0: "left", 0.5: "center", 1: "right"}.get(h)
+    step = anchor["line_step"]
+    renderer = None
+    if "title_gap_pt" in anchor:
+        # Native label placement measures the outermost visible tick caption,
+        # falling back to the spine including its external arm.
+        axis.labelpad = anchor["title_gap_pt"]
+    for tick in axis.get_major_ticks():
+        line = tick.tick2line if far else tick.tick1line
+        label = tick.label2 if far else tick.label1
+        text = label.get_text()
+        if not label.get_visible() or not text:
+            continue
+        arm = _arm_clearance(tick, line, dict(outward=1, inward=0)) * anchor["scale"]
+        dx, dy = anchor["offset_pt"]
+        if horizontal:
+            dy += -arm if far else arm
+        else:
+            dx += arm if far else -arm
+        # Alignment is relative to the last baseline and the cap of the first
+        # line. Fractional horizontal alignment needs the current text width.
+        down = v * (anchor["cap_em"] + step * text.count("\n")) * label.get_fontsize()
+        right = 0
+        if align is None:
+            if renderer is None:
+                renderer = RendererSVG(*(ax.figure.get_size_inches() * 72), io.StringIO())
+            prop = label.get_fontproperties()
+            for row in text.split("\n"):
+                clean, ismath = label._preprocess_math(row)
+                right = max(right, renderer.get_text_width_height_descent(clean, prop, ismath)[0])
+            right *= -h
+        angle = math.radians(label.get_rotation())
+        dx += right * math.cos(angle) + down * math.sin(angle)
+        dy += down * math.cos(angle) - right * math.sin(angle)
+        label.set(ha=align or "left", va="baseline", rotation_mode="anchor")
+        if "\n" in text:
+            set_runs(
+                label,
+                [],
+                plain=text,
+                color=label.get_color(),
+                follow=False,
+                step=step,
+                line_align=h if align is None else None,
+            )
+        label.set_transform(spine + ScaledTranslation(dx / 72, -dy / 72, ax.figure.dpi_scale_trans))
 
 
 def _anchor_baselines(axis, below_pt, right_pt=0, align=None):
@@ -1450,6 +1512,117 @@ def _script_spans(text):
             yield glyph
 
 
+def _font_attributes(path, index, font):
+    """The style of this actual face, including a variable font's selected instance."""
+    flags = getattr(font.style_flags, "value", font.style_flags)
+    # A semibold face can have an OS/2 weight of 600 without FT_STYLE_FLAG_BOLD.
+    # Follow the same 600 boundary as the font picker in overrides.
+    os2 = font.get_sfnt_table("OS/2") or {}
+    weight = os2.get("usWeightClass") or 400
+    if flags & 2 and weight < 600:
+        weight = 700
+    italic = bool(flags & 1)
+    if getattr(font.face_flags, "value", font.face_flags) & (1 << 8):  # MULTIPLE_MASTERS
+        from fontTools.ttLib import TTFont
+
+        # FreeType encodes a one-based named instance above the collection
+        # index. With no instance selected only the default axes are active.
+        with TTFont(path, fontNumber=index & 0xFFFF, lazy=True) as table:
+            if "fvar" in table:
+                axes = table["fvar"]
+                instance = index >> 16
+                coords = (
+                    axes.instances[instance - 1].coordinates
+                    if instance
+                    else {axis.axisTag: axis.defaultValue for axis in axes.axes}
+                )
+                if "wght" in coords:
+                    weight = coords["wght"]
+                if "ital" in coords or "slnt" in coords:
+                    italic = bool(coords.get("ital") or coords.get("slnt"))
+    return weight, italic
+
+
+def font_styles(path, index, font):
+    weight, italic = _font_attributes(path, index, font)
+    return weight >= 600, italic
+
+
+def supports_font_style(path, index, font, prop, bold, italic):
+    """Require the requested styles on the face that actually paints the glyph."""
+    from matplotlib import font_manager
+
+    from .facemetadata import font_face_index
+
+    weight, slanted = _font_attributes(path, index, font)
+    if (bold and weight < 600) or (italic and not slanted):
+        return False
+    extra_weight, extra_slant = not bold and weight >= 600, not italic and slanted
+    if not (extra_weight or extra_slant):
+        return True
+    # An unrequested style must be inherent in this family's normal face.
+    # Resolve the family even when the drawing pinned the selected file.
+    regular = prop.copy()
+    regular.set_file(None)
+    regular.set_family([font.family_name])
+    regular.set_weight("normal")
+    regular.set_style("normal")
+    try:
+        default = font_manager.findfont(regular, fallback_to_default=False)
+        ordinary, oblique = _font_attributes(
+            default, font_face_index(default), font_manager.get_font(default)
+        )
+    except (OSError, RuntimeError, ValueError):
+        return False
+    return (not extra_weight or weight == ordinary) and (not extra_slant or oblique)
+
+
+def _missing_font_face(text, prop, manifest):
+    """Check the file that supplies each glyph, including faces inside a TTC."""
+    from matplotlib import font_manager
+
+    weight = prop.get_weight()
+    if isinstance(weight, str):
+        weight = font_manager.weight_dict.get(weight, 400)
+    bold, italic = weight >= 600, prop.get_style() in ("italic", "oblique")
+    if not (bold or italic):
+        return None
+    face = ("bold" if bold else "") + ("italic" if italic else "")
+    remaining = {ord(char) for char in text if not char.isspace()}
+    for path, index, font in manifest._readable_faces(prop.get_family(), prop.get_file(), prop):
+        drawn = {c for c in remaining if font.get_char_index(c)}
+        if not drawn:
+            continue
+        if not supports_font_style(path, index, font, prop, bold, italic):
+            return dict(family=font.family_name, face=face)
+        remaining -= drawn
+        if not remaining:
+            return None
+    if remaining:
+        return dict(family=prop.get_family()[0], face=face)
+    return None
+
+
+@contextmanager
+def _check_drawn_faces(manifest):
+    """Observe only painted runs, not hidden text or a preliminary measurement."""
+    from matplotlib import cbook
+    from matplotlib.backends.backend_svg import RendererSVG
+
+    missing = {}
+    draw = RendererSVG.draw_text
+
+    @wraps(draw)
+    def draw_text(self, gc, x, y, s, prop, angle, ismath=False, mtext=None):
+        if not missing and not ismath and s:
+            if error := _missing_font_face(s, prop, manifest):
+                missing.update(error)
+        return draw(self, gc, x, y, s, prop, angle, ismath, mtext)
+
+    with cbook._setattr_cm(RendererSVG, draw_text=draw_text):
+        yield missing
+
+
 def render_scaffold(
     fig,
     ownership: dict,
@@ -1460,6 +1633,7 @@ def render_scaffold(
     salt: str = "tavotto",
     coordinate_space: str = "viewbox-user",
     complete_frame: bool = False,
+    check_font_faces: bool = False,
     legend_follow: dict | None = None,
     visibility_titles=(),
     visibility_legends=(),
@@ -2074,7 +2248,7 @@ def render_scaffold(
     for axis, unit in date_tick_units:
         _anchor_date_ticks(axis, unit, tick_geometries[axis]["length_scale"])
     for axis, clearance in tick_clearances:
-        if clearance.get("anchor") in ("source", "shift", "baseline"):
+        if clearance.get("anchor") in ("source", "shift", "baseline", "label"):
             continue  # 次刻度臂长定下来之后再摆。
         if clearance.get("anchor") == "auto":
             _anchor_bottom_ticks(axis, clearance)
@@ -2121,6 +2295,8 @@ def render_scaffold(
     for axis, clearance in tick_clearances:
         if clearance.get("anchor") == "source":
             _anchor_source_ticks(axis, clearance)
+        elif clearance.get("anchor") == "label":
+            _anchor_labels(axis, clearance)
         elif clearance.get("anchor") == "baseline":
             _anchor_baselines(
                 axis, clearance["below_pt"], clearance["right_pt"], clearance["align"]
@@ -2227,7 +2403,9 @@ def render_scaffold(
     fonttype = "path" if outline_text else "none"
     with rc_context({"svg.fonttype": fonttype, "svg.hashsalt": salt, "savefig.bbox": None}):
         with runtime.manifest.capture_preview_manifest(state, stem) as measured:
-            fig.savefig(stream, format="svg", metadata={"Date": None, "Creator": None})
+            check = _check_drawn_faces(runtime.manifest) if check_font_faces else nullcontext()
+            with check as missing:
+                fig.savefig(stream, format="svg", metadata={"Date": None, "Creator": None})
             manifest = measured()
             render_frame = None
             if complete_frame:
@@ -2358,6 +2536,7 @@ def render_scaffold(
     _retain_owned_elements(manifest, gid_roles, state)
     result = {
         "fragment": fragment,
+        **({"missing_font_face": missing} if missing else {}),
         **({"scale_font_sizes": scale_font_sizes} if scale_font_sizes else {}),
         **({"title_anchors": title_anchors} if title_anchors else {}),
         **({"fixed_title_y": fixed_title_y} if fixed_title_y else {}),

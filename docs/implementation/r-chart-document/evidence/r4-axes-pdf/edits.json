@@ -1,0 +1,12 @@
+[
+  {
+    "object": "axes_0.barseries_0",
+    "prop": "facecolor",
+    "value": "#BD532A"
+  },
+  {
+    "object": "fig.texts_0",
+    "prop": "text",
+    "value": "2025 年度对比\n新增与迁出户数"
+  }
+]

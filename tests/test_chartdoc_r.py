@@ -112,10 +112,16 @@ def test_opens_slanted_category_names(tmp_path, extra):
     _ok(chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json"))
 
 
-def test_slanted_value_labels_are_still_refused(tmp_path):
+def test_slanted_value_labels_rotate_at_their_ticks(tmp_path):
     extra = " + theme(axis.text.y = element_text(angle = 45))"
-    got = chartdoc.open_source(_script(tmp_path, extra), tmp_path / "d.json")
-    assert (got["ok"], got["code"]) == (False, "r_rotated_ticks")
+    document = tmp_path / "d.json"
+    _ok(chartdoc.open_source(_script(tmp_path, extra), document))
+    opened = json.loads(document.read_bytes())
+    assert "left" in opened["chart"]["model"]["axes"][0]["tick_anchors"]
+    rotations = {
+        o["gid"]: o["value"] for o in opened["source_overrides"] if o["prop"] == "rotation"
+    }
+    assert rotations["axes_0.yticks"] == 45
 
 
 @pytest.mark.parametrize(
@@ -125,6 +131,7 @@ def test_slanted_value_labels_are_still_refused(tmp_path):
         ' + labs(x = "Treatment\\n(dose per day)", y = "Signal\\n(a.u.)")',
         ' + labs(x = "one\\ntwo\\nthree")',
         ' + labs(x = "one\\ntwo") + theme(axis.title = element_text(lineheight = 1.5))',
+        ' + labs(x = "a\\nb", y = "c\\nd") + theme(axis.title.x = element_text(lineheight = 2))',
         ' + labs(fill = "Study\\narm")',
     ],
 )
@@ -135,10 +142,7 @@ def test_opens_several_line_names_and_titles(tmp_path, extra):
 @pytest.mark.parametrize(
     ("extra", "reason"),
     [
-        (
-            ' + labs(x = "a\\nb", y = "c\\nd") + theme(axis.title.x = element_text(lineheight = 2))',
-            "r_line_spacing_mixed",
-        ),
+        (" + scale_x_discrete(guide = guide_axis(n.dodge = 2))", "r_tick_text_rearranged"),
         (
             ' + scale_fill_discrete(labels = c("Control\\nsample", "treat"))'
             ' + labs(x = "one\\ntwo") + theme(axis.title.x = element_text(lineheight = 2))',
@@ -240,7 +244,6 @@ def test_half_an_outline_cannot_be_written(tmp_path, gid, half):
         (" + coord_fixed()", "r_fixed_aspect"),
         (" + theme(aspect.ratio = 1)", "r_fixed_aspect"),
         (' + scale_fill_manual(values = c("red", "red"))', "r_shared_group_colour"),
-        (" + theme_void()", "r_hidden_ticks"),
     ],
 )
 def test_refuses_what_it_cannot_express(tmp_path, extra, reason):
@@ -607,8 +610,6 @@ _DROPPED = [
         "panel.background = element_rect(fill = grid::pattern(grid::circleGrob(r = 0.2),"
         ' width = 0.1, height = 0.1, extend = "repeat"))',
     ),
-    ("r_styled_text", 'axis.title = element_text(face = "bold")'),
-    ("r_styled_text", 'axis.title.x = element_text(face = "italic")'),
 ]
 
 
@@ -698,7 +699,6 @@ def test_opens_titles_subtitles_and_captions(tmp_path, extra):
     [
         ("r_formula_text", " + ggtitle(expression(alpha^2))"),
         ("r_title_align", ' + ggtitle("T") + theme(plot.title = element_text(hjust = 0.3))'),
-        ("r_styled_text", ' + ggtitle("T") + theme(plot.title = element_text(face = "bold"))'),
         ("r_figure_titles", ' + labs(tag = "A")'),
     ],
 )

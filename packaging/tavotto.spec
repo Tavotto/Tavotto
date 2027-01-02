@@ -134,7 +134,7 @@ for name in ("worker.py", "executionfact.py", "longpath.py", "inputdeclaration.p
              "chartfields.py", "chartprofile.py", "chartframe.py",
              "boxstats.py", "chartbars.py", "chartbubbles.py", "chartcalendar.py",
              "chartcells.py", "chartchords.py", "chartconnections.py", "chartcontours.py",
-             "chartdensity.py", "chartdepth.py", "chartgradient.py", "chartlinks.py",
+             "chartdensity.py", "chartdepth.py", "chartgradient.py", "chartlegend.py", "chartlinks.py",
              "chartlogticks.py", "chartlooks.py", "chartmarkerorder.py", "chartmeanmarkers.py",
              "chartnamedticks.py", "chartpage.py", "chartpathclip.py", "chartperspective.py",
              "chartplanetext.py", "chartpolar.py", "chartregions.py", "chartrotated.py",
