@@ -324,6 +324,7 @@ def build_vectors() -> list[dict]:
         *_grids_and_styles_cases(binding),
         *_legend_cases(good, binding),
         *_annotations_cases(good, binding, upper_ticks),
+        *_interval_cases(binding),
         *_box_and_error_cases(binding),
         *_spectra_cases(good, binding),
         *_spatial_cases(binding),
@@ -2047,6 +2048,35 @@ def _ternary_cases(binding):
         yield case("column-metadata-" + name, model, verdict, binding)
 
 
+def _width_column_cases(binding):
+    for name, horizontal, floating in (
+        ("floating", False, True),
+        ("horizontal", True, False),
+        ("horizontal-floating", True, True),
+    ):
+        bars = base_model()
+        columns = bars["dataset"]["columns"]
+        columns.update(widths=[0.5, 1, 0.75], base=[1, -2, 0])
+        series = bars["series"][0]
+        series.update(kind="bar", style={}, width_column="widths")
+        if horizontal:
+            columns.update(x=[-2, 3, 1], y1=["A", "B", "C"])
+            bars["axes"][0].update(y_category_column="y1")
+            series["orientation"] = "horizontal"
+        if floating:
+            series["baseline_column"] = "base"
+        bars["data_digest"] = cm.digest_of(bars["dataset"])
+        yield case(f"{name}-bar-width-column", bars, "ok", binding)
+        invalid = copy.deepcopy(bars)
+        invalid["dataset"]["columns"]["widths"].pop()
+        invalid["data_digest"] = cm.digest_of(invalid["dataset"])
+        yield case(f"{name}-bar-short-width-column", invalid, "chart_data_invalid")
+        for field in ("bar_width", "bar_width_fraction"):
+            invalid = copy.deepcopy(bars)
+            invalid["series"][0]["style"][field] = 0.5
+            yield case(f"{name}-bar-width-column-with-{field}", invalid, "chart_model_invalid")
+
+
 def _worksheet_cases(binding):
     table_view = base_model()
     table_view["dataset"]["columns"]["observations"] = table_view["dataset"]["columns"]["y1"][1:]
@@ -2119,6 +2149,7 @@ def _worksheet_cases(binding):
         kind="bar", orientation="horizontal", bar_gradient=["#fff000", "#001122"]
     )
     yield case("horizontal-bar-y-categories", horizontal, "ok", binding)
+    yield from _width_column_cases(binding)
     for name, fields, expected in (
         ("single-colour", {"bar_gradient": ["#123456"]}, "chart_model_invalid"),
         ("non-numeric-lengths", {"x": "y1"}, "chart_data_invalid"),
@@ -2182,6 +2213,9 @@ def _worksheet_cases(binding):
     del caption["number_format"]
     caption["end_label_column"] = "y1"
     yield case("grouped-horizontal-intervals", intervals, "ok", labeled)
+    invalid = copy.deepcopy(intervals)
+    invalid["series"][0]["width_column"] = "x"
+    yield case("grouped-horizontal-intervals-width-column", invalid, "chart_model_invalid")
     dates = copy.deepcopy(intervals)
     dates["axes"][0].update(
         calendar_ticks=dict(
@@ -2583,6 +2617,29 @@ def _grouped_series_cases(binding):
         del sr["marker_geometry"]
     plain["series"][1].pop("style_sources")
     yield case("scatter-row-order-without-profiles", plain, "ok", grouped_binding)
+    bars = copy.deepcopy(plain)
+    for sr in bars["series"]:
+        sr.update(kind="bar", style=dict(edgecolor="#314557", linewidth=1.25))
+    yield case("bar-row-order", bars, "ok", grouped_binding)
+    for horizontal in (False, True):
+        placed = copy.deepcopy(bars)
+        placed["dataset"]["columns"].update(base=[1, -2, 0], widths=[0.5, 1, 0.75])
+        placed["data_digest"] = cm.digest_of(placed["dataset"])
+        for sr in placed["series"]:
+            sr.update(baseline_column="base", width_column="widths")
+            if horizontal:
+                sr["orientation"] = "horizontal"
+        name = "horizontal" if horizontal else "vertical"
+        yield case(f"bar-row-order-{name}-floating", placed, "ok", grouped_binding)
+    for name, changes in (
+        ("mixed", dict(kind="scatter", style={})),
+        ("error", dict(yerr="x")),
+        ("reordered", dict(row_order=dict(group=marks["id"], rows=[4, 2, 1]))),
+        ("collision", dict(row_order=dict(group=marks["id"], rows=[1, 2, 3]))),
+    ):
+        invalid = copy.deepcopy(bars)
+        invalid["series"][1].update(changes)
+        yield case(f"bar-row-order-{name}", invalid, "chart_model_invalid")
     split = copy.deepcopy(plain)
     split["axes"][0]["series_order"] = [[marks["id"]], ["member"]]
     yield case("scatter-row-order-split-layers", split, "chart_model_invalid")
@@ -4299,6 +4356,72 @@ def _legend_cases(good, binding):
         entry = dict(index=0, label="pair", series="s1", overlay=overlay)
         keys = dict(key_background=backing) if with_key else {}
         yield legend_case("legend-overlay-" + name, paired, [legend_item([entry], **keys)], verdict)
+    bars = copy.deepcopy(paired)
+    bars["series"][0].update(kind="bar", style=dict(facecolor="#326296"))
+    overlay = dict(index=0, label="pair", series="s1", overlay=["s2"])
+    swatch = dict(overlay, sample="series_style")
+    # Both endpoints of a floating bar share one colour but use distinct markers.
+    linked = copy.deepcopy(bars)
+    linked["dataset"]["columns"].update(low=[-1, 0, 2], widths=[0.4, 0.5, 0.6])
+    linked["data_digest"] = cm.digest_of(linked["dataset"])
+    bar, high = linked["series"]
+    bar.update(
+        orientation="horizontal", x="y1", y="x", baseline_column="low", width_column="widths"
+    )
+    high.update(x="y1", y="x", style=dict(marker="o", color="#3A6149"))
+    linked["series"].append(
+        dict(
+            high,
+            id="s3",
+            node="line2d_15",
+            x="low",
+            style=dict(marker="s"),
+            style_sources=dict(color="s2"),
+            marker_geometry=[dict(shape="s", width=1, height=1, offset_y=0)],
+        )
+    )
+    ends = dict(swatch, overlay=["s2", "s3"])
+    yield legend_case("legend-bar-overlay-endpoints", linked, [legend_item([ends])], "ok")
+    # The same legend rows can pair bars and points without joining their
+    # independent paint orders across layers.
+    layered = copy.deepcopy(bars)
+    bar, dot = layered["series"]
+    layered["series"] = [
+        bar,
+        dict(bar, id="b2", node="bar2"),
+        dot,
+        dict(dot, id="p2", node="point2"),
+    ]
+    for i in (0, 2):
+        first, last = layered["series"][i : i + 2]
+        first["row_order"] = dict(group=first["id"], rows=[1, 3, 5])
+        last["row_order"] = dict(group=first["id"], rows=[0, 2, 4])
+    samples = [
+        dict(swatch, label="A"),
+        dict(swatch, index=1, label="B", series="b2", overlay=["p2"]),
+    ]
+    yield legend_case("legend-bar-overlay-row-order", layered, [legend_item(samples)], "ok")
+    error = copy.deepcopy(bars)
+    error["series"][0]["yerr"] = "x"
+    curve = copy.deepcopy(bars)
+    curve["series"][1].update(kind="line", style=dict(linewidth=1))
+    other_axis = copy.deepcopy(bars)
+    other_axis["axes"].append(dict(bars["axes"][0], id="ax2", rect=[51.5, 220.1, 297.6, 182.1]))
+    other_axis["series"][1]["axes"] = "ax2"
+    for name, model, key, verdict in (
+        ("scatter", bars, swatch, "ok"),
+        ("no-swatch", bars, overlay, "binding:chart_model_invalid"),
+        ("line-source", paired, swatch, "binding:chart_model_invalid"),
+        ("error", error, swatch, "binding:chart_model_invalid"),
+        ("curve", curve, swatch, "binding:chart_model_invalid"),
+        ("different-axis", other_axis, swatch, "binding:chart_model_invalid"),
+    ):
+        yield legend_case(
+            "legend-bar-overlay-" + name,
+            model,
+            [legend_item([key], key_background=backing)],
+            verdict,
+        )
     for name, change, verdict in (
         ("centred", dict(title_align="center"), "ok"),
         ("right", dict(title_align="right"), "ok"),
@@ -4693,6 +4816,23 @@ def _annotations_cases(good, binding, upper_ticks):
     coord = {"axes": annotated["axes"][0]["id"], "x": 5, "y": 3}
     for label, extra, verdict in (
         ("valid", {"data_anchor": coord}, "ok"),
+        ("clipped", {"data_anchor": coord, "clip_to_axes": True}, "ok"),
+        ("unclipped", {"data_anchor": coord, "clip_to_axes": False}, "ok"),
+        ("no-clip-owner", {"clip_to_axes": True}, "chart_model_invalid"),
+        ("numeric-clip", {"data_anchor": coord, "clip_to_axes": 1}, "chart_model_invalid"),
+        ("turn", {"data_anchor": coord, "rotation_mode": "anchor"}, "ok"),
+        (
+            "turn-clipped",
+            {"data_anchor": coord, "rotation_mode": "anchor", "clip_to_axes": True},
+            "ok",
+        ),
+        ("no-turn-owner", {"rotation_mode": "anchor"}, "chart_model_invalid"),
+        (
+            "unknown-rotation",
+            {"data_anchor": coord, "rotation_mode": "default"},
+            "chart_model_invalid",
+        ),
+        ("null-rotation", {"data_anchor": coord, "rotation_mode": None}, "chart_model_invalid"),
         ("unknown-axis", {"data_anchor": {**coord, "axes": "note"}}, "chart_model_invalid"),
         ("wrong-type", {"data_anchor": {**coord, "x": "five"}}, "chart_model_invalid"),
         ("conflicting", {"data_anchor": coord, "series_end": "s1"}, "chart_model_invalid"),
@@ -4908,6 +5048,57 @@ def _annotations_cases(good, binding, upper_ticks):
         errors = base_model()
         errors["series"][0].update(kind="errorbar", yerr="y1", style={"error_direction": direction})
         yield case(f"error-direction-{direction}", errors, expected, binding)
+
+
+def _interval_cases(binding):
+    vertical = base_model()
+    columns = vertical["dataset"]["columns"]
+    columns.update(lower=[-1, 0, 2], width=[0.25, 0.5, 0.8])
+    vertical["data_digest"] = cm.digest_of(vertical["dataset"])
+    vertical["series"][0].update(
+        interval=dict(center="x", low="lower", high="y1", cap="width"),
+        line_cap="butt",
+        line_join="round",
+    )
+    yield case("interval-with-caps", vertical, "ok", binding)
+    horizontal = copy.deepcopy(vertical)
+    line = horizontal["series"][0]
+    line.update(orientation="horizontal", x="y1", y="x")
+    del line["interval"]["cap"]
+    yield case("interval-horizontal-uncapped", horizontal, "ok", binding)
+    dashed = copy.deepcopy(vertical)
+    line = dashed["series"][0]
+    line["style"].update(linestyle="--", alpha=0.6, alpha_steps=255, label="Range")
+    line["dash_stroke"] = dict(capstyle="butt", patterns={"--": [4, 6]})
+    yield case("interval-with-dashed-caps", dashed, "ok", binding)
+    for name, changes in (
+        ("wrong-kind", dict(kind="bar")),
+        ("wrong-orientation", dict(orientation="vertical")),
+        ("transposed-column", dict(x="y1")),
+        ("partial", dict(interval={"center": "x", "high": "y1"})),
+        ("marker", dict(style={"marker": "o"})),
+        ("row-policy", dict(missing_rows="break")),
+    ):
+        bad = copy.deepcopy(vertical)
+        bad["series"][0].update(changes)
+        yield case("invalid-interval-" + name, bad, "chart_model_invalid")
+    for name, column, values in (
+        ("missing", "lower", None),
+        ("length", "lower", [0]),
+        ("text", "lower", ["a", "b", "c"]),
+        ("reversed", "lower", [0, 2, 3]),
+        ("cap", "width", [0.1, -1, 2]),
+        ("empty-cap", "width", [0.1, 0, 2]),
+        ("text-cap", "width", [0.1, "2", 2]),
+    ):
+        bad = copy.deepcopy(vertical)
+        data = bad["dataset"]["columns"]
+        if values is None:
+            del data[column]
+        else:
+            data[column] = values
+        bad["data_digest"] = cm.digest_of(bad["dataset"])
+        yield case("invalid-interval-" + name, bad, "chart_data_invalid")
 
 
 def _box_and_error_cases(binding):
@@ -5415,6 +5606,9 @@ def _volume_cases(binding, bars):
     del interval["bar_plane"]
     interval.update(baseline_column="x", bar_volume={"y_column": "y1", "width_fraction": 0.4})
     volume["axes"][0]["depth_projection"]["camera"]["axis_edges"] = [["front", "back"]] * 3
+    invalid = copy.deepcopy(volume)
+    invalid["series"][0]["width_column"] = "x"
+    yield case("spatial-bar-width-column", invalid, "chart_model_invalid")
     for name, attrs, verdict in (
         ("four-columns", {}, "ok"),
         ("truncated-cone", {"shape": "partial_cone"}, "ok"),

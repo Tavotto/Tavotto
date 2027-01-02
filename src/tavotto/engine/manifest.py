@@ -137,6 +137,7 @@ from manifest_fields import (
     marker_field as _marker_field,
     opacity_field,
     point_size_field,
+    signed_rotation,
     visibility_field,
 )
 from overrides import (
@@ -2440,6 +2441,11 @@ def _text_fields(t) -> list[dict]:
             "rounded": BBOX_DEFAULTS["bbox_rounded"],
         }
     st = _stroke_state(t)
+    rotation = float(t.get_rotation())
+    if getattr(t, "_tavotto_rotation_mode", None) == "anchor":
+        rotation = signed_rotation(rotation)
+    else:
+        rotation = round(rotation, 1)
     axis3d = getattr(t, "_mm_axis", None)  # 3D 轴标签：labelpad 是唯一的位置旋钮
     return [
         {"prop": "text", "type": "text", "value": t.get_text()},
@@ -2493,7 +2499,7 @@ def _text_fields(t) -> list[dict]:
         {
             "prop": "rotation",
             "type": "number",
-            "value": round(float(t.get_rotation()), 1),
+            "value": rotation,
             "min": -180,
             "max": 180,
             "step": 5,

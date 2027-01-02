@@ -1017,8 +1017,34 @@ def histogram_digest(values, groups, spec):
     )
 
 
+def interval_segments(center, low, high, cap=None, *, horizontal=False):
+    """Draw each interval at its observed position. Cap widths are in axis units."""
+
+    def segment(a, b, c, d):
+        return (b, a, d, c) if horizontal else (a, b, c, d)
+
+    for i, (x, start, end) in enumerate(zip(center, low, high, strict=True)):
+        if cap is None:
+            yield segment(x, start, x, end)
+        else:
+            left, right = x - cap[i] / 2, x + cap[i] / 2
+            yield segment(left, end, right, end)
+            yield segment(x, end, x, start)
+            yield segment(left, start, right, start)
+
+
 def series_coordinates(series, columns, axes=None):
     """Draw and measure the same projected centres while retaining all worksheet components."""
+    if interval := series.get("interval"):
+        data = {key: columns[name] for key, name in interval.items()}
+        xs, ys = [], []
+        for a, b, c, d in interval_segments(**data, horizontal="orientation" in series):
+            if xs:
+                xs.append(math.nan)
+                ys.append(math.nan)
+            xs.extend((a, c))
+            ys.extend((b, d))
+        return xs, ys
     xs, ys = columns[series["x"]], columns[series["y"]]
     if "row_x_start" in series:
         first = series["row_x_start"]
@@ -2071,7 +2097,7 @@ def _validated_dataset(model: Any) -> dict:
     _validate_series(
         model, axes_by_id, sources, members_by_axis, columns_with_gaps, grid_widths, grids_with_gaps
     )
-    _validate_row_order(series, columns)
+    _validate_row_order(series, columns, axes_by_id)
     _validate_axis_titles(axes, sources, columns)
     _validate_text_sources(model.get("texts", ()), sources, columns)
     _str(model.get("scene_digest"), "model.scene_digest")
@@ -3676,6 +3702,14 @@ def _validate_texts(model, axes_by_id):
     text_ids = set()
     for item in texts:
         _keys(item, chartfields.PAGE_TEXT_KEYS, "page text")
+        if "clip_to_axes" in item and (
+            type(item["clip_to_axes"]) is not bool or "data_anchor" not in item
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid text clipping")
+        if "rotation_mode" in item and (
+            item["rotation_mode"] != "anchor" or "data_anchor" not in item
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid text rotation mode")
         if "caption_parts" in item:
             parts = item["caption_parts"]
             if (
@@ -4874,7 +4908,7 @@ class _BarSources:
             raise ChartModelError("chart_data_invalid", "unaligned spatial bar coordinates")
 
     def layout(self, sr, axis, columns):
-        if "orientation" in sr:
+        if "orientation" in sr and "interval" not in sr:
             _keys(sr, chartfields.HORIZONTAL_BAR_SERIES_KEYS, "horizontal bar")
             if (
                 sr["orientation"] not in chartfields.SERIES_ORIENTATION_VALUES
@@ -5430,7 +5464,42 @@ def _validate_pie(sr, axis, columns, style, sole_series):
             _validate_sector_rows(policy, len(xs))
 
 
+def _validate_interval(sr, axis, columns):
+    _keys(sr, chartfields.INTERVAL_SERIES_KEYS, "interval series")
+    _keys(sr.get("style", {}), chartfields.INTERVAL_STYLE_KEYS, "interval style")
+    spec = sr["interval"]
+    _keys(spec, chartfields.INTERVAL_KEYS, "interval")
+    horizontal = "orientation" in sr
+    if (
+        sr["kind"] != "line"
+        or axis.get("kind", "numeric") != "numeric"
+        or axis["xscale"] != "linear"
+        or axis["yscale"] != "linear"
+        or "y_stack" in axis
+        or horizontal
+        and sr["orientation"] not in chartfields.SERIES_ORIENTATION_VALUES
+        or spec.get("center") != sr["y" if horizontal else "x"]
+        or spec.get("high") != sr["x" if horizontal else "y"]
+    ):
+        raise ChartModelError("chart_model_invalid", "invalid interval coordinates")
+    _str(spec.get("low"), "interval lower bound")
+    n = len(columns[spec["center"]])
+    for name in spec.values():
+        values = columns.get(_str(name, "interval column"))
+        if not values or len(values) != n or any(isinstance(v, str) for v in values):
+            raise ChartModelError("chart_data_invalid", "unaligned interval columns")
+    if any(a > b for a, b in zip(columns[spec["low"]], columns[spec["high"]])):
+        raise ChartModelError("chart_data_invalid", "reversed interval")
+    if "cap" in spec and any(
+        w <= 0 or not math.isfinite(abs(x) + w / 2)
+        for x, w in zip(columns[spec["center"]], columns[spec["cap"]])
+    ):
+        raise ChartModelError("chart_data_invalid", "invalid interval cap width")
+
+
 def _validate_series_coordinates(sr, axis, columns, columns_with_gaps, grids, grid_widths):
+    if "interval" in sr:
+        _validate_interval(sr, axis, columns)
     if sr.get("kind") == "image":
         # 图像/网格系列：数据源是 grid，不是 x/y 列
         if "cell_groups" in sr.get("image_spec", {}):
@@ -6327,7 +6396,12 @@ def _validate_bar_scale(sr, axis, columns, style):
         raise ChartModelError("chart_model_invalid", "column binding requires independent bars")
     required = [sr["x"]] if "orientation" in sr else [sr["x"], sr["y"]]
     if "width_column" in sr:
-        if "bar_width" in style or "bar_width_fraction" in style or axis["xscale"] != "linear":
+        if (
+            "grouped_intervals" in sr
+            or "bar_width" in style
+            or "bar_width_fraction" in style
+            or axis["xscale"] != "linear"
+        ):
             raise ChartModelError("chart_model_invalid", "conflicting column widths")
         required.append(sr["width_column"])
     if "fill_scale" in sr:
@@ -6965,41 +7039,50 @@ def _validate_text_sources(texts, sources, columns):
                 )
 
 
-def _validate_row_order(series, columns):
+def _validate_row_order(series, columns, axes):
     """One permutation per contiguous block, preserving each series' own row order."""
     blocks = {}
     for i, sr in enumerate(series):
         if "row_order" not in sr:
             continue
-        _keys(sr, chartfields.ROW_ORDER_SERIES_KEYS, "ordered scatter")
+        if sr["kind"] == "bar":
+            axis = axes[sr["axes"]]
+            if (
+                axis.get("kind", "numeric") not in ("numeric", "categorical")
+                or "depth_projection" in axis
+            ):
+                raise ChartModelError("chart_model_invalid", "row order requires planar bars")
+            _keys(sr, chartfields.PLAIN_BAR_SERIES_KEYS, "ordered bar")
+        else:
+            _keys(sr, chartfields.ROW_ORDER_SERIES_KEYS, "ordered scatter")
         spec = sr["row_order"]
         _keys(spec, chartfields.ROW_ORDER_KEYS, "row order")
-        group = _str(spec.get("group"), "marker group")
+        group = _str(spec.get("group"), "row group")
         rows = spec.get("rows")
         # A stride omits rows, while spherical shading paints several passes
         # over the whole series. Neither has one marker per worksheet row.
         if (
-            sr["kind"] != "scatter"
+            sr["kind"] not in ("scatter", "bar")
             or {"marker_stride", "marker_shading"}.intersection(sr.get("style", {}))
             or not isinstance(rows, list)
             or not rows
             or len(rows) != len(columns[sr["y"]])
         ):
-            raise ChartModelError("chart_model_invalid", "expected one rank per scatter marker")
+            raise ChartModelError("chart_model_invalid", "expected one rank per mark")
         blocks.setdefault(group, []).append((i, sr))
     for head, block in blocks.items():
         start, first = block[0]
         if len(block) < 2 or first["id"] != head:
-            raise ChartModelError("chart_model_invalid", "invalid marker group head")
+            raise ChartModelError("chart_model_invalid", "invalid row group head")
         count = sum(len(sr["row_order"]["rows"]) for _, sr in block)
         seen = set()
         for expected, (i, sr) in enumerate(block, start):
-            if expected != i or sr["axes"] != first["axes"]:
-                raise ChartModelError("chart_model_invalid", "disconnected marker group")
+            if expected != i or sr["axes"] != first["axes"] or sr["kind"] != first["kind"]:
+                raise ChartModelError("chart_model_invalid", "disconnected row group")
             previous = -1
             for rank in sr["row_order"]["rows"]:
                 if type(rank) is not int or not previous < rank < count or rank in seen:
-                    raise ChartModelError("chart_model_invalid", "invalid marker permutation")
+                    raise ChartModelError("chart_model_invalid", "invalid row permutation")
                 seen.add(rank)
                 previous = rank
 
@@ -7236,9 +7319,10 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
             )
             if "overlay" in entry:
                 others = entry["overlay"]
+                swatch = entry.get("sample") == "series_style"
                 if (
                     not source
-                    or "sample" in entry
+                    or ("sample" in entry and not swatch)
                     or "when_hidden" in entry
                     or not isinstance(others, list)
                     or not 1 <= len(others) <= 255
@@ -7247,17 +7331,23 @@ def validate_legend_spec(legend: Any, model: dict) -> list:
                     or sum(isinstance(e, dict) and e.get("series") == sid for e in entries) != 1
                 ):
                     raise ChartModelError("chart_model_invalid", "invalid overlaid legend key")
-                for name in [sid, *others]:
+                if swatch:
+                    if source["kind"] != "bar":
+                        raise ChartModelError("chart_model_invalid", "overlay needs a bar swatch")
+                    _keys(source, chartfields.PLAIN_BAR_SERIES_KEYS, "bar swatch")
+                for name in others if swatch else [sid, *others]:
                     member = series_by_id.get(name)
                     if (
                         not member
                         or member["axes"] != source["axes"]
-                        or member["kind"] not in ("line", "scatter")
+                        or member["kind"] not in (("scatter",) if swatch else ("line", "scatter"))
                         or any(k in member for k in ("row_groups", "point_scale", "stroke_scale"))
                     ):
                         raise ChartModelError(
                             "chart_model_invalid", "invalid legend overlay source"
                         )
+                    if swatch:
+                        _keys(member, chartfields.BAR_OVERLAY_POINT_KEYS, "bar overlay")
             if grouped or "member" in entry or "group_label" in entry:
                 if (
                     (not grouped and (source is None or source["kind"] != "pie"))

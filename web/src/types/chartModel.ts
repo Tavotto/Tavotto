@@ -506,6 +506,9 @@ interface ChartChord {
 
 export interface ChartSeries {
   orientation?: 'horizontal'
+  /** 每行一个区间。center 仅指主线所在位置，不代表均值。low、high 是两端，
+   * cap 为数据单位的端帽全宽。竖向 x、y 分别复用 center、high 两列，横向互换。 */
+  interval?: { center: string; low: string; high: string; cap?: string }
   bar_gradient?: string[]
   /** 替换线型的段长与端帽。 */
   dash_stroke?: ChartDashStroke & { unit_pt?: number }
@@ -564,6 +567,7 @@ export interface ChartSeries {
   /** 非负误差列，逐行对齐；grid 为图像系列的矩阵 id。 */
   yerr?: string
   grid?: string
+  /** 逐柱厚度列。竖柱用 x 单位，横柱用 y 单位，非正值不画。 */
   width_column?: string
   /** 折线每点为一列样本的均值；marker_gap 为记号周围挖掉的半径（记号大小倍数）。 */
   sample_means?: { columns: string[]; marker_gap?: number }
@@ -625,7 +629,7 @@ export interface ChartSeries {
   style_sources?: Partial<Record<'color' | 'linewidth' | 'linestyle' | 'marker' | 'markersize' | 'markerfacecolor' | 'markeredgecolor' | 'edgecolor' | 'alpha' | 'visible' | 'facecolor' | 'hatch' | 'hatch_linewidth' | 'hatchcolor', string>>
   ternary?: { z: string, x_vertex: 'left' | 'right' }
   marker_geometry?: ChartMarker[]
-  /** 同层首个系列的 id 与各行从零起的绘制次序。目前仅用于散点。 */
+  /** 同层首个系列的 id 与各行从零起的绘制次序。每组均为散点，或均为平面柱。 */
   row_order?: { group: string; rows: number[] }
   /** 三维实体柱：x 与 y_column 定位置、y 为终值；face_inset 与相机 basis 同一单位。 */
   bar_volume?: ChartVolumeSurface & { y_column: string; cell_grid?: { shape: [number, number]; extent: [number, number, number, number]; scale: ChartPalette; depth_fraction?: number; manual_bins?: Record<'x' | 'y', { column: string; start: number; step: number }> }; height_colors?: string[]; width_fraction?: number; width_source?: string; stack_by?: 'comment' | 'all'; depth_axis?: 'secondary' }
@@ -692,7 +696,7 @@ export interface ChartModel {
   translated_range?: { parent: string; child: string; dimension: 'x' | 'y'; offset: number }
   shared_x_ranges?: string[][]
   tables?: { id: string, node: string, axes?: string, number_format?: typeof contract.PAGE_TABLE_FORMAT, rect: number[], columns: string[], widths: number[], facecolor: string, merged_rows?: number[] }[]
-  texts?: { id: string, node: string, text: string, x: number, y: number, fontsize: number, color: string, caption_parts?: (string | WorksheetCaptionPart)[], font_cell_edge?: 'top' | 'bottom', font_cell_anchor?: { axes: string; x: number; y: number }, base_tick_clearance?: { axes: string; unit_pt: number }, series_end?: string, end_at_right?: true, cell_value?: { column: string, row: number, number_format: WorksheetNumberFormat }, bar_value?: { series: string, row: number, end_label_column?: string, number_format?: WorksheetNumberFormat & { minus_sign?: '-' | '−' }, page_unit_pt?: number, at_end?: true, x_max_factor?: number }, data_anchor?: { axes: string, x: number, y: number, space?: 'axes' } | { axes: string, sample: string, percentile: number, y: number, axis_fraction?: true, decimal_places?: number } | { axes: string, row: number, x_column: string, y_column: string, text_column: string }, band?: { edge: (typeof contract.PAGE_BAND_EDGE_VALUES)[number], em: number, baseline_em: number } }[]
+  texts?: { id: string, node: string, text: string, x: number, y: number, fontsize: number, color: string, caption_parts?: (string | WorksheetCaptionPart)[], font_cell_edge?: 'top' | 'bottom', font_cell_anchor?: { axes: string; x: number; y: number }, base_tick_clearance?: { axes: string; unit_pt: number }, series_end?: string, end_at_right?: true, cell_value?: { column: string, row: number, number_format: WorksheetNumberFormat }, bar_value?: { series: string, row: number, end_label_column?: string, number_format?: WorksheetNumberFormat & { minus_sign?: '-' | '−' }, page_unit_pt?: number, at_end?: true, x_max_factor?: number }, clip_to_axes?: boolean, rotation_mode?: 'anchor', data_anchor?: { axes: string, x: number, y: number, space?: 'axes' } | { axes: string, sample: string, percentile: number, y: number, axis_fraction?: true, decimal_places?: number } | { axes: string, row: number, x_column: string, y_column: string, text_column: string }, band?: { edge: (typeof contract.PAGE_BAND_EDGE_VALUES)[number], em: number, baseline_em: number } }[]
   series: ChartSeries[]
   dataset: ChartDataset
   column_views?: Record<string, { column: string, start: number }>
@@ -710,7 +714,7 @@ export interface ChartLegendEntry {
   label: string
   /** 缺席 = custom（保持脚本原样示意）；在场 = follow_source（模型 series id）。 */
   series?: string
-  /** 与首个示意叠放的系列，按图中绘制次序。 */
+  /** 与首个示意叠放的系列，按图中绘制次序。普通柱的 series_style 色块上只叠同轴散点。 */
   overlay?: string[]
   /** none 只占位；colormap 画图像系列色标条。 */
   sample?: (typeof contract.LEGEND_SAMPLE_VALUES)[number]
@@ -1035,13 +1039,18 @@ function isWorksheetCaptionPart(value: unknown): value is WorksheetCaptionPart {
     && typeof part.include_unit === 'boolean' && typeof part.prefer_comment === 'boolean'
 }
 
-function validRowOrder(series: ChartSeries[], columns: Record<string, unknown[]>): boolean {
+function validRowOrder(series: ChartSeries[], columns: Record<string, unknown[]>, axes: Map<string, ChartAxes>): boolean {
   const blocks = new Map<string, number[]>()
   for (const [i, sr] of series.entries()) {
     if (!('row_order' in sr)) continue
     const spec = sr.row_order
-    if (!keysAllowed(sr, contract.ROW_ORDER_SERIES_KEYS) || !keysAllowed(spec, contract.ROW_ORDER_KEYS)
-      || typeof spec.group !== 'string' || sr.kind !== 'scatter'
+    if (sr.kind === 'bar') {
+      const axis = axes.get(sr.axes)!
+      if (!keysAllowed(sr, contract.PLAIN_BAR_SERIES_KEYS) || 'depth_projection' in axis
+        || !['numeric', 'categorical'].includes(axis.kind ?? 'numeric')) return false
+    } else if (sr.kind !== 'scatter' || !keysAllowed(sr, contract.ROW_ORDER_SERIES_KEYS)) return false
+    if (!keysAllowed(spec, contract.ROW_ORDER_KEYS)
+      || typeof spec.group !== 'string'
       || 'marker_stride' in (sr.style ?? {}) || 'marker_shading' in (sr.style ?? {})
       || !Array.isArray(spec.rows) || !spec.rows.length || spec.rows.length !== columns[sr.y].length) return false
     if (!blocks.has(spec.group)) blocks.set(spec.group, [])
@@ -1053,7 +1062,7 @@ function validRowOrder(series: ChartSeries[], columns: Record<string, unknown[]>
     const count = block.reduce((n, i) => n + series[i].row_order!.rows.length, 0)
     const seen = new Set<number>()
     for (const [offset, i] of block.entries()) {
-      if (i !== block[0] + offset || series[i].axes !== first.axes) return false
+      if (i !== block[0] + offset || series[i].axes !== first.axes || series[i].kind !== first.kind) return false
       let previous = -1
       for (const rank of series[i].row_order!.rows) {
         if (!Number.isInteger(rank) || rank <= previous || rank >= count || seen.has(rank)) return false
@@ -1771,6 +1780,8 @@ export function validateChartModel(model: unknown): ChartVerdict {
     if (!Array.isArray(m.texts)) return invalid()
     for (const item of m.texts) {
       if (!keysAllowed(item, contract.PAGE_TEXT_KEYS)
+          || ('clip_to_axes' in item && (typeof item.clip_to_axes !== 'boolean' || !('data_anchor' in item)))
+          || ('rotation_mode' in item && (item.rotation_mode !== 'anchor' || !('data_anchor' in item)))
           || ('font_cell_anchor' in item && (
             !item.font_cell_edge || !keysAllowed(item.font_cell_anchor, contract.FONT_CELL_ANCHOR_KEYS)
             || !isFiniteNumber(item.font_cell_anchor.x) || !isFiniteNumber(item.font_cell_anchor.y)
@@ -2479,7 +2490,22 @@ export function validateChartModel(model: unknown): ChartVerdict {
     }
     if (sr.kind !== 'image' && !('bar_volume' in sr) && axis.y_category_column
       && ((!('point_scale' in sr) && sr.orientation !== 'horizontal') || sr.y !== axis.y_category_column)) return reject('chart_data_invalid')
-    if ('orientation' in sr) {
+    if ('interval' in sr) {
+      const spec = sr.interval as ChartSeries['interval']
+      const horizontal = 'orientation' in sr
+      if (sr.kind !== 'line' || (axis.kind ?? 'numeric') !== 'numeric' || axis.xscale !== 'linear' || axis.yscale !== 'linear' || 'y_stack' in axis
+        || !keysAllowed(sr, contract.INTERVAL_SERIES_KEYS) || ('style' in sr && !keysAllowed(sr.style, contract.INTERVAL_STYLE_KEYS))
+        || !keysAllowed(spec, contract.INTERVAL_KEYS) || (horizontal && !oneOf(contract.SERIES_ORIENTATION_VALUES, sr.orientation))
+        || spec.center !== (horizontal ? sr.y : sr.x) || spec.high !== (horizontal ? sr.x : sr.y)
+        || typeof spec.low !== 'string' || !spec.low || ('cap' in spec && (typeof spec.cap !== 'string' || !spec.cap))) return invalid()
+      const center = columns[spec.center], low = columns[spec.low], high = columns[spec.high]
+      if (!center?.length || !center.every(isFiniteNumber) || low?.length !== center.length || high?.length !== center.length
+        || !low.every(isFiniteNumber) || !high.every(isFiniteNumber) || low.some((v, i) => v > high[i])) return reject('chart_data_invalid')
+      if (spec.cap) {
+        const cap = columns[spec.cap]
+        if (cap?.length !== center.length || cap.some((w, i) => !isFiniteNumber(w) || w <= 0 || !Number.isFinite(Math.abs(center[i]) + w / 2))) return reject('chart_data_invalid')
+      }
+    } else if ('orientation' in sr) {
       if (!oneOf(contract.SERIES_ORIENTATION_VALUES, sr.orientation) || sr.kind !== 'bar' || (axis.kind ?? 'numeric') !== 'numeric'
         || axis.xscale !== 'linear' || axis.yscale !== 'linear'
         || !keysAllowed(sr, contract.HORIZONTAL_BAR_SERIES_KEYS)) return invalid()
@@ -2894,7 +2920,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if (sr.kind !== 'bar' || 'indexed_stack' in sr) return invalid()
       const required = sr.orientation === 'horizontal' ? [sr.x] : [sr.x, sr.y]
       if ('width_column' in sr) {
-        if (axis.xscale !== 'linear' || (sr.style && typeof sr.style === 'object' &&
+        if ('grouped_intervals' in sr || axis.xscale !== 'linear' || (sr.style && typeof sr.style === 'object' &&
           ('bar_width' in sr.style || 'bar_width_fraction' in sr.style))) return invalid()
         required.push(sr.width_column)
       }
@@ -3318,7 +3344,7 @@ export function validateChartModel(model: unknown): ChartVerdict {
       if ('vmin' in style && 'vmax' in style && (style.vmin as number) >= (style.vmax as number)) return invalid()
     }
   }
-  if (!validRowOrder(series, columns)) return invalid()
+  if (!validRowOrder(series, columns, axesById)) return invalid()
   if (clearances.some(([symbol, parent]) => anchoredMarkers.get(symbol) !== parent)) return invalid()
 
   for (const ax of axes as ChartAxes[]) {
@@ -3588,14 +3614,17 @@ export function validateChartBinding(binding: unknown, model: ChartModel): Chart
         const grouped = sourceSeries?.row_groups || sourceSeries?.radial_bars || sourceSeries?.point_scale?.category_color
         if ('overlay' in le) {
           const others = le.overlay
-          if (!sourceSeries || 'sample' in le || 'when_hidden' in le
+          const swatch = le.sample === 'series_style'
+          if (!sourceSeries || ('sample' in le && !swatch) || 'when_hidden' in le
             || !Array.isArray(others) || !others.length || others.length > 255 || !others.every(id => typeof id === 'string')
             || new Set([le.series, ...others]).size !== others.length + 1
             || items.filter(entry => entry?.series === le.series).length !== 1) return invalid()
-          for (const id of [sourceSeries.id, ...others]) {
+          if (swatch && (sourceSeries.kind !== 'bar' || !keysAllowed(sourceSeries, contract.PLAIN_BAR_SERIES_KEYS))) return invalid()
+          for (const id of swatch ? others : [sourceSeries.id, ...others]) {
             const member = seriesById.get(id)
             if (!member || member.axes !== sourceSeries.axes || !['line', 'scatter'].includes(member.kind)
               || 'row_groups' in member || 'point_scale' in member || 'stroke_scale' in member) return invalid()
+            if (swatch && (member.kind !== 'scatter' || !keysAllowed(member, contract.BAR_OVERLAY_POINT_KEYS))) return invalid()
           }
         }
         if ('worksheet_label' in le) {

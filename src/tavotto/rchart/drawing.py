@@ -8,7 +8,7 @@ from collections import defaultdict
 from itertools import chain, product
 from xml.etree import ElementTree as ET
 
-from . import TOLERANCE_PT, _diff
+from . import TOLERANCE_PT, _diff, _need
 from .svg import (
     _SVG,
     _box,
@@ -223,12 +223,29 @@ def _dashes(shape):
     return tuple(values)
 
 
-def display(svg: str) -> list:
+def _measure_text(label: dict, measurements) -> None:
+    entry = next(measurements, None)
+    _need(isinstance(entry, tuple) and len(entry) == 2 and entry[0] == label, code="r_label_layout")
+    if (ink := entry[1]) is not None:
+        _need(
+            isinstance(ink, tuple)
+            and len(ink) == 2
+            and all(type(v) in (int, float) and math.isfinite(v) for v in ink),
+            code="r_label_layout",
+        )
+        label["ink"] = ink
+
+
+def display(svg: str, *, text_metrics=None, text_clips=False) -> list:
     """What a drawing paints, in paint order, including the vertices of data marks.
 
     An outline is its four strokes, so a border drawn as one rectangle and one
     drawn as four lines read alike. What a later opaque box or stroke hides
     altogether is left out, as is white paint with nothing under it.
+
+    For data labels, supply (text landmark, (ascent, descent) or None) for
+    every nonblank SVG text in order. On redraw the texts can move in the
+    paint stack: match each to its original before using the measurements.
     """
     root = ET.fromstring(svg.encode("utf-8"))
     stroke_default, fill_default = _default_stroke(root), _default_fill(root)
@@ -248,6 +265,15 @@ def display(svg: str) -> list:
                 x0, y0, x1, y1 = max(x0, c0), max(y0, d0), min(x1, c1), min(y1, d1)
             node = parents.get(node)
         return (x0, y0, x1, y1) if x1 - x0 > 1e-3 and y1 - y0 > 1e-3 else None
+
+    measurements = iter(text_metrics) if text_metrics is not None else None
+    if measurements is not None or text_clips:
+        frame = _numbers(root.get("viewBox", ""))
+        _need(len(frame) == 4, code="r_label_layout")
+        x, y, w, h = frame
+        page = x, y, x + w, y + h
+    else:
+        page = None
 
     stroke_groups = {}
 
@@ -289,7 +315,14 @@ def display(svg: str) -> list:
     for node, shape in _items(root):
         if node.tag == _SVG + "text":
             if "".join(node.itertext()).strip():
-                found.append(dict(_text(node), kind="text"))
+                label = _text(node)
+                if measurements is not None:
+                    _measure_text(label, measurements)
+                if page is not None:
+                    # The page itself is the implicit clip. An empty intersection
+                    # still describes a text that must be present and match.
+                    label["clip"] = clipped(node, page) or ()
+                found.append(dict(label, kind="text"))
             continue
         if shape.tag.removeprefix(_SVG) not in (
             "rect",
@@ -364,6 +397,9 @@ def display(svg: str) -> list:
             corner = "SQUARE" if join.startswith("MIT") else "ROUND"
             for side in ((x0, y0, x1, y0), (x0, y1, x1, y1), (x0, y0, x0, y1), (x1, y0, x1, y1)):
                 stroke(node, side, color, width, corner, True, _dashes(shape))
+    if measurements is not None:
+        end = object()
+        _need(next(measurements, end) is end, code="r_label_layout")
     return _showing(found)
 
 
@@ -397,6 +433,32 @@ def _showing(found: list) -> list:
     return shown
 
 
+def _clip_text(points, box):
+    """Intersect a rotated label with the four half-planes of its clip."""
+    if not box:
+        return []
+    for i, edge in enumerate(box):
+        axis, direction = i % 2, 1 if i < 2 else -1
+        inside = []
+        previous = points[-1]
+        before = direction * (previous[axis] - edge)
+        for point in points:
+            after = direction * (point[axis] - edge)
+            if (before < 0) != (after < 0):
+                t = before / (before - after)
+                inside.append(tuple(a + t * (b - a) for a, b in zip(previous, point)))
+            if after >= 0:
+                inside.append(point)
+            previous, before = point, after
+        if not inside:
+            return []
+        points = inside
+    # Touching the boundary with a single point or line leaves no ink.
+    x, y = points[0]
+    area = sum((u - x) * (b - y) - (v - y) * (a - x) for (u, v), (a, b) in zip(points, points[1:]))
+    return points if abs(area) > 1e-9 else []
+
+
 def _corners_of(mark: dict) -> list:
     """The corners of what a mark covers; a text's from its anchor and its width."""
     if mark["kind"] != "text":
@@ -407,23 +469,32 @@ def _corners_of(mark: dict) -> list:
     left = -width * {"center": 0.5, "right": 1.0}.get(mark["align"], 0.0)
     turned = math.radians(mark["angle"])
     along, up = (math.cos(turned), -math.sin(turned)), (-math.sin(turned), -math.cos(turned))
-    # capitals and digits, without descenders: only ink that is surely there
-    return [
+    # Without a measurement keep the original capital-height estimate.
+    ascent, descent = mark.get("ink") or (0.7 * size, 0.0)
+    points = [
         (mark["x"] + a * along[0] + u * up[0], mark["y"] + a * along[1] + u * up[1])
         for a, u in (
-            (left, 0.0),
-            (left + width, 0.0),
-            (left + width, 0.7 * size),
-            (left, 0.7 * size),
+            (left, -descent),
+            (left + width, -descent),
+            (left + width, ascent),
+            (left, ascent),
         )
     ]
+    return _clip_text(points, mark["clip"]) if "clip" in mark else points
 
 
 def _overlap(one: dict, other: dict, depth: float = 0.25) -> bool:
     """Whether two marks cover common ground, deeper than rounding would."""
     a, b = _corners_of(one), _corners_of(other)
-    for shape in (a, b):
-        for (x0, y0), (x1, y1) in zip(shape, shape[1:]):
+    if not a or not b:
+        return False
+    for shape, mark in ((a, one), (b, other)):
+        # For a rectangle the last edge is parallel to the second. After
+        # clipping it can define a separate axis of its own.
+        following = shape[1:]
+        if "clip" in mark:
+            following.append(shape[0])
+        for (x0, y0), (x1, y1) in zip(shape, following):
             length = math.hypot(x1 - x0, y1 - y0)
             if length < 1e-9:
                 continue
@@ -449,6 +520,23 @@ def _apart(want: dict, got: dict):
         same = same and abs(want["size"] - got["size"]) <= 0.05
         same = same and abs((got["angle"] - want["angle"] + 180) % 360 - 180) <= 0.1
         off = max(abs(got["x"] - want["x"]), abs(got["y"] - want["y"]))
+        if "clip" in want or "clip" in got:
+            if not same or off > TOLERANCE_PT or "clip" not in want or "clip" not in got:
+                return None
+            before, after = want["clip"], got["clip"]
+            if len(before) != len(after):
+                return None
+            for a, b in zip(before, after):
+                off = max(off, abs(a - b))
+            # Matplotlib can omit textLength and has no baseline metrics.
+            # _placed has already converted the start to R's alignment anchor.
+            actual = dict(
+                got, width=got["width"] or want["width"], ink=got.get("ink", want.get("ink"))
+            )
+            if actual["align"] == "left":
+                actual["align"] = want["align"]
+            if bool(_corners_of(want)) != bool(_corners_of(actual)):
+                return None
         return off if same and off <= TOLERANCE_PT else None
     if want["paint"] != got["paint"]:
         return None
@@ -580,6 +668,10 @@ def _compare(theirs: list, mine: list) -> list[dict]:
     return wrong
 
 
+def compare_svg(theirs: list, svg: str) -> list[dict]:
+    return _compare(theirs, display(svg, text_clips=any("clip" in m for m in theirs)))
+
+
 def verify(found: dict, svg: str, left: float) -> list[dict]:
     """Check every mark, including ones that no model field names."""
     wrong = []
@@ -601,7 +693,7 @@ def verify(found: dict, svg: str, left: float) -> list[dict]:
         want, got, x, y = unlike[0]
         where = [round(x, 2), round(y, 2)]
         wrong.append(_diff("paint", count=len(unlike), want=want, got=got, at_pt=where))
-    wrong += _compare(found["source_marks"], display(svg))
+    wrong += compare_svg(found["source_marks"], svg)
     paper = background(svg, _corners(found["panel"]))
     if paper != found["source_background"]:
         wrong.append(_diff("background", got=paper, want=found["source_background"]))

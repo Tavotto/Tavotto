@@ -3,6 +3,8 @@ import { svgPreviewCoordinates } from './svgPreviewCoordinates'
 export interface SvgPreviewTargets {
   mapped: boolean
   nodes: Element[]
+  /** 没有公共 DOM 节点、每根可见柱都能独立核对的原生柱形组。 */
+  separateBars?: true
 }
 
 type TargetEntry = { transform: string[]; style: string[] }
@@ -108,6 +110,36 @@ function getIdIndex(svg: SVGSVGElement): IdIndexMap {
   return entry.map
 }
 
+function separateBars(
+  svg: SVGSVGElement,
+  group: string,
+  map: Record<string, TargetEntry>,
+  nodes: Element[],
+): boolean {
+  if (nodes.length < 2 || !/^axes_(0|[1-9]\d*)\.barseries_(0|[1-9]\d*)$/.test(group)) return false
+  const index = getIdIndex(svg)
+  const ids = new Set(map[group].style)
+  const prefix = group + '.bar_'
+  if (index.has(group) || map[group].transform.length !== nodes.length) return false
+  for (const [i, node] of nodes.entries()) {
+    const id = node.id
+    if (!id.startsWith(prefix) || !/^(0|[1-9]\d*)$/.test(id.slice(prefix.length))
+      || map[group].transform[i] !== id || node.localName !== 'g' || node.childElementCount !== 1
+      || node.firstElementChild?.localName !== 'path') return false
+    const own = map[id]
+    if (!own || own.style.length !== 1 || own.style[0] !== id
+      || own.transform.length !== 1 || own.transform[0] !== id) return false
+  }
+  // 不能漏掉可见柱，也不能把别组共用的节点当成这一组独有。隐藏柱两张表都为空。
+  for (const id of index.keys()) if (id.startsWith(prefix) && !ids.has(id)) return false
+  for (const [owner, entry] of Object.entries(map)) {
+    if (owner === group || ids.has(owner)) continue
+    if (owner.startsWith(prefix) && (entry.style.length || entry.transform.length)) return false
+    if (entry.style.some(id => ids.has(id)) || entry.transform.some(id => ids.has(id))) return false
+  }
+  return true
+}
+
 /**
  * 在指定 `<svg>` 子树内按 id 查找首个匹配后代，严格不越界到其他面板的同 id 元素。
  * 优先走 `ownerDocument.getElementById`（O(1)），命中且确属当前 svg 后代时直接返回；
@@ -175,6 +207,8 @@ export function svgPreviewTargets(
         resolved[operation].push(node)
       }
     }
-    return { mapped: true, nodes: resolved[kind] }
+    const result: SvgPreviewTargets = { mapped: true, nodes: resolved[kind] }
+    if (kind === 'style' && separateBars(svg, gid, map, result.nodes)) result.separateBars = true
+    return result
   } catch { return null }
 }
