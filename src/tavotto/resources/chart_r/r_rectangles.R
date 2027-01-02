@@ -15,7 +15,7 @@ rectangle_reader <- function(reader, data) {
     need(all(painted$linetype %in% c(1, "solid")), "r_line_style")
     need(is.null(layer$computed_geom_params$linejoin) ||
          layer$computed_geom_params$linejoin == "mitre", "r_line_style")
-    list(data = painted, guide = list(aesthetic = "fill", levels = character()))
+    list(data = painted, original = data$alpha, guide = list(aesthetic = "fill", levels = character()))
   }
   reader$locate <- function(layer, axes) {
     for (d in c("x", "y")) {
@@ -42,6 +42,8 @@ span_fields <- function(layer) {
   edge <- trace_ink(data$colour, rep(NA_real_, nrow(data)))
   need(all(is.na(data$colour) | edge$alpha == 1 | edge$alpha == brush$alpha), "r_line_style")
   lapply(seq_len(nrow(data)), function(i) {
+    if (!is.na(data$fill[i]) && is.na(data$colour[i]))
+      brush$alpha[i] <- brush_opacity(brush$alpha[i], data$alpha[i], layer$original[i])
     xs <- sort(c(data$xmin[i], data$xmax[i]))
     ys <- sort(c(data$ymin[i], data$ymax[i]))
     need(xs[1L] < xs[2L] && ys[1L] < ys[2L], "r_unbounded_rect")

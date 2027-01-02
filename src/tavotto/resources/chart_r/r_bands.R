@@ -33,6 +33,15 @@ locate_bands <- function(layer, axes) {
   layer
 }
 
+# The device writes opacity with two significant digits after quantising the
+# ink. Keep a separately edited brush value only when that is what it drew.
+# In particular, 1/255 does not round-trip as an explicit 1/255 in the SVG.
+brush_opacity <- function(channel, alpha, original) {
+  a <- alpha[1L]
+  if (is.finite(a) && a > 0 && a < 1 && a == signif(channel, 2L) &&
+      all(!is.na(alpha) & alpha == a) && any(is.na(original) | original != a)) a else channel
+}
+
 band_fields <- function(layer) {
   # After handle_na a single series can own disjoint runs with different
   # drawn group numbers. Keep the original group for write-back.
@@ -45,6 +54,8 @@ band_fields <- function(layer) {
     need(length(unique(brush$rgb)) == 1L && length(unique(brush$alpha)) == 1L, "r_gradient_fill")
     need(nrow(unique(d[c("colour", "linewidth", "linetype")])) == 1L, "r_line_style")
     ribbon <- !is.null(layer$outline)
+    if (ribbon && !anyNA(d$fill) && (layer$outline != "full" || is.na(d$colour[1])))
+      brush$alpha[1] <- brush_opacity(brush$alpha[1], d$alpha, layer$original$alpha[d$.source_row])
     list(
       fill = if (ribbon) list(colour = if (is.na(d$fill[1])) "none" else brush$rgb[1],
          alpha = brush$alpha[1], visible = d$.brush[1]),
