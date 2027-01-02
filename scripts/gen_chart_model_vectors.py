@@ -5230,6 +5230,9 @@ def _annotations_cases(good, binding, upper_ticks):
         ("unknown-axis", {"data_anchor": {**coord, "axes": "note"}}, "chart_model_invalid"),
         ("wrong-type", {"data_anchor": {**coord, "x": "five"}}, "chart_model_invalid"),
         ("conflicting", {"data_anchor": coord, "series_end": "s1"}, "chart_model_invalid"),
+        ("follows-ticks", {"data_anchor": coord, "follows_ticks": "x"}, "ok"),
+        ("follows-other", {"data_anchor": coord, "follows_ticks": "z"}, "chart_model_invalid"),
+        ("follows-unanchored", {"follows_ticks": "y"}, "chart_model_invalid"),
     ):
         model = {**annotated, "texts": [{**annotated["texts"][0], **extra}]}
         yield case(f"text-data-anchor-{label}", model, verdict, linked)
@@ -6711,11 +6714,14 @@ def _histogram_cases(binding):
         if unit is not None:
             axis["grid_dash_stroke"]["unit_pt"] = unit
         yield _bind_on_success(name, model, verdict, binding)
-    for name, value, verdict in (
-        ("fixed-ticks-until-rescaled", True, "ok"),
-        ("fixed-ticks-until-rescaled-not-bool", 1, "chart_model_invalid"),
+    for name, value, verdict, more in (
+        ("fixed-ticks-until-rescaled", True, "ok", {}),
+        ("fixed-ticks-until-rescaled-not-bool", 1, "chart_model_invalid", {}),
+        ("fixed-ticks-divided-until-rescaled", True, "ok", dict(tick_divisors=dict(x=10))),
+        ("fixed-ticks-divided", False, "chart_model_invalid", dict(tick_divisors=dict(x=10))),
     ):
         model = base_model()
+        model["axes"][0].update(more)
         model["axes"][0]["fixed_ticks"] = {
             "x": {
                 "major": [{"value": 1.0, "label": "one"}],

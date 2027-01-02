@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import codecs
+import math
 import re
 from pathlib import Path
 
@@ -277,6 +278,8 @@ def _place(gid: str, document: dict, sources: dict, owners: dict, prop: str = ""
         item = model["texts"][int(at[1])]
         anchor, source = item.get("data_anchor"), sources.get("texts", {}).get(item.get("id"))
         if isinstance(source, dict):  # 写在坐标区里的文字
+            if source["type"] not in _NOTES:
+                raise Blocked("matlab_save_unsupported")
             return f"{_ax(source['axes'])}@{source['child']}", _NOTES[source["type"]], ""
         if anchor is None:  # 整页总标题
             if not source:
@@ -376,7 +379,7 @@ def _small_scale_ticks(model: dict, series: str, limits: list) -> list:
     return [v for v in spec.get("colorbar_minor_ticks", {}).get("values", ()) if low <= v <= high]
 
 
-def _held(gid: str, prop: str, name: str, after: dict, sources: dict, edits: list) -> list:
+def _held(gid: str, prop: str, name: str, after: dict, sources: dict, edits: list, model) -> list:
     """改一根轴的范围时 MATLAB 会重选它的刻度，还会按露出来的数据重定另一根轴：都按预览写明。"""
     held = []
     if (ticks := f"{gid}.{prop[0]}ticks") in after and "major_values" in after[ticks]:
@@ -385,6 +388,11 @@ def _held(gid: str, prop: str, name: str, after: dict, sources: dict, edits: lis
             held.append(
                 ("TickValues" if name == "Limits" else f"{prop[0].upper()}Tick", _steps(at))
             )
+    axis = model["axes"][int(gid.removeprefix("axes_"))]
+    if prop[0] in axis.get("fixed_ticks", {}) and axis[prop[0] + "scale"] == "linear":
+        # 数量级变了 MATLAB 会另选公共倍数（×10ⁿ），预览里的倍数不变
+        power = round(math.log10(axis.get("tick_divisors", {}).get(prop[0], 1)))
+        held.append(("Exponent" if name == "Limits" else f"{prop[0].upper()}Axis.Exponent", power))
     other = "ylim" if prop == "xlim" else "xlim"
     # 双纵轴的两根各有范围，坐标区上的 YLim 只管其中一根
     paired = (sources.get("sides") or [None])[int(gid.removeprefix("axes_")) :][:1] not in (
@@ -450,7 +458,7 @@ def plan(edits: list, document: dict, view: dict, sources: dict) -> list[dict]:
             done.append(dict(reason=no.reason))
             continue
         if prop in ("xlim", "ylim"):
-            done[-1]["also"] = _held(gid, prop, name, after, sources, edits)
+            done[-1]["also"] = _held(gid, prop, name, after, sources, edits, model)
         if name == "CLim" and (ticks := _scale_ticks(model, series, after)):
             # MATLAB 换了范围会重选色条刻度，预览里的刻度留在原处
             done[-1]["ticks"] = _steps(ticks)
@@ -500,7 +508,7 @@ def _statements(records: list) -> list[str]:
             lines.append(f"set({target}.Colorbar, 'Ticks', {held});")
         if held := record["locators"][0].get("small_ticks"):
             lines.append(f"{target}.Colorbar.Ruler.MinorTickValues = {held};")
-        line = f"set({target}, " + ", ".join(f"'{n}', {v}" for n, v in pairs) + ");"
+        line = f"set({target}, " + ", ".join(f"'{n}', {v}" for n, v in pairs if "." not in n) + ");"
         if re.search(r"Axis(\(\d\))?$", target) and name == "FontSize":
             # 轴标题的字号默认跟着刻度走，预览里两者各管各的
             lines += [f"size = {target}.Label.FontSize;", line, f"{target}.Label.FontSize = size;"]
@@ -509,6 +517,7 @@ def _statements(records: list) -> list[str]:
             lines += [f"kept = {held};", line, f"{held} = kept;"]
         else:
             lines.append(line)
+        lines += [f"{target}.{n} = {v};" for n, v in pairs if "." in n]
     return lines
 
 

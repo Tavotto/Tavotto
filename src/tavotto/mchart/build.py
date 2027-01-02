@@ -167,7 +167,6 @@ def build(facts: dict, ref: dict) -> dict:
                 what="second_axis",
             )
             need(log or panel[dim]["minor_grid"] is None, "matlab_not_supported", what="minor_grid")
-            need(not panel[dim].get("multiplier"), "matlab_not_supported", what="axis_multiplier")
     unknown = ref.get("unknown_symbols", [])
     need(not unknown, "matlab_not_supported", what="symbol", detail=", ".join(unknown))
     # 图窗用深色主题时导出页是黑底，画布只有白底
@@ -254,6 +253,11 @@ def build(facts: dict, ref: dict) -> dict:
         columns.update(more)
         grids.update(cells)
         boxes.append(dict(x0=x0, y0=top, x1=x0 + w, y1=top + h))
+        notes += [
+            (_multiplier(panel[dim]["multiplier"], dim == "x", right, boxes[-1], height), index)
+            for dim in "xy"
+            if panel[dim].get("multiplier")
+        ]
     sides = [p.get("pair") for p in facts["panels"]]  # 双纵轴：存回时写哪一根
     texts, headings, heads = _titles(facts, height, ref, draft, axes, boxes)
     _notes(notes, facts, draft, axes, boxes, texts, heads)
@@ -342,6 +346,8 @@ def _axis(panel, rect, draft, facts_marks) -> dict:
             if not log:  # MATLAB 的数字不补零：-2、-1.5、-1
                 axis.setdefault("decimal_exponents", {})[dim] = [-15, 15]
                 axis.setdefault("decimal_digits", {})[dim] = 5
+                if times := panel[dim].get("multiplier"):
+                    axis.setdefault("tick_divisors", {})[dim] = 10.0 ** times["exponent"]
         axis.setdefault("fixed_ticks", {})[dim] = spec
     if named:
         axis["named_ticks"] = named
@@ -1344,6 +1350,23 @@ def _titles(facts, height, ref, draft, axes, boxes) -> tuple[list, list]:
     return found, headings, sources
 
 
+def _multiplier(item, flat, right, box, height) -> dict:
+    """刻度的公共倍数（×10ⁿ）：当作坐标区里的文字，钉在这根轴末端的框角上。"""
+    y = height - item["y"]
+    right, up = float(flat or right), float(abs(y - box["y0"]) < abs(y - box["y1"]))
+    return dict(
+        item,
+        text=[item["text"]],
+        space="axes",
+        ticks="x" if flat else "y",
+        x=[right],
+        y=[up],
+        dx=item["x"] - box["x1" if right else "x0"],
+        dy=box["y0" if up else "y1"] - y,
+        source=dict(type="Exponent"),
+    )
+
+
 def _notes(notes, facts, draft, axes, boxes, texts, sources) -> None:
     """坐标区里的文字（``text`` 与参考线的文字），锚在数据坐标上，排在各标题之后。"""
     for mark, index in notes:
@@ -1369,7 +1392,13 @@ def _notes(notes, facts, draft, axes, boxes, texts, sources) -> None:
                 text=text,
                 fontsize=draft.size(gid, text, mark["size"], tuple(boxes[index].values())),
                 color=_color(mark["color"]),
-                data_anchor=dict(axes=axes[index]["id"], x=mark["x"][0], y=mark["y"][0]),
+                data_anchor=dict(
+                    axes=axes[index]["id"],
+                    x=mark["x"][0],
+                    y=mark["y"][0],
+                    **({"space": mark["space"]} if "space" in mark else {}),
+                ),
+                **({"follows_ticks": mark["ticks"]} if "ticks" in mark else {}),
             )
         )
 

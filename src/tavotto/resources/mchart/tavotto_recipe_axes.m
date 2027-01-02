@@ -229,9 +229,12 @@ panel.ontop = ~hidden && top && (strcmp(ax.XGrid, 'on') || strcmp(ax.YGrid, 'on'
 % 默认框与刻度线垫在数据之下
 panel.frame_below = ~top && ~tavotto_rx.rulerOnTop(ax, bag);
 
-if pair && isa(rulers{2}, 'matlab.graphics.axis.decorator.NumericRuler') && rulers{2}.Exponent ~= 0
-    tavotto_rx.refuse(bag, 'yyaxis exponent');   % 倍数文字的落点没核过
-    return
+for d = 1 + right:2   % 双纵轴的横轴随左侧那一份
+    ruler = rulers{d};
+    if isa(ruler, 'matlab.graphics.axis.decorator.NumericRuler') && ruler.Exponent ~= 0
+        item = multiplier(bag, ax, ruler, upper(names{d}), rect, axisSpec);
+        if ~isempty(item), panel.(names{d}).multiplier = item; end
+    end
 end
 if right, return, end   % 标题与左侧同属一个坐标区，已随左侧记下
 if ~isempty(ax.Title.String)
@@ -245,14 +248,6 @@ if ~isempty(ax.Subtitle.String)
     title.source = 'Subtitle';
     if ~isfield(view, 'texts'), view.texts = {}; end
     view.texts{end + 1} = title;
-end
-for d = 1:2
-    U = upper(names{d});
-    ruler = rulers{d};
-    if isa(ruler, 'matlab.graphics.axis.decorator.NumericRuler') && ruler.Exponent ~= 0
-        item = multiplier(bag, ax, U, rect, axisSpec);
-        if ~isempty(item), panel.(names{d}).multiplier = item; end
-    end
 end
 end
 
@@ -289,12 +284,12 @@ end
 out = tavotto_rx.line(color, width, style, alpha);
 end
 
-function out = multiplier(bag, ax, U, rect, specs)
+function out = multiplier(bag, ax, ruler, U, rect, specs)
 % 刻度的公共倍数（×10^n），交给建图端的刻度格式器。没有公开接口给它的落点：读未公开的 SecondaryLabel（R2025a 实测），
-% 版式与带上标的文字一样。只核过下方 x 轴（右上对齐）与左侧 y 轴（左下对齐）、方向正常。
+% 版式与带上标的文字一样。只核过下方 x 轴（右上对齐）与左、右两侧 y 轴（都是左下对齐）；反向轴只是换到另一头。
 out = [];
 try
-    h = ax.([U 'Axis']).SecondaryLabel;
+    h = ruler.SecondaryLabel;
     shown = strcmp(h.Visible, 'on') && ~isempty(strjoin(cellstr(h.String), ''));
     if ~shown, return, end
     p = h.Position;
@@ -307,7 +302,7 @@ tavotto_rx.internal(bag);
 if U == 'X', want = 'right top'; else, want = 'left bottom'; end
 m = tavotto_rx.metrics(tavotto_rx.family(bag, h.FontName));
 if ~strcmp(units, 'data') || ~strcmp(align, want) || h.Rotation ~= 0 || any(isnan(m)) || ...
-        strcmp(ax.([U 'Dir']), 'reverse') || numel(cellstr(h.String)) ~= 1
+        numel(cellstr(h.String)) ~= 1
     tavotto_rx.refuse(bag, 'axis exponent', U); return
 end
 at = zeros(1, 2);
@@ -319,7 +314,7 @@ for d = 1:2
 end
 out = tavotto_rx.textStyle(h, tavotto_rx.family(bag, h.FontName));
 [sup, sub] = tavotto_rx.scriptExtra(h, m(1), m(2), out.size);
-out.exponent = double(ax.([U 'Axis']).Exponent);
+out.exponent = double(ruler.Exponent);
 % 倍数只对「标签 = 数值 ÷ 10^n」成立；手写的刻度文字配不上
 spec = specs{1 + (U == 'Y')};
 for k = 1:numel(spec.ticks)

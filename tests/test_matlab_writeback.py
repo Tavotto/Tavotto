@@ -411,6 +411,23 @@ def test_a_new_range_keeps_the_ticks_and_the_other_axis_of_the_preview():
     assert other["also"] == [("TickValues", "[0]")]
 
 
+def test_a_new_range_keeps_the_common_power_of_ten():
+    document, view, sources = _with([], {}, {}, {"axes_0": dict(ylim=[0, 900])})
+    axis = document["chart"]["model"]["axes"][0]
+    axis.update(yscale="linear", fixed_ticks=dict(y={}), tick_divisors=dict(y=1e4))
+    edits = [dict(gid="axes_0", prop="ylim", value=[0, 900])]
+    made = writeback.plan(edits, document, view, sources)
+    assert made[0]["also"] == [("YAxis.Exponent", 4)]
+    assert writeback._statements([dict(locators=made)])[1:] == [
+        "set(ax(1), 'YLim', [0 900]);",
+        "ax(1).YAxis.Exponent = 4;",
+    ]
+    made = writeback.plan(edits, document, view, dict(sources, sides=["left"]))
+    assert made[0]["also"] == [("Exponent", 4)]
+    del axis["tick_divisors"]  # 原来没有倍数的也不让 MATLAB 添上
+    assert writeback.plan(edits, document, view, sources)[0]["also"] == [("YAxis.Exponent", 0)]
+
+
 def test_each_y_axis_is_written_to_its_own_ruler():
     document, view, sources = _with([], {}, {}, {})
     edits = [

@@ -1378,6 +1378,40 @@ def test_an_errorbar_at_a_nonpositive_x_is_hidden_whole(engine):
     assert model["axes"][0]["log_nonpositive"] == "mask"
 
 
+def test_a_common_power_of_ten_belongs_to_its_axis(engine, tmp_path):
+    facts, page = _load("exponent")
+    opened = cm.from_page(facts, page, engine)
+    model = opened["chart"]["model"]
+    assert model["axes"][0]["tick_divisors"] == {"y": 1e4}
+    (power,) = [t for t in model["texts"] if "follows_ticks" in t]
+    assert power["text"] == r"$\times$10$^{4}$"
+    assert power["data_anchor"] == dict(axes=model["axes"][0]["id"], x=0.0, y=1.0, space="axes")
+
+    def drawn(*edits):
+        changed = dict(opened, overrides=opened["overrides"] + [dict(e) for e in edits])
+        return _drawn(changed, facts["size"], tmp_path)[1]["texts"]
+
+    # 改了范围换自动刻度，数字仍按原来的倍数写
+    wide = drawn(dict(gid="axes_0", prop="ylim", value=[0, 200000]))
+    assert {"5", "10", "15", "20"} <= {t["key"] for t in wide if t["box"][2] < 105}
+    # 倍数的字号、颜色跟着刻度；自己改过的不跟
+    ticks = dict(gid="axes_0.yticks", prop="fontsize", value=14)
+    gid = f"fig.texts_{model['texts'].index(power)}"
+
+    def size(*edits):
+        return next(t["size"] for t in drawn(*edits) if "×10" in t["key"])
+
+    assert size(ticks) == pytest.approx(14, abs=0.1)
+    assert size(ticks, dict(ticks, gid=gid, value=9)) == pytest.approx(9, abs=0.1)
+
+
+def test_each_side_of_a_double_axis_has_its_own_power(engine):
+    model = cm.from_page(*_load("exponent_pair"), engine)["chart"]["model"]
+    assert [a["tick_divisors"] for a in model["axes"]] == [{"x": 1e6}, {"y": 1e5}]
+    anchors = [t["data_anchor"] for t in model["texts"] if "follows_ticks" in t]
+    assert [(a["x"], a["y"]) for a in anchors] == [(1.0, 0.0), (1.0, 1.0)]
+
+
 def test_an_errorbar_reaching_zero_on_a_log_axis_loses_only_that_side(engine):
     facts, page = _load("errorbar_log_zero")  # 第 2 点往下够到 -5
     model = cm.from_page(facts, page, engine)["chart"]["model"]

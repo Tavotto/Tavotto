@@ -1000,6 +1000,8 @@ MATH_LAYOUT_KEYS = (
 )
 LEGEND_SHIFT_KEYS = ("up", "down")
 TEXT_RUN_KEYS = ("text", "weight", "style", "family", "color", "scale", "underline")
+# follows_ticks（x 或 y，须有 data_anchor）：字号与颜色跟着那根轴的刻度文字，自己改过的照自己的。
+# 用于 ×10ⁿ 这类属于刻度的文字。
 PAGE_TEXT_KEYS = (
     "id",
     "node",
@@ -1019,6 +1021,7 @@ PAGE_TEXT_KEYS = (
     "cell_value",
     "bar_value",
     "data_anchor",
+    "follows_ticks",
     "band",
 )
 # 页面文字独占上 / 下页边的一条高度，绘图区随它让位。条带高 = em×字号 + (行数-1)×line_step×字号

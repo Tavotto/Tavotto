@@ -55,6 +55,21 @@ def _frame(frame: dict) -> tuple[list[float], list[float], list[float]]:
     return vb, size, list(matrix)
 
 
+def _tick_text_edits(fig, edits) -> list:
+    """属于刻度的文字（``follows_ticks``）跟着刻度文字改字号、颜色；自己改过的不动。"""
+    last = {(e["gid"], e["prop"]): e for e in edits}
+    found = []
+    for index, text in enumerate(fig.texts):
+        if (owner := getattr(text, "_tavotto_follows_ticks", None)) is None:
+            continue
+        ax, dim = owner
+        for prop in ("fontsize", "color"):
+            edit = last.get((f"axes_{fig.axes.index(ax)}.{dim}ticks", prop))
+            if edit and (f"fig.texts_{index}", prop) not in last:
+                found.append({**edit, "gid": f"fig.texts_{index}"})
+    return found
+
+
 def _claims(fig, ownership, container_type, artist_type):
     """只展开容器/显式成员，绝不通过 Axes.get_children 接管邻居。"""
     if not isinstance(ownership, dict) or not ownership:
@@ -1680,6 +1695,7 @@ def render_scaffold(
             from .chartmodel import linked_arc_edits
 
             edits = list(linked_arc_edits(edits, f"axes_{index}", rim["minor_ratio"], expand=True))
+    edits += _tick_text_edits(fig, edits)
     if mirrored_axis_pens:
         # Apply shared properties through the ordinary override path, so the
         # inspector and the rendered stroke report the same accepted value.

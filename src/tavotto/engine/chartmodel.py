@@ -258,8 +258,12 @@ def supports_numeric_labels(axis, dim, *, divided=False):
     def has(key):
         return isinstance(axis.get(key), dict) and dim in axis[key]
 
-    if any(has(k) for k in ("calendar_ticks", "tick_columns", "row_tick_labels", "fixed_ticks")):
+    if any(has(k) for k in ("calendar_ticks", "tick_columns", "row_tick_labels")):
         return False
+    if has("fixed_ticks"):  # 改了范围就按数值自动标的那种，除数管的是自动标的数
+        spec = axis["fixed_ticks"][dim]
+        if not (divided and isinstance(spec, dict) and spec.get("auto_when_rescaled") is True):
+            return False
     kind = axis.get("kind", "numeric")
     scale = axis.get(dim + "scale")
     if divided:
@@ -3933,6 +3937,10 @@ def _validate_texts(model, axes_by_id):
     text_ids = set()
     for item in texts:
         _keys(item, chartfields.PAGE_TEXT_KEYS, "page text")
+        if "follows_ticks" in item and (
+            item["follows_ticks"] not in chartfields.XY_KEYS or "data_anchor" not in item
+        ):
+            raise ChartModelError("chart_model_invalid", "invalid text tied to tick labels")
         if "caption_parts" in item:
             parts = item["caption_parts"]
             if (

@@ -57,6 +57,28 @@ def _headings(found: dict, page: dict) -> dict:
     return taken
 
 
+def _powers(found: dict, page: dict) -> dict:
+    """×10ⁿ 的指数单独成一段，容易当成同字的刻度文字：认紧接在“×10”后面的小字。"""
+    taken: dict = {}
+    for text in found["texts"]:
+        if "follows_ticks" not in text:
+            continue
+        spot = _spot(found, text)
+        pieces = [i for i in page["texts"] if claims(text["text"], i["key"])]
+        bodies = [i for i in pieces if "10" in i["key"]]
+        if not bodies:
+            continue
+        body = min(bodies, key=lambda i: math.dist(i["origin"], spot))
+        taken[id(body)] = text["id"]
+        for item in pieces:
+            gap = item["box"][0] - body["box"][2]
+            rise = body["origin"][1] - item["origin"][1]
+            if item["size"] < body["size"] and abs(gap) < body["size"] / 2:
+                if 0 < rise < body["size"]:
+                    taken[id(item)] = text["id"]
+    return taken
+
+
 def _claimed(found: dict, page: dict):
     """页上的文字各认到哪个角色：``(角色, 图元)``。
 
@@ -80,6 +102,7 @@ def _claimed(found: dict, page: dict):
                 return next(i for i, a in enumerate(found["axes"]) if a["id"] == legend["axes"])
         return None
 
+    headings |= _powers(found, page)
     for item in page["texts"]:
         (cx, cy), text = _center(item["box"]), item["key"]
         role = ("text", headings[id(item)]) if id(item) in headings else None
@@ -163,6 +186,16 @@ _ANCHORS = {"tick_x": 0.5, "tick_y": 1.0, "xlabel": 0.5, "ylabel": 0.5, "scale_t
 _SCALE_ANCHORS = {"right": 0.0, "left": 1.0, "top": 0.5, "bottom": 0.5}
 
 
+def _text_anchor(found: dict, text_id: str) -> float:
+    """标题居中；写在坐标区里的文字照它自己的对齐。"""
+    at = next(i for i, t in enumerate(found["texts"]) if t["id"] == text_id)
+    if not text_id.startswith("note"):
+        return 0.5
+    edits = found["overrides"]
+    ha = [e["value"] for e in edits if (e["gid"], e["prop"]) == (f"fig.texts_{at}", "ha")]
+    return dict(left=0.0, center=0.5, right=1.0)[ha[-1] if ha else "left"]
+
+
 def anchored(found: dict, page: dict) -> tuple[dict, list]:
     """来源页里换了字体的文字（``widen``：随包字体比原字宽多少磅）换算成画面应落的位置。
 
@@ -181,15 +214,16 @@ def anchored(found: dict, page: dict) -> tuple[dict, list]:
         reach = max(cx * u[0] + cy * u[1] for cx in (left, right) for cy in (top, bottom))
         across = x * -u[1] + y * u[0]
         name = role[1] if role else None
-        anchor = 0.5 if role and role[0] == "text" else _ANCHORS.get(name, 0.0)
+        anchor = _text_anchor(found, name) if role and role[0] == "text" else _ANCHORS.get(name, 0)
         if name == "tick_y" and "right_y_of" in found["axes"][role[0]]:
             anchor = 0.0
         if name == "scale":
             anchor = _SCALE_ANCHORS[found["scales"][role[0]]["side"]]
-        spans.append((item["angle"], across, start, reach, u, anchor if role else None, item))
+        spans.append((item["angle"], across, start, reach, u, anchor if role else None, item, role))
     lines: list = []
     for span in sorted(spans, key=lambda s: (s[0], s[2])):  # 同向的按走向
         angle, across, start, size = *span[:3], span[6]["size"]
+        mine = span[7]
         line = next(
             (
                 line
@@ -198,6 +232,12 @@ def anchored(found: dict, page: dict) -> tuple[dict, list]:
                 # 上下标偏离基线不到一个字高；它认不到角色，跟着同行走
                 and abs(line[0][1] - across) < 0.8 * max(size, line[0][6]["size"])
                 and start - max(s[3] for s in line) < size
+                # 各有各的角色就不是一行：最上面的刻度文字紧挨着 ×10ⁿ
+                and not (
+                    mine
+                    and size >= 0.9 * max(s[6]["size"] for s in line)  # 上下标总跟着同行走
+                    and any(s[7] not in (None, mine) for s in line)
+                )
             ),
             None,
         )
@@ -208,7 +248,7 @@ def anchored(found: dict, page: dict) -> tuple[dict, list]:
     for number, line in enumerate(lines):
         total, before = sum(s[6].get("widen", 0) for s in line), 0.0
         anchor = next((s[5] for s in line if s[5] is not None), 0.0)
-        for *_, u, _anchor, item in line:
+        for *_, u, _anchor, item, _role in line:
             shift, widen = before - anchor * total, item.get("widen", 0)
             before += widen
             box = list(item["box"])

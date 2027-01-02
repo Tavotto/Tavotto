@@ -937,6 +937,10 @@ def _decimal_tick(value, _, *, limits, digits=15):
     return f"{number.scaleb(-exponent).normalize():f}E{exponent}"
 
 
+def _divided(written, divisor):
+    return lambda value, pos=None: written(value / divisor, pos)
+
+
 def _column_ticks(values, include_min):
     from matplotlib.ticker import FixedLocator
 
@@ -1130,6 +1134,8 @@ def _add_chart_axes(
             if exponents := ax_cfg.get("decimal_exponents", {}).get(dim):
                 digits = ax_cfg.get("decimal_digits", {}).get(dim, 15)
                 written = partial(_decimal_tick, limits=exponents, digits=digits)
+                if divisor := ax_cfg.get("tick_divisors", {}).get(dim):
+                    written = _divided(written, divisor)
             chartnamedticks.install_fixed(
                 getattr(ax, dim + "axis"),
                 spec,
@@ -1745,6 +1751,8 @@ def _scaffold_fragment(
                 )
             if anchor and anchor.get("space") != "axes":
                 artist._tavotto_data_axes = ax
+            if dim := item.get("follows_ticks"):
+                artist._tavotto_follows_ticks = ax, dim
             runs, step = item.get("runs"), item.get("line_step")
             if runs or step:
                 runs = runs or dict(lines=[], color=item["color"], follow=False)
