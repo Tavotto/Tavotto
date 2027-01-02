@@ -2617,6 +2617,29 @@ def _grouped_series_cases(binding):
         del sr["marker_geometry"]
     plain["series"][1].pop("style_sources")
     yield case("scatter-row-order-without-profiles", plain, "ok", grouped_binding)
+    bars = copy.deepcopy(plain)
+    for sr in bars["series"]:
+        sr.update(kind="bar", style=dict(edgecolor="#314557", linewidth=1.25))
+    yield case("bar-row-order", bars, "ok", grouped_binding)
+    for horizontal in (False, True):
+        placed = copy.deepcopy(bars)
+        placed["dataset"]["columns"].update(base=[1, -2, 0], widths=[0.5, 1, 0.75])
+        placed["data_digest"] = cm.digest_of(placed["dataset"])
+        for sr in placed["series"]:
+            sr.update(baseline_column="base", width_column="widths")
+            if horizontal:
+                sr["orientation"] = "horizontal"
+        name = "horizontal" if horizontal else "vertical"
+        yield case(f"bar-row-order-{name}-floating", placed, "ok", grouped_binding)
+    for name, changes in (
+        ("mixed", dict(kind="scatter", style={})),
+        ("error", dict(yerr="x")),
+        ("reordered", dict(row_order=dict(group=marks["id"], rows=[4, 2, 1]))),
+        ("collision", dict(row_order=dict(group=marks["id"], rows=[1, 2, 3]))),
+    ):
+        invalid = copy.deepcopy(bars)
+        invalid["series"][1].update(changes)
+        yield case(f"bar-row-order-{name}", invalid, "chart_model_invalid")
     split = copy.deepcopy(plain)
     split["axes"][0]["series_order"] = [[marks["id"]], ["member"]]
     yield case("scatter-row-order-split-layers", split, "chart_model_invalid")
@@ -4436,6 +4459,25 @@ def _legend_cases(good, binding):
     )
     ends = dict(swatch, overlay=["s2", "s3"])
     yield legend_case("legend-bar-overlay-endpoints", linked, [legend_item([ends])], "ok")
+    # The same legend rows can pair bars and points without joining their
+    # independent paint orders across layers.
+    layered = copy.deepcopy(bars)
+    bar, dot = layered["series"]
+    layered["series"] = [
+        bar,
+        dict(bar, id="b2", node="bar2"),
+        dot,
+        dict(dot, id="p2", node="point2"),
+    ]
+    for i in (0, 2):
+        first, last = layered["series"][i : i + 2]
+        first["row_order"] = dict(group=first["id"], rows=[1, 3, 5])
+        last["row_order"] = dict(group=first["id"], rows=[0, 2, 4])
+    samples = [
+        dict(swatch, label="A"),
+        dict(swatch, index=1, label="B", series="b2", overlay=["p2"]),
+    ]
+    yield legend_case("legend-bar-overlay-row-order", layered, [legend_item(samples)], "ok")
     error = copy.deepcopy(bars)
     error["series"][0]["yerr"] = "x"
     curve = copy.deepcopy(bars)
@@ -4893,6 +4935,23 @@ def _annotations_cases(good, binding, upper_ticks):
     coord = {"axes": annotated["axes"][0]["id"], "x": 5, "y": 3}
     for label, extra, verdict in (
         ("valid", {"data_anchor": coord}, "ok"),
+        ("clipped", {"data_anchor": coord, "clip_to_axes": True}, "ok"),
+        ("unclipped", {"data_anchor": coord, "clip_to_axes": False}, "ok"),
+        ("no-clip-owner", {"clip_to_axes": True}, "chart_model_invalid"),
+        ("numeric-clip", {"data_anchor": coord, "clip_to_axes": 1}, "chart_model_invalid"),
+        ("turn", {"data_anchor": coord, "rotation_mode": "anchor"}, "ok"),
+        (
+            "turn-clipped",
+            {"data_anchor": coord, "rotation_mode": "anchor", "clip_to_axes": True},
+            "ok",
+        ),
+        ("no-turn-owner", {"rotation_mode": "anchor"}, "chart_model_invalid"),
+        (
+            "unknown-rotation",
+            {"data_anchor": coord, "rotation_mode": "default"},
+            "chart_model_invalid",
+        ),
+        ("null-rotation", {"data_anchor": coord, "rotation_mode": None}, "chart_model_invalid"),
         ("unknown-axis", {"data_anchor": {**coord, "axes": "note"}}, "chart_model_invalid"),
         ("wrong-type", {"data_anchor": {**coord, "x": "five"}}, "chart_model_invalid"),
         ("conflicting", {"data_anchor": coord, "series_end": "s1"}, "chart_model_invalid"),

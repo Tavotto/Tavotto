@@ -58,7 +58,9 @@ p <- p + geom_col(position="dodge",{glyph}) +
     )
     facts = chartdoc_r._run(source, tmp_path)
     (guide,) = facts["guides"]
-    _, (piece,) = legend.split((tmp_path / "source.svg").read_text(), [guide], source=True)
+    _, (piece,) = legend.split(
+        (tmp_path / "source.svg").read_text(encoding="utf-8"), [guide], source=True
+    )
     names = [("g1", "#F8766D"), ("g2", "#00BFC4")]
     marks = legend._swatches(piece, names, 0, guide["swatches"])
     assert list(marks["keys"]) == names
@@ -134,7 +136,7 @@ p <- p + geom_col(position="dodge",colour="#214456") {glyph} +
     assert tile["edge"]["color"] == "#778899"
     assert tile["edge"]["width"] == pytest.approx(width * 72.27 / 25.4 * 0.75)
     for stem in ("a", "b", "c"):
-        _, (piece,) = legend.split((tmp_path / f"{stem}.svg").read_text(), [{}])
+        _, (piece,) = legend.split((tmp_path / f"{stem}.svg").read_text(encoding="utf-8"), [{}])
         assert sum(edge.startswith("#778899") for _, edge, *_ in legend.paint(piece)) == 2
         assert sum(edge.startswith("#214456") for _, edge, *_ in legend.paint(piece)) == 2
 

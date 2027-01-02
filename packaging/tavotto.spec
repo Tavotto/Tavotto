@@ -134,9 +134,9 @@ for name in ("worker.py", "executionfact.py", "longpath.py", "inputdeclaration.p
              "chartfields.py", "chartprofile.py", "chartframe.py",
              "boxstats.py", "chartbars.py", "chartbubbles.py", "chartcalendar.py",
              "chartcells.py", "chartchords.py", "chartconnections.py", "chartcontours.py",
-             "chartdensity.py", "chartdepth.py", "chartgradient.py", "chartlinks.py",
-             "chartlogticks.py", "chartlooks.py", "chartmeanmarkers.py",
-             "chartnamedticks.py", "chartperspective.py",
+             "chartdensity.py", "chartdepth.py", "chartgradient.py", "chartlegend.py", "chartlinks.py",
+             "chartlogticks.py", "chartlooks.py", "chartmarkerorder.py", "chartmeanmarkers.py",
+             "chartnamedticks.py", "chartpage.py", "chartpathclip.py", "chartperspective.py",
              "chartplanetext.py", "chartpolar.py", "chartregions.py", "chartrotated.py",
              "chartsectors.py", "chartspatial.py", "chartspatialmarkers.py", "chartstacks.py",
              "chartsurface.py", "chartternary.py", "chartvectors.py", "chartvolumes.py",
@@ -156,7 +156,9 @@ for name in ("worker.py", "executionfact.py", "longpath.py", "inputdeclaration.p
 # 目的地按源路径推导，不手写第二份映射。
 for chart_source in (
     "__init__.py",
+    "svgasset.py",
     "svgcoord.py",
+    "svgscene.py",
     "richtext.py",
     "engine/__init__.py",
     "engine/brand.py",

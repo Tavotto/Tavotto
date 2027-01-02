@@ -37,7 +37,7 @@ from tavotto.rchart import (
     theme,
 )
 from tavotto.rchart.drawing import (
-    _compare,
+    _compare as _compare,
     _overlap as _overlap,
     _unlike as _unlike,
     display,
@@ -132,7 +132,12 @@ def build(facts: dict, source: str) -> dict:
         )
 
     axis = axes.build(facts, put)
-    panel_labels, page_marks = labels.split(indexed, facts, marks)
+    panel_labels, page_marks, text_metrics = labels.split(indexed, marks)
+    if text_metrics is not None:
+        # A guide can precede the plot title. Keep the measured panel labels
+        # and take all other text in paint order from the complete drawing.
+        n = len(panel_labels)
+        text_metrics[n:] = [(m, None) for m in all_marks["texts"][n:]]
     legend_steps = []
     guides, names = legend.read(facts, entries, pieces, marks, put, legend_steps)
     sections = layers.build(entries, marks, names, put)
@@ -140,7 +145,7 @@ def build(facts: dict, source: str) -> dict:
     if facts["clip"] and any(s["kind"] == "scatter" for s in sections["series"]):
         axis["clip_data"] = True
     texts, titled, own_steps = text.build(facts, page_marks, put)
-    labels.build(panel_labels, panel, texts, put)
+    labels.build(panel_labels, panel, texts, put, clip=facts["clip"])
     targets, steps = axes.targets(facts, page_marks, titled, put)
 
     # A legend rebuild re-samples the series, so lay the legend out before any
@@ -163,7 +168,7 @@ def build(facts: dict, source: str) -> dict:
         source_paint=[g.paint for g in guides],
         source_segments=drawing.segments(source, float("inf")),
         source_areas=painted(source, float("inf")),
-        source_marks=display(source),
+        source_marks=display(source, text_metrics=text_metrics),
         source_background=background(source, _corners(panel)),
     )
 
@@ -390,9 +395,10 @@ def plan(document: dict, view: dict) -> list[dict]:
                 else "r_legend_write_unsupported"
             )
         elif at := text.TITLE.fullmatch(edit["gid"]):
-            key = document["chart"]["model"]["texts"][int(at[1])]["id"]
+            item = document["chart"]["model"]["texts"][int(at[1])]
+            key = item["id"]
             if label := labels.ID.fullmatch(key):
-                labels.plan(entries, record, label, view["before"].get(edit["gid"], {}))
+                labels.plan(entries, record, label, view["before"].get(edit["gid"], {}), item)
             else:
                 text.plan(record, key)
         else:
@@ -402,7 +408,7 @@ def plan(document: dict, view: dict) -> list[dict]:
 
 def picture_differs(theirs: list, preview: bytes) -> bool:
     """Whether the preview shows something other than the marks R drew."""
-    return bool(_compare(theirs, display(preview.decode("utf-8"))))
+    return bool(drawing.compare_svg(theirs, preview.decode("utf-8")))
 
 
 def write(document: dict, records: list[dict], out_path: Path, home: str = "") -> None:

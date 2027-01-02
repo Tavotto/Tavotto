@@ -8,7 +8,7 @@
  *   * React 重新插一遍 SVG 之后预览凭空消失，刚拖完的元素弹回原位。
  */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { queryAllOf } from '@/test/requireOne'
+import { queryAllOf, requireOne } from '@/test/requireOne'
 import { MATPLOTLIB_SVG } from '@/lib/__fixtures__/matplotlibSvg'
 import {
   beginPreview,
@@ -557,6 +557,85 @@ describe('SVG 被 React 重新插入', () => {
     expect(tf('axes_0.images_0')).toBe(`translate(${0.2 * 288},0) ${base}`)
     cancelPreview()
     expect(tf('axes_0.images_0')).toBe(base)
+  })
+})
+
+describe('交错堆叠柱的整组填充', () => {
+  const group = 'axes_0.barseries_1'
+  const first = group + '.bar_0', last = group + '.bar_2'
+  const other = 'axes_0.barseries_0.bar_0'
+  const targets = (...ids: string[]) => ({ style: ids, transform: ids })
+  const parts = {
+    [group]: targets(first, last),
+    [first]: targets(first),
+    [group + '.bar_1']: targets(), // 中间一根已隐藏
+    [last]: targets(last),
+    [other]: targets(other),
+  }
+  const path = (id: string) => requireOne<SVGPathElement>(gid(id)!, 'path')
+  function mount(map: Record<string, { style: readonly string[]; transform: readonly string[] }> = parts) {
+    document.body.innerHTML = `<div data-element-svg="${PANEL}"><svg viewBox="0 0 360 288">
+      <g data-tavotto-native-viewport-pt="360 288">
+        <g id="${first}"><path style="fill: #7f4ca1; stroke: #243148"/></g>
+        <g id="${other}"><path style="fill: #eb9749; stroke: #243148"/></g>
+        <g id="${last}"><path style="fill: #387899; stroke: #243148"/></g>
+      </g>
+    </svg></div>`
+    findPanelSvg(PANEL)!.setAttribute('data-tavotto-svg-targets', JSON.stringify(map))
+  }
+
+  it.each([false, true])('只改该组，重挂及撤销保留已有单根修改 %s', (edited) => {
+    mount()
+    const before = findPanelSvg(PANEL)!.outerHTML
+    const original = path(first).getAttribute('style')
+    const stroke = path(last).style.stroke
+    beginPreview({ panelId: PANEL, renderKey: KEY, explicitFills: new Set(edited ? [first] : []) })
+    expect(previewStyle(group, 'bar_series', 'edgecolor', '#202020')).toBe(false)
+    expect(previewStyle(group, 'bar_series', 'facecolor', '#ab4c39')).toBe(true)
+    flushPreviewFrame()
+    for (const remount of [false, true]) {
+      if (remount) {
+        mount()
+        reattachPreview(PANEL, KEY)
+      }
+      expect(path(last).style.fill).toBe('rgb(171, 76, 57)')
+      if (edited) expect(path(first).getAttribute('style')).toBe(original)
+      else expect(path(first).style.fill).toBe('rgb(171, 76, 57)')
+      expect(path(other).getAttribute('style')).toBe('fill: #eb9749; stroke: #243148')
+      expect(path(last).style.stroke).toBe(stroke)
+    }
+    cancelPreview()
+    expect(findPanelSvg(PANEL)!.outerHTML).toBe(before)
+  })
+
+  it.each([
+    ['漏一根', { ...parts, [group]: targets(first) }],
+    ['混入别组', { ...parts, [group]: targets(first, other, last) }],
+    ['另一组也指向同一根', { ...parts, 'axes_0.barseries_0': targets(first, other) }],
+    ['单根未认领', { ...parts, [last]: targets() }],
+    ['两种映射不一致', { ...parts, [group]: { style: [first, last], transform: [first] } }],
+    ['空心柱', parts],
+  ] as const)('%s 时整组回后端，不留下局部改色', (why, map) => {
+    mount(map)
+    if (why === '空心柱') path(last).style.fill = 'none'
+    const before = findPanelSvg(PANEL)!.outerHTML
+    begin()
+    expect(previewStyle(group, 'bar_series', 'facecolor', '#ab4c39')).toBe(false)
+    flushPreviewFrame()
+    expect(findPanelSvg(PANEL)!.outerHTML).toBe(before)
+  })
+
+  it('普通 Python 柱图继续由后端改组色，单根仍能即时改色', () => {
+    const before = findPanelSvg(PANEL)!.outerHTML
+    begin()
+    expect(previewStyle('axes_0.barseries_0', 'bar_series', 'facecolor', '#ab4c39')).toBe(false)
+    flushPreviewFrame()
+    expect(findPanelSvg(PANEL)!.outerHTML).toBe(before)
+    expect(previewStyle(other, 'bar', 'facecolor', '#ab4c39')).toBe(true)
+    flushPreviewFrame()
+    expect(path(other).style.fill).toBe('rgb(171, 76, 57)')
+    cancelPreview()
+    expect(findPanelSvg(PANEL)!.outerHTML).toBe(before)
   })
 })
 

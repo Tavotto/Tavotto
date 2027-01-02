@@ -164,7 +164,36 @@ print({name})
     return script
 
 
-def _run_copy(folder, path, condition=""):
+_MEASURE_LABELS = """
+# Read the panel's actual text grob from this svglite device before closing it.
+top <- grid::grid.ls(print=FALSE, recursive=FALSE)$name
+stopifnot(length(top)==1L)
+page <- grid::grid.get(top)
+panel <- page$grobs[[which(page$layout$name=="panel")]]
+labels <- Filter(function(g) inherits(g, "text"), panel$children)
+stopifnot(length(labels)==1L)
+label <- labels[[1L]]
+grid::pushViewport(grid::viewport(gp=label$gp))
+ink <- grid::calcStringMetric(as.character(label$label))
+grid::popViewport()
+jsonlite::write_json(
+  data.frame(text=label$label, ascent=72*ink$ascent, descent=72*ink$descent),
+  "label-ink.json", digits=NA)
+"""
+
+
+def _redrawn_labels(folder, source):
+    ink = json.loads((folder / "label-ink.json").read_bytes())
+    marks = svg.landmarks(source, float("inf"), ())["texts"]
+    assert ink and [m["text"] for m in marks[: len(ink)]] == [str(m["text"]) for m in ink]
+    metrics = [
+        (mark, (ink[i]["ascent"], ink[i]["descent"]) if i < len(ink) else None)
+        for i, mark in enumerate(marks)
+    ]
+    return chartdoc_r.display(source, text_metrics=metrics)
+
+
+def _run_copy(folder, path, condition="", *, measure_labels=False):
     # Observe what the copy actually prints on its own device. Repaint the same
     # object with ggplot2, independent of the adapter and its choice of device.
     code = (
@@ -186,7 +215,9 @@ source(a[1], local=new.env(parent=globalenv()), encoding="UTF-8")
 stopifnot(length(printed)==1L, length(size)==2L, all(is.finite(size)), all(size>0))
 svglite::svglite(a[2],width=size[1L],height=size[2L])
 draw(printed[[1L]])
-invisible(dev.off())
+"""
+        + (_MEASURE_LABELS if measure_labels else "")
+        + """invisible(dev.off())
 """
         + condition
     )
@@ -198,10 +229,11 @@ invisible(dev.off())
         timeout=120,
     )
     assert done.returncode == 0
-    return chartdoc_r.display(actual.read_text(encoding="utf-8"))
+    source = actual.read_text(encoding="utf-8")
+    return _redrawn_labels(folder, source) if measure_labels else chartdoc_r.display(source)
 
 
-def _round_trip(source: Path, edits, condition=""):
+def _round_trip(source: Path, edits, condition="", *, measure_labels=False):
     folder = source.parent
     original = source.read_bytes()
     opened, edited, copy_path, reopened = (
@@ -217,7 +249,7 @@ def _round_trip(source: Path, edits, condition=""):
         current = reset
     assert chartdoc.copy_status(undone["copy"]["seq"], wait=120)["state"] == "ok"
     _ok(chartdoc.write_copy(edited, copy_path))
-    redrawn = _run_copy(folder, copy_path, condition)
+    redrawn = _run_copy(folder, copy_path, condition, measure_labels=measure_labels)
     _ok(chartdoc.open_source(copy_path, reopened))
 
     def picture(document):

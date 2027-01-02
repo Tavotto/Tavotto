@@ -107,7 +107,7 @@ range_part <- function(data, painted, scale, layer) {
 
 range_reader <- list(
   name = "ranges", geoms = c("GeomErrorbar", "GeomLinerange", "GeomCrossbar", "GeomPointrange"),
-  x = c("category", "linear"), y = c("category", "linear"), flip = TRUE,
+  x = c("category", "linear", "date"), y = c("category", "linear", "date"), flip = TRUE,
   check = function(layer) need(!inherits(layer$position, c("PositionJitter", "PositionJitterdodge")),
                                "r_geometry_unrecognised"),
   check_data = function(d) need(nrow(d) > 0L, "r_missing_values"),

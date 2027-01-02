@@ -263,7 +263,7 @@ SERIES_KEYS = (
     "bridge",
     "square_cells",
     "marker_geometry",
-    # 同层相邻的散点系列仍各自可编辑。group 指首个系列，rows 给每个点从零起的绘制次序。
+    # 同层相邻的散点或柱系列各自可编辑。group 指首个系列，rows 为每行从零起的绘制次序。
     "row_order",
     "row_groups",
     "box_summary",
@@ -922,6 +922,8 @@ PAGE_TEXT_KEYS = (
     "cell_value",
     "bar_value",
     "data_anchor",
+    "clip_to_axes",
+    "rotation_mode",
     "band",
 )
 # 页面文字独占上 / 下页边的一条高度，绘图区随它让位。条带高 = em×字号 + (行数-1)×line_step×字号
@@ -1179,6 +1181,7 @@ HORIZONTAL_BAR_SERIES_KEYS = (
     "fill_scale",
     "baseline_column",
     "width_column",
+    "row_order",
     "grouped_intervals",
 )
 # gap_fraction [0,1)：行向组中心收拢。colors / row_label_colors 按组首现顺序循环。group_column：y
@@ -1192,7 +1195,13 @@ GROUPED_INTERVAL_BARS_KEYS = (
     "row_label_colors",
     "row_labels_visible",
 )
-PLAIN_BAR_SERIES_KEYS = (*BASE_SERIES_KEYS, "orientation", "baseline_column", "width_column")
+PLAIN_BAR_SERIES_KEYS = (
+    *BASE_SERIES_KEYS,
+    "orientation",
+    "baseline_column",
+    "width_column",
+    "row_order",
+)
 BAR_OVERLAY_POINT_KEYS = (*LINKED_SERIES_KEYS, "marker_geometry", "row_order")
 FLOATING_BAR_SERIES_KEYS = (*PLAIN_BAR_SERIES_KEYS, "bar_volume", "grouped_intervals")
 # region：闭合雷达多边形，x 为辐列，y 是各辐上的半径。

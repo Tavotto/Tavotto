@@ -12,6 +12,7 @@ check_bar_data <- function(data) {
 read_bars <- function(data, painted, scale, layer) {
   # 按几何真正绘制的行取矩形。写回仍用 ggplot_build() 去缺失值前的下标。
   data$.source_row <- seq_len(nrow(data))
+  original <- data
   data <- layer$geom$handle_na(data, layer$computed_geom_params)
   need(nrow(data) > 0L && all(vapply(data[c("xmin", "xmax", "ymin", "ymax")],
        function(v) all(is.finite(v)), TRUE)), "r_missing_values")
@@ -38,6 +39,15 @@ read_bars <- function(data, painted, scale, layer) {
     data$fill <- rep(fills, nrow(data))
     level_of <- rep(1L, nrow(data))
   }
+  # 副本在 handle_na() 之前定位。同类同组的缺失行也会命中，须以构建行号消歧。
+  dropped_match <- FALSE
+  if (nrow(original) > nrow(data)) {
+    full <- ggplot2::flip_data(original, horizontal)
+    keys <- round((full$xmin + full$xmax) / 2)
+    if (length(levels_shown)) keys <- paste(keys, match(full$fill, fills))
+    kept <- data$.source_row
+    dropped_match <- any(keys[kept] %in% keys[-kept])
+  }
   changed <- attr(painted, "tavotto_fills")
   if (length(changed)) {
     fills[changed$level] <- changed$fill
@@ -46,7 +56,7 @@ read_bars <- function(data, painted, scale, layer) {
   edge <- attr(painted, "tavotto_edge")
   sample <- if (!is.null(edge)) list(hex(edge), stroke(painted$linewidth[data$.source_row[1L]]))
   list(data = data, painted = painted[data$.source_row, ], level_of = level_of,
-       stack = inherits(layer$position, "PositionStack"),
+       stack = inherits(layer$position, "PositionStack"), dropped_match = dropped_match,
        flipped_back = !horizontal && isTRUE(layer$computed_geom_params$flipped_aes),
        guide = list(aesthetic = "fill", scale = fill_scale, levels = levels_shown, fills = fills,
                     layer_fills = length(changed) > 0L,
@@ -79,7 +89,7 @@ bar_fields <- function(layer) {
   painted <- layer$painted
   # 负向堆叠时 y 在靠零的一端，不能把 y 当作柱长或柱顶。
   down <- data$ymax <= 0
-  lapply(seq_len(nrow(data)), function(i) list(
+  rows <- lapply(seq_len(nrow(data)), function(i) list(
       category = layer$category_of[i], row = if (layer$by_row) data$.source_row[i], level = layer$level_of[i],
       x = (data$xmin[i] + data$xmax[i]) / 2, width = data$xmax[i] - data$xmin[i],
       baseline = if (down[i]) data$ymax[i] else data$ymin[i],
@@ -87,11 +97,16 @@ bar_fields <- function(layer) {
       fill = if (!identical(painted$fill[i], data$fill[i])) hex(painted$fill[i]),
       edge = if (!is.na(painted$colour[i])) hex(painted$colour[i]),
       edge_width = if (!is.na(painted$colour[i])) stroke(painted$linewidth[i])))
+  # 仅供写回。row 还表示类别位置是计算结果，普通类别列不能因此改变。
+  if (!layer$by_row && layer$dropped_match) {
+    for (i in seq_along(rows)) rows[[i]]$copy_row <- data$.source_row[i]
+  }
+  rows
 }
 
 bar_reader <- list(
   name = "bars", geoms = c("GeomCol", "GeomBar"), wrapper = "tavotto_bar",
-  x = c("category", "linear"), y = c("category", "linear"), flip = TRUE,
+  x = c("category", "linear", "date"), y = c("category", "linear", "date"), flip = TRUE,
   scale = function(guide) list(fills = as.list(vapply(guide$fills, hex, "", USE.NAMES = FALSE)),
                                layer_fills = guide$layer_fills,
                                shown = as.list(if (is.numeric(guide$mapping)) guide$shown),

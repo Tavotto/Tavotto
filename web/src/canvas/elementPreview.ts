@@ -42,14 +42,21 @@ let baseline: { session: number; ids: Set<string> } | null = null
 export function beginElementPreview(panel: PanelObject, historyMode?: HistoryMode): void {
   const rs = useRenderStore.getState()
   const render = panelRender(rs, panel)
+  const ids = new Set<string>()
+  const explicitFills = new Set<string>()
+  for (const patch of panel.overrides) {
+    ids.add(patchId(patch))
+    if (patch.prop === 'facecolor') explicitFills.add(patch.gid)
+  }
   const session = beginPreview({
     panelId: panel.id,
     renderKey: activeRenderKey(rs, panel),
     rev: render?.rev ?? 0,
     historyMode: historyMode ?? getHistoryMode(),
     sizeMm: render?.manifest?.size_mm,
+    explicitFills,
   })
-  baseline = { session, ids: new Set(panel.overrides.map(patchId)) }
+  baseline = { session, ids }
 }
 
 /**
